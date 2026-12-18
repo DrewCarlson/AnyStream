@@ -27,6 +27,7 @@ import anystream.db.MusicDao
 import anystream.db.UserAccessDao
 import anystream.di.ServerScope
 import anystream.library.LibraryReader
+import anystream.metadata.core.MetadataImageStore
 import anystream.models.*
 import anystream.models.api.DiscoveryRow
 import anystream.models.api.HomeLayout
@@ -76,6 +77,7 @@ class HomeRoutes(
     private val audiobookDao: AudiobookDao,
     private val bookDao: BookDao,
     private val pinnedRows: PinnedRows,
+    private val imageStore: MetadataImageStore,
 ) : RoutingController {
     override fun init(parent: Route) {
         parent.route("/home") {
@@ -137,6 +139,9 @@ class HomeRoutes(
             seasons = currentlyWatching.tvSeasons.map(TvSeason::id),
         )
 
+        val recentIds = recentlyAddedMovies.keys.map(Movie::id) + recentlyAddedTvShows.map(TvShow::id)
+        val backdropIds = imageStore.findWithImage(recentIds, ImageType.BACKDROP)
+
         call.respond(
             HomeResponse(
                 currentlyWatching = currentlyWatching,
@@ -157,6 +162,7 @@ class HomeRoutes(
                 audiobooks = audiobookDao.findInProgress(userId, access, CURRENTLY_WATCHING_ITEM_LIMIT),
                 currentlyReading = currentlyReading,
                 recentBooks = recentBooks,
+                backdropIds = backdropIds,
             ),
         )
     }

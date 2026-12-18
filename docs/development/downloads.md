@@ -77,7 +77,7 @@ An entry of `/api/stream/progress` is one time that something was played. It is 
 
 - The device can have the wrong time. `sentAt` tells the server the difference, all times are corrected by it.
 - A position is only stored when it is newer than the current one, and than the last time that the title was marked as
-  watched or unwatched or was removed from Continue Watching. `forgotten_position` remembers the latter.
+  watched or unwatched or was removed from Continue watching. `forgotten_position` remembers the latter.
 - `offline_playback` remembers which entries were received, so that sending one again changes nothing and a longer one
   extends its entry of the history. Rows are needed because the history can be deleted by the user.
 

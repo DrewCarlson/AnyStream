@@ -17,87 +17,86 @@
  */
 package anystream.ui.media
 
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Devices
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.DownloadDone
-import androidx.compose.material.icons.filled.DownloadForOffline
-import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.Replay
-import androidx.compose.material.icons.filled.Share
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.outlined.BookmarkBorder
-import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material.icons.outlined.Movie
-import androidx.compose.material.icons.outlined.Notifications
-import androidx.compose.material.icons.outlined.StarOutline
-import androidx.compose.material.icons.outlined.VideoLibrary
-import androidx.compose.material3.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import anystream.models.MediaLinkId
 import anystream.models.MediaType
 import anystream.models.MetadataId
 import anystream.models.PersonalRating
-import anystream.models.asFriendlyString
-import anystream.presentation.downloads.KeepEpisodesModel
-import anystream.presentation.downloads.keepEpisodesLabel
-import anystream.presentation.downloads.keepEpisodesOptions
-import anystream.presentation.media.FileModel
 import anystream.presentation.media.MediaDetailsModel
 import anystream.presentation.media.MediaScreenModel
-import anystream.presentation.media.PlayModel
 import anystream.presentation.media.RatingModel
-import anystream.presentation.media.STANDARD_EDITION
+import anystream.ui.components.POSTER_ASPECT_RATIO
 import anystream.ui.components.PosterCard
-import anystream.ui.components.WatchedProgress
+import anystream.ui.components.Skeleton
+import anystream.ui.components.SkeletonBox
+import anystream.ui.components.SkeletonRow
+import anystream.ui.components.SkeletonText
 import anystream.ui.generated.resources.Res
-import anystream.ui.generated.resources.ic_play
 import anystream.ui.generated.resources.tmdb_small
+import anystream.ui.theme.Corners
+import anystream.ui.theme.Space
 import anystream.ui.util.LocalImageProvider
 import anystream.ui.util.LocalKeyFocus
-import anystream.ui.util.focusHighlight
+import anystream.ui.util.hasWideDetails
 import anystream.ui.util.isShortWindow
 import anystream.ui.util.keepsFocus
-import anystream.ui.util.playsWithKey
 import anystream.ui.util.screenEndMargin
-import anystream.ui.util.takesFocus
+import anystream.ui.util.screenMargin
 import anystream.ui.util.windowSize
 import coil3.compose.AsyncImage
 import org.jetbrains.compose.resources.painterResource
 
-internal class ShareAction(
-    val label: String,
-    val onClick: () -> Unit,
-)
+/** What the header leaves free for the backdrop above it. The play button still has to be in sight. */
+private val headerTop: Dp
+    @Composable get() = when {
+        isShortWindow -> 64.dp
+        hasWideDetails -> 200.dp
+        else -> 208.dp
+    }
 
-/** The backdrop with the poster, the title and the actions in front of it. */
+private val headerPosterWidth: Dp
+    @Composable get() = if (isShortWindow) windowSize.posterWidth else 200.dp
+
+/** The title and the actions in front of the backdrop. Wide windows also have room for the poster and the summary. */
 @Composable
 internal fun MediaHeader(
     model: MediaScreenModel.Loaded,
@@ -109,57 +108,35 @@ internal fun MediaHeader(
     onMetadataClick: (metadataId: MetadataId) -> Unit,
 ) {
     val details = model.details
-    Box(
-        modifier = Modifier.fillMaxWidth(),
-        contentAlignment = Alignment.BottomCenter,
-    ) {
-        Backdrop(
-            metadataId = details.showId ?: details.mediaId,
-            modifier = Modifier.matchParentSize(),
-        )
-        Column(
+    val file = details.files.find { it.id == model.play?.mediaLinkId }
+    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+        Backdrop(details.showId ?: details.mediaId, isWide)
+        Row(
             modifier = Modifier
                 .contentWidth()
                 .padding(WindowInsets.statusBars.asPaddingValues())
-                .padding(
-                    top = when {
-                        // The play button has to be in sight.
-                        isShortWindow -> 64.dp
-
-                        isWide -> 160.dp
-
-                        else -> 144.dp
-                    },
-                    start = 16.dp,
-                    end = screenEndMargin,
-                    bottom = if (isWide) 12.dp else 0.dp,
-                ),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
+                .padding(start = screenMargin, top = headerTop, end = screenEndMargin),
+            horizontalArrangement = Arrangement.spacedBy(Space.l),
         ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(if (isWide) 24.dp else 16.dp),
-                verticalAlignment = Alignment.Bottom,
-            ) {
+            if (isWide) {
                 PosterCard(
                     title = null,
                     // The poster of an episode is a still image, the one of its show fits here.
                     mediaId = details.showId?.takeIf { details.mediaType == MediaType.TV_EPISODE } ?: details.mediaId,
                     onClick = null,
                     onPlayClick = null,
-                    width = if (isWide) 200.dp else windowSize.posterWidth,
+                    width = headerPosterWidth,
                 )
-                Column(Modifier.weight(1f)) {
-                    MediaMetadata(details, model.personalRating?.value, onMetadataClick)
-                    if (isWide) {
-                        // A long summary would move the play button out of sight on phones.
-                        val isSummaryLast = isShortWindow && !LocalKeyFocus.current.isTelevision
-                        if (!isSummaryLast) MediaSummary(details)
-                        MediaActions(model, isWide, onPlayClick, onTrailerClick, share, onShowDevices, Modifier.padding(top = 8.dp))
-                        if (isSummaryLast) MediaSummary(details)
-                    }
-                }
             }
-            if (!isWide) MediaActions(model, isWide, onPlayClick, onTrailerClick, share, onShowDevices)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.m)) {
+                MediaMetadata(details, file?.resolution, model.personalRating?.value, isWide, onMetadataClick)
+                val hasSummary = isWide && details.hasSummary
+                // It would move the play button out of sight on phones.
+                val isSummaryLast = isShortWindow && !LocalKeyFocus.current.isTelevision
+                if (hasSummary && !isSummaryLast) MediaSummary(details)
+                MediaActions(model, isWide, onPlayClick, onTrailerClick, share, onShowDevices)
+                if (hasSummary && isSummaryLast) MediaSummary(details)
+            }
         }
     }
 }
@@ -167,14 +144,17 @@ internal fun MediaHeader(
 @Composable
 private fun Backdrop(
     metadataId: MetadataId,
-    modifier: Modifier = Modifier,
+    isWide: Boolean,
 ) {
     val background = MaterialTheme.colorScheme.background
-    Box(modifier) {
+    // In short windows the text starts close to the top.
+    val topAlpha = if (isShortWindow) 0.6f else 0.2f
+    Box(Modifier.fillMaxWidth().height(if (isWide && !isShortWindow) 480.dp else 340.dp)) {
         AsyncImage(
             model = LocalImageProvider.current.url("backdrop", metadataId),
             contentDescription = null,
             contentScale = ContentScale.Crop,
+            alignment = Alignment.TopCenter,
             modifier = Modifier.fillMaxSize(),
         )
         Box(
@@ -182,68 +162,116 @@ private fun Backdrop(
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        0f to background.copy(alpha = 0.1f),
-                        0.6f to background.copy(alpha = 0.85f),
+                        0f to background.copy(alpha = topAlpha),
+                        0.4f to background.copy(alpha = topAlpha),
+                        0.7f to background.copy(alpha = 0.8f),
                         1f to background,
                     ),
                 ),
         )
+        if (isWide) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.horizontalGradient(
+                            0f to background.copy(alpha = 0.9f),
+                            0.5f to background.copy(alpha = 0.6f),
+                            1f to background.copy(alpha = 0f),
+                        ),
+                    ),
+            )
+        }
     }
 }
 
 @Composable
 private fun MediaMetadata(
     details: MediaDetailsModel,
+    resolution: String?,
     personalRating: Int?,
+    isWide: Boolean,
     onMetadataClick: (metadataId: MetadataId) -> Unit,
 ) {
-    Column {
-        TitleText(
-            text = details.title,
-            style = MaterialTheme.typography.headlineMedium,
-            onClick = details.showId?.let { showId -> { onMetadataClick(showId) } },
+    Column(verticalArrangement = Arrangement.spacedBy(Space.xxs)) {
+        details.showId?.let { showId -> Parents(details, showId, onMetadataClick) }
+        Text(
+            text = details.name,
+            style = MaterialTheme.typography.run { if (isWide) headlineLarge else headlineMedium },
+            maxLines = 3,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier.semantics { heading() },
         )
-        details.seasonTitle?.let { title ->
-            TitleText(
-                text = title,
-                style = MaterialTheme.typography.titleLarge,
-                onClick = details.seasonId?.let { seasonId -> { onMetadataClick(seasonId) } },
-            )
-        }
-        details.episodeTitle?.let { TitleText(text = it, style = MaterialTheme.typography.titleLarge, onClick = null) }
-
-        listOf(details.facts, details.genres).filter { it.isNotEmpty() }.forEach { facts ->
+        listOf(details.facts + listOfNotNull(resolution), details.genres).filter { it.isNotEmpty() }.forEach { facts ->
             Text(
-                text = facts.joinToString(" • "),
+                text = facts.joinToString(" · "),
                 color = SecondaryTextColor,
-                style = MaterialTheme.typography.bodyLarge,
+                style = MaterialTheme.typography.bodyMedium,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 4.dp),
             )
         }
-        val ownRating = personalRating?.let { RatingModel("My rating", "$it/${PersonalRating.MAX}") }
+        val ownRating = personalRating?.let { RatingModel("Your rating", "$it/${PersonalRating.MAX}") }
         val ratings = details.ratings + listOfNotNull(ownRating)
         if (ratings.isNotEmpty()) {
-            FlowRow(
-                modifier = Modifier.padding(top = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-            ) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.m)) {
                 ratings.forEach { Rating(it) }
             }
         }
     }
 }
 
+/** Where a season or episode belongs, like "Show · Season 1 · Episode 5". */
+@Composable
+private fun Parents(
+    details: MediaDetailsModel,
+    showId: MetadataId,
+    onMetadataClick: (metadataId: MetadataId) -> Unit,
+) {
+    val episodeLabel = details.episodeLabel
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+        ParentLink(details.title, onClick = { onMetadataClick(showId) })
+        // A season is the title itself.
+        details.seasonTitle?.takeIf { episodeLabel != null }?.let { seasonTitle ->
+            Separator()
+            ParentLink(seasonTitle, onClick = { onMetadataClick(details.seasonId ?: showId) })
+        }
+        if (episodeLabel != null && episodeLabel != details.name) {
+            Separator()
+            Text(episodeLabel, style = MaterialTheme.typography.titleLarge, color = SecondaryTextColor)
+        }
+    }
+}
+
+@Composable
+private fun ParentLink(
+    text: String,
+    onClick: () -> Unit,
+) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.titleLarge,
+        maxLines = 1,
+        overflow = TextOverflow.Ellipsis,
+        modifier = Modifier
+            .clip(Corners.small)
+            .keepsFocus()
+            .clickable(onClickLabel = "Open details", role = Role.Button, onClick = onClick),
+    )
+}
+
+@Composable
+private fun Separator() {
+    Text("·", Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.titleLarge, color = SecondaryTextColor)
+}
+
 @Composable
 private fun Rating(rating: RatingModel) {
     Row(
         modifier = Modifier.semantics(mergeDescendants = true) {},
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(Space.xxs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(text = rating.value, style = MaterialTheme.typography.bodyLarge)
         if (rating.isTmdb) {
             Image(
                 painter = painterResource(Res.drawable.tmdb_small),
@@ -253,288 +281,12 @@ private fun Rating(rating: RatingModel) {
         } else {
             Text(text = rating.source, color = SecondaryTextColor, style = MaterialTheme.typography.bodyMedium)
         }
+        Text(text = rating.value, style = MaterialTheme.typography.titleSmall)
     }
 }
 
-/** The title of a parent opens its page. */
-@Composable
-private fun TitleText(
-    text: String,
-    style: TextStyle,
-    onClick: (() -> Unit)?,
-    modifier: Modifier = Modifier,
-) {
-    Text(
-        text = text,
-        style = style,
-        maxLines = 3,
-        overflow = TextOverflow.Ellipsis,
-        modifier = if (onClick == null) modifier else modifier.keepsFocus().clickable(onClickLabel = "Open details", onClick = onClick),
-    )
-}
-
-@Composable
-private fun MediaActions(
-    model: MediaScreenModel.Loaded,
-    isWide: Boolean,
-    onPlayClick: (mediaLinkId: MediaLinkId) -> Unit,
-    onTrailerClick: (url: String) -> Unit,
-    share: ShareAction?,
-    onShowDevices: (() -> Unit)?,
-    modifier: Modifier = Modifier,
-) {
-    val details = model.details
-    val play = model.play
-    val isWatched = model.isWatched
-    val onSetWatched = model.onSetWatched
-    val hasPlay = play != null || model.onStartOver != null
-    val canSetWatched = isWatched != null && onSetWatched != null
-    val onPlayKey = play?.let { { onPlayClick(it.mediaLinkId) } }
-    Column(modifier.playsWithKey(onPlayKey), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        when {
-            play != null -> {
-                PlayButton(play, onPlayClick, if (isWide) Modifier.width(280.dp) else Modifier.fillMaxWidth())
-                if (details.files.size > 1) FileMenu(details.files, play.mediaLinkId, model.onSelectFile)
-            }
-
-            // Older servers don't tell whether a show has episodes.
-            details.mediaType != MediaType.TV_SHOW -> {
-                Text(
-                    text = "Not available in your library",
-                    color = SecondaryTextColor,
-                    style = MaterialTheme.typography.bodyLarge,
-                )
-            }
-        }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            model.onStartOver?.let { ActionButton("Start over", Icons.Default.Replay, it, isFirst = play == null) }
-            if (isWatched != null && onSetWatched != null) {
-                ActionButton(
-                    text = if (isWatched) "Watched" else "Mark as watched",
-                    icon = if (isWatched) Icons.Filled.CheckCircle else Icons.Outlined.CheckCircle,
-                    onClick = { onSetWatched(details.mediaId, !isWatched) },
-                    isFirst = !hasPlay,
-                    modifier = Modifier.semantics {
-                        if (isWatched) stateDescription = "Activate to mark as unwatched"
-                    },
-                )
-            }
-            model.isInWatchlist?.let { isListed ->
-                ActionButton(
-                    text = if (isListed) "In watchlist" else "Add to watchlist",
-                    icon = if (isListed) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
-                    onClick = { model.onSetInWatchlist(!isListed) },
-                    isFirst = !hasPlay && !canSetWatched,
-                    modifier = Modifier.semantics {
-                        if (isListed) stateDescription = "Activate to remove"
-                    },
-                )
-            }
-            model.personalRating?.let { RateButton(details.title, it, model.onRate) }
-            model.follow?.let { follow ->
-                ActionButton(
-                    text = if (follow.isFollowing) "Following" else "Follow",
-                    icon = if (follow.isFollowing) Icons.Filled.Notifications else Icons.Outlined.Notifications,
-                    onClick = { follow.onSetFollowing(!follow.isFollowing) },
-                    modifier = Modifier.semantics {
-                        stateDescription = if (follow.isFollowing) "Activate to stop following" else "Activate to see new episodes"
-                    },
-                )
-            }
-            model.download?.let {
-                ActionButton(it.label, if (it.isComplete) Icons.Default.DownloadDone else Icons.Default.Download, it.onClick)
-            }
-            model.keepEpisodes?.let { KeepEpisodesMenu(it) }
-            ActionButton(
-                text = "Add to playlist",
-                icon = Icons.AutoMirrored.Filled.PlaylistAdd,
-                onClick = model.onAddToPlaylist,
-                isFirst = !hasPlay && !canSetWatched && model.isInWatchlist == null,
-            )
-            model.onAddToCollection?.let { ActionButton("Add to collection", Icons.Outlined.VideoLibrary, it) }
-            details.trailerUrl?.let { url ->
-                ActionButton("Trailer", Icons.Outlined.Movie, onClick = { onTrailerClick(url) })
-            }
-            onShowDevices?.let { ActionButton("Play on or with", Icons.Default.Devices, it) }
-            share?.let { ActionButton(it.label, Icons.Default.Share, it.onClick) }
-        }
-    }
-}
-
-@Composable
-private fun RateButton(
-    title: String,
-    rating: PersonalRating,
-    onRate: (Int?) -> Unit,
-) {
-    var isRating by remember { mutableStateOf(false) }
-    ActionButton(
-        text = rating.value?.let { "Rated $it" } ?: "Rate",
-        icon = if (rating.value == null) Icons.Outlined.StarOutline else Icons.Filled.Star,
-        onClick = { isRating = true },
-        modifier = Modifier.semantics {
-            if (rating.value != null) stateDescription = "Activate to change"
-        },
-    )
-    if (isRating) RatingSheet(title, rating, onRate, onDismiss = { isRating = false })
-}
-
-@Composable
-private fun PlayButton(
-    play: PlayModel,
-    onPlayClick: (mediaLinkId: MediaLinkId) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Button(
-            onClick = { onPlayClick(play.mediaLinkId) },
-            colors = ButtonDefaults.buttonColors(contentColor = Color.White),
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).focusHighlight(isFirst = true),
-        ) {
-            Icon(
-                painter = painterResource(Res.drawable.ic_play),
-                contentDescription = null,
-                modifier = Modifier.size(20.dp),
-            )
-            Text(text = play.label, modifier = Modifier.padding(start = 8.dp))
-        }
-        play.progress?.let { WatchedProgress(it) }
-        play.remaining?.asFriendlyString()?.takeIf(String::isNotBlank)?.let { remaining ->
-            Text(
-                text = "$remaining left",
-                color = SecondaryTextColor,
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
-    }
-}
-
-@Composable
-private fun ActionButton(
-    text: String,
-    icon: ImageVector,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    isFirst: Boolean = false,
-) {
-    FilledTonalButton(
-        onClick = onClick,
-        colors = ButtonDefaults.filledTonalButtonColors(containerColor = CardColor, contentColor = Color.White),
-        contentPadding = PaddingValues(horizontal = 14.dp),
-        modifier = modifier.focusHighlight(isFirst),
-    ) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
-        Text(text = text, modifier = Modifier.padding(start = 6.dp))
-    }
-}
-
-/** Chooses how many of the next episodes are always on this device. */
-@Composable
-private fun KeepEpisodesMenu(model: KeepEpisodesModel) {
-    var isOpen by remember { mutableStateOf(false) }
-    Box {
-        ActionButton(
-            text = if (model.count == 0) "Keep episodes" else keepEpisodesLabel(model.count),
-            icon = Icons.Default.DownloadForOffline,
-            onClick = { isOpen = true },
-            modifier = Modifier.semantics { stateDescription = "Choose which episodes to keep on this device" },
-        )
-        DropdownMenu(expanded = isOpen, onDismissRequest = { isOpen = false }, containerColor = CardColor) {
-            keepEpisodesOptions(model.count).forEach { (count, label) ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .takesFocus(count == model.count)
-                        .selectable(selected = count == model.count, role = Role.RadioButton) {
-                            isOpen = false
-                            model.onSelect(count)
-                        }.padding(horizontal = 12.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    RadioButton(selected = count == model.count, onClick = null)
-                    Text(label, style = MaterialTheme.typography.titleMedium)
-                }
-            }
-        }
-    }
-}
-
-/** Chooses which of several files the main button plays. */
-@Composable
-private fun FileMenu(
-    files: List<FileModel>,
-    selected: MediaLinkId,
-    onSelectFile: (MediaLinkId) -> Unit,
-) {
-    var isOpen by remember { mutableStateOf(false) }
-    Box {
-        TextButton(
-            onClick = { isOpen = true },
-            contentPadding = PaddingValues(),
-            modifier = Modifier.keepsFocus().semantics { stateDescription = "Choose the version to play" },
-        ) {
-            Text(
-                text = files.firstOrNull { it.id == selected }?.fullLabel.orEmpty(),
-                color = Color.White,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f, fill = false),
-            )
-            Icon(Icons.Default.ArrowDropDown, contentDescription = null, tint = Color.White)
-        }
-        DropdownMenu(expanded = isOpen, onDismissRequest = { isOpen = false }, containerColor = CardColor) {
-            val editions = files.groupBy(FileModel::edition)
-            editions.forEach { (edition, versions) ->
-                if (editions.size > 1) {
-                    Text(
-                        text = edition ?: STANDARD_EDITION,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = SecondaryTextColor,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp).semantics { heading() },
-                    )
-                }
-                versions.forEach { file ->
-                    FileOption(file, isSelected = file.id == selected) {
-                        isOpen = false
-                        onSelectFile(file.id)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun FileOption(
-    file: FileModel,
-    isSelected: Boolean,
-    onSelect: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .takesFocus(isSelected)
-            .selectable(selected = isSelected, role = Role.RadioButton, onClick = onSelect)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        RadioButton(selected = isSelected, onClick = null)
-        Column(Modifier.widthIn(max = 280.dp)) {
-            Text(file.label, style = MaterialTheme.typography.titleMedium)
-            if (file.label != file.name) {
-                Text(
-                    text = file.name,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = SecondaryTextColor,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-    }
-}
+internal val MediaDetailsModel.hasSummary: Boolean
+    get() = tagline != null || overview.isNotBlank() || credits.isNotEmpty()
 
 /** The overview and the most important credits. */
 @Composable
@@ -542,13 +294,12 @@ internal fun MediaSummary(
     details: MediaDetailsModel,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(Space.xs)) {
         details.tagline?.let { tagline ->
             Text(
                 text = tagline,
                 color = SecondaryTextColor,
                 style = MaterialTheme.typography.bodyLarge.copy(fontStyle = FontStyle.Italic),
-                modifier = Modifier.padding(top = 12.dp),
             )
         }
         if (details.overview.isNotBlank()) ExpandableText(details.overview)
@@ -561,6 +312,69 @@ internal fun MediaSummary(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        if (details.credits.isNotEmpty()) Spacer(Modifier.height(16.dp))
+    }
+}
+
+/** Three lines of [text], and the rest on demand. */
+@Composable
+internal fun ExpandableText(text: String) {
+    var isExpanded by rememberSaveable(text) { mutableStateOf(false) }
+    var isCutOff by remember(text) { mutableStateOf(false) }
+    val hasMore = isCutOff || isExpanded
+    val label = if (isExpanded) "Show less" else "Show more"
+    val toggle = if (hasMore) {
+        Modifier
+            .clip(Corners.small)
+            .keepsFocus()
+            .clickable(onClickLabel = label, role = Role.Button) { isExpanded = !isExpanded }
+    } else {
+        Modifier
+    }
+    Column(Modifier.widthIn(max = 800.dp).then(toggle).animateContentSize(tween(durationMillis = 200))) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyLarge,
+            maxLines = if (isExpanded) Int.MAX_VALUE else 3,
+            overflow = TextOverflow.Ellipsis,
+            onTextLayout = { if (!isExpanded) isCutOff = it.hasVisualOverflow },
+        )
+        if (hasMore) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                color = SecondaryTextColor,
+                // The click already has this name.
+                modifier = Modifier.padding(vertical = Space.xxs).clearAndSetSemantics {},
+            )
+        }
+    }
+}
+
+/** The shape of a title while it is loading. */
+@Composable
+internal fun MediaSkeleton(modifier: Modifier = Modifier) {
+    val isWide = hasWideDetails
+    Skeleton(modifier.fillMaxSize()) {
+        Column(verticalArrangement = Arrangement.spacedBy(Space.l)) {
+            Row(
+                modifier = Modifier
+                    .padding(WindowInsets.statusBars.asPaddingValues())
+                    .padding(start = screenMargin, top = headerTop, end = screenEndMargin),
+                horizontalArrangement = Arrangement.spacedBy(Space.l),
+            ) {
+                if (isWide) {
+                    val width = headerPosterWidth
+                    SkeletonBox(Modifier.width(width).height(width / POSTER_ASPECT_RATIO))
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.m)) {
+                    SkeletonBox(Modifier.width(240.dp).height(32.dp))
+                    SkeletonBox(Modifier.width(160.dp).height(16.dp))
+                    if (isWide) SkeletonText(Modifier.widthIn(max = 800.dp))
+                    SkeletonBox((if (isWide) Modifier.width(220.dp) else Modifier.fillMaxWidth()).height(48.dp), Corners.full)
+                    if (!isWide) SkeletonText()
+                }
+            }
+            SkeletonRow()
+        }
     }
 }

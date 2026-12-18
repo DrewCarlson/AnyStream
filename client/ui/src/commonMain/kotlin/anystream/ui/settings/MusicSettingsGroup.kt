@@ -17,57 +17,40 @@
  */
 package anystream.ui.settings
 
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 import anystream.models.LoudnessMode
 import anystream.presentation.music.CROSSFADE_OPTIONS
+import anystream.presentation.music.ListensRemoval
 import anystream.presentation.music.MusicSettings
 import anystream.presentation.music.crossfadeLabel
 
 private val loudnessModes = LoudnessMode.entries.map { it to it.label }
 private val crossfades = CROSSFADE_OPTIONS.map { it to it.crossfadeLabel }
 
-/** They apply to every device of the user. */
 @Composable
-internal fun MusicSettingsRows(settings: MusicSettings) {
+internal fun MusicSettingsGroup(
+    settings: MusicSettings,
+    listensRemoval: ListensRemoval? = null,
+) {
     val preferences = settings.preferences
-    Column {
-        SettingsHeading("Music")
-        if (settings.hasFailedToSave) {
-            Text(
-                text = "Your music settings could not be saved.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
-                    .semantics { liveRegion = LiveRegionMode.Polite },
-            )
-        }
+    SettingsGroup("Music", description = "On all your devices") {
+        if (settings.hasFailedToSave) SettingsMessage("Couldn't save your music settings. Try again.", isError = true)
         ChoiceRow(
             label = "Same loudness",
-            description = "Louder tracks are played quieter",
+            description = null,
             options = loudnessModes,
             selected = preferences.loudness,
             isEnabled = !settings.isSaving,
             onSelect = { settings.onPreferencesChanged(preferences.copy(loudness = it)) },
         )
         ChoiceRow(
-            label = "Crossfade between tracks",
-            description = "Tracks of an album always follow each other without a gap",
+            label = "Crossfade",
+            description = "Albums always play without gaps",
             options = crossfades,
             selected = preferences.crossfade,
             isEnabled = !settings.isSaving,
             onSelect = { settings.onPreferencesChanged(preferences.copy(crossfade = it)) },
         )
+        listensRemoval?.let { ListensRemovalRow(it) }
     }
 }

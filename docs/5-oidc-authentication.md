@@ -88,9 +88,9 @@ New users get their provider's username (determined by `username_fields`), which
 ## Managing Users
 
 Accounts that only sign in with the provider get their permissions and password there, so AnyStream doesn't let you
-change them. You can still disable them in Settings > Account & users, which signs them out and denies further logins.
+change them. You can still disable them in Settings > Users, which signs them out and denies further logins.
 
-For linked accounts, Settings > Account & users shows the permissions for the password, and tells when the groups decide
+For linked accounts, Settings > Users shows the permissions for the password, and tells when the groups decide
 about logins with the provider. Save the permissions, also unchanged, to use them for both.
 
 Removing a user from their groups at the provider takes effect at their next login. A former administrator also loses

@@ -111,9 +111,7 @@ class CollectionScreensTest :
                 collections = listOf(collection("Best")),
             )
             ScreenFixture { MediaScreen(model, {}, {}, {}, {}) }.use { screen ->
-                screen.press(Key.DirectionDown)
-                repeat(5) { if (screen.focused != "Rated 7") screen.press(Key.DirectionRight) }
-                screen.focused shouldBe "Rated 7"
+                screen.moveTo("Rated 7", Key.DirectionRight)
                 screen.press(Key.DirectionCenter)
                 screen.focused shouldBe "7 of 10"
                 screen.press(Key.DirectionRight, times = 2)
@@ -163,10 +161,10 @@ class CollectionScreensTest :
             val filters = LibraryFilters(minRatings = listOf(70), hasCollections = true)
             val model = libraryModel.copy(filters = filters, query = query, onSaveAsCollection = {})
             ScreenFixture { LibraryScreen(model, {}, {}, {}, onCollectionsClick = { opened = it }) }.use { screen ->
-                listOf("70% or better", "4K", "Added: Last month").forEach { screen.names shouldContain "Remove filter $it" }
+                listOf("Score of 70% or better", "4K", "Added last month").forEach { screen.names shouldContain "Remove filter $it" }
                 screen.names shouldContain "Save as collection"
-                screen.press(Key.DirectionUp)
-                repeat(5) { if (screen.focused != "Collections") screen.press(Key.DirectionRight) }
+                screen.press(Key.DirectionUp, times = 2)
+                screen.moveTo("Collections", Key.DirectionRight)
                 screen.press(Key.DirectionCenter)
                 opened shouldBe libraryModel.library.id
             }

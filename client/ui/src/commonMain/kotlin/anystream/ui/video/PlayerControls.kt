@@ -18,16 +18,24 @@
 package anystream.ui.video
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Devices
-import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.FastForward
+import androidx.compose.material.icons.rounded.FastRewind
+import androidx.compose.material.icons.rounded.Forward10
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.FullscreenExit
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Replay10
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -36,28 +44,29 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import anystream.models.MediaLinkId
 import anystream.presentation.player.AdjacentEpisodes
-import anystream.ui.generated.resources.Res
-import anystream.ui.generated.resources.ic_backward
-import anystream.ui.generated.resources.ic_forward
-import anystream.ui.generated.resources.ic_pause
-import anystream.ui.generated.resources.ic_play
+import anystream.ui.theme.Corners
+import anystream.ui.theme.Space
 import anystream.ui.util.TV_MARGIN
 import anystream.ui.util.TV_SIDE_MARGIN
 import anystream.util.formatted
-import org.jetbrains.compose.resources.painterResource
 import kotlin.time.Duration
 
 internal const val PLAYBACK_OPTIONS = "Playback options"
 
 internal const val REPORT_PROBLEM = "Report a problem"
 
-private val CONTROLS_BACKGROUND = Color(0xFF181A20).copy(alpha = 0.6f)
+internal const val CLOSE_PLAYER = "Close player"
+
+private val SCRIM = Color.Black.copy(alpha = 0.8f)
+
+private val fade = tween<Float>(durationMillis = 200)
 
 /** Leaves room for a notch, rounded corners, the bars of the system and the margin of a TV. */
 @Composable
@@ -72,6 +81,10 @@ internal fun Modifier.playerPadding(
     return padding(insets.only(sides).asPaddingValues())
 }
 
+/**
+ * @param subtitle which episode it is.
+ * @param onToggleFullscreen null where the picture always fills the screen.
+ */
 @Composable
 internal fun PlayerTopBar(
     title: String?,
@@ -79,75 +92,121 @@ internal fun PlayerTopBar(
     isTelevision: Boolean,
     onShowOptions: () -> Unit,
     onClose: () -> Unit,
-    onReportProblem: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    subtitle: String? = null,
     onShowDevices: (() -> Unit)? = null,
+    isFullscreen: Boolean = false,
+    onToggleFullscreen: (() -> Unit)? = null,
 ) {
     AnimatedVisibility(
         visible = isVisible,
         modifier = modifier,
-        enter = slideInVertically { -it },
-        exit = slideOutVertically { -it },
+        enter = fadeIn(fade),
+        exit = fadeOut(fade),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(CONTROLS_BACKGROUND)
+                .background(Brush.verticalGradient(listOf(SCRIM, Color.Transparent)))
                 .playerPadding(WindowInsetsSides.Horizontal + WindowInsetsSides.Top, isTelevision)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                .padding(horizontal = Space.m)
+                .padding(top = Space.xs, bottom = Space.xl),
+            horizontalArrangement = Arrangement.spacedBy(Space.xxs),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            PlayerButton(
-                icon = rememberVectorPainter(Icons.Rounded.ArrowDropDown),
-                name = "Pause and minimize player",
-                onClick = onClose,
-                iconSize = 38.dp,
-            )
+            PlayerButton(Icons.Rounded.Close, CLOSE_PLAYER, onClick = onClose)
 
-            Text(
-                text = title.orEmpty(),
-                style = MaterialTheme.typography.titleLarge,
-                color = Color.White,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-
-            onShowDevices?.let {
-                PlayerButton(
-                    icon = rememberVectorPainter(Icons.Rounded.Devices),
-                    name = "Devices and watching together",
-                    onClick = it,
-                    iconSize = 30.dp,
+            Column(Modifier.weight(1f).padding(horizontal = Space.xs)) {
+                Text(
+                    text = title.orEmpty(),
+                    style = MaterialTheme.typography.titleLarge,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
-            }
-
-            if (onReportProblem != null) {
-                PlayerButton(
-                    icon = rememberVectorPainter(Icons.Rounded.Flag),
-                    name = REPORT_PROBLEM,
-                    onClick = onReportProblem,
-                    iconSize = 30.dp,
-                )
+                if (subtitle != null) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.8f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
 
             AirPlayButton()
-
-            PlayerButton(
-                icon = rememberVectorPainter(Icons.Rounded.Settings),
-                name = PLAYBACK_OPTIONS,
-                onClick = onShowOptions,
-                iconSize = 32.dp,
-            )
-
-            PlayerButton(
-                icon = rememberVectorPainter(Icons.Rounded.Close),
-                name = "Stop playback and close player",
-                onClick = onClose,
-                iconSize = 34.dp,
-            )
+            onShowDevices?.let { PlayerButton(Icons.Rounded.Devices, "Devices and watching together", onClick = it) }
+            PlayerButton(Icons.Rounded.Settings, PLAYBACK_OPTIONS, onClick = onShowOptions)
+            onToggleFullscreen?.let {
+                PlayerButton(
+                    icon = if (isFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+                    name = if (isFullscreen) "Leave full screen" else "Full screen",
+                    onClick = it,
+                )
+            }
         }
+    }
+}
+
+/** In the middle of the picture, where thumbs reach the buttons. Otherwise they are in the [PlayerBottomBar]. */
+@Composable
+internal fun PlayerCenterButtons(
+    playerHandle: PlayerHandle,
+    episodes: AdjacentEpisodes,
+    isVisible: Boolean,
+    playFocus: FocusRequester,
+    onSkip: (isForward: Boolean) -> Unit,
+    onPlayEpisode: (MediaLinkId) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    AnimatedVisibility(
+        visible = isVisible,
+        modifier = modifier,
+        enter = fadeIn(fade),
+        exit = fadeOut(fade),
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.3f))
+                .playerPadding(WindowInsetsSides.Horizontal, isTelevision = false)
+                .padding(horizontal = Space.m),
+        ) {
+            PlaybackButtons(playerHandle, episodes, playFocus, onSkip, onPlayEpisode, isLarge = true)
+        }
+    }
+}
+
+/** What tapping twice or more at a side has done, on that side. */
+@Composable
+internal fun SeekHint(
+    seek: TapSeek,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(Space.xxs, Alignment.CenterVertically),
+        modifier = modifier
+            // Screen readers use the buttons instead.
+            .clearAndSetSemantics {}
+            .playerPadding(WindowInsetsSides.Horizontal, isTelevision = false)
+            .padding(horizontal = Space.xl)
+            .size(112.dp)
+            .background(Color.Black.copy(alpha = 0.6f), Corners.full),
+    ) {
+        Icon(
+            imageVector = if (seek.isForward) Icons.Rounded.FastForward else Icons.Rounded.FastRewind,
+            contentDescription = null,
+            tint = Color.White,
+            modifier = Modifier.size(32.dp),
+        )
+        Text(
+            text = "${(KEY_SEEK_STEP * seek.steps).inWholeSeconds} s",
+            color = Color.White,
+            style = MaterialTheme.typography.titleLarge,
+        )
     }
 }
 
@@ -176,17 +235,17 @@ internal fun PlayerBottomBar(
     AnimatedVisibility(
         visible = isVisible,
         modifier = modifier,
-        enter = slideInVertically { it },
-        exit = slideOutVertically { it },
+        enter = fadeIn(fade),
+        exit = fadeOut(fade),
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
                 .fillMaxWidth()
-                .background(CONTROLS_BACKGROUND)
+                .background(Brush.verticalGradient(listOf(Color.Transparent, SCRIM)))
                 .playerPadding(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom, isTelevision)
-                .padding(horizontal = 16.dp)
-                .padding(bottom = 12.dp),
+                .padding(horizontal = Space.m)
+                .padding(top = Space.l, bottom = Space.s),
         ) {
             val progress by playerHandle.progressFlow.collectAsState()
             val progressPercent by playerHandle.progressPercentFlow.collectAsState()
@@ -206,7 +265,7 @@ internal fun PlayerBottomBar(
                 frameAt = remember(previews) { previews?.let { it::frameAt } },
             )
 
-            Row(Modifier.fillMaxWidth().padding(bottom = 6.dp)) {
+            Row(Modifier.fillMaxWidth().padding(bottom = Space.xxs)) {
                 TimeLabel(scrubbed?.let(duration::at) ?: progress)
                 Spacer(Modifier.weight(1f))
                 TimeLabel(duration)
@@ -238,6 +297,7 @@ private fun PlaybackButtons(
     onSkip: (isForward: Boolean) -> Unit,
     onPlayEpisode: (MediaLinkId) -> Unit,
     modifier: Modifier = Modifier,
+    isLarge: Boolean = false,
 ) {
     Row(
         modifier = modifier.widthIn(max = 420.dp).fillMaxWidth(),
@@ -250,26 +310,32 @@ private fun PlaybackButtons(
         val playerState by playerHandle.stateFlow.collectAsState()
         val isPlaying = playWhenReady && playerState != PlayerHandle.State.ENDED
         val hasOtherEpisodes = episodes != AdjacentEpisodes()
+        val skipSize = if (isLarge) 56.dp else PLAYER_BUTTON_SIZE
+        val skipIconSize = if (isLarge) 40.dp else 32.dp
 
         if (hasOtherEpisodes) EpisodeSkipButton(episodes.previous, isNext = false) { onPlayEpisode(it.mediaLinkId) }
         PlayerButton(
-            icon = painterResource(Res.drawable.ic_backward),
+            icon = Icons.Rounded.Replay10,
             name = "Go back 10 seconds",
             onClick = { onSkip(false) },
+            size = skipSize,
+            iconSize = skipIconSize,
             isEnabled = canSkipBackward,
         )
         PlayerButton(
-            icon = painterResource(if (isPlaying) Res.drawable.ic_pause else Res.drawable.ic_play),
+            icon = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
             name = if (isPlaying) "Pause" else "Play",
             onClick = playerHandle::togglePlayingOrReplay,
             modifier = Modifier.focusRequester(playFocus),
-            size = 60.dp,
-            iconSize = 42.dp,
+            size = if (isLarge) 72.dp else 60.dp,
+            iconSize = if (isLarge) 56.dp else 44.dp,
         )
         PlayerButton(
-            icon = painterResource(Res.drawable.ic_forward),
+            icon = Icons.Rounded.Forward10,
             name = "Go forward 10 seconds",
             onClick = { onSkip(true) },
+            size = skipSize,
+            iconSize = skipIconSize,
             isEnabled = canSkipForward,
         )
         if (hasOtherEpisodes) EpisodeSkipButton(episodes.next, isNext = true) { onPlayEpisode(it.mediaLinkId) }

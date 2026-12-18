@@ -45,6 +45,9 @@ class CursorPager<T, C>(
     private var cursor: C? = null
     private var pagesLoaded = 0
 
+    /** What was changed while a page is loaded, which the answer of the server may not contain. */
+    private val changes = MutableStateFlow<List<(List<T>) -> List<T>>>(emptyList())
+
     suspend fun clear() =
         mutex.withLock {
             cursor = null
@@ -59,12 +62,13 @@ class CursorPager<T, C>(
         if (pagesLoaded <= 1) refresh()
     }
 
-    fun update(transform: (T) -> T) {
-        mutableState.update { it.copy(items = it.items.map(transform)) }
-    }
+    fun update(transform: (T) -> T) = change { it.map(transform) }
 
-    fun remove(predicate: (T) -> Boolean) {
-        mutableState.update { it.copy(items = it.items.filterNot(predicate)) }
+    fun remove(predicate: (T) -> Boolean) = change { it.filterNot(predicate) }
+
+    private fun change(transform: (List<T>) -> List<T>) {
+        if (mutableState.value.loading) changes.update { it + transform }
+        mutableState.update { it.copy(items = transform(it.items)) }
     }
 
     suspend fun loadMore() = load(refresh = false)
@@ -72,7 +76,8 @@ class CursorPager<T, C>(
     private suspend fun load(refresh: Boolean) =
         mutex.withLock {
             if (!refresh && pagesLoaded > 0 && cursor == null) return@withLock
-            mutableState.value = mutableState.value.copy(loading = true, failed = false)
+            changes.value = emptyList()
+            mutableState.update { it.copy(loading = true, failed = false) }
             try {
                 var next = if (refresh) null else cursor
                 val rows = if (refresh) mutableListOf() else mutableState.value.items.toMutableList()
@@ -88,14 +93,22 @@ class CursorPager<T, C>(
                 }
                 cursor = next
                 pagesLoaded = count
-                mutableState.value = PagingState(items = rows, hasMore = next != null)
+                mutableState.update {
+                    PagingState(
+                        items = changes.value.fold<_, List<T>>(rows) { items, change -> change(items) },
+                        loading = true,
+                        hasMore =
+                            next != null,
+                    )
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Throwable) {
                 // Browsers report a lost connection as an error.
-                mutableState.value = mutableState.value.copy(failed = true)
+                mutableState.update { it.copy(failed = true) }
             } finally {
-                mutableState.value = mutableState.value.copy(loading = false)
+                mutableState.update { it.copy(loading = false) }
+                changes.value = emptyList()
             }
         }
 }

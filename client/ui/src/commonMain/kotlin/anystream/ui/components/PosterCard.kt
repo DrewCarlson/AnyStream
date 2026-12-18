@@ -33,8 +33,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlayCircle
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -59,10 +59,10 @@ import androidx.compose.ui.unit.dp
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.UserMediaState
-import anystream.models.asFriendlyString
 import anystream.presentation.media.MediaCardModel
 import anystream.presentation.media.description
 import anystream.ui.theme.AppTheme
+import anystream.ui.theme.Corners
 import anystream.ui.util.LocalImageProvider
 import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.focusHighlight
@@ -71,7 +71,7 @@ import anystream.ui.util.windowSize
 
 internal const val POSTER_ASPECT_RATIO = .664f
 
-private val cardShape = RoundedCornerShape(6.dp)
+private val cardShape = Corners.small
 internal val scrimColor = Color(0xB3000000)
 
 /**
@@ -164,10 +164,6 @@ internal fun WatchingCard(
     } else {
         card.mediaLinkId?.let { { onPlayClick(it) } }
     }
-    val remaining = card.remaining
-        ?.asFriendlyString()
-        ?.takeIf(String::isNotBlank)
-        ?.let { "$it left" }
     Column(
         modifier = modifier.width(width),
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -182,7 +178,7 @@ internal fun WatchingCard(
                 .playsWithKey(onPlay)
                 .cardClickable(
                     title = card.title,
-                    subtitle = listOfNotNull(card.subtitle, remaining).joinToString().ifEmpty { null },
+                    subtitle = card.facts.joinToString().ifEmpty { null },
                     state = card.state,
                     onClick = onPlay,
                     onClickLabel = if (card.state?.progress == null) "Play" else "Resume",
@@ -210,7 +206,7 @@ internal fun WatchingCard(
                 modifier = Modifier.fillMaxSize(),
             )
             Icon(
-                imageVector = Icons.Default.PlayArrow,
+                imageVector = Icons.Rounded.PlayArrow,
                 contentDescription = null,
                 tint = Color.White,
                 modifier = Modifier
@@ -220,7 +216,7 @@ internal fun WatchingCard(
             )
             WatchedOverlay(card.state)
         }
-        CardCaption(card.title, listOfNotNull(card.subtitle, remaining), onMenuClick)
+        CardCaption(card.title, listOfNotNull(card.shortFacts), onMenuClick)
     }
 }
 

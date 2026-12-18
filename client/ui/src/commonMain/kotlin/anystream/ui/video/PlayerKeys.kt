@@ -188,7 +188,7 @@ internal class PlayerKeys(
 
 /** How long to wait for another key before seeking. */
 internal val KEY_SEEK_DELAY = 600.milliseconds
-private val KEY_SEEK_STEP = 10.seconds
+internal val KEY_SEEK_STEP = 10.seconds
 private const val MAX_KEY_SEEK_STEPS = 6
 
 /** How often a held key moves the position, and after how many times it moves it further. */

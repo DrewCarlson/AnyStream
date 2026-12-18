@@ -72,7 +72,10 @@ nav:
     - Plugins: development/plugins.md
     - Subtitles in Streams: development/subtitles-in-streams.md
     - App Layouts: development/app-layouts.md
+    - Web Design: development/web-design.md
+    - App Design: development/app-design.md
     - Automatic Quality: development/automatic-quality.md
+    - DASH: development/dash.md
     - Hardware Conversion: development/hardware-conversion.md
     - Devices and Groups: development/devices-and-groups.md
     - Books: development/books.md

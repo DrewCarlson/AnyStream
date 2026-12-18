@@ -38,7 +38,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
@@ -52,13 +52,12 @@ internal val PLAYER_BUTTON_SIZE = 48.dp
 /** @param isEnabled the button stays focusable without it, a remote control would lose its place. */
 @Composable
 internal fun PlayerButton(
-    icon: Painter,
+    icon: ImageVector,
     name: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    iconModifier: Modifier = Modifier,
     size: Dp = PLAYER_BUTTON_SIZE,
-    iconSize: Dp = 24.dp,
+    iconSize: Dp = 28.dp,
     isEnabled: Boolean = true,
 ) {
     Box(
@@ -74,10 +73,10 @@ internal fun PlayerButton(
             },
     ) {
         Icon(
-            painter = icon,
+            imageVector = icon,
             contentDescription = null,
             tint = Color.White,
-            modifier = iconModifier.alpha(if (isEnabled) 0.9f else 0.4f).size(iconSize),
+            modifier = Modifier.alpha(if (isEnabled) 1f else 0.4f).size(iconSize),
         )
     }
 }

@@ -72,7 +72,9 @@ import anystream.presentation.problem.ProblemReportsScreenModel
 import anystream.presentation.profile.ProfileScreenModel
 import anystream.presentation.profile.ProfilesScreenModel
 import anystream.presentation.search.SearchScreenModel
+import anystream.presentation.settings.HomeSettingsScreenModel
 import anystream.presentation.settings.PlaybackSettingsScreenModel
+import anystream.presentation.settings.SubtitleSettingsScreenModel
 import anystream.presentation.stats.StatsScreenModel
 import anystream.presentation.welcome.WelcomeScreenModel
 import anystream.routing.Routes
@@ -114,6 +116,7 @@ import anystream.ui.profile.ProfilesScreen
 import anystream.ui.profile.StatsScreen
 import anystream.ui.search.SearchScreen
 import anystream.ui.settings.AutomaticQualityRow
+import anystream.ui.settings.HomeSettingsScreen
 import anystream.ui.settings.LeaveActionRow
 import anystream.ui.settings.MaxQualityRow
 import anystream.ui.settings.MobileQualityRow
@@ -121,7 +124,7 @@ import anystream.ui.settings.PlaybackSettingsScreen
 import anystream.ui.settings.RefreshRateRow
 import anystream.ui.settings.SkipModeRow
 import anystream.ui.settings.StillWatchingRow
-import anystream.ui.settings.SubtitleStyleSettings
+import anystream.ui.settings.SubtitleSettingsScreen
 import anystream.ui.settings.ThemeMusicRow
 import anystream.ui.theme.AppTheme
 import anystream.ui.together.InvitationDialog
@@ -326,8 +329,10 @@ fun App(
                         modifier = Modifier
                             .then(
                                 when (appUiModel.screen) {
-                                    // Video can't be drawn into the layer that is recorded for blurring.
+                                    // Videos and web pages can't be drawn into the layer that is recorded for blurring.
                                     is VideoPlayerModel -> Modifier
+
+                                    is BookReaderScreenModel -> Modifier.windowInsetsPadding(sideInsets)
 
                                     is PairingScannerScreenModel -> Modifier.hazeSource(hazeState)
 
@@ -455,6 +460,7 @@ private fun DisplayScreenModel(
                     musicPlayer.continueBook(bookId, onFailure = { appUiModel.navigate(Routes.Audiobook(bookId)) })
                 },
                 onBookClick = { appUiModel.navigate(Routes.Book(it)) },
+                onSettingsClick = { appUiModel.navigate(Routes.HomeSettings) },
                 scrollToTopRequests = scrollToTopRequests,
             )
         }
@@ -569,6 +575,16 @@ private fun DisplayScreenModel(
             )
         }
 
+        is HomeSettingsScreenModel -> {
+            HomeSettingsScreen(
+                model = screenModel,
+                modifier = Modifier
+                    .padding(padding)
+                    .consumeWindowInsets(padding),
+                onBackClick = { appUiModel.goBack() },
+            )
+        }
+
         is PlaybackSettingsScreenModel -> {
             PlaybackSettingsScreen(
                 model = screenModel,
@@ -587,8 +603,18 @@ private fun DisplayScreenModel(
                     LeaveActionRow()
                     RefreshRateRow()
                     ThemeMusicRow()
-                    SubtitleStyleSettings(LocalAppGraph.current.client.playbackPreferences.subtitles)
                 },
+            )
+        }
+
+        is SubtitleSettingsScreenModel -> {
+            SubtitleSettingsScreen(
+                model = screenModel,
+                preferences = LocalAppGraph.current.client.playbackPreferences.subtitles,
+                modifier = Modifier
+                    .padding(padding)
+                    .consumeWindowInsets(padding),
+                onBackClick = { appUiModel.goBack() },
             )
         }
 
@@ -713,6 +739,7 @@ private fun DisplayScreenModel(
                     .padding(topPadding)
                     .consumeWindowInsets(topPadding),
                 title = "Music playlists",
+                emptyMessage = "Playlists keep tracks together in the order you like.",
                 onPlaylistClick = { appUiModel.navigate(Routes.MusicPlaylist(it)) },
                 onBackClick = { appUiModel.goBack() },
             )
@@ -862,6 +889,7 @@ private fun DisplayScreenModel(
                 onAudiobookClick = { appUiModel.navigate(Routes.Audiobook(it)) },
                 onPlayTrackClick = { musicPlayer.play(listOf(it)) },
                 onBookClick = { appUiModel.navigate(Routes.Book(it)) },
+                onLibraryClick = { appUiModel.navigate(Routes.Library(it)) },
                 scrollToTopRequests = scrollToTopRequests,
             )
         }

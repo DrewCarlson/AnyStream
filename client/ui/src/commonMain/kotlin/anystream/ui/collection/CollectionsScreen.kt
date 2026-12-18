@@ -20,17 +20,13 @@ package anystream.ui.collection
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -41,22 +37,26 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import anystream.models.CollectionId
 import anystream.models.MediaCollection
 import anystream.presentation.collection.CollectionPickerModel
 import anystream.presentation.collection.CollectionsScreenModel
 import anystream.presentation.collection.sizeLabel
+import anystream.ui.components.EmptyState
+import anystream.ui.components.ErrorState
 import anystream.ui.components.MessageBar
+import anystream.ui.components.RoundIconButton
 import anystream.ui.components.ScreenHeader
-import anystream.ui.components.StatusScreen
+import anystream.ui.components.Skeleton
+import anystream.ui.components.SkeletonGrid
 import anystream.ui.components.TextFieldKeys
+import anystream.ui.components.minCoverCardWidth
 import anystream.ui.components.navigationBarHeight
+import anystream.ui.music.CoverGrid
 import anystream.ui.playlist.ListPicker
+import anystream.ui.theme.Space
 import anystream.ui.util.arrowKeys
-import anystream.ui.util.keepsFocus
 import anystream.ui.util.takesFocus
-import anystream.ui.util.windowSize
 
 @Composable
 fun CollectionsScreen(
@@ -68,19 +68,18 @@ fun CollectionsScreen(
     var isCreating by rememberSaveable { mutableStateOf(false) }
     val loaded = model as? CollectionsScreenModel.Loaded
     val onCreate = loaded?.onCreate
+    val startCreating = { isCreating = true }.takeIf { onCreate != null }
     Box(modifier.fillMaxSize()) {
         Column {
             ScreenHeader("Collections", onBackClick) {
-                if (onCreate != null) {
-                    IconButton(onClick = { isCreating = true }, modifier = Modifier.keepsFocus(isFirst = loaded.collections.isEmpty())) {
-                        Icon(Icons.Default.Add, contentDescription = "New collection")
-                    }
+                if (startCreating != null && loaded?.collections?.isNotEmpty() == true) {
+                    RoundIconButton(Icons.Rounded.Add, "New collection", startCreating, isFilled = false)
                 }
             }
             when (model) {
-                CollectionsScreenModel.Loading -> StatusScreen()
-                is CollectionsScreenModel.LoadingFailed -> StatusScreen(message = model.message, onRetry = model.onRetry)
-                is CollectionsScreenModel.Loaded -> CollectionGrid(model.collections, onCollectionClick)
+                CollectionsScreenModel.Loading -> Skeleton { SkeletonGrid(aspectRatio = 16f / 9f, minCardWidth = minCoverCardWidth) }
+                is CollectionsScreenModel.LoadingFailed -> ErrorState(model.message, model.onRetry)
+                is CollectionsScreenModel.Loaded -> CollectionGrid(model.collections, onCollectionClick, startCreating)
             }
         }
         MessageBar(
@@ -96,19 +95,18 @@ fun CollectionsScreen(
 private fun CollectionGrid(
     collections: List<MediaCollection>,
     onCollectionClick: (CollectionId) -> Unit,
+    onCreateClick: (() -> Unit)?,
 ) {
     if (collections.isEmpty()) {
-        StatusScreen(message = "No collections yet. Movies that belong together show up here on their own.")
+        EmptyState(
+            message = "No collections yet. Movies that belong together show up here on their own.",
+            icon = Icons.Rounded.VideoLibrary,
+            actionLabel = "New collection",
+            onAction = onCreateClick,
+        )
         return
     }
-    val size = windowSize
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(size.posterWidth),
-        modifier = Modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(size.cardSpacing + 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(size.cardSpacing),
-        contentPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 8.dp + navigationBarHeight()),
-    ) {
+    CoverGrid(minCardWidth = minCoverCardWidth) {
         itemsIndexed(collections, key = { _, collection -> collection.id.value }) { index, collection ->
             CollectionCard(collection, { onCollectionClick(collection.id) }, Modifier.animateItem(), isFirst = index == 0)
         }
@@ -131,7 +129,7 @@ internal fun CollectionDialog(
         modifier = Modifier.arrowKeys(),
         title = { Text(title) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.s)) {
                 TextFieldKeys { keys, isReadOnly ->
                     OutlinedTextField(
                         value = newName,
@@ -172,6 +170,7 @@ internal fun CollectionDialog(
 internal fun CollectionPicker(model: CollectionPickerModel) {
     ListPicker(
         title = "Add to collection",
+        icon = Icons.Rounded.VideoLibrary,
         newLabel = "New collection",
         loadingLabel = "Loading collections",
         lists = model.collections,

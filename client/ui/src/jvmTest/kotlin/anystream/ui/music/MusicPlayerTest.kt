@@ -182,6 +182,17 @@ class MusicPlayerTest :
             }
         }
 
+        test("a track that is still to come can be played at once") {
+            Fixture().run {
+                player.play(tracks)
+                player.jumpTo(2)
+                state?.queue?.current?.title shouldBe "c"
+                state?.queue?.upcoming shouldBe emptyList()
+                player.previous()
+                state?.queue?.current?.title shouldBe "b"
+            }
+        }
+
         test("loud tracks are played quieter") {
             Fixture().run {
                 player.play(listOf(tracks[0].copy(loudness = TrackLoudness(trackGain = -6.0)), tracks[1]))
@@ -314,6 +325,14 @@ class MusicPlayerTest :
                 handle.calls shouldContainExactly listOf("load one")
                 state?.isPlaying shouldBe false
                 player.togglePlaying()
+                handle.calls.last() shouldBe "load two"
+
+                // The buttons of the system do the same.
+                player.playBook(book)
+                player.sleepTimer.choose(SleepTime.END)
+                end()
+                handle.calls.last() shouldBe "load one"
+                handle.nowPlaying?.onPlayAtEnd?.invoke()
                 handle.calls.last() shouldBe "load two"
             }
         }

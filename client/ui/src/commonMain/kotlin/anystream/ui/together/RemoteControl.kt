@@ -67,6 +67,8 @@ import anystream.models.api.PlayerCommand
 import anystream.models.api.RemoteDevice
 import anystream.models.api.RemotePlayer
 import anystream.ui.components.SecondaryLabelColor
+import anystream.ui.components.SheetTitle
+import anystream.ui.theme.colors
 import anystream.ui.util.leavesUpAndDown
 import anystream.ui.util.takesFocus
 import anystream.util.formatted
@@ -175,7 +177,9 @@ private fun Volume(
     onChange: (Float) -> Unit,
 ) {
     var chosen by remember { mutableStateOf<Float?>(null) }
-    LaunchedEffect(chosen) {
+    var isDragging by remember { mutableStateOf(false) }
+    LaunchedEffect(isDragging, chosen) {
+        if (isDragging || chosen == null) return@LaunchedEffect
         delay(ANSWER_TIME)
         chosen = null
     }
@@ -183,8 +187,14 @@ private fun Volume(
         Text("Volume", style = MaterialTheme.typography.labelLarge, color = SecondaryLabelColor)
         Slider(
             value = chosen ?: volume,
-            onValueChange = { chosen = it },
-            onValueChangeFinished = { chosen?.let(onChange) },
+            onValueChange = {
+                isDragging = true
+                chosen = it
+            },
+            onValueChangeFinished = {
+                isDragging = false
+                chosen?.let(onChange)
+            },
             modifier = Modifier.leavesUpAndDown().semantics { contentDescription = "Volume" },
         )
     }
@@ -258,7 +268,7 @@ internal fun RemotePlayerBar(
 ) {
     val device = devices.devices.filter { it.player != null }.maxByOrNull { it.player?.isPlaying == true } ?: return
     val player = device.player ?: return
-    Surface(color = Color(0xFF1F222A), contentColor = Color.White, modifier = modifier.fillMaxWidth()) {
+    Surface(color = colors.surfaceContainer, contentColor = Color.White, modifier = modifier.fillMaxWidth()) {
         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = 8.dp)) {
             Row(
                 modifier = Modifier

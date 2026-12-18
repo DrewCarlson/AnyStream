@@ -25,12 +25,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Forward30
-import androidx.compose.material.icons.filled.Remove
-import androidx.compose.material.icons.filled.Replay30
-import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Forward30
+import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.Replay30
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -42,7 +44,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -58,14 +59,20 @@ import anystream.presentation.audiobook.speedLabel
 import anystream.presentation.player.SleepTime
 import anystream.presentation.player.detail
 import anystream.ui.components.SecondaryLabelColor
+import anystream.ui.components.SectionHeader
 import anystream.ui.media.ChoiceGroup
 import anystream.ui.music.ControlButton
-import anystream.ui.music.Cover
+import anystream.ui.music.LargeCover
 import anystream.ui.music.MusicPlayer
 import anystream.ui.music.MusicPlayerState
 import anystream.ui.music.PlayPauseButton
+import anystream.ui.music.PlayerButtons
+import anystream.ui.music.PlayerLayout
+import anystream.ui.music.PlayerTitle
 import anystream.ui.music.SeekBar
+import anystream.ui.theme.Space
 import anystream.ui.util.isShortWindow
+import anystream.ui.util.screenMargin
 import anystream.ui.util.takesFocus
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
@@ -85,9 +92,9 @@ internal fun SkipButton(
     isForward: Boolean,
 ) {
     if (isForward) {
-        ControlButton(Icons.Default.Forward30, "Forward 30 seconds", onClick = { player.skip(AUDIOBOOK_SKIP) })
+        ControlButton(Icons.Rounded.Forward30, "Forward 30 seconds", onClick = { player.skip(AUDIOBOOK_SKIP) })
     } else {
-        ControlButton(Icons.Default.Replay30, "Back 30 seconds", onClick = { player.skip(-AUDIOBOOK_SKIP) })
+        ControlButton(Icons.Rounded.Replay30, "Back 30 seconds", onClick = { player.skip(-AUDIOBOOK_SKIP) })
     }
 }
 
@@ -101,57 +108,33 @@ internal fun ColumnScope.BookPlayer(
 ) {
     val book = content.book
     val chapter = player.playingChapter(content)
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Cover(book.coverId, if (isShortWindow) 140.dp else 220.dp)
-        Text(
-            text = book.title,
-            style = MaterialTheme.typography.headlineSmall,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = 16.dp).semantics { heading() },
-        )
-        TextButton(onClick = { onBookClick(book.id) }) {
-            Text(book.authorNames.ifEmpty { "Open audiobook" }, textAlign = TextAlign.Center)
-        }
-        if (chapter >= 0) Text(content.chapterTitle(chapter), textAlign = TextAlign.Center)
-        state.errorMessage?.let {
-            Text(
-                text = it,
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-            )
+    PlayerLayout(isPictureAside = isShortWindow, picture = { LargeCover(book.coverId) }) {
+        PlayerTitle(book.title, book.authorNames.ifEmpty { "Open audiobook" }, state.errorMessage, onLinkClick = { onBookClick(book.id) })
+        if (chapter >= 0) {
+            Text(content.chapterTitle(chapter), style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
         }
         SeekBar(player, Modifier.widthIn(max = 480.dp))
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (chapter >= 0) ControlButton(Icons.Default.SkipPrevious, "Previous chapter", onClick = player::previousChapter)
+        PlayerButtons {
+            if (chapter >= 0) ControlButton(Icons.Rounded.SkipPrevious, "Previous chapter", onClick = player::previousChapter)
             SkipButton(player, isForward = false)
-            PlayPauseButton(player, state, Modifier.takesFocus())
+            PlayPauseButton(player, state, Modifier.takesFocus(), isLarge = true)
             SkipButton(player, isForward = true)
             if (chapter >= 0) {
                 ControlButton(
-                    icon = Icons.Default.SkipNext,
+                    icon = Icons.Rounded.SkipNext,
                     label = "Next chapter",
                     isEnabled = chapter < content.chapters.lastIndex,
                     onClick = player::nextChapter,
                 )
             }
         }
-        SpeedButtons(content.speed, player::setSpeed)
-        SleepChoice(player)
-        TextButton(onClick = player::stop) { Text("Close the player") }
+        Row(horizontalArrangement = Arrangement.spacedBy(Space.l), verticalAlignment = Alignment.CenterVertically) {
+            SpeedButtons(content.speed, player::setSpeed)
+            ControlButton(Icons.Rounded.Stop, "Close the player", onClick = player::stop)
+        }
     }
-    if (content.chapters.isNotEmpty()) {
-        Text(
-            text = "Chapters",
-            style = MaterialTheme.typography.titleLarge,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).semantics { heading() },
-        )
-    }
+    SleepChoice(player)
+    if (content.chapters.isNotEmpty()) SectionHeader("Chapters")
     content.chapters.forEachIndexed { index, item ->
         ChapterRow(content.chapterTitle(index), item.duration, isPlaying = index == chapter, onClick = { player.seekTo(item.start) })
     }
@@ -165,22 +148,23 @@ private fun SpeedButtons(
     val slower = speed.nextAudiobookSpeed(isFaster = false)
     val faster = speed.nextAudiobookSpeed(isFaster = true)
     Row(verticalAlignment = Alignment.CenterVertically) {
-        ControlButton(Icons.Default.Remove, "Slower", isEnabled = slower != null, onClick = { slower?.let(onSpeedChange) })
+        ControlButton(Icons.Rounded.Remove, "Slower", isEnabled = slower != null, onClick = { slower?.let(onSpeedChange) })
         TextButton(
             onClick = { onSpeedChange(1f) },
+            colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
             modifier = Modifier.semantics {
                 contentDescription = "Speed ${speed.speedLabel}, back to normal"
                 liveRegion = LiveRegionMode.Polite
             },
         ) { Text(speed.speedLabel, style = MaterialTheme.typography.titleMedium) }
-        ControlButton(Icons.Default.Add, "Faster", isEnabled = faster != null, onClick = { faster?.let(onSpeedChange) })
+        ControlButton(Icons.Rounded.Add, "Faster", isEnabled = faster != null, onClick = { faster?.let(onSpeedChange) })
     }
 }
 
 @Composable
 private fun SleepChoice(player: MusicPlayer) {
     val sleep by player.sleepTimer.state.collectAsState()
-    Column(Modifier.fillMaxWidth()) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = screenMargin, vertical = Space.s)) {
         ChoiceGroup(
             title = "Sleep timer",
             options = listOf<Pair<SleepTime?, String>>(null to "Off") + SleepTime.entries.map { it to it.audiobookLabel },

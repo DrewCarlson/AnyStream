@@ -24,7 +24,6 @@ import anystream.models.CreditJob
 import anystream.models.CrewCredit
 import anystream.models.HDR_TRANSFERS
 import anystream.models.MediaExtras
-import anystream.models.MediaLink
 import anystream.models.MediaLinkId
 import anystream.models.MediaType
 import anystream.models.MetadataId
@@ -59,7 +58,8 @@ data class MediaDetailsModel(
     val title: String,
     /** Like "Season 2", null for movies and shows. */
     val seasonTitle: String? = null,
-    /** Like "Episode 5 - Name". */
+    /** Like "Episode 5", null for everything else. */
+    val episodeLabel: String? = null,
     val episodeTitle: String? = null,
     /** The parents, null when this is one itself. */
     val showId: MetadataId? = null,
@@ -82,7 +82,10 @@ data class MediaDetailsModel(
     val files: List<FileModel> = emptyList(),
     /** Trailers and the like in the library, only for movies and shows. */
     val bonusFiles: List<BonusFile> = emptyList(),
-)
+) {
+    /** What the page itself is about, without its parents. */
+    val name: String get() = episodeTitle ?: seasonTitle ?: title
+}
 
 data class RatingModel(
     val source: String,
@@ -118,6 +121,8 @@ data class FileModel(
     val subtitles: List<String>,
     /** Like "Director's Cut", null when the name of the file doesn't tell. */
     val edition: String? = null,
+    /** Like "4K HDR", null when it isn't known. */
+    val resolution: String? = null,
 ) {
     val label: String get() = summary.ifEmpty { name }
 
@@ -139,7 +144,10 @@ private const val TMDB = "TMDB"
 
 /** @param today where the user is. */
 fun MediaLookupResponse.toDetails(
-    today: LocalDate = Clock.System.now().toLocalDateTime(TimeZoneContext.System.currentTimeZone()).date,
+    today: LocalDate = Clock.System
+        .now()
+        .toLocalDateTime(TimeZoneContext.System.currentTimeZone())
+        .date,
 ): MediaDetailsModel =
     when (this) {
         is MovieResponse -> {
@@ -240,7 +248,8 @@ fun MediaLookupResponse.toDetails(
                 mediaType = MediaType.TV_EPISODE,
                 title = show.name,
                 seasonTitle = if (episode.seasonNumber == 0) "Specials" else "Season ${episode.seasonNumber}",
-                episodeTitle = "Episode ${episode.number} - ${episode.name}",
+                episodeLabel = "Episode ${episode.number}",
+                episodeTitle = episode.name.ifBlank { "Episode ${episode.number}" },
                 showId = show.id,
                 seasonId = episode.seasonId,
                 overview = episode.overview,
@@ -382,12 +391,13 @@ private fun MediaLookupResponse.files(): List<FileModel> =
         val streams = streamEncodings[link.id].orEmpty()
         val video = streams.filter { it.type == StreamEncodingType.VIDEO }
         val mainVideo = video.firstOrNull(StreamEncoding::default) ?: video.firstOrNull()
+        val resolution = mainVideo?.resolutionLabel()
         FileModel(
             id = link.id,
             name = link.filename,
             summary = listOfNotNull(
                 link.versionLabel,
-                mainVideo?.resolutionLabel(),
+                resolution,
                 mainVideo?.codecName?.uppercase(),
                 link.sizeBytes?.toSizeString(),
             ).joinToString(" · "),
@@ -399,6 +409,7 @@ private fun MediaLookupResponse.files(): List<FileModel> =
                 SubtitleTrack(stream.id.value, stream.codecName, stream.language, stream.title).label
             },
             edition = link.edition,
+            resolution = resolution,
         )
     }
 

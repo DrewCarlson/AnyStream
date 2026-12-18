@@ -31,6 +31,6 @@ val CreateSessionResponse.Error.message: String
             codeError != null -> "Wrong code. Each code only works once."
             retryAfter != null -> tooManyAttemptsMessage(retryAfter.seconds)
             usernameError != null || passwordError != null -> "Wrong username or password."
-            else -> "Something went wrong signing in."
+            else -> "Couldn't sign you in. Try again."
         }
     }

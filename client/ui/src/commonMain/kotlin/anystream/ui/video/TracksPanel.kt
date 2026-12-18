@@ -24,10 +24,14 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
@@ -37,10 +41,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.ZeroCornerSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -62,9 +67,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.onClick
-import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import anystream.client.AUTOMATIC_QUALITY
@@ -76,16 +79,22 @@ import anystream.presentation.player.PLAYBACK_SPEEDS
 import anystream.presentation.player.SleepTime
 import anystream.presentation.player.SleepTimer
 import anystream.presentation.player.detail
+import anystream.ui.theme.Corners
+import anystream.ui.theme.Space
+import anystream.ui.theme.colors
 import kotlin.time.Duration
 
 private val COLUMNS_WIDTH = 800.dp
+
+/** Below it the options are a sheet at the bottom. */
+private val DIALOG_WIDTH = 600.dp
 
 /**
  * Lets the user choose the audio, the subtitles, the sound, the quality, the speed and when to pause.
  *
  * @param isNightModeOn null when it can't be changed.
  * @param audioDelay null when the sound can't be moved.
- * @param takesFocus for a keyboard or remote control, which continue in the panel then.
+ * @param takesFocus for a keyboard or remote control, which continue in the panel then and leave it with their own key.
  */
 @Composable
 internal fun TracksPanel(
@@ -107,6 +116,7 @@ internal fun TracksPanel(
     onSelectSleep: (SleepTime?) -> Unit,
     onClose: () -> Unit,
     onFindSubtitles: () -> Unit = {},
+    onReportProblem: (() -> Unit)? = null,
 ) {
     @Suppress("DEPRECATION")
     BackHandler(onBack = onClose)
@@ -122,20 +132,8 @@ internal fun TracksPanel(
             .onFocusChanged { hasFocus = it.hasFocus }
             .background(Color.Black.copy(alpha = 0.6f)),
     ) {
-        // Behind the panel, because screen readers would see a button around it as one element.
-        Box(
-            Modifier
-                .matchParentSize()
-                .pointerInput(Unit) { detectTapGestures { currentOnClose() } }
-                .semantics {
-                    contentDescription = "Close"
-                    role = Role.Button
-                    onClick {
-                        onClose()
-                        true
-                    }
-                },
-        )
+        // Behind the panel, because screen readers would see a button around it as one element. They use the one in the panel.
+        Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures { currentOnClose() } })
         // Unknown while it loads and for older servers.
         val hasTracks = tracks.audio.isNotEmpty() || tracks.subtitles.isNotEmpty()
         val nightMode = @Composable { if (isNightModeOn != null) NightMode(isNightModeOn, onNightModeChange) }
@@ -148,47 +146,85 @@ internal fun TracksPanel(
             }
             Speeds(speed, if (hasTracks) null else firstFocus, onSelectSpeed)
             SleepTimes(sleep, onSelectSleep)
-        }
-        val panel = Modifier
-            .windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(24.dp)
-            .widthIn(max = if (hasTracks) 960.dp else 480.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color(0xFF181A20))
-            // Taps between the tracks don't close it.
-            .pointerInput(Unit) { detectTapGestures {} }
-            .padding(12.dp)
-        if (hasTracks && maxWidth >= COLUMNS_WIDTH) {
-            Row(panel, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    AudioTracks(tracks, firstFocus, onSelectAudio)
-                    nightMode()
-                    audioTiming()
-                }
-                Column(
-                    modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    SubtitleTracks(tracks, onSelectSubtitles, onFindSubtitles)
-                    subtitleTiming()
-                }
-                Column(
-                    modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) { otherOptions() }
+            if (onReportProblem != null) {
+                OptionRow(
+                    label = REPORT_PROBLEM,
+                    detail = null,
+                    isSelected = false,
+                    modifier = Modifier.clickable(role = Role.Button, onClick = onReportProblem),
+                )
             }
+        }
+        val panel = if (maxWidth < DIALOG_WIDTH) {
+            Modifier
+                .align(Alignment.BottomCenter)
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
+                .padding(top = Space.xxl)
+                .clip(Corners.large.copy(bottomStart = ZeroCornerSize, bottomEnd = ZeroCornerSize))
+                .background(colors.surfaceContainer)
+                .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
         } else {
-            Column(panel.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (hasTracks) {
-                    AudioTracks(tracks, firstFocus, onSelectAudio)
-                    nightMode()
-                    audioTiming()
-                    SubtitleTracks(tracks, onSelectSubtitles, onFindSubtitles)
-                    subtitleTiming()
+            Modifier
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(Space.m)
+                .widthIn(max = if (hasTracks) 960.dp else 480.dp)
+                .clip(Corners.large)
+                .background(colors.surfaceContainer)
+        }
+        Column(
+            // Taps between the tracks don't close it.
+            modifier = panel.pointerInput(Unit) { detectTapGestures {} }.padding(Space.s),
+        ) {
+            PanelHeader(onClose.takeUnless { takesFocus })
+            val columnSpacing = Arrangement.spacedBy(Space.s)
+            if (hasTracks && this@BoxWithConstraints.maxWidth >= COLUMNS_WIDTH) {
+                Row(Modifier.weight(1f, fill = false), horizontalArrangement = columnSpacing) {
+                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = columnSpacing) {
+                        AudioTracks(tracks, firstFocus, onSelectAudio)
+                        nightMode()
+                        audioTiming()
+                    }
+                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = columnSpacing) {
+                        SubtitleTracks(tracks, onSelectSubtitles, onFindSubtitles)
+                        subtitleTiming()
+                    }
+                    Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = columnSpacing) {
+                        otherOptions()
+                    }
                 }
-                otherOptions()
+            } else {
+                Column(
+                    modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
+                    verticalArrangement = columnSpacing,
+                ) {
+                    if (hasTracks) {
+                        AudioTracks(tracks, firstFocus, onSelectAudio)
+                        nightMode()
+                        audioTiming()
+                        SubtitleTracks(tracks, onSelectSubtitles, onFindSubtitles)
+                        subtitleTiming()
+                    }
+                    otherOptions()
+                }
             }
         }
+    }
+}
+
+/** @param onClose null without a button. */
+@Composable
+private fun PanelHeader(onClose: (() -> Unit)?) {
+    Row(
+        modifier = Modifier.fillMaxWidth().heightIn(min = PLAYER_BUTTON_SIZE),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = PLAYBACK_OPTIONS,
+            color = Color.White,
+            style = MaterialTheme.typography.headlineSmall,
+            modifier = Modifier.weight(1f).padding(horizontal = Space.s).semantics { heading() },
+        )
+        if (onClose != null) PlayerButton(Icons.Rounded.Close, "Close", onClick = onClose, iconSize = 24.dp)
     }
 }
 
@@ -326,13 +362,15 @@ private fun Speeds(
 ) {
     Column(Modifier.fillMaxWidth().selectableGroup()) {
         TracksTitle("Speed")
-        PLAYBACK_SPEEDS.forEach { (value, label) ->
-            TrackRow(
-                label = label,
-                isSelected = value == speed,
-                onClick = { onSelect(value) },
-                modifier = if (value == speed && focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier,
-            )
+        OptionChips {
+            PLAYBACK_SPEEDS.forEach { (value, label) ->
+                OptionChip(
+                    label = label,
+                    isSelected = value == speed,
+                    onClick = { onSelect(value) },
+                    modifier = if (value == speed && focusRequester != null) Modifier.focusRequester(focusRequester) else Modifier,
+                )
+            }
         }
     }
 }
@@ -344,11 +382,52 @@ private fun SleepTimes(
 ) {
     Column(Modifier.fillMaxWidth().selectableGroup()) {
         TracksTitle("Sleep timer")
-        TrackRow("Off", isSelected = sleep == null, onClick = { onSelect(null) })
-        SleepTime.entries.forEach { time ->
-            val isSelected = time == sleep?.time
-            TrackRow(time.label, isSelected, onClick = { onSelect(time) }, detail = sleep?.detail.takeIf { isSelected })
+        OptionChips {
+            OptionChip("Off", isSelected = sleep == null, onClick = { onSelect(null) })
+            SleepTime.entries.forEach { time ->
+                OptionChip(time.label, isSelected = time == sleep?.time, onClick = { onSelect(time) })
+            }
         }
+        sleep?.detail?.let {
+            Text(
+                text = it,
+                color = Color.White.copy(alpha = 0.7f),
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.padding(horizontal = Space.s, vertical = Space.xs),
+            )
+        }
+    }
+}
+
+@Composable
+private fun OptionChips(content: @Composable () -> Unit) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(Space.xs),
+        verticalArrangement = Arrangement.spacedBy(Space.xs),
+        modifier = Modifier.padding(horizontal = Space.s),
+    ) { content() }
+}
+
+/** For short options that are compared more easily next to each other. */
+@Composable
+private fun OptionChip(
+    label: String,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .focusBorder(Corners.full)
+            .clip(Corners.full)
+            .background(if (isSelected) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.1f))
+            .then(modifier)
+            .selectable(selected = isSelected, role = Role.RadioButton, onClick = onClick)
+            .heightIn(min = 40.dp)
+            .padding(horizontal = Space.m),
+    ) {
+        Text(label, color = Color.White, style = MaterialTheme.typography.bodyMedium)
     }
 }
 
@@ -358,7 +437,7 @@ private fun TracksTitle(text: String) {
         text = text,
         color = Color.White,
         style = MaterialTheme.typography.titleMedium,
-        modifier = Modifier.padding(12.dp),
+        modifier = Modifier.padding(Space.s).semantics { heading() },
     )
 }
 
@@ -390,16 +469,17 @@ private fun OptionRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .focusBorder(RoundedCornerShape(8.dp))
-            .clip(RoundedCornerShape(8.dp))
+            .focusBorder(Corners.small)
+            .clip(Corners.small)
             .then(modifier)
             .alpha(if (isEnabled) 1f else 0.5f)
-            .padding(12.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+            .heightIn(min = 48.dp)
+            .padding(horizontal = Space.s, vertical = Space.xs),
+        horizontalArrangement = Arrangement.spacedBy(Space.s),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(20.dp)) {
-            if (isSelected) Icon(Icons.Rounded.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+            if (isSelected) Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.White)
         }
         Column {
             Text(label, color = Color.White, style = MaterialTheme.typography.bodyLarge)

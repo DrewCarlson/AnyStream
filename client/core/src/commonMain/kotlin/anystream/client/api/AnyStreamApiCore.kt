@@ -71,9 +71,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
 
 private val KEY_INTERNAL_ERROR = AttributeKey<Throwable>("INTERNAL_ERROR")
 
@@ -91,7 +89,7 @@ class AnyStreamApiCore(
     }
 
     internal val scope = CoroutineScope(dispatcher + SupervisorJob())
-    private val serverUrlInternal = MutableStateFlow(serverUrl)
+    private val serverUrlInternal = MutableStateFlow(serverUrl ?: sessionManager.fetchServerUrl())
 
     val serverUrlFlow: StateFlow<String?> = serverUrlInternal.asStateFlow()
     var serverUrl: String?
@@ -172,14 +170,6 @@ class AnyStreamApiCore(
                     if (token != sentToken) sessionManager.replaceToken(sentToken, token)
                 }
                 if (context.response.status == Unauthorized && sentToken != null) sessionManager.expire(sentToken)
-            }
-        }
-    }
-
-    init {
-        scope.launch {
-            serverUrlInternal.getAndUpdate { currentServerUrl ->
-                currentServerUrl ?: sessionManager.fetchServerUrl()
             }
         }
     }

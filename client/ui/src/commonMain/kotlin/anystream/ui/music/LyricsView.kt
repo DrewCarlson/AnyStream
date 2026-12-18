@@ -97,8 +97,8 @@ private fun LineText(
     }
     Text(
         text = if (start == null) line.text else line.text.ifEmpty { INSTRUMENTAL_LINE },
-        style = MaterialTheme.typography.titleMedium,
-        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Normal,
+        style = if (start == null) MaterialTheme.typography.bodyLarge else MaterialTheme.typography.headlineSmall,
+        fontWeight = if (isCurrent) FontWeight.Bold else FontWeight.Medium,
         color = if (isCurrent || start == null) MaterialTheme.colorScheme.onSurface else SecondaryLabelColor,
         textAlign = TextAlign.Center,
         modifier = Modifier.fillMaxWidth().then(seek),

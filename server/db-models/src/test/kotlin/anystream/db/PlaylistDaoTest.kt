@@ -123,7 +123,9 @@ class PlaylistDaoTest :
             playlists.move(other, id, MetadataId("a"), before = null) shouldBe false
             playlists.rename(other, id, "Mine") shouldBe false
             playlists.delete(other, id) shouldBe false
-            playlists.findAll(user, ContentAccess.All) shouldBe listOf(Playlist(id, "Playlist", size = 2))
+            playlists.findAll(user, ContentAccess.All) shouldBe listOf(
+                Playlist(id, "Playlist", size = 2, posterIds = listOf(MetadataId("a"), MetadataId("b"))),
+            )
             ids(id) shouldBe listOf("a", "b")
         }
 
@@ -151,6 +153,18 @@ class PlaylistDaoTest :
             playlists.find(user, id, access)?.size shouldBe 1
             ids(id, access) shouldBe listOf("children")
             playlists.add(user, id, MetadataId("adults"), access).shouldBeNull()
+        }
+
+        test("the cover shows the first titles, and episodes as their show") {
+            val id = playlistOf("a", "b")
+            playlists.add(user, id, library.addShow("show", mapOf(1 to 2)), ContentAccess.All) shouldBe 2
+            listOf("c", "d").forEach { playlists.add(user, id, library.addMovie(it), ContentAccess.All) }
+            playlists.move(user, id, MetadataId("b"), before = MetadataId("a")) shouldBe true
+            playlists
+                .findAll(user, ContentAccess.All)
+                .single()
+                .posterIds
+                .map { it.value } shouldBe listOf("b", "a", "show", "c")
         }
 
         test("titles stay without files, and nothing is left of a deleted playlist or user") {

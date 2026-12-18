@@ -18,55 +18,39 @@
 package anystream.ui.music
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.foundation.focusGroup
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.QueueMusic
-import androidx.compose.material.icons.automirrored.filled.Sort
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.focusRestorer
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 import anystream.models.LibraryQuery
 import anystream.models.MetadataId
 import anystream.models.api.MusicTrack
-import anystream.presentation.library.directionLabel
 import anystream.presentation.library.filterCount
-import anystream.presentation.library.isDescending
 import anystream.presentation.library.label
 import anystream.presentation.library.withoutFilters
+import anystream.presentation.music.ALBUM_SORTS
 import anystream.presentation.music.MusicLibraryScreenModel
 import anystream.presentation.music.countLabel
-import anystream.ui.components.BottomSheet
+import anystream.ui.components.ChoiceChip
 import anystream.ui.components.MessageBar
 import anystream.ui.components.RefreshBox
+import anystream.ui.components.RoundIconButton
 import anystream.ui.components.ScreenHeader
-import anystream.ui.components.SecondaryLabelColor
-import anystream.ui.components.StatusScreen
+import anystream.ui.components.UpdatingBar
 import anystream.ui.components.navigationBarHeight
-import anystream.ui.media.ChoiceChip
+import anystream.ui.media.ChipRow
+import anystream.ui.media.EmptyLibrary
+import anystream.ui.media.FilterButton
+import anystream.ui.media.FilterChips
+import anystream.ui.media.LibraryFailure
+import anystream.ui.media.NameOrderButton
+import anystream.ui.media.NoMatches
+import anystream.ui.media.SortButton
 
 @Composable
 internal fun MusicLibraryScreen(
@@ -78,32 +62,17 @@ internal fun MusicLibraryScreen(
     modifier: Modifier = Modifier,
     onPlay: (tracks: List<MusicTrack>, startIndex: Int) -> Unit = { _, _ -> },
 ) {
+    val loaded = model as? MusicLibraryScreenModel.Loaded
     Column(modifier.fillMaxSize()) {
-        ScreenHeader(
-            title = (model as? MusicLibraryScreenModel.Loaded)?.library?.name.orEmpty(),
-            onBackClick = onBackClick,
-        ) {
-            if (model is MusicLibraryScreenModel.Loaded) {
-                Text(
-                    text = model.countLabel(),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = SecondaryLabelColor,
-                    maxLines = 1,
-                    modifier = Modifier.padding(horizontal = 16.dp).semantics { liveRegion = LiveRegionMode.Polite },
-                )
-            }
+        ScreenHeader(title = loaded?.library?.name.orEmpty(), onBackClick = onBackClick, subtitle = loaded?.countLabel()) {
+            if (loaded != null) MusicActions(loaded, onPlaylistsClick)
         }
         // Updates of the same kind of content must not reset the scroll position.
         AnimatedContent(targetState = model, contentKey = { it::class }) { targetState ->
             when (targetState) {
-                is MusicLibraryScreenModel.Loaded -> MusicLibrary(targetState, onAlbumClick, onArtistClick, onPlaylistsClick, onPlay)
-
-                MusicLibraryScreenModel.Loading -> StatusScreen()
-
-                is MusicLibraryScreenModel.LoadingFailed -> StatusScreen(
-                    message = "Couldn't load this library.",
-                    onRetry = targetState.onRetry,
-                )
+                is MusicLibraryScreenModel.Loaded -> MusicLibrary(targetState, onAlbumClick, onArtistClick, onPlay)
+                MusicLibraryScreenModel.Loading -> LoadingCovers()
+                is MusicLibraryScreenModel.LoadingFailed -> LibraryFailure(targetState.onRetry)
             }
         }
     }
@@ -114,22 +83,17 @@ private fun MusicLibrary(
     model: MusicLibraryScreenModel.Loaded,
     onAlbumClick: (MetadataId) -> Unit,
     onArtistClick: (MetadataId) -> Unit,
-    onPlaylistsClick: () -> Unit,
     onPlay: (tracks: List<MusicTrack>, startIndex: Int) -> Unit,
 ) {
-    val query = model.loadedSelection.query
+    val shown = model.loadedSelection
     val shownCount = model.albums.size + model.artists.size
     Column {
-        MusicControls(model, onPlaylistsClick)
-        Box(Modifier.fillMaxWidth().height(2.dp)) {
-            if (model.selection != model.loadedSelection) {
-                LinearProgressIndicator(Modifier.fillMaxWidth().semantics { contentDescription = "Updating titles" })
-            }
-        }
+        MusicChips(model)
+        UpdatingBar(isUpdating = model.selection != shown, label = "Updating titles")
         RefreshBox(isRefreshing = model.isRefreshing, onRefresh = model.onRefresh) {
             when {
-                shownCount > 0 -> PagedCovers(
-                    selection = model.loadedSelection,
+                shownCount > 0 -> PagedGrid(
+                    selection = shown,
                     itemCount = shownCount,
                     paging = model.paging,
                     onLoadMore = model.onLoadMore,
@@ -145,13 +109,11 @@ private fun MusicLibrary(
                     artistItems(model.artists, onArtistClick)
                 }
 
-                !model.loadedSelection.showsArtists && query.filterCount > 0 -> StatusScreen(
-                    message = "Nothing matches these filters.",
-                    actionLabel = "Clear filters",
-                    onRetry = { model.changeQuery(model.selection.query.withoutFilters()) },
+                !shown.showsArtists && shown.query.filterCount > 0 -> NoMatches(
+                    onClear = { model.changeQuery(model.selection.query.withoutFilters()) },
                 )
 
-                else -> StatusScreen(message = "This library is empty.")
+                else -> EmptyLibrary(model.library.mediaKind, model.onRefresh)
             }
             MessageBar(
                 message = model.message,
@@ -164,66 +126,36 @@ private fun MusicLibrary(
 
 private fun MusicLibraryScreenModel.Loaded.changeQuery(query: LibraryQuery) = onSelectionChange(selection.copy(query = query))
 
-/** Shows how the library is sorted and filtered, and opens a sheet to change it. */
 @Composable
-private fun MusicControls(
+private fun MusicActions(
     model: MusicLibraryScreenModel.Loaded,
     onPlaylistsClick: () -> Unit,
 ) {
     val selection = model.selection
-    val query = selection.query
-    var isSheetOpen by rememberSaveable { mutableStateOf(false) }
-    Row(
-        modifier = Modifier
-            .focusRestorer()
-            .focusGroup()
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        ChoiceChip("Albums", isSelected = !selection.showsArtists, onClick = {
-            model.onSelectionChange(selection.copy(showsArtists = false))
-        })
-        ChoiceChip("Artists", isSelected = selection.showsArtists, onClick = {
-            model.onSelectionChange(selection.copy(showsArtists = true))
-        })
-        ChoiceChip(
-            label = "Playlists",
-            isSelected = false,
-            icon = Icons.AutoMirrored.Filled.QueueMusic,
-            onClick = onPlaylistsClick,
+    if (selection.showsArtists) {
+        NameOrderButton(selection.isArtistsDescending) { model.onSelectionChange(selection.copy(isArtistsDescending = it)) }
+    } else {
+        SortButton(ALBUM_SORTS.map { it to it.label }, selection.query, model::changeQuery)
+        FilterButton(
+            query = selection.query,
+            filters = model.filters,
+            resultLabel = model.countLabel().takeIf { selection == model.loadedSelection },
+            onQueryChange = model::changeQuery,
         )
-        val order = if (selection.showsArtists) {
-            if (selection.isArtistsDescending) "Z to A" else "A to Z"
-        } else {
-            "${query.sort.label}: ${query.sort.directionLabel(query.isDescending)}"
-        }
-        ChoiceChip(
-            label = order,
-            isSelected = false,
-            icon = Icons.AutoMirrored.Filled.Sort,
-            description = "Sorted by $order",
-            onClick = {
-                if (selection.showsArtists) {
-                    model.onSelectionChange(selection.copy(isArtistsDescending = !selection.isArtistsDescending))
-                } else {
-                    isSheetOpen = true
-                }
-            },
-        )
-        if (!selection.showsArtists) {
-            FilterChips(query, model.filters, onQueryChange = model::changeQuery)
-        }
     }
-    if (isSheetOpen) {
-        BottomSheet(onDismiss = { isSheetOpen = false }) {
-            QuerySheet(
-                query = query,
-                filters = model.filters,
-                onQueryChange = model::changeQuery,
-                doneLabel = if (selection == model.loadedSelection) "Show ${model.countLabel()}" else "Show",
-                onDone = { isSheetOpen = false },
-            )
+    RoundIconButton(Icons.AutoMirrored.Rounded.QueueMusic, "Playlists", onPlaylistsClick, isFilled = false)
+}
+
+/** What is listed, and how it is filtered. */
+@Composable
+private fun MusicChips(model: MusicLibraryScreenModel.Loaded) {
+    val selection = model.selection
+    ChipRow {
+        listOf("Albums" to false, "Artists" to true).forEach { (label, showsArtists) ->
+            ChoiceChip(label, isSelected = selection.showsArtists == showsArtists, onClick = {
+                model.onSelectionChange(selection.copy(showsArtists = showsArtists))
+            })
         }
+        if (!selection.showsArtists) FilterChips(selection.query, model.filters, onQueryChange = model::changeQuery)
     }
 }

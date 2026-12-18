@@ -62,6 +62,15 @@ class ServerUrlTest :
             }
         }
 
+        test("the saved server is known at once, but another one can be given") {
+            val sessionManager = SessionManager(InMemoryDataStore()).apply { writeServerUrl("https://saved.example") }
+            listOf(null to "https://saved.example", "https://given.example" to "https://given.example").forEach { (given, expected) ->
+                val core = AnyStreamApiCore(given, HttpClient(MockEngine { respond("") }) { install(WebSockets) }, sessionManager)
+                core.serverUrl shouldBe expected
+                core.scope.cancel()
+            }
+        }
+
         test("the current server receives the session token") {
             val fixture = Fixture("https://old.example")
 

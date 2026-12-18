@@ -50,6 +50,9 @@ data class MusicQueue(
 
     val current: MusicTrack get() = tracks[order[position]]
 
+    /** Everything in the order it is played in, [position] is an index of it. */
+    val playOrder: List<MusicTrack> get() = order.map(tracks::get)
+
     /** What the user asks for, which leaves a track that is repeated. */
     val next: MusicQueue?
         get() = when {

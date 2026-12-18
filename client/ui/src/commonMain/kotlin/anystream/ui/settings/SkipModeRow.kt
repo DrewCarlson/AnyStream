@@ -33,7 +33,7 @@ internal fun SkipModeRow() {
     var skipMode by remember { mutableStateOf(preferences.skipMode) }
     ChoiceRow(
         label = "Intros, recaps and credits",
-        description = "What happens when the server knows where they are",
+        description = null,
         options = modes,
         selected = skipMode,
         isEnabled = true,

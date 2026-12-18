@@ -17,20 +17,31 @@
  */
 package anystream.ui.settings
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
@@ -44,11 +55,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import anystream.ui.components.Skeleton
+import anystream.ui.components.SkeletonBox
+import anystream.ui.theme.Corners
+import anystream.ui.theme.Space
 import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.arrowKeys
 import anystream.ui.util.keepsFocus
@@ -69,6 +89,138 @@ internal fun SettingsHeading(
 }
 
 /**
+ * Rows that belong together.
+ *
+ * @param title null when the rows explain themselves.
+ * @param description what they have in common, so that the rows don't have to tell it again.
+ */
+@Composable
+internal fun SettingsGroup(
+    title: String?,
+    modifier: Modifier = Modifier,
+    description: String? = null,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(modifier.fillMaxWidth().padding(top = Space.m)) {
+        if (title != null) SettingsHeading(title)
+        if (description != null) {
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = Space.m).padding(bottom = Space.xs),
+            )
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Space.m)
+                .clip(Corners.medium)
+                .background(MaterialTheme.colorScheme.surfaceContainer),
+            content = content,
+        )
+    }
+}
+
+/**
+ * Opens another screen or dialog.
+ *
+ * @param value what is chosen there.
+ * @param badge how much is new there.
+ */
+@Composable
+internal fun NavigationRow(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+    description: String? = null,
+    value: String? = null,
+    badge: String? = null,
+    isFirst: Boolean = false,
+) {
+    SettingsRow(
+        label = label,
+        description = description,
+        isEnabled = true,
+        icon = icon,
+        modifier = modifier.keepsFocus(isFirst).clickable(role = Role.Button, onClick = onClick),
+    ) {
+        value?.let { RowValue(it) }
+        badge?.let { Badge(containerColor = MaterialTheme.colorScheme.primary, contentColor = Color.White) { Text(it) } }
+        Icon(
+            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** Does something at once, or after a question. */
+@Composable
+internal fun ActionRow(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: ImageVector? = null,
+) {
+    SettingsRow(
+        label = label,
+        description = null,
+        isEnabled = true,
+        icon = icon,
+        modifier = modifier.keepsFocus().clickable(role = Role.Button, onClick = onClick),
+    ) {}
+}
+
+/** Shows or hides what follows it, like a form that is rarely needed. */
+@Composable
+internal fun ExpandableRow(
+    label: String,
+    isExpanded: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    value: String? = null,
+    isFirst: Boolean = false,
+) {
+    SettingsRow(
+        label = label,
+        description = null,
+        isEnabled = true,
+        modifier = modifier
+            .keepsFocus(isFirst)
+            .clickable(role = Role.Button, onClick = onClick)
+            .semantics { stateDescription = if (isExpanded) "Expanded" else "Collapsed" },
+    ) {
+        value?.let { RowValue(it) }
+        Icon(
+            imageVector = if (isExpanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** The place of rows that are still loaded. */
+@Composable
+internal fun LoadingRows(count: Int) {
+    Skeleton {
+        Column {
+            repeat(count) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().height(56.dp).padding(horizontal = Space.m),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SkeletonBox(Modifier.width(160.dp).height(Space.m))
+                    SkeletonBox(Modifier.width(64.dp).height(Space.m))
+                }
+            }
+        }
+    }
+}
+
+/**
  * Shows the name of [selected] and opens a dialog with all [options].
  *
  * @param isEnabled a remote control can still select it otherwise, or the focus would jump away while a change is saved.
@@ -76,7 +228,7 @@ internal fun SettingsHeading(
 @Composable
 internal fun <T> ChoiceRow(
     label: String,
-    description: String,
+    description: String?,
     options: List<Pair<T, String>>,
     selected: T,
     isEnabled: Boolean,
@@ -99,11 +251,7 @@ internal fun <T> ChoiceRow(
                 onClick = { if (isEnabled) isChoosing = true },
             ).semantics { if (!isEnabled) disabled() },
     ) {
-        Text(
-            text = options.getOrNull(selectedIndex)?.second.orEmpty(),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.primary,
-        )
+        RowValue(options.getOrNull(selectedIndex)?.second.orEmpty())
     }
     if (isChoosing) {
         AlertDialog(
@@ -143,50 +291,71 @@ internal fun <T> ChoiceRow(
 @Composable
 internal fun ToggleRow(
     label: String,
-    description: String,
+    description: String?,
     isChecked: Boolean,
     isEnabled: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    isFirst: Boolean = false,
 ) {
-    Row(
+    SettingsRow(
+        label = label,
+        description = description,
+        isEnabled = isEnabled,
         modifier = modifier
-            .keepsFocus()
+            .keepsFocus(isFirst)
             .toggleable(
                 value = isChecked,
                 enabled = isEnabled || LocalKeyFocus.current.isShown,
                 role = Role.Switch,
                 onValueChange = { if (isEnabled) onCheckedChange(it) },
-            ).semantics { if (!isEnabled) disabled() }
-            .padding(end = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            ).semantics { if (!isEnabled) disabled() },
     ) {
-        SettingsRow(label, description, isEnabled, Modifier.weight(1f))
         Switch(checked = isChecked, onCheckedChange = null, enabled = isEnabled)
     }
 }
 
 @Composable
+private fun RowValue(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodyMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = TextAlign.End,
+        modifier = Modifier.widthIn(max = 160.dp),
+    )
+}
+
+/** @param control at the end of the row. */
+@Composable
 internal fun SettingsRow(
     label: String,
-    description: String,
+    description: String?,
     isEnabled: Boolean,
     modifier: Modifier = Modifier,
-    value: @Composable () -> Unit = {},
+    icon: ImageVector? = null,
+    control: @Composable () -> Unit,
 ) {
-    Column(
+    Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .heightIn(min = 56.dp)
+            .padding(horizontal = Space.m, vertical = Space.s)
             .alpha(if (isEnabled) 1f else 0.5f),
-        verticalArrangement = Arrangement.spacedBy(2.dp),
+        horizontalArrangement = Arrangement.spacedBy(Space.m),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(label, style = MaterialTheme.typography.titleMedium)
-        Text(
-            text = description,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        value()
+        if (icon != null) Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(label, style = MaterialTheme.typography.titleMedium)
+            if (description != null) {
+                Text(
+                    text = description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        control()
     }
 }

@@ -33,11 +33,13 @@ import anystream.models.api.CollectionItem
 import anystream.models.api.NextUp
 import anystream.models.api.PlaylistItem
 import anystream.models.api.WatchlistItem
+import anystream.models.asFriendlyString
 import anystream.models.completedPercent
 import anystream.presentation.audiobook.authorNames
 import anystream.presentation.audiobook.playedShare
 import kotlin.math.roundToInt
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
 
 /** A movie, show, episode or started audiobook in a row, grid or list. */
 data class MediaCardModel(
@@ -53,7 +55,26 @@ data class MediaCardModel(
     val actions: List<MediaCardAction> = emptyList(),
     /** Then the player for music plays it, which finds the file and position itself. */
     val isAudiobook: Boolean = false,
-)
+    /** Like "S1 E2", what is left of [subtitle] when there is little room. */
+    val episodeLabel: String? = null,
+) {
+    /** The page to open for more about it, whose backdrop and logo also belong to an episode. */
+    val titleId: MetadataId get() = showId ?: metadataId
+
+    /** Plays or resumes it, null for shows and titles without a file. */
+    val play: MediaCardAction.Play? get() = actions.filterIsInstance<MediaCardAction.Play>().firstOrNull()
+
+    /** Like "24 min left", null when nothing was started. */
+    val remainingLabel: String?
+        get() = remaining?.let { if (it < 1.minutes) "Less than a minute left" else "${it.asFriendlyString()} left" }
+
+    /** What to tell next to the title, for example "S1 E2 · Pilot" and "24 min left". */
+    val facts: List<String> get() = listOfNotNull(subtitle, remainingLabel)
+
+    /** The [facts] in one line that isn't cut off before its end, like "S1 E2 · 24 min left". */
+    val shortFacts: String?
+        get() = remainingLabel?.let { listOfNotNull(episodeLabel ?: subtitle, it).joinToString(" · ") } ?: subtitle
+}
 
 sealed interface MediaCardAction {
     val label: String
@@ -315,6 +336,7 @@ internal class CardFactory(
         metadataId = episode.id,
         title = show.name,
         subtitle = "${episode.label} · ${episode.name}",
+        episodeLabel = episode.label,
         showId = show.id,
         mediaLinkId = mediaLinkId,
         state = if (playbackState == null) states[episode.id] else states[episode.id].resumedAt(playbackState),
@@ -345,7 +367,7 @@ internal class CardFactory(
     }
 
     private fun removeFromWatching(id: MetadataId): List<MediaCardAction> =
-        if (states.isEmpty()) emptyList() else listOf(MediaCardAction.RemoveFromWatching(id, "Remove from Continue Watching"))
+        if (states.isEmpty()) emptyList() else listOf(MediaCardAction.RemoveFromWatching(id, "Remove from Continue watching"))
 }
 
 private fun UserMediaState?.resumedAt(playbackState: PlaybackState): UserMediaState =

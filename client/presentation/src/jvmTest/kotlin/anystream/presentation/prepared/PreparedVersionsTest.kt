@@ -89,7 +89,7 @@ class PreparedVersionsTest :
         suspend fun StateFlow<Any>.openVersions() =
             awaitModel<MediaScreenModel.Loaded> { it.menuOptions.isNotEmpty() }
                 .menuOptions
-                .first { it.label == "Prepare Versions" }
+                .first { it.label == "Prepare versions" }
                 .onClick()
 
         test("only those who manage the library prepare versions") {

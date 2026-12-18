@@ -19,5 +19,9 @@ package anystream.presentation.model
 
 data class MenuOptionModel(
     val label: String,
+    val icon: MenuOptionIcon? = null,
     val onClick: () -> Unit,
 )
+
+/** What an option is about, every client has its own pictures. */
+enum class MenuOptionIcon { SUBTITLES, REFRESH, PREVIEW, VERSIONS }

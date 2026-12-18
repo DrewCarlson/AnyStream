@@ -17,13 +17,14 @@
  */
 package anystream.ui.prepared
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -38,16 +39,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 import anystream.presentation.prepared.PreparedVersionModel
 import anystream.presentation.prepared.PreparedVersionsModel
 import anystream.ui.components.BottomSheet
+import anystream.ui.components.MenuRow
+import anystream.ui.components.SheetTitle
 import anystream.ui.media.SecondaryTextColor
+import anystream.ui.theme.Space
 import anystream.ui.util.arrowKeys
 import anystream.ui.util.takesFocus
 
@@ -60,28 +62,23 @@ internal fun PreparedVersions(model: PreparedVersionsModel) {
         return
     }
     BottomSheet(model.onDismiss) {
-        Text(
-            text = "Prepare versions",
-            style = MaterialTheme.typography.headlineSmall,
-            modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 4.dp).semantics { heading() },
-        )
-        Line("The server converts the video now, and plays it later without converting it again.", isSecondary = true)
+        SheetTitle("Prepare versions", "Convert the video now, so the server doesn't have to do it while somebody watches.")
         model.message?.let { Line(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
         val versions = model.versions
         val failure = model.failure
         when {
             failure != null -> {
                 Line(failure)
-                Choice("Close", model.onDismiss, Modifier.takesFocus())
+                MenuRow("Close", Icons.Rounded.Close, model.onDismiss, Modifier.takesFocus())
             }
 
             versions == null -> {
-                CircularProgressIndicator(Modifier.padding(16.dp).align(Alignment.CenterHorizontally))
+                CircularProgressIndicator(Modifier.padding(Space.m).align(Alignment.CenterHorizontally))
             }
 
             else -> {
                 model.qualities.forEachIndexed { index, quality ->
-                    Choice(quality.label, { model.onOrder(quality) }, Modifier.takesFocus(index == 0))
+                    MenuRow(quality.label, Icons.Rounded.HighQuality, { model.onOrder(quality) }, Modifier.takesFocus(index == 0))
                 }
                 Versions(model, versions, onDelete = { if (it.isQueued) model.onDelete(it) else deleted = it })
             }
@@ -99,7 +96,7 @@ private fun Versions(
     Text(
         text = "Ordered",
         style = MaterialTheme.typography.titleLarge,
-        modifier = Modifier.padding(horizontal = 16.dp).padding(top = 16.dp, bottom = 4.dp).semantics { heading() },
+        modifier = Modifier.padding(horizontal = Space.l).padding(top = Space.m, bottom = Space.xxs).semantics { heading() },
     )
     model.waitingFor?.let { Line(it, isSecondary = true) }
     versions.forEach { version ->
@@ -115,8 +112,8 @@ private fun VersionRow(
     onDelete: () -> Unit,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = Space.l, vertical = Space.xs),
+        horizontalArrangement = Arrangement.spacedBy(Space.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
@@ -139,24 +136,6 @@ private fun VersionButton(
 }
 
 @Composable
-private fun Choice(
-    text: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable(role = Role.Button, onClick = onClick)
-            .heightIn(min = 48.dp)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(text, style = MaterialTheme.typography.titleMedium)
-    }
-}
-
-@Composable
 private fun Line(
     text: String,
     modifier: Modifier = Modifier,
@@ -166,7 +145,7 @@ private fun Line(
         text = text,
         style = MaterialTheme.typography.bodyMedium,
         color = if (isSecondary) SecondaryTextColor else MaterialTheme.colorScheme.onSurface,
-        modifier = modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+        modifier = modifier.padding(horizontal = Space.l, vertical = Space.xs),
     )
 }
 

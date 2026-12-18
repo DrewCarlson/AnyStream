@@ -21,7 +21,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -35,6 +34,7 @@ import anystream.models.UserId
 import anystream.models.UserPublic
 import anystream.models.api.CreateSessionResponse
 import anystream.models.api.HistoryEntry
+import anystream.models.api.HomeRow
 import anystream.models.api.UserDevice
 import anystream.presentation.account.AccountScreenModel
 import anystream.presentation.auth.login.LoginScreenModel
@@ -42,6 +42,7 @@ import anystream.presentation.auth.login.message
 import anystream.presentation.history.HistoryScreenModel
 import anystream.presentation.media.RatingModel
 import anystream.presentation.profile.ProfileScreenModel
+import anystream.presentation.settings.HomeSettingsScreenModel
 import anystream.presentation.settings.PlaybackSettingsScreenModel
 import anystream.ui.home.HomeScreen
 import anystream.ui.login.LoginScreen
@@ -50,6 +51,7 @@ import anystream.ui.media.MediaScreen
 import anystream.ui.profile.AccountScreen
 import anystream.ui.profile.HistoryScreen
 import anystream.ui.profile.ProfileScreen
+import anystream.ui.settings.HomeSettingsScreen
 import anystream.ui.settings.PlaybackSettingsScreen
 import anystream.ui.util.WindowSize
 import io.kotest.assertions.withClue
@@ -88,6 +90,8 @@ private val detailedModel = movieModel.copy(
 private val epoch = Instant.fromEpochSeconds(0)
 
 private val preferences = PlaybackSettingsScreenModel.Loaded(TrackPreferences(), isSaving = false, hasFailedToSave = false, {})
+
+private val homeRows = (1..12).map { HomeRow("$it", "Row $it") }
 
 private val devices = (1..12).map { UserDevice("$it", "Phone $it", signedInAt = epoch) }
 
@@ -132,7 +136,7 @@ class WindowSizeTest :
 
         test("the first row is in sight in every window") {
             listOf(390 to 844, 667 to 375, 852 to 883, 1194 to 834, 1600 to 1200).forEach { (width, height) ->
-                window(width, height) { HomeScreen(homeModel, {}, {}, {}, emptyFlow()) }.use { screen ->
+                window(width, height) { HomeScreen(featuredHomeModel, {}, {}, {}, emptyFlow()) }.use { screen ->
                     withClue("$width x $height") { (screen.firstCard.top < height - 80).shouldBeTrue() }
                 }
             }
@@ -150,15 +154,16 @@ class WindowSizeTest :
         test("the text of a title is only beside the poster when it fits there") {
             fun widthOfButton(width: Int) =
                 window(width, 960) { MediaScreen(detailedModel, {}, {}, {}, {}) }.use { it.boundsOf("Resume").width }
-            widthOfButton(600) shouldBe 488f
-            widthOfButton(744) shouldBe 280f
+            widthOfButton(600) shouldBe 472f
+            widthOfButton(744) shouldBe 220f
         }
 
         mapOf<String, Pair<String, @Composable () -> Unit>>(
-            "profile" to ("Account" to { ProfileScreen(ProfileScreenModel()) }),
-            "account" to ("Phone 2" to { AccountScreen(AccountScreenModel(devices), {}) }),
+            "profile" to ("Switch profile" to { ProfileScreen(ProfileScreenModel()) }),
+            "account" to ("Change password" to { AccountScreen(AccountScreenModel(devices), {}) }),
             "history" to ("Movie 2" to { HistoryScreen(HistoryScreenModel(entries), {}, {}) }),
-            "playback settings" to ("Languages" to { PlaybackSettingsScreen(preferences, {}) }),
+            "home settings" to ("Row 1" to { HomeSettingsScreen(HomeSettingsScreenModel.Loaded(homeRows), {}) }),
+            "playback settings" to ("Audio" to { PlaybackSettingsScreen(preferences, {}) }),
         ).forEach { (name, screen) ->
             val (text, content) = screen
             test("the margins of the $name scroll too in large windows") {
@@ -204,7 +209,7 @@ class WindowSizeTest :
                 screen.click(CODE_BUTTON)
                 screen.names shouldContain "Scan to sign in"
                 screen.fields.size shouldBe 0
-                screen.click("Back to login")
+                screen.click("Back to sign in")
                 screen.fields.size shouldBe 3
             }
         }
@@ -226,7 +231,7 @@ class WindowSizeTest :
             window(390, 844) { LoginScreen(loginModel.copy(loginError = error), {}) }.use { screen ->
                 screen.click(CODE_BUTTON)
                 screen.names shouldNotContain error.message
-                screen.click("Back to login")
+                screen.click("Back to sign in")
                 screen.names shouldContain error.message
             }
         }

@@ -24,11 +24,15 @@ import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Person
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -39,23 +43,34 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import anystream.presentation.newepisodes.toBadge
 import anystream.routing.Routes
-import anystream.ui.generated.resources.*
+import anystream.ui.theme.colors
 import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.TV_MARGIN
-import org.jetbrains.compose.resources.painterResource
+
+private class NavigationTab(
+    val route: Routes,
+    val label: String,
+    val icon: ImageVector,
+    val selectedIcon: ImageVector,
+)
 
 private val TABS = listOf(
-    Routes.Home to "Home",
-    Routes.Search to "Search",
-    Routes.Profile to "Profile",
+    NavigationTab(Routes.Home, "Home", Icons.Outlined.Home, Icons.Rounded.Home),
+    NavigationTab(Routes.Search, "Search", Icons.Outlined.Search, Icons.Rounded.Search),
+    NavigationTab(Routes.Profile, "Profile", Icons.Outlined.Person, Icons.Rounded.Person),
 )
-private val selectedColor = Color(0xFFE21221)
-private val unselectedColor = Color(0xFF9E9E9E)
+
+private val selectedColor = colors.primary
+
+/** Red text of this size would be hard to read. */
+private val selectedTextColor = colors.onSurface
+private val unselectedColor = colors.onSurfaceVariant
 
 @Composable
 internal fun BottomNavigation(
@@ -69,23 +84,24 @@ internal fun BottomNavigation(
         modifier = modifier,
     ) {
         CompositionLocalProvider(
-            LocalRippleConfiguration provides null,
+            // Only the ring of the focus is needed.
+            LocalRippleConfiguration provides LocalRippleConfiguration.current.takeIf { LocalKeyFocus.current.isShown },
         ) {
-            TABS.forEach { (route, label) ->
-                val badge = badgeOf(route, newEpisodesCount)
+            TABS.forEach { tab ->
+                val badge = badgeOf(tab.route, newEpisodesCount)
                 NavigationBarItem(
-                    selected = selectedRoute == route,
+                    selected = selectedRoute == tab.route,
                     modifier = Modifier.describesBadge(badge),
-                    label = { Text(label) },
-                    icon = { TabIcon(route, isSelected = selectedRoute == route, badge) },
+                    label = { Text(tab.label) },
+                    icon = { TabIcon(tab, isSelected = selectedRoute == tab.route, badge) },
                     colors = NavigationBarItemDefaults.colors(
                         indicatorColor = Color.Transparent,
                         selectedIconColor = selectedColor,
-                        selectedTextColor = selectedColor,
+                        selectedTextColor = selectedTextColor,
                         unselectedIconColor = unselectedColor,
                         unselectedTextColor = unselectedColor,
                     ),
-                    onClick = { onRouteChange(route) },
+                    onClick = { onRouteChange(tab.route) },
                 )
             }
         }
@@ -116,7 +132,7 @@ internal fun SideNavigation(
                     if (requestedFocusDirection.isVertical) {
                         // The tabs are next to the screen, not below or above anything on it.
                         cancelFocusChange()
-                    } else if (TABS.any { (route) -> route == selectedRoute }) {
+                    } else if (TABS.any { it.route == selectedRoute }) {
                         selectedTab.requestFocus()
                     }
                 }
@@ -130,21 +146,21 @@ internal fun SideNavigation(
                 }
             }.focusGroup(),
     ) {
-        TABS.forEach { (route, label) ->
-            val badge = badgeOf(route, newEpisodesCount)
+        TABS.forEach { tab ->
+            val badge = badgeOf(tab.route, newEpisodesCount)
             NavigationRailItem(
-                selected = selectedRoute == route,
-                modifier = (if (selectedRoute == route) Modifier.focusRequester(selectedTab) else Modifier).describesBadge(badge),
-                label = { Text(label) },
-                icon = { TabIcon(route, isSelected = selectedRoute == route, badge) },
+                selected = selectedRoute == tab.route,
+                modifier = (if (selectedRoute == tab.route) Modifier.focusRequester(selectedTab) else Modifier).describesBadge(badge),
+                label = { Text(tab.label) },
+                icon = { TabIcon(tab, isSelected = selectedRoute == tab.route, badge) },
                 colors = NavigationRailItemDefaults.colors(
                     indicatorColor = Color.Transparent,
                     selectedIconColor = selectedColor,
-                    selectedTextColor = selectedColor,
+                    selectedTextColor = selectedTextColor,
                     unselectedIconColor = unselectedColor,
                     unselectedTextColor = unselectedColor,
                 ),
-                onClick = { onRouteChange(route) },
+                onClick = { onRouteChange(tab.route) },
             )
         }
     }
@@ -164,20 +180,11 @@ private fun Modifier.describesBadge(badge: String?): Modifier =
 
 @Composable
 private fun TabIcon(
-    route: Routes,
+    tab: NavigationTab,
     isSelected: Boolean,
     badge: String?,
 ) {
-    val modifier = Modifier.size(20.dp)
-    if (route == Routes.Search) {
-        Icon(Icons.Default.Search, contentDescription = null, modifier = modifier)
-        return
-    }
-    val icon = when (route) {
-        Routes.Home -> if (isSelected) Res.drawable.ic_home_fill else Res.drawable.ic_home_outline
-        else -> if (isSelected) Res.drawable.ic_profile_fill else Res.drawable.ic_curved_profile
-    }
     BadgedBox(badge = { if (badge != null) Badge { Text(badge) } }) {
-        Icon(painterResource(icon), contentDescription = null, modifier = modifier)
+        Icon(if (isSelected) tab.selectedIcon else tab.icon, contentDescription = null)
     }
 }

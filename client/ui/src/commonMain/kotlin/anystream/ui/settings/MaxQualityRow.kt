@@ -31,7 +31,7 @@ internal fun MaxQualityRow() {
     var maxQuality by remember { mutableStateOf(preferences.maxQuality) }
     ChoiceRow(
         label = "Maximum quality",
-        description = "Uses less data on slow or metered connections",
+        description = "A lower one uses less data",
         options = remember { maxQualityOptions(maxQuality) },
         selected = maxQuality,
         isEnabled = true,

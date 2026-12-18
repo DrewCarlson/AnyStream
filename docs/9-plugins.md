@@ -22,8 +22,8 @@ of the server can add one:
 
 1. Copy the `.jar` file of the plugin into the folder `plugins` in the data folder. With [Docker](installation/docker.md),
    this is `/app/storage/plugins` in the container. The server creates the folder when it starts, and
-   **Settings > Advanced** shows its path.
-2. Open **Settings > Advanced** as an administrator and click **Look for plugins** below **Plugins**.
+   **Settings > Integrations** shows its path.
+2. Open **Settings > Integrations** as an administrator and click **Look for plugins** below **Plugins**.
 3. Enter its settings if it needs some.
 4. Click **Turn on** and confirm it. Nothing of the plugin runs before that.
 
@@ -49,7 +49,7 @@ that, choose another match for them.
 
 ## When Something Goes Wrong
 
-**Settings > Advanced** shows why a plugin can't be used or didn't start, and the last thing that failed while it was
+**Settings > Integrations** shows why a plugin can't be used or didn't start, and the last thing that failed while it was
 running. The [log](7-maintenance.md#log) contains the details.
 
 A plugin that fails or is slow doesn't stop the server:

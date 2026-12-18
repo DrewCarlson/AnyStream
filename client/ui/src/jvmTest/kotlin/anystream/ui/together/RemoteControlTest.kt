@@ -30,6 +30,8 @@ import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldContainAll
 import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.types.shouldBeInstanceOf
+import kotlin.time.Duration.Companion.ZERO
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
@@ -73,6 +75,15 @@ class RemoteControlTest :
                 screen.press(Key.DirectionCenter)
             }
             commands shouldBe listOf(PlayerCommand.SelectAudio(0))
+        }
+
+        test("the volume is sent although the finger rests before it is lifted") {
+            val commands = mutableListOf<PlayerCommand>()
+            control(player.copy(duration = ZERO, volume = 0.5f), commands).use { screen ->
+                val slider = screen.nodes.first { SemanticsActions.SetProgress in it.config }
+                screen.drag(slider.boundsInRoot.center, distance = 100f, holdFor = 3.seconds)
+            }
+            commands.single().shouldBeInstanceOf<PlayerCommand.SetVolume>()
         }
 
         test("only what the device can do is offered") {

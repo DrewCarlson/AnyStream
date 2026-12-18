@@ -69,6 +69,15 @@ class MusicQueueTest :
             queue.next?.current?.title shouldBe "b"
         }
 
+        test("the user can go on with any track that is still to come") {
+            val queue = MusicQueue.of(tracks, startIndex = 1).withShuffle(true, Random(1))
+            queue.upcoming.map { it.value.title } shouldContainExactly queue.titles().drop(1)
+            val chosen = queue.startingAt(queue.upcoming[1].index)!!
+            chosen.current shouldBe queue.upcoming[1].value
+            chosen.upcoming shouldContainExactly queue.upcoming.drop(2)
+            MusicQueue.of(tracks, startIndex = 3).copy(repeat = RepeatMode.ALL).upcoming shouldBe emptyList()
+        }
+
         test("shuffling keeps the current track and plays every other one once") {
             repeat(20) { seed ->
                 val shuffled = MusicQueue.of(tracks, startIndex = 1).withShuffle(true, Random(seed))
@@ -79,6 +88,15 @@ class MusicQueueTest :
                 ordered.current shouldBe shuffled.next!!.current
                 ordered.titles() shouldContainExactly listOf("a", "b", "c", "d").dropWhile { it != ordered.current.title }
             }
+        }
+
+        test("any track of the order can be chosen") {
+            val queue = MusicQueue.of(tracks, startIndex = 2).withShuffle(true, Random(1))
+            queue.playOrder.map { it.title } shouldContainExactly queue.titles()
+            val last = queue.startingAt(3)!!
+            last.current shouldBe queue.playOrder.last()
+            last.next shouldBe null
+            last.playOrder shouldBe queue.playOrder
         }
 
         test("a queue of one track") {
@@ -103,7 +121,11 @@ class MusicQueueTest :
             queue.playNext(tracks.take(2)).titles() shouldContainExactly listOf("b", "a", "b", "c", "d")
 
             val last = MusicQueue.of(tracks, startIndex = 3).copy(repeat = RepeatMode.ALL)
-            last.append(new).following?.current?.title shouldBe "x"
+            last
+                .append(new)
+                .following
+                ?.current
+                ?.title shouldBe "x"
             last
                 .copy(repeat = RepeatMode.ONE)
                 .playNext(new)

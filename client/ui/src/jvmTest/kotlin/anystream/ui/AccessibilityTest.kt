@@ -25,6 +25,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import anystream.models.CollectionId
 import anystream.models.CollectionType
+import anystream.models.Genre
 import anystream.models.LibraryId
 import anystream.models.MediaCollection
 import anystream.models.MediaLinkId
@@ -47,6 +48,8 @@ import anystream.models.api.BookResponse
 import anystream.models.api.BookSeries
 import anystream.models.api.BooksResponse
 import anystream.models.api.HistoryEntry
+import anystream.models.api.HomeRow
+import anystream.models.api.HomeRowType
 import anystream.models.api.MusicAlbum
 import anystream.models.api.MusicAlbumResponse
 import anystream.models.api.MusicArtist
@@ -62,6 +65,7 @@ import anystream.models.api.ProblemReport
 import anystream.models.api.ReadingProgress
 import anystream.models.api.SearchResponse
 import anystream.models.api.TitleStats
+import anystream.models.api.UpcomingEpisode
 import anystream.models.api.UserDevice
 import anystream.presentation.account.AccountScreenModel
 import anystream.presentation.audiobook.AudiobookLibraryScreenModel
@@ -90,7 +94,9 @@ import anystream.presentation.playlist.PlaylistScreenModel
 import anystream.presentation.playlist.PlaylistsScreenModel
 import anystream.presentation.problem.ProblemReportsScreenModel
 import anystream.presentation.profile.ProfileScreenModel
+import anystream.presentation.search.BrowsedLibrary
 import anystream.presentation.search.SearchScreenModel
+import anystream.presentation.settings.HomeSettingsScreenModel
 import anystream.presentation.stats.StatsScreenModel
 import anystream.presentation.welcome.WelcomeScreenModel
 import anystream.ui.audiobook.AudiobookLibraryScreen
@@ -122,6 +128,7 @@ import anystream.ui.profile.ProblemReportsScreen
 import anystream.ui.profile.ProfileScreen
 import anystream.ui.profile.StatsScreen
 import anystream.ui.search.SearchScreen
+import anystream.ui.settings.HomeSettingsScreen
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.collections.shouldBeEmpty
@@ -167,9 +174,18 @@ private val comicFile = BookFile(MediaLinkId("file"), BookFormat.COMIC, "comic.c
 
 private val screens = mapOf<String, @Composable () -> Unit>(
     "home" to { HomeScreen(homeModel, {}, {}, {}, emptyFlow()) },
+    "home with a featured title" to { HomeScreen(featuredHomeModel, {}, {}, {}, emptyFlow()) },
+    "home screen settings" to {
+        val rows = HomeRowType.entries.map { HomeRow(it.id, it.title) }
+        HomeSettingsScreen(HomeSettingsScreenModel.Loaded(rows, onReset = {}), {})
+    },
     "movie" to { MediaScreen(movieModel, {}, {}, {}, {}) },
     "season" to { MediaScreen(seasonModel, {}, {}, {}, {}) },
     "library" to { LibraryScreen(libraryModel, {}, {}, {}) },
+    "search start" to {
+        val libraries = listOf(BrowsedLibrary(libraryModel.library, listOf(Genre(TagId("drama"), "Drama", null))))
+        SearchScreen(SearchScreenModel(recentSearches = listOf("alien"), libraries = libraries), {}, {}, {}, emptyFlow())
+    },
     "search" to {
         SearchScreen(
             SearchScreenModel("movie", SearchScreenModel.State.Loaded(SearchResponse((1..4).map { movie("$it") }))),

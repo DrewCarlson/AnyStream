@@ -31,17 +31,17 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import anystream.ui.theme.colors
 import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 
-internal val SecondaryLabelColor = Color(0xFF9E9E9E)
+internal val SecondaryLabelColor = colors.onSurfaceVariant
 
 /** The first of [urls] that can be loaded, or [title] when there is none. It can be empty where the title is next to it. */
 @Composable
@@ -53,7 +53,7 @@ internal fun MediaImage(
     val context = LocalPlatformContext.current
     var index by remember(urls) { mutableIntStateOf(0) }
     Box(
-        modifier = modifier.background(Color(0xFF35383F)),
+        modifier = modifier.background(colors.surfaceContainerHighest),
         contentAlignment = Alignment.Center,
     ) {
         val url = urls.getOrNull(index)

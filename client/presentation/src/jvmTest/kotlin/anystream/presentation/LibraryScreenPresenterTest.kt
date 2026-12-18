@@ -167,7 +167,7 @@ class LibraryScreenPresenterTest :
                 val filtered = models.awaitModel<LibraryScreenModel.Loaded> { it.loadedQuery.decade == 1990 }
                 filtered.onPlaySomething()
                 models.awaitModel<LibraryScreenModel.Loaded> { it.message != null }.message shouldBe
-                    "Nothing here that you haven't watched matches."
+                    "There is nothing here that you haven't watched."
             }
             val request = server.requests
                 .single { it.url.encodedPath == "/api/home/random" }

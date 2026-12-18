@@ -29,6 +29,7 @@ import anystream.models.Person
 import anystream.models.TagId
 import anystream.models.TvSeason
 import anystream.models.TvShow
+import anystream.models.UserMediaState
 import anystream.models.api.MovieResponse
 import anystream.models.api.Popular
 import anystream.models.api.RecentlyAdded
@@ -82,9 +83,19 @@ internal val homeModel = HomeScreenModel.Loaded(
     recentlyAdded = RecentlyAdded(emptyMap(), emptyList()),
     popular = Popular((1..5).associate { movie("$it") to null }, emptyList()),
     sections = listOf(
-        HomeSection("Continue Watching", cards("Watching"), isWatching = true),
-        HomeSection("New Movies", cards("Film"), library = Library(LibraryId("movies"), MediaKind.MOVIE, "Movies")),
-        HomeSection("New Shows", cards("Show"), library = Library(LibraryId("shows"), MediaKind.TV, "Shows")),
+        HomeSection("Continue watching", cards("Watching"), isWatching = true),
+        HomeSection("New movies", cards("Film"), library = Library(LibraryId("movies"), MediaKind.MOVIE, "Movies")),
+        HomeSection("New shows", cards("Show"), library = Library(LibraryId("shows"), MediaKind.TV, "Shows")),
+    ),
+)
+
+/** What was started of an episode is at the top. */
+internal val featuredHomeModel = homeModel.copy(
+    featured = card("Featured").copy(
+        subtitle = "S1 E2 · Pilot",
+        showId = MetadataId("show"),
+        remaining = 24.minutes,
+        state = UserMediaState(progress = 0.4f),
     ),
 )
 

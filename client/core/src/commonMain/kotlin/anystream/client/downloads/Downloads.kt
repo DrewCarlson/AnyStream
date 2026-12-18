@@ -44,6 +44,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
@@ -138,8 +139,8 @@ class Downloads(
 
     private val origin = Origin()
 
-    /** They are not removed meanwhile, except by the user. */
-    private val playing = MutableStateFlow<Set<MediaLinkId>>(emptySet())
+    /** By session, as a file can start again before its last one has ended. They are not removed meanwhile, except by the user. */
+    private val playing = MutableStateFlow<Map<Deferred<Unit>, MediaLinkId>>(emptyMap())
 
     /** See [inListOrder]. Null until it is known, and when nobody is signed in. */
     val items: StateFlow<List<DownloadItem>?> =
@@ -346,7 +347,7 @@ class Downloads(
         val closeRequested = CompletableDeferred<Unit>()
         // Outlives the scope so that the last position is stored.
         val job = this.scope.launch {
-            playing.update { it + mediaLinkId }
+            playing.update { it + (closeRequested to mediaLinkId) }
             launch {
                 closeRequested.await()
                 initialState.cancel()
@@ -360,7 +361,7 @@ class Downloads(
                 initialState.complete(record.toPlaybackState(content.userId, position, latest?.updatedAt ?: clock.now()))
                 source.complete(createSource(key, record, choice))
                 record(content.userId, record, position, latestPosition, closeRequested)
-                playing.update { it - mediaLinkId }
+                playing.update { it - closeRequested }
                 syncOrRequest()
             } catch (e: CancellationException) {
                 throw e
@@ -370,7 +371,7 @@ class Downloads(
                 initialState.completeExceptionally(error)
                 source.completeExceptionally(error)
             } finally {
-                playing.update { it - mediaLinkId }
+                playing.update { it - closeRequested }
             }
         }
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
@@ -669,7 +670,7 @@ class Downloads(
         val isFull = nextIds.size == show.count
         val content = contentOf(userId) ?: return
         content.records.values
-            .filter { it.keptFor == show.id && it.mediaLinkId !in playing.value }
+            .filter { it.keptFor == show.id && it.mediaLinkId !in playing.value.values }
             .filter { record ->
                 val isStarted = content.progress.positionOf(record.mediaLinkId) != null
                 record.mediaLinkId in next.watched || (isFull && !isStarted && record.mediaLinkId !in nextIds)
@@ -693,12 +694,6 @@ class Downloads(
 
     /** Positions first, then the tracks. */
     private suspend fun sendPlayed(userId: UserId) {
-        // It is read in the background when the app starts.
-        withTimeoutOrNull(REFRESH_TIMEOUT) {
-            client.core.serverUrlFlow
-                .filterNotNull()
-                .first()
-        }
         while (true) {
             val entries = contentOf(userId)
                 ?.progress

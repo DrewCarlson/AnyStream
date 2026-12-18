@@ -31,6 +31,8 @@ class Playlist(
     val name: String,
     /** The number of titles. */
     val size: Int,
+    /** For the cover, a few titles or the shows of their episodes. Empty from older servers. */
+    val posterIds: List<MetadataId> = emptyList(),
 )
 
 @Poko

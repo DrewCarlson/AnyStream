@@ -20,13 +20,19 @@ package anystream.ui.media
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -41,9 +47,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.focusRestorer
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
@@ -64,30 +68,20 @@ import anystream.presentation.media.summary
 import anystream.ui.collection.CollectionCard
 import anystream.ui.components.PersonImage
 import anystream.ui.components.PosterCard
+import anystream.ui.components.SectionHeader
+import anystream.ui.theme.Corners
+import anystream.ui.theme.Space
 import anystream.ui.util.FocusedInPlace
 import anystream.ui.util.focusHighlight
 import anystream.ui.util.keepsFocus
 import anystream.ui.util.keepsFocusInside
 import anystream.ui.util.playsWithKey
 import anystream.ui.util.screenEndMargin
+import anystream.ui.util.screenMargin
 import anystream.ui.util.scrollsWithKeys
 import anystream.ui.util.windowSize
 
 private val PersonImageSize = 104.dp
-
-@Composable
-internal fun SectionTitle(
-    text: String,
-    modifier: Modifier = Modifier,
-) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.headlineSmall,
-        modifier = modifier
-            .padding(horizontal = 16.dp)
-            .semantics { heading() },
-    )
-}
 
 @Composable
 private fun <T> SectionRow(
@@ -97,12 +91,12 @@ private fun <T> SectionRow(
     modifier: Modifier = Modifier,
     buildItem: @Composable (T) -> Unit,
 ) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SectionTitle(title)
+    Column(modifier) {
+        SectionHeader(title)
         FocusedInPlace {
             LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                contentPadding = PaddingValues(start = 16.dp, end = screenEndMargin),
+                horizontalArrangement = Arrangement.spacedBy(windowSize.cardSpacing),
+                contentPadding = PaddingValues(start = screenMargin, end = screenEndMargin),
                 modifier = Modifier.keepsFocusInside().focusRestorer(),
             ) {
                 items(items, key = key) { buildItem(it) }
@@ -158,18 +152,18 @@ internal fun ExtrasRow(
         Row(
             modifier = Modifier
                 .focusHighlight()
-                .clip(RoundedCornerShape(8.dp))
+                .clip(Corners.medium)
                 .playsWithKey { onPlayClick(extra.mediaLinkId) }
                 .clickable(onClickLabel = "Play", role = Role.Button) { onPlayClick(extra.mediaLinkId) }
                 .background(CardColor)
-                .padding(12.dp)
+                .padding(Space.s)
                 .width(240.dp)
                 // The names of the others can take two lines.
                 .heightIn(min = 64.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(Space.s),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Icons.Default.PlayArrow, contentDescription = null)
+            Icon(Icons.Rounded.PlayArrow, contentDescription = null)
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = extra.title,
@@ -206,11 +200,11 @@ internal fun PeopleRow(
     onPersonClick: (personId: TagId) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    SectionRow("Cast & Crew", people, key = { it.person.id.value }, modifier) { (person, role) ->
+    SectionRow("Cast & crew", people, key = { it.person.id.value }, modifier) { (person, role) ->
         Column(
             modifier = Modifier
                 .focusHighlight()
-                .clip(RoundedCornerShape(12.dp))
+                .clip(Corners.medium)
                 .clickable(onClickLabel = "Show titles", role = Role.Button) { onPersonClick(person.id) }
                 .padding(4.dp)
                 .width(PersonImageSize),
@@ -244,12 +238,15 @@ internal fun InformationSection(
     information: List<Pair<String, String>>,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier.scrollsWithKeys(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SectionTitle("Details")
+    Column(modifier.scrollsWithKeys(), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+        SectionHeader("Details")
         information.forEach { (label, value) ->
-            Column(Modifier.padding(horizontal = 16.dp).semantics(mergeDescendants = true) {}) {
-                Text(label, style = MaterialTheme.typography.labelMedium, color = SecondaryTextColor)
-                Text(value, style = MaterialTheme.typography.bodyMedium)
+            Row(
+                modifier = Modifier.padding(start = screenMargin, end = screenEndMargin).semantics(mergeDescendants = true) {},
+                horizontalArrangement = Arrangement.spacedBy(Space.m),
+            ) {
+                Text(label, Modifier.width(112.dp), style = MaterialTheme.typography.bodyMedium, color = SecondaryTextColor)
+                Text(value, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
             }
         }
     }
@@ -262,10 +259,10 @@ internal fun FilesSection(
     onPlayClick: (mediaLinkId: MediaLinkId) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SectionTitle(if (files.size == 1) "File" else "Files")
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+        SectionHeader(if (files.size == 1) "File" else "Files")
         files.forEach { file ->
-            FileCard(file, onPlayClick = { onPlayClick(file.id) }, Modifier.padding(start = 16.dp, end = screenEndMargin))
+            FileCard(file, onPlayClick = { onPlayClick(file.id) }, Modifier.padding(start = screenMargin, end = screenEndMargin))
         }
     }
 }
@@ -280,7 +277,7 @@ private fun FileCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(8.dp))
+            .clip(Corners.medium)
             .background(CardColor),
     ) {
         Row(
@@ -289,8 +286,8 @@ private fun FileCard(
                 .clickable(onClickLabel = if (isExpanded) "Hide details" else "Show details", role = Role.Button) {
                     isExpanded = !isExpanded
                 }.semantics { stateDescription = if (isExpanded) "Expanded" else "Collapsed" }
-                .padding(12.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(Space.s),
+            horizontalArrangement = Arrangement.spacedBy(Space.s),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -311,7 +308,7 @@ private fun FileCard(
                 }
             }
             Icon(
-                Icons.Default.ExpandMore,
+                Icons.Rounded.ExpandMore,
                 contentDescription = null,
                 modifier = Modifier.rotate(if (isExpanded) 180f else 0f),
             )
@@ -319,11 +316,11 @@ private fun FileCard(
         AnimatedVisibility(visible = isExpanded) {
             Column(
                 modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(Space.xs),
             ) {
                 if (file.video.isEmpty() && file.audio.isEmpty() && file.subtitles.isEmpty()) {
                     Text(
-                        text = "This file wasn't analyzed yet.",
+                        text = "The server hasn't looked at this file yet.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = SecondaryTextColor,
                     )
@@ -331,7 +328,7 @@ private fun FileCard(
                 Tracks("Video", file.video)
                 Tracks("Audio", file.audio)
                 Tracks("Subtitles", file.subtitles)
-                TextButton(onClick = onPlayClick) { Text("Play this file", color = Color.White) }
+                TextButton(onClick = onPlayClick) { Text("Play this file", color = MaterialTheme.colorScheme.onSurface) }
             }
         }
     }

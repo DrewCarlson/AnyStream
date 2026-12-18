@@ -17,13 +17,18 @@
  */
 package anystream.integration
 
+import anystream.config.getPath
 import anystream.db.CollectionDao
 import anystream.db.PlaylistDao
 import anystream.db.TagsDao
 import anystream.db.TestLibrary
 import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.METADATA_RATING
+import anystream.metadata.core.LOCAL_IMAGE
+import anystream.metadata.core.MetadataImageStore
+import anystream.metadata.core.api.ProviderImageBytes
 import anystream.models.ContentAccess
+import anystream.models.ImageType
 import anystream.models.LibraryQuery
 import anystream.models.MediaKind
 import anystream.models.MetadataId
@@ -96,6 +101,22 @@ class HomeDiscoveryIntegrationTest :
                 .execute()
         }
 
+        test("only recently added titles with a backdrop are told to have one") {
+            integrationTest {
+                val session = signupAdmin()
+                val library = TestLibrary(db)
+                listOf("plain", "poster", "backdrop").forEach { library.addMovie(it) }
+                library.addShow("show", mapOf(1 to 1))
+                home(session).backdropIds.shouldBeEmpty()
+
+                val images = MetadataImageStore(getPath("/anystream"), db)
+                mapOf("poster" to ImageType.POSTER, "backdrop" to ImageType.BACKDROP, "show" to ImageType.BACKDROP).forEach { (id, type) ->
+                    images.save(MetadataId(id), type, ProviderImageBytes(id.toByteArray(), "image/jpeg"), LOCAL_IMAGE, "/$id.jpg")
+                }
+                home(session).backdropIds shouldBe setOf(MetadataId("backdrop"), MetadataId("show"))
+            }
+        }
+
         test("similar titles and favorites of a genre are those that the user hasn't started") {
             integrationTest {
                 val session = signupAdmin()
@@ -123,7 +144,7 @@ class HomeDiscoveryIntegrationTest :
 
                 val home = home(session)
                 val because = home.rows(HomeRowType.BECAUSE_YOU_WATCHED).single()
-                because.title shouldBe "Because You Watched seen"
+                because.title shouldBe "Because you watched seen"
                 because.ids().sortedBy { it } shouldContainExactly listOf("show") + names
                 because.items
                     .first { it.movie != null }
@@ -141,7 +162,7 @@ class HomeDiscoveryIntegrationTest :
                         setBody(HomeLayout(listOf(hidden)))
                     }.status shouldBe HttpStatusCode.OK
                 val favorites = home(session).rows(HomeRowType.GENRE_FAVORITES).single()
-                favorites.title shouldBe "Comedy You Haven't Seen"
+                favorites.title shouldBe "Comedy you haven't seen"
                 // One enthusiastic vote is less than many, but not worse than a bad rating.
                 favorites.ids() shouldContainExactly listOf("similar2", "similar3", "similar1", "similar4")
 
@@ -271,7 +292,7 @@ class HomeDiscoveryIntegrationTest :
                     "genre-favorites",
                 )
                 home(session).run {
-                    layout.single(HomeRow::isHidden).title shouldBe "Recently Added Movies"
+                    layout.single(HomeRow::isHidden).title shouldBe "Recently added movies"
                     recentlyAdded.movies.size shouldBe 0
                 }
                 save("nonsense").status shouldBe HttpStatusCode.UnprocessableEntity

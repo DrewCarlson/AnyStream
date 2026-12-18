@@ -42,10 +42,8 @@ import androidx.core.content.ContextCompat.checkSelfPermission
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.google.zxing.BinaryBitmap
-import com.google.zxing.ChecksumException
-import com.google.zxing.FormatException
-import com.google.zxing.NotFoundException
 import com.google.zxing.PlanarYUVLuminanceSource
+import com.google.zxing.ReaderException
 import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.qrcode.QRCodeReader
 
@@ -98,7 +96,7 @@ internal actual fun QrScannerNative(
                         cameraProvider = cameraProvider,
                         previewView = previewView,
                         onScanned = onScan,
-                        onError = { onError("The camera can't be used at the moment.") },
+                        onError = { onError(CAMERA_UNAVAILABLE) },
                     )
 
                     previewView
@@ -167,31 +165,32 @@ private class QrCodeAnalyzer(
         listOf(YUV_420_888, YUV_422_888, YUV_444_888)
 
     override fun analyze(image: ImageProxy) {
-        if (!supportedFormats.contains(image.format)) return
-        val buffer = image.planes[0].buffer
-        val imageBytes = ByteArray(buffer.remaining())
-        buffer.get(imageBytes)
-
-        val source = PlanarYUVLuminanceSource(
-            imageBytes,
-            image.width,
-            image.height,
-            0,
-            0,
-            image.width,
-            image.height,
-            false,
-        )
-        val zxingBinaryBitmap = BinaryBitmap(HybridBinarizer(source))
-        try {
-            val result = reader.decode(zxingBinaryBitmap)
-            onScanned(result.text.orEmpty())
-            // TODO: display error when failed to process
-        } catch (_: NotFoundException) {
-        } catch (_: ChecksumException) {
-        } catch (_: FormatException) {
-        } finally {
-            image.close()
+        // Without closing it no other image would arrive.
+        image.use {
+            if (!supportedFormats.contains(image.format)) return
+            val plane = image.planes[0]
+            val luminance = ByteArray(plane.buffer.remaining())
+            plane.buffer.get(luminance)
+            reader.decode(luminance, plane.rowStride, image.width, image.height)?.let(onScanned)
         }
+    }
+}
+
+/**
+ * Null without a code.
+ *
+ * @param rowStride how far the rows are apart, some cameras leave room between them.
+ */
+internal fun QRCodeReader.decode(
+    luminance: ByteArray,
+    rowStride: Int,
+    width: Int,
+    height: Int,
+): String? {
+    val source = PlanarYUVLuminanceSource(luminance, rowStride, height, 0, 0, width, height, false)
+    return try {
+        decode(BinaryBitmap(HybridBinarizer(source))).text
+    } catch (_: ReaderException) {
+        null
     }
 }

@@ -29,7 +29,6 @@ import kotlinx.coroutines.*
 import platform.AVFoundation.*
 import platform.CoreGraphics.CGRect
 import platform.CoreGraphics.CGRectZero
-import platform.Foundation.NSError
 import platform.QuartzCore.CALayer
 import platform.QuartzCore.CATransaction
 import platform.UIKit.UIColor
@@ -84,10 +83,14 @@ internal actual fun QrScannerNative(
                 AVCaptureDevice.defaultDeviceWithMediaType(AVMediaTypeVideo)
             }
 
-            camera?.let {
+            if (camera == null) {
+                val currentOnError by rememberUpdatedState(onError)
+                LaunchedEffect(Unit) { currentOnError(CAMERA_UNAVAILABLE) }
+            } else {
                 UIKitScannerView(
-                    camera = it,
+                    camera = camera,
                     onScan = onScan,
+                    onError = onError,
                 )
             }
         }
@@ -108,6 +111,7 @@ internal actual fun QrScannerNative(
 private fun UIKitScannerView(
     camera: AVCaptureDevice,
     onScan: (String) -> Unit,
+    onError: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val cameraScannerController = remember {
@@ -139,7 +143,7 @@ private fun UIKitScannerView(
             object : UIView(cValue { CGRectZero }) {
                 init {
                     backgroundColor = UIColor.clearColor
-                    cameraScannerController.setup(layer)
+                    if (!cameraScannerController.setup(layer)) onError(CAMERA_UNAVAILABLE)
                 }
 
                 override fun layoutSubviews() {
@@ -170,22 +174,15 @@ private class CameraScannerController(
     private lateinit var cameraPreview: AVCaptureVideoPreviewLayer
     private lateinit var captureSession: AVCaptureSession
 
-    fun setup(viewLayer: CALayer) {
+    /** @return whether the camera can be used. */
+    fun setup(viewLayer: CALayer): Boolean {
         check(!::captureSession.isInitialized) {
             "setup(..) cannot be called twice on the same CameraScannerController"
         }
         captureSession = AVCaptureSession()
 
-        val cameraInput = memScoped {
-            val error = alloc<ObjCObjectVar<NSError?>>()
-            AVCaptureDeviceInput(device = camera, error = error.ptr).also {
-                if (error.value != null || !captureSession.canAddInput(it)) {
-                    // TODO: display error when failed
-                    return
-                }
-            }
-        }
-
+        val cameraInput = AVCaptureDeviceInput.deviceInputWithDevice(camera, error = null)
+        if (cameraInput == null || !captureSession.canAddInput(cameraInput)) return false
         captureSession.addInput(cameraInput)
 
         val metadataOutput = AVCaptureMetadataOutput()
@@ -194,8 +191,7 @@ private class CameraScannerController(
             metadataOutput.setMetadataObjectsDelegate(this, dispatch_get_main_queue())
             metadataOutput.setMetadataObjectTypes(metadataOutput.availableMetadataObjectTypes)
         } else {
-            // todo: display error when failed.
-            return
+            return false
         }
 
         cameraPreview = AVCaptureVideoPreviewLayer(session = captureSession).apply {
@@ -205,12 +201,14 @@ private class CameraScannerController(
         }
 
         scope.launch { captureSession.startRunning() }
+        return true
     }
 
     fun setFrame(
         frame: CValue<CGRect>,
         orientation: UIInterfaceOrientation?,
     ) {
+        if (!::cameraPreview.isInitialized) return
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         cameraPreview.setFrame(frame)
@@ -239,14 +237,12 @@ private class CameraScannerController(
         didOutputMetadataObjects: List<*>,
         fromConnection: AVCaptureConnection,
     ) {
-        scope.launch {
-            didOutputMetadataObjects
-                .firstOrNull()
-                ?.let { it as? AVMetadataMachineReadableCodeObject }
-                ?.takeIf { it.type == AVMetadataObjectTypeQRCode && !it.stringValue.isNullOrBlank() }
-                ?.stringValue
-                ?.run(onScan)
-        }
+        didOutputMetadataObjects
+            .firstOrNull()
+            ?.let { it as? AVMetadataMachineReadableCodeObject }
+            ?.takeIf { it.type == AVMetadataObjectTypeQRCode && !it.stringValue.isNullOrBlank() }
+            ?.stringValue
+            ?.run(onScan)
     }
 
     /** Remove all session configuration and stop it. */

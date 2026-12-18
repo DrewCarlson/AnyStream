@@ -23,13 +23,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.PersonOff
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -37,7 +41,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import anystream.models.MetadataId
@@ -45,12 +48,21 @@ import anystream.models.UserMediaState
 import anystream.presentation.person.PersonScreenModel
 import anystream.presentation.person.PersonTitleModel
 import anystream.ui.components.BackButton
+import anystream.ui.components.EmptyState
+import anystream.ui.components.ErrorState
 import anystream.ui.components.PersonImage
 import anystream.ui.components.PosterCard
-import anystream.ui.components.StatusScreen
+import anystream.ui.components.Skeleton
+import anystream.ui.components.SkeletonBox
+import anystream.ui.components.SkeletonGrid
 import anystream.ui.components.navigationBarHeight
 import anystream.ui.media.SecondaryTextColor
 import anystream.ui.media.contentWidth
+import anystream.ui.theme.Corners
+import anystream.ui.theme.Space
+import anystream.ui.util.WindowSize
+import anystream.ui.util.screenEndMargin
+import anystream.ui.util.screenMargin
 import anystream.ui.util.windowSize
 
 @Composable
@@ -63,10 +75,26 @@ fun PersonScreen(
     Column(modifier.fillMaxSize()) {
         BackButton(onClick = onBackClick)
         when (model) {
-            is PersonScreenModel.Loaded -> PersonTitles(model, onMediaClick)
-            is PersonScreenModel.LoadingFailed -> StatusScreen(message = "Couldn't load this person.", onRetry = model.onRetry)
-            PersonScreenModel.Loading -> StatusScreen()
-            PersonScreenModel.NotFound -> StatusScreen(message = "This server doesn't know more about this person.")
+            is PersonScreenModel.Loaded -> {
+                PersonTitles(model, onMediaClick)
+            }
+
+            is PersonScreenModel.LoadingFailed -> {
+                ErrorState("Couldn't load this person.", model.onRetry)
+            }
+
+            PersonScreenModel.Loading -> {
+                PersonSkeleton()
+            }
+
+            PersonScreenModel.NotFound -> {
+                EmptyState(
+                    message = "There is nothing about this person on your server.",
+                    icon = Icons.Rounded.PersonOff,
+                    actionLabel = "Go back",
+                    onAction = onBackClick,
+                )
+            }
         }
     }
 }
@@ -83,7 +111,13 @@ private fun PersonTitles(
             modifier = Modifier.contentWidth(),
             verticalArrangement = Arrangement.spacedBy(size.cardSpacing + 4.dp),
             horizontalArrangement = Arrangement.spacedBy(size.cardSpacing),
-            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 24.dp + navigationBarHeight()),
+            contentPadding = PaddingValues(
+                start = screenMargin,
+                // The first title gets larger with the focus.
+                top = Space.xs,
+                end = screenEndMargin,
+                bottom = Space.l + navigationBarHeight(),
+            ),
         ) {
             item(key = "person", span = { GridItemSpan(maxLineSpan) }) { PersonHeader(model) }
             titles("Movies", model.movies, model.userStates, isFirst = true, onMediaClick)
@@ -92,15 +126,18 @@ private fun PersonTitles(
     }
 }
 
+private val personImageSize: Dp
+    @Composable get() = if (windowSize == WindowSize.COMPACT) 96.dp else 128.dp
+
 @Composable
 private fun PersonHeader(model: PersonScreenModel.Loaded) {
     Row(
-        horizontalArrangement = Arrangement.spacedBy(20.dp),
+        horizontalArrangement = Arrangement.spacedBy(Space.l),
         verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.padding(bottom = 8.dp),
+        modifier = Modifier.padding(bottom = Space.xs),
     ) {
-        PersonImage(model.person, size = 112.dp)
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        PersonImage(model.person, size = personImageSize)
+        Column(verticalArrangement = Arrangement.spacedBy(Space.xxs)) {
             Text(
                 text = model.person.name,
                 style = MaterialTheme.typography.headlineMedium,
@@ -112,9 +149,30 @@ private fun PersonHeader(model: PersonScreenModel.Loaded) {
                     1 -> "1 title in your library"
                     else -> "$count titles in your library"
                 },
-                style = MaterialTheme.typography.bodyLarge,
+                style = MaterialTheme.typography.bodyMedium,
                 color = SecondaryTextColor,
             )
+        }
+    }
+}
+
+/** The shape of a person while they are loading. */
+@Composable
+private fun PersonSkeleton() {
+    Skeleton(Modifier.fillMaxSize()) {
+        Column(verticalArrangement = Arrangement.spacedBy(Space.l)) {
+            Row(
+                modifier = Modifier.padding(start = screenMargin, top = Space.xs),
+                horizontalArrangement = Arrangement.spacedBy(Space.l),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SkeletonBox(Modifier.size(personImageSize), Corners.full)
+                Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+                    SkeletonBox(Modifier.width(180.dp).height(28.dp))
+                    SkeletonBox(Modifier.width(120.dp).height(14.dp))
+                }
+            }
+            SkeletonGrid(Modifier.weight(1f), contentPadding = PaddingValues(start = screenMargin, end = screenEndMargin))
         }
     }
 }
@@ -131,30 +189,19 @@ private fun LazyGridScope.titles(
         Text(
             text = name,
             style = MaterialTheme.typography.headlineSmall,
-            modifier = Modifier.semantics { heading() },
+            modifier = Modifier.padding(top = Space.xs).semantics { heading() },
         )
     }
     itemsIndexed(titles, key = { _, (title) -> title.id.value }) { index, (title, role) ->
-        Column {
-            PosterCard(
-                title = title.name,
-                mediaId = title.id,
-                onClick = { onMediaClick(title.id) },
-                onPlayClick = null,
-                width = Dp.Unspecified,
-                subtitle = title.year,
-                state = userStates[title.id],
-                isFirst = isFirst && index == 0,
-            )
-            if (role.isNotEmpty()) {
-                Text(
-                    text = role,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = SecondaryTextColor,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
+        PosterCard(
+            title = title.name,
+            mediaId = title.id,
+            onClick = { onMediaClick(title.id) },
+            onPlayClick = null,
+            width = Dp.Unspecified,
+            subtitle = listOfNotNull(title.year, role.ifEmpty { null }).joinToString(" · ").ifEmpty { null },
+            state = userStates[title.id],
+            isFirst = isFirst && index == 0,
+        )
     }
 }

@@ -55,6 +55,8 @@ data class DownloadsScreenModel(
 /** The button of a title that can be downloaded or was. */
 data class DownloadActionModel(
     val label: String,
+    /** Whether [label] tells how far it is, instead of offering it. */
+    val isStarted: Boolean,
     val isComplete: Boolean,
     val onClick: () -> Unit,
 )

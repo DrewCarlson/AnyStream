@@ -38,6 +38,9 @@ class IosOidcLauncher(
     private val client: AnyStreamClient,
     dataStore: SessionDataStore,
 ) : BaseOidcLauncher(dataStore) {
+    /** The session doesn't keep it. */
+    private val contextProvider = PresentationContextProvider()
+
     override fun openLogin() {
         val urlString = client.user.getOidcLoginUrl(MOBILE_CALLBACK_URI)
         val url = NSURL.URLWithString(urlString) ?: return
@@ -49,7 +52,7 @@ class IosOidcLauncher(
                 onAuthResult(callbackUrl.toString())
             }
         }
-        session.presentationContextProvider = PresentationContextProvider()
+        session.presentationContextProvider = contextProvider
 
         session.start()
     }

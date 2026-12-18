@@ -24,9 +24,6 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,6 +41,8 @@ import anystream.client.SubtitlePreferences
 import anystream.client.SubtitleSize
 import anystream.client.SubtitleStyle
 import anystream.models.SubtitleCue
+import anystream.ui.theme.Corners
+import anystream.ui.theme.Space
 import anystream.ui.util.systemSubtitleLook
 import anystream.ui.video.SubtitleLook
 import anystream.ui.video.Subtitles
@@ -75,21 +74,16 @@ internal fun SubtitleStyleSettings(
     val usedSystemLook = systemLook?.takeIf { usesSystemStyle }
     val look = style.toLook().run { usedSystemLook?.copy(margin = margin) ?: this }
 
-    Column {
-        SettingsHeading("Look of subtitles")
-        Text(
-            text = "Used on this device for all subtitles that are text. Those of Blu-rays and DVDs are pictures, which can't be changed.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 16.dp),
-        )
+    val isEnabled = usedSystemLook == null
+
+    SettingsGroup("Look", description = "On this device. Subtitles of Blu-rays and DVDs are pictures and can't be changed.") {
         Box(
             Modifier
-                .padding(16.dp)
+                .padding(Space.m)
                 .widthIn(max = 360.dp)
                 .fillMaxWidth()
                 .aspectRatio(16f / 9)
-                .clip(RoundedCornerShape(8.dp))
+                .clip(Corners.small)
                 .background(examplePicture),
         ) { Subtitles(cues = exampleCues, bottomInset = 0.dp, look = look) }
         if (systemLook != null) {
@@ -104,10 +98,9 @@ internal fun SubtitleStyleSettings(
                 },
             )
         }
-        val isEnabled = usedSystemLook == null
         ChoiceRow(
             label = "Size",
-            description = "Compared to the picture",
+            description = null,
             options = sizes,
             selected = style.size,
             isEnabled = isEnabled,
@@ -115,7 +108,7 @@ internal fun SubtitleStyleSettings(
         )
         ChoiceRow(
             label = "Color",
-            description = "Gray is easier on the eyes in a dark room",
+            description = null,
             options = colors,
             selected = style.color,
             isEnabled = isEnabled,
@@ -123,7 +116,7 @@ internal fun SubtitleStyleSettings(
         )
         ChoiceRow(
             label = "Background",
-            description = "Keeps the text readable on any picture",
+            description = null,
             options = backgrounds,
             selected = style.background,
             isEnabled = isEnabled,
@@ -131,7 +124,7 @@ internal fun SubtitleStyleSettings(
         )
         ChoiceRow(
             label = "Position",
-            description = "The distance from the bottom",
+            description = null,
             options = positions,
             selected = style.position,
             isEnabled = true,

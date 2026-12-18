@@ -17,41 +17,22 @@
  */
 package anystream.ui.audiobook
 
-import androidx.compose.foundation.focusGroup
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Sort
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.focusRestorer
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
+import anystream.models.MediaKind
 import anystream.models.MetadataId
 import anystream.models.api.Audiobook
 import anystream.presentation.audiobook.AudiobookGroup
 import anystream.presentation.audiobook.AudiobookGroupKey
 import anystream.presentation.audiobook.AudiobookLibraryScreenModel
-import anystream.presentation.audiobook.AudiobookSelection
 import anystream.presentation.audiobook.AudiobookSort
 import anystream.presentation.audiobook.AudiobookView
 import anystream.presentation.audiobook.authorNames
@@ -63,14 +44,19 @@ import anystream.presentation.audiobook.mediaState
 import anystream.presentation.audiobook.seriesLabel
 import anystream.presentation.audiobook.sortedBooks
 import anystream.presentation.music.MusicState
-import anystream.ui.components.BottomSheet
+import anystream.ui.components.ChoiceChip
+import anystream.ui.components.EmptyState
+import anystream.ui.components.MenuAction
+import anystream.ui.components.MenuGroup
 import anystream.ui.components.PosterCard
 import anystream.ui.components.ScreenHeader
-import anystream.ui.components.SecondaryLabelColor
-import anystream.ui.components.StatusScreen
-import anystream.ui.media.ChoiceChip
-import anystream.ui.media.ChoiceGroup
+import anystream.ui.components.icon
+import anystream.ui.media.ChipRow
+import anystream.ui.media.EmptyLibrary
+import anystream.ui.media.LibraryFailure
+import anystream.ui.media.SortMenu
 import anystream.ui.music.CoverGrid
+import anystream.ui.music.LoadingCovers
 
 /** All audiobooks of a library, or those of an author or a series. */
 @Composable
@@ -85,31 +71,44 @@ internal fun AudiobookLibraryScreen(
     val group = remember(books, model.group) { model.group?.let { books?.find(it) } }
     val count = if (model.group == null) books?.size else group?.books?.size
     Column(modifier.fillMaxSize()) {
-        ScreenHeader(title = model.title, onBackClick = onBackClick) {
-            Text(
-                text = count?.let(::bookCountLabel).orEmpty(),
-                style = MaterialTheme.typography.bodyMedium,
-                color = SecondaryLabelColor,
-                maxLines = 1,
-                modifier = Modifier.padding(horizontal = 16.dp).semantics { liveRegion = LiveRegionMode.Polite },
-            )
+        ScreenHeader(title = model.title, onBackClick = onBackClick, subtitle = count?.let(::bookCountLabel)) {
+            val selection = model.selection
+            if (model.group == null && !books.isNullOrEmpty() && selection.view == AudiobookView.BOOKS) {
+                SortMenu(
+                    state = selection.sort.label,
+                    MenuGroup(
+                        title = "Sort by",
+                        actions = AudiobookSort.entries.map { sort ->
+                            MenuAction(sort.label, isSelected = sort == selection.sort) {
+                                model.onSelectionChange(selection.copy(sort = sort))
+                            }
+                        },
+                    ),
+                )
+            }
         }
         when (val state = model.state) {
-            MusicState.Loading -> StatusScreen()
+            MusicState.Loading -> LoadingCovers()
 
-            is MusicState.LoadingFailed -> StatusScreen(message = "Couldn't load this library.", onRetry = state.onRetry)
+            is MusicState.LoadingFailed -> LibraryFailure(state.onRetry)
 
-            MusicState.NotFound -> StatusScreen(message = "You can't open this library anymore.")
+            MusicState.NotFound -> GoneBooks("You can't open this library anymore.", onBackClick)
 
             is MusicState.Loaded -> when {
-                model.group != null && group == null -> StatusScreen(message = "These books aren't in your library anymore.")
+                model.group != null && group == null -> GoneBooks("These books aren't in your library anymore.", onBackClick)
                 group != null -> CoverGrid { bookItems(group.books, onBookClick) { it.year?.toString() ?: it.authorNames } }
-                state.content.books.isEmpty() -> StatusScreen(message = "This library is empty.")
+                state.content.books.isEmpty() -> EmptyLibrary(MediaKind.AUDIOBOOK)
                 else -> AllBooks(model, state.content.books, onBookClick, onGroupClick)
             }
         }
     }
 }
+
+@Composable
+private fun GoneBooks(
+    message: String,
+    onBackClick: () -> Unit,
+) = EmptyState(message, MediaKind.AUDIOBOOK.icon, actionLabel = "Go back", onAction = onBackClick)
 
 @Composable
 private fun AllBooks(
@@ -122,7 +121,13 @@ private fun AllBooks(
 
     fun openGroup(name: String) = onGroupClick(AudiobookGroupKey(model.libraryId, name, isSeries = selection.view == AudiobookView.SERIES))
     Column {
-        ViewControls(selection, model.onSelectionChange)
+        ChipRow {
+            AudiobookView.entries.forEach { view ->
+                ChoiceChip(view.label, isSelected = view == selection.view, onClick = {
+                    model.onSelectionChange(selection.copy(view = view))
+                })
+            }
+        }
         when (selection.view) {
             AudiobookView.BOOKS -> {
                 val sorted = remember(books, selection.sort) { books.sortedBooks(selection.sort) }
@@ -139,55 +144,10 @@ private fun AllBooks(
             AudiobookView.SERIES -> {
                 val series = remember(books) { books.bySeries() }
                 if (series.isEmpty()) {
-                    StatusScreen(message = "None of these books belong to a series.")
+                    EmptyState("None of these books belongs to a series.", MediaKind.AUDIOBOOK.icon)
                 } else {
                     CoverGrid { groupItems(series, "Open series", ::openGroup) }
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ViewControls(
-    selection: AudiobookSelection,
-    onSelectionChange: (AudiobookSelection) -> Unit,
-) {
-    var isSheetOpen by rememberSaveable { mutableStateOf(false) }
-    Row(
-        modifier = Modifier
-            .focusRestorer()
-            .focusGroup()
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        AudiobookView.entries.forEach { view ->
-            ChoiceChip(view.label, isSelected = view == selection.view, onClick = { onSelectionChange(selection.copy(view = view)) })
-        }
-        if (selection.view == AudiobookView.BOOKS) {
-            ChoiceChip(
-                label = selection.sort.label,
-                isSelected = false,
-                icon = Icons.AutoMirrored.Filled.Sort,
-                description = "Sorted by ${selection.sort.label}",
-                onClick = { isSheetOpen = true },
-            )
-        }
-    }
-    if (isSheetOpen) {
-        BottomSheet(onDismiss = { isSheetOpen = false }) {
-            Column(Modifier.padding(horizontal = 24.dp)) {
-                ChoiceGroup(
-                    title = "Sort by",
-                    options = AudiobookSort.entries.map { it to it.label },
-                    selected = selection.sort,
-                    takesFocus = true,
-                    onSelect = {
-                        isSheetOpen = false
-                        onSelectionChange(selection.copy(sort = it))
-                    },
-                )
             }
         }
     }

@@ -158,6 +158,15 @@ internal class ScreenFixture(
         advance(600.milliseconds)
     }
 
+    /** Moves the focus with [key] until [name] has it, but not for ever. */
+    fun moveTo(
+        name: String,
+        key: Key,
+    ) {
+        repeat(20) { if (focused != name) press(key) }
+        check(focused == name) { "$focused has the focus instead of $name" }
+    }
+
     fun hold(
         key: Key,
         time: Duration,
@@ -186,6 +195,23 @@ internal class ScreenFixture(
         val eventType = if (type == PointerType.Mouse) PointerEventType.Move else PointerEventType.Press
         scene.sendPointerEvent(eventType, boundsOf(name).center, type = type)
         advance(1.seconds)
+    }
+
+    /** Moves a finger to the right by [distance], which stays there for a while. */
+    fun drag(
+        from: Offset,
+        distance: Float,
+        holdFor: Duration,
+    ) {
+        val end = from + Offset(distance, 0f)
+        scene.sendPointerEvent(PointerEventType.Press, from, type = PointerType.Touch)
+        advance(40.milliseconds)
+        scene.sendPointerEvent(PointerEventType.Move, from + Offset(distance / 2, 0f), type = PointerType.Touch)
+        advance(40.milliseconds)
+        scene.sendPointerEvent(PointerEventType.Move, end, type = PointerType.Touch)
+        advance(holdFor)
+        scene.sendPointerEvent(PointerEventType.Release, end, type = PointerType.Touch)
+        advance(40.milliseconds)
     }
 
     /** Turns the wheel of the mouse down. */

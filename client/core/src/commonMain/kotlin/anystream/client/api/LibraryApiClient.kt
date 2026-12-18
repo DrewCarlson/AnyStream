@@ -138,7 +138,12 @@ class LibraryApiClient(
 
     suspend fun getHomeData(): HomeResponse = core.http.get("/api/home").bodyOrThrow()
 
-    suspend fun getHomeLayout(): List<HomeRow> = core.http.get("/api/home/layout").bodyOrThrow<HomeLayout>().rows
+    /** All rows of the home screen in the order of the user, also hidden ones. */
+    suspend fun getHomeLayout(): List<HomeRow> =
+        core.http
+            .get("/api/home/layout")
+            .bodyOrThrow<HomeLayout>()
+            .rows
 
     /** Orders and hides rows, see [setPinned] to add or remove them. */
     suspend fun saveHomeLayout(rows: List<HomeRow>) {

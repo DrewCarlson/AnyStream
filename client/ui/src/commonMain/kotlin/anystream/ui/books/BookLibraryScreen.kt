@@ -18,59 +18,45 @@
 package anystream.ui.books
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.foundation.focusGroup
-import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Sort
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.focusRestorer
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 import anystream.models.LibraryId
 import anystream.models.LibraryQuery
+import anystream.models.MediaKind
 import anystream.models.MetadataId
 import anystream.presentation.books.BookLibraryScreenModel
 import anystream.presentation.books.BookSeriesScreenModel
 import anystream.presentation.books.bookCountLabel
 import anystream.presentation.books.bookLabel
-import anystream.presentation.library.directionLabel
 import anystream.presentation.library.filterCount
-import anystream.presentation.library.isDescending
 import anystream.presentation.library.withoutFilters
+import anystream.presentation.music.ALBUM_SORTS
 import anystream.presentation.music.MusicState
-import anystream.ui.components.BottomSheet
+import anystream.ui.components.ChoiceChip
+import anystream.ui.components.EmptyState
+import anystream.ui.components.ErrorState
 import anystream.ui.components.MessageBar
+import anystream.ui.components.POSTER_ASPECT_RATIO
 import anystream.ui.components.RefreshBox
 import anystream.ui.components.ScreenHeader
-import anystream.ui.components.SecondaryLabelColor
-import anystream.ui.components.StatusScreen
+import anystream.ui.components.UpdatingBar
+import anystream.ui.components.icon
 import anystream.ui.components.navigationBarHeight
-import anystream.ui.media.ChoiceChip
+import anystream.ui.media.ChipRow
+import anystream.ui.media.EmptyLibrary
+import anystream.ui.media.FilterButton
+import anystream.ui.media.FilterChips
+import anystream.ui.media.LibraryFailure
+import anystream.ui.media.NameOrderButton
+import anystream.ui.media.NoMatches
+import anystream.ui.media.SortButton
 import anystream.ui.music.CoverGrid
-import anystream.ui.music.FilterChips
-import anystream.ui.music.PagedCovers
-import anystream.ui.music.QuerySheet
+import anystream.ui.music.LoadingCovers
+import anystream.ui.music.PagedGrid
 
 @Composable
 internal fun BookLibraryScreen(
@@ -82,34 +68,18 @@ internal fun BookLibraryScreen(
 ) {
     val loaded = model as? BookLibraryScreenModel.Loaded
     Column(modifier.fillMaxSize()) {
-        ScreenHeader(title = loaded?.library?.name.orEmpty(), onBackClick = onBackClick) {
-            if (loaded != null) CountLabel(loaded.countLabel)
+        ScreenHeader(title = loaded?.library?.name.orEmpty(), onBackClick = onBackClick, subtitle = loaded?.countLabel) {
+            if (loaded != null) BookActions(loaded)
         }
         // Updates of the same kind of content must not reset the scroll position.
         AnimatedContent(targetState = model, contentKey = { it::class }) { targetState ->
             when (targetState) {
                 is BookLibraryScreenModel.Loaded -> BookLibrary(targetState, onBookClick) { onSeriesClick(targetState.library.id, it) }
-
-                BookLibraryScreenModel.Loading -> StatusScreen()
-
-                is BookLibraryScreenModel.LoadingFailed -> StatusScreen(
-                    message = "Couldn't load this library.",
-                    onRetry = targetState.onRetry,
-                )
+                BookLibraryScreenModel.Loading -> LoadingCovers(POSTER_ASPECT_RATIO)
+                is BookLibraryScreenModel.LoadingFailed -> LibraryFailure(targetState.onRetry)
             }
         }
     }
-}
-
-@Composable
-private fun CountLabel(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.bodyMedium,
-        color = SecondaryLabelColor,
-        maxLines = 1,
-        modifier = Modifier.padding(horizontal = 16.dp).semantics { liveRegion = LiveRegionMode.Polite },
-    )
 }
 
 @Composable
@@ -121,15 +91,11 @@ private fun BookLibrary(
     val shown = model.loadedSelection
     val shownCount = model.books.size + model.series.size
     Column {
-        BookControls(model)
-        Box(Modifier.fillMaxWidth().height(2.dp)) {
-            if (model.selection != shown) {
-                LinearProgressIndicator(Modifier.fillMaxWidth().semantics { contentDescription = "Updating titles" })
-            }
-        }
+        BookChips(model)
+        UpdatingBar(isUpdating = model.selection != shown, label = "Updating titles")
         RefreshBox(isRefreshing = model.isRefreshing, onRefresh = model.onRefresh) {
             when {
-                shownCount > 0 -> PagedCovers(
+                shownCount > 0 -> PagedGrid(
                     selection = shown,
                     itemCount = shownCount,
                     paging = model.paging,
@@ -141,15 +107,11 @@ private fun BookLibrary(
                     seriesItems(model.series, onSeriesClick)
                 }
 
-                shown.showsSeries -> StatusScreen(message = "None of the books belongs to a series.")
+                shown.showsSeries -> EmptyState("None of these books belongs to a series.", MediaKind.BOOK.icon)
 
-                shown.query.filterCount > 0 -> StatusScreen(
-                    message = "Nothing matches these filters.",
-                    actionLabel = "Clear filters",
-                    onRetry = { model.changeQuery(model.selection.query.withoutFilters()) },
-                )
+                shown.query.filterCount > 0 -> NoMatches(onClear = { model.changeQuery(model.selection.query.withoutFilters()) })
 
-                else -> StatusScreen(message = "This library is empty.")
+                else -> EmptyLibrary(model.library.mediaKind, model.onRefresh)
             }
             MessageBar(
                 message = model.message,
@@ -162,56 +124,33 @@ private fun BookLibrary(
 
 private fun BookLibraryScreenModel.Loaded.changeQuery(query: LibraryQuery) = onSelectionChange(selection.copy(query = query))
 
-/** Shows how the library is sorted and filtered, and opens a sheet to change it. */
 @Composable
-private fun BookControls(model: BookLibraryScreenModel.Loaded) {
+private fun BookActions(model: BookLibraryScreenModel.Loaded) {
     val selection = model.selection
-    val query = selection.query
-    var isSheetOpen by rememberSaveable { mutableStateOf(false) }
-    Row(
-        modifier = Modifier
-            .focusRestorer()
-            .focusGroup()
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
+    if (selection.showsSeries) {
+        NameOrderButton(selection.isSeriesDescending) { model.onSelectionChange(selection.copy(isSeriesDescending = it)) }
+        return
+    }
+    SortButton(ALBUM_SORTS.map { it to it.bookLabel }, selection.query, model::changeQuery)
+    FilterButton(
+        query = selection.query,
+        filters = model.filters,
+        resultLabel = model.countLabel.takeIf { selection == model.loadedSelection },
+        onQueryChange = model::changeQuery,
+    )
+}
+
+/** What is listed, and how it is filtered. */
+@Composable
+private fun BookChips(model: BookLibraryScreenModel.Loaded) {
+    val selection = model.selection
+    ChipRow {
         listOf("Books" to false, "Series" to true).forEach { (label, showsSeries) ->
             ChoiceChip(label, isSelected = selection.showsSeries == showsSeries, onClick = {
                 model.onSelectionChange(selection.copy(showsSeries = showsSeries))
             })
         }
-        val order = if (selection.showsSeries) {
-            if (selection.isSeriesDescending) "Z to A" else "A to Z"
-        } else {
-            "${query.sort.bookLabel}: ${query.sort.directionLabel(query.isDescending)}"
-        }
-        ChoiceChip(
-            label = order,
-            isSelected = false,
-            icon = Icons.AutoMirrored.Filled.Sort,
-            description = "Sorted by $order",
-            onClick = {
-                if (selection.showsSeries) {
-                    model.onSelectionChange(selection.copy(isSeriesDescending = !selection.isSeriesDescending))
-                } else {
-                    isSheetOpen = true
-                }
-            },
-        )
-        if (!selection.showsSeries) FilterChips(query, model.filters, onQueryChange = model::changeQuery)
-    }
-    if (isSheetOpen) {
-        BottomSheet(onDismiss = { isSheetOpen = false }) {
-            QuerySheet(
-                query = query,
-                filters = model.filters,
-                onQueryChange = model::changeQuery,
-                doneLabel = if (selection == model.loadedSelection) "Show ${model.countLabel}" else "Show",
-                onDone = { isSheetOpen = false },
-                sortLabel = { it.bookLabel },
-            )
-        }
+        if (!selection.showsSeries) FilterChips(selection.query, model.filters, onQueryChange = model::changeQuery)
     }
 }
 
@@ -224,19 +163,26 @@ internal fun BookSeriesScreen(
 ) {
     val state = model.state
     Column(modifier.fillMaxSize()) {
-        ScreenHeader(title = model.name, onBackClick = onBackClick) {
-            if (state is MusicState.Loaded) CountLabel(bookCountLabel(state.content.total))
-        }
+        ScreenHeader(
+            title = model.name,
+            onBackClick = onBackClick,
+            subtitle = (state as? MusicState.Loaded)?.run { bookCountLabel(content.total) },
+        )
         when (state) {
             is MusicState.Loaded -> CoverGrid {
                 bookItems(state.content.books, onBookClick, subtitle = { book -> book.number?.let { "Number $it" } })
             }
 
-            is MusicState.LoadingFailed -> StatusScreen(message = "Couldn't load this series.", onRetry = state.onRetry)
+            is MusicState.LoadingFailed -> ErrorState("Couldn't load this series.", state.onRetry)
 
-            MusicState.Loading -> StatusScreen()
+            MusicState.Loading -> LoadingCovers(POSTER_ASPECT_RATIO)
 
-            MusicState.NotFound -> StatusScreen(message = "This series isn't in your library anymore.")
+            MusicState.NotFound -> EmptyState(
+                message = "This series isn't in your library anymore.",
+                icon = MediaKind.BOOK.icon,
+                actionLabel = "Go back",
+                onAction = onBackClick,
+            )
         }
     }
 }

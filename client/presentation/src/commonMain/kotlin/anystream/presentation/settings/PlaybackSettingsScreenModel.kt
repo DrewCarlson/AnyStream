@@ -35,3 +35,8 @@ sealed interface PlaybackSettingsScreenModel : ScreenModel {
         val onRetry: () -> Unit,
     ) : PlaybackSettingsScreenModel
 }
+
+/** Subtitles are saved together with the language of the audio. */
+data class SubtitleSettingsScreenModel(
+    val tracks: PlaybackSettingsScreenModel,
+) : ScreenModel

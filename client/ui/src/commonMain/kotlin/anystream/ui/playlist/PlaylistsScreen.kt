@@ -17,26 +17,19 @@
  */
 package anystream.ui.playlist
 
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -48,31 +41,34 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import anystream.models.UserListId
 import anystream.models.api.Playlist
 import anystream.models.api.PlaylistBody
 import anystream.presentation.playlist.PlaylistPickerModel
 import anystream.presentation.playlist.PlaylistsScreenModel
 import anystream.ui.components.BottomSheet
+import anystream.ui.components.CoverCard
+import anystream.ui.components.EmptyState
+import anystream.ui.components.ErrorState
+import anystream.ui.components.MenuRow
 import anystream.ui.components.MessageBar
+import anystream.ui.components.RoundIconButton
 import anystream.ui.components.ScreenHeader
-import anystream.ui.components.StatusScreen
+import anystream.ui.components.SheetTitle
+import anystream.ui.components.Skeleton
+import anystream.ui.components.SkeletonGrid
+import anystream.ui.components.minCoverCardWidth
 import anystream.ui.components.navigationBarHeight
 import anystream.ui.login.OutlineTextField
-import anystream.ui.media.SecondaryTextColor
-import anystream.ui.media.contentWidth
+import anystream.ui.music.CoverGrid
+import anystream.ui.theme.Space
 import anystream.ui.util.arrowKeys
-import anystream.ui.util.keepsFocus
 import anystream.ui.util.takesFocus
 
 @Composable
@@ -82,51 +78,64 @@ fun PlaylistsScreen(
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
     title: String = "Playlists",
+    emptyMessage: String = "Playlists keep movies, shows and episodes together in the order you like.",
 ) {
-    Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        Column(Modifier.contentWidth()) {
-            ScreenHeader(title, onBackClick)
+    var isCreating by rememberSaveable { mutableStateOf(false) }
+    val loaded = model as? PlaylistsScreenModel.Loaded
+    Box(modifier.fillMaxSize()) {
+        Column {
+            ScreenHeader(title, onBackClick) {
+                if (!loaded?.playlists.isNullOrEmpty()) {
+                    RoundIconButton(Icons.Rounded.Add, "New playlist", onClick = { isCreating = true }, isFilled = false)
+                }
+            }
             when (model) {
-                PlaylistsScreenModel.Loading -> StatusScreen()
-                is PlaylistsScreenModel.LoadingFailed -> StatusScreen(message = model.message, onRetry = model.onRetry)
-                is PlaylistsScreenModel.Loaded -> PlaylistList(model, onPlaylistClick)
+                PlaylistsScreenModel.Loading -> Skeleton { SkeletonGrid(aspectRatio = 16f / 9f, minCardWidth = minCoverCardWidth) }
+                is PlaylistsScreenModel.LoadingFailed -> ErrorState(model.message, model.onRetry)
+                is PlaylistsScreenModel.Loaded -> PlaylistGrid(model.playlists, emptyMessage, onPlaylistClick) { isCreating = true }
             }
         }
-        if (model is PlaylistsScreenModel.Loaded) {
-            MessageBar(
-                message = model.message,
-                onDismiss = model.onMessageShown,
-                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = navigationBarHeight()),
-            )
-        }
+        MessageBar(
+            message = loaded?.message,
+            onDismiss = { loaded?.onMessageShown?.invoke() },
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = navigationBarHeight()),
+        )
+    }
+    if (isCreating && loaded != null) {
+        PlaylistNameDialog("New playlist", "Create", loaded.onCreate, onDismiss = { isCreating = false })
     }
 }
 
 @Composable
-private fun PlaylistList(
-    model: PlaylistsScreenModel.Loaded,
+private fun PlaylistGrid(
+    playlists: List<Playlist>,
+    emptyMessage: String,
     onPlaylistClick: (UserListId) -> Unit,
+    onCreateClick: () -> Unit,
 ) {
-    var isCreating by rememberSaveable { mutableStateOf(false) }
-    LazyColumn(contentPadding = PaddingValues(bottom = 24.dp + navigationBarHeight())) {
-        items(model.playlists, key = { it.id.value }) { playlist ->
-            PlaylistRow(
-                text = playlist.name,
+    if (playlists.isEmpty()) {
+        EmptyState(
+            message = emptyMessage,
+            icon = Icons.AutoMirrored.Rounded.PlaylistPlay,
+            actionLabel = "New playlist",
+            onAction = onCreateClick,
+        )
+        return
+    }
+    CoverGrid(minCardWidth = minCoverCardWidth) {
+        itemsIndexed(playlists, key = { _, playlist -> playlist.id.value }) { index, playlist ->
+            CoverCard(
+                title = playlist.name,
+                subtitle = playlist.sizeText,
+                posterIds = playlist.posterIds,
                 onClick = { onPlaylistClick(playlist.id) },
-                detail = playlist.sizeText,
-                modifier = Modifier.keepsFocus(isFirst = playlist == model.playlists.first()),
-            )
-        }
-        item(key = "new") {
-            PlaylistRow(
-                text = "New playlist",
-                onClick = { isCreating = true },
-                icon = Icons.Default.Add,
-                modifier = Modifier.keepsFocus(isFirst = model.playlists.isEmpty()),
+                onClickLabel = "Open playlist",
+                isFirst = index == 0,
+                emptyIcon = Icons.AutoMirrored.Rounded.PlaylistPlay,
+                modifier = Modifier.animateItem(),
             )
         }
     }
-    if (isCreating) PlaylistNameDialog("New playlist", "Create", model.onCreate, onDismiss = { isCreating = false })
 }
 
 /** Lets the user choose a playlist, or name a new one. */
@@ -134,6 +143,7 @@ private fun PlaylistList(
 internal fun PlaylistPicker(model: PlaylistPickerModel) {
     ListPicker(
         title = "Add to playlist",
+        icon = Icons.AutoMirrored.Rounded.PlaylistPlay,
         newLabel = "New playlist",
         loadingLabel = "Loading playlists",
         lists = model.playlists,
@@ -150,6 +160,7 @@ internal fun PlaylistPicker(model: PlaylistPickerModel) {
 @Composable
 internal fun <T> ListPicker(
     title: String,
+    icon: ImageVector,
     newLabel: String,
     loadingLabel: String,
     lists: List<T>?,
@@ -166,21 +177,17 @@ internal fun <T> ListPicker(
         return
     }
     BottomSheet(onDismiss) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.headlineSmall,
-            modifier = Modifier.padding(horizontal = 16.dp).padding(bottom = 12.dp).semantics { heading() },
-        )
+        SheetTitle(title)
         when {
             failure != null -> {
-                Text(failure, Modifier.padding(horizontal = 16.dp, vertical = 12.dp))
-                PlaylistRow("Close", onDismiss, Modifier.takesFocus())
+                Text(failure, Modifier.padding(horizontal = Space.l, vertical = Space.s))
+                MenuRow("Close", Icons.Rounded.Close, onDismiss, Modifier.takesFocus())
             }
 
             lists == null -> {
                 CircularProgressIndicator(
                     Modifier
-                        .padding(16.dp)
+                        .padding(Space.m)
                         .align(Alignment.CenterHorizontally)
                         .semantics { contentDescription = loadingLabel },
                 )
@@ -188,14 +195,15 @@ internal fun <T> ListPicker(
 
             else -> {
                 lists.forEachIndexed { index, list ->
-                    PlaylistRow(
-                        text = name(list),
+                    MenuRow(
+                        label = name(list),
+                        icon = icon,
                         onClick = { onSelect(list) },
-                        detail = detail(list),
                         modifier = Modifier.takesFocus(index == 0),
+                        detail = detail(list),
                     )
                 }
-                PlaylistRow(newLabel, { isCreating = true }, Modifier.takesFocus(lists.isEmpty()), icon = Icons.Default.Add)
+                MenuRow(newLabel, Icons.Rounded.Add, { isCreating = true }, Modifier.takesFocus(lists.isEmpty()))
             }
         }
     }
@@ -203,35 +211,6 @@ internal fun <T> ListPicker(
 
 private val Playlist.sizeText: String
     get() = if (size == 1) "1 title" else "$size titles"
-
-@Composable
-private fun PlaylistRow(
-    text: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    detail: String? = null,
-    icon: ImageVector? = null,
-) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable(role = Role.Button, onClick = onClick)
-            .heightIn(min = 56.dp)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (icon != null) Icon(icon, contentDescription = null)
-        Text(
-            text = text,
-            style = MaterialTheme.typography.titleMedium,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f),
-        )
-        if (detail != null) Text(detail, style = MaterialTheme.typography.bodyMedium, color = SecondaryTextColor)
-    }
-}
 
 @Composable
 internal fun PlaylistNameDialog(

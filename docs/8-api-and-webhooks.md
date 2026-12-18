@@ -6,7 +6,7 @@ Other programs can use the server with an API key, and the server can tell them 
 
 With a key, a script or a home automation uses the server for you, without your password.
 
-1. In the web client, open **Settings > Account & users** and click **Create a key** below **API keys**.
+1. In the web client, open **Settings > Account** and click **Create a key** below **API keys**.
 2. Name the program that it is for. Choose whether it can only read, and when it expires.
 3. Copy the key. It can't be shown again, the server only stores a hash of it.
 
@@ -57,7 +57,7 @@ curl -H "Authorization: Bearer ask_0123…" -H "Content-Type: application/json" 
 ## Webhooks
 
 A webhook is an address that the server sends a message to when something happens. Those with the permission "Configure
-the server" add them in **Settings > Advanced**.
+the server" add them in **Settings > Integrations**.
 
 | Event                            | Sent when                                                                                       |
 |----------------------------------|-------------------------------------------------------------------------------------------------|
@@ -149,7 +149,7 @@ Every status from 200 to 299 within 10 seconds is a success, and the server neve
 Otherwise it tries again after 5 seconds, and once more after 30 seconds. Meanwhile, later messages to the same address
 wait, so they arrive in their order. Redirects are not followed, enter the final address.
 
-**Settings > Advanced** shows the last result, and **Test** sends a message at once. A webhook is turned off when 10
+**Settings > Integrations** shows the last result, and **Test** sends a message at once. A webhook is turned off when 10
 messages in a row didn't arrive. **Turn on** starts it again.
 
 What happens while the server doesn't run isn't sent later, and neither are messages that were still waiting when it

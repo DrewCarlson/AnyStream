@@ -57,7 +57,6 @@ import anystream.models.api.OnlineSubtitle
 import anystream.presentation.media.MediaCardModel
 import anystream.presentation.player.AdjacentEpisodes
 import anystream.presentation.player.BURNED_SUBTITLES
-import anystream.presentation.player.PLAYBACK_SPEEDS
 import anystream.presentation.player.PlayNext
 import anystream.presentation.player.STILL_WATCHING
 import anystream.presentation.player.SleepTime
@@ -105,6 +104,8 @@ internal class PlayerScreenFixture(
     val player: StubPlayerHandle = StubPlayerHandle(),
     subtitleFinder: SubtitleFinderModel = SubtitleFinderModel(),
     onShowDevices: (() -> Unit)? = null,
+    onReportProblem: (() -> Unit)? = null,
+    hasCenteredButtons: Boolean = false,
 ) : AutoCloseable {
     var closes = 0
     val playedOthers = mutableListOf<MediaLinkId>()
@@ -143,6 +144,8 @@ internal class PlayerScreenFixture(
                     nextOffer = nextOffer,
                     skipMode = skipMode,
                     onShowDevices = onShowDevices,
+                    onReportProblem = onReportProblem,
+                    hasCenteredButtons = hasCenteredButtons,
                     isTelevision = isTelevision,
                     isScreenReaderOn = isScreenReaderOn,
                     subtitleFinder = { onDone -> subtitleFinder.copy(onDownload = { onDone() }) },
@@ -269,7 +272,7 @@ class PlayerScreenTest :
                     screen.press(Key.DirectionLeft)
                     reached += screen.focused
                 }
-                reached.shouldContainAll("Pause and minimize player", PLAYBACK_OPTIONS, "Stop playback and close player")
+                reached.shouldContainAll(CLOSE_PLAYER, PLAYBACK_OPTIONS)
             }
         }
 
@@ -280,6 +283,56 @@ class PlayerScreenTest :
             PlayerScreenFixture(onShowDevices = { requests++ }).use { screen ->
                 screen.click(screen.boundsOf(name).center)
                 requests shouldBe 1
+            }
+        }
+
+        test("a problem is reported from the options, which are closed then") {
+            var reports = 0
+            PlayerScreenFixture(isTelevision = true, width = 960, height = 540, onReportProblem = { reports++ }).use { screen ->
+                screen.names shouldNotContain REPORT_PROBLEM
+                screen.press(Key.Menu)
+                screen.advance(500.milliseconds)
+                repeat(6) { if (screen.focused != REPORT_PROBLEM) screen.press(Key.DirectionDown) }
+                screen.press(Key.DirectionCenter)
+                reports shouldBe 1
+                screen.advance(500.milliseconds)
+                screen.names shouldNotContain REPORT_PROBLEM
+            }
+        }
+
+        test("two taps at a side seek there, and every further one adds to it") {
+            PlayerScreenFixture().use { screen ->
+                fun tap(x: Float) {
+                    screen.click(Offset(x, 150f), PointerType.Touch)
+                    screen.advance(60.milliseconds)
+                }
+                screen.advance(6.seconds)
+                repeat(3) { tap(600f) }
+                screen.advance(1.seconds)
+                screen.player.seeks shouldBe listOf(10.minutes + 20.seconds)
+                screen.areControlsVisible shouldBe false
+
+                screen.advance(1.seconds)
+                repeat(2) { tap(40f) }
+                screen.advance(1.seconds)
+                screen.player.seeks.last() shouldBe 10.minutes + 10.seconds
+                screen.closes shouldBe 0
+            }
+        }
+
+        test("the buttons for fingers are in the middle of the picture, and keys reach them too") {
+            PlayerScreenFixture(hasCenteredButtons = true).use { screen ->
+                ((screen.boundsOf("Pause").center - Offset(320f, 180f)).getDistance() < 2f) shouldBe true
+                screen.press(Key.DirectionDown)
+                screen.advance(200.milliseconds)
+                screen.focused shouldBe "Pause"
+                screen.press(Key.DirectionDown)
+                screen.focused shouldBe "Position"
+                screen.advance(7.seconds)
+                screen.areControlsVisible shouldBe false
+                screen.press(Key.DirectionRight)
+                screen.names shouldContain "Position"
+                screen.areControlsVisible shouldBe false
             }
         }
 
@@ -424,8 +477,9 @@ class PlayerScreenTest :
                 repeat(3) { if (screen.focused != PLAYBACK_OPTIONS) screen.press(Key.DirectionRight) }
                 screen.press(Key.DirectionCenter)
                 screen.advance(500.milliseconds)
-                // The options start at the speed
-                repeat(PLAYBACK_SPEEDS.indexOfFirst { it.first == 1f } + 1) { screen.press(Key.DirectionUp) }
+                // The options start at the speed.
+                screen.press(Key.DirectionUp)
+                screen.focused shouldBe "Night mode"
                 screen.press(Key.DirectionCenter)
                 screen.player.calls shouldBe listOf("night mode false")
             }
@@ -785,12 +839,12 @@ class PlayerScreenTest :
             PlayerScreenFixture(isTelevision = true, width = 960, height = 540).use { screen ->
                 screen.player.errorMessageFlow.value = "It broke"
                 screen.advance(500.milliseconds)
-                screen.focused shouldBe "Retry"
+                screen.focused shouldBe "Try again"
                 screen.press(Key.DirectionRight)
-                screen.focused shouldBe "Close"
+                screen.focused shouldBe CLOSE_PLAYER
                 screen.moveMouse()
                 screen.press(Key.DirectionDown)
-                screen.focused shouldBe "Close"
+                screen.focused shouldBe CLOSE_PLAYER
             }
         }
 
@@ -928,10 +982,12 @@ class PlayerScreenTest :
                 screen.press(Key.DirectionCenter)
                 screen.advance(500.milliseconds)
                 screen.names shouldNotContain "Audio"
-                screen.press(Key.DirectionDown, Key.DirectionCenter)
+                screen.press(Key.DirectionRight, Key.DirectionCenter)
                 screen.player.speedFlow.value shouldBe 1.25f
-                screen.press(Key.DirectionDown, Key.DirectionDown, Key.DirectionDown)
-                screen.press(Key.DirectionDown, Key.DirectionDown, Key.DirectionCenter)
+                val times = SleepTime.entries.map { it.label } + "Off"
+                repeat(3) { if (screen.focused !in times) screen.press(Key.DirectionDown) }
+                repeat(4) { if (screen.focused != "Off") screen.press(Key.DirectionLeft) }
+                screen.press(Key.DirectionRight, Key.DirectionCenter)
                 screen.sleepTimer.state.value
                     ?.time shouldBe SleepTime.MINUTES_15
                 screen.advance(100.milliseconds)

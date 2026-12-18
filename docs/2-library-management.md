@@ -352,7 +352,10 @@ app or the tab, with the position in the current track, and waits paused until y
 It is deleted when you sign out or change the profile.
 
 The bar also shows the **lyrics** of the track. When they have times, the current line is highlighted, and choosing
-another one continues there. How music sounds is explained under [Music](6-streaming.md#music).
+another one continues there. In the browser it also has the **queue**, where any track
+can be chosen. How music sounds is explained under [Music](6-streaming.md#music).
+
+In the apps, press the bar to open the player. It lists the tracks that come next, press one to play it at once.
 
 The menu of an album, artist or track adds it to a **music playlist**, or to a new one, at the end. Albums and artists are
 added track by track in the order of their pages, and a track is in a playlist only once. "Playlists" in a music library
@@ -381,8 +384,8 @@ directly. The search finds books by their title and authors.
 
 Every user, and every profile, has a position in each book that counts for all of its files, so you continue on any
 device where you stopped. Books that you have started are in the same "Continue watching" list as everything else. A book
-is finished when less than a minute is left, or less than 5 % of a short one. **Mark as finished** and **Mark as not started** on
-the page of the book change that.
+is finished when less than a minute is left, or less than 5 % of a short one. **Mark as finished** on the
+page of the book changes that, and in the browser **Forget progress** in its menu starts it from the beginning.
 
 The player goes 30 seconds back or forward, to the next or previous chapter, and plays from 0.5 to 3 times as fast. The
 speed is remembered for each book. The sleep timer pauses after some time or at the end of the chapter. Listening goes on
@@ -397,7 +400,7 @@ to a genre or a decade. The search finds them by title, author and series. A ser
 numbers, and every book shows the others of its series.
 
 The server remembers for every user and profile where they stopped, on all devices. Books that were begun are on the home
-screen under "Continue Reading" until their last page, or the end of the last chapter. **Mark as read** and
+screen under "Continue reading" until their last page, or the end of the last chapter. **Mark as read** and
 **Mark as unread** change that. See [Reading](3-clients-and-mobile.md#reading) for the readers.
 
 ### NFO Files
@@ -463,15 +466,15 @@ If something can't be changed, the others still are, and a message tells how man
 
 The home screen also helps to choose something new. Everything comes from your own library, no other service is asked:
 
-- **Because You Watched ...** has titles with the same people or genres as something that you watched lately.
-- **... You Haven't Seen** has the best rated titles of the genres that you watch most.
-- **Unfinished Shows** has shows with unwatched episodes that you don't continue at the moment, for example because you
+- **Because you watched ...** has titles with the same people or genres as something that you watched lately.
+- **... you haven't seen** has the best rated titles of the genres that you watch most.
+- **Unfinished shows** has shows with unwatched episodes that you don't continue at the moment, for example because you
   removed them from "Continue watching" or watched their last episode first.
 
 The first two leave out what you have started or watched. New titles can take 15 minutes to appear in these rows.
 
-"Customize" hides rows or changes their order. This is stored on the server for every user, so all your devices show the
-same. Older versions of the apps keep the usual order.
+**Settings > Home screen** hides rows or changes their order. This is stored on the server for every user, so all your
+devices show the same. Older versions of the apps keep the usual order.
 
 ### Your Own Rows
 
@@ -485,18 +488,18 @@ while nothing in it can be played, for example when its smart collection is empt
 
 ### Something Random
 
-"Play something" plays a random title that you haven't watched. In a library it only chooses from what matches the
-current filters. Of a show it plays the next episode.
+"Play a random title" in a library plays something that you haven't watched and that matches the current filters. Of a show
+it plays the next episode.
 
 ## Watchlist
 
-"Add to watchlist" on the page of a movie or show remembers it for later. The home screen lists these titles with the
+"Add to watchlist" (the bookmark) on the page of a movie or show remembers it for later. The home screen lists these titles with the
 last added first, and the menu of a card removes it again. Every user has their own watchlist, which works in the
 web client and the apps. Titles stay on it when they were watched, and also when their files are missing or deleted.
 
 ## Playlists
 
-"Add to playlist" on the page of a movie or episode puts it at the end of one of your playlists, or of a new one. On the
+"Add to playlist" in the **More** menu of a movie or episode puts it at the end of one of your playlists, or of a new one. On the
 page of a season or show it adds all episodes that have a file, for shows without their specials. A title is in a
 playlist only once. The web client lists the playlists in its menu, the apps list them under "Profile".
 
@@ -512,7 +515,7 @@ to those that it is in. There are three kinds:
 
 - **Automatic:** movies that belong together according to the metadata provider, from the oldest to the newest. They
   appear once the library has at least two of them, and can't be changed.
-- **Your own:** movies and shows in any order, also from several libraries. "Add to collection" on the page of a title
+- **Your own:** movies and shows in any order, also from several libraries. "Add to collection" in the **More** menu of a title
   adds it to one of them or to a new one. The menu of a title in a collection moves or removes it.
 - **Smart:** filter a library and choose "Save as collection". It always shows the titles that match now, in the chosen
   order. "Unwatched", "Started", "Last watched" and "My rating" refer to the person who looks at it. The
@@ -527,18 +530,18 @@ their episodes except specials. Only the first 500 titles of a collection are pl
 
 ## Personal Ratings
 
-"Rate" on the page of a movie or show gives it 1 to 10 stars, which are shown next to the public ratings. Every user has
+"Rate" (the star) on the page of a movie or show gives it 1 to 10 stars, which are shown next to the public ratings. Every user has
 their own ratings, nobody else sees them. Sort a library by "My rating" to find your favorites.
 
 ## New Episodes
 
-"Follow" on the page of a show tells you about its new episodes. Shows are followed by themselves when you watch one of
+"Follow new episodes" in the **More** menu of a show tells you about its new episodes. Shows are followed by themselves when you watch one of
 their episodes, mark one as watched, or import it as watched from another server. You can turn that off on the list of
 new episodes, and stop following any show on its page. Shows that you had watched before the update to this version are
 followed, too.
 
-The list has the episodes of the last 30 days that you haven't watched and whose files can be played. It is under "New
-episodes" in the menu of the web client and under **Profile > New episodes** in the apps, with the number of those that
+The list has the episodes of the last 30 days that you haven't watched and whose files can be played. It is behind
+the bell at the top of the web client and under **Profile > New episodes** in the apps, with the number of those that
 arrived since you looked at it. The Android app also asks the server about every four hours and shows a notification
 for each show, if you allow it. Nothing is sent to anybody else for that. TVs and iPhones show new episodes only inside
 the app.
@@ -558,8 +561,8 @@ make the old one useless.
 ## Problem Reports
 
 When something is wrong with a title, everybody can tell those who manage the libraries: "Report a problem" is on the
-page of every title, in the player, and below the error when a video doesn't play. In the apps it is in the menu at the
-top of the page. Choose what kind of problem it is and describe it. A user can send 20 reports a day.
+page of every title, in the player, and below the error when a video doesn't play. On the page of a title it is in the
+**More** menu. Choose what kind of problem it is and describe it. A user can send 20 reports a day.
 
 Everyone with the permission to manage the libraries sees all reports under "Problems" in the menu of the web client,
 with the number of open ones. They can be filtered by state and kind. The server adds the name of the user, the path of
@@ -571,7 +574,7 @@ Problem reports** in the apps. Reports stay when their title or file is removed.
 
 ## Limiting Users
 
-Administrators choose what a user can see in the web client under **Settings > Account & users**, or before they create
+Administrators choose what a user can see in the web client under **Settings > Users**, or before they create
 an invite: some of the libraries, and titles up to an age. The age comes from the rating of a title in its country.
 Titles without a known rating are hidden from users with an age limit, unless you allow them with **Show titles
 without a known rating**. Music, audiobooks and books never have one, so all of them are hidden without that.

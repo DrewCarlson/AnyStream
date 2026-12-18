@@ -20,10 +20,17 @@ package anystream.presentation.search
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
+import anystream.models.Genre
+import anystream.models.Library
+import anystream.models.LibraryId
+import anystream.models.MediaKind
+import anystream.models.TagId
 import anystream.models.api.SearchResponse
 import anystream.presentation.core.Presenter
 import anystream.presentation.media.WatchedChanges
@@ -44,6 +51,7 @@ private const val SEARCH_LIMIT = 30
 data class SearchScreenProps(
     val session: SearchSession,
     val changes: WatchedChanges,
+    val onOpenGenre: (LibraryId, genre: TagId) -> Unit = { _, _ -> },
 )
 
 /** What the user searches for and the last outcome, kept while other screens are open. */
@@ -52,6 +60,7 @@ class SearchSession {
     internal var query by mutableStateOf("")
         private set
     internal var outcome by mutableStateOf<Outcome?>(null)
+    internal var genres by mutableStateOf<Map<LibraryId, List<Genre>>>(emptyMap())
 
     internal fun changeQuery(newQuery: String) {
         query = newQuery
@@ -97,10 +106,17 @@ class SearchScreenPresenter(
             session.outcome = SearchSession.Outcome(query, search(query, onRetry = { session.outcome = null }), revision)
         }
 
+        val libraries by client.library.libraries.collectAsState()
+        val isIdle = query.isEmpty()
+        LaunchedEffect(session, isIdle, libraries) {
+            if (isIdle) loadGenres(session, libraries)
+        }
+        var recentSearches by remember { mutableStateOf(client.recentSearches.read()) }
+
         return SearchScreenModel(
             query = session.query,
             state = when {
-                query.isEmpty() -> State.Idle
+                isIdle -> State.Idle
 
                 // Results stay visible while the query is refined.
                 outcome != null && (!isSearching || outcome.state is State.Loaded) -> outcome.state.with(changes.since(outcome.revision))
@@ -109,10 +125,42 @@ class SearchScreenPresenter(
             },
             isSearching = isSearching,
             onQueryChanged = session::changeQuery,
+            recentSearches = recentSearches,
+            onSearchUsed = {
+                val used = session.query.trim()
+                if (used.isNotEmpty()) {
+                    client.recentSearches.add(used)
+                    recentSearches = client.recentSearches.read()
+                }
+            },
+            onClearRecentSearches = {
+                client.recentSearches.clear()
+                recentSearches = emptyList()
+            },
+            libraries = libraries.map { BrowsedLibrary(it, session.genres[it.id].orEmpty()) },
+            onGenreClicked = props.onOpenGenre,
             onChange = changes::submit,
             message = changes.message,
             onMessageShown = { changes.message = null },
         )
+    }
+
+    /** The search works without them, those that are missing are asked for the next time. */
+    private suspend fun loadGenres(
+        session: SearchSession,
+        libraries: List<Library>,
+    ) {
+        libraries
+            .filter { (it.mediaKind == MediaKind.MOVIE || it.mediaKind == MediaKind.TV) && it.id !in session.genres }
+            .forEach { library ->
+                try {
+                    session.genres += library.id to client.library.getLibraryFilters(library.id).genres
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    return@forEach
+                }
+            }
     }
 
     private suspend fun search(
@@ -121,7 +169,7 @@ class SearchScreenPresenter(
     ): State {
         return try {
             val results = client.library.search(query, limit = SEARCH_LIMIT)
-            if (results.hasResult()) State.Loaded(results) else State.NoResults(query)
+            if (results.hasResult()) State.Loaded(results, query) else State.NoResults(query)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Throwable) {
@@ -144,6 +192,7 @@ class SearchScreenPresenter(
                 audiobooks = results.audiobooks,
                 books = results.books,
             ),
+            query,
         )
     }
 }

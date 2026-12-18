@@ -46,6 +46,8 @@ class HomeResponse(
     val currentlyReading: List<Book> = emptyList(),
     /** Newest first. */
     val recentBooks: List<Book> = emptyList(),
+    /** Which of the [recentlyAdded] titles have a backdrop. Empty for older servers. */
+    val backdropIds: Set<MetadataId> = emptySet(),
 )
 
 @Serializable

@@ -17,6 +17,7 @@
  */
 package anystream.ui.theme
 
+import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
@@ -31,13 +32,32 @@ internal fun AppTheme(
     MaterialTheme(
         colorScheme = colors,
         content = content,
+        shapes = shapes,
         typography = getTypography(isTelevision),
     )
 }
 
-internal val colors = darkColorScheme(
+/**
+ * Surfaces get lighter the closer they are: [ColorScheme.background] of a screen, [ColorScheme.surfaceContainer] for sheets, menus and
+ * groups of rows, [ColorScheme.surfaceContainerHigh] for dialogs and [ColorScheme.surfaceContainerHighest] for cards, buttons and
+ * places of pictures. Only the main action, progress and the selected place are red.
+ */
+internal val colors: ColorScheme = darkColorScheme(
     primary = Color(0xFFE21221),
-    background = Color(0xFF181A20),
-    error = Color(0xFFE21221),
-    surface = Color(0xFF181A20),
+    onPrimary = Color.White,
+    secondaryContainer = Color(0xFF2A2D34),
+    onSecondaryContainer = Color.White,
+    background = Color(0xFF0B0C0F),
+    onBackground = Color(0xFFF4F4F6),
+    surface = Color(0xFF0B0C0F),
+    onSurface = Color(0xFFF4F4F6),
+    onSurfaceVariant = Color(0xFFABADB5),
+    outline = Color(0xFF5B5E68),
+    outlineVariant = Color(0xFF2A2D34),
+    error = Color(0xFFFF7A80),
+    surfaceContainerLowest = Color(0xFF0B0C0F),
+    surfaceContainerLow = Color(0xFF16181D),
+    surfaceContainer = Color(0xFF16181D),
+    surfaceContainerHigh = Color(0xFF1E2026),
+    surfaceContainerHighest = Color(0xFF2A2D34),
 )

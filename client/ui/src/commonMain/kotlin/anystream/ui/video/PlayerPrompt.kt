@@ -26,7 +26,9 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
@@ -41,7 +43,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -60,13 +61,12 @@ import anystream.models.findCreditsStart
 import anystream.presentation.player.PlayNext
 import anystream.presentation.player.SkipOffer
 import anystream.presentation.player.UpNextOffer
-import anystream.ui.generated.resources.Res
-import anystream.ui.generated.resources.ic_next
+import anystream.ui.theme.Corners
+import anystream.ui.theme.colors
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import org.jetbrains.compose.resources.painterResource
 import kotlin.time.Duration
 
 /**
@@ -151,12 +151,13 @@ internal fun PlayerPrompt(
             if (skipped == null) return@AnimatedVisibility
             Button(
                 onClick = { onSkip(skipped.end) },
+                colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
                 modifier = Modifier
                     .focusRequester(focusRequester)
                     .onFocusChanged { focus.onPartFocusChanged(PlayerFocus.SKIP_BUTTON, it.hasFocus) }
                     .focusBorder(ButtonDefaults.shape)
                     .semantics { liveRegion = LiveRegionMode.Polite },
-            ) { Text("Skip ${skipped.type.partName}", color = Color.White) }
+            ) { Text("Skip ${skipped.type.partName}") }
             if (takesFocus) LaunchedEffect(skipped) { focusRequester.requestFocus() }
         }
         val notice = skipOffer.skipped?.takeIf { !isUpNextShown && skipped == null && !isBlocked && !isInPictureInPicture }
@@ -166,7 +167,7 @@ internal fun PlayerPrompt(
                 color = Color.White,
                 style = MaterialTheme.typography.labelLarge,
                 modifier = Modifier
-                    .background(Color(0xFF181A20).copy(alpha = 0.9f), RoundedCornerShape(12.dp))
+                    .background(colors.background.copy(alpha = 0.9f), Corners.medium)
                     .padding(horizontal = 16.dp, vertical = 8.dp)
                     .semantics { liveRegion = LiveRegionMode.Polite },
             )
@@ -185,9 +186,8 @@ internal fun EpisodeSkipButton(
 ) {
     if (episode == null) return Spacer(Modifier.size(PLAYER_BUTTON_SIZE))
     PlayerButton(
-        icon = painterResource(Res.drawable.ic_next),
+        icon = if (isNext) Icons.Rounded.SkipNext else Icons.Rounded.SkipPrevious,
         name = "${if (isNext) "Next" else "Previous"} ${episode.kind}, ${episode.title}",
         onClick = { onPlay(episode) },
-        iconModifier = Modifier.rotate(if (isNext) 0f else 180f),
     )
 }

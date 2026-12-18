@@ -26,26 +26,31 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 import anystream.models.MetadataId
 import anystream.models.api.ProblemReport
 import anystream.presentation.problem.ProblemReportsScreenModel
 import anystream.presentation.problem.heading
 import anystream.presentation.problem.stateLabel
 import anystream.presentation.problem.summary
+import anystream.ui.components.EmptyState
+import anystream.ui.components.ErrorState
 import anystream.ui.components.ScreenHeader
 import anystream.ui.components.StatusScreen
 import anystream.ui.components.navigationBarHeight
+import anystream.ui.settings.RetryMessage
+import anystream.ui.settings.SettingsMessage
+import anystream.ui.theme.Corners
+import anystream.ui.theme.Space
 import anystream.ui.util.keepsFocus
 import anystream.ui.util.listWidth
 import anystream.ui.util.scrollsWithKeys
@@ -58,12 +63,13 @@ internal fun ProblemReportsScreen(
     modifier: Modifier = Modifier,
 ) {
     val reports = model.reports
+    val failure = model.failure
     Column(modifier.fillMaxSize()) {
         ScreenHeader(title = "Problem reports", onBackClick = onBackClick, modifier = Modifier.listWidth())
         when {
-            reports == null && model.failure != null -> StatusScreen(message = model.failure, onRetry = model.onRetry)
+            reports == null && failure != null -> ErrorState(failure, model.onRetry)
             reports == null -> StatusScreen()
-            reports.isEmpty() -> StatusScreen(message = "Problems are reported on the page of a title or in the player.")
+            reports.isEmpty() -> EmptyState("Report a problem on the page of a title or in the player.", Icons.Rounded.Flag)
             else -> ReportList(model, reports, onMediaClick)
         }
     }
@@ -77,7 +83,7 @@ private fun ReportList(
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 24.dp + navigationBarHeight()),
+        contentPadding = PaddingValues(bottom = Space.l + navigationBarHeight()),
     ) {
         items(reports, key = { it.id }, contentType = { "report" }) { report ->
             ReportRow(
@@ -89,15 +95,12 @@ private fun ReportList(
         val failure = model.failure
         if (failure != null) {
             item(key = "failed") {
-                Column(Modifier.listWidth()) {
-                    Message(failure, isError = true)
-                    TextButton(onClick = model.onRetry, modifier = Modifier.padding(horizontal = 4.dp).keepsFocus()) { Text("Retry") }
-                }
+                RetryMessage(failure, model.onRetry, Modifier.listWidth())
             }
         } else if (model.hasMore) {
             item(key = "more") {
                 LaunchedEffect(reports.size, model.isLoading) { if (!model.isLoading) model.onLoadMore() }
-                Message("Loading…", modifier = Modifier.listWidth())
+                SettingsMessage("Loading…", modifier = Modifier.listWidth())
             }
         }
     }
@@ -114,20 +117,20 @@ private fun ReportRow(
     Row(
         modifier = Modifier
             .listWidth()
-            .padding(horizontal = 8.dp)
+            .padding(horizontal = Space.xs)
             .then(
                 if (onClick == null) {
                     Modifier.scrollsWithKeys(isFirst).semantics(mergeDescendants = true) {}
                 } else {
                     Modifier
                         .keepsFocus(isFirst)
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(Corners.small)
                         .clickable(onClickLabel = "Open details", role = Role.Button, onClick = onClick)
                 },
-            ).padding(8.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ).padding(Space.xs),
+        horizontalArrangement = Arrangement.spacedBy(Space.s),
     ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xxs)) {
             Text(report.heading, style = MaterialTheme.typography.titleMedium)
             Text(report.summary, style = MaterialTheme.typography.bodyMedium, color = secondary)
             if (report.text.isNotEmpty()) Text(report.text, style = MaterialTheme.typography.bodyMedium)
@@ -136,7 +139,7 @@ private fun ReportRow(
         Text(
             text = report.stateLabel,
             style = MaterialTheme.typography.labelLarge,
-            color = if (report.isClosed) secondary else MaterialTheme.colorScheme.primary,
+            color = if (report.isClosed) secondary else MaterialTheme.colorScheme.onSurface,
         )
     }
 }

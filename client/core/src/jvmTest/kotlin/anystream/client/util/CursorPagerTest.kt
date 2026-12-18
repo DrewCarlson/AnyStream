@@ -68,6 +68,23 @@ class CursorPagerTest :
             pager.loadMore()
             pager.state.value.items shouldBe listOf(2, 1)
         }
+        test("changes while a page is loaded also apply to its answer") {
+            var whileLoading = {}
+            val pager = CursorPager<Int, Int> {
+                whileLoading()
+                CursorPage(listOf(3, 2, 1), null)
+            }
+            pager.refresh()
+            whileLoading = {
+                pager.remove { it == 2 }
+                pager.update { if (it == 1) 10 else it }
+            }
+            pager.refresh()
+            pager.state.value.items shouldBe listOf(3, 10)
+            whileLoading = {}
+            pager.refresh()
+            pager.state.value.items shouldBe listOf(3, 2, 1)
+        }
         test("cancellation propagates without turning navigation into an error") {
             val pager = CursorPager<Int, Int> { throw CancellationException() }
             shouldThrow<CancellationException> { pager.refresh() }

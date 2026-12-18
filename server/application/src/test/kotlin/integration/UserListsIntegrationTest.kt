@@ -177,7 +177,9 @@ class UserListsIntegrationTest :
                 read().items.map { it.metadataId.value } shouldBe listOf("show-s1e1", "show-s1e2", "missing")
 
                 send(HttpMethod.Put, path, """{"name":"Later"}""").status shouldBe HttpStatusCode.NoContent
-                send(HttpMethod.Get, "").body<List<Playlist>>() shouldBe listOf(Playlist(playlist.id, "Later", size = 3))
+                send(HttpMethod.Get, "").body<List<Playlist>>() shouldBe listOf(
+                    Playlist(playlist.id, "Later", size = 3, posterIds = listOf(MetadataId("show"), MetadataId("missing"))),
+                )
                 send(HttpMethod.Delete, path).status shouldBe HttpStatusCode.NoContent
                 send(HttpMethod.Get, path).status shouldBe HttpStatusCode.NotFound
                 send(HttpMethod.Delete, path).status shouldBe HttpStatusCode.NotFound
@@ -213,7 +215,8 @@ class UserListsIntegrationTest :
                 }
                 client.get("/api/playlists") { withSession(session) }.body<List<Playlist>>().shouldBeEmpty()
                 client.get("/api/playlists").status shouldBe HttpStatusCode.Unauthorized
-                playlists.findAll(other, ContentAccess.All) shouldBe listOf(Playlist(id, "Private", size = 1))
+                playlists.findAll(other, ContentAccess.All) shouldBe
+                    listOf(Playlist(id, "Private", size = 1, posterIds = listOf(MetadataId("movie"))))
             }
         }
     })

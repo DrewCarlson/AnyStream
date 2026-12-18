@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -34,10 +33,11 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleStartEffect
 import anystream.client.DiscoveredServer
 import anystream.presentation.auth.NearbyServers
+import anystream.ui.theme.Corners
+import anystream.ui.theme.Space
 import anystream.ui.util.keepsFocus
 import kotlinx.coroutines.launch
 
@@ -58,7 +58,7 @@ internal fun NearbyServerList(
     if (servers.isEmpty()) return
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(Space.xs),
     ) {
         Text(
             text = "In your network",
@@ -72,10 +72,10 @@ internal fun NearbyServerList(
                     onClick = { nearbyServers.onSelect(server) },
                     modifier = Modifier.fillMaxWidth().keepsFocus(),
                     enabled = isEnabled,
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    shape = Corners.medium,
+                    color = MaterialTheme.colorScheme.surfaceContainerHighest,
                 ) {
-                    Column(Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
+                    Column(Modifier.padding(horizontal = Space.m, vertical = Space.s)) {
                         Text(
                             text = server.name,
                             style = MaterialTheme.typography.bodyLarge,
@@ -86,6 +86,7 @@ internal fun NearbyServerList(
                         Text(
                             text = server.urls.first(),
                             style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )

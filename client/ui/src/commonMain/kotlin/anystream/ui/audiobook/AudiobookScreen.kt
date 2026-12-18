@@ -20,37 +20,30 @@ package anystream.ui.audiobook
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.FlowRowScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import anystream.models.api.AudiobookResponse
@@ -62,16 +55,25 @@ import anystream.presentation.audiobook.playedShare
 import anystream.presentation.audiobook.progressLabel
 import anystream.presentation.audiobook.seriesLabel
 import anystream.presentation.audiobook.summary
-import anystream.ui.components.MediaImage
+import anystream.ui.components.MenuAction
+import anystream.ui.components.MenuGroup
 import anystream.ui.components.MessageBar
+import anystream.ui.components.OverflowMenu
+import anystream.ui.components.RoundIconButton
+import anystream.ui.components.SectionHeader
 import anystream.ui.components.navigationBarHeight
 import anystream.ui.media.SecondaryTextColor
 import anystream.ui.media.contentWidth
+import anystream.ui.music.CoverHeader
+import anystream.ui.music.HeaderButton
+import anystream.ui.music.HeaderLink
 import anystream.ui.music.MusicDetails
-import anystream.ui.util.LocalImageProvider
-import anystream.ui.util.focusHighlight
+import anystream.ui.theme.Space
 import anystream.ui.util.keepsFocus
 import anystream.ui.util.playsWithKey
+import anystream.ui.util.screenEndMargin
+import anystream.ui.util.screenMargin
+import anystream.ui.util.scrollsWithKeys
 import anystream.util.formatted
 import kotlin.time.Duration
 
@@ -94,20 +96,16 @@ internal fun AudiobookScreen(
     MusicDetails(model.state, "audiobook", onBackClick) { content ->
         LazyColumn(
             modifier = Modifier.contentWidth(),
-            contentPadding = PaddingValues(bottom = 24.dp + navigationBarHeight()),
+            contentPadding = PaddingValues(bottom = Space.l + navigationBarHeight()),
         ) {
             item(key = "book") { BookHeader(content, isInPlayer, onPlay, model.onFinishedChange, onGroupClick) }
             content.overview?.ifBlank { null }?.let { overview ->
-                item(key = "overview") { Text(overview, Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) }
+                item(key = "overview") {
+                    Text(overview, Modifier.scrollsWithKeys().padding(horizontal = screenMargin, vertical = Space.xs))
+                }
             }
             if (content.chapters.isNotEmpty()) {
-                item(key = "chapters") {
-                    Text(
-                        text = "Chapters",
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp).semantics { heading() },
-                    )
-                }
+                item(key = "chapters") { SectionHeader("Chapters") }
             }
             itemsIndexed(content.chapters) { index, chapter ->
                 ChapterRow(
@@ -132,80 +130,58 @@ private fun BookHeader(
     onGroupClick: (AudiobookGroupKey) -> Unit,
 ) {
     val book = content.book
-    val images = LocalImageProvider.current
-    FlowRow(
-        modifier = Modifier
-            .playsWithKey({ onPlay(content, null) }.takeIf { content.parts.isNotEmpty() })
-            .padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(20.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        itemVerticalAlignment = Alignment.CenterVertically,
-    ) {
-        MediaImage(
-            urls = remember(book.coverId) { listOfNotNull(book.coverId?.let { images.url("poster", it, 600) }) },
-            title = "",
-            modifier = Modifier.size(180.dp).clip(RoundedCornerShape(6.dp)),
-        )
-        Column {
-            Text(
-                text = book.title,
-                style = MaterialTheme.typography.headlineMedium,
-                modifier = Modifier.semantics { heading() },
+    val canPlay = content.parts.isNotEmpty()
+    CoverHeader(
+        coverId = book.coverId,
+        title = book.title,
+        modifier = Modifier.playsWithKey({ onPlay(content, null) }.takeIf { canPlay }),
+    ) { textAlign ->
+        val alignment = if (textAlign == TextAlign.Center) Alignment.CenterHorizontally else Alignment.Start
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s, alignment)) {
+            book.authors.forEach { GroupLink(content, it, it, isSeries = false, onGroupClick) }
+            book.series?.let { GroupLink(content, book.seriesLabel ?: it, it, isSeries = true, onGroupClick) }
+        }
+        if (book.narrators.isNotEmpty()) {
+            Text("Read by ${book.narrators.joinToString()}", style = MaterialTheme.typography.bodyMedium, textAlign = textAlign)
+        }
+        val facts = listOfNotNull(content.summary().ifEmpty { null }, book.progressLabel).joinToString(" · ")
+        Text(facts, color = SecondaryTextColor, style = MaterialTheme.typography.bodyMedium, textAlign = textAlign)
+        Row(
+            modifier = Modifier.padding(top = Space.s),
+            horizontalArrangement = Arrangement.spacedBy(Space.s),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            HeaderButton(
+                label = if (book.playedShare == null) "Play" else "Continue",
+                icon = Icons.Rounded.PlayArrow,
+                onClick = { onPlay(content, null) },
+                isEnabled = canPlay,
             )
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                book.authors.forEach { GroupButton(content, it, it, isSeries = false, onGroupClick) }
-                book.series?.let { GroupButton(content, book.seriesLabel ?: it, it, isSeries = true, onGroupClick) }
-            }
-            if (book.narrators.isNotEmpty()) {
-                Text("Read by ${book.narrators.joinToString()}", style = MaterialTheme.typography.bodyMedium)
-            }
-            Text(content.summary(), color = SecondaryTextColor, style = MaterialTheme.typography.bodyMedium)
-            book.progressLabel?.let { Text(it, color = SecondaryTextColor, style = MaterialTheme.typography.bodyMedium) }
-            FlowRow(
-                modifier = Modifier.padding(top = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                Button(
-                    onClick = { onPlay(content, null) },
-                    enabled = content.parts.isNotEmpty(),
-                    colors = ButtonDefaults.buttonColors(contentColor = Color.White),
-                    modifier = Modifier.focusHighlight(isFirst = true),
-                ) {
-                    Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
-                    Text(if (book.playedShare == null) "Play" else "Continue", Modifier.padding(start = 8.dp))
-                }
-                // The player would store its own position again.
-                if (!isInPlayer) FinishedButtons(content, onFinishedChange)
-            }
+            // The player would store its own position again.
+            if (!isInPlayer) FinishedButtons(content, onFinishedChange)
         }
     }
 }
 
 @Composable
-private fun FlowRowScope.FinishedButtons(
+private fun RowScope.FinishedButtons(
     content: AudiobookResponse,
     onFinishedChange: (Boolean) -> Unit,
 ) {
     val progress = content.book.progress
-    if (progress?.isFinished != true) {
-        OutlinedButton(
-            onClick = { onFinishedChange(true) },
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
-            modifier = Modifier.focusHighlight(),
-        ) { Text("Mark as finished") }
-    }
-    if (progress != null) {
-        OutlinedButton(
-            onClick = { onFinishedChange(false) },
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
-            modifier = Modifier.focusHighlight(),
-        ) { Text("Mark as not started") }
+    val isFinished = progress?.isFinished == true
+    RoundIconButton(
+        icon = if (isFinished) Icons.Rounded.CheckCircle else Icons.Outlined.CheckCircle,
+        label = if (isFinished) "Mark as not started" else "Mark as finished",
+        onClick = { onFinishedChange(!isFinished) },
+    )
+    if (progress != null && !isFinished) {
+        OverflowMenu(listOf(MenuGroup(MenuAction("Mark as not started", Icons.Rounded.RestartAlt) { onFinishedChange(false) })))
     }
 }
 
 @Composable
-private fun GroupButton(
+private fun GroupLink(
     content: AudiobookResponse,
     label: String,
     name: String,
@@ -213,14 +189,11 @@ private fun GroupButton(
     onGroupClick: (AudiobookGroupKey) -> Unit,
 ) {
     val libraryId = content.libraryId
-    TextButton(
+    HeaderLink(
+        text = label,
         onClick = { libraryId?.let { onGroupClick(AudiobookGroupKey(it, name, isSeries)) } },
-        enabled = libraryId != null,
-        contentPadding = PaddingValues(0.dp),
-        modifier = Modifier.keepsFocus(),
-    ) {
-        Text(label, style = MaterialTheme.typography.titleMedium)
-    }
+        isEnabled = libraryId != null,
+    )
 }
 
 /** Also in the player. */
@@ -239,17 +212,17 @@ internal fun ChapterRow(
             .clickable(onClickLabel = "Play", role = Role.Button, onClick = onClick)
             .semantics { selected = isPlaying }
             .heightIn(min = 48.dp)
-            .padding(horizontal = 16.dp, vertical = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(start = screenMargin, top = Space.xs, end = screenEndMargin, bottom = Space.xs),
+        horizontalArrangement = Arrangement.spacedBy(Space.s),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             text = title,
-            color = if (isPlaying) MaterialTheme.colorScheme.primary else Color.White,
+            color = if (isPlaying) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.weight(1f),
         )
-        if (duration > Duration.ZERO) Text(duration.formatted(), color = SecondaryTextColor)
+        if (duration > Duration.ZERO) Text(duration.formatted(), color = SecondaryTextColor, style = MaterialTheme.typography.bodySmall)
     }
 }

@@ -19,12 +19,30 @@ package anystream.ui.media
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.outlined.CheckCircle
-import androidx.compose.material3.*
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.IconToggleButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -38,18 +56,20 @@ import androidx.compose.ui.unit.dp
 import anystream.models.Episode
 import anystream.models.MediaLinkId
 import anystream.models.asFriendlyString
+import anystream.presentation.media.EpisodeDownloadModel
 import anystream.presentation.media.EpisodeModel
 import anystream.presentation.media.toDateString
 import anystream.ui.components.WatchedProgress
-import anystream.ui.generated.resources.Res
-import anystream.ui.generated.resources.ic_play
+import anystream.ui.components.scrimColor
+import anystream.ui.theme.Corners
+import anystream.ui.theme.Space
 import anystream.ui.util.LocalImageProvider
 import anystream.ui.util.focusInside
 import anystream.ui.util.keepsFocus
 import anystream.ui.util.playsWithKey
 import anystream.ui.util.screenEndMargin
+import anystream.ui.util.screenMargin
 import coil3.compose.AsyncImage
-import org.jetbrains.compose.resources.painterResource
 
 /** Opens the episode, the button on its image plays it right away. */
 @Composable
@@ -70,10 +90,10 @@ internal fun EpisodeRow(
             .focusInside()
             .playsWithKey(item.mediaLinkId?.let { { onPlayClick(it) } })
             .clickable(onClickLabel = "Open details", onClick = onClick)
-            .padding(start = 16.dp, top = 6.dp, end = screenEndMargin, bottom = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+            .padding(start = screenMargin, top = Space.xxs, end = screenEndMargin, bottom = Space.xxs),
+        verticalArrangement = Arrangement.spacedBy(Space.xs),
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(if (isWide) 20.dp else 12.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(if (isWide) Space.l else Space.s)) {
             EpisodeImage(
                 item = item,
                 onPlayClick = onPlayClick,
@@ -81,7 +101,7 @@ internal fun EpisodeRow(
             )
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
+                verticalArrangement = Arrangement.spacedBy(Space.xxs),
             ) {
                 Text(
                     text = "${episode.number}. ${episode.name}",
@@ -92,24 +112,38 @@ internal fun EpisodeRow(
                 val facts = remember(item, onToggleWatched == null) { item.facts(showWatched = onToggleWatched == null) }
                 if (facts.isNotEmpty()) {
                     Text(
-                        text = facts.joinToString(" • "),
+                        text = facts.joinToString(" · "),
                         style = MaterialTheme.typography.bodySmall,
                         color = SecondaryTextColor,
                     )
                 }
-                if (isWide) EpisodeOverview(episode, maxLines = 4)
+                item.download?.let { DownloadLabel(it) }
+                if (isWide) EpisodeOverview(episode, maxLines = 3)
             }
             if (onToggleWatched != null) {
                 IconToggleButton(checked = item.isWatched, onCheckedChange = onToggleWatched) {
                     Icon(
-                        imageVector = if (item.isWatched) Icons.Filled.CheckCircle else Icons.Outlined.CheckCircle,
+                        imageVector = if (item.isWatched) Icons.Rounded.CheckCircle else Icons.Outlined.CheckCircle,
                         contentDescription = "Episode ${episode.number} watched",
-                        tint = if (item.isWatched) Color.White else Color(0x80FFFFFF),
+                        tint = if (item.isWatched) MaterialTheme.colorScheme.onSurface else SecondaryTextColor,
                     )
                 }
             }
         }
         if (!isWide) EpisodeOverview(episode, maxLines = 2)
+    }
+}
+
+@Composable
+private fun DownloadLabel(download: EpisodeDownloadModel) {
+    Row(horizontalArrangement = Arrangement.spacedBy(Space.xxs), verticalAlignment = Alignment.CenterVertically) {
+        Icon(
+            imageVector = if (download.isComplete) Icons.Rounded.DownloadDone else Icons.Rounded.Download,
+            contentDescription = null,
+            tint = SecondaryTextColor,
+            modifier = Modifier.size(16.dp),
+        )
+        Text(download.label, style = MaterialTheme.typography.bodySmall, color = SecondaryTextColor)
     }
 }
 
@@ -153,7 +187,7 @@ private fun EpisodeImage(
     Box(
         modifier = modifier
             .aspectRatio(16f / 9f)
-            .clip(RoundedCornerShape(6.dp))
+            .clip(Corners.small)
             .background(CardColor),
         contentAlignment = Alignment.Center,
     ) {
@@ -167,14 +201,13 @@ private fun EpisodeImage(
             IconButton(
                 onClick = { onPlayClick(mediaLinkId) },
                 colors = IconButtonDefaults.iconButtonColors(
-                    containerColor = Color(0x99000000),
+                    containerColor = scrimColor,
                     contentColor = Color.White,
                 ),
             ) {
                 Icon(
-                    painter = painterResource(Res.drawable.ic_play),
+                    imageVector = Icons.Rounded.PlayArrow,
                     contentDescription = "Play episode ${item.episode.number}: ${item.episode.name}",
-                    modifier = Modifier.size(20.dp),
                 )
             }
         }
@@ -190,8 +223,8 @@ internal fun EpisodeNeighbors(
     modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier = modifier.padding(start = 16.dp, end = screenEndMargin),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = modifier.padding(start = screenMargin, end = screenEndMargin),
+        horizontalArrangement = Arrangement.spacedBy(Space.s),
     ) {
         NeighborCard("Previous episode", previous, TextAlign.Start, onEpisodeClick, Modifier.weight(1f))
         NeighborCard("Next episode", next, TextAlign.End, onEpisodeClick, Modifier.weight(1f))
@@ -212,11 +245,11 @@ private fun NeighborCard(
     }
     Surface(
         onClick = { onEpisodeClick(episode) },
-        shape = RoundedCornerShape(6.dp),
+        shape = Corners.medium,
         color = CardColor,
         modifier = modifier.keepsFocus(),
     ) {
-        Column(Modifier.padding(12.dp)) {
+        Column(Modifier.padding(Space.s)) {
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelMedium,
@@ -225,7 +258,7 @@ private fun NeighborCard(
                 modifier = Modifier.fillMaxWidth(),
             )
             Text(
-                text = "S${episode.seasonNumber} E${episode.number} • ${episode.name}",
+                text = "S${episode.seasonNumber} E${episode.number} · ${episode.name}",
                 style = MaterialTheme.typography.titleSmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,

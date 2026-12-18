@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -44,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import anystream.presentation.player.DELAY_STEPS
 import anystream.presentation.player.delayLabel
 import anystream.presentation.player.delayStepLabel
+import anystream.ui.theme.Corners
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.ZERO
 
@@ -88,7 +88,7 @@ private fun DelayButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val shape = RoundedCornerShape(8.dp)
+    val shape = Corners.small
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier

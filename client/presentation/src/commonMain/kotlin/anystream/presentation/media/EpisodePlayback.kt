@@ -114,7 +114,10 @@ private fun createPlayModel(
 
 private fun SeasonResponse.sortedEpisodes(): List<Episode> = episodes.sortedBy(Episode::number)
 
-internal fun SeasonResponse.toEpisodeModels(userStates: Map<MetadataId, UserMediaState> = this.userStates): List<EpisodeModel> {
+internal fun SeasonResponse.toEpisodeModels(
+    userStates: Map<MetadataId, UserMediaState> = this.userStates,
+    downloads: Map<MediaLinkId, EpisodeDownloadModel> = emptyMap(),
+): List<EpisodeModel> {
     val playbackStates = (playbackStates + listOfNotNull(playbackState)).associateBy(PlaybackState::metadataId)
     return sortedEpisodes().map { episode ->
         val link = mediaLinkMap[episode.id]?.takeIf(MediaLink::isPlayable)
@@ -127,6 +130,7 @@ internal fun SeasonResponse.toEpisodeModels(userStates: Map<MetadataId, UserMedi
             runtime = (streamEncodings[link?.id]?.videoDuration() ?: playbackState?.runtime)?.takeIf(Duration::isPositive),
             progress = if (userState == null) playbackState?.progress else userState.progress,
             isWatched = userState?.isWatched ?: playbackState?.isComplete ?: (episode.id in watchedEpisodeIds),
+            download = downloads[link?.id],
         )
     }
 }

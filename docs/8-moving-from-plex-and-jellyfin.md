@@ -29,7 +29,7 @@ only to the address that you enter. Prefer an address in your own network, or on
 
 Only administrators with all permissions can import, on the website:
 
-1. Open Settings > Import, choose the kind of server, and enter its address and the token. Redirects are not followed,
+1. Open Settings > Integrations > Import from Plex or Jellyfin, choose the kind of server, and enter its address and the token. Redirects are not followed,
    so enter the final address.
 2. Assign the users of the other server to users of AnyStream. Those with the same name are assigned already.
 3. Choose **Preview** to see what would be imported and which titles AnyStream doesn't have. Nothing is changed.

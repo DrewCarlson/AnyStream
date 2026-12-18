@@ -54,7 +54,7 @@ sealed interface LibraryScreenModel : ScreenModel {
         val letters: Map<String, Int> = emptyMap(),
         /** Loads everything up to the title at this place. */
         val onJumpTo: (offset: Int) -> Unit = {},
-        /** Something that matches [query] and isn't watched, unless the query asks for it. */
+        /** Plays a title by chance that matches [query] and isn't watched, unless the query asks for it. */
         val onPlaySomething: () -> Unit = {},
         val isRefreshing: Boolean = false,
         val onRefresh: () -> Unit = {},
@@ -97,7 +97,7 @@ val LibrarySort.label: String
         LibrarySort.TITLE -> "Title"
         LibrarySort.ADDED -> "Date added"
         LibrarySort.RELEASED -> "Release date"
-        LibrarySort.RATING -> "Rating"
+        LibrarySort.RATING -> "Score"
         LibrarySort.MY_RATING -> "My rating"
         LibrarySort.LAST_WATCHED -> "Last watched"
         LibrarySort.EPISODE_ADDED -> "Newest episode"

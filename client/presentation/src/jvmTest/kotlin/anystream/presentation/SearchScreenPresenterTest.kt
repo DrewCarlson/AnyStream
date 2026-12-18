@@ -18,12 +18,20 @@
 package anystream.presentation
 
 import anystream.client.json
+import anystream.models.CollectionId
+import anystream.models.CollectionType
+import anystream.models.Genre
+import anystream.models.LibraryFilters
+import anystream.models.LibraryId
+import anystream.models.MediaCollection
 import anystream.models.MetadataId
 import anystream.models.Person
 import anystream.models.TagId
 import anystream.models.UserMediaState
 import anystream.models.api.SearchResponse
 import anystream.presentation.media.MediaCardAction.SetWatched
+import anystream.presentation.search.BrowsedLibrary
+import anystream.presentation.search.SearchResultType
 import anystream.presentation.search.SearchScreenModel
 import anystream.presentation.search.SearchScreenModel.State
 import anystream.presentation.search.SearchScreenPresenter
@@ -59,7 +67,7 @@ class SearchScreenPresenterTest :
                 val refined = CompletableDeferred<String>()
                 server.bodies["/api/search"] = { refined.await() }
                 models.value().onQueryChanged("aliens")
-                models.awaitModel<SearchScreenModel> { it.isSearching }.state shouldBe State.Loaded(response("alien"))
+                models.awaitModel<SearchScreenModel> { it.isSearching }.state shouldBe State.Loaded(response("alien"), "alien")
                 refined.complete(results("aliens"))
                 models.awaitResults("aliens")
 
@@ -112,9 +120,8 @@ class SearchScreenPresenterTest :
 
             fun SearchScreenModel.unwatchedCount() =
                 (state as? State.Loaded)
-                    ?.sections
-                    ?.single()
                     ?.cards
+                    ?.getValue(SearchResultType.SHOWS)
                     ?.single()
                     ?.state
                     ?.unwatchedCount
@@ -138,6 +145,52 @@ class SearchScreenPresenterTest :
                 models.awaitModel<SearchScreenModel> { it.unwatchedCount() == 1 }.message shouldBe null
             }
         }
+
+        test("the kind with the best match is listed first") {
+            fun typesFor(query: String) =
+                State
+                    .Loaded(
+                        SearchResponse(
+                            tvShows = listOf(SearchResponse.TvShowResult(show("The Aliens"), 1)),
+                            people = listOf(Person(TagId("person"), "Alien Smith", null)),
+                            collections = listOf(MediaCollection(CollectionId("a"), "Alien", CollectionType.CUSTOM)),
+                        ),
+                        query,
+                    ).types
+
+            typesFor("alien") shouldContainExactly listOf(SearchResultType.COLLECTIONS, SearchResultType.PEOPLE, SearchResultType.SHOWS)
+            typesFor("the") shouldContainExactly listOf(SearchResultType.SHOWS, SearchResultType.COLLECTIONS, SearchResultType.PEOPLE)
+        }
+
+        test("only a search that was used is offered again") {
+            val server = FakeServer()
+            server.bodies["/api/search"] = { results("alien") }
+            presentSearch(server) { models ->
+                models.value().onSearchUsed()
+                models.value().onQueryChanged(" alien ")
+                models.awaitResults("alien").recentSearches shouldBe emptyList()
+                models.value().onSearchUsed()
+                models.awaitModel<SearchScreenModel> { it.recentSearches == listOf("alien") }.onClearRecentSearches()
+                models.awaitModel<SearchScreenModel> { it.recentSearches.isEmpty() }
+            }
+        }
+
+        test("libraries can be browsed by genre before something is typed") {
+            val genre = Genre(TagId("drama"), "Drama", null)
+            val server = FakeServer()
+            val library = server.libraries.single()
+            server.bodies["/api/library/${library.id.value}/filters"] = { json.encodeToString(LibraryFilters(listOf(genre))) }
+            val client = server.client()
+            client.library.getLibraries()
+            var opened: Pair<LibraryId, TagId>? = null
+            val props = SearchScreenProps(SearchSession(), server.changes(client), onOpenGenre = { id, tag -> opened = id to tag })
+            val presenter = SearchScreenPresenter(client)
+            present({ presenter.model(props) }) { models ->
+                val model = models.awaitModel<SearchScreenModel> { it.libraries == listOf(BrowsedLibrary(library, listOf(genre))) }
+                model.onGenreClicked(library.id, genre.id)
+                opened shouldBe (library.id to genre.id)
+            }
+        }
     })
 
 private suspend fun presentSearch(
@@ -152,7 +205,7 @@ private suspend fun presentSearch(
 private fun StateFlow<Any>.value() = value as SearchScreenModel
 
 private suspend fun StateFlow<Any>.awaitResults(show: String): SearchScreenModel =
-    awaitModel { it.state == State.Loaded(response(show)) && !it.isSearching }
+    awaitModel { it.state == State.Loaded(response(show), show) && !it.isSearching }
 
 internal fun FakeServer.searches() = requests.filter { it.url.encodedPath == "/api/search" }.map { it.url.parameters["query"] }
 

@@ -69,7 +69,7 @@ internal fun ProblemDialog(model: ProblemFormModel) {
         title = { Text(if (model.isSent) "Problem reported" else "Report a problem") },
         text = {
             if (model.isSent) {
-                Text("You find the answer under Problem reports in your profile.")
+                Text("You'll find the answer in your profile, under Problem reports.")
             } else {
                 ProblemFields(model)
             }
@@ -97,7 +97,7 @@ private fun ProblemFields(model: ProblemFormModel) {
                         .fillMaxWidth()
                         .takesFocus(type == ProblemType.entries.first())
                         .selectable(selected = type == model.type, role = Role.RadioButton) { model.onTypeChanged(type) }
-                        .heightIn(min = 44.dp),
+                        .heightIn(min = 48.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {

@@ -52,6 +52,8 @@ import anystream.ui.music.AlbumScreen
 import anystream.ui.profile.ProfilesScreen
 import anystream.ui.settings.PlaybackSettingsScreen
 import anystream.ui.util.pausesWithKey
+import anystream.ui.video.CLOSE_PLAYER
+import anystream.ui.video.PLAYBACK_OPTIONS
 import anystream.ui.video.PlayerScreenFixture
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
@@ -185,9 +187,9 @@ class RemoteControlTest :
             }
         }
 
-        test("details without anything to play or mark start at the playlists") {
+        test("details without anything to play or mark start at the menu") {
             val model = movieModel.copy(play = null, onStartOver = null, onSetWatched = null, isInWatchlist = null)
-            ScreenFixture { MediaScreen(model, {}, {}, {}, {}) }.use { it.focused shouldBe "Add to playlist" }
+            ScreenFixture { MediaScreen(model, {}, {}, {}, {}) }.use { it.focused shouldBe "More" }
         }
 
         test("a setting keeps the focus while it is saved, and can't be changed meanwhile") {
@@ -275,7 +277,7 @@ class RemoteControlTest :
             }
         }
 
-        test("text is large enough for the distance of a TV, and unchanged elsewhere") {
+        test("text is large enough for the distance of a TV, and smaller elsewhere") {
             fun typography(isTelevision: Boolean): Typography {
                 var typography: Typography? = null
                 ScreenFixture(isTelevision = isTelevision) { typography = MaterialTheme.typography }.close()
@@ -283,8 +285,8 @@ class RemoteControlTest :
             }
 
             fun Typography.small() = listOf(bodySmall, labelMedium, titleSmall, bodyMedium, titleMedium).map { it.fontSize }
-            typography(isTelevision = true).small() shouldBe listOf(14.sp, 14.sp, 16.sp, 16.sp, 16.sp)
-            typography(isTelevision = false).small() shouldBe listOf(12.sp, 12.sp, 14.sp, 14.sp, 14.sp)
+            typography(isTelevision = true).small() shouldBe listOf(15.sp, 14.sp, 16.sp, 16.sp, 17.sp)
+            typography(isTelevision = false).small() shouldBe listOf(13.sp, 12.sp, 14.sp, 14.sp, 15.sp)
         }
 
         test("the keys for captions and stop work in the player, whose controls keep away from the edges") {
@@ -295,8 +297,8 @@ class RemoteControlTest :
                 screen.press(Key.Back)
                 screen.advance(1.seconds)
                 screen.focused shouldBe "Pause"
-                screen.boundsOf("Pause and minimize player").left shouldBeGreaterThanOrEqual 48f
-                screen.boundsOf("Stop playback and close player").right shouldBeLessThanOrEqual 912f
+                screen.boundsOf(CLOSE_PLAYER).left shouldBeGreaterThanOrEqual 48f
+                screen.boundsOf(PLAYBACK_OPTIONS).right shouldBeLessThanOrEqual 912f
                 screen.closes shouldBe 0
                 screen.press(Key.MediaStop)
                 screen.closes shouldBe 1

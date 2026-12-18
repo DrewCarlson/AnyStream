@@ -17,43 +17,80 @@
  */
 package anystream.ui.components
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import anystream.ui.theme.Space
 import anystream.ui.util.LocalKeyFocus
+import anystream.ui.util.screenEndMargin
+import anystream.ui.util.screenMargin
 
+/** Between the edge of an icon button and its icon, which is what has to be at the margin. */
+private val ICON_INSET = 12.dp
+
+/**
+ * The title of a page. A long one gets smaller before it is cut off.
+ *
+ * @param onBackClick null for the pages of the tabs.
+ * @param subtitle one line below the title, like the number of titles.
+ * @param actions at the end, at most three icon buttons.
+ */
 @Composable
 internal fun ScreenHeader(
     title: String,
-    onBackClick: () -> Unit,
+    onBackClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
-    details: @Composable () -> Unit = {},
+    subtitle: String? = null,
+    actions: @Composable RowScope.() -> Unit = {},
 ) {
+    val hasBackButton = onBackClick != null && !LocalKeyFocus.current.isTelevision
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(start = if (LocalKeyFocus.current.isTelevision) 16.dp else 0.dp)
-            .heightIn(min = 48.dp),
+            .padding(start = if (hasBackButton) 0.dp else screenMargin, end = screenEndMargin - ICON_INSET)
+            .heightIn(min = 56.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        BackButton(onClick = onBackClick)
-        Text(
-            text = title,
-            style = MaterialTheme.typography.headlineSmall,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f).semantics { heading() },
-        )
-        details()
+        if (hasBackButton) BackButton(onClick = onBackClick)
+        Column(Modifier.weight(1f).padding(end = Space.xs)) {
+            val style = MaterialTheme.typography.headlineMedium
+            Text(
+                text = title,
+                style = style,
+                autoSize = TextAutoSize.StepBased(
+                    minFontSize = MaterialTheme.typography.headlineSmall.fontSize,
+                    maxFontSize = style.fontSize,
+                ),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.semantics { heading() },
+            )
+            if (subtitle != null) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                )
+            }
+        }
+        actions()
     }
 }

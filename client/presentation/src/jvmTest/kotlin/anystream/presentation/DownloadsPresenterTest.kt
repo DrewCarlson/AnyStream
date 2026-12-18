@@ -218,6 +218,17 @@ class DownloadsPresenterTest :
             }
         }
 
+        test("the episodes of a season tell which ones are on the device") {
+            val fixture = Fixture()
+            fixture.server.bodies["/api/media/s1"] = { json.encodeToString<MediaLookupResponse>(seasonResponse(1)) }
+            fixture.download()
+            val presenter = fixture.title()
+            present({ presenter.model(MediaScreenProps(MetadataId("s1"), fixture.server.changes())) }) { models ->
+                val loaded = models.awaitModel<MediaScreenModel.Loaded> { model -> model.episodes.any { it.download != null } }
+                loaded.episodes.map { it.download?.label } shouldBe listOf(null, "Downloaded", null)
+            }
+        }
+
         test("nothing offers downloads where the platform has none") {
             val fixture = Fixture()
             val title = fixture.title(downloads = null)
@@ -225,7 +236,7 @@ class DownloadsPresenterTest :
                 models.awaitModel<MediaScreenModel.Loaded> { it.play != null }.download.shouldBeNull()
             }
             val profile = ProfileScreenPresenter(fixture.client, SignOut(fixture.client))
-            present({ profile.model(ProfileScreenProps({}, {}, {}, {}, {}, {}, {}, {}, {})) }) { models ->
+            present({ profile.model(ProfileScreenProps({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})) }) { models ->
                 models.awaitModel<ProfileScreenModel>().onDownloadsClicked.shouldBeNull()
             }
         }
@@ -301,7 +312,7 @@ class DownloadsPresenterTest :
             val fixture = Fixture()
             fixture.download()
             val presenter = ProfileScreenPresenter(fixture.client, SignOut(fixture.client, fixture.downloads), fixture.downloads)
-            present({ presenter.model(ProfileScreenProps({}, {}, {}, {}, {}, {}, {}, {}, {})) }) { models ->
+            present({ presenter.model(ProfileScreenProps({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})) }) { models ->
                 models.awaitModel<ProfileScreenModel> { it.downloadCount == 1 }.onLogoutClicked()
                 fixture.awaitSignedOut()
             }
@@ -318,7 +329,7 @@ class DownloadsPresenterTest :
             fixture.server.bodies["/api/stream/progress"] = { answer.await() }
             val presenter = ProfileScreenPresenter(fixture.client, SignOut(fixture.client, fixture.downloads), fixture.downloads)
             var isOpen by mutableStateOf(true)
-            present({ if (isOpen) presenter.model(ProfileScreenProps({}, {}, {}, {}, {}, {}, {}, {}, {})) else Unit }) { models ->
+            present({ if (isOpen) presenter.model(ProfileScreenProps({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})) else Unit }) { models ->
                 models.awaitModel<ProfileScreenModel> { it.downloadCount == 1 }.onLogoutClicked()
                 models.awaitModel<ProfileScreenModel> { it.isLoggingOut }
                 isOpen = false

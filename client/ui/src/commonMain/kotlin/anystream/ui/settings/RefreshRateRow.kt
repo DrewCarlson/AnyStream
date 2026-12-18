@@ -34,7 +34,7 @@ internal fun RefreshRateRow() {
     var mode by remember { mutableStateOf(preferences.refreshRateMode) }
     ChoiceRow(
         label = "Match the refresh rate",
-        description = "Movies move evenly when the display uses their frame rate. The system can have a setting that limits it.",
+        description = "Movies look smoother when the screen follows their frame rate",
         options = modes.map { it to it.label },
         // Without another choice nothing happens.
         selected = mode.takeIf(modes::contains) ?: modes.last(),

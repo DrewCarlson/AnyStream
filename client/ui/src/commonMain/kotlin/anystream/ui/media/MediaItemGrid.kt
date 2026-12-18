@@ -17,44 +17,18 @@
  */
 package anystream.ui.media
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyGridState
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
-import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.presentation.library.Paging
 import anystream.presentation.media.MediaCardModel
 import anystream.ui.components.PosterCard
-import anystream.ui.components.navigationBarHeight
+import anystream.ui.music.PagedGrid
 import anystream.ui.util.windowSize
-
-/** More are loaded before this many titles are left to scroll to. */
-private const val PREFETCH_DISTANCE = 40
 
 @Composable
 internal fun MediaItemGrid(
@@ -67,29 +41,10 @@ internal fun MediaItemGrid(
     modifier: Modifier = Modifier,
     selection: Any = Unit,
     header: (@Composable () -> Unit)? = null,
-    // Another selection starts at the top.
-    gridState: LazyGridState = key(selection) { rememberLazyGridState() },
+    letters: Map<String, Int> = emptyMap(),
+    onJumpTo: (offset: Int) -> Unit = {},
 ) {
-    val isNearEnd by remember(gridState) {
-        derivedStateOf {
-            val layout = gridState.layoutInfo
-            val lastVisible = layout.visibleItemsInfo.lastOrNull()?.index ?: 0
-            lastVisible >= layout.totalItemsCount - PREFETCH_DISTANCE
-        }
-    }
-    val currentOnLoadMore by rememberUpdatedState(onLoadMore)
-    LaunchedEffect(isNearEnd, paging, cards.size) {
-        if (isNearEnd && paging == Paging.READY) currentOnLoadMore()
-    }
-    val size = windowSize
-    LazyVerticalGrid(
-        columns = GridCells.Adaptive(size.minGridPosterWidth),
-        state = gridState,
-        modifier = modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(size.cardSpacing + 4.dp),
-        horizontalArrangement = Arrangement.spacedBy(size.cardSpacing),
-        contentPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 8.dp + navigationBarHeight()),
-    ) {
+    PagedGrid(selection, cards.size, paging, onLoadMore, modifier, windowSize.minGridPosterWidth, letters, onJumpTo) {
         if (header != null) item(key = "header", span = { GridItemSpan(maxLineSpan) }) { header() }
         itemsIndexed(cards, key = { _, card -> card.metadataId.value }) { index, card ->
             PosterCard(
@@ -104,20 +59,6 @@ internal fun MediaItemGrid(
                 onMenuClick = { onMenuClick(card) }.takeIf { card.actions.isNotEmpty() },
                 modifier = Modifier.animateItem(),
             )
-        }
-        if (paging != Paging.COMPLETE) {
-            item(key = "paging", span = { GridItemSpan(maxLineSpan) }) {
-                Box(
-                    modifier = Modifier.fillMaxWidth().padding(16.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    if (paging == Paging.FAILED) {
-                        TextButton(onClick = onLoadMore) { Text("Couldn't load more. Retry") }
-                    } else {
-                        CircularProgressIndicator(Modifier.semantics { contentDescription = "Loading more titles" })
-                    }
-                }
-            }
         }
     }
 }

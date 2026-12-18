@@ -125,4 +125,11 @@ data class EpisodeModel(
     val runtime: Duration?,
     val progress: Float?,
     val isWatched: Boolean,
+    /** Null when it isn't on this device. */
+    val download: EpisodeDownloadModel? = null,
+)
+
+data class EpisodeDownloadModel(
+    val label: String,
+    val isComplete: Boolean,
 )

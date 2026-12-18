@@ -25,10 +25,16 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Password
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -42,6 +48,7 @@ import androidx.compose.ui.autofill.ContentDataType
 import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -52,6 +59,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onFillData
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -68,12 +76,11 @@ import anystream.presentation.auth.login.message
 import anystream.ui.components.PrimaryButton
 import anystream.ui.components.QrCodeImage
 import anystream.ui.components.TextFieldKeys
-import anystream.ui.generated.resources.*
 import anystream.ui.generated.resources.Res
-import anystream.ui.generated.resources.ic_curved_scan
-import anystream.ui.generated.resources.ic_discovery
-import anystream.ui.generated.resources.ic_message
 import anystream.ui.generated.resources.logo_login
+import anystream.ui.theme.Corners
+import anystream.ui.theme.Space
+import anystream.ui.theme.colors
 import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.TV_MARGIN
 import anystream.ui.util.TV_SIDE_MARGIN
@@ -82,7 +89,6 @@ import anystream.ui.util.isShortWindow
 import anystream.ui.util.keepsFocus
 import anystream.ui.util.takesFocus
 import anystream.ui.util.windowSize
-import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.painterResource
 
 @Composable
@@ -114,10 +120,10 @@ internal fun LoginScreen(
                     focusManager.clearFocus(force = true)
                 }
             }.padding(
-                horizontal = if (isTelevision) TV_SIDE_MARGIN else 24.dp,
+                horizontal = if (isTelevision) TV_SIDE_MARGIN else Space.l,
                 vertical = if (isTelevision) TV_MARGIN else 0.dp,
             ),
-        horizontalArrangement = Arrangement.spacedBy(48.dp),
+        horizontalArrangement = Arrangement.spacedBy(Space.xxl),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (showsOnlyCode || (model.supportsPairing && hasRoomForBoth)) {
@@ -125,7 +131,7 @@ internal fun LoginScreen(
                 if (showsOnlyCode) {
                     ErrorText(model.loginError?.takeIf { it !== errorOfForm }?.message, Alignment.CenterHorizontally)
                     TextButton(onClick = { isCodeChosen = false }, modifier = Modifier.keepsFocus(isFirst = true)) {
-                        Text("Back to login")
+                        Text("Back to sign in")
                     }
                 }
             }
@@ -144,13 +150,13 @@ internal fun LoginScreen(
                     Image(
                         painter = painterResource(Res.drawable.logo_login),
                         contentDescription = null,
-                        modifier = Modifier.size(120.dp),
+                        modifier = Modifier.size(96.dp),
                     )
                 }
                 Text(
-                    text = "Login to Your Account",
-                    style = MaterialTheme.typography.run { if (isShort) headlineMedium else displaySmall },
-                    modifier = Modifier.padding(vertical = 16.dp).semantics { heading() },
+                    text = "Sign in to AnyStream",
+                    style = MaterialTheme.typography.headlineMedium,
+                    modifier = Modifier.padding(top = Space.m, bottom = Space.l).semantics { heading() },
                     textAlign = TextAlign.Center,
                 )
                 FormBody(
@@ -198,7 +204,7 @@ private fun PairingPanel(
             QrCodeImage(
                 content = pairingCode,
                 modifier = codeModifier
-                    .background(Color.White, RoundedCornerShape(16.dp))
+                    .background(Color.White, Corners.large)
                     .padding(12.dp),
             )
         } else {
@@ -207,13 +213,13 @@ private fun PairingPanel(
                     .border(
                         width = 1.dp,
                         color = MaterialTheme.colorScheme.outlineVariant,
-                        shape = RoundedCornerShape(16.dp),
+                        shape = Corners.large,
                     ),
                 contentAlignment = Alignment.Center,
             ) {
                 when {
                     needsServer -> Icon(
-                        painter = painterResource(Res.drawable.ic_curved_scan),
+                        imageVector = Icons.Rounded.QrCodeScanner,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.outline,
                         modifier = Modifier.size(64.dp),
@@ -241,7 +247,7 @@ private fun PairingPanel(
             Text(
                 text = when {
                     hasExpired -> "The code has expired"
-                    hasFailed -> "No code could be loaded"
+                    hasFailed -> "Couldn't load a code"
                     else -> "Scan to sign in"
                 },
                 style = MaterialTheme.typography.titleMedium,
@@ -253,7 +259,7 @@ private fun PairingPanel(
                     needsServer -> "Enter the address of your server to get a code."
                     hasExpired -> "Codes are only valid for a short time."
                     hasFailed -> "Check the connection to the server."
-                    else -> "Open AnyStream on a phone where you are signed in and choose Profile, then Pair Device."
+                    else -> "Open AnyStream on a phone where you are signed in and choose Profile, then Pair a device."
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -291,8 +297,8 @@ private fun FormBody(
                 serverUrlValue = it
                 model.onServerUrlChanged(serverUrlValue.text)
             },
-            leadingIcon = Res.drawable.ic_discovery,
-            label = "Server URL",
+            leadingIcon = Icons.Rounded.Dns,
+            label = "Server address",
             keyboardOptions = KeyboardOptions(
                 keyboardType = KeyboardType.Uri,
                 imeAction = ImeAction.Next,
@@ -363,7 +369,7 @@ private fun ColumnScope.OidcAuthForm(
         modifier = Modifier.fillMaxWidth(),
     ) {
         Text(
-            text = "Login with $oidcProviderName",
+            text = "Continue with $oidcProviderName",
             style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
             letterSpacing = 0.2.sp,
             textAlign = TextAlign.Center,
@@ -384,7 +390,7 @@ private fun ColumnScope.InternalAuthForm(model: LoginScreenModel) {
             usernameValue = it
             model.onUsernameChanged(usernameValue.text)
         },
-        leadingIcon = Res.drawable.ic_message,
+        leadingIcon = Icons.Rounded.Person,
         label = "Username",
         keyboardOptions = KeyboardOptions(
             keyboardType = KeyboardType.Text,
@@ -413,7 +419,7 @@ private fun ColumnScope.InternalAuthForm(model: LoginScreenModel) {
             passwordValue = it
             model.onPasswordChanged(passwordValue.text)
         },
-        leadingIcon = Res.drawable.ic_lock,
+        leadingIcon = Icons.Rounded.Lock,
         label = "Password",
         keyboardOptions = KeyboardOptions(
             keyboardType = KeyboardType.Password,
@@ -445,7 +451,7 @@ private fun ColumnScope.InternalAuthForm(model: LoginScreenModel) {
 
     Spacer(Modifier.height(24.dp))
     PrimaryButton(
-        text = "Sign In",
+        text = "Sign in",
         modifier = Modifier.fillMaxWidth().padding(top = 8.dp).keepsFocus(),
         isLoading = model.state.isAuthenticating,
         onClick = model.onSubmitLogin,
@@ -470,7 +476,7 @@ private fun ColumnScope.CodeForm(model: LoginScreenModel) {
             codeValue = it
             model.onCodeChanged(it.text)
         },
-        leadingIcon = Res.drawable.ic_curved_password,
+        leadingIcon = Icons.Rounded.Password,
         label = "Code",
         // Recovery codes have letters, too.
         keyboardOptions = KeyboardOptions(
@@ -492,7 +498,7 @@ private fun ColumnScope.CodeForm(model: LoginScreenModel) {
 
     Spacer(Modifier.height(24.dp))
     PrimaryButton(
-        text = "Sign In",
+        text = "Sign in",
         modifier = Modifier.fillMaxWidth().padding(top = 8.dp).keepsFocus(),
         isLoading = model.state.isAuthenticating,
         onClick = model.onSubmitLogin,
@@ -539,7 +545,7 @@ internal fun AuthFooter(
         Text(
             text = text,
             style = MaterialTheme.typography.bodyMedium,
-            color = Color(0xFF9E9E9E),
+            color = colors.onSurfaceVariant,
         )
         TextButton(onClick = onClick, enabled = enabled) {
             Text(
@@ -554,7 +560,7 @@ internal fun AuthFooter(
 internal fun OutlineTextField(
     textFieldValue: TextFieldValue,
     onValueChange: (TextFieldValue) -> Unit,
-    leadingIcon: DrawableResource?,
+    leadingIcon: ImageVector?,
     label: String,
     isError: Boolean,
     readOnly: Boolean,
@@ -583,35 +589,31 @@ internal fun OutlineTextField(
             readOnly = readOnly || isReadOnly,
             keyboardOptions = keyboardOptions,
             keyboardActions = keyboardActions,
-            leadingIcon = {
-                leadingIcon?.let {
-                    Icon(painterResource(it), contentDescription = null)
-                }
+            leadingIcon = leadingIcon?.let { icon -> { Icon(icon, contentDescription = null) } },
+            trailingIcon = if (showSuccess) {
+                { Icon(Icons.Rounded.CheckCircle, contentDescription = null) }
+            } else {
+                null
             },
             visualTransformation = visualTransformation,
             modifier = Modifier
                 .fillMaxWidth()
+                .then(if (showSuccess) Modifier.semantics { stateDescription = "Found" } else Modifier)
                 .then(modifier)
                 .keepsFocus(isFirst)
                 .then(keys),
-            shape = RoundedCornerShape(12.dp),
+            shape = Corners.medium,
             singleLine = true,
             isError = isError,
             colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = if (showSuccess && !LocalKeyFocus.current.isShown) {
-                    Color.Green
-                } else {
-                    MaterialTheme.colorScheme.onBackground
-                },
-                unfocusedBorderColor = if (showSuccess) {
-                    Color.Green
-                } else {
-                    Color.Transparent
-                },
-                errorContainerColor = Color(0x14E21221),
-                unfocusedContainerColor = Color(0xFF1F222A),
-                focusedLabelColor = Color(0xFF9E9E9E),
-                unfocusedLabelColor = Color(0xFF9E9E9E),
+                focusedBorderColor = MaterialTheme.colorScheme.onBackground,
+                unfocusedBorderColor = Color.Transparent,
+                errorContainerColor = colors.primary.copy(alpha = 0.08f),
+                unfocusedContainerColor = colors.surfaceContainerHighest,
+                focusedLeadingIconColor = colors.onSurfaceVariant,
+                unfocusedLeadingIconColor = colors.onSurfaceVariant,
+                focusedLabelColor = colors.onSurfaceVariant,
+                unfocusedLabelColor = colors.onSurfaceVariant,
                 focusedTextColor = MaterialTheme.colorScheme.onBackground,
                 unfocusedTextColor = MaterialTheme.colorScheme.onBackground,
                 errorLeadingIconColor = MaterialTheme.colorScheme.error,

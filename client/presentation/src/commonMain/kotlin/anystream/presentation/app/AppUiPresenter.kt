@@ -21,6 +21,7 @@ import androidx.compose.runtime.*
 import anystream.client.AnyStreamClient
 import anystream.client.SignOut
 import anystream.client.downloads.Downloads
+import anystream.models.LibraryQuery
 import anystream.models.MediaKind
 import anystream.models.MetadataId
 import anystream.presentation.account.AccountScreenPresenter
@@ -94,8 +95,11 @@ import anystream.presentation.profile.ProfilesScreenProps
 import anystream.presentation.search.SearchScreenPresenter
 import anystream.presentation.search.SearchScreenProps
 import anystream.presentation.search.SearchSession
+import anystream.presentation.settings.HomeSettingsScreenPresenter
+import anystream.presentation.settings.HomeSettingsScreenProps
 import anystream.presentation.settings.PlaybackSettingsScreenPresenter
 import anystream.presentation.settings.PlaybackSettingsScreenProps
+import anystream.presentation.settings.SubtitleSettingsScreenModel
 import anystream.presentation.stats.StatsScreenPresenter
 import anystream.presentation.stats.StatsScreenProps
 import anystream.presentation.welcome.WelcomeScreenPresenter
@@ -139,6 +143,7 @@ class AppUiPresenter(
     private val bookSeriesScreenPresenter: BookSeriesScreenPresenter,
     private val historyScreenPresenter: HistoryScreenPresenter,
     private val homeScreenPresenter: HomeScreenPresenter,
+    private val homeSettingsScreenPresenter: HomeSettingsScreenPresenter,
     private val libraryScreenPresenter: LibraryScreenPresenter,
     private val authScreenPresenter: AuthScreenPresenter,
     private val mediaScreenPresenter: MediaScreenPresenter,
@@ -361,7 +366,6 @@ class AppUiPresenter(
                         changes = changes,
                         lastLoaded = lastLoaded,
                         onDownloadsClicked = { router.pushRoute(Routes.Downloads) },
-                        onPlay = { router.pushRoute(Routes.Player(it)) },
                     ),
                 )
             }
@@ -547,8 +551,16 @@ class AppUiPresenter(
                 problemReportsScreenPresenter.model(ProblemReportsScreenProps(lastLoaded))
             }
 
+            Routes.HomeSettings -> {
+                homeSettingsScreenPresenter.model(HomeSettingsScreenProps)
+            }
+
             Routes.PlaybackSettings -> {
                 playbackSettingsScreenPresenter.model(PlaybackSettingsScreenProps)
+            }
+
+            Routes.SubtitleSettings -> {
+                SubtitleSettingsScreenModel(playbackSettingsScreenPresenter.model(PlaybackSettingsScreenProps))
             }
 
             Routes.Profile -> {
@@ -561,7 +573,9 @@ class AppUiPresenter(
                         onNewEpisodesClicked = { router.pushRoute(Routes.NewEpisodes) },
                         onProblemReportsClicked = { router.pushRoute(Routes.ProblemReports) },
                         onPlaylistsClicked = { router.pushRoute(Routes.Playlists) },
+                        onHomeSettingsClicked = { router.pushRoute(Routes.HomeSettings) },
                         onPlaybackSettingsClicked = { router.pushRoute(Routes.PlaybackSettings) },
+                        onSubtitleSettingsClicked = { router.pushRoute(Routes.SubtitleSettings) },
                         onPairDeviceClicked = { router.pushRoute(Routes.PairingScanner) },
                     ),
                 )
@@ -579,7 +593,16 @@ class AppUiPresenter(
             }
 
             Routes.Search -> {
-                searchScreenPresenter.model(SearchScreenProps(searchSession, changes))
+                searchScreenPresenter.model(
+                    SearchScreenProps(
+                        session = searchSession,
+                        changes = changes,
+                        onOpenGenre = { libraryId, genre ->
+                            librarySessions[libraryId].query = LibraryQuery(genre = genre)
+                            router.pushRoute(Routes.Library(libraryId))
+                        },
+                    ),
+                )
             }
 
             Routes.Welcome -> {

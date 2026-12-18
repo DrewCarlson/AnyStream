@@ -106,7 +106,7 @@ Before adding a library directory, ensure your media files follow the guidelines
 [File and Directory Naming](../2-library-management.md#file-and-directory-naming).
 
 1. Navigate to Settings > Libraries
-2. Click the pencil ("Manage folders") next to the desired library
+2. Click the folder icon ("Manage folders") of the library
 3. Click "Add folder"
 4. Select or type the folder path and click "Add this folder". With Docker this is the path inside the container, such as
    `/app/media/Movies`.
@@ -126,8 +126,8 @@ the web client is added again with the next start, until you remove it from the 
 
 Create a link that allows a single person to create an account with the permissions you choose:
 
-1. Navigate to Settings > Account & users.
-2. Select the permissions of the new user under "Invites", then click "Create invite".
+1. Navigate to Settings > Users and click "Invite someone".
+2. Select the permissions of the new user, then click "Create invite".
 3. Click "Copy link" and send the link to the person. It can be used once and expires after 7 days.
 
 Invites that were created before they had an expiry stay valid until they are used or deleted. The update deletes those
@@ -146,7 +146,7 @@ The available permissions are:
 
 ## Managing Users
 
-Administrators find all users with their last login in Settings > Account & users. Open a user to:
+Administrators find all users with their last login in Settings > Users. Open a user to:
 
 - **Change the permissions.**
 - **Set a new password**, for users who forgot theirs.
@@ -208,7 +208,7 @@ anywhere else.
 The server announces itself with mDNS (DNS-SD, the service type is `_anystream._tcp`), so the Android, Android TV, iOS and
 desktop apps [list it](../3-clients-and-mobile.md#finding-your-server) and nobody has to type its address.
 
-In the system settings (`/admin/settings` in the web client) under **network** you can change **Name in the local
+In **Settings > Network and access** of the web client you can change **Name in the local
 network**, or turn **Announce in the local network** off. Both take effect after a few seconds.
 
 Everyone in the network can read the announcement. It contains the name, the port, the version of the server, a random

@@ -1,6 +1,6 @@
 /*
  * AnyStream
- * Copyright (C) 2021 AnyStream Maintainers
+ * Copyright (C) 2026 AnyStream Maintainers
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Affero General Public License as published by
@@ -21,14 +21,13 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -43,30 +42,30 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.contentType
-import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.unit.dp
 import anystream.presentation.account.AccountScreenModel
 import anystream.presentation.account.details
 import anystream.presentation.account.title
 import anystream.ui.components.PrimaryButton
-import anystream.ui.components.ScreenHeader
-import anystream.ui.generated.resources.Res
-import anystream.ui.generated.resources.ic_lock
 import anystream.ui.login.OutlineTextField
-import anystream.ui.settings.SettingsHeading
+import anystream.ui.settings.ActionRow
+import anystream.ui.settings.ExpandableRow
+import anystream.ui.settings.LoadingRows
+import anystream.ui.settings.RetryMessage
+import anystream.ui.settings.SettingsGroup
+import anystream.ui.settings.SettingsMessage
+import anystream.ui.settings.SettingsScreen
 import anystream.ui.settings.ToggleRow
+import anystream.ui.theme.Space
 import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.keepsFocus
-import anystream.ui.util.listWidth
 import anystream.ui.util.scrollsWithKeys
 import kotlin.time.Clock
 
@@ -76,65 +75,48 @@ internal fun AccountScreen(
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier = modifier.fillMaxSize().imePadding()) {
-        ScreenHeader(title = "Account", onBackClick = onBackClick, modifier = Modifier.listWidth())
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .listWidth()
-                .padding(bottom = 24.dp),
-        ) {
-            SettingsHeading("Signed in devices")
-            DeviceList(model)
-            if (!model.apiKeys.isNullOrEmpty() || model.hasFailedToRevoke) {
-                SettingsHeading("API keys", Modifier.padding(top = 16.dp))
-                ApiKeyList(model)
+    SettingsScreen("Account", onBackClick, modifier.imePadding()) {
+        if (model.hasPassword || model.twoStep.state != null) {
+            SettingsGroup("Signing in") {
+                if (model.hasPassword) PasswordRows(model)
+                TwoStepRows(model.twoStep)
             }
-            if (model.hasPassword) {
-                SettingsHeading("Change password", Modifier.padding(top = 16.dp))
-                PasswordForm(model)
+        }
+        SettingsGroup("Your devices") { DeviceRows(model) }
+        if (!model.apiKeys.isNullOrEmpty() || model.hasFailedToRevoke) {
+            SettingsGroup("API keys", description = "Other programs use your account with them. Create new ones in the web app.") {
+                ApiKeyRows(model)
             }
-            TwoStepSection(model.twoStep)
         }
     }
 }
 
 @Composable
-private fun ColumnScope.DeviceList(model: AccountScreenModel) {
+private fun ColumnScope.DeviceRows(model: AccountScreenModel) {
     val devices = model.devices
-    if (devices == null && !model.hasFailedToLoad) Message("Loading…")
+    if (devices == null && !model.hasFailedToLoad) LoadingRows(count = 2)
     devices.orEmpty().forEachIndexed { index, device ->
         AccessRow(
             title = device.title,
             details = device.details(Clock.System.now()),
             action = "Sign out",
             onRemove = if (device.isCurrent) null else ({ model.onSignOutDevice(device) }),
-            isFirst = index == 0,
+            isFirst = index == 0 && !model.hasPassword,
         )
     }
     if (model.hasFailedToLoad) {
-        Message("Couldn't load your devices.", isError = true)
-        TextButton(
-            onClick = model.onRetry,
-            modifier = Modifier.padding(horizontal = 4.dp).keepsFocus(isFirst = devices == null),
-        ) { Text("Retry") }
+        RetryMessage("Couldn't load your devices.", model.onRetry, isFirst = devices == null && !model.hasPassword)
     }
-    if (model.hasFailedToSignOut) Message("The device could not be signed out.", isError = true)
-    if (devices.orEmpty().any { !it.isCurrent }) {
-        TextButton(onClick = model.onSignOutOthers, modifier = Modifier.padding(horizontal = 4.dp).keepsFocus()) {
-            Text("Sign out all other devices")
-        }
-    }
+    if (model.hasFailedToSignOut) SettingsMessage("Couldn't sign out the device. Try again.", isError = true)
+    if (devices.orEmpty().any { !it.isCurrent }) ActionRow("Sign out all other devices", model.onSignOutOthers)
 }
 
-/** Keys are created in the browser, where they are easy to copy. */
 @Composable
-private fun ColumnScope.ApiKeyList(model: AccountScreenModel) {
+private fun ColumnScope.ApiKeyRows(model: AccountScreenModel) {
     model.apiKeys.orEmpty().forEach { key ->
         AccessRow(key.name, key.details(Clock.System.now()), "Revoke", onRemove = { model.onRevokeApiKey(key) })
     }
-    if (model.hasFailedToRevoke) Message("The key could not be revoked.", isError = true)
+    if (model.hasFailedToRevoke) SettingsMessage("Couldn't revoke the key. Try again.", isError = true)
 }
 
 /** Something with access to the account, which the user can end unless [onRemove] is null. */
@@ -149,15 +131,15 @@ private fun AccessRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 16.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+            .padding(start = Space.m, end = Space.xxs, top = Space.xs, bottom = Space.xs),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(Space.xs),
     ) {
         Column(modifier = Modifier.weight(1f).scrollsWithKeys(isFirst).semantics(mergeDescendants = true) {}) {
             Text(title, style = MaterialTheme.typography.titleMedium)
             Text(
                 text = details,
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
@@ -171,31 +153,50 @@ private fun AccessRow(
 }
 
 @Composable
+private fun ColumnScope.PasswordRows(model: AccountScreenModel) {
+    var isOpen by remember { mutableStateOf(false) }
+    val row = remember { FocusRequester() }
+    val keyFocus = LocalKeyFocus.current
+    val result = model.passwordResult
+    LaunchedEffect(result) {
+        if (result?.isChanged != true || !isOpen) return@LaunchedEffect
+        // The form with the focus disappears.
+        if (keyFocus.isShown) row.requestFocus()
+        isOpen = false
+    }
+    ExpandableRow(
+        label = "Change password",
+        isExpanded = isOpen,
+        onClick = { isOpen = !isOpen },
+        modifier = Modifier.focusRequester(row),
+        isFirst = true,
+    )
+    if (isOpen) {
+        PasswordForm(model)
+    } else if (result?.isChanged == true) {
+        SettingsMessage(result.message)
+    }
+}
+
+@Composable
 private fun ColumnScope.PasswordForm(model: AccountScreenModel) {
     var currentPassword by remember { mutableStateOf(TextFieldValue()) }
     var newPassword by remember { mutableStateOf(TextFieldValue()) }
     var isVisible by remember { mutableStateOf(false) }
-    val result = model.passwordResult
-    LaunchedEffect(result) {
-        if (result?.isChanged == true) {
-            currentPassword = TextFieldValue()
-            newPassword = TextFieldValue()
-        }
-    }
     val canSubmit = currentPassword.text.isNotEmpty() && newPassword.text.isNotEmpty()
     val keyFocus = LocalKeyFocus.current
     val lastOption = remember { FocusRequester() }
     val submit = {
         if (canSubmit) {
-            // The result is shown above the button, which is disabled once the fields are empty.
+            // The result is shown above the button.
             if (keyFocus.isShown) lastOption.requestFocus()
             model.onChangePassword(currentPassword.text, newPassword.text)
         }
     }
 
     Column(
-        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.padding(horizontal = Space.m, vertical = Space.xs),
+        verticalArrangement = Arrangement.spacedBy(Space.s),
     ) {
         PasswordField("Current password", currentPassword, ContentType.Password, isVisible, model.isChangingPassword) {
             currentPassword = it
@@ -206,19 +207,19 @@ private fun ColumnScope.PasswordForm(model: AccountScreenModel) {
     }
     ToggleRow(
         label = "Show passwords",
-        description = "Check what you typed before you save it",
+        description = null,
         isChecked = isVisible,
         isEnabled = true,
         onCheckedChange = { isVisible = it },
         modifier = Modifier.focusRequester(lastOption),
     )
-    if (result != null) Message(result.message, isError = !result.isChanged)
+    model.passwordResult?.takeUnless { it.isChanged }?.let { SettingsMessage(it.message, isError = true) }
     PrimaryButton(
-        text = "Change password",
+        text = "Save password",
         onClick = submit,
         enabled = canSubmit,
         isLoading = model.isChangingPassword,
-        modifier = Modifier.fillMaxWidth().padding(16.dp).keepsFocus(),
+        modifier = Modifier.fillMaxWidth().padding(Space.m).keepsFocus(),
     )
 }
 
@@ -235,7 +236,7 @@ internal fun PasswordField(
     OutlineTextField(
         textFieldValue = value,
         onValueChange = onValueChange,
-        leadingIcon = Res.drawable.ic_lock,
+        leadingIcon = Icons.Rounded.Lock,
         label = label,
         isError = false,
         readOnly = isLocked,
@@ -247,22 +248,5 @@ internal fun PasswordField(
         keyboardActions = KeyboardActions(onDone = { onDone?.invoke() }),
         visualTransformation = if (isVisible) VisualTransformation.None else PasswordVisualTransformation(),
         modifier = Modifier.semantics { contentType = autofill },
-    )
-}
-
-@Composable
-internal fun Message(
-    text: String,
-    modifier: Modifier = Modifier,
-    isError: Boolean = false,
-) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.bodyMedium,
-        color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp)
-            .semantics { liveRegion = LiveRegionMode.Polite },
     )
 }

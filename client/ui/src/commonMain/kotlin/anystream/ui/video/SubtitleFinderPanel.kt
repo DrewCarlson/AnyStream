@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -39,6 +38,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import anystream.presentation.subtitles.SubtitleFinderModel
 import anystream.ui.subtitles.SubtitleFinder
+import anystream.ui.theme.Corners
+import anystream.ui.theme.colors
 
 /** Replaces the [TracksPanel] until the user goes back to it. */
 @Composable
@@ -66,8 +67,8 @@ internal fun SubtitleFinderPanel(
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .padding(24.dp)
                 .widthIn(max = 640.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(Color(0xFF181A20))
+                .clip(Corners.large)
+                .background(colors.surfaceContainer)
                 .verticalScroll(rememberScrollState())
                 .padding(12.dp),
         )

@@ -41,10 +41,9 @@ class RandomPlayer internal constructor(
 ) {
     private var job: Job? = null
 
-    /** @param libraryId null for all libraries. */
     fun play(
-        libraryId: LibraryId? = null,
-        query: LibraryQuery = LibraryQuery(),
+        libraryId: LibraryId,
+        query: LibraryQuery,
     ) {
         if (job?.isActive == true) return
         job = scope.launch {
@@ -52,10 +51,10 @@ class RandomPlayer internal constructor(
                 val file = library.findRandomTitle(libraryId, query).mediaLinkId
                 if (file != null) return@launch onPlay(file)
                 onMessage(
-                    when {
-                        query.watched == true -> "Nothing you have watched matches."
-                        libraryId == null -> "There is nothing left that you haven't watched."
-                        else -> "Nothing here that you haven't watched matches."
+                    if (query.watched == true) {
+                        "You haven't watched anything that matches."
+                    } else {
+                        "There is nothing here that you haven't watched."
                     },
                 )
             } catch (e: CancellationException) {

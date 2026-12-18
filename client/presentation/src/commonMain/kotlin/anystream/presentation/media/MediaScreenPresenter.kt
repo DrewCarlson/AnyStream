@@ -54,6 +54,7 @@ import anystream.presentation.downloads.DownloadActionModel
 import anystream.presentation.downloads.KeepEpisodesModel
 import anystream.presentation.downloads.actionLabel
 import anystream.presentation.downloads.launchDownloadTask
+import anystream.presentation.model.MenuOptionIcon
 import anystream.presentation.model.MenuOptionModel
 import anystream.presentation.newepisodes.produceFollow
 import anystream.presentation.playlist.producePlaylistPicker
@@ -164,10 +165,10 @@ class MediaScreenPresenter(
         }
         val menuOptions = if (hasManagePermission) {
             val isVideo = play != null && (response is MovieResponse || response is EpisodeResponse)
-            val findSubtitles = MenuOptionModel("Find Subtitles") { isFindingSubtitles = true }.takeIf { isVideo }
+            val findSubtitles = MenuOptionModel("Find subtitles", MenuOptionIcon.SUBTITLES) { isFindingSubtitles = true }.takeIf { isVideo }
             produceViewMenuOptions() + listOfNotNull(findSubtitles) +
                 produceManageMenuOptions(response, client, scope) { feedback = it } +
-                MenuOptionModel("Prepare Versions") { isPreparing = true }
+                MenuOptionModel("Prepare versions", MenuOptionIcon.VERSIONS) { isPreparing = true }
         } else {
             produceViewMenuOptions()
         }
@@ -221,12 +222,15 @@ class MediaScreenPresenter(
             onFeedback = { feedback = it },
         )
         var problem by remember { mutableStateOf<ProblemTarget?>(null) }
+        val episodeDownloads = if (response is SeasonResponse) produceEpisodeDownloads() else emptyMap()
         return MediaScreenModel.Loaded(
             response = response,
             menuOptions = menuOptions,
             play = play,
             seasons = remember(response) { (response as? TvShowResponse)?.seasons.orEmpty().inViewingOrder() },
-            episodes = remember(response, userStates) { (response as? SeasonResponse)?.toEpisodeModels(userStates).orEmpty() },
+            episodes = remember(response, userStates, episodeDownloads) {
+                (response as? SeasonResponse)?.toEpisodeModels(userStates, episodeDownloads).orEmpty()
+            },
             previousEpisode = (response as? EpisodeResponse)?.previousEpisode,
             nextEpisode = (response as? EpisodeResponse)?.nextEpisode,
             details = details,
@@ -281,9 +285,17 @@ class MediaScreenPresenter(
         var isStarting by remember(mediaLinkId) { mutableStateOf(false) }
         if (mediaLinkId == null) return null
         val item = (items ?: return null).find { it.mediaLinkId == mediaLinkId }
-        if (item != null) return DownloadActionModel(item.actionLabel, item.status == DownloadStatus.Complete, onOpenDownloads)
+        if (item != null) {
+            return DownloadActionModel(
+                label = item.actionLabel,
+                isStarted = true,
+                isComplete = item.status == DownloadStatus.Complete,
+                onClick = onOpenDownloads,
+            )
+        }
         return DownloadActionModel(
             label = if (isStarting) "Starting download" else "Download",
+            isStarted = isStarting,
             isComplete = false,
             onClick = {
                 if (!isStarting) {
@@ -295,6 +307,15 @@ class MediaScreenPresenter(
                 }
             },
         )
+    }
+
+    @Composable
+    private fun produceEpisodeDownloads(): Map<MediaLinkId, EpisodeDownloadModel> {
+        val downloads = downloads ?: return emptyMap()
+        val items by downloads.items.collectAsState()
+        return remember(items) {
+            items.orEmpty().associate { it.mediaLinkId to EpisodeDownloadModel(it.actionLabel, it.status == DownloadStatus.Complete) }
+        }
     }
 
     @Composable
@@ -339,7 +360,8 @@ class MediaScreenPresenter(
         return listOfNotNull(
             refreshMenuOption(response, client, scope, onFeedback),
             MenuOptionModel(
-                label = "Generate Preview",
+                label = "Create preview images",
+                icon = MenuOptionIcon.PREVIEW,
                 onClick = {
                     scope.launch {
                         val videos = response.mediaLinks.filter { it.descriptor == Descriptor.VIDEO }
@@ -360,7 +382,7 @@ class MediaScreenPresenter(
     }
 
     /**
-     * "Refresh Metadata" menu entry. Maps the loaded response to the
+     * "Refresh metadata" menu entry. Maps the loaded response to the
      * appropriate `(mediaId, mediaType, depth)` tuple for the server route:
      *
      * - Movie → `MetadataTarget.Movie`, `SELF_ONLY`.
@@ -389,7 +411,8 @@ class MediaScreenPresenter(
             is EpisodeResponse -> response.episode.seasonId to RefreshDepth.SELF_AND_DESCENDANTS
         }
         return MenuOptionModel(
-            label = "Refresh Metadata",
+            label = "Refresh metadata",
+            icon = MenuOptionIcon.REFRESH,
             onClick = {
                 scope.launch {
                     val result = try {

@@ -36,7 +36,9 @@ data class ProfileScreenModel(
     val onNewEpisodesClicked: () -> Unit = {},
     val onProblemReportsClicked: () -> Unit = {},
     val onPlaylistsClicked: () -> Unit = {},
+    val onHomeSettingsClicked: () -> Unit = {},
     val onPlaybackSettingsClicked: () -> Unit = {},
+    val onSubtitleSettingsClicked: () -> Unit = {},
     val onPairDeviceClicked: () -> Unit = {},
     val onLogoutClicked: () -> Unit = {},
 ) : ScreenModel

@@ -19,7 +19,11 @@ package anystream.ui.settings
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import anystream.client.SessionDataStore
@@ -29,6 +33,9 @@ import anystream.client.SubtitlePosition
 import anystream.client.SubtitlePreferences
 import anystream.client.SubtitleSize
 import anystream.client.SubtitleStyle
+import anystream.models.TrackPreferences
+import anystream.presentation.settings.PlaybackSettingsScreenModel
+import anystream.presentation.settings.SubtitleSettingsScreenModel
 import anystream.ui.ScreenFixture
 import anystream.ui.video.SubtitleEdge
 import anystream.ui.video.SubtitleLook
@@ -97,6 +104,23 @@ class SubtitleStyleSettingsTest :
                 screen.click(SYSTEM_SETTINGS)
                 preferences.usesSystemStyle shouldBe true
                 disabled() shouldBe listOf("Size", "Color", "Background")
+            }
+        }
+
+        test("the page starts at the subtitles that are shown, also after they couldn't be loaded") {
+            var retries = 0
+            val saved = mutableListOf<TrackPreferences>()
+            var tracks: PlaybackSettingsScreenModel by mutableStateOf(PlaybackSettingsScreenModel.LoadingFailed { retries++ })
+            ScreenFixture { SubtitleSettingsScreen(SubtitleSettingsScreenModel(tracks), createPreferences(), {}) }.use { screen ->
+                screen.focused shouldBe "Try again"
+                screen.press(Key.DirectionCenter)
+                retries shouldBe 1
+
+                tracks = PlaybackSettingsScreenModel.Loaded(TrackPreferences(), isSaving = false, hasFailedToSave = false) { saved += it }
+                screen.advance(600.milliseconds)
+                screen.focused shouldBe "Show subtitles"
+                screen.click("Describe sounds")
+                saved shouldBe listOf(TrackPreferences(prefersHearingImpaired = true))
             }
         }
 

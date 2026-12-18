@@ -21,12 +21,15 @@ import anystream.models.Library
 import anystream.models.MediaKind
 import anystream.models.MetadataId
 import anystream.models.UserMediaState
+import anystream.models.api.Book
 import anystream.models.api.DiscoveryRow
 import anystream.models.api.HomeResponse
 import anystream.models.api.HomeRow
 import anystream.models.api.HomeRowType
+import anystream.models.api.MusicAlbum
 import anystream.models.api.PinnedRowId
 import anystream.models.api.PinnedRowType
+import anystream.models.asFriendlyString
 import anystream.presentation.media.CardFactory
 import anystream.presentation.media.MediaCardModel
 import anystream.presentation.media.isPartOf
@@ -37,43 +40,39 @@ internal fun HomeResponse.toSections(
     libraries: List<Library>,
     userStates: Map<MetadataId, UserMediaState>,
 ): List<HomeSection> {
-    val cards = CardFactory(userStates)
+    val factory = CardFactory(userStates)
 
-    fun library(kind: MediaKind) = libraries.firstOrNull { it.mediaKind == kind }
+    fun row(
+        type: HomeRowType,
+        cards: List<MediaCardModel> = emptyList(),
+        albums: List<MusicAlbum> = emptyList(),
+        books: List<Book> = emptyList(),
+        kind: MediaKind? = null,
+    ) = HomeSection(
+        title = type.title,
+        cards = cards,
+        isWatching = type == HomeRowType.CONTINUE_WATCHING,
+        library = libraries.firstOrNull { it.mediaKind == kind },
+        albums = albums,
+        books = books,
+        rowId = type.id,
+    )
     val sections = listOf(
-        HomeSection("Continue Watching", toContinueWatching(cards), isWatching = true, rowId = HomeRowType.CONTINUE_WATCHING.id),
-        HomeSection("Watchlist", watchlist.mapNotNull(cards::watchlistItem), rowId = HomeRowType.WATCHLIST.id),
-        HomeSection(
-            title = "Recently Added Movies",
-            cards = recentlyAdded.movies.map { (movie, link) -> cards.movie(movie, link?.id) },
-            library = library(MediaKind.MOVIE),
-            rowId = HomeRowType.RECENTLY_ADDED_MOVIES.id,
+        row(HomeRowType.CONTINUE_WATCHING, toContinueWatching(factory)),
+        row(HomeRowType.WATCHLIST, watchlist.mapNotNull(factory::watchlistItem)),
+        row(
+            type = HomeRowType.RECENTLY_ADDED_MOVIES,
+            cards = recentlyAdded.movies.map { (movie, link) -> factory.movie(movie, link?.id) },
+            kind = MediaKind.MOVIE,
         ),
-        HomeSection(
-            title = "Recently Added TV",
-            cards = recentlyAdded.tvShows.map { cards.show(it) },
-            library = library(MediaKind.TV),
-            rowId = HomeRowType.RECENTLY_ADDED_TV.id,
-        ),
-        HomeSection(
-            title = "Recently Added Music",
-            cards = emptyList(),
-            library = library(MediaKind.MUSIC),
-            albums = recentAlbums,
-            rowId = HomeRowType.RECENTLY_ADDED_MUSIC.id,
-        ),
-        HomeSection("Continue Reading", cards = emptyList(), books = currentlyReading, rowId = HomeRowType.CONTINUE_READING.id),
-        HomeSection(
-            title = "Recently Added Books",
-            cards = emptyList(),
-            library = library(MediaKind.BOOK),
-            books = recentBooks,
-            rowId = HomeRowType.RECENTLY_ADDED_BOOKS.id,
-        ),
+        row(HomeRowType.RECENTLY_ADDED_TV, recentlyAdded.tvShows.map { factory.show(it) }, kind = MediaKind.TV),
+        row(HomeRowType.RECENTLY_ADDED_MUSIC, albums = recentAlbums, kind = MediaKind.MUSIC),
+        row(HomeRowType.CONTINUE_READING, books = currentlyReading),
+        row(HomeRowType.RECENTLY_ADDED_BOOKS, books = recentBooks, kind = MediaKind.BOOK),
     ) + discovery.map { row ->
         HomeSection(
             title = row.title,
-            cards = row.items.mapNotNull(cards::suggestion),
+            cards = row.items.mapNotNull(factory::suggestion),
             library = libraries.firstOrNull { PinnedRowId(PinnedRowType.LIBRARY, it.id.value).toString() == row.id },
             rowId = row.id,
         )
@@ -81,12 +80,48 @@ internal fun HomeResponse.toSections(
     val places = layout.withIndex().associate { (index, row) -> row.id to index }
     val hiddenIds = layout.filter(HomeRow::isHidden).map(HomeRow::id)
     val popularSections = listOf(
-        HomeSection("Popular Movies", popular.movies.map { (movie, link) -> cards.movie(movie, link?.id) }),
-        HomeSection("Popular TV", popular.tvShows.map { cards.show(it) }),
+        HomeSection("Popular movies", popular.movies.map { (movie, link) -> factory.movie(movie, link?.id) }),
+        HomeSection("Popular shows", popular.tvShows.map { factory.show(it) }),
     )
     return (sections.filterNot { it.rowId in hiddenIds }.sortedBy { places[it.rowId] ?: layout.size } + popularSections)
         .filter { it.cards.isNotEmpty() || it.albums.isNotEmpty() || it.books.isNotEmpty() }
 }
+
+/**
+ * The newest of what is continued, otherwise the last added title with a backdrop. Rows that the user has hidden have none, and
+ * audiobooks only have a small cover.
+ */
+internal fun HomeResponse.toFeatured(
+    sections: List<HomeSection>,
+    userStates: Map<MetadataId, UserMediaState>,
+): MediaCardModel? {
+    val continued = sections
+        .filter(HomeSection::isWatching)
+        .flatMap(HomeSection::cards)
+        .firstOrNull { !it.isAudiobook }
+    if (continued != null) return continued
+    val cards = CardFactory(userStates)
+    val movie = recentlyAdded.movies.entries
+        .filter { (movie, _) -> movie.id in backdropIds }
+        .maxByOrNull { (movie, _) -> movie.createdAt }
+    val show = recentlyAdded.tvShows.filter { it.id in backdropIds }.maxByOrNull { it.createdAt }
+    return when {
+        movie != null && (show == null || movie.key.createdAt >= show.createdAt) -> {
+            val (title, link) = movie
+            cards.movie(title, link?.id, factsLine(title.releaseYear, title.runtime.asFriendlyString(), title.contentRating))
+        }
+
+        show != null -> {
+            cards.show(show, factsLine(show.releaseYear, show.contentRating))
+        }
+
+        else -> {
+            null
+        }
+    }
+}
+
+private fun factsLine(vararg facts: String?): String? = facts.filterNot { it.isNullOrBlank() }.joinToString(" · ").ifEmpty { null }
 
 /** What was started, also books, and the next episodes of shows, what was watched last comes first. */
 internal fun HomeResponse.toContinueWatching(cards: CardFactory): List<MediaCardModel> {
@@ -134,22 +169,6 @@ internal fun HomeResponse.without(
         discovery = discovery.map { row -> DiscoveryRow(row.id, row.title, row.items.filterNot { it.metadataId in ids }) },
         currentlyReading = currentlyReading,
         recentBooks = recentBooks,
+        backdropIds = backdropIds,
     )
 }
-
-internal fun HomeResponse.withLayout(rows: List<HomeRow>): HomeResponse =
-    HomeResponse(
-        currentlyWatching = currentlyWatching,
-        recentlyAdded = recentlyAdded,
-        popular = popular,
-        nextUp = nextUp,
-        userStates = userStates,
-        watchlist = watchlist,
-        recentAlbums = recentAlbums,
-        layout = rows,
-        // What the user has just removed is still in the response.
-        discovery = discovery.filter { row -> PinnedRowId.parse(row.id) == null || rows.any { it.id == row.id } },
-        audiobooks = audiobooks,
-        currentlyReading = currentlyReading,
-        recentBooks = recentBooks,
-    )

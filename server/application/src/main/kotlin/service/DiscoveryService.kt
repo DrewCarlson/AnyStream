@@ -101,8 +101,8 @@ class DiscoveryService(
             .associateBy(WatchlistItem::metadataId)
         return rows.mapNotNull { row ->
             val title = when (row.type) {
-                HomeRowType.BECAUSE_YOU_WATCHED -> "Because You Watched ${items[row.watchedId]?.title ?: return@mapNotNull null}"
-                HomeRowType.GENRE_FAVORITES -> "${row.genre} You Haven't Seen"
+                HomeRowType.BECAUSE_YOU_WATCHED -> "Because you watched ${items[row.watchedId]?.title ?: return@mapNotNull null}"
+                HomeRowType.GENRE_FAVORITES -> "${row.genre} you haven't seen"
                 else -> row.type.title
             }
             val shown = row.ids

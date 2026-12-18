@@ -26,25 +26,26 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Repeat
-import androidx.compose.material.icons.filled.RepeatOne
-import androidx.compose.material.icons.filled.Shuffle
-import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Lyrics
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.RepeatOne
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
+import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -62,13 +63,10 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.disabled
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import anystream.models.MetadataId
 import anystream.presentation.music.RepeatMode
@@ -79,6 +77,10 @@ import anystream.ui.audiobook.SkipButton
 import anystream.ui.components.BottomSheet
 import anystream.ui.components.MediaImage
 import anystream.ui.components.SecondaryLabelColor
+import anystream.ui.components.ThinSlider
+import anystream.ui.theme.Corners
+import anystream.ui.theme.Space
+import anystream.ui.theme.colors
 import anystream.ui.util.LocalImageProvider
 import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.WindowSize
@@ -90,7 +92,7 @@ import anystream.ui.util.windowSize
 import anystream.util.formatted
 import kotlin.time.Duration
 
-private val BarColor = Color(0xFF1F222A)
+private val BarColor = colors.surfaceContainer
 
 /** What is playing, shown below every screen while there is music or a book. */
 @Composable
@@ -105,24 +107,23 @@ internal fun MusicBar(
     val book = state.book
     val isWide = windowSize >= WindowSize.MEDIUM
     var isSheetOpen by rememberSaveable { mutableStateOf(false) }
-    var isQueueOpen by rememberSaveable { mutableStateOf(false) }
     Surface(color = BarColor, contentColor = Color.White, modifier = modifier.fillMaxWidth()) {
         Column {
             BarProgress(player)
             Row(
-                modifier = Modifier.height(60.dp).padding(start = 8.dp, end = 4.dp),
+                modifier = Modifier.height(64.dp).padding(start = Space.xs, end = Space.xxs),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Row(
                     modifier = Modifier
                         .weight(1f)
-                        .clip(RoundedCornerShape(6.dp))
+                        .clip(Corners.small)
                         .clickable(onClickLabel = "Show the player", role = Role.Button) { isSheetOpen = true }
-                        .padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        .padding(Space.xxs),
+                    horizontalArrangement = Arrangement.spacedBy(Space.s),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Cover(track.coverId, 44.dp)
+                    Cover(track.coverId, Modifier.size(48.dp))
                     Column {
                         Text(
                             text = track.title,
@@ -145,10 +146,13 @@ internal fun MusicBar(
                     }
                 }
                 if (book == null) {
-                    if (isWide) ShuffleButton(player, state)
-                    ControlButton(Icons.Default.SkipPrevious, "Previous track", onClick = player::previous)
+                    // Phones have room for the title instead, the player has every button.
+                    if (isWide) {
+                        ShuffleButton(player, state)
+                        ControlButton(Icons.Rounded.SkipPrevious, "Previous track", onClick = player::previous)
+                    }
                     PlayPauseButton(player, state)
-                    ControlButton(Icons.Default.SkipNext, "Next track", isEnabled = state.queue.next != null, onClick = player::next)
+                    ControlButton(Icons.Rounded.SkipNext, "Next track", isEnabled = state.queue.next != null, onClick = player::next)
                     if (isWide) RepeatButton(player, state)
                 } else {
                     SkipButton(player, isForward = false)
@@ -156,12 +160,11 @@ internal fun MusicBar(
                     SkipButton(player, isForward = true)
                 }
                 if (isWide) {
-                    ControlButton(Icons.Default.Close, if (book == null) "Stop the music" else "Close the player", onClick = player::stop)
+                    ControlButton(Icons.Rounded.Close, if (book == null) "Stop the music" else "Close the player", onClick = player::stop)
                 }
             }
         }
     }
-    if (isQueueOpen && book == null) QueueSheet(player, state.queue, onDismiss = { isQueueOpen = false })
     if (isSheetOpen) {
         BottomSheet(onDismiss = { isSheetOpen = false }) {
             if (book == null) {
@@ -171,10 +174,6 @@ internal fun MusicBar(
                     onAlbumClick = {
                         isSheetOpen = false
                         onAlbumClick(it)
-                    },
-                    onQueueClick = {
-                        isSheetOpen = false
-                        isQueueOpen = true
                     },
                 )
             } else {
@@ -213,56 +212,46 @@ private fun NowPlaying(
     player: MusicPlayer,
     state: MusicPlayerState,
     onAlbumClick: (MetadataId) -> Unit,
-    onQueueClick: () -> Unit,
 ) {
     val track = state.queue.current
     var showsLyrics by rememberSaveable { mutableStateOf(false) }
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+    PlayerLayout(
+        isPictureAside = isShortWindow && !showsLyrics,
+        picture = {
+            if (showsLyrics) {
+                val progress by player.progress.collectAsState()
+                LyricsView(
+                    state = rememberLyrics(LocalAppGraph.current.client.music, track.mediaLinkId),
+                    progress = { progress.position },
+                    onSeek = player::seekTo,
+                    modifier = Modifier.listWidth().height(if (isShortWindow) 180.dp else 360.dp),
+                )
+            } else {
+                LargeCover(track.coverId)
+            }
+        },
     ) {
-        if (showsLyrics) {
-            val progress by player.progress.collectAsState()
-            LyricsView(
-                state = rememberLyrics(LocalAppGraph.current.client.music, track.mediaLinkId),
-                progress = { progress.position },
-                onSeek = player::seekTo,
-                modifier = Modifier.listWidth().height(if (isShortWindow) 180.dp else 360.dp),
-            )
-        } else {
-            Cover(track.coverId, if (isShortWindow) 140.dp else 220.dp)
-        }
-        Text(
-            text = track.title,
-            style = MaterialTheme.typography.headlineSmall,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(top = 16.dp).semantics { heading() },
-        )
-        TextButton(onClick = { onAlbumClick(track.albumId) }) {
-            Text("${track.artist} · ${track.album}", textAlign = TextAlign.Center)
-        }
-        state.errorMessage?.let {
-            Text(
-                text = it,
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-            )
-        }
+        PlayerTitle(track.title, "${track.artist} · ${track.album}", state.errorMessage, onLinkClick = { onAlbumClick(track.albumId) })
         SeekBar(player, Modifier.widthIn(max = 480.dp))
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
+        PlayerButtons {
             ShuffleButton(player, state)
-            ControlButton(Icons.Default.SkipPrevious, "Previous track", onClick = player::previous)
-            PlayPauseButton(player, state, Modifier.takesFocus())
-            ControlButton(Icons.Default.SkipNext, "Next track", isEnabled = state.queue.next != null, onClick = player::next)
+            ControlButton(Icons.Rounded.SkipPrevious, "Previous track", onClick = player::previous)
+            PlayPauseButton(player, state, Modifier.takesFocus(), isLarge = true)
+            ControlButton(Icons.Rounded.SkipNext, "Next track", isEnabled = state.queue.next != null, onClick = player::next)
             RepeatButton(player, state)
         }
-        TextButton(onClick = onQueueClick) { Text("Up next") }
-        TextButton(onClick = { showsLyrics = !showsLyrics }) { Text(if (showsLyrics) "Hide lyrics" else "Show lyrics") }
-        TextButton(onClick = player::stop) { Text("Stop the music") }
+        Row(horizontalArrangement = Arrangement.spacedBy(Space.l)) {
+            ControlButton(
+                icon = Icons.Rounded.Lyrics,
+                label = "Lyrics",
+                status = if (showsLyrics) "On" else "Off",
+                isActive = showsLyrics,
+                onClick = { showsLyrics = !showsLyrics },
+            )
+            ControlButton(Icons.Rounded.Stop, "Stop the music", onClick = player::stop)
+        }
     }
+    UpcomingTracks(state.queue, onPlay = player::jumpTo, onRemove = player::removeAt, onMove = player::moveTo)
 }
 
 @Composable
@@ -276,44 +265,58 @@ internal fun SeekBar(
     val fraction = dragged ?: progress.fraction
     val position = progress.duration * fraction.toDouble()
     Column(modifier) {
-        Slider(
+        ThinSlider(
             value = fraction,
             onValueChange = { dragged = it },
             onValueChangeFinished = {
                 dragged?.let { player.seekTo(progress.duration * it.toDouble()) }
                 dragged = null
             },
-            enabled = progress.duration > Duration.ZERO,
+            isEnabled = progress.duration > Duration.ZERO,
             modifier = Modifier.leavesUpAndDown().semantics {
                 contentDescription = "Position"
                 stateDescription = "${position.formatted()} of ${progress.duration.formatted()}"
             },
         )
         Row(Modifier.fillMaxWidth().clearAndSetSemantics {}, horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(position.formatted(), style = MaterialTheme.typography.bodySmall)
-            Text(progress.duration.formatted(), style = MaterialTheme.typography.bodySmall)
+            TimeLabel(position)
+            TimeLabel(progress.duration)
         }
     }
 }
 
 @Composable
+private fun TimeLabel(time: Duration) {
+    Text(time.formatted(), style = MaterialTheme.typography.bodySmall, color = SecondaryLabelColor)
+}
+
+/** @param isLarge as the main button of the player. */
+@Composable
 internal fun PlayPauseButton(
     player: MusicPlayer,
     state: MusicPlayerState,
     modifier: Modifier = Modifier,
+    isLarge: Boolean = false,
 ) {
-    IconButton(onClick = player::togglePlaying, modifier = modifier) {
+    IconButton(
+        onClick = player::togglePlaying,
+        colors = IconButtonDefaults.iconButtonColors(
+            containerColor = if (isLarge) Color.White else Color.Transparent,
+            contentColor = if (isLarge) Color.Black else Color.White,
+        ),
+        modifier = modifier.size(if (isLarge) 64.dp else 48.dp),
+    ) {
         if (state.isLoading) {
             CircularProgressIndicator(
-                color = Color.White,
+                color = LocalContentColor.current,
                 strokeWidth = 2.dp,
                 modifier = Modifier.size(24.dp).semantics { contentDescription = "Pause" },
             )
         } else {
             Icon(
-                imageVector = if (state.isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                 contentDescription = if (state.isPlaying) "Pause" else "Play",
-                modifier = Modifier.size(32.dp),
+                modifier = Modifier.size(if (isLarge) 40.dp else 32.dp),
             )
         }
     }
@@ -326,7 +329,7 @@ private fun ShuffleButton(
 ) {
     val isShuffled = state.queue.isShuffled
     ControlButton(
-        icon = Icons.Default.Shuffle,
+        icon = Icons.Rounded.Shuffle,
         label = "Shuffle",
         status = if (isShuffled) "On" else "Off",
         isActive = isShuffled,
@@ -341,7 +344,7 @@ private fun RepeatButton(
 ) {
     val repeat = state.queue.repeat
     ControlButton(
-        icon = if (repeat == RepeatMode.ONE) Icons.Default.RepeatOne else Icons.Default.Repeat,
+        icon = if (repeat == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
         label = "Repeat",
         status = when (repeat) {
             RepeatMode.OFF -> "Off"
@@ -383,15 +386,17 @@ internal fun ControlButton(
     }
 }
 
+/** @param imageWidth of the picture in pixels. */
 @Composable
 internal fun Cover(
     coverId: MetadataId?,
-    size: Dp,
+    modifier: Modifier = Modifier,
+    imageWidth: Int = 300,
 ) {
     val images = LocalImageProvider.current
     MediaImage(
-        urls = remember(coverId) { listOfNotNull(coverId?.let { images.url("poster", it, if (size > 100.dp) 600 else 300) }) },
+        urls = remember(coverId, imageWidth) { listOfNotNull(coverId?.let { images.url("poster", it, imageWidth) }) },
         title = "",
-        modifier = Modifier.size(size).clip(RoundedCornerShape(6.dp)),
+        modifier = modifier.clip(Corners.small),
     )
 }

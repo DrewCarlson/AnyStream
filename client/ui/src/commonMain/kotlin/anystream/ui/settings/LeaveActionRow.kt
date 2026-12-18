@@ -35,7 +35,7 @@ internal fun LeaveActionRow() {
     var action by remember { mutableStateOf(preferences.findLeaveAction(actions)) }
     ChoiceRow(
         label = "When leaving the app",
-        description = "What happens to a playing video",
+        description = null,
         options = actions.map { it to it.label },
         selected = action,
         isEnabled = true,
@@ -49,6 +49,6 @@ internal fun LeaveActionRow() {
 private val LeaveAction.label: String
     get() = when (this) {
         LeaveAction.PICTURE_IN_PICTURE -> "Continue in a small window"
-        LeaveAction.SOUND -> "Continue with the sound only"
+        LeaveAction.SOUND -> "Continue with sound only"
         LeaveAction.PAUSE -> "Pause"
     }

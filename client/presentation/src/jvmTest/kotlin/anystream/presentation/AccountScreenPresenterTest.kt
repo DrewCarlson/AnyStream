@@ -170,7 +170,7 @@ class AccountScreenPresenterTest :
                     "Your account is disabled. Ask the administrator of this server.",
                 CreateSessionResponse.Error(passwordError = wrong, retryAfterSeconds = 61) to
                     "Too many wrong passwords. Try again in 2 minutes.",
-                null to "Something went wrong signing in.",
+                null to "Couldn't sign you in. Try again.",
             ).forEach { (answer, message) ->
                 val server = FakeServer(signedIn = false)
                 if (answer != null) server.bodies["/api/users/session"] = { json.encodeToString<CreateSessionResponse>(answer) }

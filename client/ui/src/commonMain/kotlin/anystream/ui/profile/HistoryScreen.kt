@@ -27,9 +27,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.History
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -60,11 +60,16 @@ import anystream.presentation.history.details
 import anystream.presentation.history.groupByDay
 import anystream.presentation.history.heading
 import anystream.presentation.history.label
+import anystream.ui.components.EmptyState
+import anystream.ui.components.ErrorState
 import anystream.ui.components.MediaImage
 import anystream.ui.components.ScreenHeader
-import anystream.ui.components.StatusScreen
 import anystream.ui.components.navigationBarHeight
+import anystream.ui.settings.RetryMessage
 import anystream.ui.settings.SettingsHeading
+import anystream.ui.settings.SettingsMessage
+import anystream.ui.theme.Corners
+import anystream.ui.theme.Space
 import anystream.ui.util.LocalImageProvider
 import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.arrowKeys
@@ -93,11 +98,11 @@ internal fun HistoryScreen(
                 ) { Text("Clear") }
             }
         }
-        if (model.hasFailedToDelete) Message("Your history couldn't be changed.", isError = true, modifier = Modifier.listWidth())
+        if (model.hasFailedToDelete) SettingsMessage("Couldn't change your history.", Modifier.listWidth(), isError = true)
         when {
-            entries == null && model.hasFailedToLoad -> StatusScreen(message = "Couldn't load your history.", onRetry = model.onRetry)
-            entries == null -> StatusScreen()
-            entries.isEmpty() && !model.hasMore -> StatusScreen(message = "What you watch for more than a minute appears here.")
+            entries == null && model.hasFailedToLoad -> ErrorState("Couldn't load your history.", model.onRetry)
+            entries == null -> LoadingList()
+            entries.isEmpty() && !model.hasMore -> EmptyState("What you watch for more than a minute appears here.", Icons.Rounded.History)
             else -> EntryList(model, entries, onMediaClick)
         }
     }
@@ -105,7 +110,7 @@ internal fun HistoryScreen(
         AlertDialog(
             onDismissRequest = { isClearing = false },
             modifier = Modifier.arrowKeys(),
-            title = { Text("Clear history") },
+            title = { Text("Clear history?") },
             text = { Text("Everything is removed from your history. What you have watched stays marked, but this can't be undone.") },
             confirmButton = {
                 TextButton(
@@ -131,7 +136,7 @@ private fun EntryList(
     val days = remember(entries) { entries.groupByDay(Clock.System.now()) }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 24.dp + navigationBarHeight()),
+        contentPadding = PaddingValues(bottom = Space.l + navigationBarHeight()),
     ) {
         days.forEach { (day, dayEntries) ->
             item(key = day, contentType = "day") { SettingsHeading(day, Modifier.listWidth()) }
@@ -146,15 +151,12 @@ private fun EntryList(
         }
         if (model.hasFailedToLoad) {
             item(key = "failed") {
-                Column(Modifier.listWidth()) {
-                    Message("Couldn't load your history.", isError = true)
-                    TextButton(onClick = model.onRetry, modifier = Modifier.padding(horizontal = 4.dp).keepsFocus()) { Text("Retry") }
-                }
+                RetryMessage("Couldn't load your history.", model.onRetry, Modifier.listWidth())
             }
         } else if (model.hasMore) {
             item(key = "more") {
                 LaunchedEffect(entries.size, model.isLoading) { if (!model.isLoading) model.onLoadMore() }
-                Message("Loading…", modifier = Modifier.listWidth())
+                SettingsMessage("Loading…", modifier = Modifier.listWidth())
             }
         }
     }
@@ -171,7 +173,7 @@ private fun EntryRow(
     val focusManager = LocalFocusManager.current
     val keyFocus = LocalKeyFocus.current
     Row(
-        modifier = Modifier.listWidth().padding(horizontal = 8.dp),
+        modifier = Modifier.listWidth().padding(horizontal = Space.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
@@ -183,11 +185,11 @@ private fun EntryRow(
                     } else {
                         Modifier
                             .keepsFocus(isFirst)
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(Corners.small)
                             .clickable(onClickLabel = "Open details", role = Role.Button, onClick = onClick)
                     },
-                ).padding(8.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ).padding(Space.xs),
+            horizontalArrangement = Arrangement.spacedBy(Space.s),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val imageProvider = LocalImageProvider.current
@@ -195,9 +197,9 @@ private fun EntryRow(
             MediaImage(
                 urls = remember(imageId) { listOfNotNull(imageId?.let { imageProvider.url("poster", it, 300) }) },
                 title = "",
-                modifier = Modifier.size(width = 48.dp, height = 72.dp).clip(RoundedCornerShape(6.dp)),
+                modifier = Modifier.size(width = 48.dp, height = 72.dp).clip(Corners.small),
             )
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(Space.xxs)) {
                 Text(
                     text = entry.heading,
                     style = MaterialTheme.typography.titleMedium,
@@ -221,7 +223,7 @@ private fun EntryRow(
             },
         ) {
             Icon(
-                Icons.Default.Close,
+                Icons.Rounded.Close,
                 contentDescription = "Remove ${entry.label} from your history",
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )

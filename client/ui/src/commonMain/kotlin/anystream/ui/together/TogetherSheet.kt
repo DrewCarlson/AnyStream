@@ -50,7 +50,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -66,6 +65,7 @@ import anystream.models.api.RemoteDevice
 import anystream.models.api.WatchGroup
 import anystream.ui.components.BottomSheet
 import anystream.ui.components.SecondaryLabelColor
+import anystream.ui.components.SheetTitle
 import anystream.ui.util.rememberLinkSharing
 import anystream.ui.util.takesFocus
 import kotlinx.coroutines.CancellationException
@@ -259,15 +259,6 @@ private fun StopSession(
                 }
             }
         },
-    )
-}
-
-@Composable
-internal fun SheetTitle(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.titleMedium,
-        modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp).semantics { heading() },
     )
 }
 

@@ -38,7 +38,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Fullscreen
@@ -62,7 +61,6 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
@@ -82,6 +80,7 @@ import anystream.presentation.player.NEXT_EPISODE_COUNTDOWN
 import anystream.presentation.player.PlayNext
 import anystream.presentation.player.STILL_WATCHING
 import anystream.ui.components.WatchingCard
+import anystream.ui.theme.Corners
 import anystream.ui.util.FocusRings
 import anystream.ui.util.FocusedInPlace
 import kotlin.math.roundToInt
@@ -90,7 +89,7 @@ internal const val KEEP_WATCHING = "Keep watching"
 
 private const val PICTURE_RATIO = 16f / 9f
 private const val SHRINK_MILLIS = 350
-private val PICTURE_SHAPE = RoundedCornerShape(12.dp)
+private val PICTURE_SHAPE = Corners.medium
 
 /**
  * What to watch after the credits have started, around the small picture of what is still playing.
@@ -166,10 +165,9 @@ internal fun UpNextScreen(
                         UpNextDetails(next, secondsLeft, startsNext, isAsking, firstFocus, onPlayNext, Modifier.weight(1f))
                     }
                     PlayerButton(
-                        icon = rememberVectorPainter(Icons.Rounded.Close),
-                        name = "Stop playback and close player",
+                        icon = Icons.Rounded.Close,
+                        name = CLOSE_PLAYER,
                         onClick = onClose,
-                        iconSize = 34.dp,
                     )
                 }
                 if (isNarrow) {

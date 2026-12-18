@@ -21,7 +21,8 @@ The web client supports:
 ### Player
 
 The video keeps playing in a small player while you browse. Move along the seek bar to see pictures of the video and
-the names of its chapters, if the server has them. Media keys, headphones and the media controls of your system work too.
+the names of its chapters, if the server has them. **Audio and subtitles** has its own button, and **Settings** next to it
+has the quality, the speed, the chapters, the sleep timer and a list of the keyboard shortcuts. Media keys, headphones and the media controls of your system work too.
 
 | Key | Action |
 |---|---|
@@ -35,7 +36,8 @@ the names of its chapters, if the server has them. Media keys, headphones and th
 | `G` `H` | Text subtitles 0.1 seconds earlier or later |
 | `F` | Fullscreen |
 | `P` `N` | Previous or next episode |
-| `Esc` | Close the options, then switch to the small player |
+| `Esc` | Close the settings, then switch to the small player |
+| `?` | Show these shortcuts |
 
 `Space` presses a button instead when one has the focus. In the small player the keys only work while it has the focus.
 
@@ -46,7 +48,7 @@ Books and comics open with **Read** and continue where you stopped, also when th
 - **EPUB** books show one chapter after the other. The size of the text and the colors are remembered by the browser, and
   the contents lead to a chapter. Links to websites don't work, and nothing in a book can run or load anything else.
 - **Comics** show one page at a time. Turn them with the arrow keys, `Page Up` and `Page Down`, the space bar, or at the
-  edges of the page. **Right to left** changes the direction for manga, which is remembered for each comic, and
+  edges of the page. **Read right to left** changes the direction for manga, which is remembered for each comic, and
   **Fit to the width** makes tall pages larger.
 - **PDF** files use the viewer of the browser. It doesn't tell AnyStream which page it shows, so enter the page at the top
   before you close the book to continue there.
@@ -64,7 +66,7 @@ Edge, or **Add to Home Screen** in the share menu of Safari. Chrome and Edge onl
 
 ## Your Account
 
-Open **Settings > Account & users** in the web client, or **Profile > Account** in the apps, to:
+Open **Settings > Account** in the web client, or **Profile > Account** in the apps, to:
 
 - See the devices you are signed in with, and when they were used. An open app or browser tab counts as used.
   Sign out a lost device, or all others at once. It stops playing and has to sign in again.
@@ -97,7 +99,7 @@ Devices that you sign in by scanning their QR code need no code, neither do logi
     them in with their QR code.
 
 If you lose your phone and the recovery codes, an administrator can choose **Remove two-step login** in **Settings >
-Account & users**. This signs you out everywhere, and your password is enough again. When this happens to the only
+Users**. This signs you out everywhere, and your password is enough again. When this happens to the only
 administrator, stop the server and run this in its database:
 
 ```sql
@@ -112,15 +114,15 @@ positions, watchlist, playlists, ratings and limits. Profiles have no password. 
 between them:
 
 - in the apps with **Profile > Switch profile**
-- in the web client with **Switch profile** in the menu of the user, or in **Settings > Account & users**
+- in the web client with **Switch profile** in the menu of the user, or in **Settings > Profiles**
 
 The app starts at the home screen of the next person, nothing of the one before stays open. In the web client all tabs of
 the browser change with it.
 
 **Managing profiles**
 
-The user who signs in with a password manages the profiles, up to ten, in the web client under **Settings > Account &
-users**:
+The user who signs in with a password manages the profiles, up to ten, in the web client under **Settings >
+Profiles**:
 
 - Give each a name and a color, and choose what it can see. A profile never sees more than you do yourself.
   With an age limit, music is hidden unless you turn on **Show titles without a known rating**, because it has no ratings.
@@ -155,8 +157,8 @@ one that answers and shows it in the field.
 
 ## Links to Titles
 
-**Share** on the page of a movie, show, season or episode gives you a link like `https://media.example.com/media/…`. In
-the desktop app, and in browsers without a share menu, it is copied. TVs have no such button.
+**Share** in the **More** menu of a movie, show, season or episode gives you a link like `https://media.example.com/media/…`. In
+the desktop app, and in browsers without a share menu, it is copied. TVs have no such action.
 
 - The link contains the address of the server that you use yourself. Someone outside of your network can only open it
   when you use an address that works there.
@@ -204,7 +206,7 @@ settings of your home screen. What you remove from the row stays in the channel,
 ### Downloads
 
 Phones and tablets can keep movies and episodes to watch them without a connection. Open a title and choose
-**Download**. The button then shows how far it is, and leads to **Profile > Downloads**, where you play and delete what
+**Download** in the **More** menu. The page then shows how far it is, and leads to **Profile > Downloads**, where you play and delete what
 is on the device. When the server can't be reached, **Watch downloads** on the home screen leads there as well.
 
 - You get the original file with all of its audio tracks and text subtitles. Subtitles that are pictures need the server.
@@ -212,7 +214,7 @@ is on the device. When the server can't be reached, **Watch downloads** on the h
 - Choose a smaller **Quality** in **Profile > Downloads** to save space. The server then
   [converts the file first](6-streaming.md#converted-downloads), as it does with files that the device can't play. That can
   take as long as the video. The transfer starts when the file is ready, or the next time that you open the app.
-- **Keep episodes** on the page of a show always has the next 1, 3, 5 or 10 episodes on the device. Those that you have
+- **Keep episodes on this device** in the **More** menu of a show always has the next 1, 3, 5 or 10 episodes on the device. Those that you have
   watched are deleted and replaced by the following ones. Episodes that you download yourself stay. Android looks for new
   ones about every 6 hours, on iPhones and iPads it happens when you open the app. Change it in **Profile > Downloads**.
 - Downloads wait for Wi-Fi, unless you turn on **Download over mobile data**. They continue in the background and where
@@ -235,7 +237,7 @@ AnyStream supports device pairing to simplify signing in on devices where typing
 
 1. Open the AnyStream app on the device you want to pair and enter the address of your server.
 2. A pairing QR code appears beside the form. On phones and in small windows, choose **Sign in with a QR code** first.
-3. On a phone where you are already signed in, open **Profile**, choose **Pair Device** and scan the code.
+3. On a phone where you are already signed in, open **Profile**, choose **Pair a device** and scan the code.
 4. The new device will be signed in automatically, with the permissions of the device that approved it.
 
 Codes are only valid for a short time. Select **New code** when yours has expired, or **Try again** when none could be loaded,
@@ -265,6 +267,9 @@ The Android, iOS and desktop apps share one player, which works with a finger, a
 The video continues at the new position shortly after the last key, press **OK** to go there at once. While you seek,
 the player shows the time and the chapter, with a picture if the server has created them. Lines on the seek bar mark
 the chapters.
+
+Tap twice on the left or right side of the picture to seek by 10 seconds, and go on tapping to seek further. With a mouse, a
+double click or the button at the top fills the screen.
 
 A button skips the intro, the recap or the credits when the server [knows where they are](6-streaming.md#skipping-intros-and-credits).
 On a TV it is selected when it appears, so **OK** is enough. In **Settings > Playback** you can choose to skip intros and

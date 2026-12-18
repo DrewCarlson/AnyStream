@@ -17,39 +17,33 @@
  */
 package anystream.ui.components
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.VerticalAlignBottom
-import androidx.compose.material.icons.filled.VerticalAlignTop
-import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material3.Icon
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material.icons.rounded.BookmarkRemove
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.VerticalAlignBottom
+import androidx.compose.material.icons.rounded.VerticalAlignTop
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -59,6 +53,8 @@ import anystream.models.MetadataId
 import anystream.presentation.media.MediaCardAction
 import anystream.presentation.media.MediaCardModel
 import anystream.presentation.media.PlaylistEdit
+import anystream.ui.theme.Space
+import anystream.ui.theme.colors
 import anystream.ui.util.menuKeys
 import anystream.ui.util.takesFocus
 
@@ -72,7 +68,7 @@ internal fun BottomSheet(
         modifier = Modifier.menuKeys(),
         // Half of it would hide some of the choices.
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = Color(0xFF1F222A),
+        containerColor = colors.surfaceContainer,
     ) {
         Column(
             modifier = Modifier
@@ -81,6 +77,35 @@ internal fun BottomSheet(
                 .padding(bottom = 16.dp),
         ) {
             content()
+        }
+    }
+}
+
+/** The start of a [BottomSheet]. */
+@Composable
+internal fun SheetTitle(
+    title: String,
+    description: String? = null,
+) {
+    Column(
+        modifier = Modifier.padding(horizontal = Space.l).padding(bottom = Space.s),
+        verticalArrangement = Arrangement.spacedBy(Space.xxs),
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.headlineSmall,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.semantics { heading() },
+        )
+        if (!description.isNullOrBlank()) {
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodyMedium,
+                color = SecondaryLabelColor,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
@@ -97,30 +122,11 @@ internal fun MediaMenu(
 ) {
     if (card == null) return
     BottomSheet(onDismiss) {
-        Column(
-            modifier = Modifier.padding(horizontal = 24.dp).padding(bottom = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Text(
-                text = card.title,
-                style = MaterialTheme.typography.headlineSmall,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.semantics { heading() },
-            )
-            card.subtitle?.takeIf(String::isNotBlank)?.let {
-                Text(
-                    text = it,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = SecondaryLabelColor,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
+        SheetTitle(card.title, card.subtitle)
         card.actions.forEachIndexed { index, action ->
             MenuRow(
-                action = action,
+                label = action.label,
+                icon = action.icon,
                 onClick = {
                     onDismiss()
                     when (action) {
@@ -136,43 +142,22 @@ internal fun MediaMenu(
     }
 }
 
-private val PlaylistEdit.icon: ImageVector
+internal val PlaylistEdit.icon: ImageVector
     get() = when (this) {
-        PlaylistEdit.MOVE_UP -> Icons.Default.KeyboardArrowUp
-        PlaylistEdit.MOVE_DOWN -> Icons.Default.KeyboardArrowDown
-        PlaylistEdit.MOVE_TO_TOP -> Icons.Default.VerticalAlignTop
-        PlaylistEdit.MOVE_TO_END -> Icons.Default.VerticalAlignBottom
-        PlaylistEdit.REMOVE -> Icons.Default.Close
+        PlaylistEdit.MOVE_UP -> Icons.Rounded.KeyboardArrowUp
+        PlaylistEdit.MOVE_DOWN -> Icons.Rounded.KeyboardArrowDown
+        PlaylistEdit.MOVE_TO_TOP -> Icons.Rounded.VerticalAlignTop
+        PlaylistEdit.MOVE_TO_END -> Icons.Rounded.VerticalAlignBottom
+        PlaylistEdit.REMOVE -> Icons.Rounded.Close
     }
 
-@Composable
-private fun MenuRow(
-    action: MediaCardAction,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable(role = Role.Button, onClick = onClick)
-            .heightIn(min = 52.dp)
-            .padding(horizontal = 24.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            imageVector = when (action) {
-                is MediaCardAction.Play -> Icons.Default.PlayArrow
-                is MediaCardAction.Open -> Icons.AutoMirrored.Filled.ArrowForward
-                is MediaCardAction.SetWatched -> if (action.isWatched) Icons.Default.Check else Icons.Default.VisibilityOff
-                is MediaCardAction.SetInWatchlist -> if (action.isInWatchlist) Icons.Default.Add else Icons.Default.Close
-                is MediaCardAction.SetRating -> Icons.Default.Star
-                is MediaCardAction.RemoveFromWatching -> Icons.Default.Close
-                is MediaCardAction.EditPlaylist -> action.edit.icon
-            },
-            contentDescription = null,
-            tint = SecondaryLabelColor,
-        )
-        Text(action.label, style = MaterialTheme.typography.bodyLarge)
+private val MediaCardAction.icon: ImageVector
+    get() = when (this) {
+        is MediaCardAction.Play -> Icons.Rounded.PlayArrow
+        is MediaCardAction.Open -> Icons.AutoMirrored.Rounded.ArrowForward
+        is MediaCardAction.SetWatched -> if (isWatched) Icons.Outlined.CheckCircle else Icons.Rounded.VisibilityOff
+        is MediaCardAction.SetInWatchlist -> if (isInWatchlist) Icons.Rounded.BookmarkBorder else Icons.Rounded.BookmarkRemove
+        is MediaCardAction.SetRating -> Icons.Rounded.Star
+        is MediaCardAction.RemoveFromWatching -> Icons.Rounded.Close
+        is MediaCardAction.EditPlaylist -> edit.icon
     }
-}

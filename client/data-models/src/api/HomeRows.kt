@@ -27,16 +27,16 @@ enum class HomeRowType(
     val id: String,
     val title: String,
 ) {
-    CONTINUE_WATCHING("continue-watching", "Continue Watching"),
+    CONTINUE_WATCHING("continue-watching", "Continue watching"),
     WATCHLIST("watchlist", "Watchlist"),
-    RECENTLY_ADDED_MOVIES("recently-added-movies", "Recently Added Movies"),
-    RECENTLY_ADDED_TV("recently-added-tv", "Recently Added TV"),
-    RECENTLY_ADDED_MUSIC("recently-added-music", "Recently Added Music"),
-    CONTINUE_READING("continue-reading", "Continue Reading"),
-    RECENTLY_ADDED_BOOKS("recently-added-books", "Recently Added Books"),
-    BECAUSE_YOU_WATCHED("because-you-watched", "Because You Watched"),
-    GENRE_FAVORITES("genre-favorites", "Favorites of Your Genres"),
-    UNFINISHED_SHOWS("unfinished-shows", "Unfinished Shows"),
+    RECENTLY_ADDED_MOVIES("recently-added-movies", "Recently added movies"),
+    RECENTLY_ADDED_TV("recently-added-tv", "Recently added shows"),
+    RECENTLY_ADDED_MUSIC("recently-added-music", "Recently added music"),
+    CONTINUE_READING("continue-reading", "Continue reading"),
+    RECENTLY_ADDED_BOOKS("recently-added-books", "Recently added books"),
+    BECAUSE_YOU_WATCHED("because-you-watched", "Because you watched"),
+    GENRE_FAVORITES("genre-favorites", "Top rated in your genres"),
+    UNFINISHED_SHOWS("unfinished-shows", "Unfinished shows"),
 }
 
 /** What users can add to their home screen. The prefixes are stored and sent, so they must not change. */

@@ -29,10 +29,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -41,8 +43,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -63,14 +67,18 @@ import anystream.presentation.downloads.formatBytes
 import anystream.presentation.downloads.keepEpisodesOptions
 import anystream.presentation.downloads.label
 import anystream.presentation.downloads.statusText
+import anystream.ui.components.EmptyState
 import anystream.ui.components.MediaImage
 import anystream.ui.components.MessageBar
+import anystream.ui.components.RoundIconButton
 import anystream.ui.components.ScreenHeader
-import anystream.ui.components.StatusScreen
 import anystream.ui.components.WatchedProgress
 import anystream.ui.components.navigationBarHeight
 import anystream.ui.settings.ChoiceRow
+import anystream.ui.settings.SettingsGroup
 import anystream.ui.settings.ToggleRow
+import anystream.ui.theme.Corners
+import anystream.ui.theme.Space
 import anystream.ui.util.LocalImageProvider
 import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.arrowKeys
@@ -78,6 +86,7 @@ import anystream.ui.util.keepsFocus
 import anystream.ui.util.listWidth
 import anystream.ui.util.scrollsWithKeys
 import anystream.ui.util.takesFocus
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun DownloadsScreen(
@@ -87,50 +96,39 @@ internal fun DownloadsScreen(
 ) {
     val items = model.items
     var removed by remember { mutableStateOf<DownloadItem?>(null) }
+    val listState = rememberLazyListState()
+    val scope = rememberCoroutineScope()
     Box(modifier.fillMaxSize()) {
         Column(Modifier.listWidth()) {
-            ScreenHeader(title = "Downloads", onBackClick = onBackClick)
+            ScreenHeader(
+                title = "Downloads",
+                onBackClick = onBackClick,
+                subtitle = model.freeSpace.takeIf { it > 0 }?.let { "${formatBytes(it)} free on this device" },
+            ) {
+                if (!items.isNullOrEmpty()) {
+                    // They are below all downloads.
+                    RoundIconButton(
+                        icon = Icons.Rounded.Settings,
+                        label = "Download settings",
+                        onClick = { scope.launch { listState.animateScrollToItem(items.size) } },
+                        isFilled = false,
+                    )
+                }
+            }
             if (items == null) {
-                StatusScreen()
+                LoadingList()
             } else {
                 LazyColumn(
+                    state = listState,
                     modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(bottom = 24.dp + navigationBarHeight()),
+                    contentPadding = PaddingValues(bottom = Space.l + navigationBarHeight()),
                 ) {
-                    item(key = "network") {
-                        ToggleRow(
-                            label = "Download over mobile data",
-                            description = "Otherwise downloads wait for Wi-Fi.",
-                            isChecked = model.allowsMobileData,
-                            isEnabled = true,
-                            onCheckedChange = model.onSetAllowsMobileData,
-                        )
-                    }
-                    item(key = "quality") {
-                        ChoiceRow(
-                            label = "Quality",
-                            description = "Smaller files are converted by the server first.",
-                            options = downloadQualityOptions,
-                            selected = model.quality,
-                            isEnabled = true,
-                            onSelect = model.onSetQuality,
-                        )
-                    }
-                    items(model.keptShows, key = { "show ${it.id.value}" }) { show ->
-                        ChoiceRow(
-                            label = show.name,
-                            description = "Always on this device, until you have watched them.",
-                            options = keepEpisodesOptions(show.count),
-                            selected = show.count,
-                            isEnabled = true,
-                            onSelect = { count -> model.onKeepEpisodes(show, count) },
-                        )
-                    }
-                    item(key = "space") { Message("${formatBytes(model.freeSpace)} free on this device") }
                     if (items.isEmpty()) {
-                        item(key = "empty") { Message("Movies and episodes that you download can be watched here without a connection.") }
+                        item(key = "empty") {
+                            EmptyState("Download movies and episodes on their page to watch them offline.", Icons.Rounded.Download)
+                        }
                     }
-                    items(items, key = { it.mediaLinkId.value }) { item ->
+                    items(items, key = { it.mediaLinkId.value }, contentType = { "download" }) { item ->
                         DownloadRow(
                             item = item,
                             onPlay = { model.onPlay(item.mediaLinkId) },
@@ -139,6 +137,8 @@ internal fun DownloadsScreen(
                             isFirst = item === items.first(),
                         )
                     }
+                    item(key = "settings") { DownloadSettings(model) }
+                    if (model.keptShows.isNotEmpty()) item(key = "shows") { KeptShows(model) }
                 }
             }
         }
@@ -150,7 +150,7 @@ internal fun DownloadsScreen(
         AlertDialog(
             onDismissRequest = { removed = null },
             modifier = Modifier.arrowKeys(),
-            title = { Text("Delete download") },
+            title = { Text("Delete download?") },
             text = { Text("${item.record.title.label} is deleted from this device. It stays on the server.") },
             confirmButton = {
                 TextButton(
@@ -166,6 +166,45 @@ internal fun DownloadsScreen(
                 TextButton(onClick = { removed = null }, modifier = Modifier.takesFocus()) { Text("Cancel") }
             },
         )
+    }
+}
+
+@Composable
+private fun DownloadSettings(model: DownloadsScreenModel) {
+    SettingsGroup("New downloads") {
+        ChoiceRow(
+            label = "Quality",
+            description = "Smaller files take longer, the server converts them first",
+            options = downloadQualityOptions,
+            selected = model.quality,
+            isEnabled = true,
+            onSelect = model.onSetQuality,
+        )
+        ToggleRow(
+            label = "Download over mobile data",
+            description = "Otherwise downloads wait for Wi-Fi",
+            isChecked = model.allowsMobileData,
+            isEnabled = true,
+            onCheckedChange = model.onSetAllowsMobileData,
+        )
+    }
+}
+
+@Composable
+private fun KeptShows(model: DownloadsScreenModel) {
+    SettingsGroup("Keep episodes", description = "New episodes replace those that you have watched.") {
+        model.keptShows.forEach { show ->
+            key(show.id) {
+                ChoiceRow(
+                    label = show.name,
+                    description = null,
+                    options = keepEpisodesOptions(show.count),
+                    selected = show.count,
+                    isEnabled = true,
+                    onSelect = { count -> model.onKeepEpisodes(show, count) },
+                )
+            }
+        }
     }
 }
 
@@ -190,13 +229,13 @@ private fun DownloadRow(
                     if (isComplete) {
                         Modifier
                             .keepsFocus(isFirst)
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(Corners.small)
                             .clickable(onClickLabel = "Play", role = Role.Button, onClick = onPlay)
                     } else {
                         Modifier.scrollsWithKeys(isFirst).semantics(mergeDescendants = true) {}
                     },
                 ).padding(8.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(Space.s),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val imageProvider = LocalImageProvider.current
@@ -204,9 +243,9 @@ private fun DownloadRow(
             MediaImage(
                 urls = remember(imageId) { listOf(imageProvider.url("poster", imageId, 300)) },
                 title = "",
-                modifier = Modifier.size(width = 48.dp, height = 72.dp).clip(RoundedCornerShape(6.dp)),
+                modifier = Modifier.size(width = 48.dp, height = 72.dp).clip(Corners.small),
             )
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xxs)) {
                 Text(
                     text = title.name,
                     style = MaterialTheme.typography.titleMedium,
@@ -234,12 +273,12 @@ private fun DownloadRow(
         }
         if (item.canRetry) {
             IconButton(onClick = onRetry) {
-                Icon(Icons.Default.Refresh, contentDescription = "Download ${title.label} again")
+                Icon(Icons.Rounded.Refresh, contentDescription = "Download ${title.label} again")
             }
         }
         IconButton(onClick = onRemove) {
             Icon(
-                Icons.Default.Delete,
+                Icons.Rounded.Delete,
                 contentDescription = "Delete download of ${title.label}",
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )

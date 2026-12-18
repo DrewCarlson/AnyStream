@@ -27,18 +27,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -57,23 +54,26 @@ import anystream.models.CollectionType
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.presentation.collection.CollectionScreenModel
+import anystream.ui.components.DeleteDialog
+import anystream.ui.components.EmptyState
+import anystream.ui.components.ErrorState
 import anystream.ui.components.MediaMenu
+import anystream.ui.components.MenuAction
+import anystream.ui.components.MenuGroup
 import anystream.ui.components.MessageBar
+import anystream.ui.components.OverflowMenu
 import anystream.ui.components.ScreenHeader
-import anystream.ui.components.StatusScreen
+import anystream.ui.components.Skeleton
+import anystream.ui.components.SkeletonGrid
 import anystream.ui.components.navigationBarHeight
 import anystream.ui.generated.resources.Res
 import anystream.ui.generated.resources.ic_play
-import anystream.ui.home.HomePinMenuItem
-import anystream.ui.media.CardColor
+import anystream.ui.home.menuAction
 import anystream.ui.media.ExpandableText
 import anystream.ui.media.MediaItemGrid
-import anystream.ui.media.SecondaryTextColor
+import anystream.ui.theme.Space
 import anystream.ui.util.LocalImageProvider
-import anystream.ui.util.arrowKeys
 import anystream.ui.util.focusHighlight
-import anystream.ui.util.keepsFocus
-import anystream.ui.util.takesFocus
 import coil3.compose.AsyncImage
 import org.jetbrains.compose.resources.painterResource
 
@@ -88,13 +88,25 @@ fun CollectionScreen(
     val loaded = model as? CollectionScreenModel.Loaded
     Box(modifier.fillMaxSize()) {
         Column {
-            ScreenHeader(loaded?.collection?.name.orEmpty(), onBackClick) {
-                if (loaded != null && (loaded.canEdit || loaded.homePin != null)) CollectionOptions(loaded)
+            ScreenHeader(
+                title = loaded?.collection?.name.orEmpty(),
+                onBackClick = onBackClick,
+                subtitle = loaded?.run { if (total == 1) "1 title" else "$total titles" },
+            ) {
+                if (loaded != null) CollectionOptions(loaded)
             }
             when (model) {
-                CollectionScreenModel.Loading -> StatusScreen()
-                CollectionScreenModel.NotFound -> StatusScreen(message = "This collection doesn't exist anymore.")
-                is CollectionScreenModel.LoadingFailed -> StatusScreen(message = model.message, onRetry = model.onRetry)
+                CollectionScreenModel.Loading -> Skeleton { SkeletonGrid() }
+
+                CollectionScreenModel.NotFound -> EmptyState(
+                    message = "This collection doesn't exist anymore.",
+                    icon = Icons.Rounded.VideoLibrary,
+                    actionLabel = "Go back",
+                    onAction = onBackClick,
+                )
+
+                is CollectionScreenModel.LoadingFailed -> ErrorState(model.message, model.onRetry)
+
                 is CollectionScreenModel.Loaded -> CollectionTitles(model, onPlayMediaClick, onMediaClick)
             }
         }
@@ -113,11 +125,12 @@ private fun CollectionTitles(
     onMediaClick: (metadataId: MetadataId) -> Unit,
 ) {
     if (model.cards.isEmpty()) {
-        StatusScreen(
+        EmptyState(
             message = when (model.collection.type) {
                 CollectionType.SMART -> "Nothing matches this collection right now."
-                else -> "Nothing here yet. Open a movie or show and choose \"Add to collection\"."
+                else -> "Add movies and shows from their pages."
             },
+            icon = Icons.Rounded.VideoLibrary,
         )
         return
     }
@@ -158,14 +171,9 @@ private fun CollectionHeader(model: CollectionScreenModel.Loaded) {
                 .background(Brush.verticalGradient(listOf(background.copy(alpha = 0.3f), background.copy(alpha = 0.9f)))),
         )
         Column(
-            modifier = Modifier.padding(start = 16.dp, top = 96.dp, end = 16.dp, bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(start = Space.m, top = 96.dp, end = Space.m, bottom = Space.m),
+            verticalArrangement = Arrangement.spacedBy(Space.xs),
         ) {
-            Text(
-                text = if (model.total == 1) "1 title" else "${model.total} titles",
-                style = MaterialTheme.typography.bodyLarge,
-                color = SecondaryTextColor,
-            )
             model.collection.description?.let { ExpandableText(it) }
             Button(
                 onClick = model.onPlay,
@@ -181,7 +189,7 @@ private fun CollectionHeader(model: CollectionScreenModel.Loaded) {
                 } else {
                     Icon(painterResource(Res.drawable.ic_play), contentDescription = null, modifier = Modifier.size(20.dp))
                 }
-                Text("Play all", Modifier.padding(start = 8.dp))
+                Text("Play all", Modifier.padding(start = Space.xs))
             }
         }
     }
@@ -189,37 +197,23 @@ private fun CollectionHeader(model: CollectionScreenModel.Loaded) {
 
 @Composable
 private fun CollectionOptions(model: CollectionScreenModel.Loaded) {
-    var isOpen by remember { mutableStateOf(false) }
     var isEditing by remember { mutableStateOf(false) }
     var isDeleting by remember { mutableStateOf(false) }
     val collection = model.collection
-    Box {
-        IconButton(onClick = { isOpen = true }, modifier = Modifier.keepsFocus(isFirst = model.cards.isEmpty())) {
-            Icon(Icons.Default.MoreVert, contentDescription = "Collection options")
-        }
-        DropdownMenu(expanded = isOpen, onDismissRequest = { isOpen = false }, containerColor = CardColor) {
-            if (model.canEdit) {
-                DropdownMenuItem(
-                    text = { Text("Edit name and description") },
-                    onClick = {
-                        isOpen = false
-                        isEditing = true
-                    },
-                    modifier = Modifier.takesFocus(),
-                )
-            }
-            model.homePin?.let { HomePinMenuItem(it, onDismiss = { isOpen = false }, modifier = Modifier.takesFocus(!model.canEdit)) }
-            if (model.canEdit) {
-                DropdownMenuItem(
-                    text = { Text("Delete") },
-                    onClick = {
-                        isOpen = false
-                        isDeleting = true
-                    },
-                )
-            }
-        }
-    }
+    OverflowMenu(
+        groups = listOf(
+            MenuGroup(
+                MenuAction("Edit name and description", Icons.Rounded.Edit) { isEditing = true }.takeIf { model.canEdit },
+                model.homePin?.menuAction(),
+            ),
+            MenuGroup(
+                MenuAction("Delete", Icons.Rounded.Delete, isDestructive = true) { isDeleting = true }.takeIf { model.canEdit },
+            ),
+        ),
+        label = "Collection options",
+        isFilled = false,
+        isFirst = model.cards.isEmpty(),
+    )
     if (isEditing) {
         CollectionDialog(
             title = "Edit collection",
@@ -231,22 +225,11 @@ private fun CollectionOptions(model: CollectionScreenModel.Loaded) {
         )
     }
     if (isDeleting) {
-        AlertDialog(
-            onDismissRequest = { isDeleting = false },
-            modifier = Modifier.arrowKeys(),
-            title = { Text("Delete ${collection.name}?") },
-            text = { Text("It is gone for everybody. The titles stay in the library.") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        isDeleting = false
-                        model.onDelete()
-                    },
-                ) { Text("Delete") }
-            },
-            dismissButton = {
-                TextButton(onClick = { isDeleting = false }, modifier = Modifier.takesFocus()) { Text("Cancel") }
-            },
+        DeleteDialog(
+            name = collection.name,
+            text = "It is gone for everybody. The titles stay in the library.",
+            onDelete = model.onDelete,
+            onDismiss = { isDeleting = false },
         )
     }
 }

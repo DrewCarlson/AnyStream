@@ -27,7 +27,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -44,12 +45,16 @@ import anystream.presentation.newepisodes.NewEpisodesScreenModel
 import anystream.presentation.newepisodes.details
 import anystream.presentation.newepisodes.groupByAirDate
 import anystream.presentation.newepisodes.groupByDay
+import anystream.ui.components.EmptyState
+import anystream.ui.components.ErrorState
 import anystream.ui.components.MediaImage
 import anystream.ui.components.ScreenHeader
-import anystream.ui.components.StatusScreen
 import anystream.ui.components.navigationBarHeight
 import anystream.ui.settings.SettingsHeading
+import anystream.ui.settings.SettingsMessage
 import anystream.ui.settings.ToggleRow
+import anystream.ui.theme.Corners
+import anystream.ui.theme.Space
 import anystream.ui.util.LocalImageProvider
 import anystream.ui.util.keepsFocus
 import anystream.ui.util.listWidth
@@ -68,17 +73,17 @@ internal fun NewEpisodesScreen(
         val failure = model.failure
         when {
             episodes != null -> {
-                if (failure != null) Message(failure, isError = true, modifier = Modifier.listWidth())
-                if (model.hasFailedToChange) Message("The setting couldn't be changed.", isError = true, modifier = Modifier.listWidth())
+                if (failure != null) SettingsMessage(failure, Modifier.listWidth(), isError = true)
+                if (model.hasFailedToChange) SettingsMessage("Couldn't save your choice.", Modifier.listWidth(), isError = true)
                 EpisodeList(model, episodes, onMediaClick)
             }
 
             failure != null -> {
-                StatusScreen(message = failure, onRetry = model.onRetry)
+                ErrorState(failure, model.onRetry)
             }
 
             else -> {
-                StatusScreen()
+                LoadingList()
             }
         }
     }
@@ -94,12 +99,12 @@ private fun EpisodeList(
     val upcomingDays = remember(model.upcoming) { model.upcoming.groupByAirDate(Clock.System.now()) }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 24.dp + navigationBarHeight()),
+        contentPadding = PaddingValues(bottom = Space.l + navigationBarHeight()),
     ) {
         item(key = "follows") {
             ToggleRow(
-                label = "Follow shows that I watch",
-                description = "You can follow or leave each show on its page.",
+                label = "Follow the shows you watch",
+                description = "You can also follow each show on its page",
                 isChecked = model.followsWatched,
                 isEnabled = true,
                 onCheckedChange = model.onSetFollowsWatched,
@@ -108,7 +113,7 @@ private fun EpisodeList(
         }
         if (episodes.isEmpty()) {
             item(key = "empty") {
-                Message("Episodes of the shows you follow appear here when they arrive.", modifier = Modifier.listWidth())
+                EmptyState("Episodes of the shows you follow appear here when they arrive.", Icons.Rounded.Notifications)
             }
         }
         days.forEach { (day, dayEpisodes) ->
@@ -134,21 +139,21 @@ private fun NewEpisodeRow(
     Row(
         modifier = Modifier
             .listWidth()
-            .padding(horizontal = 8.dp)
+            .padding(horizontal = Space.xs)
             .keepsFocus(isFirst)
-            .clip(RoundedCornerShape(8.dp))
+            .clip(Corners.small)
             .clickable(onClickLabel = "Open details", role = Role.Button, onClick = onClick)
-            .padding(8.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(Space.xs),
+        horizontalArrangement = Arrangement.spacedBy(Space.s),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val imageProvider = LocalImageProvider.current
         MediaImage(
             urls = remember(episode.showId) { listOf(imageProvider.url("poster", episode.showId, 300)) },
             title = "",
-            modifier = Modifier.size(width = 48.dp, height = 72.dp).clip(RoundedCornerShape(6.dp)),
+            modifier = Modifier.size(width = 48.dp, height = 72.dp).clip(Corners.small),
         )
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xxs)) {
             Text(
                 text = episode.showTitle,
                 style = MaterialTheme.typography.titleMedium,

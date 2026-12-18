@@ -17,24 +17,22 @@
  */
 package anystream.ui.profile
 
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -46,13 +44,16 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import anystream.models.api.PIN_LENGTH_MAX
@@ -61,11 +62,14 @@ import anystream.models.api.isValidPin
 import anystream.presentation.profile.PinPrompt
 import anystream.presentation.profile.ProfilesScreenModel
 import anystream.ui.components.Avatar
+import anystream.ui.components.ErrorState
 import anystream.ui.components.MessageBar
 import anystream.ui.components.ScreenHeader
 import anystream.ui.components.StatusScreen
 import anystream.ui.login.OutlineTextField
-import anystream.ui.media.SecondaryTextColor
+import anystream.ui.settings.SettingsMessage
+import anystream.ui.theme.Corners
+import anystream.ui.theme.Space
 import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.arrowKeys
 import anystream.ui.util.keepsFocus
@@ -80,10 +84,10 @@ fun ProfilesScreen(
 ) {
     Box(modifier.fillMaxSize()) {
         Column {
-            ScreenHeader("Switch profile", onBackClick, Modifier.listWidth())
+            ScreenHeader("Who's watching?", onBackClick, Modifier.listWidth())
             when (model) {
                 ProfilesScreenModel.Loading -> StatusScreen()
-                is ProfilesScreenModel.LoadingFailed -> StatusScreen(message = model.message, onRetry = model.onRetry)
+                is ProfilesScreenModel.LoadingFailed -> ErrorState(model.message, model.onRetry)
                 is ProfilesScreenModel.Loaded -> ProfileList(model)
             }
         }
@@ -97,11 +101,18 @@ fun ProfilesScreen(
 @Composable
 private fun ProfileList(model: ProfilesScreenModel.Loaded) {
     val hasCurrent = model.profiles.any { it.user.id == model.currentUserId }
-    Column(Modifier.verticalScroll(rememberScrollState()).listWidth().padding(bottom = 24.dp)) {
-        Column(Modifier.selectableGroup()) {
+    Column(
+        modifier = Modifier.verticalScroll(rememberScrollState()).listWidth().padding(horizontal = Space.m, vertical = Space.l),
+        verticalArrangement = Arrangement.spacedBy(Space.l),
+    ) {
+        FlowRow(
+            modifier = Modifier.fillMaxWidth().selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(Space.xs, Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(Space.xs),
+        ) {
             model.profiles.forEachIndexed { index, profile ->
                 val isCurrent = profile.user.id == model.currentUserId
-                ProfileRow(
+                ProfileTile(
                     profile = profile,
                     isCurrent = isCurrent,
                     onClick = { model.onSelect(profile) },
@@ -111,42 +122,44 @@ private fun ProfileList(model: ProfilesScreenModel.Loaded) {
         }
         if (model.canManage) {
             Text(
-                text = "Add and change profiles in the web app, in Settings under Account & users.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = SecondaryTextColor,
-                modifier = Modifier.padding(16.dp),
+                text = "Add and change profiles in the settings of the web app.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth(),
             )
         }
     }
 }
 
 @Composable
-private fun ProfileRow(
+private fun ProfileTile(
     profile: Profile,
     isCurrent: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Row(
+    Column(
         modifier = modifier
-            .fillMaxWidth()
+            .width(112.dp)
+            .clip(Corners.medium)
             .selectable(selected = isCurrent, role = Role.RadioButton, onClick = onClick)
-            .heightIn(min = 64.dp)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(16.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .padding(Space.xs),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(Space.xxs),
     ) {
-        Avatar(profile.user, size = 40.dp)
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = profile.user.displayName,
-                style = MaterialTheme.typography.titleMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (profile.hasPin) Text("Needs a PIN", style = MaterialTheme.typography.bodyMedium, color = SecondaryTextColor)
+        val ringColor = if (isCurrent) MaterialTheme.colorScheme.onBackground else Color.Transparent
+        Avatar(profile.user, size = 80.dp, modifier = Modifier.border(2.dp, ringColor, Corners.full).padding(Space.xxs))
+        Text(
+            text = profile.user.displayName,
+            style = MaterialTheme.typography.titleMedium,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (profile.hasPin) {
+            Text("Needs a PIN", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        if (isCurrent) Icon(Icons.Default.Check, contentDescription = null)
     }
 }
 
@@ -187,7 +200,7 @@ private fun PinDialog(
                     visualTransformation = PasswordVisualTransformation(),
                     modifier = Modifier.takesFocus().focusRequester(field),
                 )
-                prompt.error?.let { Message(it, isError = true) }
+                prompt.error?.let { SettingsMessage(it, isError = true) }
             }
         },
         confirmButton = { TextButton(onClick = ::confirm, enabled = canConfirm) { Text("Switch") } },

@@ -24,6 +24,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -37,6 +42,7 @@ import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -59,12 +65,8 @@ import anystream.presentation.auth.signup.message
 import anystream.ui.components.BackButton
 import anystream.ui.components.PrimaryButton
 import anystream.ui.generated.resources.Res
-import anystream.ui.generated.resources.ic_curved_password
-import anystream.ui.generated.resources.ic_discovery
-import anystream.ui.generated.resources.ic_lock
-import anystream.ui.generated.resources.ic_message
 import anystream.ui.generated.resources.logo_login
-import org.jetbrains.compose.resources.DrawableResource
+import anystream.ui.theme.Space
 import org.jetbrains.compose.resources.painterResource
 
 @Composable
@@ -87,26 +89,26 @@ internal fun SignupScreen(
                         focusManager.clearFocus(force = true)
                     }
                 }.verticalScroll(rememberScrollState())
-                .padding(vertical = 16.dp, horizontal = 24.dp),
+                .padding(vertical = Space.m, horizontal = Space.l),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,
         ) {
             Image(
                 painter = painterResource(Res.drawable.logo_login),
                 contentDescription = null,
-                modifier = Modifier.size(120.dp),
+                modifier = Modifier.size(96.dp),
             )
             Text(
-                text = "Create Your Account",
-                style = MaterialTheme.typography.displaySmall,
-                modifier = Modifier.padding(vertical = 16.dp).semantics { heading() },
+                text = "Create your account",
+                style = MaterialTheme.typography.headlineMedium,
+                modifier = Modifier.padding(top = Space.m, bottom = Space.l).semantics { heading() },
                 textAlign = TextAlign.Center,
             )
             SignupForm(model, onSigninClick = onBackClick)
         }
         BackButton(
             onClick = goBack,
-            modifier = Modifier.padding(4.dp).focusProperties { down = form },
+            modifier = Modifier.padding(Space.xxs).focusProperties { down = form },
         )
     }
 }
@@ -126,8 +128,8 @@ private fun SignupForm(
         SignupField(
             value = model.serverUrl,
             onValueChange = model.onServerUrlChanged,
-            label = "Server URL",
-            leadingIcon = Res.drawable.ic_discovery,
+            label = "Server address",
+            leadingIcon = Icons.Rounded.Dns,
             error = "Can't find an AnyStream server at this address."
                 .takeIf { model.isServerUrlInvalid },
             readOnly = model.isInputLocked,
@@ -145,7 +147,7 @@ private fun SignupForm(
             value = model.username,
             onValueChange = model.onUsernameChanged,
             label = "Username",
-            leadingIcon = Res.drawable.ic_message,
+            leadingIcon = Icons.Rounded.Person,
             error = error?.usernameError?.message,
             readOnly = model.isInputLocked,
             autofill = ContentType.NewUsername,
@@ -154,7 +156,7 @@ private fun SignupForm(
             value = model.password,
             onValueChange = model.onPasswordChanged,
             label = "Password",
-            leadingIcon = Res.drawable.ic_lock,
+            leadingIcon = Icons.Rounded.Lock,
             error = error?.passwordError?.message,
             readOnly = model.isInputLocked,
             autofill = ContentType.NewPassword,
@@ -165,7 +167,7 @@ private fun SignupForm(
             value = model.inviteCode,
             onValueChange = model.onInviteCodeChanged,
             label = "Invite code",
-            leadingIcon = Res.drawable.ic_curved_password,
+            leadingIcon = Icons.Rounded.Key,
             error = generalError.takeIf { error?.reason == CreateUserResponse.ErrorReason.SignupDisabled },
             readOnly = model.isInputLocked || model.isInviteCodeLocked,
             hint = "Not needed for the first account of a new server, which becomes its administrator."
@@ -181,7 +183,7 @@ private fun SignupForm(
         }
 
         PrimaryButton(
-            text = "Create Account",
+            text = "Create account",
             modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
             enabled = model.isServerUrlValid,
             isLoading = model.state == SignupScreenModel.State.AUTHENTICATING,
@@ -201,7 +203,7 @@ private fun ColumnScope.SignupField(
     value: String,
     onValueChange: (String) -> Unit,
     label: String,
-    leadingIcon: DrawableResource,
+    leadingIcon: ImageVector,
     error: String?,
     readOnly: Boolean,
     hint: String? = null,

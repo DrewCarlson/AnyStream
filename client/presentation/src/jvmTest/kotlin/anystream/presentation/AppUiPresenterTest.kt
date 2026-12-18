@@ -91,8 +91,11 @@ import anystream.presentation.profile.ProfilesScreenPresenter
 import anystream.presentation.search.SearchScreenModel
 import anystream.presentation.search.SearchScreenModel.State
 import anystream.presentation.search.SearchScreenPresenter
+import anystream.presentation.settings.HomeSettingsScreenModel
+import anystream.presentation.settings.HomeSettingsScreenPresenter
 import anystream.presentation.settings.PlaybackSettingsScreenModel
 import anystream.presentation.settings.PlaybackSettingsScreenPresenter
+import anystream.presentation.settings.SubtitleSettingsScreenModel
 import anystream.presentation.stats.StatsScreenModel
 import anystream.presentation.stats.StatsScreenPresenter
 import anystream.presentation.welcome.WelcomeScreenPresenter
@@ -220,6 +223,12 @@ class AppUiPresenterTest :
                 models.awaitModel<AppUiModel> { it.screen is NewEpisodesScreenModel }.goBack()
                 (profile.screen as ProfileScreenModel).onProblemReportsClicked()
                 models.awaitModel<AppUiModel> { it.screen is ProblemReportsScreenModel }.goBack()
+                (profile.screen as ProfileScreenModel).onHomeSettingsClicked()
+                models.awaitModel<AppUiModel> { it.screen is HomeSettingsScreenModel }.goBack()
+                (profile.screen as ProfileScreenModel).onSubtitleSettingsClicked()
+                val subtitles = models.awaitModel<AppUiModel> { it.screen is SubtitleSettingsScreenModel }
+                subtitles.selectedRoute shouldBe Routes.Profile
+                subtitles.goBack()
                 (profile.screen as ProfileScreenModel).onPlaybackSettingsClicked()
                 val settings = models.awaitModel<AppUiModel> { it.screen is PlaybackSettingsScreenModel }
                 settings.selectedRoute shouldBe Routes.Profile
@@ -485,6 +494,7 @@ internal fun appUiPresenter(
         bookSeriesScreenPresenter = BookSeriesScreenPresenter(client),
         historyScreenPresenter = HistoryScreenPresenter(client),
         homeScreenPresenter = HomeScreenPresenter(client),
+        homeSettingsScreenPresenter = HomeSettingsScreenPresenter(client),
         libraryScreenPresenter = LibraryScreenPresenter(client),
         authScreenPresenter = AuthScreenPresenter(
             client = client,

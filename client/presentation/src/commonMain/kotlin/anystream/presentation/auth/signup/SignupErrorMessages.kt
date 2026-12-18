@@ -25,15 +25,15 @@ import anystream.models.api.CreateUserResponse
 
 val CreateUserResponse.UsernameError.message: String
     get() = when (this) {
-        CreateUserResponse.UsernameError.BLANK -> "Username cannot be blank."
+        CreateUserResponse.UsernameError.BLANK -> "Enter a username."
         CreateUserResponse.UsernameError.TOO_SHORT -> "Username must be at least $USERNAME_LENGTH_MIN characters."
         CreateUserResponse.UsernameError.TOO_LONG -> "Username must be $USERNAME_LENGTH_MAX or fewer characters."
-        CreateUserResponse.UsernameError.ALREADY_EXISTS -> "Username already exists."
+        CreateUserResponse.UsernameError.ALREADY_EXISTS -> "This username is taken."
     }
 
 val CreateUserResponse.PasswordError.message: String
     get() = when (this) {
-        CreateUserResponse.PasswordError.BLANK -> "Password cannot be blank."
+        CreateUserResponse.PasswordError.BLANK -> "Enter a password."
         CreateUserResponse.PasswordError.TOO_SHORT -> "Password must be at least $PASSWORD_LENGTH_MIN characters."
         CreateUserResponse.PasswordError.TOO_LONG -> "Password must be $PASSWORD_LENGTH_MAX or fewer characters."
     }
@@ -44,7 +44,7 @@ val CreateUserResponse.Error.generalMessage: String?
         is CreateUserResponse.ErrorReason.MissingOidcGroup -> "Missing groups: ${reason.groups}"
 
         // The server also answers with this when the invite code is missing, used or wrong.
-        CreateUserResponse.ErrorReason.SignupDisabled -> "A valid invite code is required to join this server."
+        CreateUserResponse.ErrorReason.SignupDisabled -> "You need a valid invite code to join this server."
 
-        null -> "Something went wrong creating your account.".takeIf { usernameError == null && passwordError == null }
+        null -> "Couldn't create your account. Try again.".takeIf { usernameError == null && passwordError == null }
     }

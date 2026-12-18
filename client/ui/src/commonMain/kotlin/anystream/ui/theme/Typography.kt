@@ -31,7 +31,12 @@ import anystream.ui.generated.resources.urbanist_regular
 import anystream.ui.generated.resources.urbanist_semibold
 import org.jetbrains.compose.resources.Font
 
-/** @param isTelevision everything small is larger there, it is read from across the room. */
+/**
+ * `headlineMedium` is the title of a page and `headlineSmall` the one of a section, `titleMedium` and `titleSmall` name items, and
+ * `bodySmall` tells more about them.
+ *
+ * @param isTelevision everything small is larger there, it is read from across the room.
+ */
 @Composable
 internal fun getTypography(isTelevision: Boolean): Typography {
     val urbanist = FontFamily(
@@ -62,70 +67,75 @@ internal fun getTypography(isTelevision: Boolean): Typography {
         ),
         headlineLarge = TextStyle(
             fontFamily = urbanist,
-            fontWeight = FontWeight.Normal,
+            fontWeight = FontWeight.Bold,
             fontSize = 32.sp,
-            lineHeight = 40.sp,
+            lineHeight = 38.sp,
         ),
         headlineMedium = TextStyle(
             fontFamily = urbanist,
             fontWeight = FontWeight.Bold,
-            fontSize = 24.sp,
-            lineHeight = 28.8.sp,
+            fontSize = 28.sp,
+            lineHeight = 34.sp,
         ),
         headlineSmall = TextStyle(
             fontFamily = urbanist,
-            fontWeight = FontWeight.Bold,
-            fontSize = 20.sp,
-            lineHeight = 24.sp,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = if (isTelevision) 22.sp else 20.sp,
+            lineHeight = if (isTelevision) 28.sp else 26.sp,
         ),
         titleLarge = TextStyle(
             fontFamily = urbanist,
-            fontWeight = FontWeight.Bold,
+            fontWeight = FontWeight.SemiBold,
             fontSize = if (isTelevision) 18.sp else 16.sp,
-            lineHeight = if (isTelevision) 24.sp else 21.6.sp,
+            lineHeight = if (isTelevision) 24.sp else 22.sp,
         ),
         titleMedium = TextStyle(
             fontFamily = urbanist,
             fontWeight = FontWeight.Medium,
-            fontSize = if (isTelevision) 16.sp else 14.sp,
-            lineHeight = 24.sp,
+            fontSize = if (isTelevision) 17.sp else 15.sp,
+            lineHeight = if (isTelevision) 24.sp else 20.sp,
         ),
         titleSmall = TextStyle(
             fontFamily = urbanist,
-            fontWeight = FontWeight.Normal,
+            fontWeight = FontWeight.Medium,
             fontSize = if (isTelevision) 16.sp else 14.sp,
-            lineHeight = if (isTelevision) 18.sp else 14.4.sp,
+            lineHeight = if (isTelevision) 20.sp else 18.sp,
         ),
         bodyLarge = TextStyle(
             fontFamily = urbanist,
             fontWeight = FontWeight.Normal,
-            fontSize = 16.sp,
-            lineHeight = 22.4.sp,
+            fontSize = if (isTelevision) 18.sp else 16.sp,
+            lineHeight = if (isTelevision) 24.sp else 22.sp,
         ),
         bodyMedium = TextStyle(
             fontFamily = urbanist,
             fontWeight = FontWeight.Normal,
             fontSize = if (isTelevision) 16.sp else 14.sp,
-            lineHeight = if (isTelevision) 22.4.sp else 19.6.sp,
+            lineHeight = if (isTelevision) 22.sp else 20.sp,
         ),
         bodySmall = TextStyle(
             fontFamily = urbanist,
             fontWeight = FontWeight.Normal,
-            fontSize = if (isTelevision) 14.sp else 12.sp,
-            lineHeight = if (isTelevision) 18.sp else 16.sp,
+            fontSize = if (isTelevision) 15.sp else 13.sp,
+            lineHeight = if (isTelevision) 20.sp else 18.sp,
         ),
         labelLarge = TextStyle(
             fontFamily = urbanist,
             fontWeight = FontWeight.SemiBold,
-            fontSize = 14.sp,
-            lineHeight = 20.sp,
+            fontSize = if (isTelevision) 16.sp else 14.sp,
+            lineHeight = if (isTelevision) 22.sp else 20.sp,
         ),
         labelMedium = TextStyle(
             fontFamily = urbanist,
-            fontWeight = FontWeight.W500,
+            fontWeight = FontWeight.Medium,
             fontSize = if (isTelevision) 14.sp else 12.sp,
-            lineHeight = if (isTelevision) 18.sp else 16.0.sp,
-            letterSpacing = 0.5.sp,
+            lineHeight = if (isTelevision) 18.sp else 16.sp,
+        ),
+        labelSmall = TextStyle(
+            fontFamily = urbanist,
+            fontWeight = FontWeight.Medium,
+            fontSize = if (isTelevision) 14.sp else 12.sp,
+            lineHeight = if (isTelevision) 18.sp else 16.sp,
         ),
     )
 }

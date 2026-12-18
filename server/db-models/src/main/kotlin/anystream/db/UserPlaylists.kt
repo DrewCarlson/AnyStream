@@ -31,10 +31,11 @@ import kotlinx.coroutines.future.await
 import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.Condition
 import org.jooq.DSLContext
-import org.jooq.impl.DSL.count
 import org.jooq.impl.DSL.lower
 import org.jooq.kotlin.coroutines.transactionCoroutine
 import kotlin.time.Clock
+
+private const val POSTER_COUNT = 4
 
 /** What a playlist is made of. No player goes on from a video to a track. */
 internal enum class UserListKind { VIDEO, MUSIC }
@@ -64,18 +65,27 @@ abstract class UserPlaylists internal constructor(
         access: ContentAccess,
     ): List<Playlist> =
         db
-            .select(USER_LIST.ID, USER_LIST.NAME, count(METADATA.ID))
+            .select(USER_LIST.ID, USER_LIST.NAME, METADATA.ID, METADATA.ROOT_ID)
             .from(USER_LIST)
             .leftJoin(USER_LIST_ITEM)
             .on(USER_LIST_ITEM.LIST_ID.eq(USER_LIST.ID))
             .leftJoin(METADATA)
             .on(METADATA.ID.eq(USER_LIST_ITEM.METADATA_ID), isShown(access))
             .where(condition, USER_LIST.NAME.isNotNull, USER_LIST.KIND.eq(kind.name))
-            .groupBy(USER_LIST.ID)
-            .orderBy(lower(USER_LIST.NAME), USER_LIST.ID)
+            .orderBy(lower(USER_LIST.NAME), USER_LIST.ID, USER_LIST_ITEM.POSITION)
             .fetchAsync()
             .await()
-            .map { (id, name, size) -> Playlist(id!!, name!!, size) }
+            .groupBy { it.value1()!! }
+            .map { (id, rows) ->
+                // An empty playlist is one row without a title.
+                val titles = rows.filter { it.value3() != null }
+                Playlist(
+                    id = id,
+                    name = rows.first().value2()!!,
+                    size = titles.size,
+                    posterIds = titles.mapNotNull { it.value4() ?: it.value3() }.distinct().take(POSTER_COUNT),
+                )
+            }
 
     suspend fun create(
         userId: UserId,

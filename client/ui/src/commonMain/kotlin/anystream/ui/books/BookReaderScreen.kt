@@ -17,6 +17,10 @@
  */
 package anystream.ui.books
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -30,11 +34,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PagerState
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -74,11 +79,16 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
 import anystream.presentation.books.BookReaderScreenModel
 import anystream.presentation.books.ReadingPosition
+import anystream.ui.components.EmptyState
+import anystream.ui.components.ErrorState
+import anystream.ui.components.RoundIconButton
 import anystream.ui.components.ScreenHeader
 import anystream.ui.components.StatusScreen
+import anystream.ui.components.ThinSlider
+import anystream.ui.theme.Space
+import anystream.ui.theme.colors
 import anystream.ui.util.isScreenReaderOn
 import anystream.ui.util.listWidth
 import coil3.compose.AsyncImage
@@ -90,7 +100,7 @@ import kotlin.math.roundToInt
 private const val MAX_ZOOM = 4f
 private const val DOUBLE_TAP_ZOOM = 2.5f
 
-private val BarColor = Color(0xCC181A20)
+private val BarColor = colors.background.copy(alpha = 0.8f)
 
 @Composable
 internal fun BookReaderScreen(
@@ -120,12 +130,13 @@ internal fun BookReaderScreen(
         when (model) {
             BookReaderScreenModel.Loading -> StatusScreen()
 
-            is BookReaderScreenModel.LoadingFailed -> StatusScreen(message = model.message, onRetry = model.onRetry)
+            is BookReaderScreenModel.LoadingFailed -> ErrorState(model.message, model.onRetry)
 
-            is BookReaderScreenModel.Loaded -> StatusScreen(
-                message = "Another app has to show this kind of book.",
+            is BookReaderScreenModel.Loaded -> EmptyState(
+                message = "This kind of book opens in another app.",
+                icon = Icons.AutoMirrored.Rounded.MenuBook,
                 actionLabel = "Open",
-                onRetry = { runCatching { uriHandler.openUri(model.opened.fileUrl) } },
+                onAction = { runCatching { uriHandler.openUri(model.opened.fileUrl) } },
             )
         }
     }
@@ -221,20 +232,30 @@ private fun ComicReader(
         ) {
             ComicPages(pager, pageUrl, isRightToLeft, zoom)
         }
-        if (showsBars) {
-            ScreenHeader(
-                title = model.opened.book.title,
-                onBackClick = onBackClick,
-                modifier = Modifier.align(Alignment.TopCenter).background(BarColor),
-            ) {
-                TextButton(onClick = { model.onRightToLeftChange(!isRightToLeft) }, modifier = Modifier.focusRequester(headerFocus)) {
-                    Text(if (isRightToLeft) "Right to left" else "Left to right")
-                }
+        ReaderBar(showsBars, Modifier.align(Alignment.TopCenter)) {
+            ScreenHeader(model.opened.book.title, onBackClick, Modifier.background(BarColor)) {
+                RoundIconButton(
+                    icon = Icons.Rounded.SwapHoriz,
+                    label = "Read from right to left",
+                    onClick = { model.onRightToLeftChange(!isRightToLeft) },
+                    modifier = Modifier.focusRequester(headerFocus).padding(end = Space.xs),
+                    isFilled = isRightToLeft,
+                    state = if (isRightToLeft) "On" else "Off",
+                )
             }
-            PageBar(pager, pageCount, isRightToLeft, sliderFocus, Modifier.align(Alignment.BottomCenter))
         }
+        ReaderBar(showsBars, Modifier.align(Alignment.BottomCenter)) { PageBar(pager, pageCount, isRightToLeft, sliderFocus) }
     }
 }
+
+@Composable
+private fun ReaderBar(
+    isVisible: Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) = AnimatedVisibility(isVisible, modifier, enter = fadeIn(tween(BAR_MILLIS)), exit = fadeOut(tween(BAR_MILLIS))) { content() }
+
+private const val BAR_MILLIS = 200
 
 private val SHOW_BARS_KEYS = setOf(Key.DirectionUp, Key.DirectionDown, Key.DirectionCenter, Key.Enter)
 
@@ -257,8 +278,9 @@ private class PageZoom {
         zoom: Float,
         pan: Offset,
     ) {
+        val previous = scale
         scale = (scale * zoom).coerceIn(1f, MAX_ZOOM)
-        moveTo(offset * zoom + pan)
+        moveTo(offset * (scale / previous) + pan)
     }
 
     /** @param point from the center. */
@@ -330,7 +352,7 @@ private fun ComicPage(
         var size by remember { mutableStateOf(IntSize.Zero) }
         Box(modifier.fillMaxSize().onSizeChanged { size = it }, contentAlignment = Alignment.Center) {
             if (hasFailed) {
-                StatusScreen(message = "Couldn't load page ${page + 1}.", onRetry = { attempt += 1 })
+                ErrorState("Couldn't load page ${page + 1}.", onRetry = { attempt += 1 })
             } else if (size != IntSize.Zero) {
                 AsyncImage(
                     model = remember(url, size) {
@@ -366,10 +388,10 @@ private fun PageBar(
     var chosen by remember { mutableStateOf<Float?>(null) }
     val shown = chosen?.roundToInt() ?: pager.currentPage
     Box(modifier.fillMaxWidth().background(BarColor)) {
-        Column(Modifier.listWidth().padding(horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Column(Modifier.listWidth().padding(horizontal = Space.m), horizontalAlignment = Alignment.CenterHorizontally) {
             if (pageCount > 1) {
                 CompositionLocalProvider(LocalLayoutDirection provides if (isRightToLeft) LayoutDirection.Rtl else LayoutDirection.Ltr) {
-                    Slider(
+                    ThinSlider(
                         value = chosen ?: pager.currentPage.toFloat(),
                         onValueChange = { chosen = it },
                         onValueChangeFinished = {
@@ -388,7 +410,7 @@ private fun PageBar(
             Text(
                 text = pageLabel(shown, pageCount),
                 style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(bottom = 8.dp),
+                modifier = Modifier.padding(bottom = Space.xs),
             )
         }
     }

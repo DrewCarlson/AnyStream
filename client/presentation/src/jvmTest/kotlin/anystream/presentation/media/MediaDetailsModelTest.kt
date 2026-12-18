@@ -22,6 +22,7 @@ import anystream.models.CastCredit
 import anystream.models.CollectionId
 import anystream.models.CreditJob
 import anystream.models.CrewCredit
+import anystream.models.Episode
 import anystream.models.ExtraType
 import anystream.models.MediaExtras
 import anystream.models.MediaLinkId
@@ -44,6 +45,7 @@ import anystream.models.toMediaItem
 import anystream.presentation.episode
 import anystream.presentation.link
 import anystream.presentation.season
+import anystream.presentation.seasonResponse
 import anystream.presentation.show
 import anystream.presentation.watched
 import io.kotest.core.spec.style.FunSpec
@@ -223,13 +225,29 @@ class MediaDetailsModelTest :
                 ),
             ).toDetails()
             details.seasonTitle shouldBe "Specials"
+            details.episodeLabel shouldBe "Episode 1"
+            details.name shouldBe "Episode 1"
             details.facts shouldContainExactly listOf("45 min")
             val (first, second) = details.files
             first.label shouldBe "4K HDR · HEVC · 12.4 GB"
+            first.resolution shouldBe "4K HDR"
             first.video shouldContainExactly listOf("HEVC · 3840×1600 · HDR")
             first.audio.single() shouldBe "English · 5.1 Dolby Digital Plus"
             first.subtitles shouldContainExactly listOf("German")
             second.label shouldBe "b.mp4"
+            second.resolution.shouldBeNull()
+        }
+
+        test("a page is named after its title, season or episode") {
+            fun nameOf(name: String): String {
+                val episode = Episode(MetadataId("episode"), MetadataId("show"), MetadataId("season"), name, 0, "", null, 2, 1, null)
+                return EpisodeResponse(episode, show("Show")).toDetails().name
+            }
+
+            nameOf("Pilot") shouldBe "Pilot"
+            nameOf(" ") shouldBe "Episode 2"
+            seasonResponse(1).toDetails().name shouldBe "Season 1"
+            MovieResponse(movie("Alien")).toDetails().name shouldBe "Alien"
         }
 
         test("versions are named by their edition, and extras by their type") {

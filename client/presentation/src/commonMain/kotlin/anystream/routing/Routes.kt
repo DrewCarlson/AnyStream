@@ -196,6 +196,14 @@ sealed class Routes {
         override val path: String = "settings/playback"
     }
 
+    data object HomeSettings : Routes() {
+        override val path: String = "settings/home"
+    }
+
+    data object SubtitleSettings : Routes() {
+        override val path: String = "settings/subtitles"
+    }
+
     companion object {
         val LOGIN_STACK = listOf(Welcome, Login)
 
@@ -219,6 +227,7 @@ sealed class Routes {
                 Downloads,
                 History,
                 Home,
+                HomeSettings,
                 is Library,
                 is MusicPlaylist,
                 MusicPlaylists,
@@ -234,6 +243,7 @@ sealed class Routes {
                 Profiles,
                 is ReadBook,
                 Search,
+                SubtitleSettings,
                 Stats,
                 -> false
             }

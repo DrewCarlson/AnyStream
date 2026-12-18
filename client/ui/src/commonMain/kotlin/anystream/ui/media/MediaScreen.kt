@@ -17,27 +17,42 @@
  */
 package anystream.ui.media
 
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.rounded.SearchOff
+import androidx.compose.material.icons.rounded.VideoLibrary
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import anystream.models.CollectionId
 import anystream.models.MediaLinkId
@@ -47,32 +62,32 @@ import anystream.models.api.SeasonResponse
 import anystream.models.api.TvShowResponse
 import anystream.presentation.media.MediaDetailsModel
 import anystream.presentation.media.MediaScreenModel
-import anystream.presentation.model.MenuOptionModel
 import anystream.ui.collection.CollectionPicker
 import anystream.ui.components.BackButton
-import anystream.ui.components.StatusScreen
+import anystream.ui.components.EmptyState
+import anystream.ui.components.ErrorState
+import anystream.ui.components.SectionHeader
 import anystream.ui.components.navigationBarHeight
 import anystream.ui.playlist.PlaylistPicker
 import anystream.ui.prepared.PreparedVersions
 import anystream.ui.problem.ProblemDialog
 import anystream.ui.subtitles.SubtitleFinderSheet
-import anystream.ui.util.LocalKeyFocus
-import anystream.ui.util.TV_MARGIN
+import anystream.ui.theme.Space
+import anystream.ui.theme.colors
 import anystream.ui.util.WindowSize
 import anystream.ui.util.hasWideDetails
-import anystream.ui.util.keepsFocus
 import anystream.ui.util.rememberLinkSharing
 import anystream.ui.util.screenEndMargin
-import anystream.ui.util.takesFocus
+import anystream.ui.util.screenMargin
 import anystream.ui.util.windowSize
 import kotlinx.coroutines.launch
 
 /** Keeps lines readable and the play button close to its episode on large windows. */
 internal fun Modifier.contentWidth(): Modifier = widthIn(max = 1200.dp).fillMaxWidth()
 
-internal val SecondaryTextColor = Color(0xB3FFFFFF)
+internal val SecondaryTextColor = colors.onSurfaceVariant
 
-internal val CardColor = Color(0xFF35383F)
+internal val CardColor = colors.surfaceContainerHighest
 
 @Composable
 fun MediaScreen(
@@ -103,40 +118,37 @@ fun MediaScreen(
         }
 
         MediaScreenModel.Loading -> {
-            MediaStatusScreen(onBackClick = onBackClick, modifier = modifier)
+            MediaStatus(onBackClick, modifier) { MediaSkeleton() }
         }
 
         MediaScreenModel.NotFound -> {
-            MediaStatusScreen(
-                onBackClick = onBackClick,
-                modifier = modifier,
-                message = "This title was removed or isn't shared with you.",
-            )
+            MediaStatus(onBackClick, modifier) {
+                EmptyState(
+                    message = "This title was removed or isn't shared with you.",
+                    icon = Icons.Rounded.SearchOff,
+                    actionLabel = "Go back",
+                    onAction = onBackClick,
+                )
+            }
         }
 
         is MediaScreenModel.LoadingFailed -> {
-            MediaStatusScreen(
-                onBackClick = onBackClick,
-                modifier = modifier,
-                message = "Couldn't load this title.",
-                onRetry = model.onRetry,
-            )
+            MediaStatus(onBackClick, modifier) { ErrorState("Couldn't load this title.", model.onRetry) }
         }
     }
 }
 
 @Composable
-private fun MediaStatusScreen(
+private fun MediaStatus(
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
-    message: String? = null,
-    onRetry: (() -> Unit)? = null,
+    content: @Composable () -> Unit,
 ) {
     Box(modifier = modifier) {
-        StatusScreen(message = message, onRetry = onRetry)
+        content()
         BackButton(
             onClick = onBackClick,
-            modifier = Modifier.padding(WindowInsets.statusBars.asPaddingValues()),
+            modifier = Modifier.padding(WindowInsets.statusBars.asPaddingValues()).padding(Space.xxs),
         )
     }
 }
@@ -202,8 +214,8 @@ private fun MediaDetails(
         LazyColumn(
             modifier = Modifier.fillMaxSize().focusRequester(list),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(20.dp),
-            contentPadding = PaddingValues(bottom = 24.dp + navigationBarHeight()),
+            verticalArrangement = Arrangement.spacedBy(Space.m),
+            contentPadding = PaddingValues(bottom = Space.l + navigationBarHeight()),
         ) {
             item(key = "header") {
                 MediaHeader(
@@ -218,7 +230,7 @@ private fun MediaDetails(
             }
 
             if (!isWide && details.hasSummary) {
-                item(key = "summary") { MediaSummary(details, contentModifier.padding(start = 16.dp, end = screenEndMargin)) }
+                item(key = "summary") { MediaSummary(details, contentModifier.padding(start = screenMargin, end = screenEndMargin)) }
             }
 
             if (model.response is SeasonResponse) {
@@ -239,26 +251,17 @@ private fun MediaDetails(
             }
         }
 
-        val buttonModifier = Modifier
-            .padding(WindowInsets.statusBars.asPaddingValues())
-            .padding(if (LocalKeyFocus.current.isTelevision) TV_MARGIN else 4.dp)
-            .focusProperties { down = list }
-        val background = Modifier.background(MaterialTheme.colorScheme.background.copy(alpha = 0.6f), CircleShape)
-        BackButton(onClick = onBackClick, modifier = buttonModifier.then(background))
-        OptionsMenu(
-            model.menuOptions + MenuOptionModel("Report a problem", model.onReportProblem),
-            Modifier
-                .align(Alignment.TopEnd)
-                .then(buttonModifier)
-                .padding(end = screenEndMargin - 16.dp)
-                .then(background),
+        BackButton(
+            onClick = onBackClick,
+            modifier = Modifier
+                .padding(WindowInsets.statusBars.asPaddingValues())
+                .padding(Space.xxs)
+                .focusProperties { down = list }
+                .background(MaterialTheme.colorScheme.background.copy(alpha = 0.6f), CircleShape),
         )
         SnackbarHost(snackbarState, Modifier.align(Alignment.BottomCenter).padding(bottom = navigationBarHeight()))
     }
 }
-
-private val MediaDetailsModel.hasSummary: Boolean
-    get() = tagline != null || overview.isNotBlank() || credits.isNotEmpty()
 
 private class Section(
     val key: String,
@@ -270,7 +273,7 @@ private fun SectionColumn(
     sections: List<Section>,
     modifier: Modifier = Modifier,
 ) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(20.dp)) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(Space.m)) {
         sections.forEach { section -> key(section.key) { section.content() } }
     }
 }
@@ -288,7 +291,7 @@ private fun sections(
             add(
                 Section("seasons") {
                     if (model.seasons.isEmpty()) {
-                        SectionTitle("No seasons available")
+                        EmptyState("No seasons in your library yet.", Icons.Rounded.VideoLibrary)
                     } else {
                         SeasonRow(model.seasons, model.userStates, onMetadataClick)
                     }
@@ -306,11 +309,11 @@ private fun sections(
                 },
             )
         }
-        if (details.bonusFiles.isNotEmpty()) {
-            add(Section("extras") { ExtrasRow(details.bonusFiles, onPlayClick) })
-        }
         if (details.people.isNotEmpty()) {
             add(Section("people") { PeopleRow(details.people, onPersonClick) })
+        }
+        if (details.bonusFiles.isNotEmpty()) {
+            add(Section("extras") { ExtrasRow(details.bonusFiles, onPlayClick) })
         }
         details.collection?.let { add(Section("collection") { TitleRow(it, model.userStates, onMetadataClick) }) }
         if (model.collections.isNotEmpty()) add(Section("collections") { CollectionRow(model.collections, onCollectionClick) })
@@ -335,14 +338,10 @@ private fun LazyListScope.episodes(
     modifier: Modifier = Modifier,
 ) {
     item(key = "episodes") {
-        SectionTitle(
-            text = when (val count = model.episodes.size) {
-                0 -> "No episodes available"
-                1 -> "1 Episode"
-                else -> "$count Episodes"
-            },
-            modifier = modifier,
-        )
+        when (val count = model.episodes.size) {
+            0 -> EmptyState("No episodes in your library yet.", Icons.Rounded.VideoLibrary)
+            else -> SectionHeader(if (count == 1) "1 episode" else "$count episodes", modifier)
+        }
     }
     items(model.episodes, key = { it.episode.id.value }) { item ->
         EpisodeRow(
@@ -354,47 +353,4 @@ private fun LazyListScope.episodes(
             modifier = modifier,
         )
     }
-}
-
-@Composable
-private fun OptionsMenu(
-    options: List<MenuOptionModel>,
-    modifier: Modifier = Modifier,
-) {
-    var isOpen by remember { mutableStateOf(false) }
-    Box(modifier) {
-        IconButton(onClick = { isOpen = true }) {
-            Icon(Icons.Default.MoreVert, contentDescription = "More options")
-        }
-        DropdownMenu(expanded = isOpen, onDismissRequest = { isOpen = false }, containerColor = CardColor) {
-            options.forEachIndexed { index, option ->
-                DropdownMenuItem(
-                    text = { Text(option.label) },
-                    onClick = {
-                        isOpen = false
-                        option.onClick()
-                    },
-                    modifier = Modifier.takesFocus(index == 0),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-internal fun ExpandableText(overview: String) {
-    var isExpanded by remember { mutableStateOf(false) }
-
-    Text(
-        text = overview,
-        modifier = Modifier
-            .padding(vertical = 12.dp)
-            .widthIn(max = 800.dp)
-            .keepsFocus()
-            .clickable(onClickLabel = if (isExpanded) "Show less" else "Show more") { isExpanded = !isExpanded }
-            .animateContentSize(tween(150)),
-        style = MaterialTheme.typography.bodyLarge,
-        maxLines = if (isExpanded) Int.MAX_VALUE else 3,
-        overflow = TextOverflow.Ellipsis,
-    )
 }

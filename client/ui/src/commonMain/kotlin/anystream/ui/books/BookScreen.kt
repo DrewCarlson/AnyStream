@@ -21,7 +21,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
@@ -30,30 +29,21 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.MenuBook
-import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.automirrored.rounded.MenuBook
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusRestorer
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import anystream.models.LibraryId
@@ -67,15 +57,22 @@ import anystream.presentation.books.progressLabel
 import anystream.presentation.books.seriesLabel
 import anystream.presentation.books.summary
 import anystream.presentation.downloads.formatBytes
-import anystream.ui.components.MediaImage
 import anystream.ui.components.MessageBar
+import anystream.ui.components.POSTER_ASPECT_RATIO
+import anystream.ui.components.RoundIconButton
+import anystream.ui.components.SectionHeader
 import anystream.ui.components.navigationBarHeight
 import anystream.ui.media.SecondaryTextColor
 import anystream.ui.media.contentWidth
+import anystream.ui.music.CoverHeader
+import anystream.ui.music.CoverPageSkeleton
+import anystream.ui.music.HeaderButton
+import anystream.ui.music.HeaderLink
 import anystream.ui.music.MusicDetails
-import anystream.ui.util.LocalImageProvider
-import anystream.ui.util.focusHighlight
+import anystream.ui.theme.Space
 import anystream.ui.util.keepsFocus
+import anystream.ui.util.screenEndMargin
+import anystream.ui.util.screenMargin
 import anystream.ui.util.scrollsWithKeys
 import anystream.ui.util.windowSize
 
@@ -93,35 +90,40 @@ internal fun BookScreen(
     val showsEpub = epubContent() != null
     val canRead = { file: BookFile -> file.format == BookFormat.COMIC || (file.format == BookFormat.EPUB && showsEpub) }
     Box(modifier) {
-        MusicDetails(model.state, "book", onBackClick) { content ->
+        MusicDetails(
+            state = model.state,
+            name = "book",
+            onBackClick = onBackClick,
+            loading = { CoverPageSkeleton(POSTER_ASPECT_RATIO) },
+        ) { content ->
             val onOutsideClick = { file: BookFile -> model.onOpenFile(file.mediaLinkId, uriHandler::openUri) }
             val onFileClick = { file: BookFile ->
                 if (canRead(file)) onReadClick(content.book.id, file.mediaLinkId) else onOutsideClick(file)
             }
             LazyColumn(
                 modifier = Modifier.contentWidth(),
-                contentPadding = PaddingValues(bottom = 24.dp + navigationBarHeight()),
+                contentPadding = PaddingValues(bottom = Space.l + navigationBarHeight()),
             ) {
                 item(key = "book") {
                     BookHeader(content, canRead, onFileClick, onSeriesClick, model.onFinishedChange)
                 }
                 if (content.description.isNotEmpty()) {
                     item(key = "description") {
-                        Text(content.description, Modifier.scrollsWithKeys().padding(horizontal = 16.dp, vertical = 8.dp))
+                        Text(content.description, Modifier.scrollsWithKeys().padding(horizontal = screenMargin, vertical = Space.xs))
                     }
                 }
-                item(key = "files") { SectionTitle("Files") }
+                item(key = "files") { SectionHeader("Files") }
                 items(content.files, key = { it.mediaLinkId.value }) { file ->
                     FileRow(file, canRead(file), onClick = { onFileClick(file) }, onOutsideClick = { onOutsideClick(file) })
                 }
                 if (content.series.size > 1) {
-                    item(key = "series") { SectionTitle("More of ${content.book.series.orEmpty()}") }
+                    item(key = "series") { SectionHeader("More of ${content.book.series.orEmpty()}") }
                     item(key = "series books") {
                         val size = windowSize
                         LazyRow(
                             modifier = Modifier.focusRestorer(),
                             horizontalArrangement = Arrangement.spacedBy(size.cardSpacing),
-                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            contentPadding = PaddingValues(start = screenMargin, end = screenEndMargin),
                         ) {
                             items(content.series, key = { it.id.value }) { book ->
                                 BookCard(
@@ -141,15 +143,6 @@ internal fun BookScreen(
 }
 
 @Composable
-private fun SectionTitle(text: String) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.titleMedium,
-        modifier = Modifier.padding(start = 16.dp, top = 16.dp, bottom = 8.dp).semantics { heading() },
-    )
-}
-
-@Composable
 private fun BookHeader(
     content: BookResponse,
     canRead: (BookFile) -> Boolean,
@@ -158,66 +151,44 @@ private fun BookHeader(
     onFinishedChange: (Boolean) -> Unit,
 ) {
     val book = content.book
-    val images = LocalImageProvider.current
-    FlowRow(
-        modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(20.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        itemVerticalAlignment = Alignment.CenterVertically,
-    ) {
-        MediaImage(
-            urls = remember(book.coverId) { listOfNotNull(book.coverId?.let { images.url("poster", it, 600) }) },
-            title = "",
-            modifier = Modifier.size(160.dp, 240.dp).clip(RoundedCornerShape(6.dp)),
-        )
-        Column {
-            Text(book.title, style = MaterialTheme.typography.headlineMedium, modifier = Modifier.semantics { heading() })
-            book.author?.let { Text(it, style = MaterialTheme.typography.titleMedium) }
-            val series = book.series
-            val libraryId = content.libraryId
-            if (series != null && libraryId != null) {
-                TextButton(
-                    onClick = { onSeriesClick(libraryId, series) },
-                    contentPadding = PaddingValues(0.dp),
-                    modifier = Modifier.keepsFocus(),
-                ) {
-                    Text(book.seriesLabel.orEmpty())
-                }
+    CoverHeader(book.coverId, book.title, coverRatio = POSTER_ASPECT_RATIO) { textAlign ->
+        book.author?.let { Text(it, style = MaterialTheme.typography.titleLarge, textAlign = textAlign) }
+        val series = book.series
+        val libraryId = content.libraryId
+        if (series != null && libraryId != null) {
+            HeaderLink(book.seriesLabel.orEmpty(), onClick = { onSeriesClick(libraryId, series) })
+        }
+        val facts = listOfNotNull(content.summary().ifEmpty { null }, book.progressLabel).joinToString(" · ")
+        Text(facts, color = SecondaryTextColor, style = MaterialTheme.typography.bodyMedium, textAlign = textAlign)
+        Row(
+            modifier = Modifier.padding(top = Space.s),
+            horizontalArrangement = Arrangement.spacedBy(Space.s),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // The one that was read last, or else the best one.
+            val file = content.files.find { it.mediaLinkId == book.progress?.mediaLinkId } ?: content.files.firstOrNull()
+            if (file != null) {
+                val canReadFile = canRead(file)
+                val isStarted = book.progress?.isFinished == false
+                HeaderButton(
+                    label = if (!canReadFile) {
+                        "Open in another app"
+                    } else if (isStarted) {
+                        "Continue"
+                    } else {
+                        "Read"
+                    },
+                    icon = if (canReadFile) Icons.AutoMirrored.Rounded.MenuBook else Icons.AutoMirrored.Rounded.OpenInNew,
+                    onClick = { onFileClick(file) },
+                )
             }
-            Text(content.summary(), color = SecondaryTextColor, style = MaterialTheme.typography.bodyMedium)
-            book.progressLabel?.let { Text(it, color = SecondaryTextColor, style = MaterialTheme.typography.bodyMedium) }
-            FlowRow(
-                modifier = Modifier.padding(top = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                // The one that was read last, or else the best one.
-                val file = content.files.find { it.mediaLinkId == book.progress?.mediaLinkId } ?: content.files.firstOrNull()
-                if (file != null) {
-                    val canReadFile = canRead(file)
-                    Button(
-                        onClick = { onFileClick(file) },
-                        colors = ButtonDefaults.buttonColors(contentColor = Color.White),
-                        modifier = Modifier.focusHighlight(isFirst = true),
-                    ) {
-                        Icon(
-                            if (canReadFile) Icons.AutoMirrored.Filled.MenuBook else Icons.AutoMirrored.Filled.OpenInNew,
-                            contentDescription = null,
-                            modifier = Modifier.size(20.dp),
-                        )
-                        val isStarted = book.progress?.isFinished == false
-                        Text(
-                            text = if (!canReadFile) "Open in another app" else if (isStarted) "Continue" else "Read",
-                            modifier = Modifier.padding(start = 8.dp),
-                        )
-                    }
-                }
-                val isFinished = book.progress?.isFinished == true
-                OutlinedButton(
-                    onClick = { onFinishedChange(!isFinished) },
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
-                    modifier = Modifier.focusHighlight(),
-                ) { Text(if (isFinished) "Mark as unread" else "Mark as read") }
-            }
+            val isFinished = book.progress?.isFinished == true
+            RoundIconButton(
+                icon = if (isFinished) Icons.Rounded.CheckCircle else Icons.Outlined.CheckCircle,
+                label = if (isFinished) "Mark as unread" else "Mark as read",
+                onClick = { onFinishedChange(!isFinished) },
+                isFirst = file == null,
+            )
         }
     }
 }
@@ -236,7 +207,7 @@ private fun FileRow(
                 .keepsFocus()
                 .clickable(onClickLabel = if (canRead) "Read" else "Open in another app", role = Role.Button, onClick = onClick)
                 .heightIn(min = 48.dp)
-                .padding(horizontal = 16.dp, vertical = 6.dp),
+                .padding(horizontal = screenMargin, vertical = Space.xs),
         ) {
             Text(file.name, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(
@@ -245,14 +216,16 @@ private fun FileRow(
                 color = SecondaryTextColor,
             )
         }
+        // Opening another file already gives it to an app.
         if (canRead) {
-            IconButton(onClick = onOutsideClick, modifier = Modifier.padding(end = 8.dp).keepsFocus()) {
-                if (file.format == BookFormat.COMIC) {
-                    Icon(Icons.Default.Download, contentDescription = "Download ${file.name}")
-                } else {
-                    Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = "Open ${file.name} in another app")
-                }
-            }
+            val isComic = file.format == BookFormat.COMIC
+            RoundIconButton(
+                icon = if (isComic) Icons.Rounded.Download else Icons.AutoMirrored.Rounded.OpenInNew,
+                label = if (isComic) "Download ${file.name}" else "Open ${file.name} in another app",
+                onClick = onOutsideClick,
+                modifier = Modifier.padding(end = Space.xs),
+                isFilled = false,
+            )
         }
     }
 }

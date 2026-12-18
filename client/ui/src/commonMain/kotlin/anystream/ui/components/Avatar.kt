@@ -27,6 +27,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -39,6 +40,7 @@ internal fun Avatar(
     size: Dp,
     modifier: Modifier = Modifier,
 ) {
+    val fontSize = with(LocalDensity.current) { (size * 0.45f).toSp() }
     val color = user?.avatarColor?.let { Color(0xFF000000 or it.rgb.toLong()) }
     Box(
         modifier = modifier
@@ -55,6 +57,8 @@ internal fun Avatar(
                 .orEmpty()
                 .uppercase(),
             color = Color.White,
+            fontSize = fontSize,
+            lineHeight = fontSize,
             fontWeight = FontWeight.SemiBold,
         )
     }

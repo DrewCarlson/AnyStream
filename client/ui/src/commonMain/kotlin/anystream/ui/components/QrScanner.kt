@@ -55,6 +55,7 @@ fun QrScanner(
 }
 
 internal const val CAMERA_DENIED = "Allow AnyStream to use the camera in the system settings to pair a device."
+internal const val CAMERA_UNAVAILABLE = "The camera can't be used at the moment."
 
 /** @param onError gets a message for the user when nothing can be scanned. */
 @Composable

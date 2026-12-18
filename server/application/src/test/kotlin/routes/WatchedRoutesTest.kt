@@ -42,6 +42,7 @@ import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
 import anystream.json
 import anystream.library.LibraryReader
+import anystream.metadata.core.MetadataImageStore
 import anystream.models.MediaKind
 import anystream.models.MetadataId
 import anystream.models.Permission
@@ -121,6 +122,7 @@ class WatchedRoutesTest :
                         audiobookDao,
                         bookDao,
                         PinnedRows(homeLayoutDao, collections, PlaylistDao(db), metadataDao, queries, reader),
+                        MetadataImageStore(FileSystems.getDefault().getPath("unused"), db),
                     ),
                     MediaRoutes(queries, metadataDao, WatchedStateService(streamService, states, watchedMediaDao), access),
                     LibraryRoutes(reader, mockk(), queries, mockk(), access),

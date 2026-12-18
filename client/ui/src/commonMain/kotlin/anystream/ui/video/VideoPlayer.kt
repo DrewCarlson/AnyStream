@@ -20,7 +20,8 @@ package anystream.ui.video
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -28,6 +29,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.backhandler.BackHandler
@@ -78,13 +80,18 @@ import anystream.presentation.subtitles.SubtitleFinderModel
 import anystream.presentation.subtitles.produceSubtitleFinder
 import anystream.ui.LocalAppGraph
 import anystream.ui.problem.ProblemDialog
+import anystream.ui.theme.Corners
+import anystream.ui.theme.Space
+import anystream.ui.theme.colors
 import anystream.ui.together.PlayOffer
 import anystream.ui.together.TogetherSheet
+import anystream.ui.util.ComposePlatform
 import anystream.ui.util.EnableFullscreen
 import anystream.ui.util.FocusRings
 import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.PLAYER_CONTROLS_VISIBILITY
 import anystream.ui.util.asImageProvider
+import anystream.ui.util.composePlatform
 import anystream.ui.util.isScreenReaderOn
 import anystream.ui.util.isTelevision
 import kotlinx.coroutines.CancellationException
@@ -98,12 +105,18 @@ import kotlin.time.Duration.Companion.ZERO
 /** After seeking with a key. */
 private const val POSITION_VISIBILITY = 2 * 1000L
 
-/** Between the controls and what is above them. */
-private val CONTROLS_MARGIN = 12.dp
+/** Tapping again meanwhile seeks further. It is longer than [KEY_SEEK_DELAY]. */
+private const val TAP_SEEK_VISIBILITY = 800L
 
 private const val ARTWORK_WIDTH = 600
 
 private enum class Controls { NONE, POSITION, ALL }
+
+/** @property steps how often the position was moved since the hint appeared. */
+internal data class TapSeek(
+    val isForward: Boolean,
+    val steps: Int,
+)
 
 @Composable
 internal fun VideoPlayer(
@@ -169,7 +182,11 @@ private fun VideoPlayerContent(
     PlayerScreen(
         playerHandle = playerHandle,
         mediaLinkId = model.mediaLinkId,
-        title = media.item?.let { listOf(it.contentTitle) + it.subtitles }?.joinToString(" · "),
+        title = media.item?.contentTitle,
+        subtitle = media.item
+            ?.subtitles
+            ?.joinToString(" · ")
+            ?.ifEmpty { null },
         episodes = media.episodes,
         onClose = model.onClose,
         onPlayEpisode = playerViewModel::playEpisode,
@@ -218,6 +235,7 @@ private fun VideoPlayerContent(
  * @param continueWatching what else can be watched next.
  * @param subtitleFinder calls `onDone` when it has added subtitles.
  * @param onShowDevices for other players and users, null when the server doesn't know them.
+ * @param hasCenteredButtons for fingers, otherwise the buttons are below the position.
  * @param picture draws what [playerHandle] plays.
  */
 @Composable
@@ -234,6 +252,7 @@ internal fun PlayerScreen(
     modifier: Modifier = Modifier,
     onStartNext: (MediaLinkId) -> Unit = onPlayEpisode,
     onInput: () -> Unit = {},
+    subtitle: String? = null,
     continueWatching: List<MediaCardModel> = emptyList(),
     skipMode: SkipMode = SkipMode.BUTTON,
     subtitleFinder: @Composable (onDone: () -> Unit) -> SubtitleFinderModel = { SubtitleFinderModel() },
@@ -242,6 +261,7 @@ internal fun PlayerScreen(
     onReportProblem: (() -> Unit)? = null,
     isTelevision: Boolean = isTelevision(),
     isScreenReaderOn: Boolean = isScreenReaderOn(),
+    hasCenteredButtons: Boolean = !isTelevision && composePlatform != ComposePlatform.DESKTOP,
     picture: @Composable () -> Unit,
 ) {
     var requestedControls by remember { mutableStateOf(Controls.ALL) }
@@ -254,6 +274,8 @@ internal fun PlayerScreen(
     var isFindingSubtitles by remember(mediaLinkId) { mutableStateOf(false) }
     var dragged by remember { mutableStateOf<Float?>(null) }
     val keySeek = remember(mediaLinkId) { KeySeek() }
+    var tapSeek by remember(mediaLinkId) { mutableStateOf<TapSeek?>(null) }
+    var pointerType by remember { mutableStateOf(PointerType.Unknown) }
     val tracks by playerHandle.tracksFlow.collectAsState()
     val qualities by playerHandle.qualitiesFlow.collectAsState()
     val isNightModeOn by playerHandle.nightModeFlow.collectAsState()
@@ -288,8 +310,9 @@ internal fun PlayerScreen(
         if (hasEnded) requestedControls = Controls.ALL
     }
 
+    val currentOnInput by rememberUpdatedState(onInput)
     LaunchedEffect(interactions) {
-        if (interactions > 0) onInput()
+        if (interactions > 0) currentOnInput()
     }
 
     val isScrubbing = scrubbed != null
@@ -308,6 +331,13 @@ internal fun PlayerScreen(
         if (keySeek.target != null) {
             delay(KEY_SEEK_DELAY)
             keySeek.take()?.let(playerHandle::seekByUser)
+        }
+    }
+
+    LaunchedEffect(tapSeek) {
+        if (tapSeek != null) {
+            delay(TAP_SEEK_VISIBILITY)
+            tapSeek = null
         }
     }
 
@@ -365,6 +395,16 @@ internal fun PlayerScreen(
         onPlayEpisode(next.mediaLinkId)
         return true
     }
+
+    fun skip(isForward: Boolean) =
+        when {
+            // The keys have just chosen a position.
+            keySeek.target != null -> moveKeySeek(isForward)
+
+            isForward -> playerHandle.skipForward()
+
+            else -> playerHandle.skipBackward()
+        }
 
     fun onAction(
         action: PlayerAction,
@@ -425,11 +465,39 @@ internal fun PlayerScreen(
         }
     }
 
+    /** @param side of the picture, below zero for the left and above zero for the right third. */
+    fun onTap(
+        side: Int,
+        isDouble: Boolean,
+    ) {
+        val isForward = side > 0
+        val running = tapSeek?.takeIf { side != 0 && it.isForward == isForward }
+        when {
+            isDouble && pointerType == PointerType.Mouse -> {
+                isFullscreen = !isFullscreen
+            }
+
+            side != 0 && (isDouble || running != null) && !hasPanel -> {
+                // The first tap of a pair counts as well while the hint is shown.
+                val steps = if (isDouble && running != null) 2 else 1
+                repeat(steps) { moveKeySeek(isForward) }
+                if (keySeek.target == null) return
+                tapSeek = TapSeek(isForward, (running?.steps ?: 0) + steps)
+                if (requestedControls == Controls.NONE) requestedControls = Controls.POSITION
+            }
+
+            else -> {
+                requestedControls = if (requestedControls == Controls.ALL) Controls.NONE else Controls.ALL
+            }
+        }
+    }
+
     var playerCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     var smallPicture by remember { mutableStateOf<Rect?>(null) }
 
     // References to functions in here equal each other, whatever they have captured.
     val currentOnAction by rememberUpdatedState { action: PlayerAction, isRepeat: Boolean -> onAction(action, isRepeat) }
+    val currentOnTap by rememberUpdatedState { side: Int, isDouble: Boolean -> onTap(side, isDouble) }
     val keys = remember { PlayerKeys { action, isRepeat -> currentOnAction(action, isRepeat) } }
 
     Box(
@@ -461,9 +529,11 @@ internal fun PlayerScreen(
             .then(
                 if (isPlaying && playerState.isActive) Modifier.keepScreenOn() else Modifier,
             ).pointerInput(Unit) {
-                detectTapGestures {
-                    requestedControls = if (requestedControls == Controls.ALL) Controls.NONE else Controls.ALL
-                }
+                fun sideOf(tap: Offset) = (tap.x * 3 / size.width).toInt() - 1
+                detectTapGestures(
+                    onDoubleTap = { currentOnTap(sideOf(it), true) },
+                    onTap = { currentOnTap(sideOf(it), false) },
+                )
             }.pointerInput(Unit) {
                 var lastPosition: Offset? = null
                 awaitPointerEventScope {
@@ -474,6 +544,7 @@ internal fun PlayerScreen(
                         when (event.type) {
                             PointerEventType.Press -> {
                                 usesKeys = false
+                                pointerType = change.type
                                 interactions++
                             }
 
@@ -513,7 +584,8 @@ internal fun PlayerScreen(
         }
 
         if (playerState == PlayerHandle.State.BUFFERING && !isInPictureInPicture && !isUpNext) {
-            CircularProgressIndicator(color = Color.White)
+            // Around the button in the middle.
+            CircularProgressIndicator(Modifier.size(if (hasCenteredButtons) 88.dp else 48.dp), color = Color.White, strokeWidth = 3.dp)
         }
 
         errorMessage?.takeUnless { isChoosingTracks || isInPictureInPicture }?.let { message ->
@@ -522,7 +594,7 @@ internal fun PlayerScreen(
                 Button(
                     onClick = playerHandle::retry,
                     modifier = Modifier.focusRequester(retryFocus).focusBorder(ButtonDefaults.shape),
-                ) { Text("Retry", color = Color.White) }
+                ) { Text("Try again", color = Color.White) }
                 // Another audio track, a lower quality or the original sound can work.
                 if (tracks.hasChoice || qualities.options.isNotEmpty() || isNightModeOn != null) {
                     OutlinedButton(onClick = { isChoosingTracks = true }, modifier = Modifier.focusBorder(ButtonDefaults.shape)) {
@@ -535,7 +607,7 @@ internal fun PlayerScreen(
                     }
                 }
                 OutlinedButton(onClick = onClose, modifier = Modifier.focusBorder(ButtonDefaults.shape)) {
-                    Text("Close", color = Color.White)
+                    Text(CLOSE_PLAYER, color = Color.White)
                 }
             }
         }
@@ -590,14 +662,29 @@ internal fun PlayerScreen(
             )
         }
 
+        PlayerCenterButtons(
+            playerHandle = playerHandle,
+            episodes = episodes,
+            isVisible = hasCenteredButtons && controls == Controls.ALL,
+            playFocus = playFocus,
+            onSkip = { skip(it) },
+            onPlayEpisode = onPlayEpisode,
+        )
+
+        if (controls != Controls.NONE) {
+            tapSeek?.let { SeekHint(it, Modifier.align(if (it.isForward) AbsoluteAlignment.CenterRight else AbsoluteAlignment.CenterLeft)) }
+        }
+
         PlayerTopBar(
             title = title,
+            subtitle = subtitle,
             isVisible = controls == Controls.ALL,
             isTelevision = isTelevision,
             onShowOptions = { isChoosingTracks = true },
             onShowDevices = onShowDevices,
             onClose = onClose,
-            onReportProblem = onReportProblem,
+            isFullscreen = isFullscreen,
+            onToggleFullscreen = { isFullscreen = !isFullscreen }.takeIf { !isTelevision && composePlatform == ComposePlatform.DESKTOP },
             modifier = Modifier.align(Alignment.TopCenter),
         )
 
@@ -606,7 +693,7 @@ internal fun PlayerScreen(
             playerHandle = playerHandle,
             episodes = episodes,
             isVisible = controls != Controls.NONE,
-            areButtonsVisible = areButtonsVisible,
+            areButtonsVisible = areButtonsVisible && !hasCenteredButtons,
             isTelevision = isTelevision,
             scrubbed = scrubbed,
             focus = focus,
@@ -619,20 +706,11 @@ internal fun PlayerScreen(
                 keySeek.take()
                 playerHandle.seekToPercent(it)
             },
-            onSkip = { isForward ->
-                when {
-                    // The keys have just chosen a position.
-                    keySeek.target != null -> moveKeySeek(isForward)
-
-                    isForward -> playerHandle.skipForward()
-
-                    else -> playerHandle.skipBackward()
-                }
-            },
+            onSkip = { skip(it) },
             onPlayEpisode = onPlayEpisode,
             modifier = Modifier.align(Alignment.BottomCenter).onSizeChanged {
                 // Without the buttons it is lower for a moment, nothing has to move for that.
-                if (controls == Controls.ALL && it.height > 0) controlsHeight = with(density) { it.height.toDp() } + CONTROLS_MARGIN
+                if (controls == Controls.ALL && it.height > 0) controlsHeight = with(density) { it.height.toDp() }
             },
         )
 
@@ -659,6 +737,12 @@ internal fun PlayerScreen(
                 onSelectSleep = sleepTimer::choose,
                 onClose = { closeOptions() },
                 onFindSubtitles = { isFindingSubtitles = true },
+                onReportProblem = onReportProblem?.let { report ->
+                    {
+                        closeOptions()
+                        report()
+                    }
+                },
             )
         }
     }
@@ -716,11 +800,12 @@ private fun PlayerPanel(
 ) {
     Column(
         modifier = modifier
-            .padding(26.dp)
-            .background(Color.Black.copy(alpha = .8f), RoundedCornerShape(12.dp))
-            .padding(20.dp),
+            .padding(Space.l)
+            .background(colors.surfaceContainer, Corners.large)
+            .verticalScroll(rememberScrollState())
+            .padding(Space.l),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(20.dp),
+        verticalArrangement = Arrangement.spacedBy(Space.l),
     ) {
         Text(
             text = message,

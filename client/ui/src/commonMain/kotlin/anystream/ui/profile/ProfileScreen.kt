@@ -1,6 +1,6 @@
 /*
  * AnyStream
- * Copyright (C) 2025 AnyStream Maintainers
+ * Copyright (C) 2026 AnyStream Maintainers
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Affero General Public License as published by
@@ -17,13 +17,28 @@
  */
 package anystream.ui.profile
 
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material.icons.rounded.QrCodeScanner
+import androidx.compose.material.icons.rounded.Subtitles
+import androidx.compose.material.icons.rounded.SwitchAccount
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Badge
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -34,180 +49,124 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.ColorFilter
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import anystream.presentation.newepisodes.toBadge
 import anystream.presentation.profile.ProfileScreenModel
 import anystream.ui.components.Avatar
 import anystream.ui.components.isQrScannerSupported
-import anystream.ui.generated.resources.*
+import anystream.ui.settings.ActionRow
+import anystream.ui.settings.NavigationRow
+import anystream.ui.settings.SettingsGroup
+import anystream.ui.theme.Space
 import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.arrowKeys
-import anystream.ui.util.keepsFocus
 import anystream.ui.util.listWidth
 import anystream.ui.util.takesFocus
-import org.jetbrains.compose.resources.DrawableResource
-import org.jetbrains.compose.resources.painterResource
 
 @Composable
 fun ProfileScreen(
     model: ProfileScreenModel,
     modifier: Modifier = Modifier,
 ) {
-    var isLoggingOut by rememberSaveable { mutableStateOf(false) }
+    var isSigningOut by rememberSaveable { mutableStateOf(false) }
     Column(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .listWidth(),
+            .listWidth()
+            .padding(bottom = Space.l),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 12.dp, bottom = 10.dp)
-                .padding(horizontal = 24.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(20.dp),
-        ) {
-            Avatar(model.user, size = 28.dp)
-
-            Column {
-                Text(
-                    text = model.user?.displayName.orEmpty(),
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.semantics { heading() },
+        SettingsGroup(title = null) {
+            UserHeader(model)
+            NavigationRow("Switch profile", model.onSwitchProfileClicked, icon = Icons.Rounded.SwitchAccount, isFirst = true)
+        }
+        SettingsGroup("Your library") {
+            if (model.newEpisodesCount != null) {
+                NavigationRow(
+                    label = "New episodes",
+                    onClick = model.onNewEpisodesClicked,
+                    icon = Icons.Rounded.Notifications,
+                    badge = model.newEpisodesCount.toBadge(),
                 )
-                listOfNotNull(model.user?.takeUnless { it.isManaged }?.username, model.serverUrl).forEach { detail ->
-                    Text(
-                        text = detail,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+            }
+            NavigationRow("Playlists", model.onPlaylistsClicked, icon = Icons.AutoMirrored.Rounded.PlaylistPlay)
+            NavigationRow("History", model.onHistoryClicked, icon = Icons.Rounded.History)
+            model.onDownloadsClicked?.let { onClick ->
+                NavigationRow(
+                    label = "Downloads",
+                    onClick = onClick,
+                    icon = Icons.Rounded.Download,
+                    value = model.downloadCount.takeIf { it > 0 }?.toString(),
+                )
             }
         }
-
-        ProfileOption(
-            label = "Switch profile",
-            icon = Res.drawable.ic_curved_profile,
-            onClick = model.onSwitchProfileClicked,
-            isFirst = true,
-        )
-        ProfileOption(
-            label = "Account",
-            icon = Res.drawable.ic_curved_password,
-            onClick = model.onAccountClicked,
-        )
-        model.onDownloadsClicked?.let { onClick ->
-            ProfileOption(
-                label = "Downloads",
-                icon = Res.drawable.ic_download,
-                onClick = onClick,
+        SettingsGroup("You") {
+            NavigationRow("Account", model.onAccountClicked, icon = Icons.Rounded.Person)
+            NavigationRow("Home screen", model.onHomeSettingsClicked, icon = Icons.Rounded.Home)
+            NavigationRow("Playback", model.onPlaybackSettingsClicked, icon = Icons.Rounded.PlayCircle)
+            NavigationRow("Subtitles", model.onSubtitleSettingsClicked, icon = Icons.Rounded.Subtitles)
+        }
+        SettingsGroup(title = null) {
+            if (isQrScannerSupported() && !LocalKeyFocus.current.isTelevision) {
+                NavigationRow("Pair a device", model.onPairDeviceClicked, icon = Icons.Rounded.QrCodeScanner)
+            }
+            NavigationRow("Problem reports", model.onProblemReportsClicked, icon = Icons.Rounded.Flag)
+            ActionRow(
+                label = if (model.isLoggingOut) "Signing out…" else "Sign out",
+                onClick = { if (model.downloadCount > 0 && !model.isLoggingOut) isSigningOut = true else model.onLogoutClicked() },
+                icon = Icons.AutoMirrored.Rounded.Logout,
             )
         }
-        if (model.newEpisodesCount != null) {
-            ProfileOption(
-                label = "New episodes",
-                icon = Res.drawable.ic_episode,
-                onClick = model.onNewEpisodesClicked,
-                badge = model.newEpisodesCount.toBadge(),
-            )
-        }
-        ProfileOption(
-            label = "History",
-            icon = Res.drawable.ic_curved_activity,
-            onClick = model.onHistoryClicked,
-        )
-        ProfileOption(
-            label = "Playlists",
-            icon = Res.drawable.ic_menu,
-            onClick = model.onPlaylistsClicked,
-        )
-        ProfileOption(
-            label = "Playback",
-            icon = Res.drawable.ic_curved_settings,
-            onClick = model.onPlaybackSettingsClicked,
-        )
-        ProfileOption(
-            label = "Problem reports",
-            icon = Res.drawable.ic_message,
-            onClick = model.onProblemReportsClicked,
-        )
-        if (isQrScannerSupported() && !LocalKeyFocus.current.isTelevision) {
-            ProfileOption(
-                label = "Pair Device",
-                icon = Res.drawable.ic_curved_scan,
-                onClick = model.onPairDeviceClicked,
-            )
-        }
-        ProfileOption(
-            label = if (model.isLoggingOut) "Logging out…" else "Logout",
-            icon = Res.drawable.ic_curved_logout,
-            onClick = { if (model.downloadCount > 0 && !model.isLoggingOut) isLoggingOut = true else model.onLogoutClicked() },
-        )
     }
-    if (isLoggingOut) {
+    if (isSigningOut) {
         AlertDialog(
-            onDismissRequest = { isLoggingOut = false },
+            onDismissRequest = { isSigningOut = false },
             modifier = Modifier.arrowKeys(),
-            title = { Text("Logout") },
+            title = { Text("Sign out?") },
             text = { Text("Your downloads are deleted from this device.") },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        isLoggingOut = false
+                        isSigningOut = false
                         model.onLogoutClicked()
                     },
-                ) { Text("Logout") }
+                ) { Text("Sign out") }
             },
             dismissButton = {
-                TextButton(onClick = { isLoggingOut = false }, modifier = Modifier.takesFocus()) { Text("Cancel") }
+                TextButton(onClick = { isSigningOut = false }, modifier = Modifier.takesFocus()) { Text("Cancel") }
             },
         )
     }
 }
 
 @Composable
-private fun ProfileOption(
-    label: String,
-    icon: DrawableResource,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    isFirst: Boolean = false,
-    badge: String? = null,
-) {
+private fun UserHeader(model: ProfileScreenModel) {
     Row(
-        modifier = modifier
-            .keepsFocus(isFirst)
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(vertical = 10.dp, horizontal = 24.dp)
-            .fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().padding(Space.m),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(20.dp),
+        horizontalArrangement = Arrangement.spacedBy(Space.m),
     ) {
-        Box(
-            modifier = Modifier.size(28.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Image(
-                painterResource(icon),
-                contentDescription = null,
-                modifier = Modifier.fillMaxHeight(),
-                colorFilter = ColorFilter.tint(MaterialTheme.colorScheme.onSurface),
-                alignment = Alignment.Center,
+        Avatar(model.user, size = 56.dp)
+        Column {
+            Text(
+                text = model.user?.displayName.orEmpty(),
+                style = MaterialTheme.typography.headlineSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.semantics { heading() },
             )
+            listOfNotNull(model.user?.takeUnless { it.isManaged }?.username, model.serverUrl).forEach { detail ->
+                Text(
+                    text = detail,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
         }
-
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyLarge,
-            fontWeight = FontWeight.SemiBold,
-        )
-        if (badge != null) Badge { Text(badge) }
     }
 }

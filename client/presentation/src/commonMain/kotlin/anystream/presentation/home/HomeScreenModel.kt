@@ -42,13 +42,11 @@ sealed interface HomeScreenModel : ScreenModel {
         val userStates: Map<MetadataId, UserMediaState> = emptyMap(),
         /** What can be continued and all of the above except [libraries] as rows of cards. */
         val sections: List<HomeSection> = emptyList(),
+        /** What the top of the screen shows, null when nothing fits. It is also in its row. */
+        val featured: MediaCardModel? = null,
         /** All rows in the order of the user, also hidden ones. Empty for older servers. */
         val rows: List<HomeRow> = emptyList(),
         val discovery: List<DiscoveryRow> = emptyList(),
-        /** Those that the user has added are removed when they are missing in the new list. */
-        val onRowsChange: (List<HomeRow>) -> Unit = {},
-        /** Null when the server can't choose. */
-        val onPlaySomething: (() -> Unit)? = null,
         val isRefreshing: Boolean = false,
         val onRefresh: () -> Unit = {},
         val onChange: (MediaCardAction.Change) -> Unit = {},

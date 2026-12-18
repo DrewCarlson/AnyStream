@@ -27,23 +27,24 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.StarOutline
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import anystream.models.PersonalRating
 import anystream.ui.components.BottomSheet
+import anystream.ui.components.MenuRow
+import anystream.ui.components.SheetTitle
+import anystream.ui.theme.Space
 import anystream.ui.util.takesFocus
 
 /** One star for every point, the choice closes it. */
@@ -59,14 +60,10 @@ internal fun RatingSheet(
         if (value != rating.value) onRate(value)
     }
     BottomSheet(onDismiss) {
-        Text(
-            text = "Rate $title",
-            style = MaterialTheme.typography.headlineSmall,
-            modifier = Modifier.padding(horizontal = 24.dp).semantics { heading() },
-        )
+        SheetTitle("Rate $title", rating.value?.let { "Your rating is $it of ${PersonalRating.MAX}." })
         Row(
             modifier = Modifier
-                .padding(horizontal = 16.dp, vertical = 12.dp)
+                .padding(horizontal = Space.m, vertical = Space.xs)
                 .widthIn(max = 480.dp)
                 .fillMaxWidth()
                 .selectableGroup(),
@@ -84,15 +81,15 @@ internal fun RatingSheet(
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        imageVector = if (value <= current) Icons.Filled.Star else Icons.Outlined.StarOutline,
+                        imageVector = if (value <= current) Icons.Rounded.Star else Icons.Outlined.StarOutline,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = MaterialTheme.colorScheme.run { if (value <= current) onSurface else onSurfaceVariant },
                     )
                 }
             }
         }
         if (rating.value != null) {
-            TextButton(onClick = { choose(null) }, modifier = Modifier.padding(horizontal = 12.dp)) { Text("Remove my rating") }
+            MenuRow("Remove rating", Icons.Rounded.Close, onClick = { choose(null) })
         }
     }
 }

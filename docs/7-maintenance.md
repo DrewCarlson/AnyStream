@@ -1,8 +1,8 @@
 # Backups and Maintenance
 
-Settings > Advanced shows the state of the server, its backups, its regular work, its
-[webhooks](8-api-and-webhooks.md#webhooks), its [plugins](9-plugins.md) and its log. It needs the permission
-"Configure the server", backups and plugins are only for administrators.
+Settings > Maintenance shows the state of the server, its backups, its tasks and its log, and leads to all settings of the
+server. It needs the permission "Configure the server", backups are only for administrators.
+[Webhooks](8-api-and-webhooks.md#webhooks) and [plugins](9-plugins.md) are in Settings > Integrations.
 
 ## Backups
 
@@ -44,7 +44,7 @@ them, or copy the folder to another computer regularly. Every file is complete a
 
 ### Restore a Backup
 
-1. Navigate to Settings > Advanced.
+1. Navigate to Settings > Maintenance.
 2. Click "Restore" next to the backup. The server checks it and updates it to the current version, without changing
    anything yet.
 3. Restart the server.
@@ -54,7 +54,7 @@ includes new limits of users, so check them afterwards. [API keys](8-api-and-web
 since the backup work again, until you revoke them once more. You can cancel the restore until you restart the server.
 
 The database from before is saved when the server starts. If the backup can't be used after all, the server continues
-with the database it had and tells you why in Settings > Advanced.
+with the database it had and tells you why in Settings > Maintenance.
 
 Backups of older versions of AnyStream can be restored, those of newer versions can't. To use a backup from another
 server, copy it to the folder `backups`. The file name has to end with `.db`.
@@ -79,7 +79,7 @@ existed don't know `.restore`: replace `anystream.db` with the backup, and delet
 
 ## Health
 
-Settings > Advanced checks the database, FFmpeg, the free space, all library folders and the backups, including
+Settings > Maintenance checks the database, FFmpeg, the free space, all library folders and the backups, including
 whether the last automatic one worked. A check without an answer after 5 seconds is shown as a problem, which is often
 a network drive that is gone.
 

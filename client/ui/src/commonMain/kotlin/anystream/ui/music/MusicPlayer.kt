@@ -327,6 +327,8 @@ class MusicPlayer(
                     queue.next == null -> null
                     else -> ::next
                 },
+                // The next file follows when the sleep timer has stopped at the end of one.
+                onPlayAtEnd = if (isBook) ::togglePlaying else null,
             ),
         )
     }

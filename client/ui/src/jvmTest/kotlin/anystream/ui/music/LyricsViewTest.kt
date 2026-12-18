@@ -30,7 +30,7 @@ import anystream.models.MusicPreferences
 import anystream.presentation.music.LyricsState
 import anystream.presentation.music.MusicSettings
 import anystream.ui.ScreenFixture
-import anystream.ui.settings.MusicSettingsRows
+import anystream.ui.settings.MusicSettingsGroup
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldContainExactly
@@ -97,9 +97,9 @@ class LyricsViewTest :
         test("the settings change one choice at a time") {
             val changes = mutableListOf<MusicPreferences>()
             ScreenFixture(isTelevision = false, hasTabs = false) {
-                Column { MusicSettingsRows(MusicSettings(MusicPreferences(), false, false, changes::add)) }
+                Column { MusicSettingsGroup(MusicSettings(MusicPreferences(), false, false, changes::add)) }
             }.use { screen ->
-                screen.click("Crossfade between tracks")
+                screen.click("Crossfade")
                 screen.click("4 seconds")
                 screen.click("Same loudness")
                 screen.click("Every album")

@@ -26,7 +26,6 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -51,6 +50,8 @@ import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import anystream.models.MediaMarker
 import anystream.models.MediaMarkerType
+import anystream.ui.theme.Corners
+import anystream.ui.theme.colors
 import anystream.util.formatted
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -132,10 +133,10 @@ internal fun SeekBar(
             },
     ) {
         val isActive = isFocused || scrubbed != null
-        val bar = Modifier.height(if (isActive) 8.dp else 6.dp)
-        Spacer(bar.fillMaxWidth().background(Color.White.copy(alpha = 0.3f)))
-        Spacer(bar.fillMaxWidth(buffered.coerceIn(0f, 1f)).background(Color.White.copy(alpha = 0.4f)))
-        Spacer(bar.fillMaxWidth(shown).background(Color.Red))
+        val bar = Modifier.height(if (isActive) 8.dp else 4.dp)
+        Spacer(bar.fillMaxWidth().background(Color.White.copy(alpha = 0.3f), Corners.full))
+        Spacer(bar.fillMaxWidth(buffered.coerceIn(0f, 1f)).background(Color.White.copy(alpha = 0.4f), Corners.full))
+        Spacer(bar.fillMaxWidth(shown).background(colors.primary, Corners.full))
         if (duration.isPositive()) {
             chapters.forEach { chapter ->
                 val start = (chapter.start / duration).toFloat()
@@ -149,7 +150,7 @@ internal fun SeekBar(
             Modifier
                 .offset(x = (maxWidth - handleSize) * shown)
                 .size(handleSize)
-                .background(Color.Red, CircleShape)
+                .background(colors.primary, CircleShape)
                 .then(if (isFocused) Modifier.border(3.dp, Color.White, CircleShape) else Modifier),
         )
         if (scrubbed != null && duration.isPositive()) {
@@ -195,8 +196,8 @@ private fun SeekPreview(
         modifier = modifier
             // Screen readers read the position of the bar.
             .clearAndSetSemantics {}
-            .clip(RoundedCornerShape(8.dp))
-            .background(Color(0xFF181A20))
+            .clip(Corners.small)
+            .background(colors.background)
             .widthIn(max = PREVIEW_WIDTH),
     ) {
         frameAt?.let { rememberPicture(position, it) }?.let { picture ->

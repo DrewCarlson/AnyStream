@@ -171,6 +171,21 @@ class MetadataImageStore(
         return out
     }
 
+    /** Which of the titles have a picture of this type, from anywhere. */
+    suspend fun findWithImage(
+        metadataIds: Collection<MetadataId>,
+        imageType: ImageType,
+    ): Set<MetadataId> {
+        if (metadataIds.isEmpty()) return emptySet()
+        return db
+            .selectDistinct(METADATA_IMAGE.METADATA_ID)
+            .from(METADATA_IMAGE)
+            .where(METADATA_IMAGE.METADATA_ID.`in`(metadataIds), METADATA_IMAGE.IMAGE_TYPE.eq(imageType.name))
+            .fetchAsync()
+            .await()
+            .mapNotNullTo(mutableSetOf()) { it.value1() }
+    }
+
     /** The picture that is shown, or the one with the [hash]. */
     suspend fun get(
         metadataId: MetadataId,

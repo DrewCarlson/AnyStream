@@ -117,8 +117,9 @@ MP3 files, can have a gap everywhere. While two tracks are loaded, they count as
 ## Audio and Subtitles
 
 Choose another audio track or subtitles in the options of the player. Your choice is remembered for the movie or the
-whole show. For everything else, set your languages in **Settings > Playback** or **Profile > Playback**: which audio you
-prefer, and whether subtitles are shown never, only for foreign parts, when the audio is in another language, or always.
+whole show. For everything else, set your languages under **Playback** and **Subtitles** in the settings of
+the web app or in the profile of the other apps: which audio you prefer, and whether subtitles are shown never, only for
+foreign parts, when the audio is in another language, or always.
 
 These subtitles can be shown:
 
@@ -126,8 +127,8 @@ These subtitles can be shown:
 - **Files** next to the video or in a `Subs` or `Subtitles` folder there, such as `Movie.en.srt`, `Movie.en.forced.srt` or
   `Subs/English.srt`. SRT, ASS, SSA and WebVTT files are supported.
 
-Choose the **size**, **color**, **background** and **position** of text subtitles in **Settings > Playback** of the web app
-or **Profile > Playback** of the other apps, for each device. On Android they can also follow the captioning settings of
+Choose the **size**, **color**, **background** and **position** of text subtitles in **Settings > Subtitles** of the web app
+or **Profile > Subtitles** of the other apps, for each device. On Android they can also follow the captioning settings of
 the system, except for the position. Image subtitles always look the way they were made.
 
 When text subtitles are too early or too late, move them with **Subtitle timing** in the options of the player, by up to a
@@ -142,9 +143,9 @@ Embedded text subtitles are extracted when they are first needed and kept in the
 
 With an API key of [OpenSubtitles.com](https://www.opensubtitles.com/en/consumers), missing subtitles can be found without
 leaving AnyStream. An administrator creates the key there and enters it in the web client under
-**Settings > Advanced > System settings**. The user name and the password of an account are optional, they allow more downloads per day.
+**Settings > Integrations**. The user name and the password of an account are optional, they allow more downloads per day.
 
-Everyone who can manage libraries then finds **Find subtitles…** in the options of the player and **Find Subtitles** in
+Everyone who can manage libraries then finds **Find subtitles…** in the options of the player and **Find subtitles** in
 the menu of a movie or an episode. The best results come first: those made for exactly this file, then those whose release name
 has the most in common with the file. What you download is shown at once in the running player and is available to everyone who
 can watch the file. It can be removed in the menu of the title.
@@ -337,7 +338,7 @@ the player tells that the server is busy and doesn't start; streams that are alr
 
 ## Limit Users
 
-Administrators limit what a user can stream in the web client under **Settings > Account & users**:
+Administrators limit what a user can stream in the web client under **Settings > Users**:
 
 - **Videos at a time.** Changing the quality or a track goes on with the same video and doesn't count again, a paused
   video does. When a device lost its connection, it can take a minute until its video no longer counts.
@@ -378,12 +379,12 @@ reverse proxy tells their address.
 A slow server can convert videos before somebody plays them. Playing them then needs hardly more than an original that
 isn't converted. Users who manage the library order these versions:
 
-- for a movie, a season, a show or an episode with "Prepare Versions" in the menu of its page, in all apps,
-- for everything you haven't watched of a library in **Settings > Prepared versions** of the web app. Titles that are added
+- for a movie, a season, a show or an episode with "Prepare versions" in the More menu of its page, in all apps,
+- for everything you haven't watched of a library in **Settings > Conversion** of the web app. Titles that are added
   later aren't included.
 
 The versions are converted one after the other in the background, and pause while the server converts a video that
-somebody watches or [downloads](#converted-downloads). In **Settings > Prepared versions** you see the progress, and
+somebody watches or [downloads](#converted-downloads). In **Settings > Conversion** you see the progress, and
 cancel, delete or repeat them. There you also choose the hours in which the server works on them, and the space they may
 use, which is 100 GB unless you change it.
 When it is used up, or the disk has hardly any space left, nothing more is converted until you delete some.
@@ -491,9 +492,11 @@ A video counts for the day on which you started it, in the time zone of your dev
 remove from your history is gone from your statistics too. Nobody else can open this page.
 
 **Administrators can see what you watch.** Everyone with the **Configure the server** permission sees under
-**Settings > Server** what is playing right now, how much and when every user watched, and the titles that were watched
-the most. What you remove from your history also disappears from these statistics, but
+**Settings > Dashboard** what is playing right now, and under **Settings > Activity and history** how much and when every
+user watched, and the titles that were watched the most. What you remove from your history also disappears from these statistics, but
 [backups](7-maintenance.md#backups) from before still contain it. Other users never see your history.
+
+Music isn't part of it: what you [listen to](2-library-management.md#music-1) is only shown to yourself.
 
 When an administrator [limits what you see](2-library-management.md#limiting-users), your history and your statistics
 leave out titles that are hidden, or that are gone from the library.

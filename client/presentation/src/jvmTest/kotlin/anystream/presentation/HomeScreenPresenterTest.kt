@@ -18,20 +18,18 @@
 package anystream.presentation
 
 import anystream.client.json
-import anystream.models.MediaLinkId
 import anystream.models.MetadataId
+import anystream.models.Movie
 import anystream.models.UserMediaState
 import anystream.models.api.Audiobook
 import anystream.models.api.AudiobookProgress
 import anystream.models.api.CurrentlyWatching
 import anystream.models.api.DiscoveryRow
-import anystream.models.api.HomeLayout
 import anystream.models.api.HomeResponse
 import anystream.models.api.HomeRow
 import anystream.models.api.HomeRowType
 import anystream.models.api.NextUp
 import anystream.models.api.Popular
-import anystream.models.api.RandomTitle
 import anystream.models.api.RecentlyAdded
 import anystream.models.api.UpNext
 import anystream.models.api.WatchlistItem
@@ -39,10 +37,13 @@ import anystream.presentation.home.HomeScreenModel
 import anystream.presentation.home.HomeScreenPresenter
 import anystream.presentation.home.HomeScreenProps
 import anystream.presentation.home.move
+import anystream.presentation.home.toFeatured
+import anystream.presentation.home.toSections
 import anystream.presentation.media.MediaCardAction
 import anystream.presentation.media.MediaCardAction.RemoveFromWatching
 import anystream.presentation.media.MediaCardAction.SetInWatchlist
 import anystream.presentation.media.MediaCardAction.SetWatched
+import anystream.presentation.media.MediaCardModel
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
@@ -50,7 +51,6 @@ import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.ktor.http.HttpMethod
-import io.ktor.http.content.TextContent
 import kotlinx.coroutines.CompletableDeferred
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
@@ -98,7 +98,7 @@ private val usualRows = HomeRowType.entries.map { HomeRow(it.id, it.title) }
 
 private fun because(title: String) =
     listOf(
-        DiscoveryRow(HomeRowType.BECAUSE_YOU_WATCHED.id, "Because You Watched $title", listOf(WatchlistItem(tvShow = show("new")))),
+        DiscoveryRow(HomeRowType.BECAUSE_YOU_WATCHED.id, "Because you watched $title", listOf(WatchlistItem(tvShow = show("new")))),
     )
 
 private fun FakeServer.answerHome(response: HomeResponse) {
@@ -115,9 +115,9 @@ class HomeScreenPresenterTest :
             val props = HomeScreenProps(server.changes())
             present({ presenter.model(props) }) { models ->
                 val loaded = models.awaitModel<HomeScreenModel.Loaded>()
-                loaded.sections.map { it.title } shouldContainExactly listOf("Continue Watching", "Recently Added TV")
+                loaded.sections.map { it.title } shouldContainExactly listOf("Continue watching", "Recently added shows")
 
-                val (started, upNext) = loaded.cards("Continue Watching")
+                val (started, upNext) = loaded.cards("Continue watching")
                 started.title shouldBe "current"
                 started.subtitle shouldBe "S1 E2 · Episode 2"
                 started.mediaLinkId shouldBe link(current).id
@@ -128,11 +128,73 @@ class HomeScreenPresenterTest :
                     MediaCardAction.Open(currentShow.id, "Go to show"),
                     MediaCardAction.Open(current.id, "Go to episode"),
                     SetWatched(current.id, true),
-                    RemoveFromWatching(currentShow.id, "Remove from Continue Watching"),
+                    RemoveFromWatching(currentShow.id, "Remove from Continue watching"),
                 )
                 upNext.mediaLinkId shouldBe link(next).id
-                upNext.actions.last() shouldBe RemoveFromWatching(nextShow.id, "Remove from Continue Watching")
-                loaded.cards("Recently Added TV").map { it.state?.unwatchedCount } shouldContainExactly listOf(3, 1)
+                upNext.shortFacts shouldBe upNext.subtitle
+                upNext.actions.last() shouldBe RemoveFromWatching(nextShow.id, "Remove from Continue watching")
+                loaded.cards("Recently added shows").map { it.state?.unwatchedCount } shouldContainExactly listOf(3, 1)
+            }
+        }
+
+        test("the newest of what is continued is featured, unless its row is hidden") {
+            val hidden = HomeRow(HomeRowType.CONTINUE_WATCHING.id, isHidden = true)
+
+            suspend fun featured(response: HomeResponse): MediaCardModel? {
+                val server = FakeServer().apply { answerHome(response) }
+                val presenter = HomeScreenPresenter(server.client())
+                val props = HomeScreenProps(server.changes())
+                var card: MediaCardModel? = null
+                present({ presenter.model(props) }) { models -> card = models.awaitModel<HomeScreenModel.Loaded>().featured }
+                return card
+            }
+            featured(home()).shouldNotBeNull().run {
+                metadataId shouldBe current.id
+                titleId shouldBe currentShow.id
+                play?.label shouldBe "Resume"
+                facts shouldContainExactly listOf("S1 E2 · Episode 2", "30 min left")
+                shortFacts shouldBe "S1 E2 · 30 min left"
+            }
+            featured(home(layout = listOf(hidden))).shouldBeNull()
+        }
+
+        test("the last added title with a backdrop is featured when nothing is continued") {
+            val added = Instant.fromEpochSeconds(0)
+            val movie = Movie(
+                id = MetadataId("movie"),
+                title = "Movie",
+                overview = "",
+                tmdbId = 1,
+                imdbId = null,
+                runtime = 90.minutes,
+                releaseDate = Instant.parse("2008-05-01T00:00:00Z"),
+                createdAt = added + 1.minutes,
+                contentRating = "PG",
+            )
+            val started = Audiobook(
+                id = MetadataId("book"),
+                title = "Book",
+                duration = 60.minutes,
+                addedAt = added,
+                progress = AudiobookProgress(15.minutes, added),
+            )
+
+            fun featured(withBackdrop: Set<MetadataId>): MediaCardModel? {
+                val home = HomeResponse(
+                    currentlyWatching = CurrentlyWatching(emptyList(), emptyMap(), emptyMap(), emptyList()),
+                    recentlyAdded = RecentlyAdded(mapOf(movie to null), listOf(currentShow)),
+                    popular = Popular(emptyMap(), emptyList()),
+                    audiobooks = listOf(started),
+                    backdropIds = withBackdrop,
+                )
+                return home.toFeatured(home.toSections(emptyList(), emptyMap()), emptyMap())
+            }
+            featured(emptySet()).shouldBeNull()
+            featured(setOf(currentShow.id))?.metadataId shouldBe currentShow.id
+            featured(setOf(currentShow.id, movie.id)).shouldNotBeNull().run {
+                metadataId shouldBe movie.id
+                play.shouldBeNull()
+                facts shouldContainExactly listOf("2008 · 1 hr 30 min · PG")
             }
         }
 
@@ -143,7 +205,7 @@ class HomeScreenPresenterTest :
                 val props = HomeScreenProps(server.changes())
                 var ids = emptyList<MetadataId>()
                 present({ presenter.model(props) }) { models ->
-                    ids = models.awaitModel<HomeScreenModel.Loaded>().cards("Continue Watching").map { it.metadataId }
+                    ids = models.awaitModel<HomeScreenModel.Loaded>().cards("Continue watching").map { it.metadataId }
                 }
                 return ids
             }
@@ -164,7 +226,7 @@ class HomeScreenPresenterTest :
             val presenter = HomeScreenPresenter(server.client())
             val props = HomeScreenProps(server.changes())
             present({ presenter.model(props) }) { models ->
-                val cards = models.awaitModel<HomeScreenModel.Loaded>().cards("Continue Watching")
+                val cards = models.awaitModel<HomeScreenModel.Loaded>().cards("Continue watching")
                 cards.map { it.metadataId.value } shouldContainExactly listOf("book1", current.id.value, "book-1", next.id.value)
                 cards.first().isAudiobook shouldBe true
                 cards.first().state?.progress shouldBe 0.25f
@@ -181,7 +243,7 @@ class HomeScreenPresenterTest :
             present({ presenter.model(props) }) { models ->
                 val loaded = models.awaitModel<HomeScreenModel.Loaded>()
                 loaded.sections.map { it.title } shouldContainExactly
-                    listOf("Continue Watching", "Watchlist", "Recently Added TV")
+                    listOf("Continue watching", "Watchlist", "Recently added shows")
                 val remove = SetInWatchlist(currentShow.id, false)
                 val card = loaded.cards("Watchlist").first()
                 card.actions shouldContainExactly listOf(SetWatched(currentShow.id, true), remove)
@@ -206,7 +268,7 @@ class HomeScreenPresenterTest :
             present({ presenter.model(props) }) { models ->
                 val loaded = models.awaitModel<HomeScreenModel.Loaded>()
                 loaded
-                    .cards("Continue Watching")
+                    .cards("Continue watching")
                     .first()
                     .state
                     ?.progress shouldBe 0.25f
@@ -228,7 +290,7 @@ class HomeScreenPresenterTest :
             present({ presenter.model(props) }) { models ->
                 models.awaitModel<HomeScreenModel.Loaded>().onChange(SetWatched(current.id, true))
                 models
-                    .awaitModel<HomeScreenModel.Loaded> { it.cards("Continue Watching").none { card -> card.metadataId == current.id } }
+                    .awaitModel<HomeScreenModel.Loaded> { it.cards("Continue watching").none { card -> card.metadataId == current.id } }
                     .userStates[current.id]
                     ?.isWatched shouldBe true
 
@@ -241,7 +303,7 @@ class HomeScreenPresenterTest :
                 reloaded.complete(json.encodeToString(home(isWatching = false, userStates = watched)))
                 models
                     .awaitModel<HomeScreenModel.Loaded> { it.userStates == watched }
-                    .cards("Continue Watching")
+                    .cards("Continue watching")
                     .map { it.metadataId } shouldContainExactly listOf(next.id)
             }
         }
@@ -258,7 +320,7 @@ class HomeScreenPresenterTest :
             present({ presenter.model(props) }) { models ->
                 val loaded = models.awaitModel<HomeScreenModel.Loaded>()
                 loaded.onChange(RemoveFromWatching(nextShow.id, ""))
-                models.awaitModel<HomeScreenModel.Loaded> { it.cards("Continue Watching").size == 1 }
+                models.awaitModel<HomeScreenModel.Loaded> { it.cards("Continue watching").size == 1 }
                 answer.complete("")
                 val undone = models.awaitModel<HomeScreenModel.Loaded> { it.message != null }
                 undone.sections shouldBe loaded.sections
@@ -267,78 +329,38 @@ class HomeScreenPresenterTest :
             }
         }
 
-        test("the rows change at once and stay when they were saved") {
+        test("the rows are in the order of the user, without hidden ones") {
+            val rows = usualRows
+                .move(
+                    index = HomeRowType.BECAUSE_YOU_WATCHED.ordinal,
+                    step = HomeRowType.RECENTLY_ADDED_TV.ordinal - HomeRowType.BECAUSE_YOU_WATCHED.ordinal,
+                ).map { if (it.id == HomeRowType.CONTINUE_WATCHING.id) it.copy(isHidden = true) else it }
             val server = FakeServer().apply { answerHome(home(layout = usualRows, discovery = because("a"))) }
-            val saved = CompletableDeferred<String>()
-            server.bodies["/api/home/layout"] = { saved.await() }
             val presenter = HomeScreenPresenter(server.client())
             val props = HomeScreenProps(server.changes())
             present({ presenter.model(props) }) { models ->
                 val loaded = models.awaitModel<HomeScreenModel.Loaded>()
                 loaded.sections.map { it.title } shouldContainExactly
-                    listOf("Continue Watching", "Recently Added TV", "Because You Watched a")
-
-                // The rows between them are empty.
-                val rows = usualRows
-                    .move(
-                        index = HomeRowType.BECAUSE_YOU_WATCHED.ordinal,
-                        step = HomeRowType.RECENTLY_ADDED_TV.ordinal - HomeRowType.BECAUSE_YOU_WATCHED.ordinal,
-                    ).map { if (it.id == HomeRowType.CONTINUE_WATCHING.id) it.copy(isHidden = true) else it }
-                loaded.onRowsChange(rows)
-                val changed = models.awaitModel<HomeScreenModel.Loaded> { it.rows == rows }
-                changed.sections.map { it.title } shouldContainExactly listOf("Because You Watched a", "Recently Added TV")
+                    listOf("Continue watching", "Recently added shows", "Because you watched a")
 
                 server.answerHome(home(layout = rows, discovery = because("b")))
-                saved.complete("")
-                val reloaded = models.awaitModel<HomeScreenModel.Loaded> { it.discovery == because("b") }
-                reloaded.sections.map { it.title } shouldContainExactly listOf("Because You Watched b", "Recently Added TV")
-
-                val body = server.requests.single { it.method == HttpMethod.Put }.body as TextContent
-                json.decodeFromString<HomeLayout>(body.text).rows shouldBe rows
+                loaded.onRefresh()
+                val changed = models.awaitModel<HomeScreenModel.Loaded> { it.rows == rows }
+                changed.sections.map { it.title } shouldContainExactly listOf("Because you watched b", "Recently added shows")
             }
         }
 
-        test("rows that were added are shown in their place, and removed when they are missing") {
+        test("rows that were added are shown in their place") {
             val rows = usualRows.take(1) + listOf(HomeRow("collection:a", "Kids"), HomeRow("library:movies", "New")) + usualRows.drop(1)
             val added = rows.slice(1..2).map { DiscoveryRow(it.id, it.title, listOf(WatchlistItem(tvShow = show(it.title)))) }
             val server = FakeServer().apply { answerHome(home(layout = rows, discovery = because("a") + added)) }
-            server.bodies["/api/home/rows/collection:a"] = { "" }
-            server.bodies["/api/home/layout"] = { "" }
             val presenter = HomeScreenPresenter(server.client())
             val props = HomeScreenProps(server.changes())
             present({ presenter.model(props) }) { models ->
                 val loaded = models.awaitModel<HomeScreenModel.Loaded>()
                 loaded.sections.map { it.title } shouldContainExactly
-                    listOf("Continue Watching", "Kids", "New", "Recently Added TV", "Because You Watched a")
+                    listOf("Continue watching", "Kids", "New", "Recently added shows", "Because you watched a")
                 loaded.sections.map { it.library?.id?.value } shouldContainExactly listOf(null, null, "movies", null, null)
-
-                val others = rows.filterNot { it.id == "collection:a" }
-                server.answerHome(home(layout = others, discovery = because("b") + added.drop(1)))
-                loaded.onRowsChange(others)
-                models
-                    .awaitModel<HomeScreenModel.Loaded> { it.discovery.first() == because("b").first() }
-                    .sections
-                    .map { it.title } shouldContainExactly listOf("Continue Watching", "New", "Recently Added TV", "Because You Watched b")
-            }
-            server.requests.filter { it.method != HttpMethod.Get }.map { "${it.method.value} ${it.url.encodedPath}" } shouldContainExactly
-                listOf("DELETE /api/home/rows/collection:a", "PUT /api/home/layout")
-        }
-
-        test("rows that can't be saved return to their places with a message") {
-            val server = FakeServer().apply { answerHome(home(layout = usualRows)) }
-            val answer = CompletableDeferred<Unit>()
-            server.bodies["/api/home/layout"] = {
-                answer.await()
-                error("offline")
-            }
-            val presenter = HomeScreenPresenter(server.client())
-            val props = HomeScreenProps(server.changes())
-            present({ presenter.model(props) }) { models ->
-                val loaded = models.awaitModel<HomeScreenModel.Loaded>()
-                loaded.onRowsChange(usualRows.reversed())
-                models.awaitModel<HomeScreenModel.Loaded> { it.rows == usualRows.reversed() }
-                answer.complete(Unit)
-                models.awaitModel<HomeScreenModel.Loaded> { it.message != null && it.rows == usualRows }.sections shouldBe loaded.sections
             }
         }
 
@@ -359,35 +381,12 @@ class HomeScreenPresenterTest :
             }
         }
 
-        test("something is played that the server chooses") {
-            val server = FakeServer().apply { answerHome(home(layout = usualRows)) }
-            val path = "/api/home/random"
-            server.bodies[path] = { json.encodeToString(RandomTitle(MetadataId("a"), MediaLinkId("file"), "a")) }
-            val played = CompletableDeferred<MediaLinkId>()
-            val presenter = HomeScreenPresenter(server.client())
-            val props = HomeScreenProps(server.changes(), onPlay = { played.complete(it) })
-            present({ presenter.model(props) }) { models ->
-                val loaded = models.awaitModel<HomeScreenModel.Loaded>()
-                loaded.onPlaySomething.shouldNotBeNull().invoke()
-                played.await() shouldBe MediaLinkId("file")
-
-                server.bodies[path] = { json.encodeToString(RandomTitle()) }
-                loaded.onPlaySomething?.invoke()
-                val nothing = models.awaitModel<HomeScreenModel.Loaded> { it.message != null }
-                nothing.message shouldBe "There is nothing left that you haven't watched."
-                nothing.onMessageShown()
-                models.awaitModel<HomeScreenModel.Loaded> { it.message == null }
-            }
-        }
-
-        test("an older server has neither rows to change nor something to play") {
+        test("an older server has no rows to change") {
             val server = FakeServer().apply { answerHome(home()) }
             val presenter = HomeScreenPresenter(server.client())
             val props = HomeScreenProps(server.changes())
             present({ presenter.model(props) }) { models ->
-                val loaded = models.awaitModel<HomeScreenModel.Loaded>()
-                loaded.rows.shouldBeEmpty()
-                loaded.onPlaySomething.shouldBeNull()
+                models.awaitModel<HomeScreenModel.Loaded>().rows.shouldBeEmpty()
             }
         }
 

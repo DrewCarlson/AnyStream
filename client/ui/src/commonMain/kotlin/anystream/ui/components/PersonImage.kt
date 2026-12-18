@@ -28,12 +28,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import anystream.models.Person
+import anystream.ui.theme.colors
 import anystream.ui.util.LocalImageProvider
 import coil3.compose.AsyncImage
 
@@ -48,7 +48,7 @@ internal fun PersonImage(
         modifier = modifier
             .size(size)
             .clip(CircleShape)
-            .background(Color(0xFF35383F))
+            .background(colors.surfaceContainerHighest)
             // The name is always next to it.
             .clearAndSetSemantics {},
         contentAlignment = Alignment.Center,

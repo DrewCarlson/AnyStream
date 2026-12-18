@@ -21,6 +21,7 @@ a window of any size.
   default.
 - `hasSideTabs`, `hasWideDetails` and `isShortWindow` answer the questions that aren't about the size of cards. The page of
   a title puts its text beside the poster from 720 dp on.
+- Screens start at `screenMargin` and end at `screenEndMargin`, see [App Design](app-design.md) for this and all other sizes.
 - Lists of settings are at most 720 dp wide. `listWidth()` belongs inside of what scrolls, so that the margins scroll too.
 - The size changes while the app runs, when a window is resized, a phone is unfolded or an iPad shows two apps. Don't
   keep it, and don't lose what the user typed.

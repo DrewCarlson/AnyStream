@@ -17,12 +17,10 @@
  */
 package anystream.ui.preview
 
-import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
 import anystream.models.MetadataId
 import anystream.ui.components.PosterCard
-import anystream.ui.home.MediaCarousel
 import anystream.ui.theme.AppTheme
 
 @Preview
@@ -35,11 +33,4 @@ private fun PosterCardPreview() =
             onClick = {},
             onPlayClick = {},
         )
-    }
-
-@Preview
-@Composable
-private fun MediaCarousel_Preview() =
-    AppTheme {
-        MediaCarousel(rememberPagerState(0) { 5 }, movies = listOf(), onClick = {})
     }

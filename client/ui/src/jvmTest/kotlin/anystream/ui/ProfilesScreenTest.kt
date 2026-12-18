@@ -49,9 +49,9 @@ class ProfilesScreenTest :
             val selected = mutableListOf<String>()
             val model = ProfilesScreenModel.Loaded(profiles, UserId("Lea"), onSelect = { selected += it.user.displayName })
             ScreenFixture { ProfilesScreen(model, {}) }.use { screen ->
-                screen.press(Key.DirectionDown)
+                screen.press(Key.DirectionRight)
                 screen.press(Key.DirectionCenter)
-                screen.press(Key.DirectionUp, times = 2)
+                screen.press(Key.DirectionLeft, times = 2)
                 screen.press(Key.DirectionCenter)
                 selected shouldBe listOf("Tom", "Owner")
                 screen.node("Tom").config[SemanticsProperties.Text].map { it.text } shouldContain "Needs a PIN"

@@ -25,40 +25,36 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Sort
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.FilterList
-import androidx.compose.material.icons.filled.Shuffle
-import androidx.compose.material.icons.filled.VideoLibrary
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.Icon
+import androidx.compose.material.icons.automirrored.rounded.Sort
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.FilterList
+import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.VideoLibrary
+import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import anystream.models.LibraryFilters
 import anystream.models.LibraryQuery
+import anystream.models.LibrarySort
+import anystream.models.VideoResolution
+import anystream.models.languageName
 import anystream.presentation.library.LibraryScreenModel
 import anystream.presentation.library.WatchedFilter
 import anystream.presentation.library.addedWithinLabel
@@ -73,178 +69,201 @@ import anystream.presentation.library.watchedFilters
 import anystream.presentation.library.withWatched
 import anystream.presentation.library.withoutFilters
 import anystream.ui.components.BottomSheet
+import anystream.ui.components.ChoiceChip
+import anystream.ui.components.MenuAction
+import anystream.ui.components.MenuGroup
+import anystream.ui.components.OverflowMenu
+import anystream.ui.components.RemovableChip
+import anystream.ui.components.RoundIconButton
+import anystream.ui.components.SheetTitle
+import anystream.ui.home.menuAction
 import anystream.ui.playlist.PlaylistNameDialog
+import anystream.ui.theme.Space
 import anystream.ui.util.LocalKeyFocus
+import anystream.ui.util.WindowSize
+import anystream.ui.util.screenMargin
 import anystream.ui.util.takesFocus
+import anystream.ui.util.windowSize
 
-/** Shows how the library is sorted and filtered, and opens a sheet to change it. */
+private const val PLAY_RANDOM = "Play a random title"
+private const val COLLECTIONS = "Collections"
+
+/** The buttons in the header of a library with movies or shows. */
 @Composable
-internal fun LibraryControls(
+internal fun LibraryActions(
     model: LibraryScreenModel.Loaded,
     filters: LibraryFilters,
     onCollectionsClick: () -> Unit,
-    modifier: Modifier = Modifier,
 ) {
     val query = model.query
-    val onQueryChange = model.onQueryChange
-    var isSheetOpen by rememberSaveable { mutableStateOf(false) }
+    SortButton(model.library.sorts(filters).map { it to it.label }, query, model.onQueryChange)
+    FilterButton(
+        query = query,
+        filters = filters,
+        hasWatched = true,
+        resultLabel = model.library.countLabel(model.total).takeIf { model.loadedQuery == query },
+        onQueryChange = model.onQueryChange,
+    )
+    val pin = model.homePin?.menuAction()
+    if ((filters.hasCollections || pin != null) && windowSize == WindowSize.COMPACT) {
+        // A fourth button would leave no room for the title.
+        val actions = MenuGroup(
+            MenuAction(PLAY_RANDOM, Icons.Rounded.Shuffle, onClick = model.onPlaySomething),
+            MenuAction(COLLECTIONS, Icons.Rounded.VideoLibrary, onClick = onCollectionsClick).takeIf { filters.hasCollections },
+            pin,
+        )
+        OverflowMenu(listOf(actions), title = model.library.name, isFilled = false)
+    } else {
+        RoundIconButton(Icons.Rounded.Shuffle, PLAY_RANDOM, model.onPlaySomething, isFilled = false)
+        if (filters.hasCollections) RoundIconButton(Icons.Rounded.VideoLibrary, COLLECTIONS, onCollectionsClick, isFilled = false)
+        OverflowMenu(listOf(MenuGroup(pin)), isFilled = false)
+    }
+}
+
+/** The filters of a library with movies or shows. They can be kept as a collection. */
+@Composable
+internal fun ActiveFilters(
+    model: LibraryScreenModel.Loaded,
+    filters: LibraryFilters,
+) {
+    if (model.query.filterCount == 0) return
     var isSaving by rememberSaveable { mutableStateOf(false) }
-    Row(
-        modifier = modifier
-            .focusRestorer()
-            .focusGroup()
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        ChoiceChip(
-            label = "${query.sort.label}: ${query.sort.directionLabel(query.isDescending)}",
-            isSelected = false,
-            icon = Icons.AutoMirrored.Filled.Sort,
-            description = "Sorted by ${query.sort.label}, ${query.sort.directionLabel(query.isDescending)}",
-            onClick = { isSheetOpen = true },
-        )
-        ChoiceChip(
-            label = "Filter",
-            isSelected = false,
-            icon = Icons.Default.FilterList,
-            onClick = { isSheetOpen = true },
-        )
-        if (filters.hasCollections) {
-            ChoiceChip(
-                label = "Collections",
-                isSelected = false,
-                icon = Icons.Default.VideoLibrary,
-                onClick = onCollectionsClick,
-            )
-        }
-        ChoiceChip(
-            label = "Unwatched",
-            isSelected = query.watched == false,
-            onClick = {
-                onQueryChange(query.withWatched(WatchedFilter.UNWATCHED.takeIf { query.watchedFilter != it }))
-            },
-        )
-        ChoiceChip(
-            label = "Play something",
-            isSelected = false,
-            icon = Icons.Default.Shuffle,
-            onClick = model.onPlaySomething,
-        )
-        query.watchedFilter?.takeIf { it != WatchedFilter.UNWATCHED }?.let { filter ->
-            RemovableChip(filter.label) { onQueryChange(query.withWatched(null)) }
-        }
-        query.genre?.let { id ->
-            RemovableChip(filters.genres.firstOrNull { it.id == id }?.name ?: "Genre") { onQueryChange(query.copy(genre = null)) }
-        }
-        query.decade?.let { decade ->
-            RemovableChip("${decade}s") { onQueryChange(query.copy(decade = null)) }
-        }
-        query.contentRating?.let { rating ->
-            RemovableChip(rating) { onQueryChange(query.copy(contentRating = null)) }
-        }
-        query.minRating?.let { rating ->
-            RemovableChip("$rating% or better") { onQueryChange(query.copy(minRating = null)) }
-        }
-        query.resolution?.let { resolution ->
-            RemovableChip(resolution.label) { onQueryChange(query.copy(resolution = null)) }
-        }
-        FileFilterChips(query, onQueryChange)
-        query.addedWithin?.let { days ->
-            RemovableChip("Added: ${addedWithinLabel(days)}") { onQueryChange(query.copy(addedWithin = null)) }
-        }
+    ChipRow {
+        FilterChips(model.query, filters, model.onQueryChange, hasWatched = true)
         if (model.onSaveAsCollection != null) {
-            ChoiceChip(
-                label = "Save as collection",
-                isSelected = false,
-                icon = Icons.Default.Add,
-                onClick = { isSaving = true },
-            )
+            ChoiceChip("Save as collection", isSelected = false, onClick = { isSaving = true }, icon = Icons.Rounded.Add)
         }
     }
     model.onSaveAsCollection?.takeIf { isSaving }?.let { onSave ->
         PlaylistNameDialog("Save as collection", "Save", onSave, onDismiss = { isSaving = false })
     }
-    if (isSheetOpen) {
-        BottomSheet(onDismiss = { isSheetOpen = false }) {
-            LibrarySheet(model, filters, onDone = { isSheetOpen = false })
+}
+
+/** One line of chips below a title, which can be scrolled in small windows. */
+@Composable
+internal fun ChipRow(content: @Composable () -> Unit) {
+    Row(
+        modifier = Modifier
+            .focusRestorer()
+            .focusGroup()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = screenMargin),
+        horizontalArrangement = Arrangement.spacedBy(Space.xs),
+    ) { content() }
+}
+
+/** @param sorts what the list can be sorted by, with names. */
+@Composable
+internal fun SortButton(
+    sorts: List<Pair<LibrarySort, String>>,
+    query: LibraryQuery,
+    onQueryChange: (LibraryQuery) -> Unit,
+) {
+    val sort = query.sort
+    val isUsuallyDescending = LibraryQuery(sort).isDescending
+    SortMenu(
+        state = "${sorts.firstOrNull { it.first == sort }?.second ?: sort.label}, ${sort.directionLabel(query.isDescending)}",
+        MenuGroup(
+            title = "Sort by",
+            actions = sorts.map { (value, label) ->
+                MenuAction(label, isSelected = value == sort) {
+                    if (value != sort) onQueryChange(query.copy(sort = value, descending = null))
+                }
+            },
+        ),
+        MenuGroup(
+            title = "Order",
+            actions = listOf(isUsuallyDescending, !isUsuallyDescending).map { isDescending ->
+                MenuAction(sort.directionLabel(isDescending), isSelected = isDescending == query.isDescending) {
+                    onQueryChange(query.copy(descending = isDescending.takeIf { it != isUsuallyDescending }))
+                }
+            },
+        ),
+    )
+}
+
+/** For lists that only have names. */
+@Composable
+internal fun NameOrderButton(
+    isDescending: Boolean,
+    onChange: (isDescending: Boolean) -> Unit,
+) {
+    val sort = LibrarySort.TITLE
+    val actions = listOf(false, true).map { value ->
+        MenuAction(sort.directionLabel(value), isSelected = value == isDescending) { onChange(value) }
+    }
+    SortMenu(state = sort.directionLabel(isDescending), MenuGroup(actions, "Order"))
+}
+
+/** @param state what is chosen. */
+@Composable
+internal fun SortMenu(
+    state: String,
+    vararg groups: MenuGroup,
+) = OverflowMenu(groups.toList(), label = "Sort", isFilled = false, icon = Icons.AutoMirrored.Rounded.Sort, state = state)
+
+/**
+ * Opens a sheet with all filters, if there are any.
+ *
+ * @param hasWatched whether the titles can be watched.
+ * @param resultLabel what the filters leave, like "16 movies". Null until it is known.
+ */
+@Composable
+internal fun FilterButton(
+    query: LibraryQuery,
+    filters: LibraryFilters,
+    resultLabel: String?,
+    onQueryChange: (LibraryQuery) -> Unit,
+    hasWatched: Boolean = false,
+) {
+    val groups = filterGroups(query, filters, hasWatched)
+    if (groups.isEmpty()) return
+    var isOpen by rememberSaveable { mutableStateOf(false) }
+    val count = query.filterCount
+    RoundIconButton(
+        icon = Icons.Rounded.FilterList,
+        label = "Filter",
+        onClick = { isOpen = true },
+        isFilled = false,
+        state = if (count == 0) null else "$count active",
+        badge = if (count == 0) null else "$count",
+    )
+    if (isOpen) {
+        BottomSheet(onDismiss = { isOpen = false }) {
+            FilterSheet(groups, query, resultLabel, onQueryChange, onDone = { isOpen = false })
         }
     }
 }
 
 /** Every choice is applied at once, the button only leads back to the result. */
 @Composable
-private fun LibrarySheet(
-    model: LibraryScreenModel.Loaded,
-    filters: LibraryFilters,
+private fun FilterSheet(
+    groups: List<FilterGroup>,
+    query: LibraryQuery,
+    resultLabel: String?,
+    onQueryChange: (LibraryQuery) -> Unit,
     onDone: () -> Unit,
 ) {
-    val query = model.query
-    val isUsuallyDescending = LibraryQuery(query.sort).isDescending
-    val onQueryChange = model.onQueryChange
     val keyFocus = LocalKeyFocus.current
     val doneButton = remember { FocusRequester() }
+    SheetTitle("Filter")
     Column(
-        modifier = Modifier.padding(horizontal = 24.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        modifier = Modifier.padding(horizontal = Space.l),
+        verticalArrangement = Arrangement.spacedBy(Space.m),
     ) {
-        ChoiceGroup(
-            title = "Sort by",
-            options = model.library.sorts(filters).map { it to it.label },
-            selected = query.sort,
-            takesFocus = true,
-            onSelect = { onQueryChange(query.copy(sort = it, descending = null)) },
-        )
-        ChoiceGroup(
-            title = "Order",
-            options = listOf(isUsuallyDescending, !isUsuallyDescending).map { it to query.sort.directionLabel(it) },
-            selected = query.isDescending,
-            onSelect = { onQueryChange(query.copy(descending = it)) },
-        )
-        ChoiceGroup(
-            title = "Show",
-            options = filters.watchedFilters(query.watchedFilter),
-            selected = query.watchedFilter,
-            onSelect = { onQueryChange(query.withWatched(it)) },
-        )
-        OptionalChoiceGroup(
-            title = "Genre",
-            options = filters.genres.map { it.id to it.name },
-            selected = query.genre,
-            onSelect = { onQueryChange(query.copy(genre = it)) },
-        )
-        OptionalChoiceGroup(
-            title = "Decade",
-            options = filters.decades.sortedDescending().map { it to "${it}s" },
-            selected = query.decade,
-            onSelect = { onQueryChange(query.copy(decade = it)) },
-        )
-        OptionalChoiceGroup(
-            title = "Age rating",
-            options = filters.contentRatings.map { it to it },
-            selected = query.contentRating,
-            onSelect = { onQueryChange(query.copy(contentRating = it)) },
-        )
-        OptionalChoiceGroup(
-            title = "Rating",
-            options = filters.minRatings.map { it to "$it% or better" },
-            selected = query.minRating,
-            onSelect = { onQueryChange(query.copy(minRating = it)) },
-        )
-        OptionalChoiceGroup(
-            title = "Resolution",
-            options = filters.resolutions.map { it to it.label },
-            selected = query.resolution,
-            onSelect = { onQueryChange(query.copy(resolution = it)) },
-        )
-        FileFilterChoices(query, filters, onQueryChange)
-        OptionalChoiceGroup(
-            title = "Added",
-            options = filters.addedWithin.map { it to addedWithinLabel(it) },
-            selected = query.addedWithin,
-            onSelect = { onQueryChange(query.copy(addedWithin = it)) },
-        )
-        Row {
+        groups.forEachIndexed { groupIndex, group ->
+            ChipGroup(group.title) {
+                group.options.forEachIndexed { index, option ->
+                    ChoiceChip(
+                        label = option.label,
+                        isSelected = option.isSelected,
+                        onClick = { onQueryChange(option.toggled) },
+                        modifier = Modifier.takesFocus(groupIndex == 0 && index == 0),
+                    )
+                }
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
             TextButton(
                 enabled = query.filterCount > 0,
                 onClick = {
@@ -253,33 +272,86 @@ private fun LibrarySheet(
                     onQueryChange(query.withoutFilters())
                 },
             ) {
-                Text("Clear filters")
+                Text("Clear all")
             }
             Spacer(Modifier.weight(1f))
-            TextButton(onClick = onDone, modifier = Modifier.focusRequester(doneButton)) {
-                Text(
-                    if (model.loadedQuery == query) "Show ${model.library.countLabel(model.total)}" else "Show",
-                )
+            Button(onClick = onDone, modifier = Modifier.focusRequester(doneButton)) {
+                Text(if (resultLabel == null) "Show results" else "Show $resultLabel")
             }
         }
     }
 }
 
+/** The filters of [query] for a [ChipRow], pressing one removes it. */
 @Composable
-internal fun <T> OptionalChoiceGroup(
-    title: String,
-    options: List<Pair<T, String>>,
-    selected: T?,
-    onSelect: (T?) -> Unit,
+internal fun FilterChips(
+    query: LibraryQuery,
+    filters: LibraryFilters,
+    onQueryChange: (LibraryQuery) -> Unit,
+    hasWatched: Boolean = false,
 ) {
-    if (options.isNotEmpty()) {
-        ChoiceGroup(
-            title = title,
-            options = options,
-            selected = selected,
-            onSelect = { onSelect(it.takeIf { it != selected }) },
-        )
+    filterGroups(query, filters, hasWatched).flatMap { it.options }.filter { it.isSelected }.forEach { option ->
+        key(option.chipLabel) { RemovableChip(option.chipLabel) { onQueryChange(option.toggled) } }
     }
+    if (query.filterCount > 1) ChoiceChip("Clear all", isSelected = false, onClick = { onQueryChange(query.withoutFilters()) })
+}
+
+private class FilterGroup(
+    val title: String,
+    val options: List<FilterOption>,
+)
+
+private class FilterOption(
+    val label: String,
+    /** Is also clear without the title of the group. */
+    val chipLabel: String,
+    val isSelected: Boolean,
+    /** What is listed after this option was pressed. */
+    val toggled: LibraryQuery,
+)
+
+/** Only those with something to choose. */
+private fun filterGroups(
+    query: LibraryQuery,
+    filters: LibraryFilters,
+    hasWatched: Boolean,
+): List<FilterGroup> {
+    /** What is [selected] can be gone from the library, it still has to be possible to remove it. */
+    fun <T : Any> group(
+        title: String,
+        values: List<T>,
+        selected: T?,
+        label: (T) -> String,
+        chipLabel: (T) -> String = label,
+        change: (T?) -> LibraryQuery,
+    ) = FilterGroup(
+        title = title,
+        options = (values + listOfNotNull(selected)).distinct().map { value ->
+            val isSelected = value == selected
+            FilterOption(label(value), chipLabel(value), isSelected, change(value.takeUnless { isSelected }))
+        },
+    )
+
+    val genreNames = filters.genres.associate { it.id to it.name }
+    val watchedValues = if (hasWatched) filters.watchedFilters(query.watchedFilter).mapNotNull { it.first } else emptyList()
+    return listOf(
+        group("Watched", watchedValues, query.watchedFilter, WatchedFilter::label) { query.withWatched(it) },
+        group("Genre", filters.genres.map { it.id }, query.genre, { genreNames[it] ?: "Genre" }) { query.copy(genre = it) },
+        group("Decade", filters.decades.sortedDescending(), query.decade, { "${it}s" }) { query.copy(decade = it) },
+        group("Age rating", filters.contentRatings, query.contentRating, { it }) { query.copy(contentRating = it) },
+        group("Score", filters.minRatings, query.minRating, { "$it% or better" }, { "Score of $it% or better" }) {
+            query.copy(minRating = it)
+        },
+        group("Resolution", filters.resolutions, query.resolution, VideoResolution::label) { query.copy(resolution = it) },
+        // Only those with HDR can be asked for.
+        group("Picture", listOf(true).filter { filters.hasHdr }, query.isHdr, { "HDR" }) { query.copy(isHdr = it) },
+        group("Audio language", filters.audioLanguages, query.audioLanguage, ::languageName, { "Audio: ${languageName(it)}" }) {
+            query.copy(audioLanguage = it)
+        },
+        group("Added", filters.addedWithin, query.addedWithin, ::addedWithinLabel, { "Added ${addedWithinLabel(it).lowercase()}" }) {
+            query.copy(addedWithin = it)
+        },
+    ).filter { it.options.isNotEmpty() }
 }
 
 @Composable
@@ -288,78 +360,25 @@ internal fun <T> ChoiceGroup(
     options: List<Pair<T, String>>,
     selected: T,
     onSelect: (T) -> Unit,
-    takesFocus: Boolean = false,
 ) {
-    Column {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleLarge,
-            modifier = Modifier.semantics { heading() },
-        )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            options.forEach { (value, label) ->
-                ChoiceChip(
-                    label = label,
-                    isSelected = value == selected,
-                    onClick = { onSelect(value) },
-                    modifier = Modifier.takesFocus(takesFocus && value == selected),
-                )
-            }
+    ChipGroup(title) {
+        options.forEach { (value, label) ->
+            ChoiceChip(label, isSelected = value == selected, onClick = { onSelect(value) })
         }
     }
 }
 
 @Composable
-internal fun RemovableChip(
-    label: String,
-    onRemove: () -> Unit,
+private fun ChipGroup(
+    title: String,
+    content: @Composable () -> Unit,
 ) {
-    ChoiceChip(
-        label = label,
-        isSelected = true,
-        trailingIcon = Icons.Default.Close,
-        description = "Remove filter $label",
-        onClick = onRemove,
-    )
-}
-
-@Composable
-internal fun ChoiceChip(
-    label: String,
-    isSelected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    icon: ImageVector? = null,
-    trailingIcon: ImageVector? = null,
-    description: String? = null,
-) {
-    FilterChip(
-        selected = isSelected,
-        onClick = onClick,
-        modifier = modifier,
-        label = {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = if (description == null) Modifier else Modifier.semantics { contentDescription = description },
-            )
-        },
-        leadingIcon = icon?.let { { ChipIcon(it) } },
-        trailingIcon = trailingIcon?.let { { ChipIcon(it) } },
-        colors = FilterChipDefaults.filterChipColors(
-            labelColor = Color.White,
-            iconColor = Color.White,
-            selectedContainerColor = MaterialTheme.colorScheme.primary,
-            selectedLabelColor = Color.White,
-            selectedLeadingIconColor = Color.White,
-            selectedTrailingIconColor = Color.White,
-        ),
-    )
-}
-
-@Composable
-private fun ChipIcon(icon: ImageVector) {
-    Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
+    Column {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.semantics { heading() },
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.xs)) { content() }
+    }
 }

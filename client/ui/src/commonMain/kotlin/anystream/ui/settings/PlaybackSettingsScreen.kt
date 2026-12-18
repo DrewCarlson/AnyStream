@@ -20,38 +20,23 @@ package anystream.ui.settings
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 import anystream.models.KNOWN_LANGUAGES
-import anystream.models.SubtitleMode
 import anystream.presentation.music.ListensRemoval
 import anystream.presentation.music.MusicSettings
 import anystream.presentation.settings.PlaybackSettingsScreenModel
 import anystream.ui.components.ScreenHeader
-import anystream.ui.components.StatusScreen
+import anystream.ui.theme.Space
 import anystream.ui.util.listWidth
 
 private val audioLanguages = listOf(null to "Default of the file") + KNOWN_LANGUAGES.toList()
-private val subtitleLanguages = listOf(null to "Same as audio") + KNOWN_LANGUAGES.toList()
-private val subtitleModes = listOf(
-    SubtitleMode.OFF to "Off",
-    SubtitleMode.FORCED to "Only forced",
-    SubtitleMode.FOREIGN_AUDIO to "When the audio is in another language",
-    SubtitleMode.ALWAYS to "Always",
-)
 
 /**
- * [deviceSettings] are stored on this device, so they don't depend on the server like the languages. There are no
+ * [deviceSettings] are stored on this device, so they don't depend on the server like the language. There are no
  * [musicSettings] on older servers.
  */
 @Composable
@@ -63,95 +48,70 @@ internal fun PlaybackSettingsScreen(
     listensRemoval: ListensRemoval? = null,
     deviceSettings: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
+    SettingsScreen("Playback", onBackClick, modifier) {
+        if (deviceSettings != null) SettingsGroup("On this device", content = deviceSettings)
+        SettingsGroup("Audio", description = "On all your devices. What you choose in the player is remembered for each title.") {
+            TrackRows(model, count = 1) { loaded ->
+                ChoiceRow(
+                    label = "Language",
+                    description = null,
+                    options = audioLanguages,
+                    selected = loaded.preferences.audioLanguages.firstOrNull(),
+                    isEnabled = !loaded.isSaving,
+                    onSelect = { loaded.onPreferencesChanged(loaded.preferences.copy(audioLanguages = listOfNotNull(it))) },
+                )
+            }
+        }
+        musicSettings?.let { MusicSettingsGroup(it, listensRemoval) }
+    }
+}
+
+/** A page with groups of settings. */
+@Composable
+internal fun SettingsScreen(
+    title: String,
+    onBackClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
     Column(modifier = modifier.fillMaxSize()) {
-        ScreenHeader(title = "Playback", onBackClick = onBackClick, modifier = Modifier.listWidth())
+        ScreenHeader(title = title, onBackClick = onBackClick, modifier = Modifier.listWidth())
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .listWidth(),
-        ) {
-            if (deviceSettings != null) {
-                SettingsHeading("This device")
-                deviceSettings()
-            }
-            if (musicSettings != null) {
-                MusicSettingsRows(musicSettings)
-                listensRemoval?.let { ListensRemovalRow(it) }
-            }
-            SettingsHeading("Languages")
-            when (model) {
-                PlaybackSettingsScreenModel.Loading -> {
-                    StatusScreen()
-                }
-
-                is PlaybackSettingsScreenModel.LoadingFailed -> {
-                    StatusScreen(
-                        message = "Couldn't load your languages.",
-                        onRetry = model.onRetry,
-                    )
-                }
-
-                is PlaybackSettingsScreenModel.Loaded -> {
-                    LanguageSettings(model)
-                }
-            }
-        }
+                .listWidth()
+                .padding(bottom = Space.l),
+            content = content,
+        )
     }
 }
 
+/**
+ * [rows] about the languages, once they are loaded from the server.
+ *
+ * @param count how many rows there will be.
+ * @param isFirst whether the focus starts here on its screen.
+ */
 @Composable
-private fun LanguageSettings(model: PlaybackSettingsScreenModel.Loaded) {
-    val preferences = model.preferences
-    val isEnabled = !model.isSaving
-    Column {
-        Text(
-            text = "What you choose in the player is remembered for each movie and show.",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 16.dp),
-        )
-        if (model.hasFailedToSave) {
-            Text(
-                text = "Your languages could not be saved.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.error,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
-                    .semantics { liveRegion = LiveRegionMode.Polite },
-            )
+internal fun TrackRows(
+    model: PlaybackSettingsScreenModel,
+    count: Int,
+    isFirst: Boolean = false,
+    rows: @Composable (PlaybackSettingsScreenModel.Loaded) -> Unit,
+) {
+    when (model) {
+        PlaybackSettingsScreenModel.Loading -> {
+            LoadingRows(count)
         }
-        ChoiceRow(
-            label = "Audio",
-            description = "Used when a file has several languages",
-            options = audioLanguages,
-            selected = preferences.audioLanguages.firstOrNull(),
-            isEnabled = isEnabled,
-            onSelect = { model.onPreferencesChanged(preferences.copy(audioLanguages = listOfNotNull(it))) },
-        )
-        ChoiceRow(
-            label = "Subtitles",
-            description = "Forced subtitles only translate parts in another language",
-            options = subtitleModes,
-            selected = preferences.subtitleMode,
-            isEnabled = isEnabled,
-            onSelect = { model.onPreferencesChanged(preferences.copy(subtitleMode = it)) },
-        )
-        ChoiceRow(
-            label = "Subtitle language",
-            description = "Used for subtitles that translate everything",
-            options = subtitleLanguages,
-            selected = preferences.subtitleLanguages.firstOrNull(),
-            isEnabled = isEnabled,
-            onSelect = { model.onPreferencesChanged(preferences.copy(subtitleLanguages = listOfNotNull(it))) },
-        )
-        ToggleRow(
-            label = "Prefer SDH",
-            description = "Subtitles that also describe sounds, for people who are hard of hearing",
-            isChecked = preferences.prefersHearingImpaired,
-            isEnabled = isEnabled,
-            onCheckedChange = { model.onPreferencesChanged(preferences.copy(prefersHearingImpaired = it)) },
-        )
+
+        is PlaybackSettingsScreenModel.LoadingFailed -> {
+            RetryMessage("Couldn't load your languages.", model.onRetry, isFirst = isFirst)
+        }
+
+        is PlaybackSettingsScreenModel.Loaded -> {
+            if (model.hasFailedToSave) SettingsMessage("Couldn't save your choice. Try again.", isError = true)
+            rows(model)
+        }
     }
 }

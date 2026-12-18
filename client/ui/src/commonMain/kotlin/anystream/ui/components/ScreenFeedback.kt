@@ -19,11 +19,15 @@ package anystream.ui.components
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -39,12 +43,18 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import anystream.ui.theme.Space
+import anystream.ui.theme.colors
 import anystream.ui.util.ComposePlatform
 import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.TV_MARGIN
 import anystream.ui.util.composePlatform
+import anystream.ui.util.screenEndMargin
+import anystream.ui.util.screenMargin
 
 /** Content that is loaded again by pulling it down on touch devices. */
 @Composable
@@ -69,7 +79,7 @@ internal fun RefreshBox(
             PullToRefreshDefaults.Indicator(
                 state = state,
                 isRefreshing = isRefreshing,
-                containerColor = Color(0xFF35383F),
+                containerColor = colors.surfaceContainerHighest,
                 color = Color.White,
                 modifier = Modifier.align(Alignment.TopCenter).padding(top = indicatorPadding),
             )
@@ -95,12 +105,28 @@ internal fun MessageBar(
     }
     SnackbarHost(hostState, modifier) { data ->
         Snackbar(
-            containerColor = Color(0xFF35383F),
+            containerColor = colors.surfaceContainerHighest,
             contentColor = Color.White,
             modifier = Modifier.padding(12.dp),
         ) {
             Text(data.visuals.message)
         }
+    }
+}
+
+/** The space around the cards of a grid. */
+@Composable
+internal fun gridPadding(): PaddingValues =
+    PaddingValues(start = screenMargin, top = Space.xs, end = screenEndMargin, bottom = Space.xs + navigationBarHeight())
+
+/** Shows that newer content is on its way, while the former one stays. Its place is always kept free. */
+@Composable
+internal fun UpdatingBar(
+    isUpdating: Boolean,
+    label: String,
+) {
+    Box(Modifier.fillMaxWidth().height(2.dp)) {
+        if (isUpdating) LinearProgressIndicator(Modifier.fillMaxWidth().semantics { contentDescription = label })
     }
 }
 

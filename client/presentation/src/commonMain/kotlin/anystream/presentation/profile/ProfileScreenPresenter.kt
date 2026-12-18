@@ -38,7 +38,9 @@ data class ProfileScreenProps(
     val onNewEpisodesClicked: () -> Unit,
     val onProblemReportsClicked: () -> Unit,
     val onPlaylistsClicked: () -> Unit,
+    val onHomeSettingsClicked: () -> Unit,
     val onPlaybackSettingsClicked: () -> Unit,
+    val onSubtitleSettingsClicked: () -> Unit,
     val onPairDeviceClicked: () -> Unit,
 )
 
@@ -71,7 +73,9 @@ class ProfileScreenPresenter(
             onNewEpisodesClicked = props.onNewEpisodesClicked,
             onProblemReportsClicked = props.onProblemReportsClicked,
             onPlaylistsClicked = props.onPlaylistsClicked,
+            onHomeSettingsClicked = props.onHomeSettingsClicked,
             onPlaybackSettingsClicked = props.onPlaybackSettingsClicked,
+            onSubtitleSettingsClicked = props.onSubtitleSettingsClicked,
             onPairDeviceClicked = props.onPairDeviceClicked,
             onLogoutClicked = signOut::start,
         )

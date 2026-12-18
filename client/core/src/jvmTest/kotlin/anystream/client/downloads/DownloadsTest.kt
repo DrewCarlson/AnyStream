@@ -168,6 +168,22 @@ class DownloadsTest :
         fun episode(number: Int) =
             DownloadTitle(MetadataId("e$number"), "Show", DownloadTitle.Episode(MetadataId("show"), 1, number, number, "Episode"))
 
+        fun episodeFile(number: Int): NextDownloads.File {
+            val episode = Episode(
+                id = MetadataId("e$number"),
+                showId = MetadataId("show"),
+                seasonId = MetadataId("season"),
+                name = "Episode $number",
+                tmdbId = number,
+                overview = "",
+                airDate = null,
+                number = number,
+                seasonNumber = 1,
+                tmdbRating = null,
+            )
+            return NextDownloads.File(MediaLinkId("e$number"), listOf(episode))
+        }
+
         class Fixture {
             val transfers = FakeTransfers()
             val files = MemoryFiles()
@@ -290,6 +306,11 @@ class DownloadsTest :
                     matches(downloads.items.value) shouldBe
                         true
                 }
+
+            fun kept() =
+                downloads.items.value!!
+                    .map { it.mediaLinkId.value }
+                    .sorted()
 
             /** Plays for a moment, as the time has to pass. */
             suspend fun play(vararg positions: Int) {
@@ -669,26 +690,6 @@ class DownloadsTest :
         }
 
         downloadsTest("the next episodes of a show replace those that were watched") {
-            fun episodeFile(number: Int): NextDownloads.File {
-                val episode = Episode(
-                    id = MetadataId("e$number"),
-                    showId = MetadataId("show"),
-                    seasonId = MetadataId("season"),
-                    name = "Episode $number",
-                    tmdbId = number,
-                    overview = "",
-                    airDate = null,
-                    number = number,
-                    seasonNumber = 1,
-                    tmdbRating = null,
-                )
-                return NextDownloads.File(MediaLinkId("e$number"), listOf(episode))
-            }
-
-            fun kept() =
-                downloads.items.value!!
-                    .map { it.mediaLinkId.value }
-                    .sorted()
             downloads.start(MediaLinkId("own"), episode(9))
             next = next.copy(files = listOf(episodeFile(1), episodeFile(2)))
             downloads.keepEpisodes(MetadataId("show"), "Show", 2)
@@ -714,6 +715,23 @@ class DownloadsTest :
             next = next.copy(watched = setOf(MediaLinkId("e2")))
             downloads.sync()
             eventually(5.seconds) { kept() shouldBe listOf("e2", "own") }
+        }
+
+        downloadsTest("a watched episode stays while another session still plays it") {
+            val first = MediaLinkId("e1")
+            next = next.copy(files = listOf(episodeFile(1), episodeFile(2)))
+            downloads.keepEpisodes(MetadataId("show"), "Show", 2)
+            eventually(5.seconds) { kept() shouldBe listOf("e1", "e2") }
+            transfers.set(DownloadKey(adult.id, first, "1"), TransferState(DownloadStatus.Complete, 1f, GIB))
+
+            val handles = List(2) { downloads.playbackSession(scope, first, null).shouldNotBeNull() }
+            handles.forEach { it.source.await() }
+            next = next.copy(files = listOf(episodeFile(2), episodeFile(3)), watched = setOf(first))
+            handles[0].close()
+            eventually(5.seconds) { kept() shouldBe listOf("e1", "e2", "e3") }
+
+            handles[1].close()
+            eventually(5.seconds) { kept() shouldBe listOf("e2", "e3") }
         }
 
         test("the episodes of a show are together and in order, below what was downloaded later") {

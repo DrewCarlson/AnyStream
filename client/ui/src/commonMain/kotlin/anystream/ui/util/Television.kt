@@ -29,9 +29,17 @@ internal expect fun isTelevision(): Boolean
 /** Whether the window lost the focus while the key was held. */
 internal expect val KeyEvent.isCanceled: Boolean
 
-/** What is free at the end of a screen. TVs may cut off the edges, the tabs keep the other side free. */
+/** What is free at the start of a screen, and on both sides of lists. The tabs of TVs keep more of that side free. */
+internal val screenMargin: Dp
+    @Composable get() = when {
+        LocalKeyFocus.current.isTelevision || windowSize == WindowSize.COMPACT -> 16.dp
+        windowSize == WindowSize.LARGE -> 32.dp
+        else -> 24.dp
+    }
+
+/** What is free at the end of a screen, TVs may cut off the edges. */
 internal val screenEndMargin: Dp
-    @Composable get() = if (LocalKeyFocus.current.isTelevision) TV_SIDE_MARGIN else 16.dp
+    @Composable get() = if (LocalKeyFocus.current.isTelevision) TV_SIDE_MARGIN else screenMargin
 
 internal val TV_SIDE_MARGIN = 48.dp
 internal val TV_MARGIN = 24.dp

@@ -75,7 +75,7 @@ internal actual fun QrCodeImageNative(
                 Canvas(
                     modifier = Modifier
                         .size(qrCodeSizeDp),
-                    contentDescription = "QR Code image to login using another device.",
+                    contentDescription = "QR code to sign in with another device",
                 ) {
                     val cellSize = kotlin.math
                         .min(

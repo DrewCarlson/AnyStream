@@ -30,19 +30,17 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,30 +58,42 @@ import androidx.compose.ui.unit.dp
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.UserListId
+import anystream.presentation.home.HomePin
 import anystream.presentation.media.MediaCardModel
 import anystream.presentation.media.PlayModel
 import anystream.presentation.media.description
 import anystream.presentation.playlist.PlaylistScreenModel
+import anystream.ui.components.DeleteDialog
+import anystream.ui.components.EmptyState
+import anystream.ui.components.ErrorState
 import anystream.ui.components.MediaImage
 import anystream.ui.components.MediaMenu
+import anystream.ui.components.MenuAction
+import anystream.ui.components.MenuGroup
 import anystream.ui.components.MessageBar
+import anystream.ui.components.OverflowMenu
+import anystream.ui.components.PosterCover
 import anystream.ui.components.ScreenHeader
-import anystream.ui.components.StatusScreen
+import anystream.ui.components.Skeleton
+import anystream.ui.components.SkeletonList
 import anystream.ui.components.WatchedOverlay
 import anystream.ui.components.navigationBarHeight
 import anystream.ui.generated.resources.Res
 import anystream.ui.generated.resources.ic_play
-import anystream.ui.home.HomePinMenuItem
-import anystream.ui.media.CardColor
+import anystream.ui.home.menuAction
 import anystream.ui.media.SecondaryTextColor
 import anystream.ui.media.contentWidth
+import anystream.ui.theme.Corners
+import anystream.ui.theme.Space
 import anystream.ui.util.LocalImageProvider
-import anystream.ui.util.arrowKeys
 import anystream.ui.util.focusHighlight
 import anystream.ui.util.focusInside
+import anystream.ui.util.hasWideDetails
 import anystream.ui.util.keepsFocus
 import anystream.ui.util.playsWithKey
-import anystream.ui.util.takesFocus
+import anystream.ui.util.screenEndMargin
+import anystream.ui.util.screenMargin
+import anystream.ui.util.windowSize
 import org.jetbrains.compose.resources.painterResource
 
 @Composable
@@ -94,17 +104,38 @@ fun PlaylistScreen(
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val loaded = model as? PlaylistScreenModel.Loaded
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Column(Modifier.contentWidth()) {
-            ScreenHeader((model as? PlaylistScreenModel.Loaded)?.name.orEmpty(), onBackClick) {
-                if (model is PlaylistScreenModel.Loaded) {
-                    PlaylistOptions(model.name, isFirst = model.cards.isEmpty(), onRename = model.onRename, onDelete = model.onDelete)
+            ScreenHeader(
+                title = loaded?.name.orEmpty(),
+                onBackClick = onBackClick,
+                subtitle = loaded?.run { if (cards.size == 1) "1 title" else "${cards.size} titles" },
+            ) {
+                if (loaded != null) {
+                    PlaylistOptions(
+                        name = loaded.name,
+                        isFirst = loaded.cards.isEmpty(),
+                        onRename = loaded.onRename,
+                        onDelete = loaded.onDelete,
+                        homePin = loaded.homePin,
+                    )
                 }
             }
             when (model) {
-                PlaylistScreenModel.Loading -> StatusScreen()
-                PlaylistScreenModel.NotFound -> StatusScreen(message = "This playlist doesn't exist anymore.")
-                is PlaylistScreenModel.LoadingFailed -> StatusScreen(message = model.message, onRetry = model.onRetry)
+                PlaylistScreenModel.Loading -> Skeleton {
+                    SkeletonList(minColumnWidth = 600.dp, pictureWidth = 128.dp, aspectRatio = 16f / 9f)
+                }
+
+                PlaylistScreenModel.NotFound -> EmptyState(
+                    message = "This playlist doesn't exist anymore.",
+                    icon = Icons.AutoMirrored.Rounded.PlaylistPlay,
+                    actionLabel = "Go back",
+                    onAction = onBackClick,
+                )
+
+                is PlaylistScreenModel.LoadingFailed -> ErrorState(model.message, model.onRetry)
+
                 is PlaylistScreenModel.Loaded -> PlaylistTitles(model, { onPlayClick(it, model.id) }, onMetadataClick)
             }
         }
@@ -125,13 +156,23 @@ private fun PlaylistTitles(
     onMetadataClick: (metadataId: MetadataId) -> Unit,
 ) {
     if (model.cards.isEmpty()) {
-        StatusScreen(message = "Nothing here yet. Open a movie, show or episode and choose \"Add to playlist\".")
+        EmptyState("Add movies, shows and episodes from their pages.", Icons.AutoMirrored.Rounded.PlaylistPlay)
         return
     }
     var menuId by remember { mutableStateOf<MetadataId?>(null) }
-    LazyColumn(contentPadding = PaddingValues(bottom = 24.dp + navigationBarHeight())) {
-        model.play?.let { play ->
-            item(key = "play") { PlayButton(play, onPlayClick, Modifier.padding(start = 16.dp, top = 4.dp, bottom = 12.dp)) }
+    val isWide = hasWideDetails
+    LazyColumn(contentPadding = PaddingValues(bottom = Space.l + navigationBarHeight())) {
+        if (isWide || model.play != null) {
+            item(key = "header") {
+                Row(
+                    modifier = Modifier.padding(start = screenMargin, top = Space.xxs, end = screenEndMargin, bottom = Space.s),
+                    horizontalArrangement = Arrangement.spacedBy(Space.l),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (isWide) PosterCover(model.cards.map(MediaCardModel::titleId).distinct(), Modifier.width(windowSize.stillWidth))
+                    model.play?.let { PlayButton(it, onPlayClick) }
+                }
+            }
         }
         itemsIndexed(model.cards, key = { _, card -> card.metadataId.value }) { index, card ->
             PlaylistRow(
@@ -157,15 +198,14 @@ private fun PlaylistTitles(
 private fun PlayButton(
     play: PlayModel,
     onPlayClick: (mediaLinkId: MediaLinkId) -> Unit,
-    modifier: Modifier = Modifier,
 ) {
     Button(
         onClick = { onPlayClick(play.mediaLinkId) },
         colors = ButtonDefaults.buttonColors(contentColor = Color.White),
-        modifier = modifier.focusHighlight(isFirst = true),
+        modifier = Modifier.focusHighlight(isFirst = true),
     ) {
         Icon(painterResource(Res.drawable.ic_play), contentDescription = null, modifier = Modifier.size(20.dp))
-        Text(play.label, Modifier.padding(start = 8.dp))
+        Text(play.label, Modifier.padding(start = Space.xs))
     }
 }
 
@@ -191,11 +231,12 @@ private fun PlaylistRow(
                 onLongClick = onMenuClick,
                 onClick = onClick,
             ).semantics { card.state?.description?.let { stateDescription = it } }
-            .padding(start = 16.dp, top = 6.dp, end = 8.dp, bottom = 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+            // The icon at the end has room around it.
+            .padding(start = screenMargin, top = Space.xs, end = screenEndMargin - Space.s, bottom = Space.xs),
+        horizontalArrangement = Arrangement.spacedBy(Space.s),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.width(128.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(6.dp))) {
+        Box(Modifier.width(128.dp).aspectRatio(16f / 9f).clip(Corners.small)) {
             val images = LocalImageProvider.current
             MediaImage(
                 urls = remember(card.metadataId) {
@@ -221,7 +262,7 @@ private fun PlaylistRow(
             }
         }
         IconButton(onClick = onMenuClick) {
-            Icon(Icons.Default.MoreVert, contentDescription = "More options for ${card.title}")
+            Icon(Icons.Rounded.MoreVert, contentDescription = "More options for ${card.title}")
         }
     }
 }
@@ -233,53 +274,28 @@ internal fun PlaylistOptions(
     isFirst: Boolean,
     onRename: (name: String) -> Unit,
     onDelete: () -> Unit,
+    homePin: HomePin? = null,
 ) {
-    var isOpen by remember { mutableStateOf(false) }
     var isRenaming by remember { mutableStateOf(false) }
     var isDeleting by remember { mutableStateOf(false) }
-    Box {
-        IconButton(onClick = { isOpen = true }, modifier = Modifier.keepsFocus(isFirst)) {
-            Icon(Icons.Default.MoreVert, contentDescription = "Playlist options")
-        }
-        DropdownMenu(expanded = isOpen, onDismissRequest = { isOpen = false }, containerColor = CardColor) {
-            DropdownMenuItem(
-                text = { Text("Rename") },
-                onClick = {
-                    isOpen = false
-                    isRenaming = true
-                },
-                modifier = Modifier.takesFocus(),
-            )
-            model.homePin?.let { HomePinMenuItem(it, onDismiss = { isOpen = false }) }
-            DropdownMenuItem(
-                text = { Text("Delete") },
-                onClick = {
-                    isOpen = false
-                    isDeleting = true
-                },
-            )
-        }
-    }
+    OverflowMenu(
+        groups = listOf(
+            MenuGroup(MenuAction("Rename", Icons.Rounded.Edit) { isRenaming = true }, homePin?.menuAction()),
+            MenuGroup(MenuAction("Delete", Icons.Rounded.Delete, isDestructive = true) { isDeleting = true }),
+        ),
+        label = "Playlist options",
+        isFilled = false,
+        isFirst = isFirst,
+    )
     if (isRenaming) {
         PlaylistNameDialog("Rename playlist", "Rename", onRename, onDismiss = { isRenaming = false }, name = name)
     }
     if (isDeleting) {
-        AlertDialog(
-            onDismissRequest = { isDeleting = false },
-            modifier = Modifier.arrowKeys(),
-            title = { Text("Delete $name?") },
-            text = { Text("The titles stay in your library.") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        isDeleting = false
-                        onDelete()
-                    },
-                ) { Text("Delete") }
-            },
-            dismissButton = {
-                TextButton(onClick = { isDeleting = false }, modifier = Modifier.takesFocus()) { Text("Cancel") }
-            },
+        DeleteDialog(
+            name = name,
+            text = "The titles stay in your library.",
+            onDelete = onDelete,
+            onDismiss = { isDeleting = false },
         )
     }
 }

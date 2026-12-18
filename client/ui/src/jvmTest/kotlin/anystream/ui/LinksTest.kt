@@ -115,8 +115,12 @@ class LinksTest :
         }
 
         test("titles can be shared when their address is known") {
-            ScreenFixture { MediaScreen(movieModel, {}, {}, {}, {}) }.use { it.names shouldNotContain "Copy link" }
+            ScreenFixture { MediaScreen(movieModel, {}, {}, {}, {}) }.use {
+                it.click("More")
+                it.names shouldNotContain "Copy link"
+            }
             ScreenFixture { MediaScreen(movieModel.copy(shareUrl = "https://home.example/media/a"), {}, {}, {}, {}) }.use {
+                it.click("More")
                 it.names shouldContain "Copy link"
             }
         }
