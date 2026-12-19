@@ -29,12 +29,14 @@ import io.ktor.server.routing.routing
 @Inject
 class RoutingControllers(
     private val controllers: Set<RoutingController>,
+    private val subsonicRoutes: SubsonicRoutes,
 ) {
     fun init(application: Application) {
         application.routing {
             route("/api") {
                 controllers.forEach { it.init(this) }
             }
+            subsonicRoutes.init(this)
         }
     }
 }

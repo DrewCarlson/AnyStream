@@ -19,6 +19,7 @@ package anystream.db
 
 import anystream.data.hasFile
 import anystream.db.tables.references.METADATA
+import anystream.db.tables.references.USER_LIST
 import anystream.db.tables.references.USER_LIST_ITEM
 import anystream.db.util.awaitInto
 import anystream.di.ServerScope
@@ -30,9 +31,12 @@ import anystream.models.api.MusicPlaylistResponse
 import anystream.models.api.MusicTrack
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.future.await
+import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.kotlin.coroutines.transactionCoroutine
+import kotlin.time.Instant
 
 /** Tracks that users play in an order of their own. */
 @SingleIn(ServerScope::class)
@@ -77,4 +81,49 @@ class MusicPlaylistDao(
             if (tx.isOwner(userId, playlistId)) tx.appendToList(playlistId, tracks.map(MusicTrack::id)) else null
         }
     }
+
+    /** Adds those of [trackIds] that the user can play to the end. False if the user doesn't have the playlist. */
+    suspend fun addTracks(
+        userId: UserId,
+        playlistId: UserListId,
+        trackIds: List<MetadataId>,
+        access: ContentAccess,
+    ): Boolean {
+        val tracks = musicDao.findTracksById(trackIds.distinct(), access)
+        return db.transactionCoroutine { configuration ->
+            val tx = configuration.dsl()
+            tx.isOwner(userId, playlistId).also { if (it) tx.appendToList(playlistId, tracks.map(MusicTrack::id)) }
+        }
+    }
+
+    /** Like [addTracks], but without the tracks that the user saw in it before. */
+    suspend fun replaceTracks(
+        userId: UserId,
+        playlistId: UserListId,
+        trackIds: List<MetadataId>,
+        access: ContentAccess,
+    ): Boolean {
+        val old = findWithTracks(userId, playlistId, access)?.tracks ?: return false
+        val tracks = musicDao.findTracksById(trackIds.distinct(), access)
+        return db.transactionCoroutine { configuration ->
+            val tx = configuration.dsl()
+            if (!tx.isOwner(userId, playlistId)) return@transactionCoroutine false
+            tx
+                .deleteFrom(USER_LIST_ITEM)
+                .where(USER_LIST_ITEM.LIST_ID.eq(playlistId), USER_LIST_ITEM.METADATA_ID.`in`(old.map(MusicTrack::id)))
+                .awaitFirstOrNull()
+            tx.appendToList(playlistId, tracks.map(MusicTrack::id))
+            true
+        }
+    }
+
+    /** When the playlists of the user were created. */
+    suspend fun findCreationTimes(userId: UserId): Map<UserListId, Instant> =
+        db
+            .select(USER_LIST.ID, USER_LIST.CREATED_AT)
+            .from(USER_LIST)
+            .where(USER_LIST.USER_ID.eq(userId))
+            .fetchAsync()
+            .await()
+            .associate { (id, createdAt) -> id!! to createdAt!! }
 }

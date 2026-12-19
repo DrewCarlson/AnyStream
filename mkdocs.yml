@@ -58,6 +58,7 @@ nav:
   - Backups and Maintenance: 7-maintenance.md
   - Moving from Plex or Jellyfin: 8-moving-from-plex-and-jellyfin.md
   - Clients and Mobile Apps: 3-clients-and-mobile.md
+  - Music Apps: 3-music-apps.md
   - Connecting qBittorrent: 4-connecting-qbittorrent.md
   - OIDC Authentication: 5-oidc-authentication.md
   - API Keys and Webhooks: 8-api-and-webhooks.md

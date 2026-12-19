@@ -53,6 +53,7 @@ import anystream.service.stream.downloads.DownloadRemuxer
 import anystream.service.stream.encoding.EncoderDetector
 import anystream.service.stream.encoding.hardware.HardwareConversions
 import anystream.service.stream.markers.MarkerDetector
+import anystream.service.stream.music.AudioConverter
 import anystream.service.stream.music.LoudnessMeter
 import anystream.service.stream.music.LyricsReader
 import anystream.service.stream.prepared.PreparedVersionEncoder
@@ -191,6 +192,13 @@ interface ServerGraph {
     @SingleIn(ServerScope::class)
     @Provides
     fun provideLyricsReader(config: AnyStreamConfig): LyricsReader = LyricsReader(config.paths.ffmpeg.resolve("ffmpeg"))
+
+    @SingleIn(ServerScope::class)
+    @Provides
+    fun provideAudioConverter(
+        config: AnyStreamConfig,
+        processRegistry: ProcessRegistry,
+    ): AudioConverter = AudioConverter(config.paths.ffmpeg.resolve("ffmpeg"), processRegistry)
 
     @SingleIn(ServerScope::class)
     @Provides

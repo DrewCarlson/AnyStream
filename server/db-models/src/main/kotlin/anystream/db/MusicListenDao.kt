@@ -108,9 +108,10 @@ class MusicListenDao(
         db.deleteFrom(MUSIC_LISTEN).where(MUSIC_LISTEN.USER_ID.eq(userId)).awaitFirstOrNull()
     }
 
+    /** @param libraryId null for all libraries. */
     suspend fun find(
         userId: UserId,
-        libraryId: LibraryId,
+        libraryId: LibraryId?,
         access: ContentAccess,
         now: Instant = Clock.System.now(),
     ): MusicListensResponse {

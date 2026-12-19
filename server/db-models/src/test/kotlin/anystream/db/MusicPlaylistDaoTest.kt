@@ -148,4 +148,23 @@ class MusicPlaylistDaoTest :
             WatchlistDao(db).add(user, MetadataId("movie"), ContentAccess.All)
             playlists.findAll(user, ContentAccess.All).map { it.id } shouldBe listOf(id)
         }
+
+        test("the tracks that a user sees are replaced, hidden ones stay") {
+            val id = createPlaylist()
+            library.addAlbum("a", tracks = 3, minAge = 6)
+            library.addAlbum("adult", minAge = 18)
+            val child = ContentAccess(maxAge = 12)
+
+            fun titles(vararg ids: String) = ids.map(::MetadataId)
+            playlists.addTracks(user, id, titles("a-1", "adult-1", "a-2", "a-1"), ContentAccess.All) shouldBe true
+            ids(id) shouldBe listOf("a-1", "adult-1", "a-2")
+            playlists.replaceTracks(user, id, titles("a-3", "a-1", "adult-1"), child) shouldBe true
+            ids(id) shouldBe listOf("adult-1", "a-3", "a-1")
+
+            val other = library.addUser("other")
+            playlists.addTracks(other, id, titles("a-2"), ContentAccess.All) shouldBe false
+            playlists.replaceTracks(other, id, titles("a-2"), ContentAccess.All) shouldBe false
+            playlists.findCreationTimes(user).keys shouldBe setOf(id)
+            playlists.findCreationTimes(other).size shouldBe 0
+        }
     })
