@@ -135,18 +135,24 @@ class BookDao(
     suspend fun findFiles(
         bookId: MetadataId,
         access: ContentAccess,
-    ): List<BookFile> =
+    ): List<BookFile> = findFiles(listOf(bookId), access)[bookId].orEmpty()
+
+    /** Like the other one for several books, those without a file are left out. */
+    suspend fun findFiles(
+        bookIds: List<MetadataId>,
+        access: ContentAccess,
+    ): Map<MetadataId, List<BookFile>> =
         db
-            .select(BOOK_LINK.MEDIA_LINK_ID, BOOK_LINK.INFO, MEDIA_LINK.FILE_PATH, MEDIA_LINK.SIZE_BYTES)
+            .select(BOOK_LINK.MEDIA_LINK_ID, BOOK_LINK.INFO, MEDIA_LINK.FILE_PATH, MEDIA_LINK.SIZE_BYTES, MEDIA_LINK.METADATA_ID)
             .from(BOOK_LINK)
             .join(MEDIA_LINK)
             .on(MEDIA_LINK.ID.eq(BOOK_LINK.MEDIA_LINK_ID))
-            .where(MEDIA_LINK.METADATA_ID.eq(bookId), isPresent(), access.allowsFile())
+            .where(MEDIA_LINK.METADATA_ID.`in`(bookIds), isPresent(), access.allowsFile())
             .fetchAsync()
             .await()
-            .map { (id, json, path, size) ->
+            .map { (id, json, path, size, bookId) ->
                 val info = decodeBookInfo(json!!)
-                BookFile(
+                bookId!! to BookFile(
                     mediaLinkId = id!!,
                     format = info.format,
                     name = path.orEmpty().substringAfterLast('/').substringAfterLast('\\'),
@@ -154,7 +160,8 @@ class BookDao(
                     length = info.length,
                     isRightToLeft = info.isRightToLeft,
                 )
-            }.sortedWith(compareBy(BookFile::format, BookFile::name))
+            }.groupBy({ (bookId) -> bookId }, { (_, file) -> file })
+            .mapValues { (_, files) -> files.sortedWith(compareBy(BookFile::format, BookFile::name)) }
 
     suspend fun findRecentBooks(
         limit: Int,

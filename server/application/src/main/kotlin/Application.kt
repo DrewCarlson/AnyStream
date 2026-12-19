@@ -33,6 +33,7 @@ import anystream.util.SqlSessionStorage
 import anystream.util.WebsocketAuthorization
 import anystream.util.headerOrQuery
 import anystream.util.limitBodies
+import anystream.util.readingApps
 import anystream.util.users
 import dev.zacsweers.metro.createGraphFactory
 import io.ktor.http.*
@@ -318,6 +319,7 @@ fun Application.module(serverGraph: ServerGraph) {
     val sessionStorage = serverGraph.sessionStorage
     install(Authentication) {
         users(serverGraph.apiKeys, sessionStorage)
+        readingApps(serverGraph.apiKeys, serverGraph.userDao)
         if (config.oidc.enable && config.oidc.provider != null) {
             oauth(config.oidc.provider.name) {
                 client = serverGraph.http

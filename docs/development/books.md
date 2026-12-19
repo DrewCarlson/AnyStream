@@ -56,3 +56,15 @@ So `EpubPages` can't look into a chapter, and does everything from outside:
   address that the app builds itself. Other links go to the browser, and only when the user has pressed them.
 
 `epubContent` is the web view of a platform. It is null on TVs and desktops, where another app has to open the file.
+
+## Reading Apps
+
+`/opds` is an OPDS 1.2 catalog. It is next to the web client and not below `/api`, because people type the address.
+
+- **Login**: `readingApps` accepts a user name and an API key with basic authentication. It is only used here, and only for
+  routes that change nothing, so it doesn't look at whether a key is read only.
+- **Feeds**: `OpdsCatalog` finds the books with the access of the user, `OpdsFeed.toXml` writes them. All addresses in them
+  are paths from the root of the server.
+- **Pages** of comics follow the page streaming extension (OPDS-PSE). They come from `BookReader.readPage`, in their full
+  size. Apps load some in advance, so a page that was loaded is not saved as read.
+- **Authors** are found by `LibraryTitle.sortArtist`, so different accents or letter cases are one author.

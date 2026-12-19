@@ -59,6 +59,23 @@ it. PDF files, and EPUB files on a TV or in the desktop app, open in the browser
 you stopped. **Open in another app** is also in the menu of the EPUB reader. The address of an open book works without a
 login for a day, so don't share it.
 
+### Reading apps
+
+Apps for books and comics that know OPDS catalogs, such as KOReader, Moon+ Reader, Panels and Chunky, can browse, search
+and download what is in your book libraries:
+
+1. In the web client, open **Settings > Account** and create an [API key](8-api-and-webhooks.md#api-keys) for the app. It
+   can be one that only reads.
+2. Add a catalog in the app with the address of your server and `/opds`, for example `https://media.example.com/opds`.
+3. Enter your user name, and the API key as the password. For a profile, create the key in the profile and enter its name.
+
+The catalog has the new books, those that you have begun, and the books, authors and series of each library, with the same
+limits as everywhere else. Apps that support page streaming, like Panels and Chunky, show the pages of a comic without
+downloading it first, and start where you stopped in AnyStream. What you read in these apps isn't told to AnyStream.
+
+Use HTTPS when the server can be reached from the internet, because these apps send the key with every request. Your own
+password never works here.
+
 ### Installing the web app
 
 Browsers can install AnyStream like an app, with its own window and icon: use **Install** in the address bar of Chrome or

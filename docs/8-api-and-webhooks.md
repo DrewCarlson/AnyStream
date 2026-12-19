@@ -28,8 +28,8 @@ curl -H "Authorization: Bearer ask_0123…" https://media.example.com/api/home
   use, change passwords or two-step login, approve a new device, import from another server, change the settings of
   the server, or manage backups, webhooks and plugins. That needs a signed in device.
 - Keys can't be used for the WebSockets, so not to play something or to get notifications. Use webhooks for those.
-  [Music apps](3-music-apps.md) are the exception, they play and download music with a key.
-- A key in the address of a request is ignored, as addresses end up in logs. Only [music apps](3-music-apps.md) need it there.
+- [Reading apps](3-clients-and-mobile.md#reading-apps) use a key as the password of the book catalog.
+- A key in the address of a request is ignored, as addresses end up in logs.
 - A key never needs a code of [two-step login](3-clients-and-mobile.md#two-step-login).
 - A new password doesn't end your keys, and neither does two-step login. Revoke them yourself if somebody else could know
   them.
