@@ -225,7 +225,7 @@ private fun ActionButton(
 }
 
 @Composable
-private fun CopyableText(text: String) {
+internal fun CopyableText(text: String) {
     val content = @Composable { Text(text, style = MaterialTheme.typography.bodyLarge, fontFamily = FontFamily.Monospace) }
     // Nothing can be selected with a remote control, which would only stop here.
     if (LocalKeyFocus.current.isTelevision) content() else SelectionContainer { content() }

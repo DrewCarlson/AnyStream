@@ -44,6 +44,7 @@ import anystream.service.dlna.DlnaSettings
 import anystream.service.dlna.SsdpServer
 import anystream.service.logs.ServerLogs
 import anystream.service.plugins.Plugins
+import anystream.service.scrobble.Scrobbling
 import anystream.service.stats.ServerTrafficMeter
 import anystream.service.stream.KillableFFmpeg
 import anystream.service.stream.MediaFileProbe
@@ -108,6 +109,7 @@ interface ServerGraph {
     val apiKeys: ApiKeys
     val webhookEvents: WebhookEvents
     val plugins: Plugins
+    val scrobbling: Scrobbling
     val routingControllers: RoutingControllers
     val oidcProviderService: OidcProviderService
     val trafficMeter: ServerTrafficMeter

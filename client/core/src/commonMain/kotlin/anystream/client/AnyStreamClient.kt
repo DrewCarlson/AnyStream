@@ -39,6 +39,7 @@ import anystream.client.api.NotificationsClient
 import anystream.client.api.PlaylistsApiClient
 import anystream.client.api.PreparedVersionsApiClient
 import anystream.client.api.ProblemsApiClient
+import anystream.client.api.ScrobblingApiClient
 import anystream.client.api.SettingsApiClient
 import anystream.client.api.StreamApiClient
 import anystream.client.api.SubtitlesApiClient
@@ -108,6 +109,7 @@ class AnyStreamClient(
     val problems = ProblemsApiClient(core = core)
     val metadataRefresh = MetadataRefreshApiClient(core = core)
     val settings = SettingsApiClient(core = core)
+    val scrobbling = ScrobblingApiClient(core = core)
     val activity = ActivityApiClient(core = core)
     val activityStore = anystream.client.api.ActivityStore(core, notifications.notifications)
 }

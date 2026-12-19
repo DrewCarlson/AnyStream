@@ -44,6 +44,7 @@ data class AccountScreenModel(
     /** Another object for each attempt. */
     val passwordResult: PasswordResult? = null,
     val twoStep: TwoStepModel = TwoStepModel(),
+    val scrobbling: ScrobblingModel = ScrobblingModel(),
     val onRetry: () -> Unit = {},
     val onSignOutDevice: (UserDevice) -> Unit = {},
     val onSignOutOthers: () -> Unit = {},

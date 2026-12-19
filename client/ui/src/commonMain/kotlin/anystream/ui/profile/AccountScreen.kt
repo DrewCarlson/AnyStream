@@ -83,6 +83,7 @@ internal fun AccountScreen(
             }
         }
         SettingsGroup("Your devices") { DeviceRows(model) }
+        ScrobblingGroup(model.scrobbling)
         if (!model.apiKeys.isNullOrEmpty() || model.hasFailedToRevoke) {
             SettingsGroup("API keys", description = "Other programs use your account with them. Create new ones in the web app.") {
                 ApiKeyRows(model)

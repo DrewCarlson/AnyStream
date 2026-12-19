@@ -51,7 +51,7 @@ val SETTINGS_GROUPS = listOf(
                 key = "account",
                 label = "Account",
                 icon = "bi-person",
-                topics = listOf("Password", "Signed in devices", "Two-step login", "API keys"),
+                topics = listOf("Password", "Signed in devices", "Two-step login", "Trakt, Last.fm and ListenBrainz", "API keys"),
             ),
             SettingsSectionDef(
                 key = "profiles",
@@ -143,7 +143,14 @@ val SETTINGS_GROUPS = listOf(
                 label = "Integrations",
                 icon = "bi-puzzle",
                 permissions = SERVER,
-                topics = listOf("Webhooks", "Plugins", "Import from Plex or Jellyfin", "OpenSubtitles", "TVs without an app (DLNA)"),
+                topics = listOf(
+                    "Webhooks",
+                    "Plugins",
+                    "Import from Plex or Jellyfin",
+                    "OpenSubtitles",
+                    "Last.fm and Trakt",
+                    "TVs without an app (DLNA)",
+                ),
             ),
             SettingsSectionDef(
                 key = "maintenance",

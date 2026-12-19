@@ -37,7 +37,11 @@ import org.jooq.impl.DSL.select
 import org.jooq.impl.DSL.`val`
 import org.jooq.kotlin.coroutines.transactionCoroutine
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Instant
+
+/** Who only returns for the credits hasn't watched it again. */
+private val REPEAT_TIME = 1.hours
 
 /** The titles that users watched to the end. */
 @SingleIn(ServerScope::class)
@@ -50,16 +54,20 @@ class WatchedMediaDao(
         metadataId: MetadataId,
         watchedAt: Instant = Clock.System.now(),
     ) {
-        db
-            .insertInto(WATCHED_MEDIA)
-            .set(WATCHED_MEDIA.USER_ID, userId)
-            .set(WATCHED_MEDIA.METADATA_ID, metadataId)
-            .set(WATCHED_MEDIA.WATCHED_AT, watchedAt)
-            .onConflict(WATCHED_MEDIA.USER_ID, WATCHED_MEDIA.METADATA_ID)
-            .doUpdate()
-            .set(WATCHED_MEDIA.WATCHED_AT, watchedAt)
-            .where(WATCHED_MEDIA.WATCHED_AT.lt(watchedAt))
-            .awaitFirstOrNull()
+        db.transactionCoroutine { configuration ->
+            val tx = configuration.dsl()
+            tx.queueWatched(userId, listOf(metadataId), watchedAt, ignoredSince = watchedAt - REPEAT_TIME)
+            tx
+                .insertInto(WATCHED_MEDIA)
+                .set(WATCHED_MEDIA.USER_ID, userId)
+                .set(WATCHED_MEDIA.METADATA_ID, metadataId)
+                .set(WATCHED_MEDIA.WATCHED_AT, watchedAt)
+                .onConflict(WATCHED_MEDIA.USER_ID, WATCHED_MEDIA.METADATA_ID)
+                .doUpdate()
+                .set(WATCHED_MEDIA.WATCHED_AT, watchedAt)
+                .where(WATCHED_MEDIA.WATCHED_AT.lt(watchedAt))
+                .awaitFirstOrNull()
+        }
     }
 
     suspend fun findWatchedAt(
@@ -101,6 +109,7 @@ class WatchedMediaDao(
             val tx = configuration.dsl()
             if (isWatched) {
                 val now = Clock.System.now()
+                tx.queueWatched(userId, metadataIds, now, ignoredSince = null)
                 tx
                     .insertInto(WATCHED_MEDIA, WATCHED_MEDIA.USER_ID, WATCHED_MEDIA.METADATA_ID, WATCHED_MEDIA.WATCHED_AT)
                     .select(
@@ -120,6 +129,7 @@ class WatchedMediaDao(
                     .deleteFrom(WATCHED_MEDIA)
                     .where(WATCHED_MEDIA.USER_ID.eq(userId), WATCHED_MEDIA.METADATA_ID.`in`(metadataIds))
                     .awaitFirstOrNull()
+                tx.removeQueued(userId, metadataIds)
                 tx.rememberForgotten(userId, metadataIds)
             }
             tx.deletePositions(userId, metadataIds)

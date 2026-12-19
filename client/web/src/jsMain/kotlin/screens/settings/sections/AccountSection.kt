@@ -56,6 +56,7 @@ fun AccountSection() {
         SettingsGroup("Signed in devices") { DeviceList(model) }
         if (model.hasPassword) SettingsGroup("Change password") { PasswordForm(model) }
         TwoStepGroup(model.twoStep)
+        ScrobblingGroup(model.scrobbling)
         // Older servers have none.
         if (model.apiKeys != null) {
             SettingsGroup("API keys", hint = "Other programs can use this server for you with a key.") { ApiKeyList(model) }

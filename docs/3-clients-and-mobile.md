@@ -89,6 +89,7 @@ Open **Settings > Account** in the web client, or **Profile > Account** in the a
   Sign out a lost device, or all others at once. It stops playing and has to sign in again.
 - Change your password, which signs out all other devices.
 - Ask for a code after your password, see [Two-Step Login](#two-step-login).
+- Connect [Trakt, Last.fm or ListenBrainz](#connected-accounts).
 - Create [API keys](8-api-and-webhooks.md#api-keys) for other programs in the web client, and revoke them everywhere.
 
 Devices that signed in before the server remembered them get their name the next time they are used.
@@ -123,6 +124,34 @@ administrator, stop the server and run this in its database:
 DELETE FROM user_recovery_code WHERE user_id = (SELECT id FROM user WHERE username = 'admin');
 DELETE FROM user_two_step WHERE user_id = (SELECT id FROM user WHERE username = 'admin');
 ```
+
+## Connected Accounts
+
+The server can send what you finish or listen to from any of your devices to your account at
+
+- [Trakt](https://trakt.tv), for movies and episodes,
+- [Last.fm](https://www.last.fm) and [ListenBrainz](https://listenbrainz.org), for music.
+
+Open **Settings > Account** in the web client, or **Profile > Account** in the apps, and choose **Connect**. ListenBrainz asks
+for the token from your settings there. For the others, open the page that is shown and allow the connection. Trakt also
+asks for the code.
+
+- Movies and episodes are sent when you have watched them to the end, or when you mark them as watched. A track counts
+  after half of it or four minutes. What you have watched before, or import from another server, isn't sent.
+- When the service or your internet connection doesn't work, the server keeps everything and tries again later.
+- If you remove the mark of a title before it was sent, it isn't sent. Nothing is ever deleted at the service.
+- Each profile of a household connects its own accounts. Nothing is sent for the others.
+- **Disconnect** also forgets what wasn't sent yet. You can remove the permission of AnyStream in the settings of the
+  service as well.
+
+Last.fm and Trakt are only offered when an administrator has entered keys for them in **Settings > Integrations**:
+
+- Last.fm: [create an API account](https://www.last.fm/api/account/create) and copy the API key and the shared secret. The
+  callback address can stay empty.
+- Trakt: [create an application](https://trakt.tv/oauth/applications/new) with the redirect URI
+  `urn:ietf:wg:oauth:2.0:oob`, and copy the client ID and the client secret.
+
+The keys and your accounts are never shown again, not even to administrators.
 
 ## Household Profiles
 

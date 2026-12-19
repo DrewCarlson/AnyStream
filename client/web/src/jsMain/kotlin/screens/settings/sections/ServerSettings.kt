@@ -68,6 +68,7 @@ private val CATEGORIES = listOf(
     "hardware" to "Graphics hardware",
     "dlna" to "TVs without an app (DLNA)",
     "network" to "Network",
+    "scrobbling" to "Last.fm and Trakt",
     "backups" to "Backups",
     "performance" to "Performance",
 )

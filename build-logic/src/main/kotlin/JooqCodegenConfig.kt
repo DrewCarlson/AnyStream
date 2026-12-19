@@ -108,6 +108,7 @@ fun forcedTypes(): List<ForcedType> =
         forcedTypeEnum("anystream.models.PreparedVersionState", "prepared_version.state"),
         forcedTypeEnum("anystream.models.ProblemType", "problem_report.type"),
         forcedTypeEnum("anystream.models.PlaybackMethod", "problem_report.method"),
+        forcedTypeEnum("anystream.models.api.ScrobbleService", "scrobble.service|scrobble_account.service"),
         forcedType("kotlin.String", "searchable_content.content"),
         // ID type converters
         forcedType(
@@ -141,6 +142,8 @@ fun forcedTypes(): List<ForcedType> =
                 "calendar_feed.user_id",
                 "user_music_preferences.user_id",
                 "music_listen.user_id",
+                "scrobble.user_id",
+                "scrobble_account.user_id",
                 "audiobook_state.user_id",
                 "reading_state.user_id",
             ).joinToString("|"),
@@ -178,6 +181,7 @@ fun forcedTypes(): List<ForcedType> =
                 "user_rating.metadata_id",
                 "music_title.metadata_id",
                 "music_listen.metadata_id",
+                "scrobble.metadata_id",
                 "imported_state.metadata_id",
                 "problem_report.metadata_id",
                 "show_follow.show_id",

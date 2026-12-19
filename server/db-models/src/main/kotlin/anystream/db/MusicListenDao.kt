@@ -42,6 +42,7 @@ import org.jooq.impl.DSL.count
 import org.jooq.impl.DSL.max
 import org.jooq.impl.DSL.select
 import org.jooq.impl.DSL.`val`
+import org.jooq.kotlin.coroutines.transactionCoroutine
 import kotlin.random.Random
 import kotlin.time.Clock
 import kotlin.time.Duration
@@ -71,26 +72,31 @@ class MusicListenDao(
         startedAt: Instant,
         listened: Duration,
     ): Int? =
-        db
-            .insertInto(
-                MUSIC_LISTEN,
-                MUSIC_LISTEN.USER_ID,
-                MUSIC_LISTEN.METADATA_ID,
-                MUSIC_LISTEN.STARTED_AT,
-                MUSIC_LISTEN.LISTENED_MS,
-            ).select(
-                select(
-                    `val`(userId, MUSIC_LISTEN.USER_ID),
-                    METADATA.ID,
-                    `val`(startedAt, MUSIC_LISTEN.STARTED_AT),
-                    `val`(listened.inWholeMilliseconds, MUSIC_LISTEN.LISTENED_MS),
-                ).from(MEDIA_LINK)
-                    .join(METADATA)
-                    .on(METADATA.ID.eq(MEDIA_LINK.METADATA_ID))
-                    .where(MEDIA_LINK.ID.eq(mediaLinkId), METADATA.MEDIA_TYPE.eq(MediaType.MUSIC_TRACK)),
-            ).returningResult(MUSIC_LISTEN.ID)
-            .awaitFirstOrNull()
-            ?.value1()
+        db.transactionCoroutine { configuration ->
+            val tx = configuration.dsl()
+            val id = tx
+                .insertInto(
+                    MUSIC_LISTEN,
+                    MUSIC_LISTEN.USER_ID,
+                    MUSIC_LISTEN.METADATA_ID,
+                    MUSIC_LISTEN.STARTED_AT,
+                    MUSIC_LISTEN.LISTENED_MS,
+                ).select(
+                    select(
+                        `val`(userId, MUSIC_LISTEN.USER_ID),
+                        METADATA.ID,
+                        `val`(startedAt, MUSIC_LISTEN.STARTED_AT),
+                        `val`(listened.inWholeMilliseconds, MUSIC_LISTEN.LISTENED_MS),
+                    ).from(MEDIA_LINK)
+                        .join(METADATA)
+                        .on(METADATA.ID.eq(MEDIA_LINK.METADATA_ID))
+                        .where(MEDIA_LINK.ID.eq(mediaLinkId), METADATA.MEDIA_TYPE.eq(MediaType.MUSIC_TRACK)),
+                ).returningResult(MUSIC_LISTEN.ID)
+                .awaitFirstOrNull()
+                ?.value1()
+            if (id != null) tx.queueListen(userId, mediaLinkId, startedAt)
+            id
+        }
 
     /** Does nothing when the user has deleted it. */
     suspend fun update(

@@ -25,7 +25,7 @@ curl -H "Authorization: Bearer ask_0123…" https://media.example.com/api/home
   The key of a profile also stops when the user who manages the profile can't watch anymore.
 - A key that can only read is refused with the status 403 when it would change something, including starting a scan.
 - No key can create or revoke keys, manage users, invites, profiles or devices, switch profiles, download for offline
-  use, change passwords or two-step login, approve a new device, import from another server, change the settings of
+  use, change passwords or two-step login, connect Trakt, Last.fm or ListenBrainz, approve a new device, import from another server, change the settings of
   the server, or manage backups, webhooks and plugins. That needs a signed in device.
 - Keys can't be used for the WebSockets, so not to play something or to get notifications. Use webhooks for those.
 - [Reading apps](3-clients-and-mobile.md#reading-apps) use a key as the password of the book catalog.

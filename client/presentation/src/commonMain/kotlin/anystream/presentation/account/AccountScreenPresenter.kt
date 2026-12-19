@@ -117,6 +117,7 @@ class AccountScreenPresenter(
             isChangingPassword = isChangingPassword,
             passwordResult = passwordResult,
             twoStep = twoStepModel(client.twoStep),
+            scrobbling = scrobblingModel(client.scrobbling, loads),
             onRetry = { loads += 1 },
             onSignOutDevice = { device -> signOut { client.user.signOutDevice(device.id) } },
             onSignOutOthers = { signOut { client.user.signOutOtherDevices() } },

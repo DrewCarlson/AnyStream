@@ -76,6 +76,11 @@ of each file, because the other files of an album decide whether it is a compila
 `music_listen` has the tracks that users have listened to. `MusicListenRecorder` writes it from the positions of the
 players. Unlike `playback_history` it goes away with its track, and administrators can't read it.
 
+`scrobble_account` has the accounts of users at services like Trakt, and `scrobble` what still has to be sent there.
+`ScrobbleQueue` fills it in the transaction that stores what was watched or heard, so use `WatchedMediaDao` and
+`MusicListenDao.insert` for that. Imports write the tables themselves, because nobody wants to send those. `Scrobbling`
+empties it. The credentials are encrypted by `CredentialsVault`, whose key is not in the database.
+
 An audiobook is a single title that all of its files are linked to. `audiobook_title` has its `key`, authors and series,
 `audiobook_file` the tags and the place of each file in the book. `AudiobookLibrary` is the only one that changes them.
 `audiobook_state` has the speed and the position of a user, as the file that was played last and the position in it, so

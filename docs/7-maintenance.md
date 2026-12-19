@@ -35,8 +35,10 @@ history, watchlists, playlists, collections, ratings, followed shows and problem
 
     Backups contain the hashes of all passwords and PINs, the keys that create the codes for two-step login, the invites
     that are still valid, the [webhooks](8-api-and-webhooks.md#webhooks) with their secrets, the settings of
-    [plugins](9-plugins.md) with their keys, and the key and password of OpenSubtitles.com when you use it. Keep them as
-    private as the database itself. PINs are short enough to be found from their hash. Backups also keep what users have
+    [plugins](9-plugins.md) with their keys, the key and password of OpenSubtitles.com and the keys of Last.fm and Trakt when
+    you use them. Keep them as private as the database itself. The [connected accounts](3-clients-and-mobile.md#connected-accounts)
+    of users are encrypted. The key is the file `scrobbling.key` in the data folder, so on another server they have to be
+    connected again unless you copy it as well. PINs are short enough to be found from their hash. Backups also keep what users have
     removed from their history since.
 
 Backups are in the folder `backups` next to the database, and their names start with its name. They don't help when that disk breaks, so download some of

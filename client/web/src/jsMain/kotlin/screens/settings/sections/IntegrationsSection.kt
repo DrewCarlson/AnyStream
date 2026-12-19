@@ -48,6 +48,12 @@ fun IntegrationsSection() {
         LoadingState(settings.loaded, "The settings could not be loaded.")
         ServerSettingsGroup(settings, "TVs without an app (DLNA)", "dlna.")
         ServerSettingsGroup(settings, "Subtitles from OpenSubtitles.com", "subtitles.")
+        ServerSettingsGroup(
+            settings,
+            "Last.fm and Trakt",
+            "scrobbling.",
+            hint = "With these keys, everybody can connect their account there in their own settings. ListenBrainz needs no key.",
+        )
         SettingsGroup(
             title = "Webhooks",
             hint = "Tell other programs what happens, like a home automation that dims the lights. " +
