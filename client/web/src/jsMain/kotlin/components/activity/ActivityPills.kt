@@ -78,7 +78,7 @@ fun OperationKindView.label(): String =
     when (this) {
         OperationKindView.SCAN -> "Scan"
         OperationKindView.REFRESH_METADATA -> "Refresh metadata"
-        OperationKindView.REFETCH_IMAGES -> "Refetch images"
+        OperationKindView.REFETCH_IMAGES -> "Refresh artwork"
         OperationKindView.IDENTIFY -> "Identify"
         OperationKindView.OTHER -> "Operation"
     }

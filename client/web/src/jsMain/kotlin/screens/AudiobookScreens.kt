@@ -286,7 +286,7 @@ private fun BookPage(
                     }
                     // The player would store its own position again.
                     if (!isInPlayer) {
-                        FinishedButton(book.progress?.isFinished == true, "Mark as finished", "Mark as not finished", onFinishedChange)
+                        FinishedButton(book.progress?.isFinished == true, "Mark as finished", "Mark as not started", onFinishedChange)
                         if (book.playedShare != null) OverflowMenu(listOf(listOf(forgetProgress { onFinishedChange(false) })))
                     }
                 }

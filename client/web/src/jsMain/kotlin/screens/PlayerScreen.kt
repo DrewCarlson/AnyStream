@@ -869,7 +869,7 @@ private fun Player(
             }
 
             is PlayerShortcut.ChangeVolume -> {
-                player?.also { hint = PlayerHint("Volume ${it.changeVolume(shortcut.steps)} %") }
+                player?.also { hint = PlayerHint("Volume ${it.changeVolume(shortcut.steps)}%") }
             }
 
             PlayerShortcut.ToggleSound -> {

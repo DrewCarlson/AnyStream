@@ -336,7 +336,7 @@ class AccountScreensTest {
                 button(text)!!.click()
             }
             submit("password", "Set up two-step login")
-            submit("123456", "Switch on two-step login")
+            submit("123456", "Turn on two-step login")
             waitUntil { root.all("pre").isNotEmpty() }
 
             assertEquals("AAAA-BBBB\nCCCC-DDDD", root.all("pre").single().textContent)
@@ -345,7 +345,7 @@ class AccountScreensTest {
             server.bodies["/api/two-step"] =
                 json.encodeToString(TwoStepStatus(isAvailable = true, isEnabled = true, recoveryCodesLeft = 10))
             button("I have saved them")!!.click()
-            waitUntil { button("Switch off two-step login") != null }
+            waitUntil { button("Turn off two-step login") != null }
             assertContains(root.textContent.orEmpty(), "Recovery codes left: 10.")
         }
 

@@ -30,8 +30,8 @@ qbittorrent:
   password: adminadmin
 ```
 
-If qBittorrent credentials are not configured, the torrent management features are disabled and will not appear
-in the interface.
+If qBittorrent credentials are not configured, the torrent management features are disabled,
+and the page **Downloads** of the web client only tells that no torrent client is set up.
 
 ## Setting Up qBittorrent
 
@@ -57,10 +57,8 @@ built-in VPN support.
 
 Once connected, users with the permission **Manage downloads** can:
 
-- View all active torrents and their progress
-- Add new torrents
-- Pause and resume individual torrents
-- Delete torrents (with or without downloaded files)
-- Monitor global transfer statistics (upload/download speeds)
+- View all torrents with their progress and speed
+- Pause and resume torrents
+- Remove torrents, their downloaded files stay on the server
 
-Torrent management is available under **Requests** in the menu of the web client.
+Torrent management is available under **Downloads** in the menu of the web client.

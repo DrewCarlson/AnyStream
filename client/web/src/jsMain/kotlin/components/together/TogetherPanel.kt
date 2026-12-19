@@ -227,7 +227,7 @@ private fun RemoteControl(
         Slider(
             label = "Volume",
             value = volume.toDouble(),
-            text = { "Volume ${(it * 100).roundToInt()} %" },
+            text = { "Volume ${(it * 100).roundToInt()}%" },
             onChange = { onCommand(PlayerCommand.SetVolume(it.toFloat())) },
         )
     }

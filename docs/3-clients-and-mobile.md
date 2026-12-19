@@ -34,7 +34,7 @@ has the quality, the speed, the chapters, the sleep timer and a list of the keyb
 | `M` | Sound on or off |
 | `C` | Subtitles on or off |
 | `G` `H` | Text subtitles 0.1 seconds earlier or later |
-| `F` | Fullscreen |
+| `F` | Full screen |
 | `P` `N` | Previous or next episode |
 | `Esc` | Close the settings, then switch to the small player |
 | `?` | Show these shortcuts |
@@ -91,7 +91,7 @@ your phone have the right time. They can differ by 30 seconds.
 
 Devices that you sign in by scanning their QR code need no code, neither do logins with an
 [identity provider](5-oidc-authentication.md), [API keys](8-api-and-webhooks.md#api-keys) and switching between
-[household profiles](#household-profiles). Switching two-step login off needs your password.
+[household profiles](#household-profiles). Turning two-step login off needs your password.
 
 !!! note
 
@@ -135,7 +135,7 @@ Managed profiles can only watch. They can't change other profiles or the server.
 !!! important
 
     If you can manage the server or its libraries, set a PIN for yourself. Without one, nobody can switch back to you
-    from another profile, and you have to log out and sign in with your password.
+    from another profile, and you have to sign out and sign in with your password.
 
 Your list of devices also shows those that use one of your profiles. When you sign them out, change your password or sign
 out all other devices, the profiles there are signed out as well.
@@ -337,14 +337,14 @@ orientations and beside other apps. The tabs, the size of the posters and the co
 ## TVs Without an App
 
 Older TVs, receivers and players that support DLNA can browse the movies and shows of AnyStream and play them. It is off
-by default. In the basic system settings, enter a username at **User for TVs without an app** first, then turn on
+by default. In **Settings > Integrations**, enter a username at **User for TVs without an app** first, then turn on
 **Play on TVs without an app**. The server appears as **AnyStream** in the list of sources or media servers of the TV
 within a few seconds.
 
 - **Nobody has to sign in.** Everyone in the home network can see and play what the chosen user can. Create a user for it
   with an [age limit and libraries](2-library-management.md) that suit the whole family. Its
   [stream limits](6-streaming.md#limit-users) apply as well, and each TV counts as one stream.
-- Only devices in the **Home network** of the advanced system settings are answered, and nothing can be changed. Leave it
+- Only devices in the **Home network** of **Settings > Network and access** are answered, and nothing can be changed. Leave it
   off when the port of the server is open to the internet and visitors appear with a private address, which can happen
   [in Docker or behind a proxy](6-streaming.md#outside-the-home).
 - TVs get the original file, or a converted one with H.264 up to 1080p. AnyStream doesn't know what a TV can play, so the

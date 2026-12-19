@@ -228,7 +228,7 @@ private fun LargeExtras(
     PictureInPictureButton(player)
     controls.onToggleFullscreen?.let {
         PlayerButton(
-            label = if (controls.isFullscreen) "Exit fullscreen" else "Fullscreen",
+            label = if (controls.isFullscreen) "Leave full screen" else "Full screen",
             icon = if (controls.isFullscreen) "bi-fullscreen-exit" else "bi-fullscreen",
             shortcut = "F",
             onClick = it,

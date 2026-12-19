@@ -52,7 +52,7 @@ import org.jetbrains.compose.web.dom.Span
 import org.jetbrains.compose.web.dom.Text
 import org.jetbrains.compose.web.dom.TextInput
 
-internal const val PLAYLIST_ICON = "bi-music-note-list"
+internal const val PLAYLIST_ICON = "bi-list-ul"
 
 /** @param path where the pages of the playlists are. */
 @Composable

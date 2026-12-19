@@ -65,6 +65,8 @@ private val CATEGORIES = listOf(
     "images" to "Pictures",
     "subtitles" to "Subtitles",
     "streaming" to "Streaming",
+    "hardware" to "Graphics hardware",
+    "dlna" to "TVs without an app (DLNA)",
     "network" to "Network",
     "backups" to "Backups",
     "performance" to "Performance",
@@ -72,6 +74,7 @@ private val CATEGORIES = listOf(
 
 /** They are stored, but nothing on the server uses them yet. */
 private val UNUSED_SETTINGS = setOf(
+    "libraries.scan_on_add",
     "libraries.show_unmatched",
     "metadata.preferred_language",
     "metadata.preferred_country",
@@ -95,7 +98,6 @@ private class SettingText(
 
 /** The oldest settings are described for developers on the server. */
 private val TEXTS = mapOf(
-    "libraries.scan_on_add" to SettingText("Scan new folders at once", "Otherwise they wait for the next scan."),
     "libraries.watch_filesystem" to SettingText("Notice new files", "Changes in your folders appear without a scan."),
     "watcher.debounce_ms" to SettingText("Wait before a changed file is read", "In milliseconds, so that files are copied completely."),
     "refresh.airing_lead_window" to SettingText("Before a new episode", "How early details are updated, like \"24h\"."),
@@ -231,7 +233,7 @@ private fun ServerSettingRow(
                 SelectRow(
                     label = setting.label,
                     description = setting.hint,
-                    options = choices.map { it to it },
+                    options = choices.map { it to if (it == "auto") "Automatic" else it.replaceFirstChar(Char::uppercase) },
                     selected = setting.text,
                     isEnabled = !settings.isSaving,
                 ) { settings.onSave(setting, it) }

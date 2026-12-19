@@ -21,6 +21,7 @@ import androidx.compose.runtime.Composable
 import anystream.client.util.filesLabel
 import anystream.client.util.label
 import anystream.client.util.text
+import anystream.components.media.count
 import anystream.models.api.FolderView
 import anystream.models.api.OperationStateView
 import anystream.models.api.OperationSummaryView
@@ -72,7 +73,7 @@ fun FolderCard(
         Div({ classes("as-folder-status-metrics") }) {
             Span { Text("${folder.readyCount} of ${folder.itemsCount} files ready") }
             if (folder.unmatchedCount > 0) Span({ classes("tone-unmatched") }) { Text("${folder.unmatchedCount} unmatched") }
-            if (folder.brokenCount > 0) Span({ classes("tone-broken") }) { Text("${folder.brokenCount} errors") }
+            if (folder.brokenCount > 0) Span({ classes("tone-broken") }) { Text(count(folder.brokenCount, "error")) }
         }
         if (active != null) {
             Div({
@@ -125,7 +126,7 @@ fun FolderCard(
             } else {
                 Button({
                     classes("as-btn-secondary")
-                    attr("title", "Rescan")
+                    attr("title", "Scan folder")
                     onClick { onRescan() }
                 }) {
                     BiIcon("bi-arrow-clockwise")
@@ -156,11 +157,11 @@ fun LibraryReadiness(folders: List<FolderView>) {
     val title = when {
         folders.isEmpty() -> "Add a folder to start"
         active > 0 -> "Working in $active of ${folders.size} folders"
-        issues > 0 -> "$issues files need attention"
-        failed > 0 -> "$failed folders need a rescan"
+        issues > 0 -> filesNeedAttention(issues)
+        failed > 0 -> if (failed == 1) "1 folder needs a new scan" else "$failed folders need a new scan"
         cancelled > 0 -> "Scan cancelled · some folders still need checking"
         checked < folders.size -> "Waiting for a scan"
-        pending > 0 -> "$pending files are not ready"
+        pending > 0 -> if (pending == 1) "1 file is not ready" else "$pending files are not ready"
         total == 0 -> "No media files found"
         else -> "Library ready"
     }
@@ -189,7 +190,7 @@ fun LibraryReadiness(folders: List<FolderView>) {
             if (issues > 0) {
                 Span({
                     attr("title", problems.entries.joinToString("\n") { (code, count) -> code.filesLabel(count) })
-                }) { Text(" · $issues need attention") }
+                }) { Text(" · $issues ${if (issues == 1) "needs" else "need"} attention") }
             }
             if (pending > 0) Text(" · $pending not ready")
         }
@@ -209,6 +210,8 @@ fun ActiveOperationDetail(op: OperationSummaryView) {
         }
     }
 }
+
+fun filesNeedAttention(count: Int): String = if (count == 1) "1 file needs attention" else "$count files need attention"
 
 fun progressText(op: OperationSummaryView): String =
     when {

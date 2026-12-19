@@ -38,6 +38,7 @@ import anystream.presentation.media.MediaScreenModel
 import anystream.presentation.media.PlayModel
 import anystream.presentation.media.STANDARD_EDITION
 import anystream.presentation.model.MenuOptionIcon
+import anystream.screens.PLAYLIST_ICON
 import anystream.startOver
 import anystream.state.LocalMediaImageVersions
 import anystream.util.clockTimeAfter
@@ -265,7 +266,7 @@ private fun MoreMenu(
         onPlayTogether?.let { ContextMenuItem.action("Play on a device or together", icon = "bi-display", onClick = it) },
     )
     val lists = listOfNotNull(
-        ContextMenuItem.action("Add to playlist", icon = "bi-music-note-list", onClick = model.onAddToPlaylist),
+        ContextMenuItem.action("Add to playlist", icon = PLAYLIST_ICON, onClick = model.onAddToPlaylist),
         model.onAddToCollection?.let { ContextMenuItem.action("Add to collection", icon = COLLECTION_ICON, onClick = it) },
         model.follow?.let { follow ->
             ContextMenuItem.action(

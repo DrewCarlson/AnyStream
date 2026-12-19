@@ -72,7 +72,7 @@ fun SwitchProfileResult.failure(profile: Profile): String? {
         }
 
         SwitchProfileResult.NotFound -> {
-            "$name can't be used any more."
+            "$name can't be used anymore."
         }
 
         is SwitchProfileResult.TooManyAttempts -> {

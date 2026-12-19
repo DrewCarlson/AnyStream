@@ -40,11 +40,7 @@ import anystream.routing.DeepLink
 import anystream.routing.toServerAddress
 import anystream.ui.util.isTelevision
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.flow.filterNotNull
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.TimeUnit
-import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
 private const val NAME = "new-episodes"
@@ -72,12 +68,7 @@ class NewEpisodesWorker(
 
     private suspend fun findNewEpisodes() {
         val userId = client.user.authedUser()?.id ?: return
-        // It is read in the background when the app starts.
-        withTimeoutOrNull(10.seconds) {
-            client.core.serverUrlFlow
-                .filterNotNull()
-                .first()
-        } ?: return
+        if (client.core.serverUrl == null) return
         val episodes = client.newEpisodes.get().episodes
         if (client.user.authedUser()?.id != userId) return
         val newest = episodes.maxOfOrNull { it.arrivedAt.toEpochMilliseconds() } ?: 0

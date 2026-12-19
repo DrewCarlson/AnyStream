@@ -94,7 +94,7 @@ private fun Versions(
 ) {
     if (versions.isEmpty()) return
     Text(
-        text = "Ordered",
+        text = "Prepared versions",
         style = MaterialTheme.typography.titleLarge,
         modifier = Modifier.padding(horizontal = Space.l).padding(top = Space.m, bottom = Space.xxs).semantics { heading() },
     )

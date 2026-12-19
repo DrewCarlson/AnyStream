@@ -80,8 +80,8 @@ private fun statCards(stats: ServerStats): List<StatCardData> =
         ),
         StatCardData(
             label = "Memory",
-            value = "${formatBytes(stats.memory.usedBytes)} of ${formatBytes(stats.memory.totalBytes)}",
-            sub = "${formatBytes(stats.memory.processBytes)} by AnyStream",
+            value = "${formatMemory(stats.memory.usedBytes)} of ${formatMemory(stats.memory.totalBytes)}",
+            sub = "${formatMemory(stats.memory.processBytes)} by AnyStream",
         ),
         StatCardData(
             label = "Storage",
@@ -114,13 +114,21 @@ private fun networkSubtitle(net: NetworkStats): String {
         .joinToString(" · ")
 }
 
-internal fun formatBytes(bytes: Long): String {
+internal fun formatBytes(bytes: Long): String = formatSize(bytes, 1000.0)
+
+/** Memory is sold in powers of two, unlike disks. */
+private fun formatMemory(bytes: Long): String = formatSize(bytes, 1024.0)
+
+private fun formatSize(
+    bytes: Long,
+    step: Double,
+): String {
     if (bytes <= 0L) return "0 B"
     val units = listOf("B", "KB", "MB", "GB", "TB", "PB")
     var value = bytes.toDouble()
     var unitIndex = 0
-    while (value >= 1024.0 && unitIndex < units.lastIndex) {
-        value /= 1024.0
+    while (value >= step && unitIndex < units.lastIndex) {
+        value /= step
         unitIndex++
     }
     val formatted = when {
@@ -136,7 +144,7 @@ private fun formatLinkSpeed(bps: Long): String {
     return when {
         bps >= 1_000_000_000L -> "${bps / 1_000_000_000L} Gbps"
         bps >= 1_000_000L -> "${bps / 1_000_000L} Mbps"
-        bps >= 1_000L -> "${bps / 1_000L} Kbps"
+        bps >= 1_000L -> "${bps / 1_000L} kbps"
         else -> "$bps bps"
     }
 }
@@ -147,7 +155,7 @@ private fun formatBitrate(bytesPerSec: Long): String {
     val (value, unit) = when {
         bitsPerSec >= 1_000_000_000.0 -> bitsPerSec / 1_000_000_000.0 to "Gbps"
         bitsPerSec >= 1_000_000.0 -> bitsPerSec / 1_000_000.0 to "Mbps"
-        bitsPerSec >= 1_000.0 -> bitsPerSec / 1_000.0 to "Kbps"
+        bitsPerSec >= 1_000.0 -> bitsPerSec / 1_000.0 to "kbps"
         else -> bitsPerSec to "bps"
     }
     val formatted = when {

@@ -19,42 +19,37 @@ package anystream.util
 
 import kotlin.js.Date
 
-/**
- * "12s ago" / "3m ago" / "2 hours ago" — the friendly format used across
- * the activity surface. Identical output to the design's `formatRelative`.
- */
+/** Like "just now", "3 minutes ago" or "2 hours ago". */
 fun relativeTimeAgo(epochMs: Long): String {
     val now = Date.now().toLong()
-    val deltaSec = ((now - epochMs).coerceAtLeast(0)) / 1_000
-    return when {
-        deltaSec < 5 -> {
-            "just now"
-        }
-
-        deltaSec < 60 -> {
-            "${deltaSec}s ago"
-        }
-
-        deltaSec < 3_600 -> {
-            "${deltaSec / 60}m ago"
-        }
-
-        deltaSec < 86_400 -> {
-            val hours = deltaSec / 3_600
-            if (hours == 1L) "1 hour ago" else "$hours hours ago"
-        }
-
-        else -> {
-            val days = deltaSec / 86_400
-            if (days == 1L) "1 day ago" else "$days days ago"
-        }
-    }
+    val seconds = (now - epochMs) / 1_000
+    return if (seconds < 60) "just now" else "${roughDuration(seconds)} ago"
 }
 
-/** Friendly duration for "3m 47s" / "12s" displays. */
+/** Like "in 3 minutes", for a time that is still to come. */
+fun relativeTimeUntil(epochMs: Long): String {
+    val seconds = (epochMs - Date.now().toLong()) / 1_000
+    return if (seconds < 60) "in a moment" else "in ${roughDuration(seconds)}"
+}
+
+private fun roughDuration(seconds: Long): String {
+    val (value, unit) = when {
+        seconds < 3_600 -> seconds / 60 to "minute"
+        seconds < 86_400 -> seconds / 3_600 to "hour"
+        else -> seconds / 86_400 to "day"
+    }
+    return if (value == 1L) "1 $unit" else "$value ${unit}s"
+}
+
+/** Friendly duration for "2h 5m" / "3m 47s" / "12s" displays. */
 fun friendlyDuration(seconds: Long): String {
     if (seconds < 60) return "${seconds}s"
-    val m = seconds / 60
+    val h = seconds / 3_600
+    val m = seconds / 60 % 60
     val s = seconds % 60
-    return if (s == 0L) "${m}m" else "${m}m ${s}s"
+    return when {
+        h > 0 -> if (m == 0L) "${h}h" else "${h}h ${m}m"
+        s == 0L -> "${m}m"
+        else -> "${m}m ${s}s"
+    }
 }

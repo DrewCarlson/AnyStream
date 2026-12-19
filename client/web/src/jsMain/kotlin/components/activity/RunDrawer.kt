@@ -29,6 +29,7 @@ import anystream.LocalAnyStreamClient
 import anystream.client.util.CursorPage
 import anystream.client.util.label
 import anystream.client.util.text
+import anystream.components.media.count
 import anystream.models.RunCause
 import anystream.models.api.JobView
 import anystream.models.api.OperationStateView
@@ -166,7 +167,7 @@ private fun RunSummary(run: OperationSummaryView) {
         if (run.itemsRemoved > 0) add("${run.itemsRemoved} removed")
         if (run.itemsSkipped > 0) add("${run.itemsSkipped} unchanged")
         if (run.itemsFailed > 0) add("${run.itemsFailed} with problems")
-        if (run.backgroundTasks > 0) add("${run.backgroundTasks} artwork downloads left")
+        if (run.backgroundTasks > 0) add(count(run.backgroundTasks, "artwork download") + " left")
     }
     Div({ classes("as-run-summary") }) {
         Span { Text("Started ${relativeTimeAgo(run.startedAt)}") }
@@ -210,7 +211,7 @@ private fun TaskTable(tasks: List<JobView>) {
                 classes("as-task-row")
                 if (i < tasks.size - 1) classes("with-divider")
             }) {
-                Div({ classes("as-task-stage") }) { Text(task.stage.name) }
+                Div({ classes("as-task-stage") }) { Text(stageLabel(task.stage)) }
                 Div { JobStatusPill(task.state) }
                 Div({ classes("as-task-target") }) {
                     Div({ title(task.targetId) }) { Text(task.targetLabel ?: task.targetId) }

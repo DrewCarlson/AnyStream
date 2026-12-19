@@ -77,7 +77,7 @@ private fun TwoStepContent(
 
         is TwoStepState.On -> {
             P { Text("Two-step login is on. Recovery codes left: ${state.recoveryCodesLeft}.") }
-            PasswordAction(model, "New recovery codes", model.onReplaceRecoveryCodes, "Switch off two-step login", model.onDisable)
+            PasswordAction(model, "New recovery codes", model.onReplaceRecoveryCodes, "Turn off two-step login", model.onDisable)
         }
     }
 }
@@ -116,7 +116,7 @@ private fun Setup(
     P { Code { Text(state.secret.chunked(CODE_GROUP).joinToString(" ")) } }
     TwoStepForm(
         model = model,
-        text = "Switch on two-step login",
+        text = "Turn on two-step login",
         canSubmit = code.isNotBlank() && !model.isBusy,
         onDone = { model.onConfirmSetup(code) },
         otherButton = { SettingsButton("Cancel", isEnabled = !model.isBusy, onClick = model.onClose) },

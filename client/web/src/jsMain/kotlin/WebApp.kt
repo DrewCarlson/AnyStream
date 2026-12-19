@@ -30,6 +30,7 @@ import anystream.components.ToastAction
 import anystream.components.ToastLevel
 import anystream.components.Toaster
 import anystream.components.ToasterContainer
+import anystream.components.activity.filesNeedAttention
 import anystream.components.activity.label
 import anystream.components.together.ConnectDevices
 import anystream.components.together.OpenGroupLinks
@@ -186,7 +187,7 @@ private fun RunResultToasts(client: AnyStreamClient) {
                     "${run.kind.label()} of ${run.libraryName ?: run.targetPath} finished with problems",
                     ToastLevel.Warning,
                     when {
-                        run.itemsFailed > 0 -> run.lastProblemCode?.filesLabel(run.itemsFailed) ?: "${run.itemsFailed} files need attention"
+                        run.itemsFailed > 0 -> run.lastProblemCode?.filesLabel(run.itemsFailed) ?: filesNeedAttention(run.itemsFailed)
                         else -> run.lastProblemCode?.text()?.title ?: run.lastError
                     },
                     ToastAction("Review files", "/settings/library/items$folder"),

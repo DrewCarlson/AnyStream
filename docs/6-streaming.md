@@ -217,7 +217,7 @@ All transcoding is performed by [FFmpeg](https://ffmpeg.org/), which must be ins
 The Docker image includes FFmpeg pre-installed. For manual installations, see the
 [FFmpeg requirements](installation/getting-started.md#ffmpeg) in the Getting Started guide.
 
-Configure the FFmpeg location with the `FFMPEG_PATH` environment variable or the `app.ffmpeg_path` config option
+Configure the FFmpeg location with the `FFMPEG_PATH` environment variable or the `paths.ffmpeg_path` config option
 if AnyStream cannot find it automatically.
 
 ## Hardware Encoding
@@ -332,7 +332,7 @@ if the hardware still fails.
 
 ## Limit Transcodes
 
-Set **Videos converted at once** in the advanced system settings to the number of videos your server can transcode at the
+Set **Videos converted at once** in **Settings > Conversion** to the number of videos your server can transcode at the
 same time. The default of 0 means no limit. Streams that keep the original video don't count. When the limit is reached,
 the player tells that the server is busy and doesn't start; streams that are already playing continue.
 
@@ -353,14 +353,14 @@ playing.
 
 ### Outside the Home
 
-A viewer somewhere else uses the upload of your internet connection. Set **Bandwidth outside the home** in the basic system
-settings to the most Mbps that each video may use then, 0 means no limit. When a user has a limit too, the lower one
+A viewer somewhere else uses the upload of your internet connection. Set **Bandwidth outside the home** in
+**Settings > Network and access** to the most Mbps that each video may use then, 0 means no limit. When a user has a limit too, the lower one
 applies.
 
 A video that needs more, or whose bandwidth isn't known, is transcoded. The options of the player tell the limit instead
 of offering the original. Bandwidths are averages, a player loads faster at the start and in busy scenes.
 
-Private addresses are at home. Change **Home network** in the advanced system settings when that isn't right:
+Private addresses are at home. Change **Home network** in **Settings > Network and access** when that isn't right:
 
 - Add the public address of your home when devices at home open the server with its public name, and your network prefix
   when they use IPv6, like `2001:db8:12:3400::/56`.
@@ -414,7 +414,7 @@ Music isn't converted, and DVDs and Blu-rays can't be downloaded.
 
 One file is converted at a time, and only while nobody watches a video that is converted. The files are stored in the folder
 `downloads` of the [data path](installation/configure-server.md#config-file) until the device has them, or for 7 days when it
-doesn't ask for them. All together use up to 50 GB, which **Space for converted downloads** in the settings changes, and
+doesn't ask for them. All together use up to 50 GB, which **Space for converted downloads** in **Settings > Conversion** changes, and
 2 GB of the disk stay free. After a restart, the server starts again with the file that it was converting.
 
 ## Transcode Path
@@ -496,7 +496,7 @@ remove from your history is gone from your statistics too. Nobody else can open 
 user watched, and the titles that were watched the most. What you remove from your history also disappears from these statistics, but
 [backups](7-maintenance.md#backups) from before still contain it. Other users never see your history.
 
-Music isn't part of it: what you [listen to](2-library-management.md#music-1) is only shown to yourself.
+Music isn't part of it: what you [listen to](2-library-management.md#music_1) is only shown to yourself.
 
 When an administrator [limits what you see](2-library-management.md#limiting-users), your history and your statistics
 leave out titles that are hidden, or that are gone from the library.
@@ -511,10 +511,10 @@ A library that existed before can take days.
 - The pictures of a film need about 5 to 10 MB in the `previews` folder of the data path. They are deleted when the
   film is removed from the library.
 - No new video is started while the server transcodes video for a player.
-- Replaced files get new pictures. Files that failed are not tried again until they change or you generate the preview
-  of the movie or episode in the web app.
+- Replaced files get new pictures. Files that failed are not tried again until they change or you choose
+  **Create preview images** in the menu of the movie or episode in the web app.
 
-Turn off **Pictures for seeking** in the server settings to stop creating them, existing ones are still used.
+Turn off **Pictures for seeking** in **Settings > Maintenance > All server settings** to stop creating them, existing ones are still used.
 
 ## Skipping Intros and Credits
 
@@ -546,7 +546,7 @@ intro begins, their words can be skipped with it.
 Sound and pictures are analyzed by themselves in the background, one file after the other and the newest first, as soon as
 a file was added and matched. This reads only the parts mentioned above and takes a few seconds for each file. It takes turns
 with the pictures for seeking and waits while the server transcodes video for a player. Replaced files are analyzed again.
-Turn off **Find intros and credits** in the server settings to stop it after the current file, what was already found is
+Turn off **Find intros and credits** in **Settings > Maintenance > All server settings** to stop it after the current file, what was already found is
 still used.
 
 ## Speed and Sleep Timer
@@ -587,7 +587,7 @@ Choose what happens to a playing video when you leave the app in **Profile > Pla
 
 - **Continue in a small window** is the default on Android 8 and newer and on iPhones. Closing the window or turning off
   the screen pauses the video. On iPhones, text subtitles are not visible in the window while the original file is played.
-- **Continue with the sound only** also works while the screen is off, with controls in the notifications and on the lock
+- **Continue with sound only** also works while the screen is off, with controls in the notifications and on the lock
   screen. The picture returns when you open the app again.
 - **Pause** keeps it paused until you start it again.
 
@@ -614,5 +614,5 @@ so, the TV can stop for some seconds after seeking or turning on subtitles.
 ## Active Sessions
 
 Administrators with the **Configure the server** permission can monitor all active playback sessions in real time
-from the admin panel, including which users are watching, what they are watching, which method is used and why the
+in **Settings > Dashboard**, including which users are watching, what they are watching, which method is used and why the
 original file isn't played.

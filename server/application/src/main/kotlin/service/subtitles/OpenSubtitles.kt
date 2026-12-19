@@ -97,7 +97,7 @@ class OpenSubtitles(
     private var login: Login? = null
 
     override suspend fun findProblem(): String? =
-        "To find subtitles, an administrator has to enter an API key of OpenSubtitles.com in the system settings.".takeIf {
+        "To find subtitles, an administrator has to enter an API key of OpenSubtitles.com in Settings > Integrations.".takeIf {
             findKey().isEmpty()
         }
 
@@ -186,7 +186,7 @@ class OpenSubtitles(
             }
             if (!response.status.isSuccess()) {
                 throw SubtitleProviderException(
-                    "OpenSubtitles rejects the user name or the password in the system settings.",
+                    "OpenSubtitles rejects the user name or the password in Settings > Integrations.",
                     isLimit = true,
                 )
             }
@@ -235,7 +235,7 @@ class OpenSubtitles(
         val failure = runCatching { json.decodeFromString<Failure>(bodyAsText()) }.getOrNull()
         return when (status.value) {
             401, 403 -> {
-                SubtitleProviderException("OpenSubtitles rejects the API key in the system settings.", isLimit = true)
+                SubtitleProviderException("OpenSubtitles rejects the API key in Settings > Integrations.", isLimit = true)
             }
 
             406 -> {

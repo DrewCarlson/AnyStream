@@ -130,7 +130,7 @@ private fun ApiKeyForm(
         SelectRow(
             label = "Access",
             description = "A key never allows more than your account, and can't change your password",
-            options = listOf(true to "Only read", false to "Read and change"),
+            options = listOf(true to "Read only", false to "Read and change"),
             selected = isReadOnly,
             isEnabled = !isCreating,
         ) { isReadOnly = it }

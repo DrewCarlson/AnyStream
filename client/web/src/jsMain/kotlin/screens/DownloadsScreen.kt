@@ -85,7 +85,11 @@ fun DownloadsScreen() {
             val retry: () -> Unit = { scope.launch { downloads.load() } }
             when {
                 torrents == null && downloads.hasFailed -> {
-                    ErrorState("The downloads could not be loaded", "The server may not reach its torrent client.", retry)
+                    ErrorState(
+                        "The downloads could not be loaded",
+                        "The server can't be reached, or no torrent client is set up on it.",
+                        retry,
+                    )
                 }
 
                 torrents == null -> {

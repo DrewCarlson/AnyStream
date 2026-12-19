@@ -141,7 +141,7 @@ The available permissions are:
 | Administrator        | Everything below, manage users, and create and restore backups.                               |
 | Watch                | Browse and stream media from the library.                                                     |
 | Manage libraries     | Add, remove, and scan library directories.                                                    |
-| Manage downloads     | View, add, pause, resume, and delete torrents in qBittorrent.                                 |
+| Manage downloads     | View, pause, resume, and remove torrents in qBittorrent.                                      |
 | Configure the server | Access admin settings, view active sessions, statistics of all users, health, tasks and logs. |
 
 ## Managing Users

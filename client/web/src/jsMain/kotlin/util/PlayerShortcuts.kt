@@ -134,7 +134,7 @@ val PLAYER_KEYS = listOf(
     PlayerKeys("Sound on or off", listOf("M")),
     PlayerKeys("Subtitles on or off", listOf("C")),
     PlayerKeys("Subtitles earlier or later", listOf("G", "H")),
-    PlayerKeys("Fullscreen", listOf("F")),
+    PlayerKeys("Full screen", listOf("F")),
     PlayerKeys("Close the settings, then the large player", listOf("Esc")),
     PlayerKeys("These shortcuts", listOf("?")),
 )

@@ -126,7 +126,7 @@ private fun PreparedVersionOverview() {
     P { Text("${response.usedBytes.fileSize()}$space used. You can also prepare a single title on its page.") }
     response.waitingFor?.let { P { Text(it) } }
     UnwatchedOrder(response.qualities, isEnabled = !isChanging) { libraryId, quality ->
-        change("The versions could not be ordered") { orderedMessage(client.preparedVersions.orderUnwatched(quality, libraryId)) }
+        change("The versions could not be added") { orderedMessage(client.preparedVersions.orderUnwatched(quality, libraryId)) }
     }
     SettingsSubheading("Prepared versions")
     SelectRow(

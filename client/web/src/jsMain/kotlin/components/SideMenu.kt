@@ -27,6 +27,7 @@ import anystream.models.Permission
 import anystream.models.UserPublic
 import anystream.models.api.ActiveActivityView
 import anystream.presentation.newepisodes.toBadge
+import anystream.screens.PLAYLIST_ICON
 import anystream.util.bootstrapIcon
 import anystream.util.selectedBootstrapIcon
 import anystream.util.tooltip
@@ -128,7 +129,7 @@ private fun Pages(
     }
     if (canView) {
         PageGroup("Lists".takeIf { isExpanded }) {
-            SideNavItem("Playlists", "bi-music-note-list", "/playlists", isExpanded)
+            SideNavItem("Playlists", PLAYLIST_ICON, "/playlists", isExpanded)
         }
     }
     if (canDownload || canManage) {

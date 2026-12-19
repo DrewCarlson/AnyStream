@@ -139,7 +139,7 @@ class ProfilesScreenPresenterTest :
             present({ presenter.model(ProfilesScreenProps(onSwitched = { error("not switched") })) }) { models ->
                 mapOf(
                     HttpStatusCode.Conflict to "a PIN is needed",
-                    HttpStatusCode.NotFound to "can't be used any more",
+                    HttpStatusCode.NotFound to "can't be used anymore",
                     HttpStatusCode.InternalServerError to "Couldn't switch to Child.",
                 ).forEach { (status, message) ->
                     server.statuses["/api/household/switch"] = status

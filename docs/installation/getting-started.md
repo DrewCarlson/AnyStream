@@ -156,6 +156,9 @@ AnyStream tries to provide optimal default configuration and can be run without 
     | `FFMPEG_PATH`     | (auto-detected)                                                                                                  | The directory containing [FFmpeg](https://www.ffmpeg.org/download.html) and FFprobe binaries.                           |
     | `TRANSCODE_PATH`  | `/tmp`                                                                                                           | The directory used for temporary transcode output files.                                                                |
     | `WEB_PATH`        | (none)                                                                                                           | The folder containing the web client files to serve. By default these files are provided by the server binary.         |
+    | `HARDWARE_ENCODING` | `true`                                                                                                           | Set it to `false` to convert videos without the [graphics hardware](hardware.md).                                       |
+    | `EFFICIENT_CODECS` | `false`                                                                                                          | Set it to `true` to convert to [HEVC and AV1](../6-streaming.md#hevc-and-av1) where possible.                           |
+    | `TRUSTED_PROXIES` | private addresses                                                                                                | Reverse proxies whose headers are believed, see [Reverse Proxy](configure-server.md#reverse-proxy).                     |
 
     Each environment variable above maps to its corresponding key in the YAML config file. Values set in the
     YAML file take precedence over environment variables. For qBittorrent and OIDC configuration, see

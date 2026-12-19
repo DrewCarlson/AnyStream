@@ -100,7 +100,7 @@ class ServerTasks(
         ScheduledTask(
             id = "subtitles",
             name = "Download subtitles",
-            description = "Finds missing subtitles for new videos in the languages that are chosen in the system settings.",
+            description = "Finds missing subtitles for new videos in the languages that are chosen in Settings > Integrations.",
             findWait = { sinceLastStart ->
                 // Files of removed videos are always cleaned up.
                 val interval = if (subtitleDownloader.isEnabled()) 1.hours else 24.hours

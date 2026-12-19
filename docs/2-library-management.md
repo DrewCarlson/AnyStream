@@ -206,7 +206,7 @@ artist directory containing album subdirectories:
   internet.
 - **Loudness** comes from the ReplayGain or R128 tags of a file. Without them the server listens to the whole file once in
   the background, one file after the other, and waits while it transcodes video for a player. Turn off **Measure the
-  loudness of music** in the server settings to stop it after the current file, what was already found is still used.
+  loudness of music** in **Settings > Maintenance > All server settings** to stop it after the current file, what was already found is still used.
 
 ### Audiobooks
 
@@ -265,7 +265,8 @@ Use language codes to indicate the subtitle language:
 ## Deleted, Moved and Replaced Files
 
 AnyStream watches the library folders and also scans them once a day, for changes that couldn't be noticed, for example
-on network drives. Change **Scan interval** in the system settings to do that more or less often.
+on network drives. Change **Scan interval** in
+**Settings > Maintenance > All server settings** to do that more or less often.
 
 - **Deleted files** are hidden at once. When they come back they are shown again, with their title and playback
   positions. Otherwise their entries and positions are removed after 30 days, which can be changed with **Days to keep
@@ -293,9 +294,9 @@ earlier. Connect all disks before, files of a disk inside of a library folder ar
 
 ## Browsing
 
-Movie and TV libraries can be sorted by title, date added, release date, rating, your own rating and when you last watched
-them, movies also by length and shows by their newest episode. Filters limit them to a genre, a decade, a content rating, a
-lowest rating, a resolution, HDR, an audio language, what was added lately, or to what you have watched, started or not
+Movie and TV libraries can be sorted by title, date added, release date, score, your own rating and when you last watched
+them, movies also by length and shows by their newest episode. Filters limit them to a genre, a decade, an age rating, a
+lowest score, a resolution, HDR, an audio language, what was added lately, or to what you have watched, started or not
 watched yet. With a resolution and HDR one file has to have both.
 
 Libraries with 60 titles or more that are sorted by title have letters at their side, which lead to the first title that
@@ -315,7 +316,7 @@ still get the newest values of the metadata provider. "Undo edit" gives a single
 stays empty.
 
 - **Sort title** is the name that a title is sorted by, for example `Alien 2` for "Aliens".
-- **Content rating** also decides who can see the title, see [Limiting Users](#limiting-users).
+- **Age rating** also decides who can see the title, see [Limiting Users](#limiting-users).
 - Files are still recognized by the original title when you rename them.
 
 **More > Change artwork** shows the pictures that the metadata provider has for the title, to choose another poster or
@@ -353,7 +354,7 @@ It is deleted when you sign out or change the profile.
 
 The bar also shows the **lyrics** of the track. When they have times, the current line is highlighted, and choosing
 another one continues there. In the browser it also has the **queue**, where any track
-can be chosen. How music sounds is explained under [Music](6-streaming.md#music).
+can be chosen. How music sounds is explained under [Music](6-streaming.md#music-and-audiobooks).
 
 In the apps, press the bar to open the player. It lists the tracks that come next, press one to play it at once.
 
@@ -423,9 +424,9 @@ up. For episodes, the season and episode number in their NFO file come before th
 that you chose yourself stays. Titles that neither the metadata provider nor a [plugin](9-plugins.md) knows can't be added
 with an NFO file.
 
-These details are used: titles, plot, tagline, dates, content rating, runtime, genres, studios, cast and crew, ratings of
+These details are used: titles, plot, tagline, dates, age rating, runtime, genres, studios, cast and crew, ratings of
 known sites and a trailer on YouTube. What you [edited](#editing-titles) comes first, then the NFO file, then the metadata
-provider. Whatever the file leaves out comes from the provider, and so does the content rating when AnyStream doesn't know
+provider. Whatever the file leaves out comes from the provider, and so does the age rating when AnyStream doesn't know
 the age for the one in the file. Pictures that it links to are not loaded, use [artwork files](#artwork-files) for your own.
 
 AnyStream reads new and changed NFO files when it scans the folder. When one is deleted, the title gets the details of the
@@ -506,7 +507,7 @@ playlist only once. The web client lists the playlists in its menu, the apps lis
 The menu of a title in a playlist moves it up, down or to an end, or removes it. "Play" continues with the first title
 that you haven't watched, and the player then goes on with the next title of the playlist instead of the next episode.
 Titles whose files are missing keep their place and are skipped. When you change a playlist while it is playing, the
-player notices it near the end of the current title. Nobody else can see your playlists. Music has [playlists of its own](#music-1).
+player notices it near the end of the current title. Nobody else can see your playlists. Music has [playlists of its own](#music_1).
 
 ## Collections
 
@@ -564,7 +565,7 @@ When something is wrong with a title, everybody can tell those who manage the li
 page of every title, in the player, and below the error when a video doesn't play. On the page of a title it is in the
 **More** menu. Choose what kind of problem it is and describe it. A user can send 20 reports a day.
 
-Everyone with the permission to manage the libraries sees all reports under "Problems" in the menu of the web client,
+Everyone with the permission to manage the libraries sees all reports under "Problem reports" in the menu of the web client,
 with the number of open ones. They can be filtered by state and kind. The server adds the name of the user, the path of
 the file, the position, the device, and how the file was played if it still was at that moment. Answer a report, and
 close it once the problem is solved.

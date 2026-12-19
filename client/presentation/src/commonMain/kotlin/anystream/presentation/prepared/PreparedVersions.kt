@@ -107,7 +107,7 @@ internal fun producePreparedVersions(
         message = message,
         onSelectTarget = { target = it },
         onOrder = { quality ->
-            change("Couldn't order the version.") { orderedMessage(client.preparedVersions.order(quality, target.id)) }
+            change("Couldn't add the version.") { orderedMessage(client.preparedVersions.order(quality, target.id)) }
         },
         onRetry = { version ->
             change("Couldn't try it again.") {
@@ -140,7 +140,7 @@ internal fun MediaLookupResponse.preparedTargets(): List<PreparedTarget> =
 
 fun orderedMessage(added: Int): String =
     when (added) {
-        0 -> "Nothing to add, these versions were already ordered or there is no video."
+        0 -> "Nothing to add, these versions already exist or there is no video."
         1 -> "Added a version to the queue."
         else -> "Added $added versions to the queue."
     }

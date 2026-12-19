@@ -94,6 +94,7 @@ The [Docker image](installation/docker.md#health) uses it.
 | Back up the database          | Once a day, unless you change it.                                                     |
 | Check the libraries           | Every hour. Scans libraries that weren't scanned for a day, or all when you start it. |
 | Refresh metadata              | Every minute, for titles whose metadata is old.                                       |
+| Download subtitles            | Every hour, when [languages](6-streaming.md#find-subtitles-online) are chosen for it.  |
 | Find intros and credits       | Whenever files are new or changed and no stream needs the processor.                  |
 | Create pictures for seeking   | Whenever videos have none and no stream needs the processor.                          |
 | Measure the loudness of music | Whenever music is new or changed and no stream needs the processor.                   |

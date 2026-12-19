@@ -39,6 +39,7 @@ import anystream.models.ProblemCode
 import anystream.models.api.ItemProblemView
 import anystream.models.api.ProblemCountsView
 import anystream.util.relativeTimeAgo
+import anystream.util.relativeTimeUntil
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.web.attributes.disabled
@@ -166,7 +167,7 @@ fun ProblemCard(
             }
         }
         Div({ classes("as-problem-card-explanation") }) { Text(text.explanation) }
-        problem.retryAt?.let { Div({ classes("as-problem-card-meta") }) { Text("Retrying automatically ${relativeTimeAgo(it)}") } }
+        problem.retryAt?.let { Div({ classes("as-problem-card-meta") }) { Text("Retrying automatically ${relativeTimeUntil(it)}") } }
         problem.message?.takeIf { it.isNotBlank() }?.let { Div({ classes("as-problem-card-detail") }) { Text(it) } }
         text.fix.label?.let { label ->
             Button({

@@ -69,11 +69,11 @@ private data class VerbCategory(
 
 private val VERB_CATEGORIES = listOf(
     VerbCategory("attention", "Needs attention", "broken", "Choose a match for unidentified files, or review processing errors and retry."),
-    VerbCategory("all", "All files", "all", "Everything tracked"),
+    VerbCategory("all", "All files", "all", "All files of your libraries"),
     VerbCategory("broken", "Broken", "broken", "Files with processing errors. Check the details, fix the cause, then retry."),
-    VerbCategory("unmatched", "Unmatched", "unmatched", "Files without a matching title. Choose a movie or series to continue."),
-    VerbCategory("inflight", "In flight", "inflight", "Files currently being processed"),
-    VerbCategory("ok", "Healthy", "ok", "Files ready to watch"),
+    VerbCategory("unmatched", "Unmatched", "unmatched", "Files without a matching title. Choose a movie or show to continue."),
+    VerbCategory("inflight", "Processing", "inflight", "Files currently being processed"),
+    VerbCategory("ok", "Ready", "ok", "Files ready to watch"),
 )
 
 @Composable

@@ -64,7 +64,7 @@ fun ItemActions(
             ) {
                 throw e
             } catch (e: Exception) {
-                error = e.message ?: "Couldn't complete the request. Try again."
+                error = "Couldn't complete the request. Try again."
             } finally {
                 busy = false
             }
@@ -77,7 +77,7 @@ fun ItemActions(
         P({ classes("as-item-guidance") }) {
             Text(
                 when (item.verbState) {
-                    ItemVerbState.UNMATCHED -> "No matching title found. Search for the movie or series and choose the correct result."
+                    ItemVerbState.UNMATCHED -> "No matching title found. Search for the movie or show and choose the correct result."
                     ItemVerbState.BROKEN -> "Processing couldn't finish. Check the file or service, then retry."
                     ItemVerbState.IN_FLIGHT -> "This file is being processed. Its status will update automatically."
                     else -> "This file is ready to watch. You can change its match if the title is incorrect."
@@ -134,7 +134,7 @@ fun ItemActions(
                 }
             }) {
                 Div {
-                    Label(forId = "match-query") { Text("Movie or series title") }
+                    Label(forId = "match-query") { Text("Movie or show title") }
                     Input(InputType.Text) {
                         id("match-query")
                         value(query)
@@ -149,7 +149,7 @@ fun ItemActions(
             }
             if (candidates.orEmpty().any { it.mediaKind == MediaKind.TV }) {
                 Div({ classes("as-match-episode") }) {
-                    P { Text("Season and episode come from the filename. Enter them here to override.") }
+                    P { Text("Season and episode come from the file name. Enter them here if they are wrong.") }
                     Div {
                         Label(forId = "match-season") { Text("Season (optional)") }
                         Input(InputType.Number) {
@@ -190,13 +190,17 @@ fun ItemActions(
                         attr("aria-label", "Select ${candidate.title}" + (candidate.year?.let { " ($it)" } ?: ""))
                         if (busy) disabled()
                         onClick {
-                            run {
-                                var remote = candidate.remoteId
-                                if (candidate.mediaKind == MediaKind.TV && (season.isNotBlank() || episode.isNotBlank())) {
-                                    val s = season.toIntOrNull()?.takeIf { it >= 0 } ?: error("Enter a valid season")
-                                    val e = episode.toIntOrNull()?.takeIf { it > 0 } ?: error("Enter a valid episode")
-                                    remote += "-$s-$e"
+                            var remote = candidate.remoteId
+                            if (candidate.mediaKind == MediaKind.TV && (season.isNotBlank() || episode.isNotBlank())) {
+                                val s = season.toIntOrNull()?.takeIf { it >= 0 }
+                                val e = episode.toIntOrNull()?.takeIf { it > 0 }
+                                if (s == null || e == null) {
+                                    error = "Enter both the season and the episode, or neither."
+                                    return@onClick
                                 }
+                                remote += "-$s-$e"
+                            }
+                            run {
                                 if (toaster.submit(
                                         CommandAction.Match,
                                         candidate.title,
@@ -218,7 +222,7 @@ fun ItemActions(
                                         if (candidate.mediaKind ==
                                             MediaKind.TV
                                         ) {
-                                            "Series"
+                                            "Show"
                                         } else {
                                             "Movie"
                                         },

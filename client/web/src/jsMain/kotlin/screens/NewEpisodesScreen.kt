@@ -100,8 +100,8 @@ private fun FollowedShowsDialog(
 ) {
     Dialog("Followed shows", onClose) {
         SettingsToggleRow(
-            label = "Follow shows that I watch",
-            description = "You can follow or leave each show on its page.",
+            label = "Follow the shows you watch",
+            description = "You can also follow each show on its page",
             checked = model.followsWatched,
             onCheckedChange = model.onSetFollowsWatched,
         )

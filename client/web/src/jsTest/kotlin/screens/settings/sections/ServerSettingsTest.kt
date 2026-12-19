@@ -136,6 +136,23 @@ class ServerSettingsTest {
         }
 
     @Test
+    fun everyGroupHasAName() =
+        check(
+            setting("dlna.enabled", "bool", "false"),
+            setting("hardware.low_power", "enum", "auto", constraints = """{"members":["auto","on"]}"""),
+        ) {
+            assertEquals(listOf("Graphics hardware", "TVs without an app (DLNA)"), root.all("h3").map { it.textContent })
+            assertEquals(listOf("Automatic", "On"), root.all("select option").map { it.textContent })
+        }
+
+    @Test
+    fun settingsWithoutAnEffectAreHidden() =
+        check(setting("libraries.scan_on_add", "bool", "true"), setting("libraries.watch_filesystem", "bool", "true")) {
+            assertContains(root.textContent.orEmpty(), "Notice new files")
+            assertFalse("scan_on_add" in root.textContent.orEmpty())
+        }
+
+    @Test
     fun onlyChangedSettingsCanBeRestored() =
         check(setting("downloads.max_gb", "int", "10", defaultValue = "50"), setting("libraries.trash_days", "int", "30")) {
             fun restoreButtons() = root.all("button[aria-label^='Restore the default of']")
