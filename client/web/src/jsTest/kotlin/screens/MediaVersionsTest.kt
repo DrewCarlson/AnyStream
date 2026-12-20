@@ -38,7 +38,9 @@ import anystream.models.PlaybackStateId
 import anystream.models.UserId
 import anystream.models.api.MediaLookupResponse
 import anystream.models.api.MovieResponse
+import anystream.models.api.Scene
 import anystream.playerMediaLinkId
+import anystream.playerStartOver
 import anystream.presentation.media.MediaScreenPresenter
 import anystream.presentation.media.MediaScreenProps
 import anystream.presentation.media.WatchedChanges
@@ -80,6 +82,7 @@ class MediaVersionsTest {
         composition?.dispose()
         root.remove()
         playerMediaLinkId.value = null
+        playerStartOver.value = null
     }
 
     private fun file(
@@ -152,6 +155,20 @@ class MediaVersionsTest {
             assertEquals("Trailer 2 Trailer · 2 min", button.textContent)
             button.click()
             assertEquals(trailer.mediaLinkId, playerMediaLinkId.value)
+        }
+
+    @Test
+    fun scenesPlayTheirFileFromThere() =
+        runTest {
+            val scenes = listOf(Scene("Start", 0.minutes, "/api/image/0.jpg"), Scene("Chapter 2", 5.minutes, "/api/image/1.jpg"))
+            server.bodies["/api/medialink/4k/scenes"] = json.encodeToString(scenes)
+            open(MovieResponse(movie, mediaLinks = listOf(file("4k"))))
+            waitUntil { root.all(".as-media-scene").size == 2 }
+            val scene = root.all(".as-media-scene").last()
+            assertEquals("Chapter 25:00", scene.textContent)
+            scene.click()
+            assertEquals(MediaLinkId("4k"), playerMediaLinkId.value)
+            assertEquals(5.minutes, playerStartOver.value?.position)
         }
 
     @Test

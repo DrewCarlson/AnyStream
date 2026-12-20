@@ -81,6 +81,7 @@ import anystream.ui.util.screenEndMargin
 import anystream.ui.util.screenMargin
 import anystream.ui.util.windowSize
 import kotlinx.coroutines.launch
+import kotlin.time.Duration
 
 /** Keeps lines readable and the play button close to its episode on large windows. */
 internal fun Modifier.contentWidth(): Modifier = widthIn(max = 1200.dp).fillMaxWidth()
@@ -99,6 +100,7 @@ fun MediaScreen(
     modifier: Modifier = Modifier,
     onCollectionClick: (collectionId: CollectionId) -> Unit = {},
     onShowDevices: ((mediaLinkId: MediaLinkId) -> Unit)? = null,
+    onSceneClick: (mediaLinkId: MediaLinkId, start: Duration) -> Unit = { _, _ -> },
 ) {
     when (model) {
         is MediaScreenModel.Loaded -> {
@@ -112,6 +114,7 @@ fun MediaScreen(
                     onCollectionClick = onCollectionClick,
                     onBackClick = onBackClick,
                     onShowDevices = onShowDevices,
+                    onSceneClick = onSceneClick,
                     modifier = modifier,
                 )
             }
@@ -162,6 +165,7 @@ private fun MediaDetails(
     onCollectionClick: (collectionId: CollectionId) -> Unit,
     onBackClick: () -> Unit,
     onShowDevices: ((mediaLinkId: MediaLinkId) -> Unit)?,
+    onSceneClick: (mediaLinkId: MediaLinkId, start: Duration) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val details = model.details
@@ -237,7 +241,7 @@ private fun MediaDetails(
                 episodes(model, isWide, onPlayClick, onMetadataClick, contentModifier)
             }
 
-            val sections = sections(model, onPlayClick, onMetadataClick, onPersonClick, onCollectionClick)
+            val sections = sections(model, onPlayClick, onMetadataClick, onPersonClick, onCollectionClick, onSceneClick)
             val sideSections = sideSections(details, onPlayClick)
             if (hasSideColumn) {
                 item(key = "columns") {
@@ -284,6 +288,7 @@ private fun sections(
     onMetadataClick: (metadataId: MetadataId) -> Unit,
     onPersonClick: (personId: TagId) -> Unit,
     onCollectionClick: (collectionId: CollectionId) -> Unit,
+    onSceneClick: (mediaLinkId: MediaLinkId, start: Duration) -> Unit,
 ): List<Section> {
     val details = model.details
     return buildList {
@@ -311,6 +316,9 @@ private fun sections(
         }
         if (details.people.isNotEmpty()) {
             add(Section("people") { PeopleRow(details.people, onPersonClick) })
+        }
+        model.scenes?.let { (mediaLinkId, scenes) ->
+            add(Section("scenes") { SceneRow(scenes, onSceneClick = { onSceneClick(mediaLinkId, it.start) }) })
         }
         if (details.bonusFiles.isNotEmpty()) {
             add(Section("extras") { ExtrasRow(details.bonusFiles, onPlayClick) })

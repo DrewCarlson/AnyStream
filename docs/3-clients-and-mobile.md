@@ -312,7 +312,7 @@ The Android, iOS and desktop apps share one player, which works with a finger, a
 
 The video continues at the new position shortly after the last key, press **OK** to go there at once. While you seek,
 the player shows the time and the chapter, with a picture if the server has created them. Lines on the seek bar mark
-the chapters.
+the chapters. **Chapters** in the playback options lists them with their pictures to continue at one of them.
 
 Tap twice on the left or right side of the picture to seek by 10 seconds, and go on tapping to seek further. With a mouse, a
 double click or the button at the top fills the screen.

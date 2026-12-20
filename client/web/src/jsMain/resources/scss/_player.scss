@@ -338,6 +338,7 @@
   @media (hover: none) { &.needs-keyboard { display: none; } }
 }
 .as-player-option-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.as-player-option-picture { flex: none; width: 96px; aspect-ratio: 16 / 9; border-radius: 4px; object-fit: cover; }
 .as-player-option-detail { color: var(--as-color-text-secondary); font-size: var(--as-text-detail); }
 
 .as-player-delay { padding: var(--as-space-8) var(--as-space-12); }

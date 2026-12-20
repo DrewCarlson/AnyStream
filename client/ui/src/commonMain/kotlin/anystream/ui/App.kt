@@ -631,6 +631,7 @@ private fun DisplayScreenModel(
                 onCollectionClick = { appUiModel.navigate(Routes.Collection(it)) },
                 onBackClick = { appUiModel.goBack() },
                 onShowDevices = onShowDevices,
+                onSceneClick = { mediaLinkId, start -> appUiModel.navigate(Routes.Player(mediaLinkId, startAt = start)) },
             )
         }
 

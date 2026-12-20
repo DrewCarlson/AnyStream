@@ -84,7 +84,7 @@ import anystream.ui.util.windowSize
 private val PersonImageSize = 104.dp
 
 @Composable
-private fun <T> SectionRow(
+internal fun <T> SectionRow(
     title: String,
     items: List<T>,
     key: (T) -> String,

@@ -300,6 +300,39 @@ class PlayerScreenTest :
             }
         }
 
+        test("a chapter is chosen with a remote control, back leads to the options") {
+            PlayerScreenFixture(isTelevision = true, width = 960, height = 540).use { screen ->
+                screen.press(Key.Menu)
+                screen.advance(500.milliseconds)
+                screen.names shouldNotContain CHAPTERS
+                screen.press(Key.Back)
+                screen.player.markersFlow.value = listOf(
+                    MediaMarker(MediaMarkerType.CHAPTER, ZERO, 8.minutes, "Opening"),
+                    MediaMarker(MediaMarkerType.CHAPTER, 8.minutes, 20.minutes),
+                    MediaMarker(MediaMarkerType.CHAPTER, 20.minutes, 40.minutes, "Finale"),
+                )
+                screen.press(Key.Menu)
+                screen.advance(500.milliseconds)
+
+                fun openChapters() {
+                    repeat(6) { if (screen.focused != CHAPTERS) screen.press(Key.DirectionUp) }
+                    screen.focused shouldBe CHAPTERS
+                    screen.press(Key.DirectionCenter)
+                    screen.advance(500.milliseconds)
+                    screen.focused shouldBe "Chapter 2"
+                }
+                openChapters()
+                screen.press(Key.Back)
+                screen.advance(500.milliseconds)
+                screen.names shouldContain PLAYBACK_OPTIONS
+                openChapters()
+                screen.press(Key.DirectionDown, Key.DirectionCenter)
+                screen.player.seeks shouldBe listOf(20.minutes)
+                screen.advance(500.milliseconds)
+                screen.names shouldNotContain CHAPTERS
+            }
+        }
+
         test("two taps at a side seek there, and every further one adds to it") {
             PlayerScreenFixture().use { screen ->
                 fun tap(x: Float) {

@@ -39,6 +39,7 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
 /** Then the next title starts as it was known before. */
@@ -173,7 +174,11 @@ internal class PlayerViewModel(
         }
     }
 
-    fun load(mediaLinkId: MediaLinkId) {
+    /** @param startAt where to start instead of the last position. */
+    fun load(
+        mediaLinkId: MediaLinkId,
+        startAt: Duration? = null,
+    ) {
         if (mediaLinkId == this.mediaLinkId) return
         this.mediaLinkId = mediaLinkId
         nextOffer = UpNextOffer()
@@ -182,7 +187,7 @@ internal class PlayerViewModel(
         continueWatching = emptyList()
         isReloadedAtEnd = false
         show(PlayedMedia())
-        playerHandle.loadMediaLink(mediaLinkId)
+        playerHandle.loadMediaLink(mediaLinkId, startAt)
         mediaJob?.cancel()
         mediaJob = viewModelScope.launch { loadMedia(mediaLinkId).collect(::show) }
     }

@@ -240,12 +240,12 @@ private fun rememberPicture(
             .map(frameAt)
             .distinctUntilChanged { old, new -> old === new }
             .conflate()
-            .collect { frame -> value = frame?.let { decode(it) } }
+            .collect { frame -> value = frame?.let { decodePicture(it) } }
     }
     return picture
 }
 
-private suspend fun decode(frame: ByteArray): ImageBitmap? =
+internal suspend fun decodePicture(frame: ByteArray): ImageBitmap? =
     withContext(Dispatchers.Default) {
         try {
             frame.decodeToImageBitmap()

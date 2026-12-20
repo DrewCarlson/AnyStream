@@ -94,6 +94,7 @@ private val DIALOG_WIDTH = 600.dp
  *
  * @param isNightModeOn null when it can't be changed.
  * @param audioDelay null when the sound can't be moved.
+ * @param onShowChapters null without chapters.
  * @param takesFocus for a keyboard or remote control, which continue in the panel then and leave it with their own key.
  */
 @Composable
@@ -117,6 +118,8 @@ internal fun TracksPanel(
     onClose: () -> Unit,
     onFindSubtitles: () -> Unit = {},
     onReportProblem: (() -> Unit)? = null,
+    currentChapter: String? = null,
+    onShowChapters: (() -> Unit)? = null,
 ) {
     @Suppress("DEPRECATION")
     BackHandler(onBack = onClose)
@@ -141,6 +144,9 @@ internal fun TracksPanel(
         val subtitleTiming = @Composable { SubtitleTiming(tracks, onSubtitleDelayChange) }
         val otherOptions = @Composable {
             if (!hasTracks) nightMode()
+            if (onShowChapters != null) {
+                OptionRow(CHAPTERS, currentChapter, isSelected = false, Modifier.clickable(role = Role.Button, onClick = onShowChapters))
+            }
             if (qualities.options.isNotEmpty() || qualities.limits != null || qualities.automatic != null) {
                 Qualities(qualities, onSelectQuality, onSelectAutomaticQuality)
             }

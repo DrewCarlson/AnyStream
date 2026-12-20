@@ -175,6 +175,7 @@ private fun MediaDetailsPage(
         }
         (response as? EpisodeResponse)?.let { MediaEpisodeNavigation(it) }
         MediaPeople(details)
+        model.scenes?.let { MediaScenes(it) }
         MediaBonusFiles(details.bonusFiles)
         MediaRelated(details.extras, id, states)
         MediaShelf("Collections", model.collections, key = { it.id.value }) { CollectionCard(it) }

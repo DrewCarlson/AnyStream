@@ -265,6 +265,7 @@ class MediaScreenPresenter(
             problemForm = produceProblemForm(client, problem, onDismiss = { problem = null }),
             onStartOver = play?.takeIf { canMark }?.run { resumedId?.let { { startOver(it, mediaLinkId) } } },
             onSelectFile = { selectedFile = it },
+            scenes = produceScenes(client, play?.mediaLinkId?.takeIf { response is MovieResponse }),
             shareUrl = client.core.serverUrl?.let { "$it/${Routes.Details(details.mediaId).path}" },
             feedback = feedback ?: changes.message?.let { failedFeedback(it.removeSuffix(".")) },
             onFeedbackShown = { if (feedback != null) feedback = null else changes.message = null },

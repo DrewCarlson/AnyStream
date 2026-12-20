@@ -60,6 +60,7 @@ import anystream.client.SkipMode
 import anystream.client.downloads.Downloads
 import anystream.client.together.connectPlayer
 import anystream.models.MediaLinkId
+import anystream.models.MediaMarkerType
 import anystream.models.UserListId
 import anystream.models.api.toPlayedItem
 import anystream.presentation.downloads.toMediaItem
@@ -166,7 +167,7 @@ private fun VideoPlayerContent(
         playerViewModel.onClose = model.onClose
     }
     LaunchedEffect(model.mediaLinkId) {
-        playerViewModel.load(model.mediaLinkId)
+        playerViewModel.load(model.mediaLinkId, model.startAt)
     }
 
     var problem by remember { mutableStateOf<ProblemTarget?>(null) }
@@ -272,6 +273,7 @@ internal fun PlayerScreen(
     var isFullscreen by remember { mutableStateOf(false) }
     var isChoosingTracks by remember { mutableStateOf(false) }
     var isFindingSubtitles by remember(mediaLinkId) { mutableStateOf(false) }
+    var isChoosingChapter by remember(mediaLinkId) { mutableStateOf(false) }
     var dragged by remember { mutableStateOf<Float?>(null) }
     val keySeek = remember(mediaLinkId) { KeySeek() }
     var tapSeek by remember(mediaLinkId) { mutableStateOf<TapSeek?>(null) }
@@ -373,6 +375,7 @@ internal fun PlayerScreen(
     fun goBack() {
         when {
             isChoosingTracks && isFindingSubtitles -> isFindingSubtitles = false
+            isChoosingTracks && isChoosingChapter -> isChoosingChapter = false
             isChoosingTracks -> closeOptions()
             isFullscreen -> isFullscreen = false
             canHideControls -> requestedControls = Controls.NONE
@@ -714,9 +717,31 @@ internal fun PlayerScreen(
             },
         )
 
+        val markers by playerHandle.markersFlow.collectAsState()
+        val chapters = remember(markers) { markers.filter { it.type == MediaMarkerType.CHAPTER } }
+        // Read once when the options open, as nobody waits there for the next chapter.
+        val currentChapter = remember(chapters, isChoosingTracks) {
+            val position = playerHandle.progressFlow.value
+            chapters.lastOrNull { position >= it.start }
+        }
         if (isChoosingTracks && isFindingSubtitles && !isInPictureInPicture) {
             val closeFinder = { isFindingSubtitles = false }
             SubtitleFinderPanel(subtitleFinder(closeFinder), takesFocus = usesKeys, onClose = closeFinder)
+        } else if (isChoosingTracks && isChoosingChapter && !isInPictureInPicture) {
+            val previews by playerHandle.previewsFlow.collectAsState()
+            ChaptersPanel(
+                chapters = chapters,
+                current = currentChapter,
+                pictureAt = remember(previews) { previews?.let { it::sceneAt } },
+                takesFocus = usesKeys,
+                onSelect = { chapter ->
+                    keySeek.take()
+                    playerHandle.seekByUser(chapter.start)
+                    isChoosingChapter = false
+                    closeOptions()
+                },
+                onClose = { isChoosingChapter = false },
+            )
         } else if (isChoosingTracks && !isInPictureInPicture) {
             TracksPanel(
                 tracks = tracks,
@@ -737,6 +762,8 @@ internal fun PlayerScreen(
                 onSelectSleep = sleepTimer::choose,
                 onClose = { closeOptions() },
                 onFindSubtitles = { isFindingSubtitles = true },
+                currentChapter = currentChapter?.name(chapters),
+                onShowChapters = { isChoosingChapter = true }.takeIf { chapters.isNotEmpty() },
                 onReportProblem = onReportProblem?.let { report ->
                     {
                         closeOptions()

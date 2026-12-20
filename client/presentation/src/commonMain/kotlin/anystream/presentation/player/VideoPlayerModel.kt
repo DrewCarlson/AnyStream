@@ -21,6 +21,7 @@ import anystream.client.downloads.Downloads
 import anystream.models.MediaLinkId
 import anystream.models.UserListId
 import anystream.presentation.core.ScreenModel
+import kotlin.time.Duration
 
 data class VideoPlayerModel(
     val mediaLinkId: MediaLinkId,
@@ -28,6 +29,8 @@ data class VideoPlayerModel(
     val playlistId: UserListId?,
     /** Titles that can be played without the server, null when this platform can't download. */
     val downloads: Downloads? = null,
+    /** Where to start instead of the last position. */
+    val startAt: Duration? = null,
     val onClose: () -> Unit,
     val onPlayEpisode: (mediaLinkId: MediaLinkId) -> Unit,
     /** Plays something that has nothing to do with the playlist. */

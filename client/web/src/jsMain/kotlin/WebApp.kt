@@ -83,19 +83,24 @@ import org.jetbrains.compose.web.dom.*
 import org.jetbrains.compose.web.renderComposable
 import org.w3c.dom.HTMLDivElement
 import org.w3c.dom.events.Event
+import kotlin.time.Duration
 
 val playerMediaLinkId = MutableStateFlow<MediaLinkId?>(null)
 
 /** Asks the player to ignore the stored position. Every request is a new object, so a playing video starts over too. */
 class StartOver(
     val mediaLinkId: MediaLinkId,
+    val position: Duration = Duration.ZERO,
 )
 
 val playerStartOver = MutableStateFlow<StartOver?>(null)
 
-fun startOver(mediaLinkId: MediaLinkId) {
+fun startOver(
+    mediaLinkId: MediaLinkId,
+    position: Duration = Duration.ZERO,
+) {
     playerPlaylist.value = null
-    playerStartOver.value = StartOver(mediaLinkId)
+    playerStartOver.value = StartOver(mediaLinkId, position)
     playerMediaLinkId.value = mediaLinkId
 }
 

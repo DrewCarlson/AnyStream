@@ -77,6 +77,12 @@ class SeekPreviewsTest :
             ).forEach { (position, frame) -> previews.textAt(position) shouldBe frame }
         }
 
+        test("the picture of a scene is never from before its start") {
+            val previews = SeekPreviews.parse(createBif(listOf("first", "2nd", "last one"), interval = 10_000))
+            mapOf(ZERO to "first", 1.milliseconds to "2nd", 10.seconds to "2nd", 11.seconds to "last one", 99.hours to "last one")
+                .forEach { (start, frame) -> previews.sceneAt(start)?.decodeToString() shouldBe frame }
+        }
+
         test("the interval comes from the file") {
             SeekPreviews.parse(createBif(listOf("a", "b", "c"), interval = 5_000)).textAt(5.seconds) shouldBe "b"
             SeekPreviews.parse(createBif(listOf("a", "b", "c"), interval = 0)).textAt(2.seconds) shouldBe "c"

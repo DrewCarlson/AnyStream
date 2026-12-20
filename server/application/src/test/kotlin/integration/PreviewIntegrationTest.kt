@@ -21,6 +21,7 @@ import anystream.config.getPath
 import anystream.jobs.PreviewStore
 import anystream.models.MediaKind
 import anystream.models.MediaLink
+import anystream.util.writeBifFile
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import io.ktor.client.call.body
@@ -28,9 +29,14 @@ import io.ktor.client.request.get
 import io.ktor.client.request.header
 import io.ktor.client.request.post
 import io.ktor.client.statement.bodyAsBytes
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.contentType
 import kotlin.io.path.writeBytes
+import kotlin.io.path.writeText
+import kotlin.time.Duration.Companion.seconds
 
 class PreviewIntegrationTest :
     FunSpec({
@@ -54,6 +60,15 @@ class PreviewIntegrationTest :
                 val response = client.get(previews) { header(HttpHeaders.AcceptEncoding, "gzip, deflate") }
                 response.headers[HttpHeaders.ContentEncoding] shouldBe null
                 response.bodyAsBytes().toList() shouldBe content.toList()
+
+                val file = PreviewStore(getPath("/anystream")).prepare(link.id)
+                val frames = listOf("first", "second").map { text -> file.resolveSibling(text).apply { writeText(text) } }
+                writeBifFile(file, frames, 10.seconds)
+                val picture = client.get("$previews/5000.jpg") { withSession(session) }
+                picture.contentType() shouldBe ContentType.Image.JPEG
+                picture.bodyAsText() shouldBe "second"
+                client.get("$previews/later.jpg") { withSession(session) }.status shouldBe HttpStatusCode.NotFound
+                client.get("/api/image/previews/missing/0.jpg") { withSession(session) }.status shouldBe HttpStatusCode.NotFound
             }
         }
     })

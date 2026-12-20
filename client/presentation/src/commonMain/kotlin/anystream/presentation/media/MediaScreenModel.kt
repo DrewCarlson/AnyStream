@@ -96,6 +96,8 @@ sealed interface MediaScreenModel : ScreenModel {
         val onSelectFile: (MediaLinkId) -> Unit = {},
         /** The address of this title in the web client, for everyone who can use the server. */
         val shareUrl: String? = null,
+        /** Only for movies, null without chapters that have pictures. */
+        val scenes: SceneListModel? = null,
         val feedback: CommandFeedback? = null,
         val onFeedbackShown: () -> Unit = {},
     ) : MediaScreenModel

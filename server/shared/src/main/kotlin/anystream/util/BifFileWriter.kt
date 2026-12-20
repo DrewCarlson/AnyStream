@@ -30,8 +30,8 @@ import kotlin.time.Duration
 
 private const val BIF_VERSION = 0
 private val BIF_SIGNATURE = byteArrayOf(0x89.toByte(), 0x42, 0x49, 0x46, 0x0D, 0x0A, 0x1A, 0x0A)
-private const val BIF_HEADER_WIDTH = 64
-private const val BIF_INDEX_WIDTH = 8
+internal const val BIF_HEADER_WIDTH = 64
+internal const val BIF_INDEX_WIDTH = 8
 private const val BIF_INDEX_END = -1
 
 /**

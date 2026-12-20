@@ -27,12 +27,14 @@ import anystream.client.AUTOMATIC_QUALITY
 import anystream.client.AutomaticQuality
 import anystream.client.PlayerTracks
 import anystream.client.PlayerTracks.SubtitleStatus
+import anystream.client.SeekPreviews
 import anystream.client.automaticQuality
 import anystream.components.activity.BiIcon
 import anystream.models.MediaMarker
 import anystream.models.PlaybackLimits
 import anystream.models.PlaybackSource
 import anystream.models.VideoQuality
+import anystream.models.api.chapterName
 import anystream.presentation.player.BURNED_SUBTITLES
 import anystream.presentation.player.DELAY_STEPS
 import anystream.presentation.player.PLAYBACK_SPEEDS
@@ -42,12 +44,14 @@ import anystream.presentation.player.delayLabel
 import anystream.presentation.player.delayStepLabel
 import anystream.presentation.player.detail
 import anystream.util.formatted
+import anystream.util.toImageUrl
 import kotlinx.browser.document
 import org.jetbrains.compose.web.attributes.AttrsScope
 import org.jetbrains.compose.web.attributes.disabled
 import org.jetbrains.compose.web.dom.Button
 import org.jetbrains.compose.web.dom.Div
 import org.jetbrains.compose.web.dom.H2
+import org.jetbrains.compose.web.dom.Img
 import org.jetbrains.compose.web.dom.P
 import org.jetbrains.compose.web.dom.Span
 import org.jetbrains.compose.web.dom.Text
@@ -120,6 +124,7 @@ fun PlayerMenuPanel(
     onSelectSleep: (SleepTime?) -> Unit,
     onShowKeys: () -> Unit,
     onReportProblem: () -> Unit,
+    previews: SeekPreviews? = null,
 ) {
     var lastMenu by remember { mutableStateOf<PlayerMenu?>(null) }
     Div({
@@ -157,9 +162,12 @@ fun PlayerMenuPanel(
             PlayerMenu.CHAPTERS -> {
                 OptionList(menu.title) {
                     chapters.forEach { chapter ->
-                        OptionButton(chapter.name(chapters), isSelected = chapter == currentChapter, detail = chapter.start.formatted()) {
-                            onSelectChapter(chapter)
-                        }
+                        OptionButton(
+                            label = chapter.name(chapters),
+                            isSelected = chapter == currentChapter,
+                            detail = chapter.start.formatted(),
+                            picture = previews?.sceneAt(chapter.start),
+                        ) { onSelectChapter(chapter) }
                     }
                 }
             }
@@ -186,7 +194,7 @@ fun PlayerMenuPanel(
     }
 }
 
-private fun MediaMarker.name(chapters: List<MediaMarker>): String = title?.ifBlank { null } ?: "Chapter ${chapters.indexOf(this) + 1}"
+private fun MediaMarker.name(chapters: List<MediaMarker>): String = chapterName(title, chapters.indexOf(this))
 
 /** A line of the settings that leads to [menu], with what is chosen there. */
 private class MenuRow(
@@ -420,6 +428,7 @@ private fun OptionButton(
     isSelected: Boolean,
     detail: String? = null,
     isEnabled: Boolean = true,
+    picture: ByteArray? = null,
     onClick: () -> Unit,
 ) {
     Button({
@@ -431,6 +440,7 @@ private fun OptionButton(
         onClick { onClick() }
     }) {
         BiIcon("bi-check-lg")
+        if (picture != null) Img(src = remember(picture) { picture.toImageUrl() }, alt = "") { classes("as-player-option-picture") }
         OptionText(label, detail)
     }
 }

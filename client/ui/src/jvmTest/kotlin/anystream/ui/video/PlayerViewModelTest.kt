@@ -130,6 +130,15 @@ class PlayerViewModelTest :
             }
         }
 
+        test("a scene starts at its position, what follows doesn't") {
+            withModel(isInBackground = false) {
+                model.load(MediaLinkId("2"), startAt = 5.minutes)
+                player.progressFlow.value shouldBe 5.minutes
+                model.playEpisode(MediaLinkId("3"))
+                player.calls shouldBe listOf("load 1", "load 2", "load 3")
+            }
+        }
+
         test("the next episode starts when it becomes known after the end") {
             withModel {
                 canLoad = CompletableDeferred()

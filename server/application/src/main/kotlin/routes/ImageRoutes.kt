@@ -37,6 +37,7 @@ import anystream.service.user.ApiKeys
 import anystream.util.SqlSessionStorage
 import anystream.util.apiKey
 import anystream.util.findAccess
+import anystream.util.readBifFrame
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -52,9 +53,12 @@ import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import io.ktor.server.sessions.*
 import io.ktor.utils.io.ClosedByteChannelException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.io.path.exists
 import kotlin.io.path.extension
 import kotlin.io.path.nameWithoutExtension
+import kotlin.time.Duration.Companion.milliseconds
 
 /** Changes are noticed after ten minutes, meanwhile lists of posters need no requests. */
 private const val SHOWN_IMAGE_CACHING = "private, max-age=600, stale-while-revalidate=86400"
@@ -84,6 +88,9 @@ class ImageRoutes(
         parent.route("/image") {
             get("/previews/{mediaLinkId}") {
                 getPreviewBif()
+            }
+            get("/previews/{mediaLinkId}/{position}.jpg") {
+                getPreviewPicture()
             }
             get("/{imageKey}/{imageType}.jpg") {
                 getImage()
@@ -124,6 +131,18 @@ class ImageRoutes(
         } else {
             call.respond(NotFound)
         }
+    }
+
+    /** One of the pictures for seeking, for a scene that starts at a position in milliseconds. */
+    suspend fun RoutingContext.getPreviewPicture() {
+        val mediaLinkId = MediaLinkId(call.parameters["mediaLinkId"]!!)
+        val position = call.parameters["position"]?.toLongOrNull()?.milliseconds ?: return respondNotFound()
+        if (findAccesses().none { mediaLinkDao.findById(mediaLinkId, it) != null }) return respondNotFound()
+        val picture = withContext(Dispatchers.IO) {
+            previewStore.file(mediaLinkId).takeIf { it.exists() }?.let { readBifFrame(it, position) }
+        } ?: return respondNotFound()
+        call.response.header(HttpHeaders.CacheControl, SHOWN_IMAGE_CACHING)
+        call.respondBytes(picture, ContentType.Image.JPEG)
     }
 
     suspend fun RoutingContext.getImage() {

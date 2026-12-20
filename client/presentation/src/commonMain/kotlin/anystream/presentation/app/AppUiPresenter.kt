@@ -476,6 +476,7 @@ class AppUiPresenter(
                     mediaLinkId = route.mediaLinkId,
                     playlistId = route.playlistId,
                     downloads = downloads,
+                    startAt = route.startAt,
                     onClose = router::popCurrentRoute,
                     onPlayEpisode = { router.replaceTop(Routes.Player(it, route.playlistId)) },
                     onPlayOther = { router.replaceTop(Routes.Player(it)) },

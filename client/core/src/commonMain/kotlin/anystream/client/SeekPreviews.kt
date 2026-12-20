@@ -19,6 +19,7 @@ package anystream.client
 
 import anystream.util.BifFileReader
 import kotlinx.io.Buffer
+import kotlin.math.ceil
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
@@ -36,6 +37,9 @@ class SeekPreviews internal constructor(
         val index = (position / interval).toInt().coerceIn(0, frames.lastIndex.coerceAtLeast(0))
         return frames.getOrNull(index)
     }
+
+    /** The first picture from [start] on, because the one before it could show another scene. */
+    fun sceneAt(start: Duration): ByteArray? = frameAt(interval * ceil(start / interval))
 
     companion object {
         /** Read a BIF file, throws an exception when [bytes] are something else. */

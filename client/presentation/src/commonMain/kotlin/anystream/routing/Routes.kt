@@ -24,6 +24,7 @@ import anystream.models.MetadataId
 import anystream.models.TagId
 import anystream.models.UserListId
 import dev.drewhamilton.poko.Poko
+import kotlin.time.Duration
 
 sealed class Routes {
     abstract val path: String
@@ -123,6 +124,8 @@ sealed class Routes {
         val mediaLinkId: MediaLinkId,
         /** What goes on after it, else the next episode does. */
         val playlistId: UserListId? = null,
+        /** Where to start instead of the last position. */
+        val startAt: Duration? = null,
     ) : Routes() {
         override val path: String = "player/${mediaLinkId.value}"
     }

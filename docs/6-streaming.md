@@ -514,7 +514,11 @@ A library that existed before can take days.
 - Replaced files get new pictures. Files that failed are not tried again until they change or you choose
   **Create preview images** in the menu of the movie or episode in the web app.
 
-Turn off **Pictures for seeking** in **Settings > Maintenance > All server settings** to stop creating them, existing ones are still used.
+The same pictures show the chapters of a film: its page has them under **Scenes**, where each one plays from there, and the
+players list them under **Chapters** in their options. A file needs at least two chapters, and pages show scenes only once
+its pictures exist.
+
+Turn off **Pictures for seeking** in the server settings to stop creating them, existing ones are still used.
 
 ## Skipping Intros and Credits
 

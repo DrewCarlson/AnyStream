@@ -202,7 +202,7 @@ fun PlayerScreen(mediaLinkId: MediaLinkId) {
     PlayerContainer(isInMiniMode) { container, isFullscreen, setFullscreen ->
         key(mediaLinkId, startOver) {
             var attempt by remember { mutableStateOf(0) }
-            var resumePosition by remember { mutableStateOf(startOver?.let { ZERO }) }
+            var resumePosition by remember { mutableStateOf(startOver?.position) }
             var lastToken by remember { mutableStateOf<String?>(null) }
             var attempts by remember { mutableStateOf(PlaybackAttempts()) }
             var playWhenReady by remember { mutableStateOf(true) }
@@ -1017,6 +1017,7 @@ private fun Player(
                 onFindSubtitles = { isFindingSubtitles = true },
                 onShowKeys = { areKeysShown = true },
                 onReportProblem = reportProblem,
+                previews = previews,
             )
         }
         if (isFindingSubtitles) {
