@@ -207,6 +207,13 @@ sealed class Routes {
         override val path: String = "settings/subtitles"
     }
 
+    /** For administrators, null for the overview. */
+    data class Server(
+        val page: ServerPage? = null,
+    ) : Routes() {
+        override val path: String = "server" + page?.let { "/${it.name.lowercase()}" }.orEmpty()
+    }
+
     companion object {
         val LOGIN_STACK = listOf(Welcome, Login)
 
@@ -246,6 +253,7 @@ sealed class Routes {
                 Profiles,
                 is ReadBook,
                 Search,
+                is Server,
                 SubtitleSettings,
                 Stats,
                 -> false

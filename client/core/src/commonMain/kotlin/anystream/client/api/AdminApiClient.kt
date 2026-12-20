@@ -74,6 +74,9 @@ class AdminApiClient(
             .stateIn(core.scope, SharingStarted.WhileSubscribed(), ServerStats())
     }
 
+    /** What is played right now, [Notification.PlaybackSessionsUpdate] only tells the changes. */
+    suspend fun getPlaybackSessions(): PlaybackSessions = core.http.get("/api/admin/playback-sessions").bodyOrThrow()
+
     suspend fun getServerStats(): ServerStats {
         return core.http.get("/api/admin/stats").body()
     }

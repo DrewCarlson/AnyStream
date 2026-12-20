@@ -95,6 +95,8 @@ import anystream.presentation.profile.ProfilesScreenProps
 import anystream.presentation.search.SearchScreenPresenter
 import anystream.presentation.search.SearchScreenProps
 import anystream.presentation.search.SearchSession
+import anystream.presentation.server.ServerScreenPresenter
+import anystream.presentation.server.ServerScreenProps
 import anystream.presentation.settings.HomeSettingsScreenPresenter
 import anystream.presentation.settings.HomeSettingsScreenProps
 import anystream.presentation.settings.PlaybackSettingsScreenPresenter
@@ -160,6 +162,7 @@ class AppUiPresenter(
     private val profileScreenPresenter: ProfileScreenPresenter,
     private val profilesScreenPresenter: ProfilesScreenPresenter,
     private val searchScreenPresenter: SearchScreenPresenter,
+    private val serverScreenPresenter: ServerScreenPresenter,
     private val statsScreenPresenter: StatsScreenPresenter,
     private val welcomeScreenPresenter: WelcomeScreenPresenter,
     private val signOut: SignOut,
@@ -585,6 +588,7 @@ class AppUiPresenter(
                         onPlaybackSettingsClicked = { router.pushRoute(Routes.PlaybackSettings) },
                         onSubtitleSettingsClicked = { router.pushRoute(Routes.SubtitleSettings) },
                         onPairDeviceClicked = { router.pushRoute(Routes.PairingScanner) },
+                        onServerClicked = { router.pushRoute(Routes.Server()) },
                     ),
                 )
             }
@@ -610,6 +614,12 @@ class AppUiPresenter(
                             router.pushRoute(Routes.Library(libraryId))
                         },
                     ),
+                )
+            }
+
+            is Routes.Server -> {
+                serverScreenPresenter.model(
+                    ServerScreenProps(route.page, lastLoaded, onPageClicked = { router.pushRoute(Routes.Server(it)) }),
                 )
             }
 

@@ -159,6 +159,7 @@ class OperationsIntegrationTest :
                 listOf(
                     HttpMethod.Get to "/api/admin/health",
                     HttpMethod.Get to "/api/admin/logs",
+                    HttpMethod.Get to "/api/admin/playback-sessions",
                     HttpMethod.Get to "/api/admin/tasks",
                     HttpMethod.Post to "/api/admin/tasks/metadata/start",
                 ).forEach { (method, path) ->

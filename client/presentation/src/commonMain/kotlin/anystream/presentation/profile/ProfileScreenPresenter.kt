@@ -25,6 +25,7 @@ import anystream.client.AnyStreamClient
 import anystream.client.SignOut
 import anystream.client.downloads.Downloads
 import anystream.presentation.core.Presenter
+import anystream.routing.ServerPage
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -42,6 +43,7 @@ data class ProfileScreenProps(
     val onPlaybackSettingsClicked: () -> Unit,
     val onSubtitleSettingsClicked: () -> Unit,
     val onPairDeviceClicked: () -> Unit,
+    val onServerClicked: () -> Unit = {},
 )
 
 @SingleIn(AppScope::class)
@@ -58,6 +60,7 @@ class ProfileScreenPresenter(
         val newEpisodesCount by client.newEpisodes.unseenCount.collectAsState()
 
         val downloadedItems by remember { downloads?.items ?: flowOf(null) }.collectAsState(null)
+        val permissions by remember { client.user.permissions }.collectAsState(client.user.userPermissions())
         val isLoggingOut by signOut.isRunning.collectAsState()
 
         return ProfileScreenModel(
@@ -77,6 +80,7 @@ class ProfileScreenPresenter(
             onPlaybackSettingsClicked = props.onPlaybackSettingsClicked,
             onSubtitleSettingsClicked = props.onSubtitleSettingsClicked,
             onPairDeviceClicked = props.onPairDeviceClicked,
+            onServerClicked = props.onServerClicked.takeIf { ServerPage.allowed(permissions.orEmpty()).isNotEmpty() },
             onLogoutClicked = signOut::start,
         )
     }

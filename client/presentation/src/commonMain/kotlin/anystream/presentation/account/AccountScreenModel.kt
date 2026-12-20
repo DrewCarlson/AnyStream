@@ -97,7 +97,7 @@ fun ApiKeyInfo.details(now: Instant): String {
     return listOfNotNull("Read only".takeIf { isReadOnly }, used, expiry).joinToString(" · ")
 }
 
-private fun timeAgo(age: Duration): String =
+internal fun timeAgo(age: Duration): String =
     when {
         // The server only remembers the time every few minutes.
         age < 10.minutes -> "Just now"
@@ -109,7 +109,7 @@ private fun timeAgo(age: Duration): String =
         else -> "${count(age.inWholeDays, "day")} ago"
     }
 
-private fun count(
+internal fun count(
     count: Long,
     unit: String,
 ) = "$count $unit${if (count == 1L) "" else "s"}"

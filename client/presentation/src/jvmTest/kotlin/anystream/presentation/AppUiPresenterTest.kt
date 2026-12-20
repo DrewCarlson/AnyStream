@@ -27,6 +27,7 @@ import anystream.client.downloads.Downloads
 import anystream.client.json
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
+import anystream.models.Permission
 import anystream.models.TagId
 import anystream.models.UserId
 import anystream.models.UserListId
@@ -91,6 +92,8 @@ import anystream.presentation.profile.ProfilesScreenPresenter
 import anystream.presentation.search.SearchScreenModel
 import anystream.presentation.search.SearchScreenModel.State
 import anystream.presentation.search.SearchScreenPresenter
+import anystream.presentation.server.ServerScreenModel
+import anystream.presentation.server.ServerScreenPresenter
 import anystream.presentation.settings.HomeSettingsScreenModel
 import anystream.presentation.settings.HomeSettingsScreenPresenter
 import anystream.presentation.settings.PlaybackSettingsScreenModel
@@ -101,6 +104,7 @@ import anystream.presentation.stats.StatsScreenPresenter
 import anystream.presentation.welcome.WelcomeScreenPresenter
 import anystream.routing.DeepLinks
 import anystream.routing.Routes
+import anystream.routing.ServerPage
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.nulls.shouldBeNull
@@ -237,6 +241,24 @@ class AppUiPresenterTest :
 
                 settings.navigate(Routes.Player(MediaLinkId("file")))
                 models.awaitModel<AppUiModel> { it.screen is VideoPlayerModel }.showNavigationRail shouldBe false
+            }
+        }
+
+        test("the server is only there for those who manage it") {
+            val server = FakeServer()
+            val presenter = appUiPresenter(server)
+            present({ presenter.model(AppUiProps(authState = authed)) }) { models ->
+                models.awaitModel<AppUiModel>().onNavigateToRoot(Routes.Profile)
+                val profile = models.awaitModel<AppUiModel> { it.screen is ProfileScreenModel }
+                (profile.screen as ProfileScreenModel).onServerClicked shouldBe null
+                server.session.writePermissions(setOf(Permission.ViewCollection, Permission.ManageCollection))
+                val manager = models.awaitModel<AppUiModel> { (it.screen as? ProfileScreenModel)?.onServerClicked != null }
+                (manager.screen as ProfileScreenModel).onServerClicked.shouldNotBeNull()()
+                val overview = models.awaitModel<AppUiModel> { it.screen is ServerScreenModel.Overview }
+                overview.selectedRoute shouldBe Routes.Profile
+                (overview.screen as ServerScreenModel.Overview).onPageClicked(ServerPage.LIBRARIES)
+                models.awaitModel<AppUiModel> { it.screen is ServerScreenModel.Libraries }.goBack()
+                models.awaitModel<AppUiModel> { it.screen is ServerScreenModel.Overview }
             }
         }
 
@@ -517,6 +539,7 @@ internal fun appUiPresenter(
         profileScreenPresenter = ProfileScreenPresenter(client, signOut, downloads),
         profilesScreenPresenter = ProfilesScreenPresenter(client),
         searchScreenPresenter = SearchScreenPresenter(client),
+        serverScreenPresenter = ServerScreenPresenter(client),
         statsScreenPresenter = StatsScreenPresenter(client),
         welcomeScreenPresenter = WelcomeScreenPresenter(),
         signOut = signOut,

@@ -31,6 +31,7 @@ import anystream.models.MediaCollection
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.Person
+import anystream.models.PlaybackSessionId
 import anystream.models.ServerValidation
 import anystream.models.TagId
 import anystream.models.UserListId
@@ -96,9 +97,15 @@ import anystream.presentation.problem.ProblemReportsScreenModel
 import anystream.presentation.profile.ProfileScreenModel
 import anystream.presentation.search.BrowsedLibrary
 import anystream.presentation.search.SearchScreenModel
+import anystream.presentation.server.PlayingModel
+import anystream.presentation.server.PlayingSession
+import anystream.presentation.server.ServerInvite
+import anystream.presentation.server.ServerLibrary
+import anystream.presentation.server.ServerScreenModel
 import anystream.presentation.settings.HomeSettingsScreenModel
 import anystream.presentation.stats.StatsScreenModel
 import anystream.presentation.welcome.WelcomeScreenModel
+import anystream.routing.ServerPage
 import anystream.ui.audiobook.AudiobookLibraryScreen
 import anystream.ui.audiobook.AudiobookScreen
 import anystream.ui.books.BookLibraryScreen
@@ -128,6 +135,7 @@ import anystream.ui.profile.ProblemReportsScreen
 import anystream.ui.profile.ProfileScreen
 import anystream.ui.profile.StatsScreen
 import anystream.ui.search.SearchScreen
+import anystream.ui.server.ServerScreen
 import anystream.ui.settings.HomeSettingsScreen
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.booleans.shouldBeTrue
@@ -233,6 +241,21 @@ private val screens = mapOf<String, @Composable () -> Unit>(
     "problem reports" to {
         val report = ProblemReport(id = 1, title = "Movie", metadataId = MetadataId("1"), createdAt = epoch)
         ProblemReportsScreen(ProblemReportsScreenModel(listOf(report)), {}, {})
+    },
+    "server" to {
+        val session = PlayingSession(PlaybackSessionId("a"), user = null, "Movie", "Lea", "Original", isConverted = false, progress = .5f)
+        ServerScreen(ServerScreenModel.Overview(PlayingModel(listOf(session)), ServerPage.entries, openProblemCount = 2), {}, {})
+    },
+    "server libraries" to {
+        ServerScreen(ServerScreenModel.Libraries(listOf(ServerLibrary(LibraryId("movies"), "Movies")), scans = emptyList()), {}, {})
+    },
+    "server problems" to {
+        val report = ProblemReport(id = 1, title = "Movie", createdAt = epoch)
+        ServerScreen(ServerScreenModel.Problems(listOf(report)), {}, {})
+    },
+    "server users" to {
+        val invite = ServerInvite("code", "https://test.local/signup?inviteCode=code", "Expires in 2 days")
+        ServerScreen(ServerScreenModel.Users(users = emptyList(), invites = listOf(invite)), {}, {})
     },
     "playlists" to {
         PlaylistsScreen(PlaylistsScreenModel.Loaded(listOf(Playlist(UserListId("a"), "Weekend", 1)), {}), {}, {})

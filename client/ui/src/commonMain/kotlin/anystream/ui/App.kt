@@ -72,6 +72,7 @@ import anystream.presentation.problem.ProblemReportsScreenModel
 import anystream.presentation.profile.ProfileScreenModel
 import anystream.presentation.profile.ProfilesScreenModel
 import anystream.presentation.search.SearchScreenModel
+import anystream.presentation.server.ServerScreenModel
 import anystream.presentation.settings.HomeSettingsScreenModel
 import anystream.presentation.settings.PlaybackSettingsScreenModel
 import anystream.presentation.settings.SubtitleSettingsScreenModel
@@ -115,6 +116,7 @@ import anystream.ui.profile.ProfileScreen
 import anystream.ui.profile.ProfilesScreen
 import anystream.ui.profile.StatsScreen
 import anystream.ui.search.SearchScreen
+import anystream.ui.server.ServerScreen
 import anystream.ui.settings.AutomaticQualityRow
 import anystream.ui.settings.HomeSettingsScreen
 import anystream.ui.settings.LeaveActionRow
@@ -568,6 +570,19 @@ private fun DisplayScreenModel(
                 modifier = Modifier
                     .padding(topPadding)
                     .consumeWindowInsets(topPadding),
+                onMediaClick = { metadataId ->
+                    appUiModel.navigate(Routes.Details(metadataId))
+                },
+                onBackClick = { appUiModel.goBack() },
+            )
+        }
+
+        is ServerScreenModel -> {
+            ServerScreen(
+                model = screenModel,
+                modifier = Modifier
+                    .padding(padding)
+                    .consumeWindowInsets(padding),
                 onMediaClick = { metadataId ->
                     appUiModel.navigate(Routes.Details(metadataId))
                 },
