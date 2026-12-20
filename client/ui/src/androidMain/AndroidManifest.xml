@@ -18,6 +18,18 @@
                 <action android:name="androidx.media3.session.MediaSessionService" />
             </intent-filter>
         </service>
+        <!-- Without the action of Media3, which would also send it the buttons of headphones once the app has ended. -->
+        <service
+            android:name="anystream.ui.browse.AudioLibraryService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.media.browse.MediaBrowserService" />
+            </intent-filter>
+        </service>
+        <provider
+            android:name="anystream.ui.browse.AudioCovers"
+            android:authorities="${applicationId}.covers"
+            android:exported="true" />
         <service
             android:name="anystream.ui.downloads.TransferService"
             android:exported="false"

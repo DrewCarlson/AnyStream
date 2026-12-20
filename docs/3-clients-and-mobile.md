@@ -215,7 +215,7 @@ the desktop app, and in browsers without a share menu, it is copied. TVs have no
 The Android and iOS apps open links like `anystream://open/media/{id}?server={address}`, where `server` is optional.
 Because anyone can write such links, they never play, change or sign in to anything:
 
-- `anystream://open/play/{id}` also only shows the title, unless it comes from the launcher of your TV.
+- `anystream://open/play/{id}` also only shows the title, unless it comes from the launcher of your TV or the widget.
 - When you are signed out, the title opens after you sign in.
 - For another server than the one you use, the app asks before it contacts it. **Open here** is for another address of
   the same server, **Sign out and switch** leads to the login of the other one. Only sign in to servers that you know.
@@ -248,6 +248,29 @@ removed can then return. It needs Android 8 or newer, and not every TV has such 
 AnyStream also adds a channel called **Continue watching** with the same titles in the same order, once there is
 something to continue. Signing out or switching to another profile empties it, too. You can move or hide it in the
 settings of your home screen. What you remove from the row stays in the channel, and the other way round.
+
+### Android Auto
+
+In a car, **AnyStream** is among the apps for music. Sign in on your phone first. You find your playlists, albums, artists and
+audiobooks there, as far as you have libraries for them, and can search by voice.
+
+- A track goes on with the rest of its album or playlist, **Shuffle** at the top of the list mixes it.
+- Books that you have started come first and go on where you stopped. The buttons beside play skip 30 seconds.
+- It is the same player as on the phone: the queue, shuffle, repeat and your position are the same in both.
+- When Android Auto doesn't list the app, allow it under **Customize launcher** in the settings of Android Auto. Apps that
+  weren't installed from the store also need **Unknown sources** in its developer settings.
+
+Only Android Auto, the Google Assistant and apps that you gave access to your notifications or that belong to the system can
+open your library. Other apps are refused.
+
+### Widget and Shortcuts
+
+- Add the widget **Continue watching** to your home screen to go on with a movie or episode in one tap. Make it higher to see up to
+  five of them. It is updated when you leave the app and about every two hours. It belongs to the user who is signed in, and is
+  emptied after signing out or switching to another profile.
+- Hold the icon of the app for **Continue watching**, which plays what you watched last, **Search** and **Downloads**.
+
+TVs have neither, they show the same titles in [their launcher](#continue-watching-from-the-launcher).
 
 ### Downloads
 

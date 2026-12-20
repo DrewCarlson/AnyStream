@@ -38,6 +38,7 @@ import anystream.presentation.auth.login.LoginScreenModel
 import anystream.presentation.home.HomeScreenModel
 import anystream.presentation.media.MediaScreenModel
 import anystream.presentation.player.VideoPlayerModel
+import anystream.routing.AppShortcut
 import anystream.routing.DeepLinks
 import anystream.routing.Routes
 import io.kotest.core.spec.style.FunSpec
@@ -112,6 +113,19 @@ class LinksTest :
                     ?.groupId shouldBe WatchGroupId("0a1b2c3d4e")
                 client.together.group.value
                     .shouldBeNull()
+            }
+        }
+
+        test("a shortcut leads to its page once the user is signed in, and ends what is playing") {
+            val links = DeepLinks().apply { open(AppShortcut.SEARCH) }
+            val presenter = appUiPresenter(FakeServer(), deepLinks = links)
+            present({ presenter.model(AppUiProps(authState = authed, serverUrl = SERVER)) }) { models ->
+                val search = models.awaitModel<AppUiModel> { it.screenKeys == listOf("0/home", "1/search") }
+                search.selectedRoute shouldBe Routes.Search
+                search.navigate(Routes.Player(MediaLinkId("other")))
+                models.awaitModel<AppUiModel> { it.screen is VideoPlayerModel }
+                links.open(AppShortcut.DOWNLOADS)
+                models.awaitModel<AppUiModel> { it.screenKeys == listOf("0/home", "1/downloads") }
             }
         }
 

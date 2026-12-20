@@ -21,15 +21,17 @@ import anystream.models.Episode
 import anystream.models.MetadataId
 import anystream.models.UserId
 import anystream.models.api.HomeResponse
+import anystream.models.asFriendlyString
 import anystream.routing.DeepLink
 import anystream.routing.toServerAddress
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
 private const val MAX_ENTRIES = 20
 
 /** A movie or episode in the row of the launcher where the user continues watching. */
-internal data class WatchNextEntry(
+data class WatchNextEntry(
     val id: MetadataId,
     /** The name of the show for an episode. */
     val title: String,
@@ -46,10 +48,24 @@ internal data class WatchNextEntry(
         val runtime: Duration,
         val updatedAt: Instant,
     )
+
+    /** Like "S1 E2 · 24 min left". */
+    val facts: String
+        get() {
+            val remaining = position?.let { it.runtime - it.position }?.takeIf { it.isPositive() }
+            return listOfNotNull(
+                episode?.let { "S${it.seasonNumber} E${it.number}" },
+                remaining?.let { if (it < 1.minutes) "Less than a minute left" else "${it.asFriendlyString()} left" },
+            ).joinToString(" · ")
+        }
+
+    /** How much was watched, null when it wasn't started. */
+    val percent: Int?
+        get() = position?.takeIf { it.runtime.isPositive() }?.let { (it.position / it.runtime * 100).toInt().coerceIn(0, 100) }
 }
 
 /** In the order of the home screen, what was watched last comes first. */
-internal fun HomeResponse.toWatchNext(): List<WatchNextEntry> {
+fun HomeResponse.toWatchNext(): List<WatchNextEntry> {
     val watching = currentlyWatching.playbackStates.mapNotNull { state ->
         val position = WatchNextEntry.Position(state.position, state.runtime, state.updatedAt)
         currentlyWatching.movies[state.id]?.let { WatchNextEntry(it.id, it.title, it.overview, it.id, position = position) }
@@ -113,7 +129,7 @@ internal fun isOfSomeoneElse(
 ): Boolean = userId == null || (publishedFor != null && publishedFor != userId.value)
 
 /** Links can't name every address that the login accepts. Without one they open on the server in use, like the row. */
-internal fun createResumeLink(
+fun createResumeLink(
     id: MetadataId,
     serverUrl: String?,
 ) = DeepLink(id, serverUrl?.takeIf { it.toServerAddress() != null }, isPlaying = true)

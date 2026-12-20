@@ -29,6 +29,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 
 class App :
     Application(),
@@ -48,5 +49,6 @@ class App :
         super.onCreate()
         InitVariantFeaturesImpl().init()
         NewEpisodesWorker.schedule(this)
+        scope.launch(Dispatchers.Default) { publishShortcuts(this@App) }
     }
 }

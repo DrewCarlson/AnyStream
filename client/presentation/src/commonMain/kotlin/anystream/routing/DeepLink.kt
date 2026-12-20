@@ -75,12 +75,31 @@ fun String.toServerAddress(): String? {
     return "$protocol://$host" + if (port.isEmpty() || port == defaultPort) "" else ":$port"
 }
 
+/** What a shortcut on the home screen of the device leads to. */
+enum class AppShortcut(
+    internal val route: Routes,
+) {
+    SEARCH(Routes.Search),
+    DOWNLOADS(Routes.Downloads),
+}
+
 /** Keeps the last link that was opened until the user is signed in. */
 @SingleIn(AppScope::class)
 @Inject
 class DeepLinks {
     private val _pending = MutableStateFlow<DeepLink?>(null)
     val pending: StateFlow<DeepLink?> = _pending.asStateFlow()
+
+    private val _shortcut = MutableStateFlow<AppShortcut?>(null)
+    val shortcut: StateFlow<AppShortcut?> = _shortcut.asStateFlow()
+
+    fun open(shortcut: AppShortcut) {
+        _shortcut.value = shortcut
+    }
+
+    internal fun finish(shortcut: AppShortcut) {
+        _shortcut.compareAndSet(shortcut, null)
+    }
 
     /**
      * Returns whether [url] is a link that the app knows.
@@ -100,6 +119,7 @@ class DeepLinks {
     /** For another person, who has not opened it. */
     internal fun clear() {
         _pending.value = null
+        _shortcut.value = null
     }
 
     /** Another link can have replaced [link]. */

@@ -273,6 +273,13 @@ class AppUiPresenter(
             client.together.finishOpening(request)
         }
 
+        val shortcut by deepLinks.shortcut.collectAsState()
+        LaunchedEffect(shortcut, canOpen) {
+            val opened = shortcut?.takeIf { canOpen } ?: return@LaunchedEffect
+            router.replaceStack(listOf(Routes.Home, opened.route))
+            deepLinks.finish(opened)
+        }
+
         return AppUiModel(
             screen = screen,
             userId = screenUserId,

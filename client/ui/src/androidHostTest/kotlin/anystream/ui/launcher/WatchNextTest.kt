@@ -38,6 +38,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.time.Duration.Companion.microseconds
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
 class WatchNextTest {
@@ -107,6 +108,19 @@ class WatchNextTest {
             ),
             home.toWatchNext(),
         )
+    }
+
+    @Test
+    fun `the widget tells what is left`() {
+        val movie = entry("movie", now)
+        assertEquals("1 hr 20 min left", movie.facts)
+        assertEquals(11, movie.percent)
+        val episode = Episode(MetadataId("e1"), MetadataId("show"), MetadataId("s1"), "Pilot", 1, "", null, 2, 1, null)
+        val next = entry("next").copy(episode = episode)
+        assertEquals("S1 E2", next.facts)
+        assertEquals(null, next.percent)
+        val ending = movie.copy(episode = episode, position = WatchNextEntry.Position(90.minutes - 1.seconds, 90.minutes, now))
+        assertEquals("S1 E2 · Less than a minute left", ending.facts)
     }
 
     @Test

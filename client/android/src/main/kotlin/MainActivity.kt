@@ -32,12 +32,16 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.lifecycle.lifecycleScope
 import anystream.presentation.auth.OidcLauncher
 import anystream.presentation.media.MediaScreenModel
 import anystream.presentation.newepisodes.NewEpisodesScreenModel
+import anystream.routing.AppShortcut
 import anystream.ui.App
 import anystream.ui.launcher.WatchNextPublisher
+import anystream.ui.launcher.createResumeLink
 import anystream.ui.util.isTelevision
+import kotlinx.coroutines.launch
 
 class LeanbackActivity : MainActivity()
 
@@ -87,6 +91,7 @@ open class MainActivity : AppCompatActivity() {
 
     override fun onStop() {
         appGraph.watchNextPublisher.refresh()
+        ContinueWatchingWorker.refresh(this)
         super.onStop()
     }
 
@@ -108,11 +113,24 @@ open class MainActivity : AppCompatActivity() {
     }
 
     private fun openLink(intent: Intent) {
+        when (intent.action) {
+            ACTION_SEARCH -> return appGraph.deepLinks.open(AppShortcut.SEARCH)
+            ACTION_DOWNLOADS -> return appGraph.deepLinks.open(AppShortcut.DOWNLOADS)
+            ACTION_CONTINUE -> return continueWatching()
+        }
         val url = intent.dataString ?: return
         if (url.startsWith(OidcLauncher.MOBILE_CALLBACK_URI)) {
             appGraph.oidcLauncher.onAuthResult(url)
         } else {
             appGraph.deepLinks.open(url, canPlay = intent.action == WatchNextPublisher.ACTION_RESUME)
+        }
+    }
+
+    /** Only the server knows what was watched last, without it the home screen stays. */
+    private fun continueWatching() {
+        lifecycleScope.launch {
+            val newest = appGraph.client.findContinueWatching()?.firstOrNull() ?: return@launch
+            appGraph.deepLinks.open(createResumeLink(newest.id, appGraph.client.core.serverUrl).toUrl(), canPlay = true)
         }
     }
 }

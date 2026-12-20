@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="continue_watching">Continue watching</string>
+    <string name="continue_watching_widget">Movies and episodes that you have started</string>
+    <string name="continue_watching_empty">What you start to watch appears here</string>
+</resources>

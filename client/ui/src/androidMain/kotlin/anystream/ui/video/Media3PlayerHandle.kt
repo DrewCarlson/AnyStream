@@ -105,7 +105,7 @@ private fun audioAttributes(
 
 /** Replaces the buttons for the previous and next track in the notification. */
 @OptIn(UnstableApi::class)
-private val bookButtons = listOf(
+internal val bookButtons = listOf(
     CommandButton
         .Builder(CommandButton.ICON_SKIP_BACK_30)
         .setPlayerCommand(Player.COMMAND_SEEK_BACK)
