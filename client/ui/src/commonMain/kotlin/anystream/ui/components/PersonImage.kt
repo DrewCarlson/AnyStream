@@ -43,6 +43,7 @@ internal fun PersonImage(
     person: Person,
     size: Dp,
     modifier: Modifier = Modifier,
+    imageType: String = "people",
 ) {
     Box(
         modifier = modifier
@@ -59,7 +60,7 @@ internal fun PersonImage(
             maxLines = 1,
         )
         AsyncImage(
-            model = LocalImageProvider.current.url("people", person.id, 300),
+            model = LocalImageProvider.current.url(imageType, person.id, 300),
             contentDescription = null,
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize(),

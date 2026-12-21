@@ -79,6 +79,7 @@ data class AudiobookTags(
     /** Chapters inside of the file. */
     val chapters: List<AudiobookMark> = emptyList(),
     val hasPicture: Boolean = false,
+    val isbn: String? = null,
 )
 
 data class AudiobookFile(
@@ -209,6 +210,7 @@ class AudiobookFileDao(
                     tags.firstNotNullOfOrNull(AudiobookTags::year)?.let { LocalDate(it, 1, 1).atStartOfDayIn(TimeZone.UTC) },
                 ).set(METADATA.RUNTIME, runtime)
                 .set(METADATA.UPDATED_AT, Clock.System.now())
+                .set(METADATA.NEXT_REFRESH_AT, nextLookup(tags.first().title, authors.joinToString()))
                 .where(METADATA.ID.eq(bookId))
                 .awaitFirstOrNull()
             tx
@@ -221,6 +223,7 @@ class AudiobookFileDao(
                 .awaitFirstOrNull()
         }
         musicFileDao.setGenres(bookId, tags.map(AudiobookTags::genres).firstOrNull(List<String>::isNotEmpty).orEmpty())
+        db.fillBookDetails(bookId)
     }
 
     /** Let users go on where they were in the file [id] after it became a part of [bookId], unless they are somewhere else in it. */

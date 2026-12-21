@@ -88,6 +88,10 @@ data class AudiobookResponse(
     /** How fast the user listens to this book. */
     val speed: Float = 1f,
     val libraryId: LibraryId? = null,
+    /** From the internet, empty when nothing was looked up or found. */
+    val aboutAuthors: List<BookAuthor> = emptyList(),
+    /** The page of the book there. */
+    val detailsUrl: String? = null,
 ) {
     /** The index of the part at a [position] in the book. */
     fun partAt(position: Duration): Int = parts.indexOfLast { it.start <= position }.coerceAtLeast(0)

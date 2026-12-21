@@ -211,7 +211,7 @@ artist directory containing album subdirectories:
 ### Audiobooks
 
 A book is one file with chapters, such as M4B or MP3, or a folder with its files. Title, author, narrator, series, year
-and genre come from the tags. Nothing is looked up on the internet. Whatever the tags don't tell comes from the names:
+and genre come from the tags. Whatever the tags don't tell comes from the names:
 
       /../Audiobooks/Author Name/Book Title (2020)/01 - Chapter Title.mp3
       /../Audiobooks/Author Name/Book Title (2020) {Narrator Name}.m4b
@@ -226,10 +226,11 @@ and genre come from the tags. Nothing is looked up on the internet. Whatever the
   or a grouping like "The Expanse, Book 1".
 - **Covers** are found like those of music. An image in a folder with several books is not used.
 - **The same book in two formats** is listed twice.
+- **What is still missing** is [looked up online](#details-of-books-from-the-internet).
 
 ### Books and Comics
 
-Both are in one kind of library. AnyStream reads EPUB, PDF and CBZ files, and nothing is looked up on the internet:
+Both are in one kind of library. AnyStream reads EPUB, PDF and CBZ files:
 
 - **EPUB** files tell their title, author, series, year, genres and description, also those from Calibre.
 - **Comics** (`.cbz`) are read with their `ComicInfo.xml` when they have one.
@@ -252,6 +253,21 @@ Comics that start again with number 1 need the year, or both runs become one tit
   are listed with the files that need attention, to CBZ.
 - **Protected books** from shops can't be read, and PDF files with a password neither.
 - **Changed files** are read again by the next scan. What users have read stays when only the title or author changes.
+
+### Details of Books from the Internet
+
+What the files of books and audiobooks don't tell comes from [Open Library](https://openlibrary.org): the description,
+genres, the year and a cover. The page of a book also has a picture and biography of its authors. Files always win, and
+comics are not looked up.
+
+- **Finding a book** needs its ISBN, or a title and author that fit exactly. EPUB files and some audiobooks have an ISBN,
+  a book without one and without an author is left alone. A wrong title or author has to be corrected in the file.
+- **It takes a while**: five books are looked up in a minute, new ones first. They are asked for again after half a year,
+  or a month when nothing was found, and when their title or author changes.
+- **Refresh details** in the menu of a book, in the browser and for those who manage the libraries, does it at once.
+- **Turn off** "Look up books online" in the server settings to ask nobody. What was found stays.
+
+Open Library gets the ISBN, title and author of a book, and nothing about you or your server but its address.
 
 ### Subtitle Files
 

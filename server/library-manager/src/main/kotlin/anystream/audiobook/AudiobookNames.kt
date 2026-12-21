@@ -17,6 +17,7 @@
  */
 package anystream.audiobook
 
+import anystream.books.parseIsbn
 import anystream.db.AudiobookMark
 import anystream.db.AudiobookTags
 import anystream.music.createTags
@@ -38,6 +39,7 @@ internal val BOOK_TAG_NAMES = listOf(
     "mvin",
     "movement",
     "grouping",
+    "isbn",
 )
 
 internal val DESCRIPTION_TAG_NAMES = listOf("description", "synopsis", "comment")
@@ -211,5 +213,6 @@ internal fun completeBook(
         duration = duration,
         chapters = chapters,
         hasPicture = hasPicture,
+        isbn = tags["isbn"]?.let(::parseIsbn),
     )
 }

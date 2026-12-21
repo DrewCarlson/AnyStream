@@ -17,6 +17,7 @@
  */
 package anystream.library.workers
 
+import anystream.books.BookDetailsUpdater
 import anystream.commands.JobId
 import anystream.commands.LifecycleEvent
 import anystream.commands.WorkerOutcome
@@ -43,6 +44,8 @@ import anystream.models.ContentAccess
 import anystream.models.ImageType
 import anystream.models.ItemChangeKind
 import anystream.models.LifecycleState
+import anystream.models.MediaKind
+import anystream.models.Metadata
 import anystream.models.MetadataId
 import anystream.models.RemoteId
 import anystream.models.Stage
@@ -73,6 +76,7 @@ class MetadataRefresher(
     private val queue: JobQueue,
     private val lifecycle: LifecyclePublisher,
     private val nfoExporter: NfoExporter,
+    private val bookDetails: BookDetailsUpdater,
 ) : Worker {
     private val logger = LoggerFactory.getLogger(this::class.java)
 
@@ -96,6 +100,7 @@ class MetadataRefresher(
         } else {
             metadataDao.find(targetIdInput)
         }
+        if (record != null && record.mediaKind in listOf(MediaKind.BOOK, MediaKind.AUDIOBOOK)) return refreshBook(record)
         // Existing row uses its stored `remote_id`; first-time import parses
         // it from the target id directly.
         val remoteId = (record?.remoteId ?: targetIdInput.value.takeIf { targetIdInput.isRemoteId })
@@ -130,10 +135,7 @@ class MetadataRefresher(
                 if (mutation is MetadataMutation.TvShow && !mutation.inserted && mutation.newEpisodeIds.isNotEmpty()) {
                     retryMissingEpisodes(mutation.metadataId, job)
                 }
-                mediaLinkDao
-                    .findByMetadataId(metadataId, ContentAccess.All)
-                    .filter { it.lifecycleState == LifecycleState.READY.name }
-                    .forEach { lifecycle.emit(LifecycleEvent.Refreshed(it.id)) }
+                publishRefresh(metadataId)
                 nfoExporter.write(mutation.metadataId)
                 WorkerOutcome.Success(JobResult(change = ItemChange(ItemChangeKind.METADATA_UPDATED)))
             }
@@ -143,6 +145,18 @@ class MetadataRefresher(
             }
         }
     }
+
+    private suspend fun refreshBook(book: Metadata): WorkerOutcome<JobResult> {
+        bookDetails.update(book)?.let { return it }
+        publishRefresh(book.id)
+        return WorkerOutcome.Success(JobResult(change = ItemChange(ItemChangeKind.METADATA_UPDATED)))
+    }
+
+    private suspend fun publishRefresh(metadataId: MetadataId) =
+        mediaLinkDao
+            .findByMetadataId(metadataId, ContentAccess.All)
+            .filter { it.lifecycleState == LifecycleState.READY.name }
+            .forEach { lifecycle.emit(LifecycleEvent.Refreshed(it.id)) }
 
     /** Files can be in the library before the provider knows their episode. */
     private suspend fun retryMissingEpisodes(

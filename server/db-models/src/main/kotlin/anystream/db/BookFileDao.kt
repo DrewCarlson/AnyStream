@@ -68,6 +68,7 @@ data class BookInfo(
     /** Pages, or the chapters of an EPUB. 0 when it isn't known. */
     val length: Int = 0,
     val isRightToLeft: Boolean = false,
+    val isbn: String? = null,
 )
 
 internal fun decodeBookInfo(json: String): BookInfo = infoJson.decodeFromString(json)
@@ -182,6 +183,7 @@ class BookFileDao(
                 .set(METADATA.OVERVIEW, new.overview)
                 .set(METADATA.FIRST_AVAILABLE_AT, new.firstAvailableAt)
                 .set(METADATA.UPDATED_AT, Clock.System.now())
+                .set(METADATA.NEXT_REFRESH_AT, nextLookup(new.title.orEmpty(), new.originalTitle))
                 .where(METADATA.ID.eq(bookId))
                 .awaitFirstOrNull()
         }
@@ -198,6 +200,7 @@ class BookFileDao(
                 .where(BOOK_TITLE.METADATA_ID.eq(bookId))
                 .awaitFirstOrNull()
         }
+        db.fillBookDetails(bookId)
     }
 
     private fun Metadata.with(info: BookInfo): Metadata =

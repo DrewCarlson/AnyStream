@@ -286,9 +286,10 @@ private fun BookPage(
                     }
                     // The player would store its own position again.
                     if (!isInPlayer) {
-                        FinishedButton(book.progress?.isFinished == true, "Mark as finished", "Mark as not started", onFinishedChange)
-                        if (book.playedShare != null) OverflowMenu(listOf(listOf(forgetProgress { onFinishedChange(false) })))
+                        FinishedButton(book.progress?.isFinished == true, "Mark as finished", "Mark as not finished", onFinishedChange)
                     }
+                    val forget = if (!isInPlayer && book.playedShare != null) forgetProgress { onFinishedChange(false) } else null
+                    OverflowMenu(listOf(listOfNotNull(forget), listOfNotNull(refreshBookDetails(book.id, book.title))))
                 }
             }
         }
@@ -296,6 +297,7 @@ private fun BookPage(
     Div({ classes("as-person-titles") }) {
         content.overview?.ifBlank { null }?.let { P({ classes("as-media-overview", "as-book-description") }) { Text(it) } }
         if (content.chapters.isNotEmpty()) Chapters(content, isInPlayer)
+        AboutAuthors(content.aboutAuthors, content.detailsUrl)
     }
 }
 

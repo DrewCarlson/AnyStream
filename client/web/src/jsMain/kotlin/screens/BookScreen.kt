@@ -85,6 +85,7 @@ private fun BookPage(
             H2({ classes("as-media-section-title") }) { Text("Files") }
             Ul({ classes("as-music-tracks") }) { content.files.forEach { FileRow(book, it, model) } }
         }
+        AboutAuthors(content.aboutAuthors, content.detailsUrl)
     }
     if (content.series.size > 1) {
         MediaShelf(book.series ?: "Series", content.series, key = { it.id.value }) { BookCard(it, menu, isCurrent = it.id == book.id) }
@@ -126,7 +127,8 @@ private fun BookActions(
         if (content.files.size == 1) {
             IconButton("bi-download", "Download") { model.onOpenFile(file.mediaLinkId, ::download) }
         }
-        if (progress != null && !isFinished) OverflowMenu(listOf(listOf(forgetProgress { model.onFinishedChange(false) })))
+        val forget = if (progress != null && !isFinished) forgetProgress { model.onFinishedChange(false) } else null
+        OverflowMenu(listOf(listOfNotNull(forget), listOfNotNull(refreshBookDetails(content.book.id, content.book.title))))
     }
 }
 

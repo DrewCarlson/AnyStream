@@ -46,4 +46,10 @@ sealed interface MetadataTarget {
     data class Movie(
         override val id: MetadataId,
     ) : MetadataTarget
+
+    /** Also an audiobook. */
+    @Serializable
+    data class Book(
+        override val id: MetadataId,
+    ) : MetadataTarget
 }

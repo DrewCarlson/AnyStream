@@ -103,7 +103,7 @@ private fun yearDistance(
     }
 }
 
-private fun String.toWords(): List<String> {
+internal fun String.toWords(): List<String> {
     return Normalizer
         .normalize(lowercase().replace("&", " and "), Normalizer.Form.NFD)
         .replace(COMBINING_MARKS, "")

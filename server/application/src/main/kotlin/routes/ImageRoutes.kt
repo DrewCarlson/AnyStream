@@ -17,7 +17,9 @@
  */
 package anystream.routes
 
+import anystream.books.BookAuthorImages
 import anystream.data.UserSession
+import anystream.db.BookDetailsDao
 import anystream.db.MediaLinkDao
 import anystream.db.MetadataDao
 import anystream.db.TagsDao
@@ -83,6 +85,8 @@ class ImageRoutes(
     private val userAccessDao: UserAccessDao,
     private val sessionStorage: SqlSessionStorage,
     private val apiKeys: ApiKeys,
+    private val bookDetailsDao: BookDetailsDao,
+    private val authorImages: BookAuthorImages,
 ) : RoutingController {
     override fun init(parent: Route) {
         parent.route("/image") {
@@ -156,6 +160,12 @@ class ImageRoutes(
             val personId = TagId(imageKey)
             if (accesses.none { tagsDao.isPersonVisible(personId, it) }) return respondNotFound()
             val imagePath = personImages.get(personId) ?: return respondNotFound()
+            call.response.header(HttpHeaders.CacheControl, SHOWN_IMAGE_CACHING)
+            return call.respondPath(imageScaler.scale(imagePath, width))
+        }
+        if (imageTypeRaw == "authors") {
+            val pictureId = accesses.firstNotNullOfOrNull { bookDetailsDao.findVisiblePicture(imageKey, it) } ?: return respondNotFound()
+            val imagePath = authorImages.find(imageKey, pictureId) ?: return respondNotFound()
             call.response.header(HttpHeaders.CacheControl, SHOWN_IMAGE_CACHING)
             return call.respondPath(imageScaler.scale(imagePath, width))
         }

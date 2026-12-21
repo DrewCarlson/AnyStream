@@ -275,6 +275,7 @@ class CommandCoordinator(
                 is MetadataTarget.Show -> CommandTarget.Metadata(target.id)
                 is MetadataTarget.Season -> CommandTarget.Metadata(target.id)
                 is MetadataTarget.Episode -> CommandTarget.Metadata(target.id)
+                is MetadataTarget.Book -> CommandTarget.Metadata(target.id)
             }
     }
 }

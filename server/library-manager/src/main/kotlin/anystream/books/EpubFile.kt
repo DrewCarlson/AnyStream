@@ -167,6 +167,7 @@ internal class EpubFile(
                 .take(MAX_GENRES),
             description = metadata?.child("description")?.text?.let(::withoutMarkup),
             isRightToLeft = spine?.get("page-progression-direction") == "rtl",
+            isbn = metadata?.children("identifier").orEmpty().firstNotNullOfOrNull { it.text?.let(::parseIsbn) },
         )
     }
 

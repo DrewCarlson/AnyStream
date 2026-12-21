@@ -189,6 +189,8 @@ fun forcedTypes(): List<ForcedType> =
                 "audiobook_state.metadata_id",
                 "book_title.metadata_id",
                 "reading_state.metadata_id",
+                "book_details.metadata_id",
+                "book_details_author.metadata_id",
             ).joinToString("|"),
             converter = "anystream.db.converter.MetadataIdConverter",
         ),

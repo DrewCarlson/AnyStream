@@ -55,6 +55,7 @@ import anystream.presentation.audiobook.progressLabel
 import anystream.presentation.audiobook.seriesLabel
 import anystream.presentation.audiobook.summary
 import anystream.presentation.downloads.AudioDownloadModel
+import anystream.ui.books.aboutAuthors
 import anystream.ui.components.MenuAction
 import anystream.ui.components.MenuGroup
 import anystream.ui.components.MessageBar
@@ -118,11 +119,12 @@ internal fun AudiobookScreen(
                     modifier = Modifier.playsWithKey { onPlay(content, chapter.start) },
                 )
             }
+            aboutAuthors(content.aboutAuthors, content.detailsUrl)
         }
     }
     MessageBar(
         message = model.message ?: model.download?.message,
-        onDismiss = if (model.message == null) ({ model.download?.onMessageShown() }) else model.onMessageShown,
+        onDismiss = if (model.message == null) ({ model.download?.onMessageShown() ?: Unit }) else model.onMessageShown,
         modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = navigationBarHeight()),
     )
 }

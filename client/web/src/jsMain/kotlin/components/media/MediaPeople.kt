@@ -48,7 +48,10 @@ internal fun PersonLink(person: Person) {
 
 /** Decorative, the name is always next to it. */
 @Composable
-internal fun PersonImage(person: Person) {
+internal fun PersonImage(
+    person: Person,
+    imageType: String = "people",
+) {
     val client = LocalAnyStreamClient.current
     var failed by remember(person.id) { mutableStateOf(false) }
     Div({ classes("as-media-person-image") }) {
@@ -63,7 +66,7 @@ internal fun PersonImage(person: Person) {
                 )
             }
         } else {
-            Img(client.images.buildImageUrl("people", person.id, 300), "") {
+            Img(client.images.buildImageUrl(imageType, person.id, 300), "") {
                 attr("loading", "lazy")
                 ref { element ->
                     element.onerror = { _, _, _, _, _ ->

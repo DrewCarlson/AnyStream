@@ -179,5 +179,6 @@ class BookReader {
         description = description.orEmpty(),
         length = length,
         isRightToLeft = isRightToLeft,
+        isbn = isbn,
     )
 }

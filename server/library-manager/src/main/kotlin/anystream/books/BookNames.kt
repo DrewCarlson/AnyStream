@@ -43,6 +43,7 @@ internal data class BookTags(
     val genres: List<String> = emptyList(),
     val description: String? = null,
     val isRightToLeft: Boolean = false,
+    val isbn: String? = null,
 )
 
 /** Names are written differently, even those of one book in two formats. */

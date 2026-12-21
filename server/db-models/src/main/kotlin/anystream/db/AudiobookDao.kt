@@ -133,6 +133,8 @@ class AudiobookDao(
             genres = tagsDao.findGenresForMetadata(bookId).map { it.name }.sortedBy(String::lowercase),
             speed = (findStates(userId, listOf(bookId))[bookId]?.speed ?: USUAL_SPEED) / 100f,
             libraryId = mediaLinkDao.findLibraryId(bookId, access),
+            aboutAuthors = db.findBookAuthors(bookId),
+            detailsUrl = db.findBookDetailsUrl(bookId),
         )
     }
 

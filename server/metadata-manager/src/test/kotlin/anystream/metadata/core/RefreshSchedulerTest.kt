@@ -18,9 +18,11 @@
 package anystream.metadata.core
 
 import anystream.commands.LibraryCommand
+import anystream.db.LOOK_UP_BOOKS_SETTING
 import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
 import anystream.db.tables.references.METADATA
+import anystream.db.tables.references.SETTING
 import anystream.models.MediaKind
 import anystream.models.MediaType
 import anystream.models.MetadataId
@@ -55,8 +57,15 @@ class RefreshSchedulerTest :
                 .set(METADATA.OVERVIEW, "")
                 .set(METADATA.CREATED_AT, now)
                 .set(METADATA.UPDATED_AT, now)
-                .set(METADATA.MEDIA_KIND, if (type == MediaType.MOVIE) MediaKind.MOVIE else MediaKind.TV)
-                .set(METADATA.MEDIA_TYPE, type)
+                .set(
+                    METADATA.MEDIA_KIND,
+                    when (type) {
+                        MediaType.MOVIE -> MediaKind.MOVIE
+                        MediaType.BOOK -> MediaKind.BOOK
+                        MediaType.AUDIOBOOK -> MediaKind.AUDIOBOOK
+                        else -> MediaKind.TV
+                    },
+                ).set(METADATA.MEDIA_TYPE, type)
                 .set(METADATA.METADATA_REVISION, 1)
                 .set(METADATA.NEXT_REFRESH_AT, nextRefreshAt)
                 .executeAsync()
@@ -125,6 +134,36 @@ class RefreshSchedulerTest :
                 RefreshScheduler(db, sink).tick(nowEpochMillis = 10_000L, batchSize = 2) shouldBe 2
                 sink.commands.map { it.shouldBeInstanceOf<LibraryCommand.RefreshMetadata>().target } shouldBe
                     listOf(MetadataTarget.Movie(MetadataId("latest")), MetadataTarget.Movie(MetadataId("later")))
+            }
+
+        suspend fun lookUpBooks(isEnabled: Boolean) {
+            db
+                .update(SETTING)
+                .set(SETTING.VALUE, "$isEnabled")
+                .where(SETTING.KEY.eq(LOOK_UP_BOOKS_SETTING))
+                .executeAsync()
+                .await()
+        }
+
+        test("a few books are looked up in every minute, if that is turned on")
+            .config(timeout = Duration.parse("10s")) {
+                lookUpBooks(true)
+                repeat(7) { seedMetadata("book-$it", MediaType.BOOK, nextRefreshAt = null) }
+                seedMetadata("audiobook", MediaType.AUDIOBOOK, nextRefreshAt = 5_000L)
+                seedMetadata("later", MediaType.BOOK, nextRefreshAt = 20_000L)
+                val sink = RecordingSink()
+                val scheduler = RefreshScheduler(db, sink)
+
+                scheduler.tick(nowEpochMillis = 10_000L) shouldBe 5
+                scheduler.tick(nowEpochMillis = 10_000L) shouldBe 3
+                sink.commands
+                    .last()
+                    .shouldBeInstanceOf<LibraryCommand.RefreshMetadata>()
+                    .target shouldBe
+                    MetadataTarget.Book(MetadataId("audiobook"))
+
+                lookUpBooks(false)
+                scheduler.tick(nowEpochMillis = 30_000L) shouldBe 0
             }
 
         test("tick is a no-op when nothing is due")

@@ -97,12 +97,13 @@ class MetadataRefreshRoutes(
     }
 }
 
-/** Null for what comes from the files. */
+/** Null for what only comes from the files. */
 internal fun MediaType.toRefreshTarget(id: MetadataId): MetadataTarget? =
     when (this) {
         MediaType.MOVIE -> MetadataTarget.Movie(id)
         MediaType.TV_SHOW -> MetadataTarget.Show(id)
         MediaType.TV_SEASON -> MetadataTarget.Season(id)
         MediaType.TV_EPISODE -> MetadataTarget.Episode(id)
-        MediaType.MUSIC_ARTIST, MediaType.MUSIC_ALBUM, MediaType.MUSIC_TRACK, MediaType.AUDIOBOOK, MediaType.BOOK -> null
+        MediaType.AUDIOBOOK, MediaType.BOOK -> MetadataTarget.Book(id)
+        MediaType.MUSIC_ARTIST, MediaType.MUSIC_ALBUM, MediaType.MUSIC_TRACK -> null
     }

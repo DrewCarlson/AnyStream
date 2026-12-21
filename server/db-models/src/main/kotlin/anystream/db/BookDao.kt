@@ -128,6 +128,8 @@ class BookDao(
             genres = tagsDao.findGenresForMetadata(bookId).sortedBy { it.name.lowercase() },
             libraryId = mediaLinkDao.findLibraryId(bookId, access),
             series = book.series?.let { findSeriesBooks(it, access, userId) }.orEmpty(),
+            aboutAuthors = db.findBookAuthors(bookId),
+            detailsUrl = db.findBookDetailsUrl(bookId),
         )
     }
 

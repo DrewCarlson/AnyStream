@@ -78,6 +78,12 @@ class AudiobookLibrary(
         return AudiobookFileResult.Added(bookId)
     }
 
+    /** Describe a book again after more was found out about it. */
+    suspend fun refresh(bookId: MetadataId) =
+        lock.withLock {
+            withContext(NonCancellable) { update(bookId) }
+        }
+
     private suspend fun place(
         link: MediaLink,
         file: AudiobookFile,

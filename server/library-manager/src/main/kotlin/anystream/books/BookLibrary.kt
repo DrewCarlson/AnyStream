@@ -29,26 +29,24 @@ import anystream.media.BOOK_EXTENSIONS
 import anystream.metadata.core.MetadataImageStore
 import anystream.metadata.core.api.ProviderId
 import anystream.metadata.core.api.ProviderImageBytes
+import anystream.models.ContentAccess
 import anystream.models.ImageType
 import anystream.models.LibraryId
 import anystream.models.MediaLink
 import anystream.models.MetadataId
 import anystream.models.api.BookFormat
 import anystream.music.MusicCoverReader
+import anystream.music.convert
 import anystream.music.findFolderNames
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
-import kotlinx.coroutines.Dispatchers.IO
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.nio.file.FileSystem
-import java.nio.file.Files
 import java.nio.file.Path
-import kotlin.io.path.deleteIfExists
 import kotlin.io.path.extension
-import kotlin.io.path.writeBytes
 
 /** Like a provider, so that the newest picture is shown. */
 private val SOURCE = ProviderId("book")
@@ -97,6 +95,14 @@ class BookLibrary(
         } ?: return BookFileResult.Outdated
         book.cover?.let { saveCover(bookId, link, it) }
         return BookFileResult.Added(bookId)
+    }
+
+    /** Describe a book again after more was found out about it. */
+    suspend fun refresh(bookId: MetadataId) {
+        val libraryId = mediaLinkDao.findLibraryId(bookId, ContentAccess.All) ?: return
+        lock.withLock {
+            withContext(NonCancellable) { describe(bookId, libraryId) }
+        }
     }
 
     private suspend fun place(
@@ -148,8 +154,8 @@ class BookLibrary(
                 description = best.description.ifEmpty { other.description },
             )
         }
-        dao.update(bookId, keyOf(infos.first(), libraryId), info)
         genres.setGenres(bookId, info.genres)
+        dao.update(bookId, keyOf(infos.first(), libraryId), info)
     }
 
     private fun keyOf(
@@ -175,14 +181,7 @@ class BookLibrary(
         val current = dao.findCover(bookId)
         val isBest = dao.findFiles(bookId).firstOrNull()?.first == link.id
         if (current == version || (current != null && !isBest)) return
-        val image = withContext(IO) { Files.createTempFile("book", ".image") }.let { file ->
-            try {
-                withContext(IO) { file.writeBytes(cover) }
-                coverReader.read(file)
-            } finally {
-                withContext(NonCancellable + IO) { file.deleteIfExists() }
-            }
-        } ?: return
+        val image = coverReader.convert(cover) ?: return
         val isSaved = images.save(bookId, ImageType.POSTER, ProviderImageBytes(image, "image/jpeg"), SOURCE, sourceUrl = null)
         if (isSaved is WorkerOutcome.Success) dao.setCover(bookId, version)
     }

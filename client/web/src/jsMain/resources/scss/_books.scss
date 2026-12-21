@@ -20,6 +20,14 @@
   progress { width: 160px; border-radius: 2px; overflow: hidden; }
 }
 .as-book-description { max-width: 900px; white-space: pre-line; }
+.as-book-author {
+  display: flex;
+  gap: var(--as-space-16);
+  margin-bottom: var(--as-space-24);
+  h3 { margin: 0 0 var(--as-space-8); font-size: 15px; font-weight: 600; }
+  p { margin: 0; }
+  .as-media-person-image { flex: 0 0 96px; width: 96px; height: 96px; }
+}
 .as-book-file { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 0; a { text-decoration: none; } }
 .as-book-grid { padding: 0 var(--as-page-margin); }
 

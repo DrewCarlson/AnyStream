@@ -177,6 +177,7 @@ class MetadataRefresherTest :
                     queue = queue,
                     lifecycle = LifecyclePublisher(),
                     nfoExporter = mockk(relaxed = true),
+                    bookDetails = mockk(relaxed = true),
                 )
 
                 queue.submit(
@@ -263,6 +264,7 @@ class MetadataRefresherTest :
                     queue = queue,
                     lifecycle = LifecyclePublisher(),
                     nfoExporter = mockk(relaxed = true),
+                    bookDetails = mockk(relaxed = true),
                 )
 
                 queue.submit(
@@ -326,6 +328,7 @@ class MetadataRefresherTest :
                     queue = queue,
                     lifecycle = LifecyclePublisher(),
                     nfoExporter = mockk(relaxed = true),
+                    bookDetails = mockk(relaxed = true),
                 )
 
                 CommandCoordinator(jobDao, NoOpPolicyResolver(), stubJobScopeResolver())
@@ -400,6 +403,7 @@ class MetadataRefresherTest :
                     queue = queue,
                     lifecycle = LifecyclePublisher(),
                     nfoExporter = mockk(relaxed = true),
+                    bookDetails = mockk(relaxed = true),
                 )
 
                 queue.submit(
@@ -461,6 +465,7 @@ class MetadataRefresherTest :
                     queue = queue,
                     lifecycle = LifecyclePublisher(),
                     nfoExporter = mockk(relaxed = true),
+                    bookDetails = mockk(relaxed = true),
                 )
 
                 // The IDENTIFY worker queues this job with the RemoteId form as
@@ -510,6 +515,7 @@ class MetadataRefresherTest :
                     queue = queue,
                     lifecycle = LifecyclePublisher(),
                     nfoExporter = mockk(relaxed = true),
+                    bookDetails = mockk(relaxed = true),
                 )
 
                 // First pass: initial import.
@@ -607,6 +613,7 @@ class MetadataRefresherTest :
                     queue = queue,
                     lifecycle = LifecyclePublisher(),
                     nfoExporter = mockk(relaxed = true),
+                    bookDetails = mockk(relaxed = true),
                 )
 
                 queue.submit(
@@ -688,6 +695,7 @@ class MetadataRefresherTest :
                     queue = queue,
                     lifecycle = LifecyclePublisher(),
                     nfoExporter = mockk(relaxed = true),
+                    bookDetails = mockk(relaxed = true),
                 )
 
                 queue.submit(
@@ -731,6 +739,7 @@ class MetadataRefresherTest :
                 queue = queue,
                 lifecycle = LifecyclePublisher(),
                 nfoExporter = mockk(relaxed = true),
+                bookDetails = mockk(relaxed = true),
             )
             queue.submit(testNewJobRow(Stage.REFRESH_METADATA, TargetKind.METADATA, movie.value, "/metadata/movie", nextAttemptAt = 0))
             val outcome = refresher.run(queue.claimNext(Stage.REFRESH_METADATA, "test")!!)
@@ -838,6 +847,7 @@ class MetadataRefresherTest :
                     queue = queue,
                     lifecycle = LifecyclePublisher(),
                     nfoExporter = mockk(relaxed = true),
+                    bookDetails = mockk(relaxed = true),
                 )
 
                 suspend fun refresh() {

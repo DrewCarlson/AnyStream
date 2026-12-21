@@ -29,6 +29,20 @@ the book, the others fill the gaps.
 - `reading_state` has one row for each user and book. The part of the book is kept when the file is gone, and a file in
   another format then starts at about the same place.
 
+## Details from Open Library
+
+`BookDetailsUpdater` asks `OpenLibrary` for what is missing. It is not a `MetadataProvider`, because those own a title and
+all of its fields, while a book belongs to its files.
+
+- `book_details` has the answer, `book_author` and `book_details_author` the authors. `fillBookDetails` puts the answer into
+  the gaps each time after the files have described a book, so files always win, and a gap that appears later is filled.
+  Locked fields stay as they are.
+- `RefreshScheduler` submits books as `MetadataTarget.Book` when `metadata.next_refresh_at` is null or in the past. It is
+  null for new books and after the title or author has changed. The `REFRESH_METADATA` stage does the rest.
+- `OpenLibrary` sends one request in a second and only `AnyStream` as its name. A search result counts when
+  `BookMatching` finds the same title and author, otherwise there is no answer.
+- The pictures of authors are in the `authors` folder of the data, and are only sent to those who can see one of their books.
+
 ## Reading
 
 `POST /api/books/{id}/open` returns the addresses of a book with a token. The token replaces the login, because a frame, an

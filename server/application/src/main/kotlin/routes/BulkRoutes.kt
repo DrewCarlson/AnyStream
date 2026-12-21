@@ -157,7 +157,7 @@ class BulkRoutes(
         val target = metadataDao.findType(id, access)?.toRefreshTarget(id) ?: return false
         val depth = when (target) {
             is MetadataTarget.Show, is MetadataTarget.Season -> RefreshDepth.SELF_AND_DESCENDANTS
-            is MetadataTarget.Movie, is MetadataTarget.Episode -> RefreshDepth.SELF_ONLY
+            is MetadataTarget.Movie, is MetadataTarget.Episode, is MetadataTarget.Book -> RefreshDepth.SELF_ONLY
         }
         val acceptance = coordinator.refreshMetadata(target, depth, userId)
         check(acceptance !is CommandAcceptance.Rejected) { "Not accepted: $acceptance" }

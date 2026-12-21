@@ -116,6 +116,7 @@ internal fun BookScreen(
                 items(content.files, key = { it.mediaLinkId.value }) { file ->
                     FileRow(file, canRead(file), onClick = { onFileClick(file) }, onOutsideClick = { onOutsideClick(file) })
                 }
+                aboutAuthors(content.aboutAuthors, content.detailsUrl)
                 if (content.series.size > 1) {
                     item(key = "series") { SectionHeader("More of ${content.book.series.orEmpty()}") }
                     item(key = "series books") {

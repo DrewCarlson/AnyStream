@@ -29,7 +29,9 @@ import anystream.all
 import anystream.models.LibraryId
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
+import anystream.models.TagId
 import anystream.models.api.Book
+import anystream.models.api.BookAuthor
 import anystream.models.api.BookChapter
 import anystream.models.api.BookFile
 import anystream.models.api.BookFormat
@@ -159,12 +161,20 @@ class BookScreensTest {
         runTest {
             val changes = mutableListOf<Boolean>()
             val finished = book.copy(progress = ReadingProgress(isFinished = true))
-            val content = BookResponse(finished, listOf(file(BookFormat.PDF)), libraryId = LibraryId("books"))
+            val content = BookResponse(
+                book = finished,
+                files = listOf(file(BookFormat.PDF)),
+                libraryId = LibraryId("books"),
+                aboutAuthors = listOf(BookAuthor(TagId("a"), "Ann Writer", "She writes.")),
+                detailsUrl = "https://openlibrary.org/works/OL1W",
+            )
             render { BookScreen(BookScreenModel(MusicState.Loaded(content), onFinishedChange = changes::add)) }
             settle()
             val links = root.all("a").associate { it.textContent.orEmpty().trim() to it.getAttribute("href") }
             assertEquals("/read/a", links["Read again"])
             assertEquals("/library/books?series=Saga+%26+Co", links["Saga & Co, 2"])
+            assertEquals("https://openlibrary.org/works/OL1W", links["More on Open Library"])
+            assertTrue("She writes." in root.textContent.orEmpty())
             root.all("button").single { it.getAttribute("aria-label") == "Mark as unread" }.click()
             assertEquals(listOf(false), changes)
         }

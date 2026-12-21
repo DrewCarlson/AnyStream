@@ -18,6 +18,8 @@
 package anystream.metadata.core
 
 import anystream.commands.LibraryCommand
+import anystream.db.LOOK_UP_BOOKS_SETTING
+import anystream.db.SettingsDao
 import anystream.db.tables.references.METADATA
 import anystream.di.ServerScope
 import anystream.models.MediaKind
@@ -28,6 +30,7 @@ import anystream.models.RefreshDepth
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.future.await
+import org.jooq.Condition
 import org.jooq.DSLContext
 import org.slf4j.LoggerFactory
 import kotlin.time.Duration
@@ -48,7 +51,7 @@ fun interface RefreshCommandSink {
 /**
  * Periodically polls the `metadata` table for rows with
  * `next_refresh_at <= now()` and submits a [LibraryCommand.RefreshMetadata]
- * for each movie or show through the configured [RefreshCommandSink]. The conflict policy
+ * for each movie, show or book through the configured [RefreshCommandSink]. The conflict policy
  * inside the coordinator handles overlap, so re-issuing on a record that's
  * already mid-refresh just `Coalesces`.
  *
@@ -68,21 +71,17 @@ class RefreshScheduler(
         batchSize: Int = 20,
     ): Int {
         // A show is always refreshed as a whole.
-        val due = db
-            .select(METADATA.ID, METADATA.MEDIA_TYPE)
-            .from(METADATA)
-            .where(
-                METADATA.NEXT_REFRESH_AT.le(nowEpochMillis),
-                METADATA.ROOT_ID.isNull,
-                METADATA.MEDIA_KIND.notIn(MediaKind.MUSIC, MediaKind.AUDIOBOOK, MediaKind.BOOK),
-            ).orderBy(METADATA.NEXT_REFRESH_AT)
-            .limit(batchSize)
-            .fetchAsync()
-            .await()
+        val isDue = METADATA.NEXT_REFRESH_AT.le(nowEpochMillis)
+        val titles = findTitles(isDue.and(METADATA.MEDIA_KIND.notIn(MediaKind.MUSIC, MediaKind.AUDIOBOOK, MediaKind.BOOK)), batchSize)
+        val books = if (SettingsDao(db).getBoolean(LOOK_UP_BOOKS_SETTING, default = false)) {
+            // New ones have no time.
+            val isDueBook = isDue.or(METADATA.NEXT_REFRESH_AT.isNull)
+            findTitles(isDueBook.and(METADATA.MEDIA_KIND.`in`(MediaKind.AUDIOBOOK, MediaKind.BOOK)), MAX_BOOKS)
+        } else {
+            emptyList()
+        }
         var dispatched = 0
-        for (row in due) {
-            val id = row.value1() ?: continue
-            val type = row.value2() ?: continue
+        for ((id, type) in titles + books) {
             val target = targetFor(id, type)
             // A successful refresh sets the real time. Without one, titles that can't be refreshed
             // would be due again every minute.
@@ -102,6 +101,21 @@ class RefreshScheduler(
         return dispatched
     }
 
+    /** The [limit] that are due the longest. */
+    private suspend fun findTitles(
+        condition: Condition,
+        limit: Int,
+    ): List<Pair<MetadataId, MediaType>> =
+        db
+            .select(METADATA.ID, METADATA.MEDIA_TYPE)
+            .from(METADATA)
+            .where(condition, METADATA.ROOT_ID.isNull)
+            .orderBy(METADATA.NEXT_REFRESH_AT)
+            .limit(limit)
+            .fetchAsync()
+            .await()
+            .map { (id, type) -> id!! to type!! }
+
     private fun targetFor(
         id: MetadataId,
         type: MediaType,
@@ -111,10 +125,14 @@ class RefreshScheduler(
             MediaType.TV_SHOW -> MetadataTarget.Show(id)
             MediaType.TV_SEASON -> MetadataTarget.Season(id)
             MediaType.TV_EPISODE -> MetadataTarget.Episode(id)
+            MediaType.AUDIOBOOK, MediaType.BOOK -> MetadataTarget.Book(id)
             else -> error("$type has no metadata provider")
         }
 
     companion object {
         private val RETRY_DELAY: Duration = 1.days
+
+        /** In a minute. Each one needs several requests, for which the others would have to wait. */
+        private const val MAX_BOOKS = 5
     }
 }

@@ -53,6 +53,12 @@ class MetadataTargetTest :
             json.decodeFromString(MetadataTarget.serializer(), text) shouldBe original
         }
 
+        test("Book round-trips") {
+            val original: MetadataTarget = MetadataTarget.Book(MetadataId("md_book"))
+            val text = json.encodeToString(MetadataTarget.serializer(), original)
+            json.decodeFromString(MetadataTarget.serializer(), text) shouldBe original
+        }
+
         test("variants are not interchangeable") {
             val show: MetadataTarget = MetadataTarget.Show(MetadataId("md_x"))
             val movie: MetadataTarget = MetadataTarget.Movie(MetadataId("md_x"))

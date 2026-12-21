@@ -41,6 +41,7 @@ import anystream.models.api.AudiobookPart
 import anystream.models.api.AudiobookResponse
 import anystream.models.api.AudiobooksResponse
 import anystream.models.api.Book
+import anystream.models.api.BookAuthor
 import anystream.models.api.BookChapter
 import anystream.models.api.BookContentsEntry
 import anystream.models.api.BookFile
@@ -309,7 +310,8 @@ private val screens = mapOf<String, @Composable () -> Unit>(
     "book" to {
         val files = listOf(comicFile, BookFile(MediaLinkId("pdf"), BookFormat.PDF, "comic.pdf"))
         val series = listOf(comic, comic.copy(id = MetadataId("2")))
-        val content = BookResponse(comic, files, "About it", libraryId = LibraryId("books"), series = series)
+        val authors = listOf(BookAuthor(TagId("a"), "Author", "Writes comics.", hasPicture = true))
+        val content = BookResponse(comic, files, "About it", libraryId = LibraryId("books"), series = series, aboutAuthors = authors)
         BookScreen(BookScreenModel(MusicState.Loaded(content)), { _, _ -> }, { _, _ -> }, {}, {})
     },
     "book reader" to {

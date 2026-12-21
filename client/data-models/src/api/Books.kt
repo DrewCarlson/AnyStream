@@ -118,6 +118,10 @@ data class BookResponse(
     val libraryId: LibraryId? = null,
     /** The books of the same series in their order, with this one. */
     val series: List<Book> = emptyList(),
+    /** From the internet, empty when nothing was looked up or found. */
+    val aboutAuthors: List<BookAuthor> = emptyList(),
+    /** The page of the book there. */
+    val detailsUrl: String? = null,
 )
 
 @Serializable
