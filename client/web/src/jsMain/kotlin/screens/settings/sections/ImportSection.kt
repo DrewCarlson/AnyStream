@@ -101,7 +101,7 @@ fun ImportSection() {
     }
 
     fun connect() =
-        request("The other server could not be read.") {
+        request("The other server couldn't be read.") {
             val connected = client.serverImport.connect(source)
             users = client.user.getManagedUsers()
             assigned.clear()
@@ -113,7 +113,7 @@ fun ImportSection() {
         }
 
     fun start(isPreview: Boolean) =
-        request("The import could not be started.") {
+        request("The import couldn't be started.") {
             val isStarted = client.serverImport.start(ImportRequest(source, assigned.toMap(), isPreview))
             if (!isStarted) problem = "Another import is running."
             status.load()
@@ -150,10 +150,10 @@ fun ImportSection() {
             }
         }
         problem?.let { FormMessage(it, isError = true) }
-        if (status.hasFailed) FormMessage("The state of the import could not be loaded.", isError = true)
+        if (status.hasFailed) FormMessage("The state of the import couldn't be loaded.", isError = true)
         status.value?.let { current ->
             Result(current) {
-                request("The import could not be cancelled.") {
+                request("The import couldn't be cancelled.") {
                     client.serverImport.cancel()
                     status.load()
                 }

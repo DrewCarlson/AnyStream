@@ -110,7 +110,7 @@ fun UserManagerScreen(currentUser: UserId) {
             } catch (e: Throwable) {
                 val isLastAdmin = (e as? AnyStreamClientException)?.response?.status == HttpStatusCode.Conflict
                 toaster.show(
-                    if (isLastAdmin) ChangeUserError.Reason.LAST_ADMIN.message else "The change could not be saved",
+                    if (isLastAdmin) ChangeUserError.Reason.LAST_ADMIN.message else "The change couldn't be saved",
                     ToastLevel.Error,
                 )
                 false
@@ -129,7 +129,7 @@ fun UserManagerScreen(currentUser: UserId) {
         subtitle = "Everybody who can use this server, and what they can see and do.",
         actions = { if (users != null) SettingsButton("Invite someone") { isInviting = true } },
     ) {
-        if (hasFailed) ErrorBar("The users could not be loaded.") { scope.launch { load() } }
+        if (hasFailed) ErrorBar("The users couldn't be loaded.") { scope.launch { load() } }
         val loaded = users
         if (loaded == null) {
             if (!hasFailed) LoadingText()

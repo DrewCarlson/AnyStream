@@ -55,7 +55,7 @@ fun commandFeedback(
         }
         return CommandFeedback(
             title = when {
-                failedRequests > 0 -> "${action.label} request unconfirmed"
+                failedRequests > 0 -> "${action.label} may not have started"
                 accepted > 0 -> "${action.label} partially queued"
                 else -> "${action.label} not queued"
             },

@@ -7,6 +7,7 @@ $bootstrap-icons-font-dir: "bootstrap-icons/font/fonts";
 @import "tokens";
 @import "components";
 @import "shell";
+@import "page-navigation";
 
 .btn-primary {
   @extend .btn-primary;
@@ -97,6 +98,10 @@ html, body, #root, #main-panel {
   }
 }
 
+.as-path-row:focus-within {
+  outline: 2px solid var(--as-color-focus);
+}
+
 .as-kbd {
   font-size: var(--as-text-smallest);
   opacity: 0.55;
@@ -161,46 +166,91 @@ html, body, #root, #main-panel {
   min-width: 0;
 }
 
-.as-tree-row {
+.as-tree-row, .as-folder-row {
   display: flex;
   align-items: center;
-  gap: 4px;
-  padding: 6px 10px;
-  cursor: pointer;
   font-size: 13px;
-  color: rgba(255, 255, 255, 0.82);
-  border-left: 2px solid transparent;
   transition: background .15s, color .15s;
 
   &:hover:not(.excluded) {
     background: var(--as-surface);
   }
 
+  &.selected {
+    background: color-mix(in oklab, $primary 14%, transparent);
+    color: $primary;
+  }
+
+  &.excluded {
+    color: var(--as-color-text-disabled);
+  }
+}
+
+.as-tree-row {
+  gap: 4px;
+  padding: 0 10px;
+  color: rgba(255, 255, 255, 0.82);
+  border-left: 2px solid transparent;
+
   &.current {
     background: var(--as-surface);
   }
 
   &.selected {
-    background: color-mix(in oklab, $primary 14%, transparent);
-    color: $primary;
     border-left-color: $primary;
-  }
-
-  &.excluded {
-    opacity: 0.55;
-    cursor: not-allowed;
-    color: var(--as-color-text-disabled);
   }
 }
 
-.as-tree-chevron {
-  width: 16px;
-  height: 16px;
+.as-folder-row {
+  padding-right: 6px;
+  color: #fff;
+}
+
+.as-folder-name, .as-tree-chevron, .as-folder-open {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+
+  &:focus-visible {
+    outline: 2px solid var(--as-color-focus);
+    outline-offset: -2px;
+    border-radius: 4px;
+  }
+}
+
+.as-folder-name {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  gap: 10px;
+  min-width: 0;
+  min-height: 36px;
+  text-align: start;
+
+  .as-tree-row & {
+    gap: 4px;
+    min-height: 32px;
+  }
+
+  .as-folder-row & {
+    padding-left: 14px;
+  }
+
+  &:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+}
+
+.as-tree-chevron, .as-folder-open {
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  width: 24px;
+  height: 32px;
   color: var(--as-color-text-secondary);
-  cursor: pointer;
   flex-shrink: 0;
 
   i {
@@ -208,30 +258,8 @@ html, body, #root, #main-panel {
   }
 }
 
-.as-folder-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 9px 14px;
-  cursor: pointer;
-  font-size: 13px;
-  color: #fff;
-  transition: background .15s, color .15s;
-
-  &:hover:not(.excluded) {
-    background: var(--as-surface);
-  }
-
-  &.selected {
-    background: color-mix(in oklab, $primary 14%, transparent);
-    color: $primary;
-  }
-
-  &.excluded {
-    opacity: 0.55;
-    cursor: not-allowed;
-    color: var(--as-color-text-disabled);
-  }
+.as-folder-open {
+  width: 36px;
 }
 
 .as-folder-row-icon {
@@ -257,6 +285,10 @@ html, body, #root, #main-panel {
   &:hover {
     color: #fff;
     background: var(--as-surface);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--as-color-focus);
   }
 
   &.active {
@@ -796,25 +828,6 @@ video {
   }
 }
 
-.as-lifecycle-pill {
-  display: inline-flex;
-  padding: 3px 9px;
-  border-radius: var(--as-radius-full);
-  font-size: var(--as-text-smallest);
-  font-weight: 700;
-  letter-spacing: 0.4px;
-  text-transform: uppercase;
-  background: var(--as-surface-hover);
-  color: var(--as-color-text-secondary);
-
-  &.lc-identified { background: color-mix(in oklab, #5ec8ff 14%, transparent); color: #5ec8ff; }
-  &.lc-analyzed   { background: color-mix(in oklab, #a78bfa 14%, transparent); color: #a78bfa; }
-  &.lc-enriched   { background: color-mix(in oklab, #7cf2a0 14%, transparent); color: #7cf2a0; }
-  &.lc-ready      { background: color-mix(in oklab, #7cf2a0 14%, transparent); color: #7cf2a0; }
-  &.lc-failed     { background: color-mix(in oklab, #ff6168 14%, transparent); color: #ff6168; }
-  &.lc-skipped    { background: var(--as-surface); color: var(--as-color-text-secondary); }
-}
-
 .as-activity-tabs {
   display: flex;
   gap: 4px;
@@ -854,39 +867,6 @@ video {
     background: color-mix(in oklab, $primary 22%, transparent);
     color: $primary;
   }
-}
-
-.as-activity-stat {
-  padding: 14px;
-  border-radius: var(--as-radius-small);
-  background: var(--as-surface);
-  border: 1px solid var(--bs-border-color);
-}
-
-.as-activity-stat-label {
-  font-size: var(--as-text-smallest);
-  font-weight: 700;
-  letter-spacing: 1px;
-  text-transform: uppercase;
-  color: var(--as-color-text-secondary);
-}
-
-.as-activity-stat-value {
-  font-size: 22px;
-  font-weight: 700;
-  margin-top: 6px;
-  letter-spacing: -0.3px;
-
-  &.tone-good { color: #7cf2a0; }
-  &.tone-warn { color: #ffb347; }
-  &.tone-bad  { color: #ff6168; }
-  &.tone-dim  { color: var(--as-color-text-secondary); }
-}
-
-.as-activity-stat-sub {
-  font-size: var(--as-text-smallest);
-  color: var(--as-color-text-secondary);
-  margin-top: 2px;
 }
 
 .as-activity-progress {
@@ -975,7 +955,6 @@ video {
 $tone-broken:    #ff6168;
 $tone-unmatched: #ffb347;
 $tone-inflight:  #5ec8ff;
-$tone-good:      #7cf2a0;
 
 // ── Section titles inside drill-ins ────────────────────────────────────
 .as-activity-section-title {
@@ -999,99 +978,6 @@ $tone-good:      #7cf2a0;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-}
-
-// ── Stat tiles ─────────────────────────────────────────────────────────
-.as-activity-stat {
-  padding: 14px;
-  border-radius: var(--as-radius-small);
-  background: var(--as-surface);
-  border: 1px solid var(--bs-border-color);
-}
-
-.as-activity-stat-label {
-  font-size: var(--as-text-smallest);
-  font-weight: 700;
-  letter-spacing: 1px;
-  text-transform: uppercase;
-  color: var(--as-color-text-secondary);
-}
-
-.as-activity-stat-value {
-  font-size: 22px;
-  font-weight: 700;
-  margin-top: 6px;
-  letter-spacing: -0.3px;
-
-  &.tone-good { color: $tone-good; }
-  &.tone-warn { color: $tone-unmatched; }
-  &.tone-bad  { color: $tone-broken; }
-  &.tone-dim,
-  &.tone-normal { color: var(--bs-body-color); }
-}
-
-.as-activity-stat-sub {
-  font-size: var(--as-text-smallest);
-  color: var(--as-color-text-secondary);
-  margin-top: 2px;
-}
-
-// ── Filter selects + pagination ───────────────────────────────────────
-.as-activity-filter {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 12px;
-  color: var(--as-color-text-secondary);
-}
-
-.as-activity-filter-select {
-  background: var(--as-surface);
-  border: 1px solid var(--bs-border-color);
-  color: var(--bs-body-color);
-  padding: 6px 10px;
-  border-radius: 6px;
-  font-size: 12px;
-}
-
-.as-activity-pagination {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-top: 12px;
-  font-size: var(--as-text-smallest);
-  color: var(--as-color-text-secondary);
-  font-variant-numeric: tabular-nums;
-}
-
-.as-activity-pagination-controls {
-  display: flex;
-  gap: 4px;
-  align-items: center;
-}
-
-.as-activity-pagination-position {
-  padding: 0 8px;
-  color: var(--as-color-text-secondary);
-}
-
-.as-activity-page-btn {
-  background: none;
-  border: 1px solid var(--bs-border-color);
-  border-radius: 6px;
-  width: 28px;
-  height: 26px;
-  cursor: pointer;
-  color: var(--as-color-text-secondary);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-
-  &:disabled {
-    opacity: 0.5;
-    cursor: default;
-    color: rgba(255, 255, 255, 0.3);
-  }
 }
 
 // ── Folder card ────────────────────────────────────────────────────────
@@ -1129,23 +1015,6 @@ $tone-good:      #7cf2a0;
   border-radius: 3px;
   background: var(--as-surface-hover);
   color: var(--as-color-text-secondary);
-}
-
-// ── Lifecycle pill ─────────────────────────────────────────────────────
-.as-lifecycle-pill {
-  display: inline-flex;
-  padding: 3px 9px;
-  border-radius: var(--as-radius-full);
-  font-size: var(--as-text-smallest);
-  font-weight: 700;
-  letter-spacing: 0.4px;
-  text-transform: uppercase;
-
-  &.tone-discovered { color: var(--as-color-text-secondary); background: var(--as-surface-hover); }
-  &.tone-identified { color: $tone-inflight;  background: color-mix(in oklab, $tone-inflight 14%, transparent); }
-  &.tone-analyzed   { color: #a78bfa;        background: color-mix(in oklab, #a78bfa 14%, transparent); }
-  &.tone-enriched   { color: $tone-good;     background: color-mix(in oklab, $tone-good 14%, transparent); }
-  &.tone-failed     { color: $tone-broken;   background: color-mix(in oklab, $tone-broken 14%, transparent); }
 }
 
 // ── What the server does, in the side menu ───────────────────────
@@ -1195,23 +1064,19 @@ $tone-good:      #7cf2a0;
 }
 
 // ── Tasks drawer ───────────────────────────────────────────────────────
-.as-tasks-drawer-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 200;
-  background: rgba(0, 0, 0, 0.55);
-  display: flex;
-  justify-content: flex-end;
-}
-
-.as-tasks-drawer {
+.as-dialog.as-tasks-drawer {
   width: min(640px, 92vw);
-  height: 100%;
-  background: var(--bs-body-bg);
-  border-left: 1px solid var(--bs-border-color);
-  display: flex;
-  flex-direction: column;
-  box-shadow: -30px 0 80px rgba(0, 0, 0, 0.5);
+  max-width: none;
+  height: 100dvh;
+  max-height: none;
+  margin: 0 0 0 auto;
+  border-width: 0 0 0 1px;
+  border-radius: 0;
+
+  &[open] {
+    display: flex;
+    flex-direction: column;
+  }
 }
 
 .as-tasks-drawer-header {
@@ -1663,5 +1528,6 @@ $tone-good:      #7cf2a0;
 @import "music";
 @import "books";
 @import "stats";
+@import "pagination";
 
 @import "player";

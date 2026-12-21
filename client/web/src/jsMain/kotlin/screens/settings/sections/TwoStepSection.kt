@@ -52,7 +52,7 @@ private fun TwoStepContent(
 ) {
     when (state) {
         TwoStepState.FailedToLoad -> {
-            ErrorBar("Two-step login could not be loaded.", model.onRetry)
+            ErrorBar("Two-step login couldn't be loaded.", model.onRetry)
         }
 
         TwoStepState.Off -> {

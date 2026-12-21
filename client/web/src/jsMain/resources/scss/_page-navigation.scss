@@ -1,0 +1,21 @@
+.as-skip-link {
+  position: fixed;
+  top: var(--as-space-8);
+  left: var(--as-space-8);
+  z-index: 1055;
+  min-height: var(--as-control-size);
+  padding: 0 var(--as-space-16);
+  border: 1px solid var(--as-border);
+  border-radius: var(--as-radius-small);
+  background: var(--as-surface-solid);
+  box-shadow: var(--as-shadow);
+  color: var(--as-color-text);
+  font-size: var(--as-text-item);
+  font-weight: 600;
+  // Still reached by the keyboard.
+  &:not(:focus) { opacity: 0; pointer-events: none; }
+  &:focus-visible { outline: 2px solid var(--as-color-focus); outline-offset: 2px; }
+}
+
+// They only get the focus from the app, so that screen readers read them and Tab goes on from there.
+.as-app-content:focus, .as-app-content :is(h1, h2)[tabindex="-1"]:focus { outline: none; }

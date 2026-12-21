@@ -77,7 +77,7 @@ internal fun HealthOverview(hasDetails: Boolean) {
     val client = LocalAnyStreamClient.current
     val scope = rememberCoroutineScope()
     val checks = rememberLoaded { client.admin.getHealth() }
-    LoadingState(checks, "The state of the server could not be loaded.")
+    LoadingState(checks, "The state of the server couldn't be loaded.")
     val list = checks.value ?: return
     val problems = list.filter { it.status != HealthStatus.OK }
     if (problems.isEmpty()) {
@@ -127,7 +127,7 @@ private fun TaskList() {
     val toaster = LocalToaster.current
     val scope = rememberCoroutineScope()
     val tasks = rememberLoaded(TASK_INTERVAL) { client.admin.getTasks() }
-    LoadingState(tasks, "The tasks could not be loaded.")
+    LoadingState(tasks, "The tasks couldn't be loaded.")
     Ul({ classes("list-unstyled", "mb-3") }) {
         tasks.value.orEmpty().forEach { task ->
             key(task.id) {
@@ -139,7 +139,7 @@ private fun TaskList() {
                         } catch (e: CancellationException) {
                             throw e
                         } catch (_: Throwable) {
-                            toaster.show("The task could not be started", ToastLevel.Error)
+                            toaster.show("The task couldn't be started", ToastLevel.Error)
                         }
                     }
                 }

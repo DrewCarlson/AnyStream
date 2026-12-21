@@ -60,7 +60,7 @@ fun <T, C> PageControls(
             })
         }
         if (state.failed) {
-            Text("The list could not be loaded.")
+            Text("The list couldn't be loaded.")
             Button({
                 classes("as-btn-secondary")
                 onClick { scope.launch { pager.refresh() } }

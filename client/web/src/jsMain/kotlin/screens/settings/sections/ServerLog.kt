@@ -71,7 +71,7 @@ internal fun ServerLog() {
         selected = onlyProblems,
         isEnabled = true,
     ) { onlyProblems = it }
-    if (hasFailed) FormMessage("The log could not be loaded.", isError = true)
+    if (hasFailed) FormMessage("The log couldn't be loaded.", isError = true)
     val loaded = entries ?: return
     if (loaded.isEmpty()) {
         P({ classes("as-setting-hint", "mt-3") }) { Text(if (onlyProblems) "No warnings or errors" else "No messages") }

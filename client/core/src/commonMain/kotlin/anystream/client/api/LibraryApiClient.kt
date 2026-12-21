@@ -301,14 +301,8 @@ class LibraryApiClient(
         core.http.delete("/api/medialink/${mediaLinkId.value}").orThrow()
     }
 
-    suspend fun getDirectories(libraryId: LibraryId): List<Directory> {
-        return try {
-            core.http.get("/api/library/${libraryId.value}/directories").bodyOrThrow()
-        } catch (e: Exception) {
-            e.printStackTrace()
-            emptyList()
-        }
-    }
+    suspend fun getDirectories(libraryId: LibraryId): List<Directory> =
+        core.http.get("/api/library/${libraryId.value}/directories").bodyOrThrow()
 
     suspend fun removeDirectory(directoryId: DirectoryId): CommandAcceptance {
         return core.http.delete("/api/library/directory/${directoryId.value}").bodyOrThrow()

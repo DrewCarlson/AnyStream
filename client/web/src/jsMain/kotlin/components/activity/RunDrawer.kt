@@ -18,7 +18,6 @@
 package anystream.components.activity
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -29,6 +28,8 @@ import anystream.LocalAnyStreamClient
 import anystream.client.util.CursorPage
 import anystream.client.util.label
 import anystream.client.util.text
+import anystream.components.DialogFrame
+import anystream.components.IconButton
 import anystream.components.media.count
 import anystream.models.RunCause
 import anystream.models.api.JobView
@@ -36,20 +37,14 @@ import anystream.models.api.OperationStateView
 import anystream.models.api.OperationSummaryView
 import anystream.util.friendlyDuration
 import anystream.util.relativeTimeAgo
-import kotlinx.browser.document
 import org.jetbrains.compose.web.dom.Button
 import org.jetbrains.compose.web.dom.Div
 import org.jetbrains.compose.web.dom.Span
 import org.jetbrains.compose.web.dom.Text
-import org.w3c.dom.events.Event
-import org.w3c.dom.events.KeyboardEvent
 
 /**
  * One run, from the right edge: what started it, how far it got, what it
  * changed and what went wrong, with its raw tasks as diagnostics while it runs.
- *
- * Esc closes; clicking the backdrop closes; the drawer itself absorbs
- * its own clicks.
  */
 @Composable
 fun RunDrawer(
@@ -71,84 +66,59 @@ fun RunDrawer(
     }
     val page by pager.state.collectAsState()
     val tasks = page.items
-    DisposableEffect(operation.rootJobId, onClose) {
-        val listener: (Event) -> Unit = { event ->
-            if ((event as? KeyboardEvent)?.key == "Escape") {
-                event.preventDefault()
-                onClose()
+
+    DialogFrame("Run details", onClose, attrs = { classes("as-tasks-drawer") }) {
+        Div({ classes("as-tasks-drawer-header") }) {
+            Div({ classes("as-tasks-drawer-header-text") }) {
+                Div({ classes("as-tasks-drawer-eyebrow") }) { Text("Run · ${currentOperation.cause.label()}") }
+                Div({ classes("as-tasks-drawer-title") }) {
+                    BiIcon(operation.kind.bootstrapIcon())
+                    Span({ classes("as-tasks-drawer-title-label") }) { Text(operation.kind.label()) }
+                    StatusPill(currentOperation.state)
+                    if (currentOperation.cause == RunCause.USER) ManualBadge()
+                }
+                Div({ classes("as-tasks-drawer-target") }) {
+                    Text("${operation.libraryName ?: operation.libraryId.value} · ${operation.targetPath}")
+                }
             }
+            IconButton("bi-x-lg", "Close") { onClose() }
         }
-        document.addEventListener("keydown", listener)
-        onDispose { document.removeEventListener("keydown", listener) }
-    }
 
-    Div({
-        classes("as-tasks-drawer-backdrop")
-        onClick { onClose() }
-    }) {
-        Div({
-            classes("as-tasks-drawer")
-            attr("role", "dialog")
-            attr("aria-modal", "true")
-            attr("aria-label", "Run details")
-            onClick { it.stopPropagation() }
-        }) {
-            Div({ classes("as-tasks-drawer-header") }) {
-                Div({ classes("as-tasks-drawer-header-text") }) {
-                    Div({ classes("as-tasks-drawer-eyebrow") }) { Text("Run · ${currentOperation.cause.label()}") }
-                    Div({ classes("as-tasks-drawer-title") }) {
-                        BiIcon(operation.kind.bootstrapIcon())
-                        Span({ classes("as-tasks-drawer-title-label") }) { Text(operation.kind.label()) }
-                        StatusPill(currentOperation.state)
-                        if (currentOperation.cause == RunCause.USER) ManualBadge()
-                    }
-                    Div({ classes("as-tasks-drawer-target") }) {
-                        Text("${operation.libraryName ?: operation.libraryId.value} · ${operation.targetPath}")
+        Div({ classes("as-tasks-drawer-body") }) {
+            RunSummary(currentOperation)
+            if (currentOperation.itemsFailed > 0 || currentOperation.lastError != null) {
+                SectionTitle("Problems")
+                currentOperation.lastError?.let { error ->
+                    val title = currentOperation.lastProblemCode?.text()?.title
+                    Div({ classes("as-folder-status-error") }) { Text(listOfNotNull(title, error).joinToString(": ")) }
+                }
+                if (currentOperation.itemsFailed > 0) {
+                    Button({
+                        classes("as-btn-secondary")
+                        onClick { onOpenProblems(currentOperation) }
+                    }) {
+                        val count = currentOperation.itemsFailed
+                        Text("Review ${if (count == 1) "1 file" else "$count files"} with problems")
                     }
                 }
-                Button({
-                    classes("as-iconbtn")
-                    attr("title", "Close (Esc)")
-                    onClick { onClose() }
-                }) { BiIcon("bi-x") }
             }
-
-            Div({ classes("as-tasks-drawer-body") }) {
-                RunSummary(currentOperation)
-                if (currentOperation.itemsFailed > 0 || currentOperation.lastError != null) {
-                    SectionTitle("Problems")
-                    currentOperation.lastError?.let { error ->
-                        val title = currentOperation.lastProblemCode?.text()?.title
-                        Div({ classes("as-folder-status-error") }) { Text(listOfNotNull(title, error).joinToString(": ")) }
+            if (currentOperation.diagnosticsAvailable) {
+                Disclosure("Diagnostics") {
+                    SectionTitle(
+                        label = "Worker tasks",
+                        trailing = {
+                            Span({ classes("as-tasks-drawer-count") }) {
+                                Text("${tasks.size} loaded")
+                            }
+                        },
+                    )
+                    when {
+                        page.loading && tasks.isEmpty() -> Div { Text("Loading tasks…") }
+                        page.failed && tasks.isEmpty() -> Unit
+                        tasks.isEmpty() -> Div({ classes("as-tasks-drawer-empty") }) { Text("No active tasks.") }
+                        else -> TaskTable(tasks)
                     }
-                    if (currentOperation.itemsFailed > 0) {
-                        Button({
-                            classes("as-btn-secondary")
-                            onClick { onOpenProblems(currentOperation) }
-                        }) {
-                            val count = currentOperation.itemsFailed
-                            Text("Review ${if (count == 1) "1 file" else "$count files"} with problems")
-                        }
-                    }
-                }
-                if (currentOperation.diagnosticsAvailable) {
-                    Disclosure("Diagnostics") {
-                        SectionTitle(
-                            label = "Worker tasks",
-                            trailing = {
-                                Span({ classes("as-tasks-drawer-count") }) {
-                                    Text("${tasks.size} loaded")
-                                }
-                            },
-                        )
-                        when {
-                            page.loading && tasks.isEmpty() -> Div { Text("Loading tasks…") }
-                            page.failed && tasks.isEmpty() -> Unit
-                            tasks.isEmpty() -> Div({ classes("as-tasks-drawer-empty") }) { Text("No active tasks.") }
-                            else -> TaskTable(tasks)
-                        }
-                        PageControls(pager, page)
-                    }
+                    PageControls(pager, page)
                 }
             }
         }

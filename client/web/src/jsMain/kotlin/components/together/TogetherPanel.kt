@@ -280,15 +280,24 @@ private fun Choice(
     options: List<Pair<String, String>>,
     onChange: (String) -> Unit,
 ) {
+    var choices by remember { mutableStateOf(0) }
+    var answered by remember { mutableStateOf(0) }
+    LaunchedEffect(choices) {
+        delay(ANSWER_TIME)
+        answered = choices
+    }
     Label(attrs = { classes("as-together-choice") }) {
         Text(label)
         Select({
             classes("form-select")
-            onChange { event -> event.value?.let(onChange) }
+            onChange { event ->
+                choices++
+                event.value?.let(onChange)
+            }
         }) {
             options.forEach { (id, text) -> Option(id, { if (id == value) selected() }) { Text(text) } }
-            // The browser ignores the selected attribute of an option once the user has chosen it.
-            DisposableEffect(value, options) {
+            // The browser ignores the selected attribute of an option once the user has chosen it, and the device can refuse it.
+            DisposableEffect(value, options, answered) {
                 scopeElement.selectedIndex = options.indexOfFirst { it.first == value }
                 onDispose { }
             }

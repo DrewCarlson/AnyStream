@@ -35,6 +35,12 @@ private const val WEB_CLIENT_RESOURCES = "anystream-client-web"
 /** The build puts files here whose names change with their content. */
 private const val HASHED_FILES = "/assets/"
 
+/** What tells browsers that there is a new version. */
+private val UPDATE_FILES = setOf("/service-worker.js", "/manifest.json")
+
+/** These keep their names when they change, which is rare. */
+private const val IMAGES = "/images/"
+
 fun Application.installWebClientRoutes(config: AnyStreamConfig) {
     if (!config.web.enable) {
         log.debug("Web client disabled, this instance will serve the API only.")
@@ -47,6 +53,10 @@ fun Application.installWebClientRoutes(config: AnyStreamConfig) {
                 content.contentType?.withoutParameters() == ContentType.Text.Html -> CachingOptions(CacheControl.NoCache(null))
 
                 call.request.path().startsWith(HASHED_FILES) -> CachingOptions(CacheControl.MaxAge(365 * 24 * 60 * 60))
+
+                call.request.path() in UPDATE_FILES -> CachingOptions(CacheControl.NoCache(null))
+
+                call.request.path().startsWith(IMAGES) -> CachingOptions(CacheControl.MaxAge(24 * 60 * 60))
 
                 else -> null
             }

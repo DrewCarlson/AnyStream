@@ -42,20 +42,30 @@ internal class Loaded<T>(
         private set
     var hasFailed by mutableStateOf(false)
         private set
-    var isLoading by mutableStateOf(false)
-        private set
+    val isLoading get() = running > 0
+    private var running by mutableStateOf(0)
+    private var started = 0
+
+    /** The load whose result is shown. An older one that takes longer is out of date. */
+    private var finished = 0
 
     suspend fun load() {
-        isLoading = true
+        val number = ++started
+        running++
         try {
-            value = load.invoke()
+            val result = load.invoke()
+            if (number < finished) return
+            finished = number
+            value = result
             hasFailed = false
         } catch (e: CancellationException) {
             throw e
         } catch (_: Throwable) {
+            if (number < finished) return
+            finished = number
             hasFailed = true
         } finally {
-            isLoading = false
+            running--
         }
     }
 }

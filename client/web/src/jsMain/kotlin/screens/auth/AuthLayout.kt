@@ -113,7 +113,7 @@ fun AuthPairingPane(
         Text(
             when {
                 expired -> "The code has expired"
-                failed -> "The code could not be loaded"
+                failed -> "The code couldn't be loaded"
                 code != null -> "Waiting for your phone…"
                 else -> "Loading the code…"
             },

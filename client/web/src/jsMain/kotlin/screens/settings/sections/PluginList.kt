@@ -86,14 +86,14 @@ internal fun PluginList() {
         name: String,
         body: PluginBody,
         onSaved: () -> Unit = {},
-    ) = change("$name could not be changed") {
+    ) = change("$name couldn't be changed") {
         val problem = client.admin.updatePlugin(id, body).problem
         onSaved()
         if (body.isEnabled && problem != null) toaster.show("$name doesn't run", ToastLevel.Warning, problem)
     }
 
     FormMessage(WARNING, isError = false)
-    LoadingState(plugins, "The plugins could not be loaded.")
+    LoadingState(plugins, "The plugins couldn't be loaded.")
     val response = plugins.value ?: return
     P {
         Text("Put the .jar file of a plugin into the folder ")
@@ -124,7 +124,7 @@ internal fun PluginList() {
         }
     }
     SettingsButton(if (isBusy) "Working…" else "Look for plugins", isEnabled = !isBusy) {
-        change("The server could not look for plugins") { client.admin.reloadPlugins() }
+        change("The server couldn't look for plugins") { client.admin.reloadPlugins() }
     }
     val plugin = response.plugins.firstOrNull { it.id != null && it.id == edited } ?: return
     val id = plugin.id ?: return

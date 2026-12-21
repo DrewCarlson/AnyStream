@@ -50,7 +50,7 @@ class CommandFeedbackTest :
         test("a lost response does not claim the server failed to queue the work") {
             val feedback = commandFeedback(CommandAction.Scan, emptyList(), failedRequests = 1)
             feedback.level shouldBe FeedbackLevel.Error
-            feedback.title shouldBe "Scan request unconfirmed"
+            feedback.title shouldBe "Scan may not have started"
             feedback.detail shouldBe "Couldn't confirm the request. Check the status before trying again."
         }
         test("rejection messages explain the cause without internal identifiers or enum names") {

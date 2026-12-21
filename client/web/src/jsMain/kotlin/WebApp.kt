@@ -25,7 +25,10 @@ import anystream.client.util.filesLabel
 import anystream.client.util.text
 import anystream.components.LocalToaster
 import anystream.components.Navbar
+import anystream.components.PAGE_CONTENT
+import anystream.components.PageHeadingEffects
 import anystream.components.SideMenu
+import anystream.components.SkipLink
 import anystream.components.ToastAction
 import anystream.components.ToastLevel
 import anystream.components.Toaster
@@ -473,12 +476,19 @@ private fun ScreenContainer(
     val toaster = LocalToaster.current
     SideEffect { toaster.router = router }
 
+    val hasMenu = authRoutes.none { currentPath.startsWith(it) }
+    if (hasMenu) SkipLink()
     anystream.components.ResponsiveNavigation(
-        hasMenu = authRoutes.none { currentPath.startsWith(it) },
+        hasMenu = hasMenu,
         menu = { SideMenu() },
     ) {
         Navbar()
-        Div({ classes("as-app-content") }) {
+        Div({
+            id(PAGE_CONTENT)
+            classes("as-app-content")
+            attr("role", "main")
+        }) {
+            PageHeadingEffects(currentPath.substringBefore('?'))
             DisposableEffect(currentPath) {
                 scopeElement.scrollTop = 0.0
                 onDispose { }

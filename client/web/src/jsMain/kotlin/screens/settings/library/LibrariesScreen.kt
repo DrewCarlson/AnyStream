@@ -60,7 +60,7 @@ fun LibrariesScreen(onOpenTasks: (anystream.models.api.OperationSummaryView) -> 
         return
     }
     if (activity.failed && activity.foldersByLibrary.isEmpty()) {
-        ErrorState("Your libraries could not be loaded") { scope.launch { activity.refresh(client) } }
+        ErrorState("Your libraries couldn't be loaded") { scope.launch { activity.refresh(client) } }
         return
     }
 

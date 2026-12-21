@@ -42,6 +42,11 @@ MediaShelf(title, items, key, url: String? = null) { item -> … }
 `PageHeader` brings its own margins and is the only `h1` of a page. A section with a `url` shows a chevron on hover and
 focus and leads to the full list. `goBack(router)` is what the back button does.
 
+Every page has a heading, if possible while it still loads. It is the title of the browser tab, unless something plays, and gets the
+focus when the page is opened, so that screen readers say where you are. In the settings it is the first `h2`. That is done
+once for all pages in `PageNavigation.kt`, where the "Skip to content" link is too. A field with `autoFocus()` keeps the focus.
+Media that plays sets `BrowserTitle.playing`, nothing else changes the title of the document.
+
 **Buttons and menus**
 
 ```kotlin
@@ -152,3 +157,15 @@ TextSkeleton(lines = 3)
 
 Skeletons have the size of what replaces them and are hidden from screen readers. Put them into an element with
 `role="status"` and an `aria-label` such as "Loading".
+
+## Installed App and Service Worker
+
+`manifest.json`, `service-worker.js` and `offline.html` are in `client/web/src/jsMain/resources/public`.
+
+- The build writes the names of its files and a version made from them into the service worker, see `vite.config.js`. Those
+  names change with their content, so the service worker never has to ask whether they are still right.
+- Pages always come from the server, so a reload shows a new version at once. The new service worker waits until every tab of
+  the old version is closed, then it deletes the files of that version.
+- `/api/` and everything that isn't a file of the build is left to the browser and never stored.
+- The server sends `no-cache` for pages, the manifest and the service worker, a year for `/assets/` and a day for `/images/`.
+- The development server has no service worker. To try it, build the client and open it from the server on `localhost`.

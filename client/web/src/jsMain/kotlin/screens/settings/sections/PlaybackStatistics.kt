@@ -83,7 +83,7 @@ internal fun PlaybackStatistics() {
     val current = stats
     when {
         hasFailed -> {
-            ErrorBar("The statistics could not be loaded.") { loads += 1 }
+            ErrorBar("The statistics couldn't be loaded.") { loads += 1 }
         }
 
         current == null -> {

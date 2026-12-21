@@ -106,7 +106,7 @@ class ServerSettingsTest {
             waitUntil { saveButton() != null }
             saveButton()!!.click()
             waitUntil { root.all(".as-toast").isNotEmpty() }
-            assertContains(root.textContent.orEmpty(), "could not be changed")
+            assertContains(root.textContent.orEmpty(), "couldn't be changed")
             assertEquals("-1", field("downloads.max_gb").value)
         }
 

@@ -63,6 +63,7 @@ import anystream.presentation.problem.ProblemTarget
 import anystream.presentation.problem.produceProblemForm
 import anystream.presentation.subtitles.produceSubtitleFinder
 import anystream.util.BrowserMediaSession
+import anystream.util.BrowserTitle
 import anystream.util.PlaybackCheck
 import anystream.util.PlayerSeeker
 import anystream.util.PlayerShortcut
@@ -106,7 +107,6 @@ private const val CONTROL_HIDE_DELAY = 2_750L
 
 private const val PLAYBACK_FAILED = "This video couldn't be played"
 
-private const val APP_TITLE = "AnyStream"
 
 private const val LARGE_PLAYER = "Large player"
 
@@ -1233,8 +1233,8 @@ private fun NowPlaying(
             (details.seekTime as? Double)?.let { seeker.seekTo(it.seconds) }
         }
         onDispose {
-            // The music has already set both when it takes over.
-            if (session.clear()) document.title = APP_TITLE
+            session.clear()
+            BrowserTitle.playing = null
         }
     }
     LaunchedEffect(episodes) {
@@ -1244,7 +1244,7 @@ private fun NowPlaying(
     LaunchedEffect(mediaItem) {
         if (mediaItem == null) return@LaunchedEffect
         val title = listOfNotNull(mediaItem.contentTitle, mediaItem.subtitle1, mediaItem.subtitle2)
-        document.title = (title + APP_TITLE).joinToString(" · ")
+        BrowserTitle.playing = title.joinToString(" · ")
         session.setMedia(
             title = mediaItem.contentTitle,
             subtitle = title.drop(1).joinToString(" · "),

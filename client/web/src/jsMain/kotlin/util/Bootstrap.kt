@@ -30,28 +30,10 @@ external object Tooltip {
     ): TooltipInstance
 }
 
-external object Modal {
-    fun getOrCreateInstance(element: Element): ModalInstance
-}
-
 external interface TooltipInstance {
     fun show()
 
     fun hide()
 
     fun dispose()
-}
-
-external interface ModalInstance {
-    fun show()
-
-    fun hide()
-
-    @Suppress("ktlint:standard:backing-property-naming")
-    val _config: Config
-
-    interface Config {
-        var backdrop: String
-        var keyboard: Boolean
-    }
 }

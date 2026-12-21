@@ -71,7 +71,7 @@ fun ConversionSection() {
         if (canConfigure) {
             SettingsGroup("When and how much is prepared") { PreparedVersionSettings() }
             val settings = rememberServerSettings()
-            LoadingState(settings.loaded, "The settings could not be loaded.")
+            LoadingState(settings.loaded, "The settings couldn't be loaded.")
             ServerSettingsGroup(settings, "Limits", "streaming.max_video_encodings", "downloads.max_gb")
             SettingsLink("Graphics hardware", "/settings/conversion/hardware", hint = "What it can convert, and what it is used for")
         }
@@ -115,7 +115,7 @@ private fun PreparedVersionOverview() {
         }
     }
 
-    LoadingState(loaded, "The prepared versions could not be loaded.")
+    LoadingState(loaded, "The prepared versions couldn't be loaded.")
     // The page from before is shown until the next one is there.
     val response = loaded.value ?: last ?: return
     LaunchedEffect(response) {
@@ -126,7 +126,7 @@ private fun PreparedVersionOverview() {
     P { Text("${response.usedBytes.fileSize()}$space used. You can also prepare a single title on its page.") }
     response.waitingFor?.let { P { Text(it) } }
     UnwatchedOrder(response.qualities, isEnabled = !isChanging) { libraryId, quality ->
-        change("The versions could not be added") { orderedMessage(client.preparedVersions.orderUnwatched(quality, libraryId)) }
+        change("The versions couldn't be added") { orderedMessage(client.preparedVersions.orderUnwatched(quality, libraryId)) }
     }
     SettingsSubheading("Prepared versions")
     SelectRow(
@@ -147,13 +147,13 @@ private fun PreparedVersionOverview() {
         versions = remember(response) { response.toModels() },
         isEnabled = !isChanging,
         onRetry = { version ->
-            change("It could not be tried again") {
+            change("It couldn't be tried again") {
                 client.preparedVersions.retry(version.id)
                 null
             }
         },
         onDelete = { version ->
-            change("The version could not be deleted") {
+            change("The version couldn't be deleted") {
                 client.preparedVersions.delete(version.id)
                 null
             }
@@ -169,7 +169,7 @@ private fun PreparedVersionOverview() {
             val label = if (shown == PreparedVersionState.QUEUED) "Cancel all" else "Delete all"
             SettingsButton(label, isEnabled = !isChanging, isDangerous = true) {
                 if (window.confirm("${shown.deleteQuestion} The originals stay.")) {
-                    change("The versions could not be deleted") {
+                    change("The versions couldn't be deleted") {
                         client.preparedVersions.deleteAll(shown)
                         null
                     }
@@ -239,7 +239,7 @@ private fun PreparedVersionSettings() {
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Throwable) {
-                toaster.show("The setting could not be saved", ToastLevel.Error)
+                toaster.show("The setting couldn't be saved", ToastLevel.Error)
             } finally {
                 isSaving = false
             }
@@ -247,7 +247,7 @@ private fun PreparedVersionSettings() {
         }
     }
 
-    LoadingState(loaded, "The settings could not be loaded.")
+    LoadingState(loaded, "The settings couldn't be loaded.")
     val values = loaded.value ?: return
     val hours = (0..23).map { "$it" to "${it.toString().padStart(2, '0')}:00" }
 

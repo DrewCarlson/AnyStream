@@ -103,7 +103,7 @@ fun FolderDrillIn(
             }
 
             state.failed -> {
-                ErrorState("The folder could not be loaded") { scope.launch { state.refresh(client) } }
+                ErrorState("The folder couldn't be loaded") { scope.launch { state.refresh(client) } }
             }
 
             else -> {

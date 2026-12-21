@@ -18,6 +18,7 @@
 package anystream
 
 import anystream.di.JsAppGraph
+import anystream.util.registerServiceWorker
 import anystream.util.videoJsCapabilities
 import dev.zacsweers.metro.createGraphFactory
 import kotlinx.coroutines.MainScope
@@ -26,6 +27,7 @@ import kotlinx.coroutines.launch
 fun main() {
     // The first playback should not wait for it.
     MainScope().launch { videoJsCapabilities() }
+    registerServiceWorker()
     val appGraph = createGraphFactory<JsAppGraph.Factory>().create()
     webApp(appGraph = appGraph)
 }

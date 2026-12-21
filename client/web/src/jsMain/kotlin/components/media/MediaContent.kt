@@ -312,11 +312,6 @@ internal fun ShowAllButton(
 }
 
 @Composable
-internal fun MediaEmpty(message: String) {
-    P({ classes("as-media-empty") }) { Text(message) }
-}
-
-@Composable
 internal fun MediaLoading(label: String) {
     Div({
         classes("as-media-loading")

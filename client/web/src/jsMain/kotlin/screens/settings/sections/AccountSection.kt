@@ -74,9 +74,9 @@ private fun DeviceList(model: AccountScreenModel) {
         }
     }
     if (model.hasFailedToLoad) {
-        ErrorBar("Your devices could not be loaded.", model.onRetry)
+        ErrorBar("Your devices couldn't be loaded.", model.onRetry)
     }
-    if (model.hasFailedToSignOut) FormMessage("The device could not be signed out.", isError = true)
+    if (model.hasFailedToSignOut) FormMessage("The device couldn't be signed out.", isError = true)
     if (devices.orEmpty().any { !it.isCurrent }) {
         SettingsButton("Sign out all other devices", onClick = model.onSignOutOthers)
     }

@@ -91,21 +91,21 @@ internal fun BackupList() {
         }
     }
 
-    LoadingState(state, "The backups could not be loaded.")
+    LoadingState(state, "The backups couldn't be loaded.")
     val loaded = state.value ?: return
     val response = loaded.response
     RestoreState(response, isEnabled = current == null) {
-        change("Cancelling…", "The database stays as it is", "The restore could not be cancelled") { client.admin.cancelRestore() }
+        change("Cancelling…", "The database stays as it is", "The restore couldn't be cancelled") { client.admin.cancelRestore() }
     }
     BackupSettings(loaded.settings, isEnabled = current == null) { key, value ->
-        change("Saving…", null, "The setting could not be saved") { client.settings.update(key, value) }
+        change("Saving…", null, "The setting couldn't be saved") { client.settings.update(key, value) }
     }
     Div({
         classes("d-flex", "flex-wrap", "align-items-center", "mt-3")
         style { gap(12.px) }
     }) {
         SettingsButton("Back up now", isEnabled = current == null) {
-            change("Creating the backup…", "The backup was created", "The backup could not be created") { client.admin.createBackup() }
+            change("Creating the backup…", "The backup was created", "The backup couldn't be created") { client.admin.createBackup() }
         }
         // Always there, as screen readers only announce changes of its text.
         Span({ attr("role", "status") }) { Text(current.orEmpty()) }
@@ -121,13 +121,13 @@ internal fun BackupList() {
                     backup = backup,
                     isEnabled = current == null,
                     onDownload = {
-                        change("Downloading…", null, "The backup could not be downloaded") { download(client, backup.name) }
+                        change("Downloading…", null, "The backup couldn't be downloaded") { download(client, backup.name) }
                     },
                     onRestore = {
                         change("Checking the backup…", null, "The backup can't be restored") { client.admin.prepareRestore(backup.name) }
                     },
                     onDelete = {
-                        change("Deleting…", "The backup was deleted", "The backup could not be deleted") {
+                        change("Deleting…", "The backup was deleted", "The backup couldn't be deleted") {
                             client.admin.deleteBackup(backup.name)
                         }
                     },

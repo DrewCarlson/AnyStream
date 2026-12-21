@@ -29,7 +29,7 @@ fun SubtitlesSection() {
     val languages = rememberLanguageSettings()
     SettingsSection("Subtitles") {
         SettingsGroup("On all your devices", hint = "What you choose for a movie or show while you watch is remembered for it.") {
-            LoadingState(languages.loaded, "Your settings could not be loaded.")
+            LoadingState(languages.loaded, "Your settings couldn't be loaded.")
             LanguageRows(languages) { preferences ->
                 SelectRow(
                     label = "Show subtitles",

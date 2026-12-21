@@ -86,7 +86,7 @@ fun DownloadsScreen() {
             when {
                 torrents == null && downloads.hasFailed -> {
                     ErrorState(
-                        "The downloads could not be loaded",
+                        "The downloads couldn't be loaded",
                         "The server can't be reached, or no torrent client is set up on it.",
                         retry,
                     )
@@ -101,7 +101,7 @@ fun DownloadsScreen() {
                 }
 
                 else -> {
-                    if (downloads.hasFailed) ErrorBar("The downloads could not be updated.", retry)
+                    if (downloads.hasFailed) ErrorBar("The downloads couldn't be updated.", retry)
                     DownloadSummary(torrents)
                     val groups = torrents.groupBy { it.status.group }
                     DownloadGroup.entries.forEach { group ->
@@ -113,17 +113,17 @@ fun DownloadsScreen() {
                                         DownloadRow(
                                             torrent = torrent,
                                             onPause = {
-                                                change("The download could not be paused") {
+                                                change("The download couldn't be paused") {
                                                     client.torrents.pauseTorrent(torrent.hash)
                                                 }
                                             },
                                             onResume = {
-                                                change("The download could not be resumed") {
+                                                change("The download couldn't be resumed") {
                                                     client.torrents.resumeTorrent(torrent.hash)
                                                 }
                                             },
                                             onRemove = {
-                                                change("The download could not be removed") {
+                                                change("The download couldn't be removed") {
                                                     client.torrents.deleteTorrent(torrent.hash)
                                                 }
                                             },

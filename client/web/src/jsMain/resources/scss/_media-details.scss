@@ -199,7 +199,6 @@
   h1 { font-size: var(--as-text-title); font-weight: 700; line-height: 1.25; margin: 0 0 var(--as-space-8); overflow-wrap: anywhere; }
 }
 .as-person-titles { max-width: 1680px; margin: 0 auto; padding: 16px var(--as-page-margin) max(80px, env(safe-area-inset-bottom)); }
-.as-media-empty { color: #999da5; padding: 28px 0; line-height: 1.7; }
 .as-media-loading { min-height: 180px; padding: 32px; display: flex; flex-direction: column; gap: 20px; }
 @media (max-width: 1199px) {
   .as-media-hero-content { gap: var(--as-space-24); }

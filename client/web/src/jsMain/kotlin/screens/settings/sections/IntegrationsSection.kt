@@ -45,7 +45,7 @@ fun IntegrationsSection() {
             }
             SettingsLink("API keys", "/settings/account", "Each key belongs to a user, yours are in your account")
         }
-        LoadingState(settings.loaded, "The settings could not be loaded.")
+        LoadingState(settings.loaded, "The settings couldn't be loaded.")
         ServerSettingsGroup(settings, "TVs without an app (DLNA)", "dlna.")
         ServerSettingsGroup(settings, "Subtitles from OpenSubtitles.com", "subtitles.")
         ServerSettingsGroup(

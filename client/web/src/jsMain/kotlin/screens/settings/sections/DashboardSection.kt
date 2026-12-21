@@ -63,7 +63,7 @@ fun DashboardSection() {
         SettingsGroup("Playing now") { ActiveStreams() }
         SettingsGroup("System") {
             if (stats == null && first.hasFailed) {
-                LoadingState(first, "The state of the server could not be loaded.")
+                LoadingState(first, "The state of the server couldn't be loaded.")
             } else {
                 SettingsStatGrid(stats?.let(::statCards), count = 4)
             }

@@ -209,7 +209,7 @@ private fun ProfileDialog(
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Throwable) {
-                error = "The change could not be saved."
+                error = "The change couldn't be saved."
             } finally {
                 isBusy = false
             }

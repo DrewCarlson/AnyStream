@@ -402,7 +402,7 @@ directly. The search finds books by their title and authors.
 Every user, and every profile, has a position in each book that counts for all of its files, so you continue on any
 device where you stopped. Books that you have started are in the same "Continue watching" list as everything else. A book
 is finished when less than a minute is left, or less than 5 % of a short one. **Mark as finished** on the
-page of the book changes that, and in the browser **Forget progress** in its menu starts it from the beginning.
+page of the book changes that, and in the browser **Mark as not started** in its menu starts it from the beginning.
 
 The player goes 30 seconds back or forward, to the next or previous chapter, and plays from 0.5 to 3 times as fast. The
 speed is remembered for each book. The sleep timer pauses after some time or at the end of the chapter. Listening goes on

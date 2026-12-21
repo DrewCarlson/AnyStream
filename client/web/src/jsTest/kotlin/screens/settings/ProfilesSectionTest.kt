@@ -160,7 +160,7 @@ class ProfilesSectionTest {
             server.refused = setOf("$PROFILES/child")
             press("Save")
             waitUntil { root.all("dialog [role=alert]").isNotEmpty() }
-            assertEquals("The change could not be saved.", root.all("dialog [role=alert]").single().textContent)
+            assertEquals("The change couldn't be saved.", root.all("dialog [role=alert]").single().textContent)
             server.refused = emptySet()
             press("Save")
             waitUntil { root.all("dialog").isEmpty() }

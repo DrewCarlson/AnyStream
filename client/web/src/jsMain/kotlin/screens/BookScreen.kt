@@ -127,7 +127,7 @@ private fun BookActions(
         if (content.files.size == 1) {
             IconButton("bi-download", "Download") { model.onOpenFile(file.mediaLinkId, ::download) }
         }
-        val forget = if (progress != null && !isFinished) forgetProgress { model.onFinishedChange(false) } else null
+        val forget = if (progress != null && !isFinished) resetProgress("Mark as unread") { model.onFinishedChange(false) } else null
         OverflowMenu(listOf(listOfNotNull(forget), listOfNotNull(refreshBookDetails(content.book.id, content.book.title))))
     }
 }
@@ -146,8 +146,10 @@ internal fun FinishedButton(
     ) { onChange(!isFinished) }
 }
 
-internal fun forgetProgress(onClick: () -> Unit) =
-    ContextMenuItem.action("Forget progress", icon = "bi-arrow-counterclockwise", onClick = onClick)
+internal fun resetProgress(
+    label: String,
+    onClick: () -> Unit,
+) = ContextMenuItem.action(label, icon = "bi-arrow-counterclockwise", onClick = onClick)
 
 /** How far the user has come in a book, [label] also tells when it is finished. */
 @Composable

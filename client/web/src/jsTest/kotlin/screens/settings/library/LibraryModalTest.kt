@@ -103,6 +103,45 @@ class LibraryModalTest {
         }
 
     @Test
+    fun foldersThatCouldNotBeLoadedAreNotMissing() =
+        runTest {
+            composition = renderComposable(root) {
+                FakeApp(server.client, FakeRouter()) {
+                    EditLibraryModal(Library(LibraryId("movies"), MediaKind.MOVIE, "Movies"), onClosed = {})
+                }
+            }
+            waitUntil { root.all(".as-error-bar").isNotEmpty() }
+            assertTrue("No folders yet" !in root.textContent.orEmpty())
+            server.bodies["/api/library/movies/directories"] = "[]"
+            button("Try again").click()
+            waitUntil { "No folders yet" in root.textContent.orEmpty() }
+            assertTrue("No folders yet" in root.textContent.orEmpty())
+            assertEquals(emptyList(), root.all(".as-error-bar"))
+        }
+
+    @Test
+    fun foldersAreOpenedAndChosenWithButtons() =
+        runTest {
+            val chosen = mutableListOf<String>()
+            server.bodies["/api/medialink/libraries/list-files"] = """{"folders":["/media","/old"]}"""
+            composition = renderComposable(root) {
+                FakeApp(server.client, FakeRouter()) {
+                    LibraryFolderPicker(excluded = listOf("/old"), onCancel = {}, onSelect = chosen::add)
+                }
+            }
+            waitUntil { root.all(".as-folder-row").size == 2 }
+            assertEquals(1, root.all(".as-folder-row button:disabled").size)
+            assertTrue(button("Add this folder").hasAttribute("disabled"))
+            server.bodies["/api/medialink/libraries/list-files"] = """{"folders":["/media/movies"]}"""
+            root.all("[aria-label='Open media']").single().click()
+            settle()
+            assertEquals(listOf<String?>("root", "media"), root.all(".as-breadcrumb").map { it.textContent })
+            waitUntil { document.activeElement == root.all(".as-folder-picker-list").singleOrNull() }
+            button("Add this folder").click()
+            assertEquals(listOf("/media"), chosen)
+        }
+
+    @Test
     fun messagesAreShownInTheDialogInFront() =
         runTest {
             var isOpen by mutableStateOf(true)

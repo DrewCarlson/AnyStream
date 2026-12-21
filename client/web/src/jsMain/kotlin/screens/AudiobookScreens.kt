@@ -286,7 +286,9 @@ private fun BookPage(
                     }
                     // The player would store its own position again.
                     if (!isInPlayer) {
-                        FinishedButton(book.progress?.isFinished == true, "Mark as finished", "Mark as not finished", onFinishedChange)
+                        val resetLabel = "Mark as not started"
+                        FinishedButton(book.progress?.isFinished == true, "Mark as finished", resetLabel, onFinishedChange)
+                        if (book.playedShare != null) OverflowMenu(listOf(listOf(resetProgress(resetLabel) { onFinishedChange(false) })))
                     }
                     val forget = if (!isInPlayer && book.playedShare != null) forgetProgress { onFinishedChange(false) } else null
                     OverflowMenu(listOf(listOfNotNull(forget), listOfNotNull(refreshBookDetails(book.id, book.title))))

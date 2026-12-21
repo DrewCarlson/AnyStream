@@ -20,11 +20,15 @@ package anystream.screens.settings.library
 import androidx.compose.runtime.*
 import anystream.LocalAnyStreamClient
 import anystream.client.AnyStreamClient
+import anystream.components.activity.BiIcon
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.web.attributes.InputType
+import org.jetbrains.compose.web.attributes.disabled
 import org.jetbrains.compose.web.attributes.placeholder
 import org.jetbrains.compose.web.css.*
 import org.jetbrains.compose.web.dom.*
+import org.w3c.dom.HTMLElement
 
 private const val ROOT_PATH = "/"
 
@@ -45,14 +49,13 @@ fun LibraryFolderPicker(
     // Tree state: map path -> loaded children, and the set of expanded paths.
     val treeChildren = remember { mutableStateMapOf<String, List<String>>() }
     val expanded = remember { mutableStateSetOf(ROOT_PATH) }
+    var list by remember { mutableStateOf<HTMLElement?>(null) }
 
-    suspend fun loadChildren(path: String): List<String> {
-        treeChildren[path]?.let { return it }
-        val response = runCatching { client.library.listFiles(path, showFiles = false) }
-            .getOrNull()
-        val children = response?.folders.orEmpty()
-        treeChildren[path] = children
-        return children
+    // Opening a folder that couldn't be loaded tries it again.
+    suspend fun loadChildren(path: String) {
+        if (path in treeChildren) return
+        val response = runCatching { client.library.listFiles(path, showFiles = false) }.getOrNull() ?: return
+        treeChildren[path] = response.folders
     }
 
     // Eagerly load root on mount.
@@ -95,7 +98,11 @@ fun LibraryFolderPicker(
 
         // Split pane: tree on the left, current folder contents on the right.
         Div({ classes("as-folder-picker-split", "border", "rounded-3") }) {
-            Div({ classes("as-folder-picker-tree") }) {
+            Div({
+                classes("as-folder-picker-tree")
+                attr("role", "group")
+                attr("aria-label", "All folders")
+            }) {
                 TreeBranch(
                     path = ROOT_PATH,
                     label = "root",
@@ -118,7 +125,16 @@ fun LibraryFolderPicker(
                     },
                 )
             }
-            Div({ classes("as-folder-picker-list") }) {
+            Div({
+                classes("as-folder-picker-list")
+                attr("role", "group")
+                attr("aria-label", "Folders in ${labelFor(current)}")
+                tabIndex(-1)
+                ref {
+                    list = it
+                    onDispose { list = null }
+                }
+            }) {
                 CurrentFolderList(
                     client = client,
                     current = current,
@@ -128,6 +144,8 @@ fun LibraryFolderPicker(
                     onEnter = { path ->
                         selected = path
                         navigate(path)
+                        // The button that was pressed is gone with the old list.
+                        list?.focus()
                     },
                 )
             }
@@ -168,35 +186,25 @@ private fun TreeBranch(
         if (isCurrent && !isSelected) classes("current")
         if (isExcluded) classes("excluded")
         style { paddingLeft((10 + depth * 16).px) }
-        onClick { if (!isExcluded) onSelect(path) }
     }) {
-        A(attrs = {
-            classes("as-tree-chevron")
-            onClick {
-                it.stopPropagation()
-                if (hasChildren) onToggle(path)
-            }
-        }) {
-            if (hasChildren) {
-                I({
-                    classes(
-                        "bi",
-                        if (isOpen) "bi-chevron-down" else "bi-chevron-right",
-                    )
-                })
-            }
+        if (hasChildren) {
+            Button({
+                classes("as-tree-chevron")
+                attr("type", "button")
+                attr("aria-label", "Folders in $label")
+                attr("aria-expanded", isOpen.toString())
+                onClick { onToggle(path) }
+            }) { BiIcon(if (isOpen) "bi-chevron-down" else "bi-chevron-right") }
+        } else {
+            Span({ classes("as-tree-chevron") })
         }
-        I({
-            classes(
-                "bi",
-                if (isOpen && hasChildren) "bi-folder2-open" else "bi-folder",
-                "as-folder-row-icon",
-            )
-        })
-        Span({ classes("flex-grow-1", "text-truncate") }) { Text(label) }
-        if (isExcluded) {
-            Span({ classes("as-chip-muted") }) { Text("In library") }
-        }
+        FolderButton(
+            label = label,
+            icon = if (isOpen && hasChildren) "bi-folder2-open" else "bi-folder",
+            isSelected = isSelected,
+            isExcluded = isExcluded,
+            onClick = { onSelect(path) },
+        )
     }
 
     if (isOpen && children != null) {
@@ -232,12 +240,14 @@ private fun CurrentFolderList(
         value = try {
             val response = client.library.listFiles(current, showFiles = false)
             if (response == null) {
-                ListState.Error("Invalid path: $current")
+                ListState.Error("There is no folder at $current")
             } else {
                 ListState.Ready(response.folders)
             }
-        } catch (t: Throwable) {
-            ListState.Error(t.message ?: "Unable to list folders")
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            ListState.Error("Couldn't load this folder. Check the connection to the server and try again.")
         }
     }
 
@@ -259,8 +269,8 @@ private fun CurrentFolderList(
                         path = path,
                         excluded = path in excluded,
                         selected = path == selected,
-                        onClick = { if (path !in excluded) onSelect(path) },
-                        onDoubleClick = { if (path !in excluded) onEnter(path) },
+                        onClick = { onSelect(path) },
+                        onEnter = { onEnter(path) },
                     )
                 }
             }
@@ -286,29 +296,46 @@ private fun FolderRow(
     excluded: Boolean,
     selected: Boolean,
     onClick: () -> Unit,
-    onDoubleClick: () -> Unit,
+    onEnter: () -> Unit,
 ) {
     val label = remember(path) { labelFor(path) }
     Div({
         classes("as-folder-row")
         if (selected) classes("selected")
         if (excluded) classes("excluded")
-        onClick { onClick() }
-        onDoubleClick { onDoubleClick() }
+        if (!excluded) onDoubleClick { onEnter() }
     }) {
-        I({ classes("bi", "bi-folder", "as-folder-row-icon") })
-        Span({ classes("flex-grow-1", "text-truncate") }) { Text(label) }
-        if (excluded) {
-            Span({ classes("as-chip-muted") }) { Text("In library") }
-        } else {
-            I({
-                classes("bi", "bi-chevron-right")
-                style {
-                    opacity(0.4)
-                    fontSize(12.px)
-                }
-            })
+        FolderButton(label, "bi-folder", isSelected = selected, isExcluded = excluded, onClick = onClick)
+        if (!excluded) {
+            Button({
+                classes("as-folder-open")
+                attr("type", "button")
+                attr("aria-label", "Open $label")
+                onClick { onEnter() }
+            }) { BiIcon("bi-chevron-right") }
         }
+    }
+}
+
+/** Selects a folder, unless the library already has it. */
+@Composable
+private fun FolderButton(
+    label: String,
+    icon: String,
+    isSelected: Boolean,
+    isExcluded: Boolean,
+    onClick: () -> Unit,
+) {
+    Button({
+        classes("as-folder-name")
+        attr("type", "button")
+        attr("aria-pressed", isSelected.toString())
+        if (isExcluded) disabled()
+        onClick { onClick() }
+    }) {
+        BiIcon(icon, listOf("as-folder-row-icon"))
+        Span({ classes("flex-grow-1", "text-truncate") }) { Text(label) }
+        if (isExcluded) Span({ classes("as-chip-muted") }) { Text("In library") }
     }
 }
 
@@ -319,7 +346,7 @@ private fun PathInputRow(
     onSubmit: () -> Unit,
 ) {
     Div({
-        classes("d-flex", "align-items-center", "border", "rounded-3")
+        classes("as-path-row", "d-flex", "align-items-center", "border", "rounded-3")
         style {
             padding(10.px, 12.px)
             marginBottom(14.px)
@@ -334,6 +361,7 @@ private fun PathInputRow(
         Input(InputType.Text) {
             value(value)
             placeholder("/mnt/media/movies")
+            attr("aria-label", "Path of the folder")
             classes("flex-grow-1", "as-path-input")
             onInput { onChange(it.value) }
             onKeyDown { if (it.key == "Enter") onSubmit() }
@@ -360,9 +388,13 @@ private fun BreadcrumbRow(
     }) {
         segments.forEachIndexed { index, segment ->
             val active = segment.path == current
-            A(attrs = {
+            Button({
                 classes("as-breadcrumb")
-                if (active) classes("active")
+                attr("type", "button")
+                if (active) {
+                    classes("active")
+                    attr("aria-current", "true")
+                }
                 onClick { onNavigate(segment.path) }
             }) { Text(segment.label) }
             if (index < segments.size - 1) {

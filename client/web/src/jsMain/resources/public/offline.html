@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#0b0c0f">
+    <title>Can't reach the server · AnyStream</title>
+    <style>
+        body {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            box-sizing: border-box;
+            min-height: 100vh;
+            min-height: 100dvh;
+            margin: 0;
+            padding: 24px;
+            background: #0b0c0f;
+            color: #fff;
+            font: 14px/1.5 "Open Sans", system-ui, sans-serif;
+            text-align: center;
+        }
+        img { height: 64px; margin-bottom: 24px; }
+        h1 { margin: 0 0 8px; font-size: 20px; }
+        p { max-width: 400px; margin: 0 0 24px; color: rgba(255, 255, 255, .65); }
+        button {
+            min-height: 44px;
+            padding: 0 24px;
+            border: 0;
+            border-radius: 8px;
+            background: rgba(255, 255, 255, .12);
+            color: #fff;
+            font: inherit;
+            font-weight: 600;
+            cursor: pointer;
+        }
+        button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+    </style>
+</head>
+<body>
+<img src="/images/as-emblem.svg" alt="">
+<h1>Can't reach the server</h1>
+<p>Check that your AnyStream server is running and that this device is connected to it. This page opens again by itself.</p>
+<button type="button">Try again</button>
+<script>
+    const retry = async () => {
+        if (document.hidden) return
+        const response = await fetch('/', { cache: 'no-store' }).catch(() => null)
+        if (response?.ok) location.reload()
+    }
+    document.querySelector('button').addEventListener('click', () => location.reload())
+    window.addEventListener('online', retry)
+    document.addEventListener('visibilitychange', retry)
+    setInterval(retry, 10_000)
+</script>
+</body>
+</html>

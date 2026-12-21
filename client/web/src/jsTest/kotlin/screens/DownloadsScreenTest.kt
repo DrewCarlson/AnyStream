@@ -47,8 +47,8 @@ class DownloadsScreenTest {
             composition = renderComposable(root) { FakeApp(server.client, FakeRouter()) { DownloadsScreen() } }
 
             fun text() = root.textContent.orEmpty()
-            waitUntil { "could not be loaded" in text() }
-            assertContains(text(), "could not be loaded")
+            waitUntil { "couldn't be loaded" in text() }
+            assertContains(text(), "couldn't be loaded")
 
             server.bodies["/api/torrents"] = "[]"
             root.all("button").single { it.textContent == "Try again" }.click()

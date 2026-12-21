@@ -22,6 +22,7 @@ import io.kotest.core.spec.style.FunSpec
 import io.kotest.engine.spec.tempdir
 import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsBytes
 import io.ktor.client.statement.bodyAsText
@@ -75,14 +76,28 @@ class WebClientRoutesTest :
             webFiles.resolve("index.html").writeText("<title>app</title>")
             webFiles.resolve("assets").mkdir()
             webFiles.resolve("assets/index-abc.js").writeText("app")
+            publicFiles.copyRecursively(webFiles)
             testApplication {
                 application {
                     installWebClientRoutes(AnyStreamConfig(web = AnyStreamConfig.WebConfig(path = webFiles.toPath())))
                 }
-                listOf("/", "/media/some-id", "/assets/index-old.js").forEach {
+                listOf(
+                    "/",
+                    "/media/some-id",
+                    "/assets/index-old.js",
+                    "/images/missing.png",
+                    "/offline.html",
+                    "/service-worker.js",
+                    "/manifest.json",
+                ).forEach {
                     client.get(it).headers[HttpHeaders.CacheControl] shouldBe "no-cache"
                 }
                 client.get("/assets/index-abc.js").headers[HttpHeaders.CacheControl] shouldBe "max-age=31536000"
+                client.get("/images/icon-192.png").headers[HttpHeaders.CacheControl] shouldBe "max-age=86400"
+                val serviceWorker = client.get("/service-worker.js")
+                serviceWorker.contentType()?.contentSubtype shouldBe "javascript"
+                // The build puts its files there, see vite.config.js.
+                listOf("const VERSION = ''", "const FILES = []").forEach { serviceWorker.bodyAsText() shouldContain it }
             }
         }
 

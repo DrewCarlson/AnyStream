@@ -1,6 +1,8 @@
 {
   "name": "AnyStream",
   "short_name": "AnyStream",
+  "description": "Your movies, series, music and books",
+  "lang": "en",
   "id": "/",
   "start_url": "/",
   "scope": "/",
@@ -22,5 +24,30 @@
     "sizes": "512x512",
     "type": "image/png",
     "purpose": "maskable"
+  } ],
+  "shortcuts": [ {
+    "name": "Search",
+    "url": "/search",
+    "icons": [ {
+      "src": "/images/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    } ]
+  }, {
+    "name": "New episodes",
+    "url": "/new-episodes",
+    "icons": [ {
+      "src": "/images/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    } ]
+  }, {
+    "name": "Playlists",
+    "url": "/playlists",
+    "icons": [ {
+      "src": "/images/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    } ]
   } ]
 }

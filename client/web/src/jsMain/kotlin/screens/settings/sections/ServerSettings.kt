@@ -144,7 +144,7 @@ private val SettingView.choices: List<String>
 
 internal class ServerSettings(
     val loaded: Loaded<List<SettingView>>,
-    /** Rows are created again when a value could not be saved, as the browser keeps showing the choice. */
+    /** Rows are created again when a value couldn't be saved, as the browser keeps showing the choice. */
     val failures: Int,
     val isSaving: Boolean,
     val onSave: (SettingView, String) -> Unit,
@@ -175,7 +175,7 @@ internal fun rememberServerSettings(): ServerSettings {
                 failures += 1
                 // The server tells what is wrong with the value.
                 val isExplained = (e as? AnyStreamClientException)?.response?.status == HttpStatusCode.BadRequest
-                toaster.show("${setting.label} could not be changed", ToastLevel.Error, e.message.takeIf { isExplained })
+                toaster.show("${setting.label} couldn't be changed", ToastLevel.Error, e.message.takeIf { isExplained })
             } finally {
                 isSaving = false
             }
@@ -305,7 +305,7 @@ private fun TextSettingRow(
 fun NetworkSection() {
     val settings = rememberServerSettings()
     SettingsSection("Network and access") {
-        LoadingState(settings.loaded, "The settings could not be loaded.")
+        LoadingState(settings.loaded, "The settings couldn't be loaded.")
         ServerSettingsGroup(settings, "At home", "discovery.")
         ServerSettingsGroup(settings, "Outside the home", "streaming.remote_max_mbps", "streaming.local_networks")
     }
@@ -317,7 +317,7 @@ fun AllServerSettingsSection() {
     val settings = rememberServerSettings()
     var query by remember { mutableStateOf("") }
     SettingsSection("All server settings", "They apply to everybody who uses this server.") {
-        LoadingState(settings.loaded, "The settings could not be loaded.")
+        LoadingState(settings.loaded, "The settings couldn't be loaded.")
         val all = settings.loaded.value ?: return@SettingsSection
         Input(InputType.Search) {
             classes("form-control", "as-settings-search")

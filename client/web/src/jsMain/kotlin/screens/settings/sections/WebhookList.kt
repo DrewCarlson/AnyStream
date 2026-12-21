@@ -81,7 +81,7 @@ internal fun WebhookList() {
         }
     }
 
-    LoadingState(webhooks, "The webhooks could not be loaded.")
+    LoadingState(webhooks, "The webhooks couldn't be loaded.")
     val list = webhooks.value ?: return
     if (list.isNotEmpty()) {
         Ul({
@@ -94,7 +94,7 @@ internal fun WebhookList() {
                         webhook = webhook,
                         isEnabled = !isBusy,
                         onTest = {
-                            change("The test could not be sent") {
+                            change("The test couldn't be sent") {
                                 val problem = client.admin.testWebhook(webhook.id).problem
                                 if (problem == null) {
                                     toaster.show("The test has arrived", ToastLevel.Success)
@@ -105,13 +105,13 @@ internal fun WebhookList() {
                         },
                         onEdit = { edited = webhook.id },
                         onToggle = {
-                            change("The webhook could not be changed") {
+                            change("The webhook couldn't be changed") {
                                 val body = WebhookBody(webhook.name, webhook.url, webhook.events, isEnabled = !webhook.isEnabled)
                                 client.admin.updateWebhook(webhook.id, body)
                             }
                         },
                         onDelete = {
-                            change("The webhook could not be deleted") {
+                            change("The webhook couldn't be deleted") {
                                 client.admin.deleteWebhook(webhook.id)
                                 if (edited == webhook.id) edited = null
                             }
@@ -132,7 +132,7 @@ internal fun WebhookList() {
     }
     key(id) {
         WebhookForm(list.firstOrNull { it.id == id }, isBusy, onCancel = { edited = null }) { body ->
-            change("The webhook could not be saved") {
+            change("The webhook couldn't be saved") {
                 if (id.isEmpty()) {
                     created = WebhookSecret(body.name, client.admin.createWebhook(body).secret)
                 } else {

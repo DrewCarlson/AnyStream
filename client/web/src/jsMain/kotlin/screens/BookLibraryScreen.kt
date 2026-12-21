@@ -178,8 +178,8 @@ internal fun BookCard(
         url = "/book/${book.id}",
         images = listOfNotNull(book.coverId?.let(::CardImage)),
         menu = menu,
-        subtitle = book.author ?: "\u00A0",
-        detail = book.seriesLabel,
+        subtitle = book.author ?: book.seriesLabel ?: "\u00A0",
+        detail = book.seriesLabel.takeIf { book.author != null },
         state = book.mediaState,
         status = book.progressLabel,
         icon = "bi-book",
@@ -198,8 +198,8 @@ private fun SeriesCard(
         url = seriesUrl(libraryId, series.name),
         images = listOfNotNull(series.coverId?.let(::CardImage)),
         menu = menu,
-        subtitle = series.author ?: "\u00A0",
-        detail = bookCountLabel(series.bookCount),
+        subtitle = series.author ?: bookCountLabel(series.bookCount),
+        detail = bookCountLabel(series.bookCount).takeIf { series.author != null },
         icon = "bi-book",
     )
 }

@@ -137,20 +137,20 @@ fun HardwareSection() {
             }
         }
 
-        LoadingState(status, "The state of the hardware could not be loaded.")
+        LoadingState(status, "The state of the hardware couldn't be loaded.")
         status.value?.let { hardware ->
             hardware.summary(isTurnedOn = settings.value?.get(ENABLED) != "false")?.let { P({ attr("role", "status") }) { Text(it) } }
             hardware.devices.forEach { device -> key(device.id) { DeviceCard(device) } }
             SettingsButton(
                 text = if (hardware.isDetecting) "Checking…" else "Check again",
                 isEnabled = hardware.isEnabled && !hardware.isDetecting && !isChanging,
-            ) { change("The hardware could not be checked") { client.admin.detectHardware() } }
+            ) { change("The hardware couldn't be checked") { client.admin.detectHardware() } }
         }
         SettingsGroup("Settings") {
-            LoadingState(settings, "The settings could not be loaded.")
+            LoadingState(settings, "The settings couldn't be loaded.")
             settings.value?.let { values ->
                 HardwareSettings(values, status.value?.devices.orEmpty(), isEnabled = !isChanging) { key, value ->
-                    change("The setting could not be saved") { client.settings.update(key, value) }
+                    change("The setting couldn't be saved") { client.settings.update(key, value) }
                 }
             }
         }

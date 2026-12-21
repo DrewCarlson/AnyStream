@@ -26,6 +26,7 @@ import anystream.FakeApp
 import anystream.FakeRouter
 import anystream.FakeServer
 import anystream.all
+import anystream.components.rememberContextMenuState
 import anystream.models.LibraryId
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
@@ -154,6 +155,14 @@ class BookScreensTest {
             assertEquals("110%", root.querySelector(".as-reader-size")?.textContent)
             press("Escape")
             assertTrue(root.all(".as-reader-text").isEmpty())
+        }
+
+    @Test
+    fun aBookWithoutAnAuthorShowsItsSeriesInstead() =
+        runTest {
+            render { BookCard(book.copy(author = null), rememberContextMenuState()) }
+            settle()
+            assertEquals(listOf<String?>("Saga & Co, 2"), root.all(".as-poster-subtitle").map { it.textContent })
         }
 
     @Test

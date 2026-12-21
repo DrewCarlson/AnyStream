@@ -59,11 +59,11 @@ fun HistorySection() {
         },
     ) {
         val entries = model.entries
-        if (model.hasFailedToDelete) FormMessage("Your history could not be changed.", isError = true)
+        if (model.hasFailedToDelete) FormMessage("Your history couldn't be changed.", isError = true)
         if (entries != null) EntryList(model, entries)
         when {
             model.hasFailedToLoad -> {
-                ErrorBar("Your history could not be loaded.", model.onRetry)
+                ErrorBar("Your history couldn't be loaded.", model.onRetry)
             }
 
             entries == null -> {

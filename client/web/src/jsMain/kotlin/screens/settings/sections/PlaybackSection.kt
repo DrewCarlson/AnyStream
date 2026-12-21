@@ -56,7 +56,7 @@ fun PlaybackSection() {
             ThemeMusicRow()
         }
         SettingsGroup("Language", hint = "On all your devices. What you choose for a movie or show while you watch is remembered for it.") {
-            LoadingState(languages.loaded, "Your language could not be loaded.")
+            LoadingState(languages.loaded, "Your language couldn't be loaded.")
             LanguageRows(languages) { preferences ->
                 SelectRow(
                     label = "Audio",
@@ -125,10 +125,10 @@ private fun MusicGroup() {
     val preferences = settings.preferences
     val toaster = LocalToaster.current
     LaunchedEffect(settings.hasFailedToSave) {
-        if (settings.hasFailedToSave) toaster.show("Your music settings could not be saved", ToastLevel.Error)
+        if (settings.hasFailedToSave) toaster.show("Your music settings couldn't be saved", ToastLevel.Error)
     }
     SettingsGroup("Music", hint = "On all your devices.") {
-        // The browser keeps showing the choice that could not be saved.
+        // The browser keeps showing the choice that couldn't be saved.
         key(settings.hasFailedToSave) {
             SelectRow(
                 label = "Same loudness",

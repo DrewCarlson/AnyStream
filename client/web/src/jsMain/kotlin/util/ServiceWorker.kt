@@ -1,6 +1,6 @@
 /*
  * AnyStream
- * Copyright (C) 2022 AnyStream Maintainers
+ * Copyright (C) 2026 AnyStream Maintainers
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Affero General Public License as published by
@@ -17,4 +17,14 @@
  */
 package anystream.util
 
-fun newElementId(): String = js("Math.random().toString(36).slice(-5)") as String
+import kotlinx.browser.window
+import kotlin.js.Promise
+
+/** It keeps the files of the build and has a page for when the server is away, see `resources/public/service-worker.js`. */
+internal fun registerServiceWorker() {
+    // Browsers only have it with https and on localhost.
+    val workers = window.navigator.asDynamic().serviceWorker ?: return
+    workers.register("/service-worker.js").unsafeCast<Promise<Unit>>().catch {
+        println("[app] no service worker: ${it.message}")
+    }
+}

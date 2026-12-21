@@ -33,16 +33,47 @@ import kotlin.random.Random
 
 private const val DEFAULT_BUFFER_PAGES = 1
 
-private enum class ScrollerDirection {
-    Vertical,
-    Horizontal,
+@Stable
+private class VirtualScrollerState(
+    private val bufferPages: Int,
+) {
+    private val instanceId = Random.nextLong().absoluteValue
+    val parentId = "vs-parent-$instanceId"
+    val placeHolderId = "vs-placeholder-$instanceId"
+    val headerId = "vs-header-$instanceId"
+    var headerHeight by mutableStateOf(0)
+    var itemSizeWH by mutableStateOf(0 to 0)
+    var viewportWH by mutableStateOf(0 to 0)
+    var scrollTop by mutableStateOf(0)
+
+    /** The number of items in a row. */
+    private val itemsPerRow: Int
+        get() = if (itemSizeWH.first == 0 || itemSizeWH.second == 0) 0 else viewportWH.first / itemSizeWH.first
+
+    /** The space that is left in a row is spread between the items. */
+    private val columnWidth: Int
+        get() = if (itemsPerRow > 0) viewportWH.first / itemsPerRow else itemSizeWH.first
+
+    fun calculateContainerSize(itemCount: Int): Pair<Int, Int> {
+        val rows = if (itemsPerRow == 0) 0 else ceil(itemCount / itemsPerRow.toFloat()).toInt()
+        return itemsPerRow * columnWidth to rows * itemSizeWH.second
+    }
+
+    /** The indices of the items to render for the current scroll offset. */
+    fun getRenderedRange(itemCount: Int): IntRange {
+        val height = viewportWH.second
+        if (itemsPerRow == 0 || height == 0) return IntRange.EMPTY
+        val rowHeight = itemSizeWH.second
+        val top = (scrollTop - headerHeight).coerceAtLeast(0)
+        val firstRow = (top / rowHeight - bufferPages).coerceAtLeast(0)
+        val lastRow = (top + height) / rowHeight + bufferPages
+        return firstRow * itemsPerRow..((lastRow + 1) * itemsPerRow - 1).coerceAtMost(itemCount - 1)
+    }
+
+    fun getItemPosition(index: Int): Pair<Int, Int> = index % itemsPerRow * columnWidth to index / itemsPerRow * itemSizeWH.second
 }
 
-private enum class ScrollerLayout {
-    LINEAR,
-    GRID,
-}
-
+@OptIn(ExperimentalComposeWebApi::class)
 @Composable
 fun <T> VerticalGridScroller(
     items: List<T>,
@@ -61,177 +92,7 @@ fun <T> VerticalGridScroller(
     header: (@Composable () -> Unit)? = null,
     itemBody: @Composable (T) -> Unit,
 ) {
-    VirtualScroller(
-        items = items,
-        attrs = attrs,
-        initialScrollTop = initialScrollTop,
-        onScrolled = onScrolled,
-        onRendered = onRendered,
-        jumpTarget = jumpTarget,
-        onJumped = onJumped,
-        header = header,
-        layout = ScrollerLayout.GRID,
-        direction = ScrollerDirection.Vertical,
-        scrollbars = scrollbars,
-        bufferPages = bufferPages,
-        placeholderBody = placeholderBody,
-        itemBody = itemBody,
-    )
-}
-
-@Composable
-fun <T> HorizontalGridScroller(
-    items: List<T>,
-    scrollbars: Boolean = true,
-    bufferPages: Int = DEFAULT_BUFFER_PAGES,
-    placeholderBody: (@Composable () -> Unit)? = null,
-    attrs: AttrBuilderContext<HTMLDivElement>? = null,
-    itemBody: @Composable (T) -> Unit,
-) {
-    VirtualScroller(
-        items = items,
-        attrs = attrs,
-        layout = ScrollerLayout.GRID,
-        direction = ScrollerDirection.Horizontal,
-        scrollbars = scrollbars,
-        bufferPages = bufferPages,
-        placeholderBody = placeholderBody,
-        itemBody = itemBody,
-    )
-}
-
-@Composable
-fun <T> VerticalScroller(
-    items: List<T>,
-    scrollbars: Boolean = true,
-    bufferPages: Int = DEFAULT_BUFFER_PAGES,
-    placeholderBody: (@Composable () -> Unit)? = null,
-    attrs: AttrBuilderContext<HTMLDivElement>? = null,
-    itemBody: @Composable (T) -> Unit,
-) {
-    VirtualScroller(
-        items = items,
-        attrs = attrs,
-        layout = ScrollerLayout.LINEAR,
-        direction = ScrollerDirection.Vertical,
-        scrollbars = scrollbars,
-        bufferPages = bufferPages,
-        placeholderBody = placeholderBody,
-        itemBody = itemBody,
-    )
-}
-
-@Composable
-fun <T> HorizontalScroller(
-    items: List<T>,
-    scrollbars: Boolean = true,
-    bufferPages: Int = DEFAULT_BUFFER_PAGES,
-    placeholderBody: (@Composable () -> Unit)? = null,
-    attrs: AttrBuilderContext<HTMLDivElement>? = null,
-    itemBody: @Composable (T) -> Unit,
-) {
-    VirtualScroller(
-        items = items,
-        attrs = attrs,
-        layout = ScrollerLayout.LINEAR,
-        direction = ScrollerDirection.Horizontal,
-        scrollbars = scrollbars,
-        bufferPages = bufferPages,
-        placeholderBody = placeholderBody,
-        itemBody = itemBody,
-    )
-}
-
-@Stable
-private class VirtualScrollerState(
-    private val layout: ScrollerLayout,
-    private val direction: ScrollerDirection,
-    private val bufferPages: Int,
-) {
-    private val instanceId = Random.nextLong().absoluteValue
-    val parentId = "vs-parent-$instanceId"
-    val placeHolderId = "vs-placeholder-$instanceId"
-    val headerId = "vs-header-$instanceId"
-    var headerHeight by mutableStateOf(0)
-    var itemSizeWH by mutableStateOf(0 to 0)
-    var viewportWH by mutableStateOf(0 to 0)
-    var scrollOffsetXY by mutableStateOf(0 to 0)
-
-    /** The number of items in a row, or in a column when scrolling horizontally. */
-    private val itemsPerLine: Int
-        get() = when {
-            itemSizeWH.first == 0 || itemSizeWH.second == 0 -> 0
-            layout == ScrollerLayout.LINEAR -> 1
-            direction == ScrollerDirection.Vertical -> viewportWH.first / itemSizeWH.first
-            else -> viewportWH.second / itemSizeWH.second
-        }
-
-    /** The space that is left in a row is spread between the items. */
-    private val columnWidth: Int
-        get() = if (layout == ScrollerLayout.GRID && itemsPerLine > 0) viewportWH.first / itemsPerLine else itemSizeWH.first
-
-    fun calculateContainerSize(itemCount: Int): Pair<Int, Int> {
-        val (itemWidth, itemHeight) = itemSizeWH
-        val lines = if (itemsPerLine == 0) 0 else ceil(itemCount / itemsPerLine.toFloat()).toInt()
-        return when (direction) {
-            ScrollerDirection.Vertical -> itemsPerLine * columnWidth to lines * itemHeight
-            ScrollerDirection.Horizontal -> lines * itemWidth to itemsPerLine * itemHeight
-        }
-    }
-
-    /** The indices of the items to render for the current scroll offset. */
-    fun getRenderedRange(itemCount: Int): IntRange {
-        val (viewportSize, lineSize, offset) = when (direction) {
-            ScrollerDirection.Vertical -> {
-                Triple(viewportWH.second, itemSizeWH.second, (scrollOffsetXY.second - headerHeight).coerceAtLeast(0))
-            }
-
-            ScrollerDirection.Horizontal -> {
-                Triple(viewportWH.first, itemSizeWH.first, scrollOffsetXY.first)
-            }
-        }
-        if (itemsPerLine == 0 || viewportSize == 0) return IntRange.EMPTY
-        val buffer = when (layout) {
-            ScrollerLayout.GRID -> bufferPages
-            ScrollerLayout.LINEAR -> bufferPages * viewportSize / lineSize
-        }
-        val firstLine = (offset / lineSize - buffer).coerceAtLeast(0)
-        val lastLine = (offset + viewportSize) / lineSize + buffer
-        return firstLine * itemsPerLine..((lastLine + 1) * itemsPerLine - 1).coerceAtMost(itemCount - 1)
-    }
-
-    fun getItemPosition(index: Int): Pair<Int, Int> {
-        val (itemWidth, itemHeight) = itemSizeWH
-        val line = index / itemsPerLine
-        val indexInLine = index % itemsPerLine
-        return when (direction) {
-            ScrollerDirection.Vertical -> indexInLine * columnWidth to line * itemHeight
-            ScrollerDirection.Horizontal -> line * itemWidth to indexInLine * itemHeight
-        }
-    }
-}
-
-@OptIn(ExperimentalComposeWebApi::class)
-@Composable
-private fun <T> VirtualScroller(
-    items: List<T>,
-    scrollbars: Boolean = true,
-    bufferPages: Int = DEFAULT_BUFFER_PAGES,
-    direction: ScrollerDirection = ScrollerDirection.Vertical,
-    layout: ScrollerLayout = ScrollerLayout.GRID,
-    attrs: AttrBuilderContext<HTMLDivElement>? = null,
-    initialScrollTop: Int = 0,
-    onScrolled: (top: Int) -> Unit = {},
-    onRendered: (IntRange) -> Unit = {},
-    jumpTarget: Int? = null,
-    onJumped: () -> Unit = {},
-    header: (@Composable () -> Unit)? = null,
-    placeholderBody: (@Composable () -> Unit)? = null,
-    itemBody: @Composable (T) -> Unit,
-) {
-    val scroller = remember(layout, direction, bufferPages) {
-        VirtualScrollerState(layout, direction, bufferPages)
-    }
+    val scroller = remember(bufferPages) { VirtualScrollerState(bufferPages) }
 
     Div(
         {
@@ -239,25 +100,16 @@ private fun <T> VirtualScroller(
             attrs?.invoke(this)
             style {
                 position(Position.Relative)
-                when (direction) {
-                    ScrollerDirection.Vertical -> {
-                        overflowY("scroll")
-                        overflowX("hidden")
-                    }
-
-                    ScrollerDirection.Horizontal -> {
-                        overflowX("scroll")
-                        overflowY("hidden")
-                    }
-                }
+                overflowY("scroll")
+                overflowX("hidden")
                 if (!scrollbars) {
                     property("scrollbar-width", "none")
                 }
             }
             onScroll { event ->
-                val element = (event.target as HTMLDivElement)
+                val element = event.target as HTMLDivElement
                 val top = element.scrollTop.toInt()
-                scroller.scrollOffsetXY = element.scrollLeft.toInt() to top
+                scroller.scrollTop = top
                 onScrolled(top)
             }
         },
@@ -266,7 +118,7 @@ private fun <T> VirtualScroller(
             id = scroller.parentId,
             onDisposed = {
                 scroller.viewportWH = 0 to 0
-                scroller.scrollOffsetXY = 0 to 0
+                scroller.scrollTop = 0
             },
         ) { entry ->
             scroller.viewportWH = entry.contentRect.width.toInt() to entry.contentRect.height.toInt()

@@ -18,6 +18,7 @@
 package anystream.screens
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -43,6 +44,7 @@ import anystream.components.cardMenu
 import anystream.components.media.PersonCard
 import anystream.components.media.count
 import anystream.components.rememberContextMenuState
+import anystream.components.searchUrl
 import anystream.models.Genre
 import anystream.models.ImageType
 import anystream.models.Library
@@ -58,7 +60,6 @@ import anystream.util.RecentSearches
 import anystream.util.toAddressQuery
 import app.softwork.routingcompose.Router
 import io.ktor.http.Url
-import js.uri.encodeURIComponent
 import kotlinx.browser.window
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -99,15 +100,31 @@ fun SearchScreen() {
     val client = LocalAnyStreamClient.current
     val recentSearches = remember { RecentSearches(client.user.authedUser()?.id) }
 
-    // The topbar hands its text over as `?q=`, afterwards this screen has its own.
-    var query by remember {
-        mutableStateOf(runCatching { Url(window.location.href).parameters["q"] }.getOrNull().orEmpty())
+    val router = Router.current
+    val path by router.getPath("/")
+
+    // The topbar hands its text over as `?q=`, afterwards this screen has its own and keeps the address up to date.
+    var addressQuery by remember { mutableStateOf(queryOfAddress()) }
+    var query by remember { mutableStateOf(addressQuery) }
+
+    fun keepInAddress(text: String) {
+        if (text == addressQuery) return
+        addressQuery = text
+        router.navigate(searchUrl(text), replace = true)
+    }
+    LaunchedEffect(path) {
+        // Another one comes from a link, like "Search" in the menu, or from going back.
+        val asked = queryOfAddress()
+        if (asked != addressQuery) {
+            addressQuery = asked
+            query = asked
+        }
     }
     var reload by remember { mutableStateOf(0) }
     val state by produceState<SearchState>(if (query.isBlank()) SearchState.Idle else SearchState.Loading, query.trim(), reload) {
         val text = query.trim()
         if (text.isEmpty()) {
-            window.history.replaceState(null, "", "/search")
+            keepInAddress(text)
             value = SearchState.Idle
             return@produceState
         }
@@ -115,7 +132,7 @@ fun SearchScreen() {
         if (value !is SearchState.Loaded) value = SearchState.Loading
         delay(SEARCH_DEBOUNCE_MS)
         // Returning from a title and reloading the page show the same results again.
-        window.history.replaceState(null, "", "/search?q=${encodeURIComponent(text)}")
+        keepInAddress(text)
         value = try {
             SearchState.Loaded(text, client.library.search(text))
         } catch (e: CancellationException) {
@@ -149,6 +166,8 @@ fun SearchScreen() {
         }
     }
 }
+
+private fun queryOfAddress(): String = runCatching { Url(window.location.href).parameters["q"] }.getOrNull().orEmpty().trim()
 
 /** Before something is typed. */
 @Composable

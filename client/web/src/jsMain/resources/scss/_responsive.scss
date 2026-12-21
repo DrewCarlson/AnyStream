@@ -22,7 +22,7 @@
   overflow: auto;
 }
 .as-folder-drill-path, .as-item-drill-path { overflow-wrap: anywhere; min-width: 0; }
-.as-activity-toolbar, .as-activity-section-title, .as-folder-drill-header, .as-activity-pagination { flex-wrap: wrap; }
+.as-activity-toolbar, .as-activity-section-title, .as-folder-drill-header { flex-wrap: wrap; }
 .as-activity-tabs { flex-shrink: 0; flex-wrap: wrap; overflow: visible; }
 .as-activity-tab { white-space: nowrap; flex-shrink: 0; margin-bottom: 0; }
 @media (max-width: 575px) {
@@ -38,15 +38,10 @@
 @media (max-width: 767px) {
   #main-panel { height: 100dvh; }
   .as-activity-tab, .as-items-verb-chip, .as-back-btn { min-height: 44px; }
-  .as-activity-pagination { gap: 12px; }
-  .as-activity-pagination-controls { flex-wrap: wrap; gap: 4px; }
-  .as-activity-page-btn { width: 40px; height: 44px; }
-  .as-activity-filter { flex-wrap: wrap; }
-  .as-activity-filter-select { min-height: 44px; max-width: 100%; }
   .as-folder-drill-header { gap: 6px; }
   .as-folder-drill-path { flex-basis: 100%; }
   .as-folder-drill-sep { display: none; }
-  .as-tasks-drawer { width: 100vw; height: 100dvh; }
+  .as-dialog.as-tasks-drawer { width: 100%; }
   .as-tasks-drawer-header, .as-tasks-drawer-body { padding: 14px; }
   .as-tasks-drawer-body { padding-bottom: max(16px, env(safe-area-inset-bottom)); }
   .as-tasks-drawer-title { flex-wrap: wrap; gap: 6px; }

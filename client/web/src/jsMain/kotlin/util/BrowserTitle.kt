@@ -1,6 +1,6 @@
 /*
  * AnyStream
- * Copyright (C) 2022 AnyStream Maintainers
+ * Copyright (C) 2026 AnyStream Maintainers
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Affero General Public License as published by
@@ -17,23 +17,17 @@
  */
 package anystream.util
 
-import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.channelFlow
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
-import kotlin.time.Duration
+import kotlinx.browser.document
+import kotlin.properties.Delegates
 
-fun <T> Flow<T>.throttleLatest(timeout: Duration): Flow<T> =
-    channelFlow {
-        val nextValue = Channel<T>(Channel.CONFLATED)
-        val sender = launch {
-            while (isActive) {
-                send(nextValue.receive())
-                delay(timeout)
-            }
-        }
-        collect(nextValue::trySend)
-        sender.cancel()
+private const val APP_TITLE = "AnyStream"
+
+/** The title of the browser tab. What plays goes before the page that is open. */
+internal object BrowserTitle {
+    var page: String? by Delegates.observable(null) { _, _, _ -> show() }
+    var playing: String? by Delegates.observable(null) { _, _, _ -> show() }
+
+    private fun show() {
+        document.title = listOfNotNull((playing ?: page)?.ifBlank { null }, APP_TITLE).joinToString(" · ")
     }
+}

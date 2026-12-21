@@ -59,7 +59,7 @@ internal fun rememberLanguageSettings(): LanguageSettings {
                 throw e
             } catch (_: Throwable) {
                 failures += 1
-                toaster.show("Your languages could not be saved", ToastLevel.Error)
+                toaster.show("Your languages couldn't be saved", ToastLevel.Error)
             } finally {
                 isSaving = false
             }
@@ -67,7 +67,7 @@ internal fun rememberLanguageSettings(): LanguageSettings {
     }
 }
 
-/** Creates the rows again when a choice could not be saved, as the browser keeps showing it. */
+/** Creates the rows again when a choice couldn't be saved, as the browser keeps showing it. */
 @Composable
 internal fun LanguageRows(
     settings: LanguageSettings,

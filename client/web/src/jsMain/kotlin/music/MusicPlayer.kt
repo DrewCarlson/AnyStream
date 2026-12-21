@@ -56,6 +56,7 @@ import anystream.screens.StoredVolume
 import anystream.screens.restoreVolume
 import anystream.screens.setSpeed
 import anystream.util.BrowserMediaSession
+import anystream.util.BrowserTitle
 import anystream.util.videoJsCapabilities
 import kotlinx.browser.document
 import kotlinx.browser.window
@@ -82,8 +83,6 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.DurationUnit.SECONDS
 
 private const val PLAYBACK_FAILED = "This track couldn't be played"
-
-private const val APP_TITLE = "AnyStream"
 
 /** Later, going back starts the current track again. */
 private val RESTART_POSITION = 3.seconds
@@ -744,7 +743,7 @@ internal class MusicPlayer(
         // Shown by the browser once something plays.
         if (deck == null) return
         val track = newQueue.current
-        document.title = "${track.title} · ${track.artist} · $APP_TITLE"
+        BrowserTitle.playing = "${track.title} · ${track.artist}"
         mediaSession.setMedia(
             title = track.title,
             subtitle = track.artist,
@@ -902,7 +901,7 @@ internal class MusicPlayer(
         failedNext = null
         isPlaying = false
         isLoading = false
-        if (mediaSession.clear()) document.title = APP_TITLE
+        if (mediaSession.clear()) BrowserTitle.playing = null
     }
 
     fun stop() {

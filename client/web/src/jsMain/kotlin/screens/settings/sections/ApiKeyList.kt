@@ -74,7 +74,7 @@ internal fun ApiKeyList(model: AccountScreenModel) {
             }
         }
     }
-    if (model.hasFailedToRevoke) FormMessage("The key could not be revoked.", isError = true)
+    if (model.hasFailedToRevoke) FormMessage("The key couldn't be revoked.", isError = true)
     newKey?.let { SecretField("Your new key", it) }
     if (!isFormOpen) {
         SettingsButton("Create a key") {
@@ -95,7 +95,7 @@ internal fun ApiKeyList(model: AccountScreenModel) {
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Throwable) {
-                toaster.show("The key could not be created", ToastLevel.Error)
+                toaster.show("The key couldn't be created", ToastLevel.Error)
             } finally {
                 isCreating = false
             }

@@ -46,23 +46,6 @@ fun StatusPill(
     }) { Text(label) }
 }
 
-/** Per-Item lifecycle pill: Discovered → Identified → Analyzed → Enriched → READY → Failed. */
-@Composable
-fun LifecyclePill(state: anystream.models.LifecycleState) {
-    val (label, tone) = when (state) {
-        anystream.models.LifecycleState.NEW -> "New" to "discovered"
-        anystream.models.LifecycleState.SCANNED -> "Discovered" to "discovered"
-        anystream.models.LifecycleState.MATCHED -> "Identified" to "identified"
-        anystream.models.LifecycleState.ANALYZED -> "Analyzed" to "analyzed"
-        anystream.models.LifecycleState.ENRICHED -> "Enriched" to "enriched"
-        anystream.models.LifecycleState.READY -> "Ready" to "enriched"
-        anystream.models.LifecycleState.FAILED -> "Failed" to "failed"
-        anystream.models.LifecycleState.SKIPPED -> "Skipped" to "discovered"
-        anystream.models.LifecycleState.STALE -> "Stale" to "discovered"
-    }
-    Span({ classes("as-lifecycle-pill", "tone-$tone") }) { Text(label) }
-}
-
 /** Bootstrap-icon class for an operation kind. */
 fun OperationKindView.bootstrapIcon(): String =
     when (this) {
