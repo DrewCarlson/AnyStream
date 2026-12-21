@@ -110,7 +110,7 @@ private fun MessageState(
             Button(onClick = onAction, modifier = Modifier.keepsFocus(isFirst = true)) { Text(actionLabel) }
         }
         if (onDownloadsClick != null) {
-            TextButton(onClick = onDownloadsClick, modifier = Modifier.keepsFocus()) { Text("Watch downloads") }
+            TextButton(onClick = onDownloadsClick, modifier = Modifier.keepsFocus()) { Text("Open downloads") }
         }
     }
 }

@@ -205,6 +205,16 @@ private class FakeQueries(
         return true
     }
 
+    override suspend fun saveOfflineAudiobookPosition(
+        mediaLinkId: MediaLinkId,
+        userId: UserId,
+        position: Duration,
+        startsBook: Boolean,
+        playedAt: Instant,
+    ) {
+        if (startsBook) bookPosition = position
+    }
+
     override suspend fun fetchPlaybackStates() = rows.toList()
 
     override suspend fun fetchPlaybackState(

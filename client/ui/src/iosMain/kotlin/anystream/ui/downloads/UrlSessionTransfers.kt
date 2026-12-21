@@ -53,7 +53,8 @@ private const val NO_SPACE_ERROR = 28L
 
 /**
  * Downloads in the background with the system, which goes on while the app is suspended and starts it again when all is
- * done. Files are at `user/file/version.mp4`, next to what is needed to continue one that was interrupted.
+ * done. Files are at `user/file/version.mp4`, or with the extension of their type, next to what is needed to continue one
+ * that was interrupted.
  */
 class UrlSessionTransfers(
     private val client: AnyStreamClient,
@@ -359,7 +360,7 @@ class UrlSessionTransfers(
 }
 
 /** What AVPlayer opens. It believes the name of a file, not its content. */
-private val FILE_EXTENSIONS = listOf("mp4", "mov")
+private val FILE_EXTENSIONS = listOf("mp4", "mov", "mp3", "flac", "wav", "aiff")
 
 /** The length and `ftyp`, followed by the brand. */
 private const val FILE_TYPE_BYTES = 12
@@ -367,9 +368,24 @@ private const val FILE_TYPE_BYTES = 12
 /** @param start the first bytes of a file. */
 internal fun findFileExtension(start: ByteArray): String {
     fun textAt(index: Int) = if (start.size >= index + 4) start.decodeToString(index, index + 4) else ""
-    // Old QuickTime files don't tell their type.
-    return if (textAt(4) == "ftyp" && textAt(8) != "qt  ") "mp4" else "mov"
+    return when {
+        textAt(4) == "ftyp" -> if (textAt(8) == "qt  ") "mov" else "mp4"
+
+        textAt(0) == "fLaC" -> "flac"
+
+        textAt(0) == "RIFF" -> "wav"
+
+        textAt(0) == "FORM" -> "aiff"
+
+        textAt(0).startsWith("ID3") || start.isMp3Frame() -> "mp3"
+
+        // Old QuickTime files don't tell their type.
+        else -> "mov"
+    }
 }
+
+/** It starts with 11 bits that are set, the version and the third layer. */
+private fun ByteArray.isMp3Frame() = size > 1 && this[0].toInt() and 0xFF == 0xFF && this[1].toInt() and 0xE6 == 0xE2
 
 /** @param status of the response, null without one. */
 internal fun findFailure(status: Long?): Failed.Reason =

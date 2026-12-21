@@ -332,7 +332,7 @@ private fun FileMenu(
 
 /** How far the download is, leads to all of them. */
 @Composable
-private fun DownloadState(download: DownloadActionModel) {
+internal fun DownloadState(download: DownloadActionModel) {
     TextButton(onClick = download.onClick, contentPadding = PaddingValues(), modifier = Modifier.keepsFocus()) {
         Icon(
             imageVector = if (download.isComplete) Icons.Rounded.DownloadDone else Icons.Rounded.Download,

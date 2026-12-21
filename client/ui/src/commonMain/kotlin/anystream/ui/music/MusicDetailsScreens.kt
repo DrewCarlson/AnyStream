@@ -63,6 +63,7 @@ import anystream.models.MetadataId
 import anystream.models.api.MusicAlbumResponse
 import anystream.models.api.MusicTrack
 import anystream.models.asFriendlyString
+import anystream.presentation.downloads.AudioDownloadModel
 import anystream.presentation.music.AlbumScreenModel
 import anystream.presentation.music.ArtistScreenModel
 import anystream.presentation.music.MusicState
@@ -75,6 +76,8 @@ import anystream.ui.components.MenuAction
 import anystream.ui.components.ScreenHeader
 import anystream.ui.components.SectionHeader
 import anystream.ui.components.navigationBarHeight
+import anystream.ui.downloads.AudioDownloadState
+import anystream.ui.downloads.menuAction
 import anystream.ui.media.SecondaryTextColor
 import anystream.ui.media.contentWidth
 import anystream.ui.theme.Space
@@ -128,7 +131,8 @@ internal fun AlbumScreen(
                 onPlay = onPlay,
                 onShuffle = onShuffle,
                 onArtistClick = onArtistClick,
-                options = options(content.album.id, content.tracks),
+                options = options(content.album.id, content.tracks) + listOfNotNull(model.download?.menuAction()),
+                download = model.download,
             )
         }
         content.discs().forEach { (disc, tracks) ->
@@ -149,6 +153,7 @@ internal fun AlbumScreen(
     }
     AddToMusicPlaylist(model.adding)
     MusicMessage(message, onDismiss = { message = null })
+    MusicMessage(model.download?.message, onDismiss = { model.download?.onMessageShown() })
     MusicMessage(model.mix.message, model.mix.onMessageShown)
 }
 
@@ -222,6 +227,7 @@ private fun AlbumHeader(
     onShuffle: (tracks: List<MusicTrack>) -> Unit,
     onArtistClick: (MetadataId) -> Unit,
     options: List<MenuAction>,
+    download: AudioDownloadModel?,
 ) {
     val album = content.album
     val hasTracks = content.tracks.isNotEmpty()
@@ -235,6 +241,7 @@ private fun AlbumHeader(
         MusicActions(content.tracks, onPlay, onShuffle, Modifier.padding(top = Space.s)) {
             MusicOptions(album.title, options, isFilled = true)
         }
+        AudioDownloadState(download)
     }
 }
 

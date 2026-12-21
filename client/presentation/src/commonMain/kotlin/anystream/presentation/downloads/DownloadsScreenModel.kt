@@ -17,6 +17,7 @@
  */
 package anystream.presentation.downloads
 
+import anystream.client.downloads.AudioDownloadItem
 import anystream.client.downloads.DownloadItem
 import anystream.client.downloads.DownloadStatus
 import anystream.client.downloads.DownloadStatus.Failed
@@ -48,6 +49,9 @@ data class DownloadsScreenModel(
     val onRemove: (DownloadItem) -> Unit = {},
     /** Continue after a failure, or get the file that the server has now. */
     val onRetry: (DownloadItem) -> Unit = {},
+    val audio: List<AudioDownloadItem> = emptyList(),
+    val onRemoveAudio: (AudioDownloadItem) -> Unit = {},
+    val onRetryAudio: (AudioDownloadItem) -> Unit = {},
     val message: String? = null,
     val onMessageShown: () -> Unit = {},
 ) : ScreenModel
@@ -118,8 +122,13 @@ val DownloadItem.statusText: String
 
 val DownloadItem.canRetry: Boolean get() = status is Failed || record.isOutdated
 
-internal val DownloadItem.actionLabel: String
-    get() = when (status) {
+internal val DownloadItem.actionLabel: String get() = actionLabel(status, percent)
+
+internal fun actionLabel(
+    status: DownloadStatus,
+    percent: Int,
+): String =
+    when (status) {
         DownloadStatus.Complete -> "Downloaded"
         DownloadStatus.Running -> "Downloading $percent%"
         is DownloadStatus.Preparing -> "Preparing download"

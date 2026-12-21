@@ -410,7 +410,8 @@ paused is stopped and starts again later.
 quality. The server then converts the file to an MP4 with H.264 video up to 1080p and AAC audio before the device gets it.
 Users who [may not convert video](#limit-users) only get originals, and the bitrate limit of a user applies to the
 converted file. A [prepared version](#prepare-versions) in the same quality is used instead of converting the video again.
-Music isn't converted, and DVDs and Blu-rays can't be downloaded.
+Music and audiobooks aren't converted, so files that the device can't play can't be downloaded.
+DVDs and Blu-rays can't be downloaded.
 
 One file is converted at a time, and only while nobody watches a video that is converted. The files are stored in the folder
 `downloads` of the [data path](installation/configure-server.md#config-file) until the device has them, or for 7 days when it

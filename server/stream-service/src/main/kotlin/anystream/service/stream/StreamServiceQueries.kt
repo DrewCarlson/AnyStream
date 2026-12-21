@@ -141,6 +141,15 @@ interface StreamServiceQueries {
         startsBook: Boolean,
     ): Boolean
 
+    /** What was played without a connection, see [anystream.db.AudiobookDao.saveOfflinePosition]. */
+    suspend fun saveOfflineAudiobookPosition(
+        mediaLinkId: MediaLinkId,
+        userId: UserId,
+        position: Duration,
+        startsBook: Boolean,
+        playedAt: Instant,
+    )
+
     /** When the user last decided about one of these titles or watched it to the end, null if never. */
     suspend fun fetchLastDecision(
         userId: UserId,

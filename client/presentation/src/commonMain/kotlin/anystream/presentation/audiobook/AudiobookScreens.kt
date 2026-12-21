@@ -29,6 +29,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
+import anystream.client.downloads.Downloads
+import anystream.client.downloads.toAudioDownload
 import anystream.models.LibraryId
 import anystream.models.MetadataId
 import anystream.models.api.AudiobookResponse
@@ -36,6 +38,8 @@ import anystream.models.api.AudiobooksResponse
 import anystream.presentation.core.LastLoaded
 import anystream.presentation.core.Presenter
 import anystream.presentation.core.ScreenModel
+import anystream.presentation.downloads.AudioDownloadModel
+import anystream.presentation.downloads.produceAudioDownload
 import anystream.presentation.music.MusicState
 import anystream.presentation.music.loadDetails
 import dev.zacsweers.metro.AppScope
@@ -112,6 +116,7 @@ class AudiobookLibraryScreenPresenter(
 data class AudiobookScreenProps(
     val bookId: MetadataId,
     val lastLoaded: LastLoaded = LastLoaded(),
+    val onDownloadsClicked: () -> Unit = {},
 )
 
 data class AudiobookScreenModel(
@@ -120,6 +125,8 @@ data class AudiobookScreenModel(
     val onFinishedChange: (isFinished: Boolean) -> Unit = {},
     /** The player has changed the position or the speed. */
     val onPlayed: () -> Unit = {},
+    /** Null when it can't be downloaded. */
+    val download: AudioDownloadModel? = null,
     /** Something that failed. */
     val message: String? = null,
     val onMessageShown: () -> Unit = {},
@@ -129,16 +136,20 @@ data class AudiobookScreenModel(
 @Inject
 class AudiobookScreenPresenter(
     private val client: AnyStreamClient,
+    private val downloads: Downloads? = null,
 ) : Presenter<AudiobookScreenProps, AudiobookScreenModel> {
     @Composable
     override fun model(props: AudiobookScreenProps): AudiobookScreenModel {
         val scope = rememberCoroutineScope()
         var revision by remember { mutableIntStateOf(0) }
         var message by remember { mutableStateOf<String?>(null) }
+        val state = loadDetails(client, props.bookId, props.lastLoaded, AudiobookResponse::libraryId, revision) {
+            client.audiobooks.getBook(props.bookId)
+        }
+        val content = (state as? MusicState.Loaded)?.content
         return AudiobookScreenModel(
-            state = loadDetails(client, props.bookId, props.lastLoaded, AudiobookResponse::libraryId, revision) {
-                client.audiobooks.getBook(props.bookId)
-            },
+            state = state,
+            download = produceAudioDownload(downloads, content?.toAudioDownload(), props.onDownloadsClicked),
             onFinishedChange = { isFinished ->
                 scope.launch {
                     try {

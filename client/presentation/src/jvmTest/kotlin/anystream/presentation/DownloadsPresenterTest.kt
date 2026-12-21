@@ -32,6 +32,7 @@ import anystream.client.downloads.DownloadTitle
 import anystream.client.downloads.DownloadTransfers
 import anystream.client.downloads.Downloads
 import anystream.client.downloads.TransferState
+import anystream.client.downloads.toAudioDownload
 import anystream.client.downloads.toDownloadTitle
 import anystream.client.json
 import anystream.models.ClientCapabilities
@@ -45,6 +46,9 @@ import anystream.models.api.DOWNLOAD_QUALITIES
 import anystream.models.api.DownloadInfo
 import anystream.models.api.EpisodeResponse
 import anystream.models.api.MediaLookupResponse
+import anystream.models.api.MusicAlbum
+import anystream.models.api.MusicAlbumResponse
+import anystream.models.api.MusicTrack
 import anystream.models.api.NextDownloads
 import anystream.models.api.TvShowResponse
 import anystream.presentation.app.AppUiModel
@@ -52,10 +56,13 @@ import anystream.presentation.app.AppUiProps
 import anystream.presentation.downloads.DownloadsScreenModel
 import anystream.presentation.downloads.DownloadsScreenPresenter
 import anystream.presentation.downloads.DownloadsScreenProps
+import anystream.presentation.downloads.canPlay
 import anystream.presentation.downloads.canRetry
+import anystream.presentation.downloads.detail
 import anystream.presentation.downloads.downloadQualityOptions
 import anystream.presentation.downloads.formatBytes
 import anystream.presentation.downloads.keepEpisodesOptions
+import anystream.presentation.downloads.shownProgress
 import anystream.presentation.downloads.statusText
 import anystream.presentation.downloads.toMediaItem
 import anystream.presentation.home.HomeScreenModel
@@ -64,6 +71,9 @@ import anystream.presentation.home.HomeScreenProps
 import anystream.presentation.media.MediaScreenModel
 import anystream.presentation.media.MediaScreenPresenter
 import anystream.presentation.media.MediaScreenProps
+import anystream.presentation.music.AlbumScreenModel
+import anystream.presentation.music.AlbumScreenPresenter
+import anystream.presentation.music.MusicDetailsProps
 import anystream.presentation.player.AdjacentEpisodes
 import anystream.presentation.player.PlayNext
 import anystream.presentation.player.findAdjacentEpisodes
@@ -370,6 +380,48 @@ class DownloadsPresenterTest :
                 fixture.play(20.minutes)
                 withTimeout(5.minutes) { while (requests() == before) delay(5.milliseconds) }
             }
+        }
+
+        test("an album is downloaded from its page and listed") {
+            val fixture = Fixture()
+            val track = MusicTrack(MetadataId("t"), "Track", "Artist", MetadataId("al"), "Album", mediaLinkId = MediaLinkId("a"))
+            val album = MusicAlbumResponse(MusicAlbum(MetadataId("al"), "Album", MetadataId("ar"), "Artist"), listOf(track))
+            fixture.server.bodies["/api/music/albums/al"] = { json.encodeToString(album) }
+            fixture.server.bodies["/api/downloads/a"] = { json.encodeToString(info) }
+            val presenter = AlbumScreenPresenter(fixture.client, fixture.downloads)
+            var isOpened = false
+            val props = MusicDetailsProps(MetadataId("al"), onDownloadsClicked = { isOpened = true })
+            present({ presenter.model(props) }) { models ->
+                fixture.server.statuses["/api/downloads/a"] = HttpStatusCode.NotFound
+                models
+                    .awaitModel<AlbumScreenModel> { it.download?.action?.label == "Download" }
+                    .download!!
+                    .action
+                    .onClick()
+                val failed = models.awaitModel<AlbumScreenModel> {
+                    it.download?.message != null && it.download?.action?.label == "Download failed"
+                }
+                failed.download?.message shouldBe "The server doesn't have the file."
+                fixture.server.statuses.clear()
+                fixture.downloads.retryAudio(album.toAudioDownload().key)
+                models
+                    .awaitModel<AlbumScreenModel> { it.download?.action?.label == "Downloading 34%" }
+                    .download!!
+                    .action
+                    .onClick()
+                isOpened shouldBe true
+            }
+            val list = DownloadsScreenPresenter(fixture.downloads)
+            present({ list.model(DownloadsScreenProps {}) }) { models ->
+                val loading = models.awaitModel<DownloadsScreenModel> { it.audio.size == 1 }.audio.single()
+                loading.run { listOf(detail, statusText, canPlay) } shouldBe listOf("Artist", "Downloading · 0 of 1 files", false)
+                fixture.transfers.complete()
+                val model = models.awaitModel<DownloadsScreenModel> { it.audio.singleOrNull()?.canPlay == true }
+                model.audio.single().run { listOf(statusText, canRetry, shownProgress) } shouldBe listOf("1.5 GB", false, null)
+                model.onRemoveAudio(model.audio.single())
+                models.awaitModel<DownloadsScreenModel> { it.audio.isEmpty() }
+            }
+            withTimeout(5.seconds) { fixture.transfers.states.first { it.isNullOrEmpty() } }
         }
 
         test("every state is explained") {

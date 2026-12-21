@@ -59,15 +59,15 @@ class ProfileScreenPresenter(
         val serverUrl by client.core.serverUrlFlow.collectAsState()
         val newEpisodesCount by client.newEpisodes.unseenCount.collectAsState()
 
-        val downloadedItems by remember { downloads?.items ?: flowOf(null) }.collectAsState(null)
         val permissions by remember { client.user.permissions }.collectAsState(client.user.userPermissions())
+        val downloadCount by remember { downloads?.count ?: flowOf(0) }.collectAsState(0)
         val isLoggingOut by signOut.isRunning.collectAsState()
 
         return ProfileScreenModel(
             user = user,
             serverUrl = serverUrl,
             onSwitchProfileClicked = props.onSwitchProfileClicked,
-            downloadCount = downloadedItems.orEmpty().size,
+            downloadCount = downloadCount,
             isLoggingOut = isLoggingOut,
             onDownloadsClicked = if (downloads == null) null else props.onDownloadsClicked,
             onAccountClicked = props.onAccountClicked,

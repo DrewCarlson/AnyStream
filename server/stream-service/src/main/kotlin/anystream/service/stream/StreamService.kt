@@ -798,11 +798,16 @@ class StreamService(
         val access = queries.fetchAccess(userId, permissions)
         entries.filter { it.isValid }.sortedBy(PlaybackProgress::updatedAt).forEach { progress ->
             stateLock.withLock {
-                val mediaLink = queries.fetchMediaLink(progress.mediaLinkId, access)?.takeIf { it.mediaKind !in AUDIO_KINDS }
+                val mediaLink = queries.fetchMediaLink(progress.mediaLinkId, access)?.takeIf { it.mediaKind != MediaKind.MUSIC }
                 val metadataId = mediaLink?.metadataId ?: return@withLock
-                if (recorder.isKnown(userId, progress)) return@withLock
                 // Nothing can have been played in the future.
                 val updatedAt = minOf(progress.updatedAt + clockOffset, Clock.System.now())
+                if (mediaLink.mediaKind == MediaKind.AUDIOBOOK) {
+                    val position = progress.position.coerceIn(ZERO, progress.runtime)
+                    val startsBook = startsBook(position, progress.runtime)
+                    return@withLock queries.saveOfflineAudiobookPosition(mediaLink.id, userId, position, startsBook, updatedAt)
+                }
+                if (recorder.isKnown(userId, progress)) return@withLock
                 val state = PlaybackState(
                     id = PlaybackStateId(ObjectId.next()),
                     mediaLinkId = progress.mediaLinkId,
@@ -819,6 +824,12 @@ class StreamService(
             }
         }
     }
+
+    /** The files of a book can be shorter than the threshold. */
+    private fun startsBook(
+        position: Duration,
+        runtime: Duration,
+    ) = position.isPastThreshold() || position >= runtime / 2
 
     private suspend fun storeOffline(state: PlaybackState) {
         if (state.isComplete) {
@@ -844,8 +855,7 @@ class StreamService(
             session.state = session.state.copy(position = position, updatedAt = Clock.System.now())
             if (session.isAudiobook) {
                 val state = session.state
-                // The files of a book can be shorter than the threshold.
-                val startsBook = position.isPastThreshold() || position >= session.mediaFile.info.runtime / 2
+                val startsBook = startsBook(position, session.mediaFile.info.runtime)
                 queries.saveAudiobookPosition(state.mediaLinkId, state.userId, position, startsBook)
             }
             session.listening?.let { listenRecorder.update(it, session.state) }

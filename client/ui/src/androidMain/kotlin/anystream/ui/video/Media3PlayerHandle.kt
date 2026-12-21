@@ -233,6 +233,7 @@ class Media3PlayerHandle(
 
     /** Waits behind the current media in [player], or in [nextPlayer]. */
     private var nextSource: PlaybackSource? = null
+    private var isNextOffline = false
 
     /** Only for a crossfade. */
     private var nextPlayer: ExoPlayer? = null
@@ -508,14 +509,18 @@ class Media3PlayerHandle(
     ): Boolean {
         nextSource = source
         val mediaItem = createMediaItem(source)
+        val offlineSource = transfers?.createMediaSource(source.url, mediaItem)
+        isNextOffline = offlineSource != null
         if (crossfade > ZERO) {
             nextPlayer = createPlayer(pausesOthers = false).apply {
                 setPlaybackSpeed(appliedSpeed)
-                setMediaItem(mediaItem)
+                if (offlineSource == null) setMediaItem(mediaItem) else setMediaSource(offlineSource)
                 prepare()
             }
-        } else {
+        } else if (offlineSource == null) {
             player.addMediaItem(mediaItem)
+        } else {
+            player.addMediaSource(offlineSource)
         }
         return true
     }
@@ -526,6 +531,7 @@ class Media3PlayerHandle(
         nextSource = null
         player.removeMediaItem(0)
         beginSource(source)
+        isOffline = isNextOffline
         advanceToNext()
         checkTracks(player.currentTracks)
     }
@@ -544,6 +550,7 @@ class Media3PlayerHandle(
         fadingPlayer = oldPlayer
         player = newPlayer
         beginSource(source)
+        isOffline = isNextOffline
         advanceToNext()
         newPlayer.volume = 0f
         newPlayer.addListener(listener)

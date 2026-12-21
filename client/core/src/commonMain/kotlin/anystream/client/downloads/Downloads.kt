@@ -32,7 +32,9 @@ import anystream.models.SubtitleCues
 import anystream.models.SubtitleTrack
 import anystream.models.TrackChoice
 import anystream.models.UserId
+import anystream.models.UserListId
 import anystream.models.VideoQuality
+import anystream.models.api.AudiobookResponse
 import anystream.models.api.DownloadCheck
 import anystream.models.api.DownloadConversion
 import anystream.models.api.DownloadInfo
@@ -82,6 +84,7 @@ import kotlin.time.TimeSource
 private const val RECORD_FILE = "record.json"
 private const val PROGRESS_FILE = "progress.json"
 private const val SETTINGS_FILE = "settings.json"
+private const val AUDIO_FILE = "audio.json"
 
 /** For other apps and the system. */
 private const val RESERVED_BYTES = 500L * 1024 * 1024
@@ -121,6 +124,7 @@ class Downloads(
         val records: Map<MediaLinkId, DownloadRecord>,
         val progress: OfflineProgress,
         val settings: DownloadSettings,
+        val audio: List<AudioDownload> = emptyList(),
     ) {
         val hasUnsent: Boolean get() = progress.unsent.isNotEmpty() || records.values.any(DownloadRecord::hasUnsentTracks)
     }
@@ -142,17 +146,40 @@ class Downloads(
     /** By session, as a file can start again before its last one has ended. They are not removed meanwhile, except by the user. */
     private val playing = MutableStateFlow<Map<Deferred<Unit>, MediaLinkId>>(emptyMap())
 
-    /** See [inListOrder]. Null until it is known, and when nobody is signed in. */
+    /** Whose files the server is asked about. */
+    private val startingAudio = MutableStateFlow<Set<AudioDownload.Key>>(emptySet())
+
+    /** Movies and episodes, see [inListOrder]. Null until it is known, and when nobody is signed in. */
     val items: StateFlow<List<DownloadItem>?> =
         combine(content, transfers.states) { content, states ->
             if (content == null || states == null) {
                 null
             } else {
                 content.records.values
+                    .filter { it.audio == null }
                     .inListOrder()
                     .map { it.toItem(content, states) }
             }
         }.distinctUntilChanged().stateIn(scope, SharingStarted.Eagerly, null)
+
+    /** Albums, playlists and audiobooks, the last one that was added is first. Null like [items]. */
+    val audio: StateFlow<List<AudioDownloadItem>?> =
+        combine(content, transfers.states, startingAudio) { content, states, starting ->
+            if (content == null || states == null) {
+                null
+            } else {
+                val files = content.records.values
+                    .filter { it.audio != null }
+                    .map { it.toItem(content, states) }
+                content.audio.map { download ->
+                    val progress = download.book?.run { content.progress.books[book.id] }
+                    download.withProgress(progress).toItem(files, download.key in starting)
+                }
+            }
+        }.distinctUntilChanged().stateIn(scope, SharingStarted.Eagerly, null)
+
+    /** How many titles and playlists there are. */
+    val count: Flow<Int> get() = combine(items, audio) { items, audio -> items.orEmpty().size + audio.orEmpty().size }
 
     private val _positionsSent = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
@@ -293,7 +320,53 @@ class Downloads(
      */
     suspend fun sync(): Boolean {
         val userId = awaitContent()?.userId ?: return true
-        return trySending(userId) { syncNow(userId) }
+        val isDone = trySending(userId) { syncNow(userId) }
+        if (isDone) syncAudio(userId)
+        return isDone
+    }
+
+    /** @throws DownloadException with a message for the user, the files that work are downloaded nevertheless. */
+    suspend fun startAudio(download: AudioDownload) {
+        val userId = awaitContent()?.userId ?: throw DownloadException("Sign in to download.")
+        val book = download.book?.book
+        startingAudio.update { it + download.key }
+        change(userId) { content ->
+            content.copy(
+                audio = listOf(download.withProgress(null)) + content.audio.filterNot { it.key == download.key },
+                progress = if (book == null) content.progress else content.progress.withBook(book.id, book.progress),
+            )
+        }
+        downloadAudio(userId, download.key, isRetry = true)
+    }
+
+    /** Continue after a failure, or replace files by those that the server has now. */
+    suspend fun retryAudio(key: AudioDownload.Key) {
+        downloadAudio(awaitContent()?.userId ?: return, key, isRetry = true)
+    }
+
+    /** Files that belong to another album or playlist on this device stay. */
+    suspend fun removeAudio(key: AudioDownload.Key) =
+        runTask {
+            val userId = awaitContent()?.userId ?: return@runTask
+            change(userId) { content -> content.copy(audio = content.audio.filterNot { it.key == key }) }
+            removeUnusedAudio(userId)
+        }
+
+    /**
+     * A book of this device with the latest position, null when it isn't there. Other devices can have changed the
+     * position, but nobody waits long for a server that doesn't answer.
+     */
+    suspend fun openBook(bookId: MetadataId): AudiobookResponse? {
+        val userId = awaitContent()?.userId ?: return null
+        val key = AudioDownload.Key(AudioDownload.Kind.AUDIOBOOK, bookId.value)
+        if (contentOf(userId)?.findAudio(key) == null) return null
+        withTimeoutOrNull(REFRESH_TIMEOUT) {
+            trySending(userId) {
+                sendPlayed(userId)
+                refreshAudio(userId, key)
+            }
+        }
+        return contentOf(userId)?.run { findAudio(key)?.withProgress(progress.books[bookId])?.book }
     }
 
     /** @return false when there is no connection and something to send. */
@@ -354,15 +427,20 @@ class Downloads(
                 source.cancel()
             }
             try {
-                withTimeoutOrNull(REFRESH_TIMEOUT) { trySending(content.userId) { checkFiles(content.userId) } }
+                // The player for music and books says where to start.
+                if (record.audio == null) {
+                    withTimeoutOrNull(REFRESH_TIMEOUT) { trySending(content.userId) { checkFiles(content.userId) } }
+                }
                 if (choice != null) saveTracks(content.userId, mediaLinkId, choice)
                 val latest = contentOf(content.userId)?.progress?.findLatest(mediaLinkId)
                 val position = latest?.position ?: ZERO
                 initialState.complete(record.toPlaybackState(content.userId, position, latest?.updatedAt ?: clock.now()))
                 source.complete(createSource(key, record, choice))
-                record(content.userId, record, position, latestPosition, closeRequested)
+                val isMusic = record.audio != null && record.audio != AudioDownload.Kind.AUDIOBOOK
+                // Nobody continues a track.
+                if (isMusic) closeRequested.await() else record(content.userId, record, position, latestPosition, closeRequested)
                 playing.update { it - closeRequested }
-                syncOrRequest()
+                if (!isMusic) syncOrRequest()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
@@ -472,7 +550,7 @@ class Downloads(
         progress: PlaybackProgress,
     ) {
         try {
-            if (change(userId) { it.copy(progress = it.progress.with(progress)) }) return
+            if (change(userId) { it.copy(progress = it.progress.with(progress).withBooks(it.audio, progress)) }) return
             withContext(NonCancellable + background) {
                 contentLock.withLock {
                     // It is read again when the user is back.
@@ -492,6 +570,7 @@ class Downloads(
         title: DownloadTitle,
         quality: VideoQuality?,
         keptFor: MetadataId? = null,
+        audio: AudioDownload.Kind? = null,
     ) {
         require(SAFE_NAME.matches(userId.value) && SAFE_NAME.matches(mediaLinkId.value)) { "Not a file name: $mediaLinkId" }
         val existing = contentOf(userId)?.records?.get(mediaLinkId)
@@ -507,6 +586,7 @@ class Downloads(
                     HttpStatusCode.TooManyRequests -> "The server already converts many files for you. Try again later."
                     else -> "The server refused the download."
                 },
+                stopsOthers = e.response == null,
             )
         }
         val states = transfers.states.filterNotNull().first()
@@ -524,7 +604,7 @@ class Downloads(
         val replaced = existing?.keyOf(userId)?.takeIf { it != key }
         val available = transfers.freeSpace() + (replaced?.let { states[it]?.receivedBytes } ?: 0)
         if (available - missing - RESERVED_BYTES < info.size - (states[key]?.receivedBytes ?: 0)) {
-            throw DownloadException("There is not enough free space on this device.")
+            throw DownloadException("There is not enough free space on this device.", stopsOthers = true)
         }
         if (existing != null && replaced != null) deleteFiles(userId, existing)
         // Tracks mean the same only in the same file.
@@ -539,6 +619,7 @@ class Downloads(
             quality = quality,
             order = order.takeIf { info.conversion != null },
             keptFor = keptFor,
+            audio = audio ?: existing?.audio,
         )
         val isStored = change(userId, { writeRecord(userId, record) }) {
             it.copy(records = it.records + (mediaLinkId to record))
@@ -566,6 +647,109 @@ class Downloads(
         change(userId, { files.delete(pathOf(userId, record.mediaLinkId)) }) { it.copy(records = it.records - record.mediaLinkId) }
         transfers.remove(record.keyOf(userId))
     }
+
+    /** @param isRetry whether files that failed or were replaced are downloaded again, and not only those that are missing. */
+    private suspend fun downloadAudio(
+        userId: UserId,
+        key: AudioDownload.Key,
+        isRetry: Boolean,
+    ): Unit =
+        withContext(NonCancellable) {
+            startingAudio.update { it + key }
+            try {
+                var failure: DownloadException? = null
+                contentOf(userId)?.findAudio(key)?.mediaLinkIds.orEmpty().forEach { id ->
+                    try {
+                        // The user can do something else between the files of a long playlist.
+                        runTask { downloadAudioFile(userId, key, id, isRetry) }
+                    } catch (e: DownloadException) {
+                        if (e.stopsOthers) throw e
+                        if (failure == null) failure = e
+                    }
+                }
+                failure?.let { throw it }
+            } finally {
+                startingAudio.update { it - key }
+            }
+        }
+
+    private suspend fun downloadAudioFile(
+        userId: UserId,
+        key: AudioDownload.Key,
+        mediaLinkId: MediaLinkId,
+        isRetry: Boolean,
+    ) {
+        val content = contentOf(userId) ?: return
+        // It can have been removed meanwhile.
+        val download = content.findAudio(key)?.takeIf { mediaLinkId in it.mediaLinkIds } ?: return
+        val record = content.records[mediaLinkId]
+        if (record != null) {
+            val status = transfers.states.value
+                ?.get(record.keyOf(userId))
+                ?.status
+            val isFine = status != null && status !is DownloadStatus.Failed && !record.isOutdated
+            if (!isRetry || isFine) return
+        }
+        startDownload(userId, mediaLinkId, download.titleOf(mediaLinkId), quality = null, audio = key.kind)
+    }
+
+    /** Playlists change, and what a server has scanned later belongs to an album or book as well. */
+    private suspend fun syncAudio(userId: UserId) {
+        contentOf(userId)?.audio.orEmpty().map { it.key }.forEach { key ->
+            attempt("update an album, playlist or book") { runTask { refreshAudio(userId, key) } }
+            attempt("download missing files") { downloadAudio(userId, key, isRetry = false) }
+        }
+        runTask { removeUnusedAudio(userId, except = playing.value.values.toSet()) }
+    }
+
+    private suspend fun refreshAudio(
+        userId: UserId,
+        key: AudioDownload.Key,
+    ) {
+        val fresh = when (key.kind) {
+            AudioDownload.Kind.ALBUM -> client.music.getAlbum(MetadataId(key.id)).toAudioDownload()
+            AudioDownload.Kind.PLAYLIST -> client.musicPlaylists.get(UserListId(key.id)).toAudioDownload()
+            AudioDownload.Kind.AUDIOBOOK -> client.audiobooks.getBook(MetadataId(key.id)).toAudioDownload()
+        }
+        // The answer could be for another user.
+        if (client.user.authedUser()?.id != userId) return
+        val lost = contentOf(userId)?.findAudio(key)?.mediaLinkIds.orEmpty() - fresh.mediaLinkIds.toSet()
+        // While a disk of the server is disconnected, its files aren't there.
+        val missing = lost
+            .chunked(MAX_DOWNLOAD_ITEMS)
+            .flatMap { client.downloads.check(userId, it) }
+            .filter { it.isAllowed && it.version == null }
+            .map { it.mediaLinkId }
+            .toSet()
+        change(userId) { content ->
+            val current = content.findAudio(key) ?: return@change content
+            val updated = current.updatedBy(fresh, missing)
+            val book = fresh.book?.book
+            val ids = current.mediaLinkIds.toSet()
+            val isAhead = playing.value.values.any(ids::contains) || content.progress.unsent.any { it.mediaLinkId in ids }
+            content.copy(
+                audio = content.audio.map { if (it.key == key) updated else it },
+                progress = when {
+                    book == null || missing.isNotEmpty() || isAhead -> content.progress
+                    else -> content.progress.withBook(book.id, book.progress)
+                },
+            )
+        }
+    }
+
+    /** @param except what the player still needs. */
+    private suspend fun removeUnusedAudio(
+        userId: UserId,
+        except: Set<MediaLinkId> = emptySet(),
+    ) {
+        val content = contentOf(userId) ?: return
+        val used = content.audio.flatMap { it.mediaLinkIds }.toSet() + except
+        content.records.values
+            .filter { it.audio != null && it.mediaLinkId !in used }
+            .forEach { removeDownload(userId, it.mediaLinkId) }
+    }
+
+    private fun Content.findAudio(key: AudioDownload.Key): AudioDownload? = audio.find { it.key == key }
 
     /** The server deletes what nobody asks for after some days, too. */
     private suspend fun release(record: DownloadRecord): Boolean {
@@ -751,7 +935,10 @@ class Downloads(
         record: DownloadRecord,
         check: DownloadCheck,
     ) {
-        if (!check.isAllowed) return removeDownload(userId, record.mediaLinkId)
+        if (!check.isAllowed) {
+            change(userId) { content -> content.copy(audio = content.audio.mapNotNull { it.without(record.mediaLinkId) }) }
+            return removeDownload(userId, record.mediaLinkId)
+        }
         val isOutdated = check.version != null && check.version != record.info.originalVersion
         if (isOutdated != record.isOutdated) updateRecord(userId, record.mediaLinkId) { it.copy(isOutdated = isOutdated) }
         if (isOutdated || check.version == null) return
@@ -872,11 +1059,14 @@ class Downloads(
                         .associateBy { it.mediaLinkId },
                     progress = readProgress(userId),
                     settings = files.readJson<DownloadSettings>(settingsPathOf(userId)) ?: DownloadSettings(),
+                    audio = files.readJson<List<AudioDownload>>(audioPathOf(userId)).orEmpty(),
                 ).also { transfers.setKeepsEpisodes(it.settings.shows.isNotEmpty()) }
             }
         }
 
     private fun settingsPathOf(userId: UserId) = "$userId/$SETTINGS_FILE"
+
+    private fun audioPathOf(userId: UserId) = "$userId/$AUDIO_FILE"
 
     private fun readProgress(userId: UserId) = files.readJson<OfflineProgress>("$userId/$PROGRESS_FILE") ?: OfflineProgress()
 
@@ -932,6 +1122,7 @@ class Downloads(
                 val changed = update(current)
                 if (changed.progress != current.progress) writeProgress(userId, changed.progress)
                 if (changed.settings != current.settings) files.write(settingsPathOf(userId), json.encodeToString(changed.settings))
+                if (changed.audio != current.audio) files.write(audioPathOf(userId), json.encodeToString(changed.audio))
                 content.value = changed
                 true
             }

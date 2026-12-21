@@ -261,9 +261,9 @@ TVs have neither, they show the same titles in [their launcher](#continue-watchi
 
 ### Downloads
 
-Phones and tablets can keep movies and episodes to watch them without a connection. Open a title and choose
+Phones and tablets can keep movies, episodes, music and audiobooks to play them without a connection. Open a title and choose
 **Download** in the **More** menu. The page then shows how far it is, and leads to **Profile > Downloads**, where you play and delete what
-is on the device. When the server can't be reached, **Watch downloads** on the home screen leads there as well.
+is on the device. When the server can't be reached, **Open downloads** on the home screen leads there as well.
 
 - You get the original file with all of its audio tracks and text subtitles. Subtitles that are pictures need the server.
   So do [DVDs and Blu-rays](2-library-management.md#dvds-and-blu-rays), which can't be downloaded.
@@ -273,6 +273,11 @@ is on the device. When the server can't be reached, **Watch downloads** on the h
 - **Keep episodes on this device** in the **More** menu of a show always has the next 1, 3, 5 or 10 episodes on the device. Those that you have
   watched are deleted and replaced by the following ones. Episodes that you download yourself stay. Android looks for new
   ones about every 6 hours, on iPhones and iPads it happens when you open the app. Change it in **Profile > Downloads**.
+- Albums, music playlists and audiobooks are downloaded as a whole, from the menu on their page. A file that several of them
+  have is only there once. When you change a playlist, its download follows the next time that you open the app. Files that
+  the device can't play stay on the server, as sound isn't converted for downloads.
+- An audiobook continues where you stopped, on this or another device. Without a connection the player keeps your position
+  and sends it later. The speed is the one that the server had last. Music that you play from a download isn't in your statistics.
 - Downloads wait for Wi-Fi, unless you turn on **Download over mobile data**. They continue in the background and where
   they stopped, one after the other. The system can end them when you close the app from the list of recent apps, they
   continue when you open it again.
@@ -284,7 +289,7 @@ is on the device. When the server can't be reached, **Watch downloads** on the h
 - The app asks the server about its downloads whenever it is opened. It deletes titles that you may no longer see, and
   tells you when the server has a newer file. Downloads of titles that were removed from the server stay.
 
-TVs and the desktop app can't download. Music and audiobooks can't be downloaded.
+TVs and the desktop app can't download.
 
 ### Device Pairing
 

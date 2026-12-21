@@ -43,6 +43,17 @@ class UrlSessionTransfersTest {
     }
 
     @Test
+    fun audioFilesHaveTheirOwnTypes() {
+        fun extensionOf(text: String) = findFileExtension(text.encodeToByteArray())
+        assertEquals("mp4", findFileExtension(byteArrayOf(0, 0, 0, 28) + "ftypM4B ".encodeToByteArray()))
+        assertEquals("mp3", extensionOf("ID3\u0004\u0000\u0000\u0000\u0000\u0000\u0000\u0000\u0000"))
+        assertEquals("mp3", findFileExtension(byteArrayOf(0xFF.toByte(), 0xFB.toByte(), 0x90.toByte(), 0x64)))
+        assertEquals("flac", extensionOf("fLaC\u0000\u0000\u0000\u0022"))
+        assertEquals("wav", extensionOf("RIFF\u0000\u0000\u0000\u0000WAVE"))
+        assertEquals("aiff", extensionOf("FORM\u0000\u0000\u0000\u0000AIFF"))
+    }
+
+    @Test
     fun answersOfTheServerHaveAReason() {
         assertEquals(Failed.Reason.MISSING, findFailure(404))
         assertEquals(Failed.Reason.REPLACED, findFailure(409))

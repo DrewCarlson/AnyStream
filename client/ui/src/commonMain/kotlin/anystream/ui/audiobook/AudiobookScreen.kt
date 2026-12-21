@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -55,6 +54,7 @@ import anystream.presentation.audiobook.playedShare
 import anystream.presentation.audiobook.progressLabel
 import anystream.presentation.audiobook.seriesLabel
 import anystream.presentation.audiobook.summary
+import anystream.presentation.downloads.AudioDownloadModel
 import anystream.ui.components.MenuAction
 import anystream.ui.components.MenuGroup
 import anystream.ui.components.MessageBar
@@ -62,6 +62,8 @@ import anystream.ui.components.OverflowMenu
 import anystream.ui.components.RoundIconButton
 import anystream.ui.components.SectionHeader
 import anystream.ui.components.navigationBarHeight
+import anystream.ui.downloads.AudioDownloadState
+import anystream.ui.downloads.menuAction
 import anystream.ui.media.SecondaryTextColor
 import anystream.ui.media.contentWidth
 import anystream.ui.music.CoverHeader
@@ -98,7 +100,7 @@ internal fun AudiobookScreen(
             modifier = Modifier.contentWidth(),
             contentPadding = PaddingValues(bottom = Space.l + navigationBarHeight()),
         ) {
-            item(key = "book") { BookHeader(content, isInPlayer, onPlay, model.onFinishedChange, onGroupClick) }
+            item(key = "book") { BookHeader(content, isInPlayer, onPlay, model.onFinishedChange, onGroupClick, model.download) }
             content.overview?.ifBlank { null }?.let { overview ->
                 item(key = "overview") {
                     Text(overview, Modifier.scrollsWithKeys().padding(horizontal = screenMargin, vertical = Space.xs))
@@ -118,7 +120,11 @@ internal fun AudiobookScreen(
             }
         }
     }
-    MessageBar(model.message, model.onMessageShown, Modifier.align(Alignment.BottomCenter).padding(bottom = navigationBarHeight()))
+    MessageBar(
+        message = model.message ?: model.download?.message,
+        onDismiss = if (model.message == null) ({ model.download?.onMessageShown() }) else model.onMessageShown,
+        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = navigationBarHeight()),
+    )
 }
 
 @Composable
@@ -128,6 +134,7 @@ private fun BookHeader(
     onPlay: (book: AudiobookResponse, position: Duration?) -> Unit,
     onFinishedChange: (Boolean) -> Unit,
     onGroupClick: (AudiobookGroupKey) -> Unit,
+    download: AudioDownloadModel?,
 ) {
     val book = content.book
     val canPlay = content.parts.isNotEmpty()
@@ -158,16 +165,19 @@ private fun BookHeader(
                 isEnabled = canPlay,
             )
             // The player would store its own position again.
-            if (!isInPlayer) FinishedButtons(content, onFinishedChange)
+            val restart = if (isInPlayer) null else finishedButton(content, onFinishedChange)
+            OverflowMenu(listOf(MenuGroup(restart, download?.menuAction())))
         }
+        AudioDownloadState(download)
     }
 }
 
+/** @return what else can be done about the position, null for nothing. */
 @Composable
-private fun RowScope.FinishedButtons(
+private fun finishedButton(
     content: AudiobookResponse,
     onFinishedChange: (Boolean) -> Unit,
-) {
+): MenuAction? {
     val progress = content.book.progress
     val isFinished = progress?.isFinished == true
     RoundIconButton(
@@ -175,9 +185,8 @@ private fun RowScope.FinishedButtons(
         label = if (isFinished) "Mark as not started" else "Mark as finished",
         onClick = { onFinishedChange(!isFinished) },
     )
-    if (progress != null && !isFinished) {
-        OverflowMenu(listOf(MenuGroup(MenuAction("Mark as not started", Icons.Rounded.RestartAlt) { onFinishedChange(false) })))
-    }
+    if (progress == null || isFinished) return null
+    return MenuAction("Mark as not started", Icons.Rounded.RestartAlt) { onFinishedChange(false) }
 }
 
 @Composable

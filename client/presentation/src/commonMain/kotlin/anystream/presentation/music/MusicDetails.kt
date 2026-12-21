@@ -28,6 +28,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
 import anystream.client.AnyStreamClientException
+import anystream.client.downloads.Downloads
+import anystream.client.downloads.toAudioDownload
 import anystream.models.LibraryId
 import anystream.models.MetadataId
 import anystream.models.api.MusicAlbumResponse
@@ -37,6 +39,8 @@ import anystream.models.api.Notification
 import anystream.presentation.core.LastLoaded
 import anystream.presentation.core.Presenter
 import anystream.presentation.core.ScreenModel
+import anystream.presentation.downloads.AudioDownloadModel
+import anystream.presentation.downloads.produceAudioDownload
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -68,12 +72,16 @@ sealed interface MusicState<out T> {
 data class MusicDetailsProps(
     val id: MetadataId,
     val lastLoaded: LastLoaded = LastLoaded(),
+    /** Only albums can be downloaded. */
+    val onDownloadsClicked: () -> Unit = {},
 )
 
 data class AlbumScreenModel(
     val state: MusicState<MusicAlbumResponse>,
     val adding: AddToMusicPlaylistModel = AddToMusicPlaylistModel(),
     val mix: MusicMixModel = MusicMixModel(),
+    /** Null when it can't be downloaded. */
+    val download: AudioDownloadModel? = null,
 ) : ScreenModel
 
 data class ArtistScreenModel(
@@ -86,14 +94,19 @@ data class ArtistScreenModel(
 @Inject
 class AlbumScreenPresenter(
     private val client: AnyStreamClient,
+    private val downloads: Downloads? = null,
 ) : Presenter<MusicDetailsProps, AlbumScreenModel> {
     @Composable
-    override fun model(props: MusicDetailsProps) =
-        AlbumScreenModel(
-            loadDetails(client, props.id, props.lastLoaded, MusicAlbumResponse::libraryId) { client.music.getAlbum(props.id) },
+    override fun model(props: MusicDetailsProps): AlbumScreenModel {
+        val state = loadDetails(client, props.id, props.lastLoaded, MusicAlbumResponse::libraryId) { client.music.getAlbum(props.id) }
+        val content = (state as? MusicState.Loaded)?.content
+        return AlbumScreenModel(
+            state,
             produceAddToMusicPlaylist(client),
             produceMusicMix(client),
+            produceAudioDownload(downloads, content?.toAudioDownload(), props.onDownloadsClicked),
         )
+    }
 }
 
 @SingleIn(AppScope::class)

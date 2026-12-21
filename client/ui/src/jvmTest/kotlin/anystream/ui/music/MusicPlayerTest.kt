@@ -20,8 +20,16 @@ package anystream.ui.music
 import anystream.client.AnyStreamClient
 import anystream.client.SessionDataStore
 import anystream.client.SessionManager
+import anystream.client.downloads.AudioDownload
+import anystream.client.downloads.AudioDownloadItem
+import anystream.client.downloads.DownloadItem
+import anystream.client.downloads.DownloadRecord
+import anystream.client.downloads.DownloadStatus
+import anystream.client.downloads.DownloadTitle
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
+import anystream.models.PlaybackMethod
+import anystream.models.PlaybackSource
 import anystream.models.TrackLoudness
 import anystream.models.UserId
 import anystream.models.UserPublic
@@ -29,6 +37,7 @@ import anystream.models.api.Audiobook
 import anystream.models.api.AudiobookChapter
 import anystream.models.api.AudiobookPart
 import anystream.models.api.AudiobookResponse
+import anystream.models.api.DownloadInfo
 import anystream.models.api.MusicTrack
 import anystream.presentation.music.RepeatMode
 import anystream.presentation.player.SleepTime
@@ -141,6 +150,24 @@ class MusicPlayerTest :
                 player.togglePlaying()
                 state?.queue?.current?.title shouldBe "a"
                 handles.size shouldBe 1
+            }
+        }
+
+        test("a download plays the tracks that are on the device") {
+            Fixture().run {
+                val source = PlaybackSource("/file", "audio/mpeg", PlaybackMethod.DIRECT)
+                val files = tracks.drop(1).map { track ->
+                    val record = DownloadRecord(
+                        mediaLinkId = track.mediaLinkId,
+                        title = DownloadTitle(track.id, track.title),
+                        info = DownloadInfo("1", 1_000, 3.minutes, source),
+                        createdAt = Instant.fromEpochSeconds(0),
+                    )
+                    DownloadItem(record, DownloadStatus.Complete, progress = 1f, position = null)
+                }
+                val download = AudioDownload(AudioDownload.Key(AudioDownload.Kind.ALBUM, "album"), "Album", tracks = tracks)
+                player.playDownload(AudioDownloadItem(download, DownloadStatus.Running, progress = .6f, files))
+                state?.queue?.playOrder?.map { it.title } shouldBe listOf("b", "c")
             }
         }
 

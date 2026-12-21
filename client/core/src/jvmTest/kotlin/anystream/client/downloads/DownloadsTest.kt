@@ -85,7 +85,7 @@ import kotlin.time.Duration.Companion.seconds
 
 private const val GIB = 1024L * 1024 * 1024
 
-private class MemoryFiles : DownloadFiles {
+internal class MemoryFiles : DownloadFiles {
     val content = ConcurrentHashMap<String, String>()
 
     override fun list(directory: String) =
@@ -108,7 +108,7 @@ private class MemoryFiles : DownloadFiles {
     }
 }
 
-private class FakeTransfers : DownloadTransfers {
+internal class FakeTransfers : DownloadTransfers {
     override val capabilities: suspend () -> ClientCapabilities = { ClientCapabilities() }
     override val states = MutableStateFlow<Map<DownloadKey, TransferState>?>(emptyMap())
     override val allowsMobileData = MutableStateFlow(false)

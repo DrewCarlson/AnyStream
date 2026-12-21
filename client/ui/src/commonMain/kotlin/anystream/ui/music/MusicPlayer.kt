@@ -19,6 +19,8 @@ package anystream.ui.music
 
 import androidx.compose.runtime.Stable
 import anystream.client.AnyStreamClient
+import anystream.client.downloads.AudioDownloadItem
+import anystream.client.downloads.Downloads
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.api.AudiobookResponse
@@ -92,6 +94,7 @@ data class MusicProgress(
 class MusicPlayer(
     private val client: AnyStreamClient,
     dispatcher: CoroutineDispatcher = Dispatchers.Main,
+    private val downloads: Downloads? = null,
     private val createPlayer: (isBook: Boolean) -> PlayerHandle,
 ) {
     private val scope = CoroutineScope(dispatcher + SupervisorJob())
@@ -146,6 +149,12 @@ class MusicPlayer(
         tracks: List<MusicTrack>,
         startIndex: Int = 0,
     ) = start(MusicQueue.of(tracks, startIndex).copy(repeat = repeat))
+
+    /** The tracks that are on this device, or the book where the user is. */
+    fun playDownload(item: AudioDownloadItem) {
+        val book = item.download.book ?: return play(item.playableTracks)
+        continueBook(book.book.id, onFailure = { playBook(book) })
+    }
 
     fun shuffle(tracks: List<MusicTrack>) = start(MusicQueue.shuffled(tracks).copy(repeat = repeat))
 
@@ -209,7 +218,7 @@ class MusicPlayer(
         openJob?.cancel()
         openJob = scope.launch {
             val book = try {
-                client.audiobooks.getBook(bookId).takeIf { it.parts.isNotEmpty() }
+                (downloads?.openBook(bookId) ?: client.audiobooks.getBook(bookId)).takeIf { it.parts.isNotEmpty() }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Throwable) {

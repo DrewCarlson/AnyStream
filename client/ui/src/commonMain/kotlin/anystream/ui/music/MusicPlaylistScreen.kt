@@ -51,6 +51,8 @@ import anystream.ui.components.Skeleton
 import anystream.ui.components.SkeletonList
 import anystream.ui.components.icon
 import anystream.ui.components.navigationBarHeight
+import anystream.ui.downloads.AudioDownloadState
+import anystream.ui.downloads.menuAction
 import anystream.ui.media.contentWidth
 import anystream.ui.playlist.PlaylistOptions
 import anystream.ui.playlist.PlaylistPicker
@@ -88,6 +90,7 @@ internal fun MusicPlaylistScreen(
                         isFirst = loaded.tracks.isEmpty(),
                         onRename = model.onRename,
                         onDelete = model.onDelete,
+                        download = model.download?.menuAction(),
                     )
                 }
             }
@@ -112,6 +115,9 @@ internal fun MusicPlaylistScreen(
                             .padding(start = screenMargin, top = Space.xxs, end = screenEndMargin, bottom = Space.s),
                     )
                 }
+                if (model.download?.action?.isStarted == true) {
+                    item(key = "download") { AudioDownloadState(model.download, Modifier.padding(horizontal = screenMargin)) }
+                }
                 itemsIndexed(tracks, key = { _, track -> track.id.value }) { index, track ->
                     TrackRow(
                         track = track,
@@ -130,6 +136,7 @@ internal fun MusicPlaylistScreen(
             }
         }
         MusicMessage(model.message, model.onMessageShown)
+        MusicMessage(model.download?.message, onDismiss = { model.download?.onMessageShown() })
     }
 }
 

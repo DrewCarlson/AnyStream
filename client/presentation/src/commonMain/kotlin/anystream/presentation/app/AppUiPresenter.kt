@@ -329,7 +329,7 @@ class AppUiPresenter(
         val server = link.server
         if (server != null && server != currentServer?.toServerAddress()) {
             if (isSigningIn || (!isSignedIn && server == linkedServer)) return null
-            val downloadedItems by remember { downloads?.items ?: flowOf(null) }.collectAsState(null)
+            val downloadCount by remember { downloads?.count ?: flowOf(0) }.collectAsState(0)
             val isSigningOut by signOut.isRunning.collectAsState()
             return LinkPrompt(
                 server = server,
@@ -337,7 +337,7 @@ class AppUiPresenter(
                 onSwitchServer = { onSwitchServer(server) },
                 onOpenHere = if (isSignedIn) ({ deepLinks.finish(link, next = link.copy(server = null)) }) else null,
                 onDismiss = { deepLinks.finish(link) },
-                downloadCount = downloadedItems.orEmpty().size,
+                downloadCount = downloadCount,
                 isSigningOut = isSigningOut,
             )
         }
@@ -410,7 +410,9 @@ class AppUiPresenter(
             }
 
             is Routes.Album -> {
-                albumScreenPresenter.model(MusicDetailsProps(route.albumId, lastLoaded))
+                albumScreenPresenter.model(
+                    MusicDetailsProps(route.albumId, lastLoaded, onDownloadsClicked = { router.pushRoute(Routes.Downloads) }),
+                )
             }
 
             is Routes.Artist -> {
@@ -418,7 +420,9 @@ class AppUiPresenter(
             }
 
             is Routes.Audiobook -> {
-                audiobookScreenPresenter.model(AudiobookScreenProps(route.bookId, lastLoaded))
+                audiobookScreenPresenter.model(
+                    AudiobookScreenProps(route.bookId, lastLoaded, onDownloadsClicked = { router.pushRoute(Routes.Downloads) }),
+                )
             }
 
             is Routes.AudiobookGroup -> {
@@ -518,6 +522,7 @@ class AppUiPresenter(
                         playlistId = route.playlistId,
                         lastLoaded = lastLoaded,
                         onDeleted = { router.replaceStack(listOf(Routes.Home, Routes.MusicPlaylists)) },
+                        onDownloadsClicked = { router.pushRoute(Routes.Downloads) },
                     ),
                 )
             }

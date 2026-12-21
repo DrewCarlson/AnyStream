@@ -264,6 +264,14 @@ class StreamServiceQueriesJooq(
             false
         }
 
+    override suspend fun saveOfflineAudiobookPosition(
+        mediaLinkId: MediaLinkId,
+        userId: UserId,
+        position: Duration,
+        startsBook: Boolean,
+        playedAt: Instant,
+    ) = audiobookDao.saveOfflinePosition(userId, mediaLinkId, position, startsBook, playedAt)
+
     override suspend fun fetchLastDecision(
         userId: UserId,
         titleIds: List<MetadataId>,

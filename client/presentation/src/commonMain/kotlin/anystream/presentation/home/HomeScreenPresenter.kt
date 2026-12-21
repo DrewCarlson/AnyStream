@@ -123,8 +123,8 @@ class HomeScreenPresenter(
             }
 
             LoadState.Failed -> {
-                val downloadedItems by remember { downloads?.items ?: flowOf(null) }.collectAsState(null)
-                HomeScreenModel.LoadingFailed(onRetry, props.onDownloadsClicked.takeUnless { downloadedItems.isNullOrEmpty() })
+                val downloadCount by remember { downloads?.count ?: flowOf(0) }.collectAsState(0)
+                HomeScreenModel.LoadingFailed(onRetry, props.onDownloadsClicked.takeIf { downloadCount > 0 })
             }
 
             is LoadState.Loaded -> {

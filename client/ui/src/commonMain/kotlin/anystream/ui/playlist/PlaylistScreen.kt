@@ -275,12 +275,13 @@ internal fun PlaylistOptions(
     onRename: (name: String) -> Unit,
     onDelete: () -> Unit,
     homePin: HomePin? = null,
+    download: MenuAction? = null,
 ) {
     var isRenaming by remember { mutableStateOf(false) }
     var isDeleting by remember { mutableStateOf(false) }
     OverflowMenu(
         groups = listOf(
-            MenuGroup(MenuAction("Rename", Icons.Rounded.Edit) { isRenaming = true }, homePin?.menuAction()),
+            MenuGroup(MenuAction("Rename", Icons.Rounded.Edit) { isRenaming = true }, homePin?.menuAction(), download),
             MenuGroup(MenuAction("Delete", Icons.Rounded.Delete, isDestructive = true) { isDeleting = true }),
         ),
         label = "Playlist options",

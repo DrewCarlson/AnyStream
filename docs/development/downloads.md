@@ -70,6 +70,22 @@ On Android, `KeepEpisodesJobService` syncs every 6 hours, also when the app isn'
 system lets it, which is some minutes. The job ends with a restart of the device until the app is opened. On iOS it only
 happens when the app is opened.
 
+## Albums, playlists and audiobooks
+
+An `AudioDownload` has the tracks or the book as the server described them, in `{user}/audio.json`. Its files are records like
+those of videos, with `audio` set, so that the transfers, the space, access and new versions work the same. Several can use a
+file, which is removed with the last one of them.
+
+- `Downloads.startAudio` asks for one file after the other and lets other tasks run in between. What is missing is asked for
+  again by the next `sync`, for example when the app was closed meanwhile.
+- `sync` also loads the album, playlist or book again. Files that the server lists no longer are removed, unless
+  `POST /check` has no version for them, as a disk of the server can be disconnected.
+- The player for music asks `Downloads` for each file like the one for videos, and streams what isn't there. Tracks have no
+  position, and playing them offline isn't reported to the server.
+- The position in a book is part of `progress.json`. `/api/stream/progress` gets the file and the position in it like for a
+  video, and `AudiobookDao.saveOfflinePosition` stores it unless the book was changed later. `Downloads.openBook` sends what is
+  left, and uses the position of the server afterwards.
+
 ## Positions
 
 An entry of `/api/stream/progress` is one time that something was played. It is identified by the user, the media link and
@@ -97,6 +113,6 @@ An entry of `/api/stream/progress` is one time that something was played. It is 
 - A session can't change its networks, so there is one for Wi-Fi and one for all. Changing the setting moves the transfers.
 - The header of the session is part of the request that the system stores. When it is refused, the next attempt starts
   with a new request.
-- Files are `media/{user}/{media link}/{version}.mp4` or `.mov` in the application support directory, without a backup.
+- Files are `media/{user}/{media link}/{version}.mp4`, or with another extension, in the application support directory, without a backup.
   AVPlayer believes the extension, so it is chosen by the content. What was received of an interrupted file is in `.resume`.
 - Nothing can wait for a connection. Positions are sent when the app is opened.

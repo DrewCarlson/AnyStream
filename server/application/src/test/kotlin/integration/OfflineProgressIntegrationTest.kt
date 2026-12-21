@@ -17,9 +17,11 @@
  */
 package anystream.integration
 
+import anystream.db.AudiobookDao
 import anystream.db.MediaLinkDao
 import anystream.db.PlaybackHistoryDao
 import anystream.db.PlaybackStatesDao
+import anystream.db.TagsDao
 import anystream.db.TestLibrary
 import anystream.db.WatchedMediaDao
 import anystream.models.ContentAccess
@@ -231,6 +233,40 @@ class OfflineProgressIntegrationTest :
                     }.body<List<DownloadCheck>>()
                 checks.map { it.isAllowed } shouldBe listOf(false, false, true)
                 checks.map { it.playbackState?.position } shouldBe listOf(null, null, 40.minutes)
+            }
+        }
+
+        test("the position in an audiobook counts for all of its files and never replaces a newer one") {
+            offlineTest {
+                val book = library.addAudiobook("book", files = 2)
+                val dao = AudiobookDao(server.db, TagsDao(server.db), MediaLinkDao(server.db))
+
+                suspend fun content() = dao.find(book, ContentAccess.All, user)!!
+                val (first, second) = content().parts.map { it.mediaLinkId }
+
+                fun listened(
+                    file: MediaLinkId,
+                    position: Duration,
+                    updatedAt: Instant,
+                ) = entry(position, updatedAt, file = file).copy(runtime = 60.minutes)
+
+                // Nobody has started it yet.
+                send(listened(first, 5.seconds, now - 5.hours))
+                content().book.progress.shouldBeNull()
+
+                val played = arrayOf(listened(second, 5.seconds, now - 3.hours), listened(first, 60.minutes, now - 4.hours))
+                repeat(2) {
+                    send(*played)
+                    content().book.progress!!.position shouldBe 60.minutes + 5.seconds
+                }
+                send(listened(first, 10.minutes, now - 4.hours))
+                content().book.progress!!.position shouldBe 60.minutes + 5.seconds
+                history().shouldBeEmpty()
+
+                // The user has decided something else on another device.
+                dao.setFinished(user, book, isFinished = false)
+                send(listened(second, 30.minutes, now - 2.hours))
+                content().book.progress.shouldBeNull()
             }
         }
 

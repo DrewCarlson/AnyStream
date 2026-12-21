@@ -25,6 +25,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
+import anystream.client.downloads.Downloads
+import anystream.client.downloads.toAudioDownload
 import anystream.client.util.CommandFeedback
 import anystream.models.MetadataId
 import anystream.models.UserListId
@@ -35,6 +37,8 @@ import anystream.models.asFriendlyString
 import anystream.presentation.core.LastLoaded
 import anystream.presentation.core.Presenter
 import anystream.presentation.core.ScreenModel
+import anystream.presentation.downloads.AudioDownloadModel
+import anystream.presentation.downloads.produceAudioDownload
 import anystream.presentation.media.PlaylistEdit
 import anystream.presentation.playlist.ListEdits
 import anystream.presentation.playlist.PlaylistPickerModel
@@ -59,6 +63,8 @@ data class MusicPlaylistScreenModel(
     val onEdit: (trackId: MetadataId, edit: PlaylistEdit) -> Unit = { _, _ -> },
     val onRename: (name: String) -> Unit = {},
     val onDelete: () -> Unit = {},
+    /** Null when it can't be downloaded. */
+    val download: AudioDownloadModel? = null,
     /** Something that failed. */
     val message: String? = null,
     val onMessageShown: () -> Unit = {},
@@ -68,6 +74,7 @@ data class MusicPlaylistScreenProps(
     val playlistId: UserListId,
     val lastLoaded: LastLoaded = LastLoaded(),
     val onDeleted: () -> Unit = {},
+    val onDownloadsClicked: () -> Unit = {},
 )
 
 /** Lets the user add a track, album or artist to a playlist. */
@@ -93,6 +100,7 @@ class MusicPlaylistsScreenPresenter(
 @Inject
 class MusicPlaylistScreenPresenter(
     private val client: AnyStreamClient,
+    private val downloads: Downloads? = null,
 ) : Presenter<MusicPlaylistScreenProps, MusicPlaylistScreenModel> {
     @Composable
     override fun model(props: MusicPlaylistScreenProps): MusicPlaylistScreenModel = key(props.playlistId) { producePlaylist(props) }
@@ -125,6 +133,7 @@ class MusicPlaylistScreenPresenter(
                     }
                 }
             },
+            download = produceAudioDownload(downloads, shown.toAudioDownload(), props.onDownloadsClicked),
             message = edits.message,
             onMessageShown = { edits.message = null },
         )

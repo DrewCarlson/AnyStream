@@ -312,6 +312,32 @@ class AudiobookDao(
         return true
     }
 
+    /**
+     * Remember where the user was in the book without a connection, unless something was changed about it later.
+     *
+     * @param startsBook see [savePosition].
+     */
+    suspend fun saveOfflinePosition(
+        userId: UserId,
+        fileId: MediaLinkId,
+        position: Duration,
+        startsBook: Boolean,
+        playedAt: Instant,
+    ) {
+        val bookId = mediaLinkDao.findById(fileId)?.metadataId ?: return
+        val stored = findStates(userId, listOf(bookId))[bookId]
+        if (stored?.fileId == null && !startsBook) return
+        if (stored == null) return insert(userId, bookId, fileId, position, USUAL_SPEED, playedAt)
+        if (stored.updatedAt >= playedAt) return
+        db
+            .update(AUDIOBOOK_STATE)
+            .set(AUDIOBOOK_STATE.MEDIA_LINK_ID, fileId)
+            .set(AUDIOBOOK_STATE.POSITION, position)
+            .set(AUDIOBOOK_STATE.UPDATED_AT, playedAt)
+            .where(AUDIOBOOK_STATE.USER_ID.eq(userId), AUDIOBOOK_STATE.METADATA_ID.eq(bookId))
+            .awaitFirstOrNull()
+    }
+
     suspend fun saveSpeed(
         userId: UserId,
         bookId: MetadataId,
@@ -349,6 +375,7 @@ class AudiobookDao(
         fileId: MediaLinkId?,
         position: Duration,
         speed: Int,
+        updatedAt: Instant = Clock.System.now(),
     ) {
         db
             .insertInto(AUDIOBOOK_STATE)
@@ -357,7 +384,7 @@ class AudiobookDao(
             .set(AUDIOBOOK_STATE.MEDIA_LINK_ID, fileId)
             .set(AUDIOBOOK_STATE.POSITION, position)
             .set(AUDIOBOOK_STATE.SPEED, speed)
-            .set(AUDIOBOOK_STATE.UPDATED_AT, Clock.System.now())
+            .set(AUDIOBOOK_STATE.UPDATED_AT, updatedAt)
             .onConflictDoNothing()
             .awaitFirstOrNull()
     }

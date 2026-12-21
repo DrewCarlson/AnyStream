@@ -55,6 +55,7 @@ class DownloadsScreenPresenter(
         val downloads = downloads ?: return DownloadsScreenModel(items = emptyList())
         val scope = rememberCoroutineScope()
         val items by downloads.items.collectAsState()
+        val audio by downloads.audio.collectAsState()
         val allowsMobileData by remember { downloads.allowsMobileData }.collectAsState(false)
         val quality by remember { downloads.quality }.collectAsState(null)
         val keptShows by remember { downloads.keptShows }.collectAsState(emptyList())
@@ -80,6 +81,9 @@ class DownloadsScreenPresenter(
             onPlay = props.onPlay,
             onRemove = { item -> scope.launchDownloadTask({ message = it }) { downloads.remove(item.mediaLinkId) } },
             onRetry = { item -> scope.launchDownloadTask({ message = it }) { downloads.retry(item.mediaLinkId) } },
+            audio = audio.orEmpty(),
+            onRemoveAudio = { item -> scope.launchDownloadTask({ message = it }) { downloads.removeAudio(item.key) } },
+            onRetryAudio = { item -> scope.launchDownloadTask({ message = it }) { downloads.retryAudio(item.key) } },
             message = message,
             onMessageShown = { message = null },
         )

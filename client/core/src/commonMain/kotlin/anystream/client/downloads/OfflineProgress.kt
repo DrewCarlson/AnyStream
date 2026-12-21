@@ -18,7 +18,9 @@
 package anystream.client.downloads
 
 import anystream.models.MediaLinkId
+import anystream.models.MetadataId
 import anystream.models.PlaybackState
+import anystream.models.api.AudiobookProgress
 import anystream.models.api.DownloadCheck
 import anystream.models.api.PlaybackProgress
 import kotlinx.serialization.Serializable
@@ -47,6 +49,8 @@ internal data class OfflineProgress(
     val entries: List<Entry> = emptyList(),
     /** Of the server when it was asked last. */
     val positions: Map<MediaLinkId, Position> = emptyMap(),
+    /** In the books on this device. */
+    val books: Map<MetadataId, AudiobookProgress> = emptyMap(),
 ) {
     /** @param isSent it is kept for a while as it can continue. */
     @Serializable

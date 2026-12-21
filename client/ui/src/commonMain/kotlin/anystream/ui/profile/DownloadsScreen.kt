@@ -58,14 +58,19 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import anystream.client.downloads.AudioDownloadItem
 import anystream.client.downloads.DownloadItem
 import anystream.client.downloads.DownloadStatus
+import anystream.models.MetadataId
 import anystream.presentation.downloads.DownloadsScreenModel
+import anystream.presentation.downloads.canPlay
 import anystream.presentation.downloads.canRetry
+import anystream.presentation.downloads.detail
 import anystream.presentation.downloads.downloadQualityOptions
 import anystream.presentation.downloads.formatBytes
 import anystream.presentation.downloads.keepEpisodesOptions
 import anystream.presentation.downloads.label
+import anystream.presentation.downloads.shownProgress
 import anystream.presentation.downloads.statusText
 import anystream.ui.components.EmptyState
 import anystream.ui.components.MediaImage
@@ -88,14 +93,22 @@ import anystream.ui.util.scrollsWithKeys
 import anystream.ui.util.takesFocus
 import kotlinx.coroutines.launch
 
+/** What the user wants to delete. */
+private class Removal(
+    val label: String,
+    val onConfirm: () -> Unit,
+)
+
 @Composable
 internal fun DownloadsScreen(
     model: DownloadsScreenModel,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onPlayAudio: (AudioDownloadItem) -> Unit = {},
 ) {
     val items = model.items
-    var removed by remember { mutableStateOf<DownloadItem?>(null) }
+    val count = items.orEmpty().size + model.audio.size
+    var removed by remember { mutableStateOf<Removal?>(null) }
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     Box(modifier.fillMaxSize()) {
@@ -105,12 +118,12 @@ internal fun DownloadsScreen(
                 onBackClick = onBackClick,
                 subtitle = model.freeSpace.takeIf { it > 0 }?.let { "${formatBytes(it)} free on this device" },
             ) {
-                if (!items.isNullOrEmpty()) {
+                if (count > 0) {
                     // They are below all downloads.
                     RoundIconButton(
                         icon = Icons.Rounded.Settings,
                         label = "Download settings",
-                        onClick = { scope.launch { listState.animateScrollToItem(items.size) } },
+                        onClick = { scope.launch { listState.animateScrollToItem(count) } },
                         isFilled = false,
                     )
                 }
@@ -123,9 +136,9 @@ internal fun DownloadsScreen(
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(bottom = Space.l + navigationBarHeight()),
                 ) {
-                    if (items.isEmpty()) {
+                    if (count == 0) {
                         item(key = "empty") {
-                            EmptyState("Download movies and episodes on their page to watch them offline.", Icons.Rounded.Download)
+                            EmptyState("Download videos, music and audiobooks on their page to play them offline.", Icons.Rounded.Download)
                         }
                     }
                     items(items, key = { it.mediaLinkId.value }, contentType = { "download" }) { item ->
@@ -133,8 +146,17 @@ internal fun DownloadsScreen(
                             item = item,
                             onPlay = { model.onPlay(item.mediaLinkId) },
                             onRetry = { model.onRetry(item) },
-                            onRemove = { removed = item },
+                            onRemove = { removed = Removal(item.record.title.label) { model.onRemove(item) } },
                             isFirst = item === items.first(),
+                        )
+                    }
+                    items(model.audio, key = { "${it.key.kind} ${it.key.id}" }, contentType = { "download" }) { item ->
+                        AudioDownloadRow(
+                            item = item,
+                            onPlay = { onPlayAudio(item) },
+                            onRetry = { model.onRetryAudio(item) },
+                            onRemove = { removed = Removal(item.download.name) { model.onRemoveAudio(item) } },
+                            isFirst = items.isEmpty() && item === model.audio.first(),
                         )
                     }
                     item(key = "settings") { DownloadSettings(model) }
@@ -144,21 +166,21 @@ internal fun DownloadsScreen(
         }
         MessageBar(model.message, model.onMessageShown, Modifier.align(Alignment.BottomCenter))
     }
-    removed?.let { item ->
+    removed?.let { removal ->
         val focusManager = LocalFocusManager.current
         val keyFocus = LocalKeyFocus.current
         AlertDialog(
             onDismissRequest = { removed = null },
             modifier = Modifier.arrowKeys(),
             title = { Text("Delete download?") },
-            text = { Text("${item.record.title.label} is deleted from this device. It stays on the server.") },
+            text = { Text("${removal.label} is deleted from this device. It stays on the server.") },
             confirmButton = {
                 TextButton(
                     onClick = {
                         removed = null
                         // Its row would lose the focus.
                         if (keyFocus.isShown && !focusManager.moveFocus(FocusDirection.Down)) focusManager.moveFocus(FocusDirection.Up)
-                        model.onRemove(item)
+                        removal.onConfirm()
                     },
                 ) { Text("Delete") }
             },
@@ -218,6 +240,64 @@ private fun DownloadRow(
 ) {
     val title = item.record.title
     val isComplete = item.status == DownloadStatus.Complete
+    val position = item.position
+    DownloadRow(
+        label = title.label,
+        name = title.name,
+        detail = title.episode?.label,
+        status = item.statusText,
+        progress = if (isComplete) position?.let { (it / item.record.info.runtime).toFloat() } else item.progress,
+        imageId = title.episode?.showId ?: title.mediaId,
+        isSquare = false,
+        canPlay = isComplete,
+        canRetry = item.canRetry,
+        onPlay = onPlay,
+        onRetry = onRetry,
+        onRemove = onRemove,
+        isFirst = isFirst,
+    )
+}
+
+@Composable
+private fun AudioDownloadRow(
+    item: AudioDownloadItem,
+    onPlay: () -> Unit,
+    onRetry: () -> Unit,
+    onRemove: () -> Unit,
+    isFirst: Boolean,
+) = DownloadRow(
+    label = item.download.name,
+    name = item.download.name,
+    detail = item.detail,
+    status = item.statusText,
+    progress = item.shownProgress,
+    imageId = item.download.coverId,
+    isSquare = true,
+    canPlay = item.canPlay,
+    canRetry = item.canRetry,
+    onPlay = onPlay,
+    onRetry = onRetry,
+    onRemove = onRemove,
+    isFirst = isFirst,
+)
+
+/** @param label for the buttons, which are read without the rest. */
+@Composable
+private fun DownloadRow(
+    label: String,
+    name: String,
+    detail: String?,
+    status: String,
+    progress: Float?,
+    imageId: MetadataId?,
+    isSquare: Boolean,
+    canPlay: Boolean,
+    canRetry: Boolean,
+    onPlay: () -> Unit,
+    onRetry: () -> Unit,
+    onRemove: () -> Unit,
+    isFirst: Boolean,
+) {
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -226,7 +306,7 @@ private fun DownloadRow(
             modifier = Modifier
                 .weight(1f)
                 .then(
-                    if (isComplete) {
+                    if (canPlay) {
                         Modifier
                             .keepsFocus(isFirst)
                             .clip(Corners.small)
@@ -239,47 +319,44 @@ private fun DownloadRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val imageProvider = LocalImageProvider.current
-            val imageId = title.episode?.showId ?: title.mediaId
             MediaImage(
-                urls = remember(imageId) { listOf(imageProvider.url("poster", imageId, 300)) },
+                urls = remember(imageId) { listOfNotNull(imageId?.let { imageProvider.url("poster", it, 300) }) },
                 title = "",
-                modifier = Modifier.size(width = 48.dp, height = 72.dp).clip(Corners.small),
+                modifier = Modifier.size(width = 48.dp, height = if (isSquare) 48.dp else 72.dp).clip(Corners.small),
             )
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xxs)) {
                 Text(
-                    text = title.name,
+                    text = name,
                     style = MaterialTheme.typography.titleMedium,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                title.episode?.let {
+                detail?.let {
                     Text(
-                        text = it.label,
+                        text = it,
                         style = MaterialTheme.typography.bodyMedium,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
                 Text(
-                    text = item.statusText,
+                    text = status,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                val position = item.position
                 // The text tells it already.
-                val progress = if (isComplete) position?.let { (it / item.record.info.runtime).toFloat() } else item.progress
                 progress?.let { WatchedProgress(it, Modifier.clearAndSetSemantics {}) }
             }
         }
-        if (item.canRetry) {
+        if (canRetry) {
             IconButton(onClick = onRetry) {
-                Icon(Icons.Rounded.Refresh, contentDescription = "Download ${title.label} again")
+                Icon(Icons.Rounded.Refresh, contentDescription = "Download $label again")
             }
         }
         IconButton(onClick = onRemove) {
             Icon(
                 Icons.Rounded.Delete,
-                contentDescription = "Delete download of ${title.label}",
+                contentDescription = "Delete download of $label",
                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }

@@ -144,6 +144,8 @@ data class DownloadRecord(
     val order: String? = null,
     /** The show that it was downloaded for, see [KeptShow]. Null when the user wanted this file. */
     val keptFor: MetadataId? = null,
+    /** Null for videos. The file then belongs to every [AudioDownload] that has it. */
+    val audio: AudioDownload.Kind? = null,
 )
 
 internal fun TrackChoice.with(newer: TrackChoice) = TrackChoice(newer.audioTrack ?: audioTrack, newer.subtitleTrack ?: subtitleTrack)
@@ -234,4 +236,6 @@ data class DownloadItem(
 /** The user can do something about it, [message] says what. */
 class DownloadException(
     override val message: String,
+    /** Whether other files would fail, too. */
+    val stopsOthers: Boolean = false,
 ) : Exception(message)

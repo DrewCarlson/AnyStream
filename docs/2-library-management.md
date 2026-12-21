@@ -392,7 +392,8 @@ The player goes 30 seconds back or forward, to the next or previous chapter, and
 speed is remembered for each book. The sleep timer pauses after some time or at the end of the chapter. Listening goes on
 in the background like music, and the lock screen and headphones skip 30 seconds instead of a whole file.
 
-Audiobooks can't be downloaded or added to playlists, and don't show up in the history.
+Audiobooks can be [downloaded](3-clients-and-mobile.md#downloads) in the apps. They can't be added to playlists, and don't show up in
+the history.
 
 ### Books and Comics
 

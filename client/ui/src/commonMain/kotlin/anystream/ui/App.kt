@@ -521,6 +521,7 @@ private fun DisplayScreenModel(
                 modifier = Modifier
                     .padding(topPadding)
                     .consumeWindowInsets(topPadding),
+                onPlayAudio = musicPlayer::playDownload,
                 onBackClick = { appUiModel.goBack() },
             )
         }
