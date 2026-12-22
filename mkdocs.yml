@@ -31,6 +31,12 @@ markdown_extensions:
       emoji_index: !!python/name:material.extensions.emoji.twemoji
       emoji_generator: !!python/name:material.extensions.emoji.to_svg
 
+exclude_docs: |
+  /hooks/
+
+hooks:
+  - docs/hooks/api_reference.py
+
 plugins:
   - search
   - mike
@@ -62,6 +68,7 @@ nav:
   - Connecting qBittorrent: 4-connecting-qbittorrent.md
   - OIDC Authentication: 5-oidc-authentication.md
   - API Keys and Webhooks: 8-api-and-webhooks.md
+  - API Reference: 10-api-reference.md
   - Plugins: 9-plugins.md
   - Development:
     - Documentation: development/documentation.md

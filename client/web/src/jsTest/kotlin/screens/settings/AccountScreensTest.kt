@@ -385,6 +385,7 @@ class AccountScreensTest {
             composition = renderComposable(root) { FakeApp(server.client, FakeRouter()) { AccountSection() } }
             waitUntil { root.all("ul[aria-label='API keys'] li").size == 1 }
             assertContains(root.textContent.orEmpty(), "Read only · Never used")
+            assertEquals(1, root.all("a[href$='/api/openapi.json']").size)
 
             root.all("button").single { it.textContent == "Create a key" }.click()
             waitUntil { root.all("input[maxlength='64']").isNotEmpty() }

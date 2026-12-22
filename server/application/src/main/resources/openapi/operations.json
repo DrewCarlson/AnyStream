@@ -1,0 +1,1264 @@
+{
+  "internal": {
+    "/api/ws/**": "WebSockets of the apps, which can't be used with a key",
+    "/api/dlna/**": "DLNA, whose own standard describes it",
+    "/api/users/oidc/**": "The login of the identity provider in a browser",
+    "GET /api/users/session/adopt": "The login of a page that another one has opened",
+    "/api/stream/{mediaLinkId}/hls/**": "Addresses that a started playback has in its answer",
+    "/api/stream/{mediaLinkId}/dash/**": "Addresses that a started playback has in its answer",
+    "/api/stream/{mediaLinkId}/subtitles/**": "Addresses that a started playback has in its answer",
+    "/api/stream/{mediaLinkId}/direct/**": "Addresses that a started playback has in its answer",
+    "GET /api/podcasts/episodes/{episodeId}/{name}": "Addresses that a started playback has in its answer",
+    "/api/books/content/**": "Addresses that an opened book has in its answer",
+    "/rest/**": "The OpenSubsonic API of music apps, whose own documentation describes it",
+    "GET /opds": "The OPDS catalog of reading apps, whose own standard describes it",
+    "/opds/**": "The OPDS catalog of reading apps, whose own standard describes it"
+  },
+  "groups": {
+    "Server": {
+      "GET /api/health": {
+        "summary": "Whether the server and its database work, with the status 200 or 503",
+        "response": "text/plain"
+      },
+      "GET /api/openapi.json": {
+        "summary": "This description of the API",
+        "response": "application/json"
+      }
+    },
+    "Home": {
+      "GET /api/home": {
+        "summary": "Everything on the home screen",
+        "response": "HomeResponse"
+      },
+      "GET /api/home/watching": {
+        "summary": "What the user currently watches",
+        "response": "CurrentlyWatching"
+      },
+      "GET /api/home/popular": {
+        "summary": "Popular titles, always empty for now",
+        "response": "Popular"
+      },
+      "GET /api/home/random": {
+        "summary": "A random title that the user hasn't watched, or that fits to the filters",
+        "query": {
+          "libraryId": "string: Of this library, otherwise of all movies and shows"
+        },
+        "queryModel": "LibraryQuery",
+        "response": "RandomTitle"
+      },
+      "GET /api/home/layout": {
+        "summary": "The rows of the home screen in their order",
+        "response": "HomeLayout"
+      },
+      "PUT /api/home/layout": {
+        "summary": "Change the order of the rows and which are shown",
+        "body": "HomeLayout",
+        "response": "HomeLayout"
+      },
+      "PUT /api/home/rows/{rowId}": {
+        "summary": "Add a collection or playlist to the home screen"
+      },
+      "DELETE /api/home/rows/{rowId}": {
+        "summary": "Remove a collection or playlist from the home screen"
+      }
+    },
+    "Libraries": {
+      "GET /api/library": {
+        "summary": "The libraries that the user can see",
+        "response": "List<Library>"
+      },
+      "GET /api/library/{libraryId}": {
+        "summary": "The titles of a movie or TV library",
+        "query": {
+          "includeLinks": "boolean: Also their files",
+          "limit": "integer: The most to return, 0 for all",
+          "offset": "integer: How many to skip"
+        },
+        "queryModel": "LibraryQuery",
+        "response": "MoviesResponse | TvShowsResponse"
+      },
+      "GET /api/library/{libraryId}/filters": {
+        "summary": "What the titles of the library can be filtered by",
+        "response": "LibraryFilters"
+      },
+      "GET /api/library/{libraryId}/letters": {
+        "summary": "Where each letter starts among the titles that the same filters list",
+        "queryModel": "LibraryQuery",
+        "response": "Map<Int>"
+      },
+      "PUT /api/library/{libraryId}": {
+        "summary": "Add a folder to the library and scan it",
+        "body": "AddLibraryFolderRequest",
+        "response": "CommandAcceptance"
+      },
+      "GET /api/library/{libraryId}/scan": {
+        "summary": "Scan all folders of the library",
+        "response": "List<CommandAcceptance>"
+      },
+      "GET /api/library/{libraryId}/directories": {
+        "summary": "The folders of the library",
+        "response": "List<Directory>"
+      },
+      "GET /api/library/directory/{directoryId}/scan": {
+        "summary": "Scan one folder",
+        "response": "CommandAcceptance"
+      },
+      "DELETE /api/library/directory/{directoryId}": {
+        "summary": "Remove a folder from its library, the files stay on the disk",
+        "response": "CommandAcceptance"
+      },
+      "GET /api/library/{libraryId}/missing": {
+        "summary": "Files that are gone from the disk",
+        "response": "MissingFilesResponse"
+      },
+      "DELETE /api/library/{libraryId}/missing": {
+        "summary": "Forget the files that are gone from the disk",
+        "response": "RemoveMissingFilesResponse"
+      },
+      "GET /api/library/{libraryId}/nfo": {
+        "summary": "Whether NFO files are written for the library",
+        "response": "LibraryNfoOptions"
+      },
+      "PUT /api/library/{libraryId}/nfo": {
+        "summary": "Change whether NFO files are written",
+        "body": "LibraryNfoOptions"
+      }
+    },
+    "Titles": {
+      "GET /api/search": {
+        "summary": "Search titles, people and music",
+        "query": {
+          "query": "string: What to search for",
+          "limit": "integer: The most of each kind, 3 by default and up to 50"
+        },
+        "response": "SearchResponse"
+      },
+      "GET /api/media/{metadataId}": {
+        "summary": "A movie, show, season or episode",
+        "query": {
+          "includeLinks": "boolean: Also the files, true by default",
+          "includePlaybackStates": "boolean: Also where the user stopped, true by default"
+        },
+        "response": "MediaLookupResponse"
+      },
+      "PUT /api/media/{metadataId}/watched": {
+        "summary": "Mark a title as watched"
+      },
+      "DELETE /api/media/{metadataId}/watched": {
+        "summary": "Mark a title as not watched"
+      },
+      "DELETE /api/media/{metadataId}/progress": {
+        "summary": "Remove a title from what the user currently watches"
+      },
+      "PUT /api/media/{metadataId}/rating": {
+        "summary": "Rate a title, null removes the rating",
+        "body": "PersonalRating"
+      },
+      "POST /api/media/bulk": {
+        "summary": "Change up to 500 titles at once",
+        "body": "BulkActionBody",
+        "response": "BulkActionResponse"
+      },
+      "GET /api/media/{metadataId}/theme": {
+        "summary": "The theme music of a title",
+        "response": "audio/*"
+      },
+      "PUT /api/watchlist/{metadataId}": {
+        "summary": "Add a title to the watchlist"
+      },
+      "DELETE /api/watchlist/{metadataId}": {
+        "summary": "Remove a title from the watchlist"
+      },
+      "GET /api/people/{personId}": {
+        "summary": "A person and the titles they took part in",
+        "response": "PersonResponse"
+      },
+      "GET /api/image/{imageKey}/{imageType}.jpg": {
+        "summary": "A picture of a title, of a person with the type `people`, or of the author of a book with the type `authors`",
+        "query": {
+          "width": "integer: The width that is needed, for a smaller file",
+          "image": "string: The hash of the picture, which may be kept forever then"
+        },
+        "response": "image/*"
+      },
+      "GET /api/image/previews/{mediaLinkId}": {
+        "summary": "The small pictures for seeking in a file, in the BIF format",
+        "response": "application/octet-stream"
+      },
+      "GET /api/image/previews/{mediaLinkId}/{position}.jpg": {
+        "summary": "One of the small pictures for seeking, at a position in milliseconds",
+        "response": "image/jpeg"
+      },
+      "GET /api/medialink/{mediaLinkId}/scenes": {
+        "summary": "The chapters of a file with pictures, empty without pictures for seeking",
+        "response": "List<Scene>"
+      },
+      "PUT /api/media/{metadataId}/previous/watched": {
+        "summary": "Mark all episodes before this one as watched"
+      },
+      "PUT /api/media/{metadataId}/progress": {
+        "summary": "Undo removing a title from what is being watched"
+      },
+      "GET /api/media/{metadataId}/shuffle": {
+        "summary": "Episodes of a show or season in a random order",
+        "query": {
+          "seed": "integer: The same number gives the same order"
+        },
+        "response": "List<PlaylistItem>"
+      }
+    },
+    "New Episodes": {
+      "GET /api/new-episodes": {
+        "summary": "New episodes of the shows that the user follows",
+        "response": "NewEpisodesResponse"
+      },
+      "GET /api/new-episodes/count": {
+        "summary": "How many of them the user hasn't seen in the list",
+        "response": "NewEpisodesCount"
+      },
+      "PUT /api/new-episodes/seen": {
+        "summary": "Mark the episodes in the list as seen",
+        "body": "SeenEpisodesBody"
+      },
+      "PUT /api/new-episodes/settings": {
+        "summary": "Change whether watched shows are followed",
+        "body": "NewEpisodesSettings"
+      },
+      "PUT /api/new-episodes/shows/{showId}": {
+        "summary": "Follow a show"
+      },
+      "DELETE /api/new-episodes/shows/{showId}": {
+        "summary": "Stop following a show"
+      },
+      "GET /api/new-episodes/upcoming": {
+        "summary": "Episodes that air soon",
+        "query": {
+          "days": "integer: How many days ahead"
+        },
+        "response": "UpcomingEpisodesResponse"
+      },
+      "GET /api/new-episodes/calendar": {
+        "summary": "The address of the user's calendar, if there is one",
+        "response": "CalendarFeedResponse"
+      },
+      "POST /api/new-episodes/calendar": {
+        "summary": "Create a new address for the calendar, the old one stops working",
+        "response": "CalendarFeedResponse"
+      },
+      "DELETE /api/new-episodes/calendar": {
+        "summary": "Turn off the address of the calendar"
+      },
+      "GET /api/calendar/{token}.ics": {
+        "summary": "The calendar of upcoming episodes, the token in the address is the login",
+        "response": "text/calendar"
+      }
+    },
+    "Collections and Playlists": {
+      "GET /api/collections": {
+        "summary": "All collections",
+        "query": {
+          "type": "string: Only of this CollectionType",
+          "libraryId": "string: Only with titles of this library"
+        },
+        "response": "List<MediaCollection>"
+      },
+      "GET /api/collections/{collectionId}": {
+        "summary": "A collection with its titles",
+        "query": {
+          "limit": "integer: The most to return, 0 for all",
+          "offset": "integer: How many to skip"
+        },
+        "response": "CollectionResponse"
+      },
+      "POST /api/collections": {
+        "summary": "Create a collection",
+        "body": "CollectionBody",
+        "response": "MediaCollection"
+      },
+      "PUT /api/collections/{collectionId}": {
+        "summary": "Change the name and description",
+        "body": "CollectionBody"
+      },
+      "DELETE /api/collections/{collectionId}": {
+        "summary": "Delete a collection, its titles stay"
+      },
+      "PUT /api/collections/{collectionId}/items/{metadataId}": {
+        "summary": "Add a title to a collection"
+      },
+      "DELETE /api/collections/{collectionId}/items/{metadataId}": {
+        "summary": "Remove a title from a collection"
+      },
+      "PUT /api/collections/{collectionId}/items/{metadataId}/position": {
+        "summary": "Move a title within a collection",
+        "body": "MoveCollectionItemBody"
+      },
+      "GET /api/playlists": {
+        "summary": "The playlists of the user",
+        "response": "List<Playlist>"
+      },
+      "POST /api/playlists": {
+        "summary": "Create a playlist",
+        "body": "PlaylistBody",
+        "response": "Playlist"
+      },
+      "GET /api/playlists/{playlistId}": {
+        "summary": "A playlist with its items",
+        "response": "PlaylistResponse"
+      },
+      "PUT /api/playlists/{playlistId}": {
+        "summary": "Rename a playlist",
+        "body": "PlaylistBody"
+      },
+      "DELETE /api/playlists/{playlistId}": {
+        "summary": "Delete a playlist"
+      },
+      "PUT /api/playlists/{playlistId}/items/{metadataId}": {
+        "summary": "Add a movie, or all episodes of a show or season",
+        "response": "AddToPlaylistResponse"
+      },
+      "DELETE /api/playlists/{playlistId}/items/{metadataId}": {
+        "summary": "Remove an item from a playlist"
+      },
+      "PUT /api/playlists/{playlistId}/items/{metadataId}/position": {
+        "summary": "Move an item within a playlist",
+        "body": "MovePlaylistItemBody"
+      },
+      "GET /api/playlists/{playlistId}/people": {
+        "summary": "Who a playlist is shared with",
+        "response": "PlaylistPeople"
+      },
+      "POST /api/playlists/{playlistId}/people": {
+        "summary": "Share a playlist with a user by name",
+        "body": "PlaylistInviteBody"
+      },
+      "PUT /api/playlists/{playlistId}/people/{userId}": {
+        "summary": "Share a playlist within the household, or change what somebody can do",
+        "body": "PlaylistRightBody"
+      },
+      "DELETE /api/playlists/{playlistId}/people/{userId}": {
+        "summary": "Stop sharing a playlist with somebody, or leave it"
+      }
+    },
+    "Music": {
+      "GET /api/music/playlists": {
+        "summary": "The music playlists of the user",
+        "response": "List<Playlist>"
+      },
+      "POST /api/music/playlists": {
+        "summary": "Create a music playlist",
+        "body": "PlaylistBody",
+        "response": "Playlist"
+      },
+      "GET /api/music/playlists/{playlistId}": {
+        "summary": "A music playlist with its items",
+        "response": "MusicPlaylistResponse"
+      },
+      "PUT /api/music/playlists/{playlistId}": {
+        "summary": "Rename a music playlist",
+        "body": "PlaylistBody"
+      },
+      "DELETE /api/music/playlists/{playlistId}": {
+        "summary": "Delete a music playlist"
+      },
+      "PUT /api/music/playlists/{playlistId}/items/{metadataId}": {
+        "summary": "Add a track, or all tracks of an album",
+        "response": "AddToPlaylistResponse"
+      },
+      "DELETE /api/music/playlists/{playlistId}/items/{metadataId}": {
+        "summary": "Remove an item from a music playlist"
+      },
+      "PUT /api/music/playlists/{playlistId}/items/{metadataId}/position": {
+        "summary": "Move an item within a music playlist",
+        "body": "MovePlaylistItemBody"
+      },
+      "GET /api/music/library/{libraryId}/albums": {
+        "summary": "The albums of a library",
+        "query": {
+          "limit": "integer: The most to return, 0 for all",
+          "offset": "integer: How many to skip"
+        },
+        "queryModel": "LibraryQuery",
+        "response": "MusicAlbumsResponse"
+      },
+      "GET /api/music/library/{libraryId}/artists": {
+        "summary": "The artists of a library",
+        "query": {
+          "descending": "boolean: From Z to A",
+          "limit": "integer: The most to return, 0 for all",
+          "offset": "integer: How many to skip"
+        },
+        "response": "MusicArtistsResponse"
+      },
+      "GET /api/music/library/{libraryId}/listens": {
+        "summary": "What the user listens to in a library",
+        "response": "MusicListensResponse"
+      },
+      "DELETE /api/music/listens": {
+        "summary": "Forget what the user has listened to"
+      },
+      "GET /api/music/albums/{albumId}": {
+        "summary": "An album with its tracks",
+        "response": "MusicAlbumResponse"
+      },
+      "GET /api/music/artists/{artistId}": {
+        "summary": "An artist with their albums",
+        "response": "MusicArtistResponse"
+      },
+      "GET /api/music/tracks/{mediaLinkId}/lyrics": {
+        "summary": "The lyrics of a track",
+        "response": "Lyrics"
+      },
+      "GET /api/music/mix": {
+        "summary": "Tracks that fit to a track, album or artist",
+        "query": {
+          "from": "string: The ID of the track, album or artist"
+        },
+        "response": "MusicMixResponse"
+      },
+      "GET /api/music/preferences": {
+        "summary": "How music is played for the user",
+        "response": "MusicPreferences"
+      },
+      "PUT /api/music/preferences": {
+        "summary": "Change how music is played",
+        "body": "MusicPreferences",
+        "response": "MusicPreferences"
+      }
+    },
+    "Books and Audiobooks": {
+      "GET /api/books/library/{libraryId}": {
+        "summary": "The books of a library",
+        "query": {
+          "series": "string: Only of this series",
+          "limit": "integer: The most to return, 0 for all",
+          "offset": "integer: How many to skip"
+        },
+        "queryModel": "LibraryQuery",
+        "response": "BooksResponse"
+      },
+      "GET /api/books/library/{libraryId}/series": {
+        "summary": "The series of a library",
+        "query": {
+          "descending": "boolean: From Z to A",
+          "limit": "integer: The most to return, 0 for all",
+          "offset": "integer: How many to skip"
+        },
+        "response": "BookSeriesResponse"
+      },
+      "GET /api/books/{bookId}": {
+        "summary": "A book with its files",
+        "response": "BookResponse"
+      },
+      "POST /api/books/{bookId}/open": {
+        "summary": "Open a book, the answer has the addresses of its content",
+        "body": "OpenBookBody",
+        "response": "OpenBookResponse"
+      },
+      "PUT /api/books/{bookId}/progress": {
+        "summary": "Save where the user stopped reading",
+        "body": "SaveReadingProgress",
+        "response": "ReadingProgress"
+      },
+      "PUT /api/books/{bookId}/finished": {
+        "summary": "Mark a book as read or not read",
+        "body": "MarkBookFinished"
+      },
+      "GET /api/audiobooks/library/{libraryId}": {
+        "summary": "The audiobooks of a library",
+        "response": "AudiobooksResponse"
+      },
+      "GET /api/audiobooks/{bookId}": {
+        "summary": "An audiobook with its parts and chapters",
+        "response": "AudiobookResponse"
+      },
+      "PUT /api/audiobooks/{bookId}/state": {
+        "summary": "Change the speed, or mark an audiobook as finished",
+        "body": "AudiobookStateBody",
+        "response": "AudiobookResponse"
+      },
+      "GET /api/podcasts": {
+        "summary": "The podcasts of the user and what is next",
+        "response": "PodcastsResponse"
+      },
+      "POST /api/podcasts": {
+        "summary": "Subscribe to a podcast by the address of its feed",
+        "body": "SubscribeToPodcastBody",
+        "response": "SubscribeToPodcastResponse"
+      },
+      "GET /api/podcasts/opml": {
+        "summary": "The podcasts of the user as OPML",
+        "response": "text/xml"
+      },
+      "POST /api/podcasts/opml": {
+        "summary": "Subscribe to the podcasts of an OPML file",
+        "body": "text/xml",
+        "response": "ImportPodcastsResponse"
+      },
+      "GET /api/podcasts/{podcastId}": {
+        "summary": "A podcast with its episodes",
+        "response": "PodcastResponse"
+      },
+      "DELETE /api/podcasts/{podcastId}": {
+        "summary": "Unsubscribe from a podcast"
+      }
+    },
+    "Playback": {
+      "GET /api/stream": {
+        "summary": "What is played on the server now",
+        "response": "PlaybackSessions"
+      },
+      "GET /api/stream/{mediaLinkId}/state": {
+        "summary": "Where the user stopped in a file",
+        "response": "PlaybackState"
+      },
+      "PUT /api/stream/{mediaLinkId}/tracks": {
+        "summary": "Remember the chosen audio and subtitles",
+        "query": {
+          "token": "string: The token of the playback"
+        },
+        "body": "TrackChoice"
+      },
+      "POST /api/stream/progress": {
+        "summary": "Save what was watched without a connection",
+        "body": "PlaybackProgressRequest"
+      },
+      "DELETE /api/stream/stop/{id}": {
+        "summary": "Stop a playback",
+        "query": {
+          "delete": "boolean: Also delete the converted files, true by default"
+        }
+      },
+      "GET /api/track-preferences": {
+        "summary": "The languages that the user prefers",
+        "response": "TrackPreferences"
+      },
+      "PUT /api/track-preferences": {
+        "summary": "Change the preferred languages",
+        "body": "TrackPreferences",
+        "response": "TrackPreferences"
+      },
+      "GET /api/history": {
+        "summary": "What the user has watched, the latest first",
+        "query": {
+          "cursor": "string: The cursor of the last answer, to go on after it"
+        },
+        "response": "HistoryResponse"
+      },
+      "DELETE /api/history": {
+        "summary": "Delete the whole history of the user"
+      },
+      "DELETE /api/history/{entryId}": {
+        "summary": "Delete one entry of the history"
+      },
+      "GET /api/history/stats": {
+        "summary": "What the user watches and listens to",
+        "query": {
+          "zone": "string: The time zone of the user, such as Europe/Berlin",
+          "from": "string: The first day, such as 2026-01-01",
+          "to": "string: The last day"
+        },
+        "response": "PersonalStats"
+      },
+      "GET /api/cinema": {
+        "summary": "Whether trailers are played before movies",
+        "response": "CinemaMode"
+      },
+      "PUT /api/cinema": {
+        "summary": "Change whether trailers are played before movies",
+        "body": "CinemaMode",
+        "response": "CinemaMode"
+      },
+      "GET /api/cinema/program/{mediaLinkId}": {
+        "summary": "What is played before a movie",
+        "query": {
+          "startsOver": "boolean: Also when the movie would continue"
+        },
+        "response": "CinemaProgram"
+      }
+    },
+    "Downloads": {
+      "POST /api/downloads/check": {
+        "summary": "Whether downloaded files are still allowed and up to date",
+        "body": "DownloadChecksRequest",
+        "response": "List<DownloadCheck>"
+      },
+      "GET /api/downloads/shows/{showId}": {
+        "summary": "The next episodes of a show to download",
+        "query": {
+          "user": "string: The ID of the user",
+          "count": "integer: How many episodes"
+        },
+        "response": "NextDownloads"
+      },
+      "POST /api/downloads/{mediaLinkId}": {
+        "summary": "What is needed to download a file, or to have it converted first",
+        "body": "DownloadInfoRequest",
+        "response": "DownloadInfo"
+      },
+      "GET /api/downloads/{mediaLinkId}/file": {
+        "summary": "The file itself",
+        "query": {
+          "version": "string: The version of the download info"
+        },
+        "response": "application/octet-stream"
+      },
+      "PUT /api/downloads/{mediaLinkId}/tracks": {
+        "summary": "Remember the audio and subtitles that were chosen for a download",
+        "body": "DownloadTracksRequest"
+      },
+      "GET /api/downloads/{mediaLinkId}/subtitles/{trackId}": {
+        "summary": "Subtitles of a file, or the status 202 while they are read",
+        "response": "SubtitleCues"
+      },
+      "GET /api/downloads/{mediaLinkId}/orders/{orderId}": {
+        "summary": "How far a conversion for a download is",
+        "response": "DownloadConversion"
+      },
+      "DELETE /api/downloads/{mediaLinkId}/orders/{orderId}": {
+        "summary": "Cancel or delete a conversion for a download"
+      }
+    },
+    "Files and Metadata": {
+      "GET /api/medialink": {
+        "summary": "All files, or those of one folder",
+        "query": {
+          "parent": "string: The ID of the folder"
+        },
+        "response": "List<MediaLink>"
+      },
+      "GET /api/medialink/libraries": {
+        "summary": "The folders of all libraries",
+        "response": "LibraryFolderList"
+      },
+      "POST /api/medialink/libraries/unmapped": {
+        "summary": "Files in a folder that belong to no title",
+        "body": "MediaScanRequest",
+        "response": "List<String>"
+      },
+      "GET /api/medialink/libraries/list-files": {
+        "summary": "The folders and files on the server",
+        "query": {
+          "root": "string: The folder to list",
+          "showFiles": "boolean: Also files, not only folders"
+        },
+        "response": "ListFilesResponse"
+      },
+      "GET /api/medialink/{mediaLinkId}": {
+        "summary": "A file",
+        "query": {
+          "includeMetadata": "boolean: Also the title it belongs to"
+        },
+        "response": "MediaLinkResponse"
+      },
+      "DELETE /api/medialink/{mediaLinkId}": {
+        "summary": "Remove a file from the library, it stays on the disk"
+      },
+      "PUT /api/medialink/{mediaLinkId}/matches": {
+        "summary": "Choose the title of a file",
+        "body": "ItemMatchRequest",
+        "response": "CommandAcceptance"
+      },
+      "POST /api/medialink/{mediaLinkId}/generate-preview": {
+        "summary": "Create the small pictures for seeking"
+      },
+      "GET /api/medialink/{mediaLinkId}/generate-preview": {
+        "summary": "The same as with POST, for older apps"
+      },
+      "POST /api/metadata/{metadataId}/refresh": {
+        "summary": "Load the data of a title again",
+        "body": "RefreshMetadataRequest",
+        "response": "CommandAcceptance"
+      },
+      "POST /api/metadata/{metadataId}/refetch-images": {
+        "summary": "Load the pictures of a title again",
+        "response": "CommandAcceptance"
+      },
+      "GET /api/media/{metadataId}/edit": {
+        "summary": "What can be edited of a title",
+        "response": "MediaEditResponse"
+      },
+      "PATCH /api/media/{metadataId}/edit": {
+        "summary": "Edit a title",
+        "body": "MediaEditBody"
+      },
+      "GET /api/media/{metadataId}/images": {
+        "summary": "The pictures that can be chosen for a title",
+        "response": "ImageOptionsResponse"
+      },
+      "PUT /api/media/{metadataId}/images/{imageType}": {
+        "summary": "Choose a picture",
+        "body": "ChooseImageBody"
+      },
+      "POST /api/media/{metadataId}/images/{imageType}": {
+        "summary": "Upload a picture",
+        "body": "image/*"
+      },
+      "DELETE /api/media/{metadataId}/images/{imageType}": {
+        "summary": "Use the usual picture again"
+      },
+      "GET /api/subtitles/{mediaLinkId}": {
+        "summary": "The subtitles that were downloaded for a file",
+        "response": "SubtitleDownloads"
+      },
+      "GET /api/subtitles/{mediaLinkId}/search": {
+        "summary": "Search subtitles for a file",
+        "query": {
+          "language": "string: The language, such as en"
+        },
+        "response": "SubtitleSearchResponse"
+      },
+      "POST /api/subtitles/{mediaLinkId}": {
+        "summary": "Download subtitles for a file",
+        "body": "SubtitleDownloadRequest",
+        "response": "SubtitleDownloadResponse"
+      },
+      "DELETE /api/subtitles/{mediaLinkId}/{id}": {
+        "summary": "Delete downloaded subtitles"
+      },
+      "GET /api/prepared-versions": {
+        "summary": "Versions that are converted in advance",
+        "query": {
+          "metadataId": "string: Only of this title",
+          "state": "string: Only in this PreparedVersionState",
+          "offset": "integer: How many to skip",
+          "limit": "integer: The most to return"
+        },
+        "response": "PreparedVersionsResponse"
+      },
+      "POST /api/prepared-versions": {
+        "summary": "Convert titles in advance",
+        "body": "PrepareVersionsBody",
+        "response": "PrepareVersionsResponse"
+      },
+      "DELETE /api/prepared-versions": {
+        "summary": "Delete all versions in a state",
+        "query": {
+          "state": "string: The PreparedVersionState"
+        }
+      },
+      "DELETE /api/prepared-versions/{id}": {
+        "summary": "Delete a version"
+      },
+      "POST /api/prepared-versions/{id}/retry": {
+        "summary": "Try to convert a version again"
+      },
+      "GET /api/storage": {
+        "summary": "What takes space, by library and disk",
+        "response": "StorageOverview"
+      },
+      "GET /api/storage/titles": {
+        "summary": "The largest titles",
+        "query": {
+          "libraryId": "string: Only of this library",
+          "unwatchedDays": "integer: Only what nobody watched for so long",
+          "offset": "integer: How many to skip",
+          "limit": "integer: The most to return"
+        },
+        "response": "StorageTitles"
+      },
+      "GET /api/storage/versions": {
+        "summary": "Titles with several files",
+        "query": {
+          "libraryId": "string: Only of this library",
+          "offset": "integer: How many to skip",
+          "limit": "integer: The most to return"
+        },
+        "response": "StorageVersionsResponse"
+      },
+      "POST /api/storage/remove": {
+        "summary": "Remove titles or files from the library, their files stay on the disk",
+        "body": "StorageRemovalBody",
+        "response": "StorageRemovalResponse"
+      },
+      "DELETE /api/storage/downloads": {
+        "summary": "Delete the converted downloads"
+      },
+      "DELETE /api/storage/previews": {
+        "summary": "Delete the pictures for seeking"
+      }
+    },
+    "Problem Reports": {
+      "GET /api/problems": {
+        "summary": "The problems that the user has reported",
+        "query": {
+          "cursor": "string: The cursor of the last answer, to go on after it"
+        },
+        "response": "ProblemReportsResponse"
+      },
+      "POST /api/problems": {
+        "summary": "Report a problem with a title",
+        "body": "ProblemReportBody"
+      },
+      "GET /api/problems/all": {
+        "summary": "The reports of all users",
+        "query": {
+          "cursor": "string: The cursor of the last answer, to go on after it",
+          "closed": "boolean: Only closed or only open ones",
+          "type": "string: Only of this ProblemType"
+        },
+        "response": "ProblemReportsResponse"
+      },
+      "GET /api/problems/count": {
+        "summary": "How many reports are open",
+        "response": "ProblemReportsCount"
+      },
+      "PUT /api/problems/{reportId}": {
+        "summary": "Answer, close or open a report",
+        "body": "ProblemAnswerBody"
+      }
+    },
+    "Activity": {
+      "GET /api/activity/active": {
+        "summary": "What the server works on now",
+        "response": "ActiveActivityView"
+      },
+      "GET /api/activity/folders": {
+        "summary": "The folders of all libraries with their state",
+        "response": "FolderListView"
+      },
+      "GET /api/activity/operations": {
+        "summary": "Scans and other work, the latest first",
+        "query": {
+          "state": "string: Only in this state",
+          "libraryId": "string: Only of this library",
+          "directoryId": "string: Only of this folder",
+          "kind": "string: Only of this kind",
+          "limit": "integer: The most to return, 50 by default",
+          "before": "integer: Only work before this ID"
+        },
+        "response": "OperationListView"
+      },
+      "GET /api/activity/operations/{rootJobId}": {
+        "summary": "A scan or other work",
+        "response": "OperationDetailView"
+      },
+      "GET /api/activity/operations/{rootJobId}/tasks": {
+        "summary": "The single tasks of a scan or other work",
+        "query": {
+          "limit": "integer: The most to return, 50 by default",
+          "before": "integer: Only tasks before this ID"
+        },
+        "response": "OperationTasksPageView"
+      },
+      "POST /api/activity/operations/{rootJobId}/cancel": {
+        "summary": "Cancel a scan or other work",
+        "response": "anystream.routes.CancelOperationResponse"
+      },
+      "GET /api/activity/items": {
+        "summary": "Files with what was done for them",
+        "query": {
+          "libraryId": "string: Only of this library",
+          "directoryId": "string: Only of this folder",
+          "state": "string: Only in this state",
+          "verbState": "string: Only with a step in this state",
+          "problem": "string: Only with this ProblemCode",
+          "limit": "integer: The most to return, 100 by default",
+          "before": "integer: The first part of the last answer's cursor",
+          "beforeId": "string: The second part of the last answer's cursor"
+        },
+        "response": "ItemListView"
+      },
+      "GET /api/activity/items/{mediaLinkId}": {
+        "summary": "A file with what was done for it",
+        "response": "ItemDetailView"
+      },
+      "POST /api/activity/items/{mediaLinkId}/retry": {
+        "summary": "Try to find the title of a file again",
+        "response": "CommandAcceptance"
+      },
+      "GET /api/activity/items/{mediaLinkId}/matches": {
+        "summary": "Search titles for a file",
+        "query": {
+          "query": "string: The name to search for"
+        },
+        "response": "List<ItemMatchCandidate>"
+      },
+      "POST /api/activity/items/{mediaLinkId}/match": {
+        "summary": "Choose the title of a file",
+        "body": "ItemMatchRequest",
+        "response": "CommandAcceptance"
+      },
+      "GET /api/activity/problems": {
+        "summary": "How many files have which problem",
+        "query": {
+          "libraryId": "string: Only of this library",
+          "directoryId": "string: Only of this folder"
+        },
+        "response": "ProblemCountsView"
+      },
+      "POST /api/activity/problems/{problemId}/retry": {
+        "summary": "Try again what failed",
+        "response": "CommandAcceptance"
+      },
+      "POST /api/activity/problems/{problemId}/dismiss": {
+        "summary": "Hide a problem"
+      }
+    },
+    "Account": {
+      "GET /api/users/session": {
+        "summary": "The signed in user",
+        "response": "CreateSessionResponse$Success"
+      },
+      "POST /api/users/session": {
+        "summary": "Sign in, the token is in the header `as-user-session` of the answer",
+        "body": "CreateSessionBody",
+        "response": "CreateSessionResponse"
+      },
+      "POST /api/users/session/oidc": {
+        "summary": "Sign in with the code of the identity provider",
+        "body": "CreateOidcSessionBody",
+        "response": "CreateSessionResponse"
+      },
+      "POST /api/users/session/paired": {
+        "summary": "Sign in with a code that another device has approved",
+        "query": {
+          "pairingCode": "string: The code that was approved",
+          "secret": "string: The secret of the device that signs in"
+        },
+        "response": "CreateSessionResponse"
+      },
+      "DELETE /api/users/session": {
+        "summary": "Sign out"
+      },
+      "GET /api/users/session/list": {
+        "summary": "Where the user is signed in",
+        "response": "List<UserDevice>"
+      },
+      "DELETE /api/users/session/list/{id}": {
+        "summary": "Sign out one device"
+      },
+      "POST /api/users/session/revoke-others": {
+        "summary": "Sign out all other devices"
+      },
+      "GET /api/users/auth-types": {
+        "summary": "The ways to sign in",
+        "response": "List<AuthProviderType>"
+      },
+      "POST /api/users": {
+        "summary": "Create an account",
+        "query": {
+          "createSession": "boolean: Also sign in, true by default"
+        },
+        "body": "CreateUserBody",
+        "response": "CreateUserResponse"
+      },
+      "PUT /api/users/{user_id}": {
+        "summary": "Change the own name or password",
+        "body": "UpdateUserBody"
+      },
+      "GET /api/api-keys": {
+        "summary": "The API keys of the user",
+        "response": "List<ApiKeyInfo>"
+      },
+      "POST /api/api-keys": {
+        "summary": "Create an API key",
+        "body": "CreateApiKeyBody",
+        "response": "CreateApiKeyResponse"
+      },
+      "DELETE /api/api-keys/{id}": {
+        "summary": "Revoke an API key"
+      },
+      "GET /api/two-step": {
+        "summary": "Whether two-step login is on",
+        "response": "TwoStepStatus"
+      },
+      "POST /api/two-step/setup": {
+        "summary": "Begin to set up two-step login",
+        "body": "TwoStepPasswordBody",
+        "response": "TwoStepSetup"
+      },
+      "POST /api/two-step/confirm": {
+        "summary": "Turn on two-step login with the first code",
+        "body": "TwoStepCodeBody",
+        "response": "TwoStepRecoveryCodes"
+      },
+      "POST /api/two-step/recovery-codes": {
+        "summary": "Replace the recovery codes",
+        "body": "TwoStepPasswordBody",
+        "response": "TwoStepRecoveryCodes"
+      },
+      "POST /api/two-step/disable": {
+        "summary": "Turn off two-step login",
+        "body": "TwoStepPasswordBody"
+      },
+      "GET /api/household/profiles": {
+        "summary": "The profiles of the household",
+        "response": "List<Profile>"
+      },
+      "POST /api/household/profiles": {
+        "summary": "Create a profile",
+        "body": "ProfileBody",
+        "response": "Profile"
+      },
+      "PUT /api/household/profiles/{userId}": {
+        "summary": "Change a profile",
+        "body": "ProfileBody"
+      },
+      "DELETE /api/household/profiles/{userId}": {
+        "summary": "Delete a profile"
+      },
+      "PUT /api/household/profiles/{userId}/pin": {
+        "summary": "Set or remove the PIN of a profile",
+        "body": "PinBody"
+      },
+      "POST /api/household/switch": {
+        "summary": "Switch to another profile",
+        "body": "SwitchProfileBody",
+        "response": "SwitchProfileResponse"
+      },
+      "GET /api/scrobbling": {
+        "summary": "The services that the user can connect, like Trakt and Last.fm",
+        "response": "List<ScrobbleConnection>"
+      },
+      "PUT /api/scrobbling/{service}": {
+        "summary": "Connect a service with a token from there",
+        "body": "ScrobbleTokenBody"
+      },
+      "DELETE /api/scrobbling/{service}": {
+        "summary": "Disconnect a service, and forget what wasn't sent yet"
+      },
+      "POST /api/scrobbling/{service}/login": {
+        "summary": "Begin to connect a service on one of its own pages",
+        "response": "ScrobbleLogin"
+      },
+      "POST /api/scrobbling/{service}/login/{id}": {
+        "summary": "Whether the user has allowed the connection",
+        "response": "ScrobbleLoginResult"
+      },
+      "GET /api/household/profiles/{userId}/viewing-time": {
+        "summary": "How long a profile can watch",
+        "response": "ViewingTime"
+      },
+      "PUT /api/household/profiles/{userId}/viewing-time": {
+        "summary": "Change how long and when a profile can watch",
+        "body": "ViewingLimits",
+        "response": "ViewingTime"
+      },
+      "POST /api/household/profiles/{userId}/viewing-time/extra": {
+        "summary": "Give a profile more time today",
+        "body": "ExtraViewingTimeBody",
+        "response": "ViewingTime"
+      }
+    },
+    "Users": {
+      "GET /api/users": {
+        "summary": "All users",
+        "response": "List<UserPublic>"
+      },
+      "GET /api/users/admin": {
+        "summary": "All users with what they may do",
+        "response": "List<ManagedUser>"
+      },
+      "GET /api/users/{user_id}": {
+        "summary": "A user",
+        "response": "UserPublic"
+      },
+      "DELETE /api/users/{user_id}": {
+        "summary": "Delete a user"
+      },
+      "PUT /api/users/{user_id}/permissions": {
+        "summary": "Change the permissions of a user",
+        "body": "List<Permission>"
+      },
+      "PUT /api/users/{user_id}/disabled": {
+        "summary": "Disable or enable a user",
+        "body": "Boolean"
+      },
+      "PUT /api/users/{user_id}/limits": {
+        "summary": "Change how much a user can stream",
+        "body": "UserStreamLimits"
+      },
+      "GET /api/users/{user_id}/access": {
+        "summary": "What a user can see",
+        "response": "ContentAccess"
+      },
+      "PUT /api/users/{user_id}/access": {
+        "summary": "Change what a user can see",
+        "body": "ContentAccess"
+      },
+      "POST /api/users/{user_id}/password": {
+        "summary": "Set a new password for a user",
+        "body": "ResetPasswordBody"
+      },
+      "DELETE /api/users/{user_id}/two-step": {
+        "summary": "Turn off two-step login for a user"
+      },
+      "GET /api/users/invite": {
+        "summary": "The open invites",
+        "response": "List<InviteCode>"
+      },
+      "POST /api/users/invite": {
+        "summary": "Create an invite",
+        "body": "CreateInviteBody",
+        "response": "InviteCode"
+      },
+      "DELETE /api/users/invite/{inviteCode}": {
+        "summary": "Delete an invite"
+      }
+    },
+    "Administration": {
+      "GET /api/settings": {
+        "summary": "The settings of the server",
+        "query": {
+          "tier": "string: Only of this tier"
+        },
+        "response": "List<SettingView>"
+      },
+      "GET /api/settings/{key}": {
+        "summary": "A setting",
+        "response": "SettingView"
+      },
+      "PUT /api/settings/{key}": {
+        "summary": "Change a setting",
+        "body": "SettingUpdateRequest",
+        "response": "SettingView"
+      },
+      "POST /api/settings/{key}/reset": {
+        "summary": "Reset a setting",
+        "response": "SettingView"
+      },
+      "GET /api/admin/stats": {
+        "summary": "The load of the server",
+        "response": "ServerStats"
+      },
+      "GET /api/admin/playback-sessions": {
+        "summary": "What is being played and by whom",
+        "response": "PlaybackSessions"
+      },
+      "GET /api/admin/playback-stats": {
+        "summary": "What all users watch",
+        "query": {
+          "days": "integer: The last days"
+        },
+        "response": "PlaybackStats"
+      },
+      "GET /api/admin/health": {
+        "summary": "Checks of the server with advice",
+        "response": "List<HealthCheck>"
+      },
+      "GET /api/admin/logs": {
+        "summary": "The last messages of the server",
+        "query": {
+          "after": "integer: Only messages after this ID",
+          "onlyProblems": "boolean: Only warnings and errors"
+        },
+        "response": "List<ServerLogEntry>"
+      },
+      "GET /api/admin/tasks": {
+        "summary": "The regular tasks of the server",
+        "response": "List<ServerTask>"
+      },
+      "POST /api/admin/tasks/{id}/start": {
+        "summary": "Start a task now"
+      },
+      "GET /api/admin/hardware": {
+        "summary": "The graphics hardware for converting videos",
+        "response": "HardwareStatus"
+      },
+      "POST /api/admin/hardware/detect": {
+        "summary": "Look for graphics hardware again",
+        "response": "HardwareStatus"
+      },
+      "GET /api/admin/backups": {
+        "summary": "The backups of the database",
+        "response": "BackupsResponse"
+      },
+      "POST /api/admin/backups": {
+        "summary": "Create a backup",
+        "response": "DatabaseBackup"
+      },
+      "GET /api/admin/backups/{name}": {
+        "summary": "Download a backup",
+        "response": "application/octet-stream"
+      },
+      "DELETE /api/admin/backups/{name}": {
+        "summary": "Delete a backup"
+      },
+      "POST /api/admin/backups/{name}/restore": {
+        "summary": "Restore a backup at the next start"
+      },
+      "DELETE /api/admin/backups/restore": {
+        "summary": "Don't restore a backup at the next start"
+      },
+      "GET /api/admin/webhooks": {
+        "summary": "The webhooks",
+        "response": "List<WebhookInfo>"
+      },
+      "POST /api/admin/webhooks": {
+        "summary": "Add a webhook",
+        "body": "WebhookBody",
+        "response": "CreateWebhookResponse"
+      },
+      "PUT /api/admin/webhooks/{id}": {
+        "summary": "Change a webhook",
+        "body": "WebhookBody"
+      },
+      "DELETE /api/admin/webhooks/{id}": {
+        "summary": "Delete a webhook"
+      },
+      "POST /api/admin/webhooks/{id}/test": {
+        "summary": "Send a test message",
+        "response": "WebhookResult"
+      },
+      "GET /api/admin/plugins": {
+        "summary": "The plugins",
+        "response": "PluginsResponse"
+      },
+      "POST /api/admin/plugins/reload": {
+        "summary": "Look for new plugins",
+        "response": "PluginsResponse"
+      },
+      "PUT /api/admin/plugins/{id}": {
+        "summary": "Turn a plugin on or off, or change its settings",
+        "body": "PluginBody",
+        "response": "PluginInfo"
+      },
+      "GET /api/admin/import": {
+        "summary": "How far the import from another server is, or the status 204 without one",
+        "response": "ImportStatus"
+      },
+      "POST /api/admin/import": {
+        "summary": "Import users and what they have watched from another server",
+        "body": "ImportRequest"
+      },
+      "DELETE /api/admin/import": {
+        "summary": "Cancel the import"
+      },
+      "POST /api/admin/import/connect": {
+        "summary": "Read what can be imported from another server",
+        "body": "ImportSource",
+        "response": "ImportServer"
+      }
+    },
+    "Torrents": {
+      "GET /api/torrents": {
+        "summary": "All torrents in qBittorrent",
+        "response": "List<qbittorrent.models.Torrent>"
+      },
+      "POST /api/torrents": {
+        "summary": "Add a torrent",
+        "body": "anystream.torrent.search.TorrentDescription2"
+      },
+      "GET /api/torrents/global": {
+        "summary": "The speed of qBittorrent",
+        "response": "qbittorrent.models.GlobalTransferInfo"
+      },
+      "GET /api/torrents/{hash}/files": {
+        "summary": "The files of a torrent",
+        "response": "List<qbittorrent.models.TorrentFile>"
+      },
+      "GET /api/torrents/{hash}/pause": {
+        "summary": "Pause a torrent"
+      },
+      "GET /api/torrents/{hash}/resume": {
+        "summary": "Resume a torrent"
+      },
+      "DELETE /api/torrents/{hash}": {
+        "summary": "Delete a torrent",
+        "query": {
+          "deleteFiles": "boolean: Also delete its files, required"
+        }
+      }
+    }
+  }
+}

@@ -97,6 +97,7 @@ fun integrationTest(
     oidc: AnyStreamConfig.Oidc = AnyStreamConfig.Oidc(enable = false),
     httpHandler: ExternalHttpHandler = { null },
     baseUrl: String? = null,
+    qbittorrent: AnyStreamConfig.QbittorrentCredentials? = null,
     prepare: suspend (DSLContext) -> Unit = {},
     block: suspend IntegrationTestScope.() -> Unit,
 ) {
@@ -125,6 +126,7 @@ fun integrationTest(
         databaseUrl = databaseUrl,
         libraries = librariesConfig,
         oidc = oidc,
+        qbittorrent = qbittorrent,
     )
 
     val dataSource = createDataSource(databaseUrl)

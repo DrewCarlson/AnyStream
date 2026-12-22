@@ -400,6 +400,6 @@ internal fun ItemDetailRow.toView(
 internal fun RoutingContext.currentUserId(): UserId? = call.principal<UserSession>()?.userId
 
 @Serializable
-private data class CancelOperationResponse(
+internal data class CancelOperationResponse(
     val cancelledJobs: Int,
 )

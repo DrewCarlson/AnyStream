@@ -49,6 +49,8 @@ jobs:
           files: |
             .github/workflows/release.yml
             docs/**/**/*.md
+            docs/hooks/**
+            server/application/src/main/resources/openapi/**
             mkdocs.yml
 
   publish-docs:

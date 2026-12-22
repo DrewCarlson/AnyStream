@@ -34,12 +34,14 @@ import anystream.presentation.account.details
 import kotlinx.browser.window
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import org.jetbrains.compose.web.attributes.ATarget
 import org.jetbrains.compose.web.attributes.ButtonType
 import org.jetbrains.compose.web.attributes.InputType
 import org.jetbrains.compose.web.attributes.disabled
 import org.jetbrains.compose.web.attributes.maxLength
 import org.jetbrains.compose.web.attributes.onSubmit
 import org.jetbrains.compose.web.attributes.readOnly
+import org.jetbrains.compose.web.attributes.target
 import org.jetbrains.compose.web.attributes.type
 import org.jetbrains.compose.web.css.*
 import org.jetbrains.compose.web.dom.*
@@ -80,6 +82,9 @@ internal fun ApiKeyList(model: AccountScreenModel) {
         SettingsButton("Create a key") {
             newKey = null
             isFormOpen = true
+        }
+        P({ classes("as-setting-hint", "mt-3", "mb-0") }) {
+            A("${client.core.serverUrl.orEmpty()}/api/openapi.json", { target(ATarget.Blank) }) { Text("API description for programs") }
         }
         return
     }

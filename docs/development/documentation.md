@@ -57,6 +57,21 @@ Material for MkDocs [Reference](https://squidfunk.github.io/mkdocs-material/refe
     |------------|------------------------------------------------------------------|
     | as_version | The current release version, for example `2.3.5` (No `v` prefix) |
 
+## API reference
+
+The tables of the [API reference](../10-api-reference.md) are made by `docs/hooks/api_reference.py` from
+`server/application/src/main/resources/openapi/operations.json`. The server uses the same file for `/api/openapi.json`,
+and adds what it knows itself: the models, the permissions and whether API keys can be used.
+
+After adding a route, describe it there. `OpenApiIntegrationTest` fails with the names of routes that are missing or
+don't exist anymore. Routes that others can't use belong to `internal`, with the reason.
+
+- `summary` tells what the route does.
+- `query` has the query parameters with their type, like `"limit": "integer: The most to return"`. With `queryModel`, the
+  fields of a model are parameters too.
+- `body` and `response` are the models, like `Playlist`, `List<Playlist>`, `Map<Int>`, `Parent$Child` or
+  `Movie | TvShow`, or the type of a file, like `image/*`. Without a `response` only the status matters.
+
 ## View docs locally
 
 To view the docs locally, open a terminal or command prompt and cd into your `anystream` folder then run
