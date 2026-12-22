@@ -39,9 +39,12 @@ class App :
         createGraphFactory<AndroidAppGraph.Factory>().create(this)
     }
 
+    /** What the system kept when it ended the app. Has to be set before [appModels] is used. */
+    var savedScreens: String? = null
+
     val appModels: StateFlow<AppModel> by lazy {
         scope.launchMolecule(RecompositionMode.Immediate) {
-            appGraph.appPresenter.model(AppProps())
+            appGraph.appPresenter.model(AppProps(savedScreens = savedScreens))
         }
     }
 

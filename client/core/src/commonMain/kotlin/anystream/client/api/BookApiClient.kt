@@ -51,11 +51,18 @@ import kotlin.time.Instant
 private const val DIRECTION_KEY = "book-right-to-left-"
 private const val UNSAVED_KEY = "book-unsaved-"
 
-/** @param previousUpdate of what the server had before, null when that was nothing. */
+/** Enough to find the one that the server has got last. */
+private const val MAX_SENT = 50
+
+/**
+ * @param previousUpdate of what the server had before, null when that was nothing.
+ * @param sent earlier ones, which the server can have got without its answer arriving here.
+ */
 @Serializable
 private data class UnsavedPosition(
     val progress: SaveReadingProgress,
     val previousUpdate: Instant?,
+    val sent: List<SaveReadingProgress> = emptyList(),
 )
 
 private const val THEME_KEY = "reader-theme"
@@ -134,7 +141,9 @@ class BookApiClient(
         previous: ReadingProgress?,
     ): ReadingProgress {
         val key = unsavedKey(bookId)
-        val unsaved = json.encodeToString(UnsavedPosition(progress, previous?.updatedAt))
+        val former = readUnsaved(key)
+        val sent = (former?.sent.orEmpty() + listOfNotNull(former?.progress)).distinct().takeLast(MAX_SENT)
+        val unsaved = json.encodeToString(UnsavedPosition(progress, previous?.updatedAt, sent))
         // Before the request, as the app can be closed while it waits for the connection.
         dataStore.write(key, unsaved)
         val saved = core.http
@@ -150,9 +159,9 @@ class BookApiClient(
     /** Returns where the user continues, which another device can have changed since. */
     private suspend fun sendUnsaved(book: Book): ReadingProgress? {
         val key = unsavedKey(book.id)
-        val unsaved = dataStore.read(key)?.let { runCatching { json.decodeFromString<UnsavedPosition>(it) }.getOrNull() }
-            ?: return book.progress
-        if (unsaved.previousUpdate != book.progress?.updatedAt) {
+        val unsaved = readUnsaved(key) ?: return book.progress
+        val isFromHere = unsaved.sent.any { it.isAt(book.progress) }
+        if (unsaved.previousUpdate != book.progress?.updatedAt && !isFromHere) {
             dataStore.remove(key)
             return book.progress
         }
@@ -164,6 +173,12 @@ class BookApiClient(
             book.progress
         }
     }
+
+    private fun readUnsaved(key: String): UnsavedPosition? =
+        dataStore.read(key)?.let { runCatching { json.decodeFromString<UnsavedPosition>(it) }.getOrNull() }
+
+    private fun SaveReadingProgress.isAt(progress: ReadingProgress?): Boolean =
+        progress != null && progress.mediaLinkId == mediaLinkId && progress.position == position && progress.part == part
 
     private fun unsavedKey(bookId: MetadataId) = "$UNSAVED_KEY${core.sessionManager.fetchUser()?.id?.value}-${bookId.value}"
 

@@ -37,6 +37,7 @@ import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
 import kotlin.time.Duration.Companion.milliseconds
@@ -87,6 +88,25 @@ class HomePinTest :
                 val refused = models.awaitModel<PlaylistScreenModel.Loaded> { it.message != null }
                 refused.message shouldBe "You can add up to 20 rows to your home screen. Remove another one first."
                 refused.homePin?.isPinned shouldBe false
+            }
+        }
+
+        test("two quick changes that both fail leave what the server has") {
+            val server = FakeServer()
+            server.rowsAre()
+            val answer = CompletableDeferred<Unit>()
+            server.bodies[ROW] = {
+                answer.await()
+                ""
+            }
+            server.statuses[ROW] = HttpStatusCode.InternalServerError
+            server.openPlaylist { models ->
+                models.awaitModel<PlaylistScreenModel.Loaded> { it.homePin != null }.homePin?.toggle()
+                models.awaitModel<PlaylistScreenModel.Loaded> { it.homePin?.isPinned == true }.homePin?.toggle()
+                models.awaitModel<PlaylistScreenModel.Loaded> { it.homePin?.isPinned == false }
+                answer.complete(Unit)
+                delay(100.milliseconds)
+                models.awaitModel<PlaylistScreenModel.Loaded> { it.message != null }.homePin?.isPinned shouldBe false
             }
         }
 

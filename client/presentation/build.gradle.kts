@@ -26,6 +26,8 @@ kotlin {
                 // api(libsClient.compose.resources)
                 api(libsClient.compose.runtime)
                 api(libsClient.molecule)
+                implementation(libsCommon.serialization.core)
+                implementation(libsCommon.serialization.json)
             }
         }
 

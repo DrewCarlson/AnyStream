@@ -46,6 +46,10 @@ class MusicApiClient(
     /** The last ones that the server told, which players follow. */
     val preferences: StateFlow<MusicPreferences> = _preferences.asStateFlow()
 
+    init {
+        core.onUserChange { _preferences.value = MusicPreferences() }
+    }
+
     suspend fun getPreferences(): MusicPreferences {
         val previous = _preferences.value
         return core.http

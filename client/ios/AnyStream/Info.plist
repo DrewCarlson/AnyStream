@@ -60,8 +60,6 @@
 	</array>
 	<key>NSCameraUsageDescription</key>
 	<string>Your camera is used to scan QR codes.</string>
-	<key>NSFaceIDUsageDescription</key>
-	<string>FaceID is used to protect your account.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Find and connect to AnyStream servers in your local network.</string>
 	<key>UIApplicationSceneManifest</key>

@@ -35,7 +35,6 @@ import io.ktor.client.plugins.websocket.wss
 import io.ktor.websocket.Frame
 import io.ktor.websocket.readText
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
@@ -51,7 +50,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -111,7 +109,7 @@ class TogetherClient internal constructor(
 
     /** How many players there are, it can be two for a moment. */
     private val players = MutableStateFlow(0)
-    private var connectionJob: Job? = null
+    private val hasStarted = MutableStateFlow(false)
 
     private val requests = MutableStateFlow<Channel<DeviceRequest>?>(null)
     private val clock = MutableStateFlow(ClockSync())
@@ -166,8 +164,8 @@ class TogetherClient internal constructor(
     }
 
     private fun startConnecting() {
-        if (connectionJob != null) return
-        connectionJob = scope.launch {
+        if (!hasStarted.compareAndSet(expect = false, update = true)) return
+        scope.launch {
             combine(core.sessionManager.tokenFlow.distinctUntilChanged(), users.map { it > 0 }.distinctUntilChanged()) { token, isNeeded ->
                 token to isNeeded
             }.collectLatest { (token, isNeeded) ->
@@ -176,13 +174,7 @@ class TogetherClient internal constructor(
             }
         }
         // Another profile of this device has no part in it.
-        scope.launch {
-            core.sessionManager.userFlow
-                .map { it?.id }
-                .distinctUntilChanged()
-                .drop(1)
-                .collect { forgetGroup() }
-        }
+        core.onUserChange(::forgetGroup)
         // Everybody has to see what the group sees, or nothing of it.
         scope.launch {
             combine(_group.map { it?.id }.distinctUntilChanged(), players) { id, players -> id to players }

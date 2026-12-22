@@ -24,9 +24,9 @@ import anystream.routing.CommonRouter
 import anystream.routing.Routes
 
 internal class ComposeRouter(
-    initialRoute: Routes,
+    initialStack: List<Routes>,
 ) : CommonRouter {
-    var stack by mutableStateOf(listOf(initialRoute))
+    var stack by mutableStateOf(initialStack)
         private set
 
     override fun replaceTop(route: Routes) {

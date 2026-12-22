@@ -23,7 +23,20 @@ struct AnyStreamApp: App {
                 .background(Color("dark1"))
                 .preferredColorScheme(.dark)
                 .statusBar(hidden: isStatusBarHidden)
+                .homeIndicator(hidden: isStatusBarHidden)
                 .onOpenURL { Main_iosKt.openLink(url: $0.absoluteString) }
+        }
+    }
+}
+
+private extension View {
+    // Before iOS 16 only the view controller can ask for it.
+    @ViewBuilder
+    func homeIndicator(hidden: Bool) -> some View {
+        if #available(iOS 16.0, *) {
+            persistentSystemOverlays(hidden ? .hidden : .automatic)
+        } else {
+            self
         }
     }
 }

@@ -40,4 +40,6 @@ data class AppProps(
     val inviteCode: String? = null,
     val externalRouter: CommonRouter? = null,
     val externalRoute: Routes? = null,
+    /** From [AppUiModel.saveScreens], to start with the screens that were open. */
+    val savedScreens: String? = null,
 )

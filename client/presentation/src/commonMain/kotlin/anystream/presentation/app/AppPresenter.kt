@@ -55,6 +55,7 @@ class AppPresenter(
                 externalRouter = props.externalRouter,
                 authState = authState,
                 inviteCode = props.inviteCode,
+                savedScreens = props.savedScreens,
             ),
         )
         return AppModel(

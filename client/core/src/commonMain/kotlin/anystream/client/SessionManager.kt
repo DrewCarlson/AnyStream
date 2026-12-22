@@ -75,12 +75,15 @@ private data class StoredSession(
     val token: String? = null,
     val user: UserPublic? = null,
     val permissions: Set<Permission>? = null,
-)
+) {
+    /** The app was closed while the user signed in, or couldn't read who that is. */
+    val isUnfinished: Boolean get() = token != null && user == null
+}
 
 class SessionManager(
     private val dataStore: SessionDataStore,
 ) {
-    private val session = MutableStateFlow(readSession() ?: readFormerSession() ?: StoredSession())
+    private val session = MutableStateFlow((readSession() ?: readFormerSession())?.takeUnless { it.isUnfinished } ?: StoredSession())
 
     /** The last token that the server didn't know. */
     @Volatile

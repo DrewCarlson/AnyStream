@@ -132,7 +132,7 @@ class ComponentsTest :
             ScreenFixture(640, 160, isTelevision = false, hasTabs = false, screens = mapOf("screen" to error)).use { screen ->
                 repeat(5) { screen.scrollAt(320f, 80f) }
                 // Only what is visible has a size.
-                (screen.boundsOf("Watch downloads").height > 30f).shouldBeTrue()
+                (screen.boundsOf("Open downloads").height > 30f).shouldBeTrue()
             }
             // A list that scrolls itself.
             phone { LazyColumn { item { ErrorState("Couldn't load your shows.", onRetry = {}) } } }.use {

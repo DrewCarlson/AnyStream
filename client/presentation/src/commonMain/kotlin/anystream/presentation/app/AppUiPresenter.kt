@@ -122,6 +122,7 @@ data class AppUiProps(
     val serverUrl: String? = null,
     val inviteCode: String? = null,
     val authState: AuthState,
+    val savedScreens: String? = null,
 )
 
 private val TABS = listOf(Routes.Home, Routes.Search, Routes.Profile)
@@ -171,11 +172,13 @@ class AppUiPresenter(
     @Composable
     override fun model(props: AppUiProps): AppUiModel {
         val internalRouter = remember {
-            val initialRoute = when {
-                client.user.isAuthenticated() -> Routes.Home
-                else -> Routes.Welcome
-            }
-            ComposeRouter(initialRoute)
+            val saved = props.savedScreens?.let { SavedScreens.decode(it) }?.takeIf { it.userId == client.user.authedUser()?.id }
+            ComposeRouter(
+                when {
+                    !client.user.isAuthenticated() -> listOf(Routes.Welcome)
+                    else -> saved?.routes ?: listOf(Routes.Home)
+                },
+            )
         }
 
         val router = props.externalRouter ?: internalRouter
@@ -299,6 +302,7 @@ class AppUiPresenter(
             goBack = router::popCurrentRoute,
             linkPrompt = linkPrompt,
             newEpisodesCount = newEpisodesCount,
+            saveScreens = { SavedScreens.of(userId, routes)?.encode() },
         )
     }
 

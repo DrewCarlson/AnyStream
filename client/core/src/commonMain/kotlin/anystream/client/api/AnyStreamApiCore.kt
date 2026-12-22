@@ -71,7 +71,11 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.dropWhile
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 private val KEY_INTERNAL_ERROR = AttributeKey<Throwable>("INTERNAL_ERROR")
 
@@ -171,6 +175,18 @@ class AnyStreamApiCore(
                 }
                 if (context.response.status == Unauthorized && sentToken != null) sessionManager.expire(sentToken)
             }
+        }
+    }
+
+    /** Calls [action] each time another user is signed in, or nobody any more. */
+    internal fun onUserChange(action: () -> Unit) {
+        val initial = sessionManager.fetchUser()?.id
+        scope.launch {
+            sessionManager.userFlow
+                .map { it?.id }
+                .distinctUntilChanged()
+                .dropWhile { it == initial }
+                .collect { action() }
         }
     }
 

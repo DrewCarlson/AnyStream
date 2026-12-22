@@ -55,7 +55,7 @@ internal actual fun isQrScannerSupported(): Boolean = true
 @Composable
 internal actual fun QrScannerNative(
     onScan: (String) -> Unit,
-    onError: (String) -> Unit,
+    onError: (String?) -> Unit,
     modifier: Modifier,
 ) {
     val permissionState by produceState<PermissionState>(PermissionState.UNSET) {

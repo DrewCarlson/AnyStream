@@ -59,6 +59,12 @@ class SessionManagerTest :
             SessionManager(store).stored() shouldBe Triple(null, null, null)
         }
 
+        test("a session that was never finished doesn't keep the user from signing in") {
+            val store = InMemoryDataStore()
+            SessionManager(store).writeToken("token")
+            SessionManager(store).stored() shouldBe Triple(null, null, null)
+        }
+
         test("another user replaces the token, user and permissions in one step") {
             val store = InMemoryDataStore()
             val session = SessionManager(store).apply { replace("first", first, setOf(Permission.Global)) }

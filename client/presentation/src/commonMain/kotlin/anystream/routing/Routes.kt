@@ -24,35 +24,43 @@ import anystream.models.MetadataId
 import anystream.models.TagId
 import anystream.models.UserListId
 import dev.drewhamilton.poko.Poko
-import kotlin.time.Duration
+import kotlinx.serialization.Serializable
 
+@Serializable
 sealed class Routes {
     abstract val path: String
 
+    @Serializable
     data object Welcome : Routes() {
         override val path: String = "welcome"
     }
 
+    @Serializable
     data object Login : Routes() {
         override val path: String = "login"
     }
 
+    @Serializable
     data object SignUp : Routes() {
         override val path: String = "signup"
     }
 
+    @Serializable
     data object Home : Routes() {
         override val path: String = "home"
     }
 
+    @Serializable
     data object Search : Routes() {
         override val path: String = "search"
     }
 
+    @Serializable
     data object PairingScanner : Routes() {
         override val path: String = "pairing-scanner"
     }
 
+    @Serializable
     @Poko
     class Library(
         val libraryId: LibraryId,
@@ -60,18 +68,21 @@ sealed class Routes {
         override val path: String = "library/${libraryId.value}"
     }
 
+    @Serializable
     data class Album(
         val albumId: MetadataId,
     ) : Routes() {
         override val path: String = "album/${albumId.value}"
     }
 
+    @Serializable
     data class Artist(
         val artistId: MetadataId,
     ) : Routes() {
         override val path: String = "artist/${artistId.value}"
     }
 
+    @Serializable
     data class Audiobook(
         val bookId: MetadataId,
     ) : Routes() {
@@ -79,6 +90,7 @@ sealed class Routes {
     }
 
     /** The books of an author or a series. */
+    @Serializable
     data class AudiobookGroup(
         val libraryId: LibraryId,
         val name: String,
@@ -87,12 +99,14 @@ sealed class Routes {
         override val path: String = "library/$libraryId/${if (isSeries) "series" else "authors"}/$name"
     }
 
+    @Serializable
     data class Book(
         val bookId: MetadataId,
     ) : Routes() {
         override val path: String = "book/${bookId.value}"
     }
 
+    @Serializable
     data class BookSeries(
         val libraryId: LibraryId,
         val name: String,
@@ -100,6 +114,7 @@ sealed class Routes {
         override val path: String = "library/$libraryId/series/$name"
     }
 
+    @Serializable
     data class ReadBook(
         val bookId: MetadataId,
         /** Null for the file that was read last, or else the best one. */
@@ -108,18 +123,21 @@ sealed class Routes {
         override val path: String = "read/${bookId.value}" + mediaLinkId?.let { "/${it.value}" }.orEmpty()
     }
 
+    @Serializable
     data class Details(
         val metadataId: MetadataId,
     ) : Routes() {
         override val path: String = "media/${metadataId.value}"
     }
 
+    @Serializable
     data class Person(
         val personId: TagId,
     ) : Routes() {
         override val path: String = "person/${personId.value}"
     }
 
+    @Serializable
     data class Player(
         val mediaLinkId: MediaLinkId,
         /** What goes on after it, else the next episode does. */
@@ -130,20 +148,24 @@ sealed class Routes {
         override val path: String = "player/${mediaLinkId.value}"
     }
 
+    @Serializable
     data object Playlists : Routes() {
         override val path: String = "playlists"
     }
 
+    @Serializable
     data class Playlist(
         val playlistId: UserListId,
     ) : Routes() {
         override val path: String = "playlists/$playlistId"
     }
 
+    @Serializable
     data object MusicPlaylists : Routes() {
         override val path: String = "music/playlists"
     }
 
+    @Serializable
     data class MusicPlaylist(
         val playlistId: UserListId,
     ) : Routes() {
@@ -151,58 +173,71 @@ sealed class Routes {
     }
 
     /** Those with titles of the library. */
+    @Serializable
     data class Collections(
         val libraryId: LibraryId,
     ) : Routes() {
         override val path: String = "library/$libraryId/collections"
     }
 
+    @Serializable
     data class Collection(
         val collectionId: CollectionId,
     ) : Routes() {
         override val path: String = "collections/$collectionId"
     }
 
+    @Serializable
     data object Profile : Routes() {
         override val path: String = "profile"
     }
 
+    @Serializable
     data object Profiles : Routes() {
         override val path: String = "profiles"
     }
 
+    @Serializable
     data object Account : Routes() {
         override val path: String = "settings/account"
     }
 
+    @Serializable
     data object History : Routes() {
         override val path: String = "history"
     }
 
+    @Serializable
     data object Stats : Routes() {
         override val path: String = "history/stats"
     }
 
+    @Serializable
     data object Downloads : Routes() {
         override val path: String = "downloads"
     }
 
+    @Serializable
     data object NewEpisodes : Routes() {
         override val path: String = "new-episodes"
     }
 
+    @Serializable
     data object ProblemReports : Routes() {
         override val path: String = "problems"
     }
 
+    @Serializable
     data object PlaybackSettings : Routes() {
         override val path: String = "settings/playback"
     }
 
+    @Serializable
     data object HomeSettings : Routes() {
         override val path: String = "settings/home"
     }
 
+    @Serializable
     data object SubtitleSettings : Routes() {
         override val path: String = "settings/subtitles"
     }

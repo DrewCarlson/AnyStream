@@ -18,8 +18,10 @@
 package anystream.ui.components
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,10 +40,6 @@ fun QrScanner(
     modifier: Modifier = Modifier,
 ) {
     var problem by remember { mutableStateOf<String?>(null) }
-    problem?.let {
-        StatusScreen(message = it, modifier = modifier)
-        return
-    }
     Box(
         modifier = modifier,
         contentAlignment = Alignment.Center,
@@ -50,18 +48,23 @@ fun QrScanner(
             onScan = onScan,
             onError = { problem = it },
         )
-        QrCodeScannerOverlay()
+        val message = problem
+        if (message == null) {
+            QrCodeScannerOverlay()
+        } else {
+            StatusScreen(message = message, modifier = Modifier.background(MaterialTheme.colorScheme.background))
+        }
     }
 }
 
 internal const val CAMERA_DENIED = "Allow AnyStream to use the camera in the system settings to pair a device."
 internal const val CAMERA_UNAVAILABLE = "The camera can't be used at the moment."
 
-/** @param onError gets a message for the user when nothing can be scanned. */
+/** @param onError gets a message for the user when nothing can be scanned, and null once that is solved. */
 @Composable
 internal expect fun QrScannerNative(
     onScan: (String) -> Unit,
-    onError: (String) -> Unit,
+    onError: (String?) -> Unit,
     modifier: Modifier = Modifier,
 )
 

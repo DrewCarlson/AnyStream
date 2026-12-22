@@ -37,7 +37,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Fullscreen
@@ -130,6 +132,8 @@ internal fun UpNextScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .playerPadding(WindowInsetsSides.Horizontal + WindowInsetsSides.Vertical, isTelevision)
+                    // Large text needs more than a low window has.
+                    .verticalScroll(rememberScrollState())
                     .padding(vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(if (isLow) 12.dp else 24.dp),
             ) {

@@ -25,6 +25,7 @@ import anystream.client.ServerDiscovery
 import anystream.client.SignOut
 import anystream.client.downloads.Downloads
 import anystream.client.json
+import anystream.models.LibraryId
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.Permission
@@ -179,6 +180,34 @@ class AppUiPresenterTest :
                 models.awaitModel<AppUiModel> { it.selectedRoute == Routes.Home }.canGoBack shouldBe false
                 home.goBack() shouldBe false
             }
+        }
+
+        test("the open screens are there again after the system has ended the app, but not for another user") {
+            val presenter = appUiPresenter(FakeServer())
+            var saved: String? = null
+            val group = Routes.AudiobookGroup(LibraryId("books"), "A/B", isSeries = true)
+            present({ presenter.model(AppUiProps(authState = authed)) }) { models ->
+                val home = models.awaitModel<AppUiModel>()
+                listOf(Routes.Library(LibraryId("books")), group, Routes.Player(MediaLinkId("file"))).forEach(home.navigate)
+                saved = models.awaitModel<AppUiModel> { it.screen is VideoPlayerModel }.saveScreens()
+            }
+
+            fun screensOf(
+                savedScreens: String?,
+                server: FakeServer = FakeServer(),
+            ): List<String> {
+                val next = appUiPresenter(server)
+                var keys = emptyList<String>()
+                present({ next.model(AppUiProps(authState = authed, savedScreens = savedScreens)) }) { models ->
+                    keys = models.awaitModel<AppUiModel>().screenKeys
+                }
+                return keys
+            }
+            // The player doesn't start by itself.
+            screensOf(saved) shouldContainExactly listOf("0/home", "1/library/books", "2/${group.path}")
+            screensOf(saved?.replace("\"user\"", "\"other\"")) shouldContainExactly listOf("0/home")
+            screensOf("[]") shouldContainExactly listOf("0/home")
+            screensOf(saved, FakeServer(signedIn = false)) shouldContainExactly listOf("0/welcome")
         }
 
         test("titles that are already open are returned to instead of being opened again") {

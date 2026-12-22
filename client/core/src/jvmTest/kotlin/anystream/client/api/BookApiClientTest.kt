@@ -40,6 +40,7 @@ import io.kotest.matchers.shouldBe
 import io.ktor.http.HttpMethod
 import io.ktor.http.content.TextContent
 import java.io.IOException
+import kotlin.time.Duration.Companion.days
 import kotlin.time.Instant
 
 class BookApiClientTest :
@@ -132,6 +133,33 @@ class BookApiClientTest :
                 .book.progress
                 ?.position shouldBe 45
             saves shouldBe 1
+        }
+
+        test("a position isn't lost when the one before it was saved without an answer") {
+            val file = BookFile(MediaLinkId("l"), BookFormat.EPUB, "a.epub", length = 50)
+            var current = ReadingProgress(4, mediaLinkId = file.mediaLinkId, updatedAt = Instant.parse("2026-01-01T00:00:00Z"))
+            var isConnected = false
+            val (core, _) = fakeCore { request ->
+                if (!request.url.encodedPath.endsWith("progress")) {
+                    return@fakeCore respondJson(json.encodeToString(OpenBookResponse(book.copy(progress = current), file, "/file")))
+                }
+                val sent = json.decodeFromString<SaveReadingProgress>((request.body as TextContent).text)
+                if (isConnected || sent.position == 5) {
+                    current = current.copy(position = sent.position, part = sent.part, updatedAt = current.updatedAt?.plus(1.days))
+                }
+                if (!isConnected) throw IOException("No connection")
+                respondJson(json.encodeToString(current))
+            }
+            val client = BookApiClient(core, InMemoryDataStore())
+            val previous = current
+            listOf(5, 6, 7).forEach { position ->
+                shouldThrow<Exception> { client.saveProgress(id, SaveReadingProgress(file.mediaLinkId, position, 0.3f), previous) }
+            }
+            isConnected = true
+            client
+                .open(id)
+                .book.progress
+                ?.position shouldBe 7
         }
 
         test("the direction is remembered for each book") {

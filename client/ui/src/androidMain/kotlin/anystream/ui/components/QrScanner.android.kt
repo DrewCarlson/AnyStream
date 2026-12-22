@@ -40,6 +40,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.core.content.ContextCompat.checkSelfPermission
 import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.google.zxing.BinaryBitmap
 import com.google.zxing.PlanarYUVLuminanceSource
@@ -54,7 +55,7 @@ internal actual fun isQrScannerSupported(): Boolean = LocalContext.current.packa
 @Composable
 internal actual fun QrScannerNative(
     onScan: (String) -> Unit,
-    onError: (String) -> Unit,
+    onError: (String?) -> Unit,
     modifier: Modifier,
 ) {
     val context = LocalContext.current
@@ -73,11 +74,21 @@ internal actual fun QrScannerNative(
         if (!granted) onError(CAMERA_DENIED)
     }
 
+    val currentOnError by rememberUpdatedState(onError)
     LaunchedEffect(hasCameraPermission) {
         if (!hasRequestedPermission && !hasCameraPermission) {
             permissionLauncher.launch(CAMERA)
             hasRequestedPermission = true
         }
+    }
+
+    // The user can have allowed it in the system settings.
+    LifecycleResumeEffect(Unit) {
+        if (!hasCameraPermission && checkSelfPermission(context, CAMERA) == PERMISSION_GRANTED) {
+            hasCameraPermission = true
+            currentOnError(null)
+        }
+        onPauseOrDispose {}
     }
 
     DisposableEffect(cameraProvider) {

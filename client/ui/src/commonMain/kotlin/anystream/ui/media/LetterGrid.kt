@@ -79,12 +79,15 @@ internal fun WithLetters(
 ) {
     val state = key(selection) { rememberLazyGridState() }
     var target by remember(state) { mutableStateOf<Int?>(null) }
+    // Paging still tells about the last failure when the target is chosen.
+    var hadFailedBefore by remember(state) { mutableStateOf(false) }
     LaunchedEffect(state, target, itemCount, paging) {
         val index = target ?: return@LaunchedEffect
+        if (paging != Paging.FAILED) hadFailedBefore = false
         if (index < itemCount || paging == Paging.COMPLETE) {
             state.scrollToItem(headerCount + index.coerceIn(0, (itemCount - 1).coerceAtLeast(0)))
             target = null
-        } else if (paging == Paging.FAILED) {
+        } else if (paging == Paging.FAILED && !hadFailedBefore) {
             target = null
         }
     }
@@ -93,6 +96,7 @@ internal fun WithLetters(
         if (letters.size > 1) {
             Letters(letters) { offset ->
                 if (offset >= itemCount) onJumpTo(offset)
+                hadFailedBefore = paging == Paging.FAILED
                 target = offset
             }
         }

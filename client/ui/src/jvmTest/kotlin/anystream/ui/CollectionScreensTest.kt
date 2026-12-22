@@ -34,6 +34,7 @@ import anystream.models.VideoResolution
 import anystream.presentation.collection.CollectionScreenModel
 import anystream.presentation.collection.CollectionsScreenModel
 import anystream.presentation.home.HomePin
+import anystream.presentation.library.Paging
 import anystream.ui.collection.CollectionScreen
 import anystream.ui.collection.CollectionsScreen
 import anystream.ui.media.LibraryScreen
@@ -43,6 +44,7 @@ import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldStartWith
+import kotlin.time.Duration.Companion.milliseconds
 
 private fun collection(
     name: String,
@@ -141,6 +143,22 @@ class CollectionScreensTest :
             }
             ScreenFixture { LibraryScreen(libraryModel, {}, {}, {}) }.use { screen ->
                 screen.names.none { it.startsWith("Jump to") } shouldBe true
+            }
+        }
+
+        test("a letter is still jumped to when loading more titles had failed before") {
+            var model by mutableStateOf(
+                libraryModel.copy(cards = libraryModel.cards.take(30), paging = Paging.FAILED, letters = mapOf("A" to 0, "Z" to 59)),
+            )
+            ScreenFixture { LibraryScreen(model, {}, {}, {}) }.use { screen ->
+                repeat(10) { if (screen.focused?.startsWith("Jump to") != true) screen.press(Key.DirectionRight) }
+                if (screen.focused == "Jump to A") screen.press(Key.DirectionDown)
+                screen.press(Key.DirectionCenter)
+                model = model.copy(paging = Paging.LOADING)
+                screen.advance(100.milliseconds)
+                model = model.copy(cards = libraryModel.cards, paging = Paging.COMPLETE)
+                screen.advance(500.milliseconds)
+                screen.names shouldContain "Film 60"
             }
         }
 

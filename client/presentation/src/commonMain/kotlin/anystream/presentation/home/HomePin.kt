@@ -55,10 +55,13 @@ fun rememberHomePin(
 ): HomePin? {
     val scope = rememberCoroutineScope()
     var isPinned by remember(id) { mutableStateOf<Boolean?>(null) }
+    // What the server has.
+    var saved by remember(id) { mutableStateOf<Boolean?>(null) }
     val saving = remember(id) { Mutex() }
     LaunchedEffect(id) {
         try {
-            isPinned = library.getHomeLayout().any { it.id == id.toString() && !it.isHidden }
+            saved = library.getHomeLayout().any { it.id == id.toString() && !it.isHidden }
+            isPinned = saved
         } catch (e: CancellationException) {
             throw e
         } catch (_: Throwable) {
@@ -72,10 +75,12 @@ fun rememberHomePin(
             try {
                 // Leaving the screen doesn't take it back.
                 withContext(NonCancellable) { saving.withLock { library.setPinned(id, pinned) } }
+                saved = pinned
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                isPinned = !pinned
+                // Unless it was changed again meanwhile.
+                if (isPinned == pinned) isPinned = saved
                 onFailure(e.pinFailure())
             }
         }

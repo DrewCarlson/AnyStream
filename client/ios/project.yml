@@ -72,7 +72,6 @@ targets:
           - UIInterfaceOrientationLandscapeRight
         UILaunchStoryboardName: SplashScreen
         NSCameraUsageDescription: Your camera is used to scan QR codes.
-        NSFaceIDUsageDescription: FaceID is used to protect your account.
         NSLocalNetworkUsageDescription: Find and connect to AnyStream servers in your local network.
         NSBonjourServices: [_anystream._tcp]
         NSAppTransportSecurity:

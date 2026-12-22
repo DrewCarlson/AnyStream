@@ -43,6 +43,8 @@ import anystream.ui.launcher.createResumeLink
 import anystream.ui.util.isTelevision
 import kotlinx.coroutines.launch
 
+private const val SCREENS_KEY = "screens"
+
 class LeanbackActivity : MainActivity()
 
 open class MainActivity : AppCompatActivity() {
@@ -59,6 +61,7 @@ open class MainActivity : AppCompatActivity() {
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
+        app.savedScreens = savedInstanceState?.getString(SCREENS_KEY)
         // Started again from the recent apps, the intent has been handled before.
         val isFromHistory = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
         if (savedInstanceState == null && !isFromHistory) openLink(intent)
@@ -87,6 +90,16 @@ open class MainActivity : AppCompatActivity() {
         appGraph.watchNextPublisher.refresh()
         appGraph.mediaTransfers?.onAppVisible()
         appGraph.downloads?.syncLater()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(
+            SCREENS_KEY,
+            (application as App)
+                .appModels.value.appUiModel
+                .saveScreens(),
+        )
     }
 
     override fun onStop() {
