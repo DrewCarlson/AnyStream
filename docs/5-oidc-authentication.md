@@ -85,6 +85,19 @@ the second factor of the provider for these. Linked accounts can use it for logi
 
 New users get their provider's username (determined by `username_fields`), which must have 4 to 64 characters.
 
+### Protection of the Login
+
+A login ends with an address that carries a code. The mobile apps use `anystream://auth/callback` for it, which another
+app on the device could claim too. The app that starts a login therefore keeps a random secret and only sends its SHA-256
+to the server, like [PKCE](https://datatracker.ietf.org/doc/html/rfc7636) does. The server exchanges the code for a session
+only together with the secret, and each code can only be tried once within a minute. The web and desktop clients do the same.
+
+Apps from before this protection can still log in, but their codes aren't protected, so update them. This doesn't weaken
+newer apps: the server remembers how each login started, and never accepts a code without the secret that belongs to it.
+
+AnyStream also uses PKCE with the method `S256` for its own requests to the provider. There is nothing to configure in
+AnyStream, and you can require PKCE for the client in your provider.
+
 ## Managing Users
 
 Accounts that only sign in with the provider get their permissions and password there, so AnyStream doesn't let you

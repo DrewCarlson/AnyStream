@@ -36,6 +36,8 @@ class CreateSessionBody(
 @Serializable
 class CreateOidcSessionBody(
     val code: String,
+    /** The secret whose SHA-256 the login was started with, null for apps from before it was sent. */
+    val codeVerifier: String? = null,
 )
 
 @Serializable

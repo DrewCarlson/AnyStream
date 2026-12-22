@@ -51,7 +51,7 @@ class DesktopOidcLauncher(
 ) : BaseOidcLauncher(dataStore) {
     private val serverReference = AtomicReference<EmbeddedServer<*, *>?>(null)
 
-    override fun openLogin() {
+    override fun openLogin(codeChallenge: String) {
         if (!Desktop.isDesktopSupported() || !Desktop
                 .getDesktop()
                 .isSupported(Desktop.Action.BROWSE)
@@ -62,7 +62,7 @@ class DesktopOidcLauncher(
 
         val port = findAvailablePort()
         val redirectUrl = "http://127.0.0.1:$port/callback"
-        val oidcUrl = client.user.getOidcLoginUrl(redirectUrl)
+        val oidcUrl = client.user.getOidcLoginUrl(redirectUrl, codeChallenge)
 
         startServer(port)
 

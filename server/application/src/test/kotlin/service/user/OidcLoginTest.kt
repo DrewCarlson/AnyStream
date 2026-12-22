@@ -72,24 +72,44 @@ class OidcLoginTest :
             val store = OidcLoginStore(time)
             val login = UserLogin(createUserObject(), emptySet())
 
-            val code = store.createCode(login)
-            store.redeemCode(code) shouldBe login
-            store.redeemCode(code) shouldBe null
+            val code = store.createCode(login, codeChallenge = null)
+            store.redeemCode(code, codeVerifier = null) shouldBe login
+            store.redeemCode(code, codeVerifier = null) shouldBe null
 
-            val expired = store.createCode(login)
+            val expired = store.createCode(login, codeChallenge = null)
             time += 2.minutes
-            store.redeemCode(expired) shouldBe null
+            store.redeemCode(expired, codeVerifier = null) shouldBe null
+        }
+
+        test("a code challenge is made as in RFC 7636") {
+            codeChallengeOf("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk") shouldBe "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+        }
+
+        test("a code only works with the verifier of its login") {
+            val store = OidcLoginStore()
+            val login = UserLogin(createUserObject(), emptySet())
+            val verifier = createCodeVerifier()
+            val challenge = codeChallengeOf(verifier)
+
+            store.redeemCode(store.createCode(login, challenge), verifier) shouldBe login
+            listOf(null, "", challenge, createCodeVerifier()).forEach { wrong ->
+                val code = store.createCode(login, challenge)
+                store.redeemCode(code, wrong) shouldBe null
+                store.redeemCode(code, verifier) shouldBe null
+            }
+            store.redeemCode(store.createCode(login, codeChallenge = null), verifier) shouldBe null
         }
 
         test("pending logins work once and expire") {
             val time = TestTimeSource()
             val store = OidcLoginStore(time)
 
-            store.start("state", "http://localhost/")
+            store.start("state", PendingOidcLogin("http://localhost/", codeChallenge = null, codeVerifier = "verifier"))
+            store.find("state")?.codeVerifier shouldBe "verifier"
             store.finish("state")?.redirectUrl shouldBe "http://localhost/"
             store.finish("state") shouldBe null
 
-            store.start("expired", null)
+            store.start("expired", PendingOidcLogin(redirectUrl = null, codeChallenge = null, codeVerifier = "verifier"))
             time += 11.minutes
             store.finish("expired") shouldBe null
         }

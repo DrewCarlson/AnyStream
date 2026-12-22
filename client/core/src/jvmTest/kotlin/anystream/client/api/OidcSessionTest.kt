@@ -24,10 +24,13 @@ import anystream.models.UserPublic
 import anystream.models.api.CreateSessionResponse
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
+import io.kotest.matchers.string.shouldMatch
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.engine.mock.respondError
 import io.ktor.client.engine.mock.toByteArray
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.Url
 import io.ktor.http.headersOf
 import kotlinx.coroutines.cancel
 
@@ -37,7 +40,7 @@ class OidcSessionTest :
             var used = false
             val (core, engine) = fakeCore { request ->
                 request.url.encodedPath shouldBe "/api/users/session/oidc"
-                request.body.toByteArray().decodeToString() shouldBe """{"code":"login-code"}"""
+                request.body.toByteArray().decodeToString() shouldBe """{"code":"login-code","codeVerifier":"secret"}"""
                 if (used) return@fakeCore respondError(HttpStatusCode.Forbidden)
                 used = true
                 val success = CreateSessionResponse.Success(UserPublic(UserId("id"), "user", "User"), setOf(Permission.Global))
@@ -51,11 +54,25 @@ class OidcSessionTest :
             }
             val users = UserApiClient(core)
 
-            users.completeOidcAuth("login-code") shouldBe true
+            users.completeOidcAuth("login-code", "secret") shouldBe true
             core.sessionManager.fetchToken() shouldBe "session-token"
             core.sessionManager.fetchPermissions() shouldBe setOf(Permission.Global)
-            users.completeOidcAuth("login-code") shouldBe false
+            users.completeOidcAuth("login-code", "secret") shouldBe false
 
+            core.scope.cancel()
+            engine.close()
+        }
+
+        test("a login starts with the challenge of a random secret") {
+            codeChallengeOf("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk") shouldBe "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
+            createCodeVerifier() shouldMatch "[0-9a-f]{64}"
+            createCodeVerifier() shouldNotBe createCodeVerifier()
+
+            val (core, engine) = fakeCore { respondError(HttpStatusCode.NotFound) }
+            val url = Url(UserApiClient(core).getOidcLoginUrl("anystream://auth/callback", "challenge"))
+            url.encodedPath shouldBe "/api/users/oidc/login"
+            url.parameters["redirect_url"] shouldBe "anystream://auth/callback"
+            url.parameters["code_challenge"] shouldBe "challenge"
             core.scope.cancel()
             engine.close()
         }

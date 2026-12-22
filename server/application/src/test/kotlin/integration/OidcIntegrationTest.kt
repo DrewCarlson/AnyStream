@@ -21,6 +21,8 @@ import anystream.config.AnyStreamConfig
 import anystream.integration.IntegrationTestScope.Companion.SESSION_HEADER
 import anystream.models.api.CreateOidcSessionBody
 import anystream.models.api.CreateSessionResponse
+import anystream.service.user.codeChallengeOf
+import anystream.service.user.createCodeVerifier
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
@@ -42,8 +44,10 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.Url
+import io.ktor.http.content.OutgoingContent
 import io.ktor.http.contentType
 import io.ktor.http.headersOf
+import io.ktor.http.parseUrlEncodedParameters
 
 private val OIDC = AnyStreamConfig.Oidc(
     enable = true,
@@ -87,15 +91,26 @@ class OidcIntegrationTest :
                 install(HttpCookies)
             }
 
+        /** Start a login and return where the provider is asked. */
+        suspend fun startAtProvider(
+            browser: HttpClient,
+            redirectUrl: String?,
+            codeChallenge: String? = null,
+        ): Url {
+            val toStart = browser.get("/api/users/oidc/login") {
+                parameter("redirect_url", redirectUrl)
+                parameter("code_challenge", codeChallenge)
+            }
+            val toProvider = browser.get(toStart.headers[HttpHeaders.Location].shouldNotBeNull())
+            return Url(toProvider.headers[HttpHeaders.Location].shouldNotBeNull())
+        }
+
         /** Start a login and return its state, which the provider sends back. */
         suspend fun start(
             browser: HttpClient,
             redirectUrl: String?,
-        ): String {
-            val toStart = browser.get("/api/users/oidc/login") { parameter("redirect_url", redirectUrl) }
-            val toProvider = browser.get(toStart.headers[HttpHeaders.Location].shouldNotBeNull())
-            return Url(toProvider.headers[HttpHeaders.Location].shouldNotBeNull()).parameters["state"].shouldNotBeNull()
-        }
+            codeChallenge: String? = null,
+        ): String = startAtProvider(browser, redirectUrl, codeChallenge).parameters["state"].shouldNotBeNull()
 
         suspend fun finish(
             browser: HttpClient,
@@ -110,7 +125,8 @@ class OidcIntegrationTest :
         suspend fun login(
             browser: HttpClient,
             redirectUrl: String?,
-        ): HttpResponse = finish(browser, start(browser, redirectUrl))
+            codeChallenge: String? = null,
+        ): HttpResponse = finish(browser, start(browser, redirectUrl, codeChallenge))
 
         test("the redirect carries a single-use code instead of the session token") {
             integrationTest(oidc = OIDC, httpHandler = PROVIDER) {
@@ -138,6 +154,52 @@ class OidcIntegrationTest :
                 val session = exchanged.headers[SESSION_HEADER].shouldNotBeNull()
                 browser.get("/api/users") { withSession(session) }.status shouldBe HttpStatusCode.OK
                 exchange().status shouldBe HttpStatusCode.Forbidden
+            }
+        }
+
+        test("another app that catches the address of an app can't use its code") {
+            integrationTest(oidc = OIDC, httpHandler = PROVIDER) {
+                val browser = newBrowser()
+                val verifier = createCodeVerifier()
+
+                suspend fun exchange(codeVerifier: String?): HttpStatusCode {
+                    val callback = login(browser, "anystream://auth/callback", codeChallengeOf(verifier))
+                    val code = Url(callback.headers[HttpHeaders.Location].shouldNotBeNull()).parameters["code"].shouldNotBeNull()
+                    return client
+                        .post("/api/users/session/oidc") {
+                            contentType(ContentType.Application.Json)
+                            setBody(CreateOidcSessionBody(code, codeVerifier))
+                        }.status
+                }
+                exchange(null) shouldBe HttpStatusCode.Forbidden
+                exchange(createCodeVerifier()) shouldBe HttpStatusCode.Forbidden
+                exchange(verifier) shouldBe HttpStatusCode.OK
+            }
+        }
+
+        test("the server proves to the provider that it started the login") {
+            val verifiers = mutableListOf<String?>()
+            val provider: ExternalHttpHandler = { request ->
+                if (request.url.encodedPath == "/token") {
+                    verifiers += (request.body as OutgoingContent.ByteArrayContent)
+                        .bytes()
+                        .decodeToString()
+                        .parseUrlEncodedParameters()["code_verifier"]
+                }
+                PROVIDER(request)
+            }
+            integrationTest(oidc = OIDC, httpHandler = provider) {
+                val browser = newBrowser()
+                val appChallenge = codeChallengeOf(createCodeVerifier())
+                val toProvider = startAtProvider(browser, "anystream://auth/callback", appChallenge).parameters
+
+                toProvider["code_challenge_method"] shouldBe "S256"
+                toProvider["code_challenge"] shouldNotBe appChallenge
+                finish(browser, toProvider["state"].shouldNotBeNull()).status shouldBe HttpStatusCode.Found
+                codeChallengeOf(verifiers.single().shouldNotBeNull()) shouldBe toProvider["code_challenge"]
+
+                finish(browser, "unknown").status shouldBe HttpStatusCode.BadRequest
+                verifiers.size shouldBe 1
             }
         }
 

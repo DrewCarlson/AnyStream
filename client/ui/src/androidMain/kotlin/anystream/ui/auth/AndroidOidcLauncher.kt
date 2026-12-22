@@ -42,9 +42,9 @@ class AndroidOidcLauncher(
     private val client: AnyStreamClient,
     dataStore: SessionDataStore,
 ) : BaseOidcLauncher(dataStore) {
-    override fun openLogin() {
+    override fun openLogin(codeChallenge: String) {
         val activity = activityProvider.activity ?: return
-        val url = client.user.getOidcLoginUrl(MOBILE_CALLBACK_URI)
+        val url = client.user.getOidcLoginUrl(MOBILE_CALLBACK_URI, codeChallenge)
         CustomTabsIntent
             .Builder()
             .setEphemeralBrowsingEnabled(true)

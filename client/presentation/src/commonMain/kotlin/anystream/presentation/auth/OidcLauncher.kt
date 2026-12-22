@@ -18,6 +18,8 @@
 package anystream.presentation.auth
 
 import anystream.client.SessionDataStore
+import anystream.client.api.codeChallengeOf
+import anystream.client.api.createCodeVerifier
 import io.ktor.http.URLBuilder
 import io.ktor.http.Url
 import kotlinx.coroutines.flow.Flow
@@ -43,6 +45,7 @@ interface OidcLauncher {
 }
 
 private const val STARTED_KEY = "OIDC_LOGIN_STARTED"
+private const val CODE_VERIFIER_KEY = "OIDC_LOGIN_CODE_VERIFIER"
 
 /** As long as the server waits. */
 private val LOGIN_TIMEOUT = 10.minutes
@@ -53,11 +56,13 @@ abstract class BaseOidcLauncher(
 ) : OidcLauncher {
     private val oidcResult = MutableSharedFlow<OidcLaunchResult>(replay = 1)
 
-    protected abstract fun openLogin()
+    protected abstract fun openLogin(codeChallenge: String)
 
     final override fun launchOidcLogin() {
         dataStore.write(STARTED_KEY, "${Clock.System.now().epochSeconds}")
-        openLogin()
+        val codeVerifier = createCodeVerifier()
+        dataStore.write(CODE_VERIFIER_KEY, codeVerifier)
+        openLogin(codeChallengeOf(codeVerifier))
     }
 
     /** Any page can open the address with a code, which would sign the user in as somebody else. */
@@ -66,7 +71,10 @@ abstract class BaseOidcLauncher(
         return Clock.System.now() - Instant.fromEpochSeconds(startedAt) in Duration.ZERO..LOGIN_TIMEOUT
     }
 
-    internal fun extractAuthResult(urlString: String): OidcLaunchResult? {
+    private fun extractAuthResult(
+        urlString: String,
+        codeVerifier: String,
+    ): OidcLaunchResult? {
         val parameters = try {
             Url(urlString).parameters
         } catch (_: Exception) {
@@ -76,7 +84,7 @@ abstract class BaseOidcLauncher(
         val isNewUser = parameters["isNewUser"]?.toBoolean()
         return when {
             code != null && isNewUser != null -> {
-                OidcLaunchResult.LoginComplete(code, isNewUser)
+                OidcLaunchResult.LoginComplete(code, codeVerifier, isNewUser)
             }
 
             else -> {
@@ -94,8 +102,10 @@ abstract class BaseOidcLauncher(
     }
 
     override fun onAuthResult(urlString: String): Boolean {
-        val result = extractAuthResult(urlString)?.takeIf { isExpectingResult() } ?: return false
+        val codeVerifier = dataStore.read(CODE_VERIFIER_KEY)?.takeIf { isExpectingResult() } ?: return false
+        val result = extractAuthResult(urlString, codeVerifier) ?: return false
         dataStore.remove(STARTED_KEY)
+        dataStore.remove(CODE_VERIFIER_KEY)
         oidcResult.tryEmit(result)
         return true
     }
@@ -108,6 +118,7 @@ abstract class BaseOidcLauncher(
 sealed class OidcLaunchResult {
     data class LoginComplete(
         val code: String,
+        val codeVerifier: String,
         val isNewUser: Boolean,
     ) : OidcLaunchResult()
 

@@ -326,6 +326,7 @@ fun Application.module(serverGraph: ServerGraph) {
                 client = serverGraph.http
                 urlProvider = { serverGraph.oidcProviderService.urlProvider(this) }
                 providerLookup = { serverGraph.oidcProviderService.providerLookup() }
+                fallback = { serverGraph.oidcProviderService.onLoginFailed(this) }
             }
         }
     }

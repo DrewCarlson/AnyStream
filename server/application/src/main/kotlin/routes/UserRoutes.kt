@@ -262,7 +262,7 @@ class UserRoutes(
     suspend fun RoutingContext.getOidcCallback() {
         val principal = call.principal<OAuthAccessTokenResponse.OAuth2>() ?: return call.respond(Unauthorized)
         val login = principal.state?.let { oidcProviderService.finishLogin(call, it) }
-            ?: return call.respond(BadRequest, "This login has expired or was started in another browser, please try again.")
+            ?: return oidcProviderService.respondUnknownLogin(call)
 
         val identity = oidcProviderService.getIdentity(principal.accessToken)
         when (val result = userService.loginWithOidc(identity)) {
@@ -273,7 +273,7 @@ class UserRoutes(
             is OidcLoginResult.Success -> {
                 val redirectUrl = login.redirectUrl ?: return call.respondRedirect("/")
                 val location = URLBuilder(redirectUrl).apply {
-                    parameters["code"] = oidcProviderService.logins.createCode(result.login)
+                    parameters["code"] = oidcProviderService.logins.createCode(result.login, login.codeChallenge)
                     parameters["isNewUser"] = result.isNewUser.toString()
                 }
                 call.respondRedirect(location.buildString())
@@ -284,7 +284,7 @@ class UserRoutes(
     suspend fun RoutingContext.createOidcSession() {
         val body = runCatching { call.receive<CreateOidcSessionBody?>() }
             .getOrNull() ?: return call.respond(UnprocessableEntity)
-        respondLogin(oidcProviderService.logins.redeemCode(body.code))
+        respondLogin(oidcProviderService.logins.redeemCode(body.code, body.codeVerifier))
     }
 
     private suspend fun RoutingContext.respondLogin(login: UserLogin?) {

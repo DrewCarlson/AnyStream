@@ -41,8 +41,8 @@ class IosOidcLauncher(
     /** The session doesn't keep it. */
     private val contextProvider = PresentationContextProvider()
 
-    override fun openLogin() {
-        val urlString = client.user.getOidcLoginUrl(MOBILE_CALLBACK_URI)
+    override fun openLogin(codeChallenge: String) {
+        val urlString = client.user.getOidcLoginUrl(MOBILE_CALLBACK_URI, codeChallenge)
         val url = NSURL.URLWithString(urlString) ?: return
         val session = ASWebAuthenticationSession(
             uRL = url,

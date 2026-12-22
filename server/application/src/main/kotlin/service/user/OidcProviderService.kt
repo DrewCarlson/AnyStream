@@ -29,6 +29,7 @@ import io.ktor.client.request.header
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.Cookie
 import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
 import io.ktor.http.URLBuilder
 import io.ktor.http.Url
 import io.ktor.http.isSecure
@@ -36,6 +37,7 @@ import io.ktor.http.isSuccess
 import io.ktor.http.takeFrom
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.auth.OAuthServerSettings
+import io.ktor.server.response.respond
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -52,6 +54,9 @@ import kotlin.time.Duration
 
 /** Has the state of a login, so that only the browser that started it can finish it. */
 private const val LOGIN_COOKIE = "anystream-oidc-login"
+
+/** What a client says about the login that it starts. */
+private val START_PARAMETERS = listOf("redirect_url", "code_challenge")
 
 /** Some providers send the name alone when there is only one group. */
 internal fun readGroups(claim: JsonElement?): List<String> =
@@ -120,16 +125,17 @@ class OidcProviderService(
      */
     fun loginUrl(call: ApplicationCall): String =
         URLBuilder("${serverUrl(call)}/api/users/oidc/start")
-            .apply { call.request.queryParameters["redirect_url"]?.let { parameters["redirect_url"] = it } }
-            .buildString()
+            .apply {
+                START_PARAMETERS.forEach { name -> call.request.queryParameters[name]?.let { parameters[name] = it } }
+            }.buildString()
 
     private fun startLogin(
         call: ApplicationCall,
         state: String,
-        redirectUrl: String?,
+        login: PendingOidcLogin,
     ) {
         setLoginCookie(call, state, LOGIN_TIMEOUT)
-        logins.start(state, redirectUrl)
+        logins.start(state, login)
     }
 
     /** Without any time left, the browser removes it. */
@@ -152,12 +158,27 @@ class OidcProviderService(
         )
     }
 
-    /** Null when the login has expired, or when another browser started it. */
+    /** False when the login has expired, or when another browser started it. */
+    private fun isPending(
+        call: ApplicationCall,
+        state: String,
+    ): Boolean = call.request.cookies[LOGIN_COOKIE] == state && logins.find(state) != null
+
+    /** Called when the provider didn't confirm a login, which isn't its fault when this server doesn't know the login. */
+    suspend fun onLoginFailed(call: ApplicationCall) {
+        val state = call.request.queryParameters["state"] ?: return
+        if (!isPending(call, state)) respondUnknownLogin(call)
+    }
+
+    suspend fun respondUnknownLogin(call: ApplicationCall) =
+        call.respond(HttpStatusCode.BadRequest, "This login has expired or was started in another browser, please try again.")
+
+    /** Null when it isn't pending. */
     fun finishLogin(
         call: ApplicationCall,
         state: String,
     ): PendingOidcLogin? {
-        if (call.request.cookies[LOGIN_COOKIE] != state) return null
+        if (!isPending(call, state)) return null
         setLoginCookie(call, "", Duration.ZERO)
         return logins.finish(state)
     }
@@ -181,6 +202,7 @@ class OidcProviderService(
         val accessTokenUrl = requireNotNull(discovery["token_endpoint"]) {
             "OIDC discovery result did not contain `token_endpoint`"
         }.jsonPrimitive.content
+        val codeVerifier = createCodeVerifier()
         return OAuthServerSettings.OAuth2ServerSettings(
             name = config.oidc.provider.name,
             authorizeUrl = authorizeUrl,
@@ -189,13 +211,26 @@ class OidcProviderService(
             clientId = config.oidc.provider.clientId,
             clientSecret = config.oidc.provider.clientSecret,
             defaultScopes = config.oidc.provider.scopes,
+            extraAuthParameters = listOf("code_challenge" to codeChallengeOf(codeVerifier), "code_challenge_method" to "S256"),
             onStateCreated = { call, state ->
                 val redirectUrl = call.request.queryParameters["redirect_url"]
                 val trustedRedirectUrl = redirectUrl?.takeIf { isTrustedRedirect(it, serverUrl(call)) }
                 if (redirectUrl != null && trustedRedirectUrl == null) {
                     logger.warn("Ignoring untrusted OIDC redirect url, is `base_url` configured correctly?")
                 }
-                startLogin(call, state, trustedRedirectUrl)
+                startLogin(
+                    call = call,
+                    state = state,
+                    login = PendingOidcLogin(
+                        redirectUrl = trustedRedirectUrl,
+                        codeChallenge = call.request.queryParameters["code_challenge"],
+                        codeVerifier = codeVerifier,
+                    ),
+                )
+            },
+            verifyState = { call, state -> state != null && isPending(call, state) },
+            extraTokenParametersProvider = { _, callback ->
+                listOfNotNull(logins.find(callback.state)?.let { "code_verifier" to it.codeVerifier })
             },
         )
     }

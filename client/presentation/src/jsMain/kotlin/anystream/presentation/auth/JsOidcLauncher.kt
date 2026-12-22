@@ -50,8 +50,8 @@ class JsOidcLauncher(
             }
     }
 
-    override fun openLogin() {
+    override fun openLogin(codeChallenge: String) {
         val redirectUrl = window.location.href
-        window.location.href = client.user.getOidcLoginUrl(redirectUrl)
+        window.location.href = client.user.getOidcLoginUrl(redirectUrl, codeChallenge)
     }
 }

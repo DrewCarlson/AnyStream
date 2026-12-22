@@ -313,10 +313,13 @@ class UserApiClient(
             }
     }
 
-    suspend fun completeOidcAuth(code: String): Boolean {
+    suspend fun completeOidcAuth(
+        code: String,
+        codeVerifier: String,
+    ): Boolean {
         val response = core.http.post("/api/users/session/oidc") {
             contentType(ContentType.Application.Json)
-            setBody(CreateOidcSessionBody(code))
+            setBody(CreateOidcSessionBody(code, codeVerifier))
         }
         // The session token is stored from the response header.
         val body = if (response.status == OK) response.body<CreateSessionResponse>() else null
@@ -425,13 +428,16 @@ class UserApiClient(
         }
     }
 
-    fun getOidcLoginUrl(redirectUrl: String? = null): String {
+    /** Whoever completes the login has to know the secret of the [codeChallenge], see [createCodeVerifier]. */
+    fun getOidcLoginUrl(
+        redirectUrl: String,
+        codeChallenge: String,
+    ): String {
         return buildUrl {
             takeFrom(core.serverUrl.orEmpty())
             path("/api/users/oidc/login")
-            if (redirectUrl != null) {
-                parameters["redirect_url"] = redirectUrl
-            }
+            parameters["redirect_url"] = redirectUrl
+            parameters["code_challenge"] = codeChallenge
         }.toString()
     }
 }

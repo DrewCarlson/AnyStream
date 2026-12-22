@@ -18,10 +18,12 @@
 package anystream.presentation
 
 import anystream.client.SessionDataStore
+import anystream.client.api.codeChallengeOf
 import anystream.presentation.auth.BaseOidcLauncher
 import anystream.presentation.auth.OidcLaunchResult
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.types.shouldBeInstanceOf
 import kotlinx.coroutines.flow.first
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.minutes
@@ -50,16 +52,25 @@ class OidcLauncherTest :
         class Launcher(
             store: SessionDataStore,
         ) : BaseOidcLauncher(store) {
-            override fun openLogin() = Unit
+            var codeChallenge: String? = null
+
+            override fun openLogin(codeChallenge: String) {
+                this.codeChallenge = codeChallenge
+            }
         }
 
         test("a login ends once, also after the app was started again") {
             val store = Store()
-            Launcher(store).launchOidcLogin()
+            val endedLauncher = Launcher(store)
+            endedLauncher.launchOidcLogin()
             val launcher = Launcher(store)
             launcher.onAuthResult("anystream://auth/callback") shouldBe false
             launcher.onAuthResult(RESULT) shouldBe true
-            launcher.observeOidcResult().first() shouldBe OidcLaunchResult.LoginComplete("secret", isNewUser = false)
+            val result = launcher.observeOidcResult().first().shouldBeInstanceOf<OidcLaunchResult.LoginComplete>()
+            result.code shouldBe "secret"
+            result.isNewUser shouldBe false
+            codeChallengeOf(result.codeVerifier) shouldBe endedLauncher.codeChallenge
+            store.data.isEmpty() shouldBe true
             launcher.onAuthResult(RESULT) shouldBe false
         }
 
