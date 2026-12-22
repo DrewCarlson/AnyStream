@@ -156,7 +156,7 @@ class NfoFiles(
 
         private fun filesIn(folder: Path): Map<String, Path> = files.getOrPut(folder) { nfoFilesIn(folder) }
 
-        private fun rootOf(file: Path): Path? = roots.keys.firstOrNull(file::startsWith)
+        private fun rootOf(file: Path): Path? = roots.keys.filter(file::startsWith).maxByOrNull(Path::getNameCount)
 
         suspend fun read(links: List<MediaLink>) {
             roots = libraryDao.fetchLibraryRootDirectories().associate { fs.getPath(it.filePath) to it.libraryId }

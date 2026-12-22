@@ -55,6 +55,14 @@ class LibraryBootstrapTest :
             jobDao.enqueued.size shouldBe 1
         }
 
+        test("a folder that a user removed is not added again") {
+            bootstrap.initializeLibraries(emptyMap())
+            libraryDao.addRemovedFolder("/media/Movies/")
+            val configured = listOf("/media/Movies", "/media/Movies 2").map { fs.getPath(it) }
+            bootstrap.initializeLibraries(mapOf(MediaKind.MOVIE to configured))
+            movieFolders() shouldBe listOf("/media/Movies 2")
+        }
+
         test("folders that a library contains already are not added") {
             bootstrap.initializeLibraries(emptyMap())
             val library = libraryDao.all().single { it.mediaKind == MediaKind.MOVIE }

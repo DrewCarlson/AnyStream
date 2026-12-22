@@ -688,14 +688,13 @@ class SqliteJobDao(
                 .await()
                 .map { it.toJobRow() }
             for (job in stale) {
-                val nextAttempts = job.attemptCount + 1
-                val exhausted = nextAttempts >= job.maxAttempts
-                val message = "stale RUNNING claim from ${job.claimedBy ?: "<unknown>"}; attempt=$nextAttempts/${job.maxAttempts}"
+                // The interrupted attempt was counted by its claim.
+                val exhausted = job.attemptCount >= job.maxAttempts
+                val message = "stale RUNNING claim from ${job.claimedBy ?: "<unknown>"}; attempt=${job.attemptCount}/${job.maxAttempts}"
                 val to = if (exhausted) JobState.FAILED else JobState.PENDING
                 tx
                     .update(JOB)
                     .set(JOB.STATE, to.name)
-                    .set(JOB.ATTEMPT_COUNT, nextAttempts)
                     .set(JOB.NEXT_ATTEMPT_AT, now)
                     .setNull(JOB.CLAIMED_AT)
                     .setNull(JOB.CLAIMED_BY)

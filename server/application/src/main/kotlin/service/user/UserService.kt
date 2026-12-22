@@ -373,7 +373,7 @@ class UserService(
         }
 
         val now = Clock.System.now()
-        val newUser = queries.insertUser(
+        val newUser = queries.insertUserWithIdentity(
             User(
                 id = UserId(ObjectId.next()),
                 username = username,
@@ -384,8 +384,9 @@ class UserService(
                 authSource = AuthSource.OIDC,
             ),
             permissions = permissions,
-        )
-        queries.insertIdentity(newUser.id, identity.issuer, identity.subject)
+            issuer = identity.issuer,
+            subject = identity.subject,
+        ) ?: return loginWithOidc(identity)
         return OidcLoginResult.Success(UserLogin(newUser, permissions), isNewUser = true)
     }
 
@@ -425,9 +426,13 @@ class UserService(
     ): UpdateUserResult {
         val user = queries.fetchUser(userId) ?: return UpdateUserResult.NotFound
 
+        val displayName = body.displayName
+            .trim()
+            .take(USERNAME_LENGTH_MAX)
+            .ifEmpty { user.displayName }
         val newPassword = body.password
         if (newPassword == null) {
-            val isUpdated = queries.updateDisplayName(userId, body.displayName)
+            val isUpdated = queries.updateDisplayName(userId, displayName)
             return if (isUpdated) UpdateUserResult.Updated else UpdateUserResult.NotFound
         }
 
@@ -445,7 +450,7 @@ class UserService(
         }
         loginThrottle.succeedPasswordChange(userId)
         val newHash = withContext(Dispatchers.Default) { hashPassword(newPassword) }
-        return if (queries.updatePassword(userId, body.displayName, currentHash, newHash, currentSession)) {
+        return if (queries.updatePassword(userId, displayName, currentHash, newHash, currentSession)) {
             sessionStorage.notifyEnded()
             UpdateUserResult.Updated
         } else {

@@ -175,6 +175,7 @@ class LibraryMaintenanceTest :
         test("files without a stored version are scanned once after the start") {
             val root = scannedRoot()
             db.execute("UPDATE media_link SET size_bytes = NULL, modified_at = NULL WHERE file_path LIKE '%A.mkv'")
+            mediaLinkDao.hasUnknownVersion("/mov") shouldBe false
             maintenance.tick(now)
             maintenance.tick(now + 1.hours.inWholeMilliseconds)
             verifyScans(root, 1)

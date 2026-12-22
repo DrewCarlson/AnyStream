@@ -434,6 +434,25 @@ class StreamServiceTest :
             service.getPlaybackSessions().sessions.shouldBeEmpty()
         }
 
+        test("a session that can't be checked doesn't keep the others playing") {
+            val failing = object : StreamServiceQueries by queries {
+                override suspend fun fetchAccess(
+                    userId: UserId,
+                    permissions: Set<Permission>,
+                ): ContentAccess {
+                    if (queries.access != ContentAccess.All && userId == UserId("broken")) throw IOException("locked")
+                    return queries.access
+                }
+            }
+            val service = serviceFor(storage = failing)
+            val users = listOf(UserId("first"), UserId("broken"), UserId("last"))
+            val sessions = users.map { service.start(user = it) }
+            queries.access = ContentAccess(libraryIds = emptySet())
+            shouldThrow<IOException> { service.endForbiddenSessions() }
+            sessions.map { service.isSessionActive(it) } shouldBe listOf(false, true, false)
+            service.stopAll()
+        }
+
         test("what is taken away while it starts does not play") {
             val changing = object : StreamServiceQueries by queries {
                 override suspend fun fetchMaxVideoEncodings(): Int {

@@ -270,6 +270,8 @@ class FileSystemWatcher(
         keyToDir: MutableMap<WatchKey, Path>,
     ) {
         if (!start.exists() || !start.isDirectory()) return
+        // The library folder itself can be a link, which the walk wouldn't follow.
+        val walked = if (keyToDir.isEmpty()) runCatching { start.toRealPath() }.getOrDefault(start) else start
         var skipped = 0
         var firstError: IOException? = null
 
@@ -286,13 +288,13 @@ class FileSystemWatcher(
                     StandardWatchEventKinds.ENTRY_DELETE,
                     StandardWatchEventKinds.ENTRY_MODIFY,
                 )
-                keyToDir[key] = folder
+                keyToDir[key] = start.resolve(walked.relativize(folder))
             } catch (e: IOException) {
                 skip(e)
             }
         }
         Files.walkFileTree(
-            start,
+            walked,
             object : SimpleFileVisitor<Path>() {
                 override fun preVisitDirectory(
                     dir: Path,

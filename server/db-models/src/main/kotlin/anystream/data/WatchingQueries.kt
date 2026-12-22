@@ -69,7 +69,9 @@ class WatchingQueries(
             .latestByTitle()
             .values
             .partition(PlaybackState::isComplete)
-        val watching = inProgress
+        val overtaken = findOvertaken(userId, finished.map(PlaybackState::id), inProgress.map(PlaybackState::id))
+        val current = inProgress.filter { it.id !in overtaken }
+        val watching = current
             .sortedByDescending(PlaybackState::updatedAt)
             .distinctBy { showIds[it.metadataId] ?: it.metadataId }
             .take(watchingLimit)
@@ -80,7 +82,7 @@ class WatchingQueries(
                 userId = userId,
                 access = access,
                 finished = finished.map(PlaybackState::id),
-                excludedShows = inProgress.mapNotNull { showIds[it.metadataId] }.distinct(),
+                excludedShows = current.mapNotNull { showIds[it.metadataId] }.distinct(),
                 limit = nextUpLimit,
             )
         }
@@ -122,10 +124,63 @@ class WatchingQueries(
         )
     }
 
+    /** Those of the positions [inProgress] since which a later episode of the show was watched. */
+    private suspend fun findOvertaken(
+        userId: UserId,
+        finished: List<PlaybackStateId>,
+        inProgress: List<PlaybackStateId>,
+    ): Set<PlaybackStateId> {
+        val watched = selectWatched(userId, finished)
+        val later = METADATA.`as`("later")
+        return db
+            .with(watched)
+            .selectDistinct(PLAYBACK_STATE.ID)
+            .from(PLAYBACK_STATE)
+            .join(METADATA)
+            .on(METADATA.ID.eq(PLAYBACK_STATE.METADATA_ID))
+            .join(later)
+            .on(later.ROOT_ID.eq(METADATA.ROOT_ID))
+            .join(watched)
+            .on(watched.field("id", WATCHED_MEDIA.METADATA_ID.dataType)!!.eq(later.ID))
+            .where(
+                PLAYBACK_STATE.ID.`in`(inProgress),
+                later.isRegularEpisode(),
+                row(later.PARENT_INDEX, later.INDEX).gt(row(METADATA.PARENT_INDEX, METADATA.INDEX)),
+                watched.field("at", WATCHED_MEDIA.WATCHED_AT.dataType)!!.gt(PLAYBACK_STATE.UPDATED_AT),
+            ).fetchAsync()
+            .await()
+            .mapTo(mutableSetOf()) { it.value1()!! }
+    }
+
+    /**
+     * When the user watched titles to their end.
+     *
+     * @param finished positions at the end of an episode whose player is still open.
+     */
+    private fun selectWatched(
+        userId: UserId,
+        finished: List<PlaybackStateId>,
+    ) = name("watched").fields("id", "at").`as`(
+        select(WATCHED_MEDIA.METADATA_ID, WATCHED_MEDIA.WATCHED_AT)
+            .from(WATCHED_MEDIA)
+            .where(WATCHED_MEDIA.USER_ID.eq(userId))
+            .unionAll(
+                select(PLAYBACK_STATE.METADATA_ID, PLAYBACK_STATE.UPDATED_AT)
+                    .from(PLAYBACK_STATE)
+                    .where(PLAYBACK_STATE.ID.`in`(finished)),
+            ).unionAll(
+                select(MEDIA_LINK_EPISODE.METADATA_ID, PLAYBACK_STATE.UPDATED_AT)
+                    .from(PLAYBACK_STATE)
+                    .join(MEDIA_LINK_EPISODE)
+                    .on(MEDIA_LINK_EPISODE.MEDIA_LINK_ID.eq(PLAYBACK_STATE.MEDIA_LINK_ID))
+                    .where(PLAYBACK_STATE.ID.`in`(finished)),
+            ),
+    )
+
     /**
      * The episode after the one watched last of each show with the time of that, the show watched last comes first.
      *
-     * @param finished positions at the end of an episode whose player is still open.
+     * @param finished see [selectWatched].
      */
     private suspend fun findNextEpisodes(
         userId: UserId,
@@ -134,22 +189,7 @@ class WatchingQueries(
         excludedShows: List<MetadataId>,
         limit: Int,
     ): List<Pair<MetadataId, Instant>> {
-        val watched = name("watched").fields("id", "at").`as`(
-            select(WATCHED_MEDIA.METADATA_ID, WATCHED_MEDIA.WATCHED_AT)
-                .from(WATCHED_MEDIA)
-                .where(WATCHED_MEDIA.USER_ID.eq(userId))
-                .unionAll(
-                    select(PLAYBACK_STATE.METADATA_ID, PLAYBACK_STATE.UPDATED_AT)
-                        .from(PLAYBACK_STATE)
-                        .where(PLAYBACK_STATE.ID.`in`(finished)),
-                ).unionAll(
-                    select(MEDIA_LINK_EPISODE.METADATA_ID, PLAYBACK_STATE.UPDATED_AT)
-                        .from(PLAYBACK_STATE)
-                        .join(MEDIA_LINK_EPISODE)
-                        .on(MEDIA_LINK_EPISODE.MEDIA_LINK_ID.eq(PLAYBACK_STATE.MEDIA_LINK_ID))
-                        .where(PLAYBACK_STATE.ID.`in`(finished)),
-                ),
-        )
+        val watched = selectWatched(userId, finished)
         val watchedId = watched.field("id", WATCHED_MEDIA.METADATA_ID.dataType)!!
         val watchedAt = watched.field("at", WATCHED_MEDIA.WATCHED_AT.dataType)!!
 

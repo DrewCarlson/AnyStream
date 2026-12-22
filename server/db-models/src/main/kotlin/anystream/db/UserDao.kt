@@ -122,6 +122,20 @@ class UserDao(
         return db.transactionCoroutine { configuration -> configuration.dsl().insertUser(user, permissions) }
     }
 
+    /** Returns null when the username is taken, the same person could log in twice at the same time. */
+    suspend fun insertUserWithIdentity(
+        user: User,
+        permissions: Set<Permission>,
+        issuer: String,
+        subject: String,
+    ): User? {
+        return db.transactionCoroutine { configuration ->
+            val tx = configuration.dsl()
+            if (tx.fetchCountAsync(USER, USER.USERNAME.eq(user.username)) > 0) return@transactionCoroutine null
+            tx.insertUser(user, permissions).also { tx.insertIdentity(it.id, issuer, subject) }
+        }
+    }
+
     /** Returns null when there is a user already, several people could sign up as the first one. */
     suspend fun insertFirstUser(
         user: User,
@@ -240,13 +254,20 @@ class UserDao(
         userId: UserId,
         issuer: String,
         subject: String,
+    ) = db.insertIdentity(userId, issuer, subject)
+
+    private suspend fun DSLContext.insertIdentity(
+        userId: UserId,
+        issuer: String,
+        subject: String,
     ) {
-        db
-            .insertInto(USER_IDENTITY)
+        insertInto(USER_IDENTITY)
             .set(USER_IDENTITY.USER_ID, userId)
             .set(USER_IDENTITY.ISSUER, issuer)
             .set(USER_IDENTITY.SUBJECT, subject)
             .set(USER_IDENTITY.CREATED_AT, Clock.System.now())
+            // By another login at the same time.
+            .onConflictDoNothing()
             .awaitFirstOrNull()
     }
 

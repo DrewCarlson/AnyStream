@@ -134,9 +134,13 @@ class RefreshCadence(
             val trail = settings.refreshAiringTrailWindow()
             val leadTarget = nextAirDate - lead
             return when {
-                now < leadTarget -> leadTarget
+                // The date can be moved forward until then.
+                now < leadTarget -> minOf(leadTarget, now + DEFAULT_HIATUS_CADENCE)
+
                 now < nextAirDate -> nextAirDate
+
                 now < nextAirDate + trail -> nextAirDate + trail
+
                 else -> now + DEFAULT_HIATUS_CADENCE
             }
         }

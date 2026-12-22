@@ -48,6 +48,9 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import org.jooq.DSLContext
 
 private const val ADMINS = "anystream-admin"
@@ -102,6 +105,17 @@ class UserServiceOidcTest :
 
             dao.fetchUser(owner.id) shouldBe owner
             dao.hasIdentity(owner.id) shouldBe false
+        }
+
+        test("the first login of a person in two browsers at once creates one user") {
+            val results = coroutineScope {
+                List(2) { async { service().loginWithOidc(identity("subject", "owner", ADMINS)) } }.awaitAll()
+            }
+            val logins = results.map { it.shouldBeInstanceOf<OidcLoginResult.Success>() }
+            logins.map { it.login.user.id }.distinct().size shouldBe 1
+            dao.countUsers() shouldBe 1
+            dao.insertUserWithIdentity(createUserObject().copy(username = "owner"), emptySet(), "https://idp", "other") shouldBe null
+            dao.fetchUserByIdentity("https://idp", "other") shouldBe null
         }
 
         test("a password account is linked by username when enabled") {

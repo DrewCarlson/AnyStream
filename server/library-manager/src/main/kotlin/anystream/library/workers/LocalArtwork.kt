@@ -88,7 +88,7 @@ class LocalArtwork(
                 .filter { it.metadataId != null && it.descriptor in MEDIA && it.mediaKind !in AUDIO_KINDS }
                 .mapNotNull { it.filePath?.let(fs::getPath)?.parent }
                 .distinct()
-                .flatMap { folder -> foldersBelow(folder, roots.firstOrNull(folder::startsWith) ?: folder) }
+                .flatMap { folder -> foldersBelow(folder, roots.filter(folder::startsWith).maxByOrNull(Path::getNameCount) ?: folder) }
                 .distinct()
                 .forEach { folder -> updateFolder(folder) }
         }

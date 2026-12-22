@@ -330,6 +330,21 @@ class FileSystemWatcherTest :
                 watched.values shouldContainAll listOf(root, folders.first(), folders.last())
             }
 
+        test("the folders below a root that is a symbolic link are watched")
+            .config(timeout = Duration.parse("10s")) {
+                val root = makeTempRoot()
+                val target = Files.createDirectory(root.resolve("target"))
+                Files.createDirectory(target.resolve("Movie"))
+                val link = Files.createSymbolicLink(root.resolve("link"), target)
+                val watched = mutableMapOf<WatchKey, Path>()
+                coroutineScope {
+                    realFs.newWatchService().use { service ->
+                        makeWatcher(InMemoryJobDao(), this).registerRecursively(link, service, watched)
+                    }
+                }
+                watched.values.toSet() shouldBe setOf(link, link.resolve("Movie"))
+            }
+
         test("a root isn't watched when watching is turned off")
             .config(timeout = Duration.parse("10s")) {
                 setSetting("libraries.watch_filesystem", "false")

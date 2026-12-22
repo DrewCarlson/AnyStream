@@ -21,12 +21,23 @@ import anystream.data.UserLogin
 import anystream.db.createUserObject
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
+import kotlinx.serialization.json.Json
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TestTimeSource
 
 class OidcLoginTest :
     FunSpec({
         val server = "https://stream.example.com"
+
+        test("groups are a list or a single name") {
+            fun read(claim: String) = readGroups(Json.parseToJsonElement(claim))
+            read("""["a","b"]""") shouldBe listOf("a", "b")
+            read(""""a"""") shouldBe listOf("a")
+            read("""[{"name":"a"},"b",null]""") shouldBe listOf("b")
+            read("""{"name":"a"}""") shouldBe emptyList()
+            read("null") shouldBe emptyList()
+            readGroups(null) shouldBe emptyList()
+        }
 
         listOf(
             "anystream://auth/callback",

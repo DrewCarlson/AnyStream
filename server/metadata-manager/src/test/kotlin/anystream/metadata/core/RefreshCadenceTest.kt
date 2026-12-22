@@ -83,6 +83,17 @@ class RefreshCadenceTest :
                 nextRefresh shouldBe (nextAir - 24.hours)
             }
 
+        test("a show whose next episode is far away is still refreshed every week")
+            .config(timeout = Duration.parse("10s")) {
+                val record = ProviderRecord.TvShow(
+                    remoteId = RemoteId.parseOrThrow("wire:tv:1"),
+                    title = "x",
+                    status = "Returning Series",
+                    nextAirDate = now + 90.days,
+                )
+                cadence.computeNextRefreshAt(record, now) shouldBe now + 7.days
+            }
+
         test("airing show within lead window but before nextAir snaps to nextAir")
             .config(timeout = Duration.parse("10s")) {
                 val nextAir = now + 6.hours

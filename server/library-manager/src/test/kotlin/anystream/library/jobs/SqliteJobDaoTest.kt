@@ -272,7 +272,7 @@ class SqliteJobDaoTest :
             dao.claim(Stage.IDENTIFY, "wc", now = 2_000L).shouldBeNull()
         }
 
-        test("recoverStaleClaims resets RUNNING rows back to PENDING and bumps attempt count") {
+        test("recoverStaleClaims resets RUNNING rows back to PENDING, their attempts were counted by the claim") {
             val a = dao.enqueue(newRow(targetId = "ta", path = "/a"))
             val b = dao.enqueue(newRow(targetId = "tb", path = "/b"))
 
@@ -284,13 +284,13 @@ class SqliteJobDaoTest :
             recovered shouldBe 2
             dao.runningJobs() shouldHaveSize 0
 
-            // Both back to PENDING with attempt_count incremented.
+            // Both back to PENDING, the interrupted attempt counts once.
             val rowA = dao.get(a).shouldNotBeNull()
             val rowB = dao.get(b).shouldNotBeNull()
             rowA.state shouldBe JobState.PENDING
             rowB.state shouldBe JobState.PENDING
-            rowA.attemptCount shouldBe 2 // 1 from claim + 1 from recovery
-            rowB.attemptCount shouldBe 2
+            rowA.attemptCount shouldBe 1
+            rowB.attemptCount shouldBe 1
             // claimed_at / claimed_by cleared.
             rowA.claimedAt shouldBe null
             rowA.claimedBy shouldBe null
@@ -306,9 +306,8 @@ class SqliteJobDaoTest :
             val id = dao.enqueue(newRow(targetId = "t", path = "/x", maxAttempts = 1))
 
             dao.claim(Stage.DISCOVER, "w", now = 1_000L).shouldNotBeNull()
-            // The single attempt is already spent; recovery would push attempt_count
-            // to 1 which equals max_attempts, so the row must FAIL rather than be
-            // re-queued for a runaway loop.
+            // The single attempt is already spent, so the row must FAIL rather than
+            // be re-queued for a runaway loop.
             val recovered = dao.recoverStaleClaims(now = 2_000L)
             recovered shouldBe 1
 

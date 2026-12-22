@@ -170,6 +170,7 @@ class Discoverer(
         trigger: JobTrigger,
     ): WorkerOutcome<JobResult> {
         val directory = libraryDao.fetchDirectory(directoryId) ?: return WorkerOutcome.Success(JobResult.None)
+        libraryDao.addRemovedFolder(directory.filePath)
         watcher.unwatch(directoryId)
         val copies = scanner
             .remove(directory)

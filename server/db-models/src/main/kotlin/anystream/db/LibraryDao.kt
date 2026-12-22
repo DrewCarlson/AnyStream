@@ -22,6 +22,7 @@ import anystream.db.tables.records.LibraryRecord
 import anystream.db.tables.references.DIRECTORY
 import anystream.db.tables.references.LIBRARY
 import anystream.db.tables.references.MEDIA_LINK
+import anystream.db.tables.references.REMOVED_LIBRARY_FOLDER
 import anystream.db.tables.references.THEME_MUSIC
 import anystream.db.util.*
 import anystream.di.ServerScope
@@ -185,6 +186,18 @@ class LibraryDao(
             .where(DIRECTORY.ID.eq(directoryId))
             .awaitFirstOrNull() == 1
     }
+
+    /** Remembers that a user doesn't want the library folder at [path], see [fetchRemovedFolders]. */
+    suspend fun addRemovedFolder(path: String) {
+        db
+            .insertInto(REMOVED_LIBRARY_FOLDER)
+            .set(REMOVED_LIBRARY_FOLDER.FILE_PATH, path)
+            .onConflictDoNothing()
+            .awaitFirstOrNull()
+    }
+
+    /** The library folders that users removed, also when they added them again since. */
+    suspend fun fetchRemovedFolders(): List<String> = db.select(REMOVED_LIBRARY_FOLDER.FILE_PATH).from(REMOVED_LIBRARY_FOLDER).awaitInto()
 
     /** Delete the directory at [basePath] and every directory nested below it. */
     suspend fun deleteDirectoriesByBasePath(

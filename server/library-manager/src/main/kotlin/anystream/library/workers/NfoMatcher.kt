@@ -122,7 +122,8 @@ internal class NfoMatcher(
         val root = libraryDao
             .fetchLibraryRootDirectories()
             .map { fs.getPath(it.filePath) }
-            .firstOrNull(file::startsWith) ?: return NOT_FOUND
+            .filter(file::startsWith)
+            .maxByOrNull(Path::getNameCount) ?: return NOT_FOUND
         return withContext(Dispatchers.IO) {
             when (link.mediaKind) {
                 MediaKind.MOVIE -> findMovie(file, root)

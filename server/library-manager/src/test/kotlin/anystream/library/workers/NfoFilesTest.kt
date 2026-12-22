@@ -464,6 +464,17 @@ class NfoFilesTest :
             fs.getPath("/movies/Alien").listDirectoryEntries().map { it.name } shouldBe listOf("Alien.mkv")
         }
 
+        test("a library folder inside of another one follows its own library") {
+            val root = addRoot(MediaKind.MOVIE)
+            nfoMetadata.setWritten(root.libraryId, true)
+            val other = libraryDao.fetchLibraries().first { it.mediaKind == MediaKind.TV }
+            val nested = libraryDao.insertDirectory(null, other.id, "/movies/Kids")
+            val movie = titles.addMovie("Alien", hasFile = false)
+            addFile(nested, "/movies/Kids/Alien/Alien.mkv", movie)
+            exporter.write(movie)
+            fs.getPath("/movies/Kids/Alien").listDirectoryEntries().map { it.name } shouldBe listOf("Alien.mkv")
+        }
+
         test("own files are written, updated and never read") {
             val root = addRoot(MediaKind.MOVIE)
             nfoMetadata.setWritten(root.libraryId, true)

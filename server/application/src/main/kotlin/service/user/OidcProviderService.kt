@@ -42,7 +42,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 import org.slf4j.LoggerFactory
@@ -50,6 +52,12 @@ import kotlin.time.Duration
 
 /** Has the state of a login, so that only the browser that started it can finish it. */
 private const val LOGIN_COOKIE = "anystream-oidc-login"
+
+/** Some providers send the name alone when there is only one group. */
+internal fun readGroups(claim: JsonElement?): List<String> =
+    (claim as? JsonArray ?: listOfNotNull(claim))
+        .filterIsInstance<JsonPrimitive>()
+        .mapNotNull { it.contentOrNull }
 
 @SingleIn(ServerScope::class)
 @Inject
@@ -203,9 +211,7 @@ class OidcProviderService(
                 "OIDC user info did not contain `sub`"
             },
             username = provider.usernameFields.firstNotNullOfOrNull { userInfo[it]?.jsonPrimitive?.contentOrNull },
-            groups = (userInfo[provider.groupsField] as? JsonArray)
-                ?.mapNotNull { it.jsonPrimitive.contentOrNull }
-                .orEmpty(),
+            groups = readGroups(userInfo[provider.groupsField]),
         )
     }
 

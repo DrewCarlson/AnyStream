@@ -113,10 +113,10 @@ class NfoExporter(
         if (links.isEmpty()) return
         val directories = libraryDao.fetchLibraryRootDirectories()
         val libraries = directories.map { it.libraryId }.distinct().filter { nfoMetadata.isWritten(it) }
-        val roots = directories.filter { it.libraryId in libraries }.map { fs.getPath(it.filePath) }
+        val roots = directories.associate { fs.getPath(it.filePath) to (it.libraryId in libraries) }
         links
-            .groupBy { link -> roots.firstOrNull(fs.getPath(link.filePath!!)::startsWith) }
-            .forEach { (root, linksInRoot) -> if (root != null) Export(root, onlyMissing, only).write(linksInRoot) }
+            .groupBy { link -> roots.keys.filter(fs.getPath(link.filePath!!)::startsWith).maxByOrNull(Path::getNameCount) }
+            .forEach { (root, linksInRoot) -> if (root != null && roots.getValue(root)) Export(root, onlyMissing, only).write(linksInRoot) }
     }
 
     private inner class Export(

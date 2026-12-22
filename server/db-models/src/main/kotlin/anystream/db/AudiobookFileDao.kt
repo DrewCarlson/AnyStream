@@ -273,16 +273,19 @@ internal suspend fun DSLContext.moveAudiobookStates(
 ) {
     val isInOtherBook = AUDIOBOOK_STATE.MEDIA_LINK_ID.eq(id).and(AUDIOBOOK_STATE.METADATA_ID.ne(bookId))
     val other = AUDIOBOOK_STATE.`as`("other_state")
-    // A book that isn't started only has a speed, which is no reason to lose the position.
+    // The later position counts. A book that isn't started only has a speed, which is no reason to lose one.
     deleteFrom(AUDIOBOOK_STATE)
         .where(
             AUDIOBOOK_STATE.METADATA_ID.eq(bookId),
-            AUDIOBOOK_STATE.MEDIA_LINK_ID.isNull,
             exists(
                 DSL
                     .selectOne()
                     .from(other)
-                    .where(other.USER_ID.eq(AUDIOBOOK_STATE.USER_ID), other.MEDIA_LINK_ID.eq(id)),
+                    .where(
+                        other.USER_ID.eq(AUDIOBOOK_STATE.USER_ID),
+                        other.MEDIA_LINK_ID.eq(id),
+                        AUDIOBOOK_STATE.MEDIA_LINK_ID.isNull.or(other.UPDATED_AT.gt(AUDIOBOOK_STATE.UPDATED_AT)),
+                    ),
             ),
         ).awaitFirstOrNull()
     update(AUDIOBOOK_STATE)

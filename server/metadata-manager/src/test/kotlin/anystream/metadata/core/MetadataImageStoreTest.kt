@@ -36,6 +36,7 @@ import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.types.shouldBeInstanceOf
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.future.await
+import kotlin.io.path.deleteExisting
 import kotlin.io.path.exists
 import kotlin.io.path.readBytes
 import kotlin.time.Clock
@@ -224,6 +225,8 @@ class MetadataImageStoreTest :
             val left = store.get(id, ImageType.POSTER).shouldNotBeNull()
             left.source shouldBe wire
             left.localPath shouldBe null
+            left.path.deleteExisting()
+            store.existingTypes(listOf(id)) shouldBe emptyMap()
         }
 
         test("a chosen picture stays when its file next to the title is gone") {

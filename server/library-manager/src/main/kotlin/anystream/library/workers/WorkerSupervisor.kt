@@ -29,11 +29,14 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.future.await
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import org.jooq.DSLContext
 import org.slf4j.LoggerFactory
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * Owns the worker pools. [start] launches one [WorkerLoop] per stage per
@@ -96,10 +99,11 @@ class WorkerSupervisor(
             logger.info("WorkerSupervisor started ${launched.size} loops")
         }
 
-    /** Cancel all launched loops. Safe to call repeatedly. */
+    /** Cancel all launched loops and wait a moment for them to end. Safe to call repeatedly. */
     suspend fun stop() =
         lock.withLock {
             launched.forEach { it.cancel() }
+            withTimeoutOrNull(STOP_TIMEOUT) { launched.joinAll() }
             launched.clear()
         }
 
@@ -123,6 +127,7 @@ class WorkerSupervisor(
     private companion object {
         /** Mirrors the `jobs.scan_inflight_cap` row seeded by V2. */
         const val DEFAULT_SCAN_INFLIGHT_CAP = 16
+        val STOP_TIMEOUT = 5.seconds
     }
 
     private suspend fun readSettingInt(

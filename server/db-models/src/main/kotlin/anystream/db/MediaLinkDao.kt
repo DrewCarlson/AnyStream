@@ -936,7 +936,7 @@ class MediaLinkDao(
                 MEDIA_LINK.TYPE.eq(MediaLinkType.LOCAL),
                 MEDIA_LINK.MODIFIED_AT.isNull,
                 isPresent(),
-                MEDIA_LINK.FILE_PATH.startsWith(folder),
+                MEDIA_LINK.FILE_PATH.isWithinPath(folder),
             ).limit(1)
             .awaitFirstOrNull() != null
 

@@ -167,9 +167,18 @@ class StreamService(
 
     /** End what the user, or anyone, plays but can no longer see, after their access or a title was changed. */
     suspend fun endForbiddenSessions(userId: UserId? = null) {
-        activeSessions()
-            .filter { (userId == null || it.state.userId == userId) && !canPlay(it.state, it.permissions) }
-            .forEach { finishSession(it, deleteOutput = true) }
+        var failure: Exception? = null
+        activeSessions().filter { userId == null || it.state.userId == userId }.forEach { session ->
+            try {
+                if (!canPlay(session.state, session.permissions)) finishSession(session, deleteOutput = true)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // The others still have to end.
+                failure = failure ?: e
+            }
+        }
+        failure?.let { throw it }
     }
 
     /**

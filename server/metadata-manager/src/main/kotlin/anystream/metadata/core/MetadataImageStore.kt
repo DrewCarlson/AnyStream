@@ -157,21 +157,18 @@ class MetadataImageStore(
      */
     suspend fun existingTypes(metadataIds: Collection<MetadataId>): Map<MetadataId, Set<ImageType>> {
         if (metadataIds.isEmpty()) return emptyMap()
-        val rows = db
-            .select(METADATA_IMAGE.METADATA_ID, METADATA_IMAGE.IMAGE_TYPE)
-            .from(METADATA_IMAGE)
+        val images = db
+            .selectFrom(METADATA_IMAGE)
             .where(
                 METADATA_IMAGE.METADATA_ID.`in`(metadataIds),
                 METADATA_IMAGE.SOURCE.notIn(USER_IMAGE.value, LOCAL_IMAGE.value),
             ).fetchAsync()
             .await()
-        val out = HashMap<MetadataId, MutableSet<ImageType>>(metadataIds.size)
-        for (row in rows) {
-            val id = row.value1() ?: continue
-            val type = row.value2()?.let { runCatching { ImageType.valueOf(it) }.getOrNull() } ?: continue
-            out.getOrPut(id) { HashSet() }.add(type)
-        }
-        return out
+            .mapNotNull { it.toStoredImage() }
+        // Files can be missing after a backup of the database was restored.
+        return withContext(Dispatchers.IO) { images.filter { it.path.exists() } }
+            .groupBy(StoredImage::metadataId, StoredImage::type)
+            .mapValues { (_, types) -> types.toSet() }
     }
 
     /** Which of the titles have a picture of this type, from anywhere. */

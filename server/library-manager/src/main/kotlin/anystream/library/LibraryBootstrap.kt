@@ -28,7 +28,7 @@ import java.nio.file.Path
  * Invoked from [Application.module] on startup. Inserts the default
  * `(MediaKind, Library)` rows the first time the database boots, then
  * dispatches `AddLibraryRoot` commands for every preconfigured directory
- * that its library doesn't contain yet.
+ * that its library doesn't contain yet, unless a user removed it.
  */
 @SingleIn(ServerScope::class)
 @Inject
@@ -38,11 +38,13 @@ class LibraryBootstrap(
 ) {
     suspend fun initializeLibraries(preconfiguredDirectories: Map<MediaKind, List<Path>>) {
         libraryDao.insertDefaultLibraries()
+        val removed = libraryDao.fetchRemovedFolders()
         libraryDao.all().forEach { library ->
             val directories = preconfiguredDirectories[library.mediaKind] ?: return@forEach
             val roots = libraryDao.fetchLibraryRootDirectories(library.id)
             directories.map { it.toAbsolutePath().normalize() }.forEach { directory ->
                 if (roots.any { directory.startsWith(directory.fileSystem.getPath(it.filePath)) }) return@forEach
+                if (removed.any { directory == directory.fileSystem.getPath(it) }) return@forEach
                 coordinator.addLibraryRoot(
                     library.id,
                     directory.toString(),

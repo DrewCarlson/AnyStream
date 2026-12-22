@@ -299,6 +299,25 @@ class WatchedStateTest :
             nextUp(user) shouldBe listOf("show-s1e4")
         }
 
+        test("a later episode that was watched since replaces an unfinished one") {
+            val user = library.addUser("user")
+            val now = Clock.System.now()
+            library.addShow("show", mapOf(1 to 5))
+            library.addShow("other", mapOf(1 to 2))
+            library.addPosition(user, id("show-s1e2"), 10.minutes, now - 3.hours)
+            watchedMediaDao.markWatched(user, id("other-s1e1"), now - 2.hours)
+            watchedMediaDao.markWatched(user, id("show-s1e3"), now - 1.hours)
+            home(user).currentlyWatching.playbackStates.shouldBeEmpty()
+            nextUp(user) shouldBe listOf("show-s1e4", "other-s1e2")
+
+            // Going back to it afterwards counts again.
+            library.addPosition(user, id("show-s1e2"), 20.minutes, now)
+            home(user).run {
+                currentlyWatching.tvShows.values.map { it.first.id } shouldBe listOf(id("show-s1e2"))
+                nextUp.map { it.show.id } shouldBe listOf(id("other"))
+            }
+        }
+
         test("more finished titles than are shown don't hide what is in progress") {
             val user = library.addUser("user")
             val now = Clock.System.now()

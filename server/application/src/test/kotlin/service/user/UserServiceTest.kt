@@ -86,6 +86,18 @@ class UserServiceTest :
             assertEquals(CreateUserResponse.PasswordError.BLANK, response.passwordError)
         }
 
+        test("a display name is never blank or longer than a username") {
+            val user = dao.insertUser(createUserObject(), emptySet())
+
+            suspend fun rename(name: String): String? {
+                userService.updateUser(user.id, UpdateUserBody(name, null, null), null) shouldBe UpdateUserResult.Updated
+                return dao.fetchUser(user.id)?.displayName
+            }
+            rename(" Lea ") shouldBe "Lea"
+            rename("  ") shouldBe "Lea"
+            rename("a".repeat(USERNAME_LENGTH_MAX + 1)) shouldBe "a".repeat(USERNAME_LENGTH_MAX)
+        }
+
         test("create user length validations") {
             // too short
             val tooShortBody = CreateUserBody(

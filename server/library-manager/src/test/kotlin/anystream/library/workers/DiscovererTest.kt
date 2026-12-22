@@ -249,6 +249,7 @@ class DiscovererTest :
                     libraryDao.fetchDirectory(directory.id) shouldBe null
                 }
                 mediaLinkDao.all().shouldHaveSize(0)
+                libraryDao.fetchRemovedFolders().toSet() shouldBe setOf(available.filePath, missing.filePath)
             }
 
         test("a title loses the pictures that were in a removed library root")

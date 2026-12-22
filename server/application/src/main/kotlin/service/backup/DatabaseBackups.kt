@@ -168,7 +168,9 @@ class DatabaseBackups(
             // Checked again, as a user can have put it there, and updated in case the server was.
             copyAndUpdateDatabase(prepared, unfinished)
             replaceDatabase()
-            deleteDatabase(prepared)
+            runCatching { deleteDatabase(prepared) }.onFailure {
+                logger.error("Delete {}, or the backup is restored again with the next start", prepared, it)
+            }
             logger.info("Restored the database from a backup")
             RestoreResult()
         } catch (e: Exception) {

@@ -162,6 +162,19 @@ class AudiobookDaoTest :
             db.fetchCount(AUDIOBOOK_STATE) shouldBe 2
         }
 
+        test("the later position counts when both books were started") {
+            val old = read(library.addAudiobook("old")).parts.single().mediaLinkId
+            val copy = library.addAudiobook("copy")
+            val new = read(copy).parts.single().mediaLinkId
+            dao.savePosition(user, new, 7.minutes, startsBook = true)
+            dao.savePosition(user, old, 5.minutes, startsBook = true)
+            db.execute("UPDATE audiobook_state SET updated_at = '2026-01-01T00:00:00Z' WHERE metadata_id = ?", copy.value)
+
+            MediaLinkDao(db).mergeInto(old, new, RenamedTitle.FORGET) shouldBe true
+            read(copy).book.progress?.position shouldBe 5.minutes
+            db.fetchCount(AUDIOBOOK_STATE) shouldBe 1
+        }
+
         test("a position moves into a book that only has a speed") {
             val old = read(library.addAudiobook("old")).parts.single().mediaLinkId
             val copy = library.addAudiobook("copy")
