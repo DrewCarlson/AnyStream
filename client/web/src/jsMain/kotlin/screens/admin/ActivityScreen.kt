@@ -19,15 +19,19 @@ package anystream.screens.admin
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import anystream.LocalAnyStreamClient
+import anystream.components.EmptyState
 import anystream.components.activity.RunDrawer
 import anystream.models.DirectoryId
 import anystream.models.MediaLinkId
+import anystream.models.Permission
 import anystream.models.api.OperationSummaryView
+import anystream.screens.settings.library.StorageScreen
 import app.softwork.routingcompose.RouteBuilder
 import app.softwork.routingcompose.Router
 import io.ktor.http.Url
@@ -64,6 +68,7 @@ fun RouteBuilder.ActivityRoutes() {
         string { mediaLinkId -> ItemDrillIn(MediaLinkId(mediaLinkId)) }
         noMatch { ActivityHome("items", state) { drawerOp = it } }
     }
+    route("storage") { ActivityHome("storage", state) { drawerOp = it } }
     noMatch { ActivityHome("activity", state) { drawerOp = it } }
 
     drawerOp?.let { op ->
@@ -86,6 +91,9 @@ private fun ActivityHome(
 ) {
     val router = Router.current
     val activeFolders = state.activeFolderCount
+    val client = LocalAnyStreamClient.current
+    val permissions by remember { client.user.permissions }.collectAsState(client.user.userPermissions())
+    val canManage = Permission.check(Permission.ManageCollection, permissions.orEmpty())
 
     H2({ classes("as-screen-title") }) { Text("Libraries") }
     Div({ classes("as-activity-tabs") }) {
@@ -94,6 +102,11 @@ private fun ActivityHome(
         }
         ActivityTab("items", "Needs attention", null, activeTab) {
             router.navigate("/settings/library/items")
+        }
+        if (canManage) {
+            ActivityTab("storage", "Storage", null, activeTab) {
+                router.navigate("/settings/library/storage")
+            }
         }
     }
 
@@ -105,6 +118,14 @@ private fun ActivityHome(
 
         "items" -> {
             ItemsTab()
+        }
+
+        "storage" -> {
+            if (canManage) {
+                StorageScreen()
+            } else {
+                EmptyState("bi-lock", "You can't see the storage", "Ask an administrator for the permission to manage libraries.")
+            }
         }
     }
 }

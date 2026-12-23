@@ -87,6 +87,12 @@ class PreviewScheduler(
         wakeUps.trySend(Unit)
     }
 
+    /** Deletes the pictures of all videos, after those that are created at the moment. They are created again unless that is turned off. */
+    fun deleteAll() {
+        removed.addAll(store.findIds())
+        wakeUps.trySend(Unit)
+    }
+
     suspend fun run() {
         coroutineScope {
             launch {

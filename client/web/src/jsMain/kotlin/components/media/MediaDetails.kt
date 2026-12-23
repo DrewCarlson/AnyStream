@@ -159,6 +159,7 @@ internal fun StreamEncoding.quality(): String? {
 
 internal fun Long.fileSize(): String =
     when {
+        this >= 1_000_000_000_000 -> "${(this / 100_000_000_000.0).toInt() / 10.0} TB"
         this >= 1_000_000_000 -> "${(this / 100_000_000.0).toInt() / 10.0} GB"
         this >= 1_000_000 -> "${(this / 100_000.0).toInt() / 10.0} MB"
         this >= 1_000 -> "${this / 1_000} KB"

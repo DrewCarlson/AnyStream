@@ -765,8 +765,13 @@
         },
         "response": "StorageVersionsResponse"
       },
+      "POST /api/storage/files": {
+        "summary": "The videos that belong to titles",
+        "body": "StorageFilesBody",
+        "response": "StorageFilesResponse"
+      },
       "POST /api/storage/remove": {
-        "summary": "Remove titles or files from the library, their files stay on the disk",
+        "summary": "Remove videos from the library. Their files stay on the disk unless `deleteFiles` is true, which only administrators can do",
         "body": "StorageRemovalBody",
         "response": "StorageRemovalResponse"
       },

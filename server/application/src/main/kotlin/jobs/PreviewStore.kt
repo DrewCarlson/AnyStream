@@ -30,6 +30,7 @@ import kotlin.io.path.createDirectories
 import kotlin.io.path.deleteIfExists
 import kotlin.io.path.deleteRecursively
 import kotlin.io.path.exists
+import kotlin.io.path.fileSize
 import kotlin.io.path.isDirectory
 import kotlin.io.path.listDirectoryEntries
 import kotlin.io.path.name
@@ -100,6 +101,9 @@ class PreviewStore(
             .flatMap { it.listDirectoryEntries() }
             .map { MediaLinkId(it.name) }
     }
+
+    /** How large the pictures of each video are. */
+    fun findSizes(): List<Long> = findIds().mapNotNull { id -> runCatching { file(id).fileSize() }.getOrNull() }
 
     /** Delete everything of [id], and nothing when that isn't a single folder in here. */
     fun delete(id: MediaLinkId) {

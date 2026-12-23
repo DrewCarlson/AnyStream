@@ -23,25 +23,28 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import anystream.models.MetadataId
 
-/** The titles of a list that are changed together. It ends when none is left. */
+/** The titles of a list that are changed together. */
+internal class Selection : SelectionOf<MetadataId>()
+
+/** The entries of a list that are changed together. It ends when none is left. */
 @Stable
-internal class Selection {
+internal open class SelectionOf<T : Any> {
     /** In the order in which they were chosen. */
-    var ids by mutableStateOf(emptySet<MetadataId>())
+    var ids by mutableStateOf(emptySet<T>())
         private set
-    private var last: MetadataId? = null
+    private var last: T? = null
 
     val isActive: Boolean get() = ids.isNotEmpty()
 
-    fun toggle(id: MetadataId) {
+    fun toggle(id: T) {
         ids = if (id in ids) ids - id else ids + id
         last = id
     }
 
     /** Adds everything from the title that was changed last to [id], in the [order] of the screen. */
     fun selectTo(
-        id: MetadataId,
-        order: List<MetadataId>,
+        id: T,
+        order: List<T>,
     ) {
         val start = last?.let(order::indexOf) ?: -1
         val end = order.indexOf(id)
@@ -50,7 +53,7 @@ internal class Selection {
         last = id
     }
 
-    fun selectAll(order: List<MetadataId>) {
+    fun selectAll(order: List<T>) {
         ids = ids + order
     }
 

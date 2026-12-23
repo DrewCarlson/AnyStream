@@ -171,6 +171,12 @@ class DownloadConversions(
         orderId: String,
     ): Boolean = dao.delete(userId, orderId).also { cleanUps.trySend(Unit) }
 
+    /** Deletes all files that wait for their device, which orders them again when it still wants them. */
+    suspend fun deleteReady() {
+        dao.deleteReady()
+        cleanUps.trySend(Unit)
+    }
+
     /** The converted file of the order [id], null when it is gone or belongs to somebody else. */
     suspend fun findFile(
         id: Int,

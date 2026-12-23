@@ -37,16 +37,17 @@ import org.jooq.DSLContext
 import org.jooq.impl.DSL.coalesce
 import org.jooq.impl.DSL.exists
 import org.jooq.impl.DSL.max
+import org.jooq.impl.DSL.noCondition
 import kotlin.time.Instant
 
-/** When [userId] last watched something of the movies and shows. */
-internal suspend fun DSLContext.findLastWatched(userId: UserId): Map<MetadataId, Instant> {
+/** When [userId], or anybody if it is null, last watched something of the movies and shows. */
+internal suspend fun DSLContext.findLastWatched(userId: UserId?): Map<MetadataId, Instant> {
     val titleId = coalesce(METADATA.ROOT_ID, METADATA.ID)
     val positions = select(titleId, max(PLAYBACK_STATE.UPDATED_AT))
         .from(PLAYBACK_STATE)
         .join(METADATA)
         .on(METADATA.ID.eq(PLAYBACK_STATE.METADATA_ID))
-        .where(PLAYBACK_STATE.USER_ID.eq(userId))
+        .where(if (userId == null) noCondition() else PLAYBACK_STATE.USER_ID.eq(userId))
         .groupBy(titleId)
         .fetchAsync()
         .await()
@@ -55,7 +56,7 @@ internal suspend fun DSLContext.findLastWatched(userId: UserId): Map<MetadataId,
         .from(WATCHED_MEDIA)
         .join(METADATA)
         .on(METADATA.ID.eq(WATCHED_MEDIA.METADATA_ID))
-        .where(WATCHED_MEDIA.USER_ID.eq(userId))
+        .where(if (userId == null) noCondition() else WATCHED_MEDIA.USER_ID.eq(userId))
         .groupBy(titleId)
         .fetchAsync()
         .await()

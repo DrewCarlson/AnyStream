@@ -155,6 +155,14 @@ a.as-setting-row {
 
 .as-stream-method { text-align: right; font-size: var(--as-text-detail); }
 
+// ── Storage ─────────────────────────────────────────────────────
+.as-setting-text > .as-storage-bar { max-width: 360px; margin: var(--as-space-8) 0; }
+.as-storage-row { flex-wrap: nowrap; .as-setting-text { flex-basis: 0; } }
+.as-storage-row a, .as-storage-versions h4 a { color: inherit; text-decoration: none; &:hover { text-decoration: underline; } }
+.as-storage-versions { padding-top: var(--as-space-12); h4 { margin: 0; } }
+.as-storage-selection { position: sticky; bottom: 0; z-index: 3; border-radius: var(--as-radius-medium); }
+.as-storage-paths { max-height: 12rem; overflow-y: auto; overflow-wrap: anywhere; }
+
 // ── Users ───────────────────────────────────────────────────────
 .as-user-row {
   + .as-user-row { border-top: 1px solid var(--as-border); }

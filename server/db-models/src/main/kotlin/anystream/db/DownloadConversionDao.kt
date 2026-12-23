@@ -178,6 +178,10 @@ class DownloadConversionDao(
         db.deleteFrom(DOWNLOAD_CONVERSION).where(DOWNLOAD_CONVERSION.ID.eq(id)).awaitFirstOrNull()
     }
 
+    suspend fun deleteReady() {
+        db.deleteFrom(DOWNLOAD_CONVERSION).where(DOWNLOAD_CONVERSION.SIZE_BYTES.isNotNull).awaitFirstOrNull()
+    }
+
     suspend fun deleteUnused(before: Instant) {
         db.deleteFrom(DOWNLOAD_CONVERSION).where(DOWNLOAD_CONVERSION.USED_AT.lt(before)).awaitFirstOrNull()
     }

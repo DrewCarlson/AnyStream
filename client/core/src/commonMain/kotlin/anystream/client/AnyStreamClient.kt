@@ -41,6 +41,7 @@ import anystream.client.api.PreparedVersionsApiClient
 import anystream.client.api.ProblemsApiClient
 import anystream.client.api.SceneApiClient
 import anystream.client.api.SettingsApiClient
+import anystream.client.api.StorageApiClient
 import anystream.client.api.StreamApiClient
 import anystream.client.api.SubtitlesApiClient
 import anystream.client.api.ThemeApiClient
@@ -106,6 +107,7 @@ class AnyStreamClient(
     val collections = CollectionsApiClient(core = core)
     val bulk = BulkApiClient(core = core)
     val preparedVersions = PreparedVersionsApiClient(core = core)
+    val storage = StorageApiClient(core = core)
     val newEpisodes = NewEpisodesApiClient(core = core, notifications = notifications)
     val problems = ProblemsApiClient(core = core)
     val metadataRefresh = MetadataRefreshApiClient(core = core)

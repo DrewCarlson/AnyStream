@@ -108,7 +108,7 @@ val SETTINGS_GROUPS = listOf(
                 label = "Libraries",
                 icon = "bi-collection",
                 permissions = setOf(Permission.ManageCollection, Permission.ConfigureSystem),
-                topics = listOf("Folders", "Scan", "Files that need attention", "Missing files", "NFO files"),
+                topics = listOf("Folders", "Scan", "Files that need attention", "Missing files", "NFO files", "Storage", "Duplicates"),
             ),
             SettingsSectionDef(
                 key = "users",

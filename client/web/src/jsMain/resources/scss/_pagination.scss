@@ -1,0 +1,40 @@
+.as-activity-pagination {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 12px;
+  font-size: var(--as-text-smallest);
+  color: var(--as-color-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.as-activity-pagination-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+
+.as-activity-pagination-position { padding: 0 8px; }
+
+.as-activity-page-btn {
+  background: none;
+  border: 1px solid var(--bs-border-color);
+  border-radius: 6px;
+  width: 28px;
+  height: 26px;
+  cursor: pointer;
+  color: var(--as-color-text-secondary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+
+  &:disabled {
+    opacity: 0.5;
+    cursor: default;
+    color: rgba(255, 255, 255, 0.3);
+  }
+}
+

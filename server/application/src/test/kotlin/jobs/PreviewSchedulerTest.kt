@@ -330,6 +330,23 @@ class PreviewSchedulerTest :
             }
         }
 
+        test("all pictures are deleted, and stay away when they are turned off") {
+            val id = addVideo("a.mkv")
+            runScheduler { scheduler ->
+                awaitGenerated("a.mkv")
+                eventually(5.seconds) { store.findSizes() shouldBe listOf("pictures of a.mkv".length.toLong()) }
+                db
+                    .update(SETTING)
+                    .set(SETTING.VALUE, "false")
+                    .where(SETTING.KEY.eq("previews.enabled"))
+                    .execute()
+                scheduler.deleteAll()
+                eventually(5.seconds) { store.findIds().isEmpty() shouldBe true }
+                awaitGenerated("a.mkv")
+                hasPreviews(id) shouldBe false
+            }
+        }
+
         test("the pictures of a removed video are deleted, also when they were just created") {
             val old = addVideo("aa-old.mkv", age = 1)
             val other = addVideo("bb-old.mkv", age = 2)

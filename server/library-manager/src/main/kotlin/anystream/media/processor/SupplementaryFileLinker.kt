@@ -118,15 +118,20 @@ object SupplementaryFileLinker {
 
     private fun nameOf(path: String): String = path.trimEnd('/', '\\').substringAfterLast('/').substringAfterLast('\\')
 
+    /** Whether the name of [file] begins with the one of [video], like `Movie.en.srt` does with `Movie.mkv`. */
+    internal fun isNamedAfter(
+        file: MediaLink,
+        video: MediaLink,
+    ): Boolean = video.stem?.let { isSupplementaryName(it, file.filename, file.descriptor) } == true
+
     /** Visible for testing. */
     internal fun findVideo(
         file: MediaLink,
         videos: List<MediaLink>,
     ): MediaLink? {
         val named = videos
-            .filter { video ->
-                video.stem?.let { isSupplementaryName(it, file.filename, file.descriptor) } == true
-            }.maxWithOrNull(compareBy({ it.filename.substringBeforeLast('.').length }, { it.metadataId != null }))
+            .filter { isNamedAfter(file, it) }
+            .maxWithOrNull(compareBy({ it.filename.substringBeforeLast('.').length }, { it.metadataId != null }))
         if (named != null) return named
 
         // Such as `Subs/Show.S01E01.1080p/2_English.srt`.

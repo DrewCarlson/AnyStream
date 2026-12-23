@@ -901,6 +901,26 @@ class MediaLinkDao(
             ).awaitInto()
     }
 
+    /** Other records of any kind that can lead to the same file as [link], by its name or version. */
+    suspend fun findPossiblySameFile(link: MediaLink): List<MediaLink> {
+        val name = link.filePath?.substringAfterLast('/')?.substringAfterLast('\\') ?: return emptyList()
+        val modifiedAt = link.modifiedAt
+        val isSameVersion = if ((link.sizeBytes ?: 0) == 0L || modifiedAt == null) {
+            DSL.falseCondition()
+        } else {
+            MEDIA_LINK.SIZE_BYTES
+                .eq(link.sizeBytes)
+                .and(MEDIA_LINK.MODIFIED_AT.between(modifiedAt - TIME_PRECISION, modifiedAt + TIME_PRECISION))
+        }
+        return db
+            .selectFrom(MEDIA_LINK)
+            .where(
+                MEDIA_LINK.ID.ne(link.id),
+                MEDIA_LINK.TYPE.eq(MediaLinkType.LOCAL),
+                isSameVersion.or(MEDIA_LINK.FILE_PATH.endsWith(name)),
+            ).awaitInto()
+    }
+
     /** Hides the files at [paths] that weren't missing before, and returns their ids. */
     suspend fun markMissing(
         paths: List<String>,

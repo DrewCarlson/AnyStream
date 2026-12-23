@@ -308,6 +308,28 @@ days. Servers on Windows can't tell that, turn the removal off there when you us
 **Settings > Libraries** shows the number of missing files of each library. Select it to list the files and to remove them
 earlier. Connect all disks before, files of a disk inside of a library folder are removed too.
 
+## Storage
+
+**Settings > Libraries > Storage** shows what takes space, for users with the permission to manage libraries:
+
+- The size of each library, and the free space of each disk with its folders. Sizes are those of the last scan.
+- The largest movies and shows, those with several versions, and those that nobody has watched for 3 months to 2 years. A
+  title that was added since then isn't listed. Files with exactly the same size are marked as duplicates.
+- What the server made itself: prepared versions, converted downloads and pictures for seeking. You can delete them there,
+  your own files stay. Pictures are made again unless you turn them off, so that has to be done first.
+
+Select titles or single versions to remove them from the library. Their files stay on the disk and the next scan adds them
+again, unless an administrator also chooses **Delete the files from the disk**. This can't be undone:
+
+- The videos are deleted, with the subtitles next to them that have the same name, and folders that are empty after that.
+  Folders with anything else in them stay.
+- A file with several episodes is deleted with all of them.
+- Links to files are deleted instead of the files, and hard links only free the space once all of them are gone.
+- Files stay if their disk is disconnected or read-only, if they changed since the last scan or since you opened the list,
+  or if a linked folder leads to them from another place in any library.
+
+If you delete files on the disk yourself, AnyStream notices it, see [above](#deleted-moved-and-replaced-files).
+
 ## Browsing
 
 Movie and TV libraries can be sorted by title, date added, release date, score, your own rating and when you last watched

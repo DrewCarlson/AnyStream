@@ -62,17 +62,23 @@ import anystream.models.api.ContentIdContainer
 import anystream.models.api.MediaScanResult
 import anystream.models.backend.MediaScannerMessage
 import anystream.models.backend.MediaScannerState
+import anystream.models.filename
+import anystream.models.isDisc
 import anystream.util.ObjectId
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.withContext
 import org.slf4j.LoggerFactory
 import java.io.IOException
 import java.nio.file.DirectoryIteratorException
 import java.nio.file.FileSystem
 import java.nio.file.Files
+import java.nio.file.LinkOption
 import java.nio.file.Path
 import java.nio.file.attribute.BasicFileAttributes
 import kotlin.io.path.*
@@ -363,6 +369,101 @@ class MediaFileScanner(
         SupplementaryFileLinker.linkDirectory(libraryDao, mediaLinkDao, mediaLink.directoryId)
         val libraryId = libraryDao.fetchDirectory(mediaLink.directoryId)?.libraryId ?: return
         mediaLink.rootMetadataId?.let { notifyIfRemoved(it, libraryId) }
+    }
+
+    /**
+     * Delete the file or disc of [video] from the disk, with the subtitles that are named after it and the folders that
+     * are empty without them, and remove their records.
+     *
+     * @return false when the file is still there or its disk is disconnected, its record is kept then. Files that were
+     * replaced since the last scan aren't deleted, or that another record leads to as well.
+     */
+    suspend fun delete(video: MediaLink): Boolean {
+        val path = fs.getPath(video.filePath ?: return false)
+        val root = findRoot(path) ?: return false
+        if (video.type != MediaLinkType.LOCAL || path == root || path != path.normalize()) return false
+        if (!root.isAvailable() || nestedRoots(path).isNotEmpty()) return false
+        if (path.notExists()) {
+            if (!isDeleted(video)) return false
+        } else if (!path.isVersionOf(video) || isUsedByOthers(path, video)) {
+            return false
+        }
+        // The records have to follow once the file is gone.
+        return withContext(NonCancellable + Dispatchers.IO) {
+            val subtitles = findSubtitlesOnlyFor(video)
+            if (!deleteFile(path, video.isDisc)) return@withContext false
+            for (subtitle in subtitles) {
+                if (deleteFile(fs.getPath(subtitle.filePath!!), isDisc = false)) remove(subtitle)
+            }
+            deleteEmptyFolders(path.parent, root)
+            remove(video)
+            removeMissingDirectory(video.directoryId)
+            true
+        }
+    }
+
+    private fun Path.isVersionOf(link: MediaLink): Boolean =
+        runCatching { readFileVersion() == FileVersion(link.sizeBytes!!, link.modifiedAt!!) }.getOrDefault(false)
+
+    /** Whether linked folders or mounts lead from another record to the same file. Hard links are files of their own. */
+    private suspend fun isUsedByOthers(
+        path: Path,
+        link: MediaLink,
+    ): Boolean {
+        if (path.isSymbolicLink()) return false
+        val hasHardLinks = !link.isDisc && runCatching { (path.getAttribute("unix:nlink") as Int) > 1 }.getOrDefault(true)
+        return mediaLinkDao.findPossiblySameFile(link).filter { it.exists() }.any { other ->
+            val otherPath = fs.getPath(other.filePath!!)
+            otherPath.toRealPath() == path.toRealPath() || (!hasHardLinks && otherPath.isSameFileAs(path))
+        }
+    }
+
+    /** Copies can have the same name with another extension, the subtitles belong to all of them. */
+    private suspend fun findSubtitlesOnlyFor(video: MediaLink): List<MediaLink> {
+        val (videos, others) = mediaLinkDao.findByDirectoryId(video.directoryId).partition { it.descriptor.isMediaFileLink() }
+        // Some can be there since the last scan.
+        val names = fs
+            .getPath(video.filePath!!)
+            .parent
+            .listOrNull()
+            ?.filter { it.extension.lowercase() in VIDEO_EXTENSIONS && it.name != video.filename }
+            ?.map { it.nameWithoutExtension }
+            ?: return emptyList()
+        return others.filter { file ->
+            file.descriptor == Descriptor.SUBTITLE &&
+                file.type == MediaLinkType.LOCAL &&
+                file.filePath != null &&
+                SupplementaryFileLinker.isNamedAfter(file, video) &&
+                videos.none { it.id != video.id && SupplementaryFileLinker.isNamedAfter(file, it) } &&
+                names.none { SupplementaryFileLinker.isSupplementaryName(it, file.filename, file.descriptor) }
+        }
+    }
+
+    /** Links are deleted instead of what they lead to. Only discs are folders. */
+    @OptIn(ExperimentalPathApi::class)
+    private fun deleteFile(
+        path: Path,
+        isDisc: Boolean,
+    ): Boolean =
+        try {
+            when {
+                isDisc && !path.isSymbolicLink() -> path.deleteRecursively()
+                path.isDirectory(LinkOption.NOFOLLOW_LINKS) -> return false
+                else -> path.deleteIfExists()
+            }
+            true
+        } catch (e: IOException) {
+            logger.warn("Failed to delete {}", path, e)
+            false
+        }
+
+    private fun deleteEmptyFolders(
+        folder: Path,
+        root: Path,
+    ) {
+        generateSequence(folder, Path::getParent)
+            .takeWhile { it != root && it.startsWith(root) && !it.isSymbolicLink() }
+            .all { runCatching { it.deleteIfExists() }.isSuccess }
     }
 
     private suspend fun notifyIfRemoved(

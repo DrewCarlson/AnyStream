@@ -54,6 +54,10 @@ class DownloadConversionDaoTest :
             dao.find(second.id)?.problem shouldBe "Broken"
             dao.findReadyIds() shouldBe setOf(first.id)
             dao.fetchUsedBytes() shouldBe 100
+
+            dao.deleteReady()
+            dao.findReadyIds().isEmpty() shouldBe true
+            dao.findNext(0)?.first shouldBe third
         }
 
         test("an order with the same id replaces the old one, and ids are never used again") {
