@@ -684,6 +684,12 @@ class StreamRoutesTest :
                 load("embedded-2", token).status shouldBe HttpStatusCode.NotFound
                 load("embedded-1", "other").status shouldBe HttpStatusCode.NotFound
 
+                client.get("/stream/link/subtitles/embedded-1?token=$token&format=vtt").run {
+                    contentType()?.withoutParameters() shouldBe ContentType("text", "vtt")
+                    bodyAsText() shouldBe "WEBVTT\n\n00:00:01.000 --> 00:00:02.000\nHi\n"
+                }
+                client.get("/stream/link/subtitles/embedded-1?token=other&format=vtt").status shouldBe HttpStatusCode.NotFound
+
                 suspend fun choose(
                     user: String?,
                     body: String = """{"subtitleTrack":"off"}""",

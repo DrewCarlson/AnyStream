@@ -27,6 +27,9 @@ import anystream.ui.util.ActivityProvider
 import anystream.ui.util.AndroidMobileData
 import anystream.ui.util.MobileData
 import anystream.ui.util.isTelevision
+import anystream.ui.video.CastDevices
+import anystream.ui.video.CastPlayerHandle
+import anystream.ui.video.GoogleCastDevices
 import anystream.ui.video.Media3PlayerHandle
 import anystream.ui.video.PlayerHandle
 import dev.zacsweers.metro.AppScope
@@ -45,7 +48,11 @@ object UiBindings {
         downloads: Downloads?,
         transfers: MediaTransfers?,
         mobileData: MobileData?,
+        castDevices: CastDevices?,
     ): PlayerHandle {
+        if (castDevices is GoogleCastDevices && castDevices.status.value.isConnected) {
+            return CastPlayerHandle(context, client, castDevices, mobileData)
+        }
         return Media3PlayerHandle(
             context = context,
             client = client,
@@ -58,6 +65,11 @@ object UiBindings {
     @SingleIn(AppScope::class)
     @Provides
     fun provideMobileData(context: Context): MobileData? = if (context.packageManager.isTelevision) null else AndroidMobileData(context)
+
+    /** Televisions are what others cast to. */
+    @SingleIn(AppScope::class)
+    @Provides
+    fun provideCastDevices(context: Context): CastDevices? = if (context.packageManager.isTelevision) null else GoogleCastDevices(context)
 
     /** Televisions are always connected and have little space. */
     @SingleIn(AppScope::class)

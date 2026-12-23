@@ -65,6 +65,7 @@ import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.ZERO
 import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 private val SEGMENT_DURATION = 6.seconds
@@ -78,6 +79,9 @@ private val FREE_STREAM_INTERVAL = 100.milliseconds
 
 /** Large files are read for minutes before all subtitles are known, and players wait 10 seconds at most. */
 private val SUBTITLE_TIMEOUT = 1.seconds
+
+/** For players that load all of it at once, reading a large file takes long. */
+private val WHOLE_SUBTITLE_TIMEOUT = 2.minutes
 
 /** Leaves time to play the original, as apps give up after 60 seconds. */
 private val SUBTITLES_START_TIMEOUT = 30.seconds
@@ -715,16 +719,28 @@ class StreamService(
         return readSubtitles(session, track, position)
     }
 
+    /** All of a subtitle in the WebVTT format, null when there is no such session or text. */
+    suspend fun getWebVtt(
+        mediaLinkId: MediaLinkId,
+        token: String,
+        trackId: String,
+    ): String? {
+        val session = findSession(mediaLinkId, token) ?: return null
+        val track = session.tracks.findText(trackId) ?: return null
+        return writeWebVtt(readSubtitles(session, track, Duration.ZERO, WHOLE_SUBTITLE_TIMEOUT).cues)
+    }
+
     private suspend fun readSubtitles(
         session: PlayerSession,
         track: SubtitleTrack,
         position: Duration,
+        timeout: Duration = SUBTITLE_TIMEOUT,
     ): SubtitleCues {
         val (file, info) = session.mediaFile.run { path to info }
         session.tracks.subtitleFiles[track.id]?.let {
             return SubtitleCues(subtitleExtractor.readExternal(it, track.language, info.video?.frameRate))
         }
-        return if (subtitleExtractor.extract(file, info.subtitleTracks, SUBTITLE_TIMEOUT)) {
+        return if (subtitleExtractor.extract(file, info.subtitleTracks, timeout)) {
             SubtitleCues(subtitleExtractor.readEmbedded(file, track, info.subtitleTracks, info.start))
         } else {
             SubtitleCues(subtitleExtractor.readWindow(file, track, position, info.start), isComplete = false)

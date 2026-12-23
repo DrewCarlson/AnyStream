@@ -395,6 +395,13 @@
   &.is-mini { flex: 1; flex-flow: row wrap; justify-content: center; padding: var(--as-space-12); font-size: var(--as-text-item); }
   > .bi { color: var(--as-color-text-secondary); font-size: 40px; line-height: 1; }
 }
+.as-player-cast {
+  display: flex;
+  align-items: center;
+  gap: var(--as-space-12);
+  .as-player:not(.as-player-mini) > & { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); }
+  .as-player-mini > & { padding: var(--as-space-12); }
+}
 .as-player-error-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--as-space-8); }
 
 .as-player-next {

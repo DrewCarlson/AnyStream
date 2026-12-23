@@ -54,6 +54,7 @@ fun PlaybackSection() {
             SkipModeRow()
             StillWatchingRow()
             ThemeMusicRow()
+            GoogleCastRow()
         }
         SettingsGroup("Language", hint = "On all your devices. What you choose for a movie or show while you watch is remembered for it.") {
             LoadingState(languages.loaded, "Your language couldn't be loaded.")

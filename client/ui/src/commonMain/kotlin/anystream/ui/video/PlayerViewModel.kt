@@ -35,6 +35,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
@@ -174,10 +175,10 @@ internal class PlayerViewModel(
         }
     }
 
-    /** @param startAt where to start instead of the last position. */
+    /** @param handover where another player has stopped. */
     fun load(
         mediaLinkId: MediaLinkId,
-        startAt: Duration? = null,
+        handover: HandoverPosition? = null,
     ) {
         if (mediaLinkId == this.mediaLinkId) return
         this.mediaLinkId = mediaLinkId
@@ -187,7 +188,13 @@ internal class PlayerViewModel(
         continueWatching = emptyList()
         isReloadedAtEnd = false
         show(PlayedMedia())
-        playerHandle.loadMediaLink(mediaLinkId, startAt)
+        playerHandle.loadMediaLink(mediaLinkId, startAt = handover?.position)
+        if (handover?.isPlaying == false) {
+            viewModelScope.launch {
+                playerHandle.mediaLinkIdFlow.first { it == mediaLinkId }
+                playerHandle.pause()
+            }
+        }
         mediaJob?.cancel()
         mediaJob = viewModelScope.launch { loadMedia(mediaLinkId).collect(::show) }
     }

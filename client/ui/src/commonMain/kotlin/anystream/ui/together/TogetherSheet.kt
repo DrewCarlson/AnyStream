@@ -263,7 +263,7 @@ private fun StopSession(
 }
 
 @Composable
-private fun SheetText(text: String) {
+internal fun SheetText(text: String) {
     Text(
         text = text,
         style = MaterialTheme.typography.bodyMedium,
@@ -274,7 +274,7 @@ private fun SheetText(text: String) {
 
 /** @param onClick null for something that is only read. */
 @Composable
-private fun SheetRow(
+internal fun SheetRow(
     label: String,
     icon: ImageVector,
     modifier: Modifier = Modifier,

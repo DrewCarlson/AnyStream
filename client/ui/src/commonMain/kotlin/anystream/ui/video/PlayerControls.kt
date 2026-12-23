@@ -24,6 +24,8 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Cast
+import androidx.compose.material.icons.rounded.CastConnected
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.FastForward
@@ -49,6 +51,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import anystream.client.cast.CAST_LABEL
 import anystream.models.MediaLinkId
 import anystream.presentation.player.AdjacentEpisodes
 import anystream.ui.theme.Corners
@@ -83,6 +86,7 @@ internal fun Modifier.playerPadding(
 
 /**
  * @param subtitle which episode it is.
+ * @param onShowCast null when there is no TV.
  * @param onToggleFullscreen null where the picture always fills the screen.
  */
 @Composable
@@ -95,6 +99,8 @@ internal fun PlayerTopBar(
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     onShowDevices: (() -> Unit)? = null,
+    onShowCast: (() -> Unit)? = null,
+    isCasting: Boolean = false,
     isFullscreen: Boolean = false,
     onToggleFullscreen: (() -> Unit)? = null,
 ) {
@@ -136,6 +142,7 @@ internal fun PlayerTopBar(
             }
 
             AirPlayButton()
+            onShowCast?.let { PlayerButton(if (isCasting) Icons.Rounded.CastConnected else Icons.Rounded.Cast, CAST_LABEL, onClick = it) }
             onShowDevices?.let { PlayerButton(Icons.Rounded.Devices, "Devices and watching together", onClick = it) }
             PlayerButton(Icons.Rounded.Settings, PLAYBACK_OPTIONS, onClick = onShowOptions)
             onToggleFullscreen?.let {

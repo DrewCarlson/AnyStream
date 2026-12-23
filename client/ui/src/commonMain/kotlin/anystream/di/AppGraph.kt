@@ -23,6 +23,7 @@ import anystream.presentation.auth.OidcLauncher
 import anystream.routing.DeepLinks
 import anystream.ui.music.MusicPlayer
 import anystream.ui.util.MobileData
+import anystream.ui.video.CastDevices
 import anystream.ui.video.PlayerHandle
 
 interface AppGraph {
@@ -35,4 +36,7 @@ interface AppGraph {
 
     /** Null on televisions and desktops. */
     val mobileData: MobileData?
+
+    /** Null where Google Cast doesn't exist. */
+    val castDevices: CastDevices?
 }

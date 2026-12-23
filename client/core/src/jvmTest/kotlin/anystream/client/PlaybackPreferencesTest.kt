@@ -83,6 +83,12 @@ class PlaybackPreferencesTest :
             preferences.maxQuality = null
         }
 
+        test("nothing is loaded from Google until the user wants it") {
+            preferences.usesGoogleCast shouldBe false
+            preferences.usesGoogleCast = true
+            PlaybackPreferences(store).usesGoogleCast shouldBe true
+        }
+
         test("a choice only changes the current network") {
             val options = listOf(VideoQuality(1080, 6_000_000), VideoQuality(720, 3_000_000))
             preferences.maxQuality = options[0]

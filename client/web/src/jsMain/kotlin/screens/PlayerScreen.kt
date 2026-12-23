@@ -63,7 +63,7 @@ import anystream.presentation.problem.ProblemTarget
 import anystream.presentation.problem.produceProblemForm
 import anystream.presentation.subtitles.produceSubtitleFinder
 import anystream.util.BrowserMediaSession
-import anystream.util.BrowserTitle
+import anystream.util.GoogleCast
 import anystream.util.PlaybackCheck
 import anystream.util.PlayerSeeker
 import anystream.util.PlayerShortcut
@@ -188,6 +188,7 @@ fun PlayerScreen(mediaLinkId: MediaLinkId) {
     val playbackPreferences = LocalAnyStreamClient.current.playbackPreferences
     val stillWatching = remember { StillWatching(isOn = { playbackPreferences.asksIfStillWatching }) }
     WatchInput(stillWatching)
+    LaunchedEffect(Unit) { if (playbackPreferences.usesGoogleCast) GoogleCast.turnOn() }
     val connectedPlayer = remember { WebConnectedPlayer(onStop = { playerMediaLinkId.value = null }) }
     LaunchedEffect(Unit) { together.connectPlayer(connectedPlayer) }
     val startOver = playerStartOver.collectAsState().value?.takeIf { it.mediaLinkId == mediaLinkId }
@@ -220,65 +221,91 @@ fun PlayerScreen(mediaLinkId: MediaLinkId) {
             val upNextOffer = remember { UpNextOffer() }
             val skipOffer = remember { SkipOffer() }
             val lastSubtitles = remember { mutableStateOf<String?>(null) }
+            val playEpisode = { episode: PlayNext ->
+                if (isInMiniMode) miniMediaLinkId = episode.mediaLinkId
+                speedMediaLinkId = episode.mediaLinkId
+                if (playlistId == null) {
+                    playerMediaLinkId.value = episode.mediaLinkId
+                } else {
+                    playFromPlaylist(episode.mediaLinkId, playlistId)
+                }
+            }
             // Every attempt gets a new session and video element.
             key(attempt) {
-                Player(
-                    mediaLinkId = mediaLinkId,
-                    playlistId = playlistId,
-                    resumePosition = resumePosition,
-                    replaces = lastToken,
-                    isInMiniMode = isInMiniMode,
-                    onMiniModeChange = {
-                        if (it && isFullscreen) setFullscreen?.invoke(false)
-                        miniMediaLinkId = mediaLinkId.takeIf { _ -> it }
-                    },
-                    container = container,
-                    isFullscreen = isFullscreen,
-                    setFullscreen = setFullscreen,
-                    attempts = attempts,
-                    tracks = tracks,
-                    quality = quality,
-                    onQualityChange = { quality = it },
-                    isNightModeOn = isNightModeOn,
-                    onNightModeChange = { isNightModeOn = it },
-                    playWhenReady = playWhenReady && !isAsleep.value,
-                    speed = speed,
-                    onSpeedChange = { speed = it },
-                    sleepTimer = sleepTimer,
-                    isAsleep = isAsleep,
-                    stillWatching = stillWatching,
-                    upNextOffer = upNextOffer,
-                    skipOffer = skipOffer,
-                    lastSubtitles = lastSubtitles,
-                    connectedPlayer = connectedPlayer,
-                    onReportProblem = { position -> problem = ProblemTarget(mediaLinkId = mediaLinkId, position = position) },
-                    onPlayEpisode = { episode ->
-                        if (isInMiniMode) miniMediaLinkId = episode.mediaLinkId
-                        speedMediaLinkId = episode.mediaLinkId
-                        if (playlistId == null) {
-                            playerMediaLinkId.value = episode.mediaLinkId
-                        } else {
-                            playFromPlaylist(episode.mediaLinkId, playlistId)
-                        }
-                    },
-                    onRetry = { position, token ->
-                        attempts = PlaybackAttempts()
-                        isAsleep.value = false
-                        playWhenReady = true
-                        restart(position, token)
-                    },
-                    onFallback = { position, token, isPlaying ->
-                        playWhenReady = isPlaying
-                        restart(position, token)
-                    },
-                    onChoiceChange = { newAttempts, position, token, isPlaying ->
-                        attempts = newAttempts
-                        // It only plays after the sleep timer when it has failed and the user chooses something else.
-                        if (isPlaying) isAsleep.value = false
-                        playWhenReady = isPlaying
-                        restart(position, token)
-                    },
-                )
+                // Connecting and disconnecting start another attempt, once the position is known.
+                val isCasting = remember { GoogleCast.isConnected }
+                if (isCasting) {
+                    CastPlayer(
+                        mediaLinkId = mediaLinkId,
+                        playlistId = playlistId,
+                        resumePosition = resumePosition,
+                        replaces = lastToken,
+                        isInMiniMode = isInMiniMode,
+                        onMiniModeChange = { miniMediaLinkId = mediaLinkId.takeIf { _ -> it } },
+                        tracks = tracks,
+                        playWhenReady = playWhenReady && !isAsleep.value,
+                        sleepTimer = sleepTimer,
+                        isAsleep = isAsleep,
+                        stillWatching = stillWatching,
+                        upNextOffer = upNextOffer,
+                        onPlayEpisode = playEpisode,
+                        onRestart = { position, token, isPlaying ->
+                            attempts = PlaybackAttempts()
+                            playWhenReady = isPlaying
+                            restart(position, token)
+                        },
+                    )
+                } else {
+                    Player(
+                        mediaLinkId = mediaLinkId,
+                        playlistId = playlistId,
+                        resumePosition = resumePosition,
+                        replaces = lastToken,
+                        isInMiniMode = isInMiniMode,
+                        onMiniModeChange = {
+                            if (it && isFullscreen) setFullscreen?.invoke(false)
+                            miniMediaLinkId = mediaLinkId.takeIf { _ -> it }
+                        },
+                        container = container,
+                        isFullscreen = isFullscreen,
+                        setFullscreen = setFullscreen,
+                        attempts = attempts,
+                        tracks = tracks,
+                        quality = quality,
+                        onQualityChange = { quality = it },
+                        isNightModeOn = isNightModeOn,
+                        onNightModeChange = { isNightModeOn = it },
+                        playWhenReady = playWhenReady && !isAsleep.value,
+                        speed = speed,
+                        onSpeedChange = { speed = it },
+                        sleepTimer = sleepTimer,
+                        isAsleep = isAsleep,
+                        stillWatching = stillWatching,
+                        upNextOffer = upNextOffer,
+                        skipOffer = skipOffer,
+                        lastSubtitles = lastSubtitles,
+                        connectedPlayer = connectedPlayer,
+                        onReportProblem = { position -> problem = ProblemTarget(mediaLinkId = mediaLinkId, position = position) },
+                        onPlayEpisode = playEpisode,
+                        onRetry = { position, token ->
+                            attempts = PlaybackAttempts()
+                            isAsleep.value = false
+                            playWhenReady = true
+                            restart(position, token)
+                        },
+                        onFallback = { position, token, isPlaying ->
+                            playWhenReady = isPlaying
+                            restart(position, token)
+                        },
+                        onChoiceChange = { newAttempts, position, token, isPlaying ->
+                            attempts = newAttempts
+                            // It only plays after the sleep timer when it has failed and the user chooses something else.
+                            if (isPlaying) isAsleep.value = false
+                            playWhenReady = isPlaying
+                            restart(position, token)
+                        },
+                    )
+                }
             }
         }
     }
@@ -813,6 +840,10 @@ private fun Player(
         val isPlaying = errorMessage != null || if (source == null) playWhenReady else player?.paused() == false
         onChoiceChange(newAttempts, seeker.target ?: lastPosition, sessionHandle?.token, isPlaying)
     }
+    LaunchedEffect(Unit) {
+        snapshotFlow { GoogleCast.isConnected }.first { it }
+        restartWith(PlaybackAttempts())
+    }
     val selectSubtitles = { id: String? -> if (tracks.chooseSubtitles(id)) restartWith(attempts.forNewVideo()) }
     LaunchedEffect(trackState.subtitleTrack) {
         trackState.subtitleTrack?.also { lastSubtitles.value = it }
@@ -1255,7 +1286,7 @@ private fun NowPlaying(
 }
 
 @Composable
-private fun PlayerErrorPanel(
+internal fun PlayerErrorPanel(
     message: String,
     isInMiniMode: Boolean,
     onOpenSettings: (() -> Unit)?,

@@ -315,6 +315,9 @@ class StreamRoutes(
         val mediaLinkId = MediaLinkId(call.parameters["mediaLinkId"]!!)
         val token = call.parameters["token"]
             ?: return call.respond(Unauthorized)
+        if (call.parameters["format"] == "vtt") {
+            return respondStreamText(WEB_VTT_CONTENT_TYPE) { id, _ -> streamService.getWebVtt(id, token, call.parameters["trackId"]!!) }
+        }
         val position = call.parameters["position"]?.toLongOrNull()?.milliseconds ?: Duration.ZERO
         val subtitles = streamService.getSubtitles(mediaLinkId, token, call.parameters["trackId"]!!, position)
         call.respond(subtitles ?: NotFound)

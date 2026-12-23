@@ -115,6 +115,14 @@ class PlayerViewModelTest :
             }
         }
 
+        test("a paused video stays paused when another player continues") {
+            withModel {
+                model.load(PLAYED_LINK, handover = HandoverPosition(PLAYED_LINK, 5.minutes, isPlaying = false))
+                waitUntil { !player.playWhenReadyFlow.value }
+                player.progressFlow.value shouldBe 5.minutes
+            }
+        }
+
         test("the next episode starts at once while nobody sees the player") {
             withModel {
                 end()

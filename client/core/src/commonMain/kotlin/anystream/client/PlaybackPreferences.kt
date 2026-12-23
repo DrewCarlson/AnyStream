@@ -30,6 +30,7 @@ private const val SKIP_MODE_KEY = "SKIP_MODE"
 private const val REFRESH_RATE_MODE_KEY = "REFRESH_RATE_MODE"
 private const val STILL_WATCHING_KEY = "STILL_WATCHING"
 private const val THEME_MUSIC_KEY = "THEME_MUSIC"
+private const val GOOGLE_CAST_KEY = "GOOGLE_CAST"
 
 private val MAX_QUALITIES = listOf(
     VideoQuality(2160, 20_000_000),
@@ -156,6 +157,11 @@ class PlaybackPreferences(
     var playsThemeMusic: Boolean
         get() = dataStore.read(THEME_MUSIC_KEY).toBoolean()
         set(value) = dataStore.write(THEME_MUSIC_KEY, value.toString())
+
+    /** Whether the web client may load what it needs for that from Google. */
+    var usesGoogleCast: Boolean
+        get() = dataStore.read(GOOGLE_CAST_KEY).toBoolean()
+        set(value) = dataStore.write(GOOGLE_CAST_KEY, value.toString())
 }
 
 /** Best first. [stored] can be another one, as the player offers what fits the file. */

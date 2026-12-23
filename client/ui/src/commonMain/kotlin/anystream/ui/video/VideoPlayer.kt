@@ -53,6 +53,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.rememberViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import anystream.client.AnyStreamClient
@@ -123,14 +124,23 @@ internal data class TapSeek(
 internal fun VideoPlayer(
     model: VideoPlayerModel,
     modifier: Modifier = Modifier,
-) = key(model.playlistId) {
-    // Leaving a playlist for something else needs another view model.
-    VideoPlayerContent(model, modifier)
+) {
+    val castStatus = LocalAppGraph.current.castDevices
+        ?.status
+        ?.collectAsState()
+        ?.value ?: CastStatus()
+    val handover = remember(model.playlistId) { PlayerHandover() }
+    // Leaving a playlist for something else needs another view model, and a TV another player.
+    key(model.playlistId, castStatus.isConnected) {
+        VideoPlayerContent(model, castStatus, handover, modifier)
+    }
 }
 
 @Composable
 private fun VideoPlayerContent(
     model: VideoPlayerModel,
+    castStatus: CastStatus,
+    handover: PlayerHandover,
     modifier: Modifier = Modifier,
 ) {
     val appGraph = LocalAppGraph.current
@@ -167,8 +177,17 @@ private fun VideoPlayerContent(
         playerViewModel.onClose = model.onClose
     }
     LaunchedEffect(model.mediaLinkId) {
-        playerViewModel.load(model.mediaLinkId, model.startAt)
+        playerViewModel.load(model.mediaLinkId, handover.take(model.mediaLinkId))
     }
+    DisposableEffect(playerHandle) {
+        onDispose { handover.leave(playerHandle) }
+    }
+    val castTargets = appGraph.castDevices
+        ?.targets
+        ?.collectAsStateWithLifecycle(emptyList())
+        ?.value
+        .orEmpty()
+    var isCastOpen by remember { mutableStateOf(false) }
 
     var problem by remember { mutableStateOf<ProblemTarget?>(null) }
     val showsRings = LocalKeyFocus.current.isShown
@@ -206,6 +225,8 @@ private fun VideoPlayerContent(
             }
         },
         onShowDevices = if (isConnected) ({ isTogetherOpen = true }) else null,
+        onShowCast = if (castTargets.isNotEmpty() || castStatus.isConnected) ({ isCastOpen = true }) else null,
+        isCasting = castStatus.isConnected,
         subtitleLook = rememberSubtitleLook(appGraph.client.playbackPreferences.subtitles),
         onReportProblem = {
             playerHandle.pause()
@@ -213,6 +234,15 @@ private fun VideoPlayerContent(
         },
     ) {
         PlatformVideoPlayer(playerHandle = playerHandle, modifier = Modifier.fillMaxSize())
+    }
+    appGraph.castDevices?.takeIf { isCastOpen }?.let { cast ->
+        CastSheet(
+            targets = castTargets,
+            status = castStatus,
+            onConnect = cast::connect,
+            onDisconnect = cast::disconnect,
+            onDismiss = { isCastOpen = false },
+        )
     }
     if (isTogetherOpen) {
         FocusRings(showsRings) {
@@ -236,6 +266,8 @@ private fun VideoPlayerContent(
  * @param continueWatching what else can be watched next.
  * @param subtitleFinder calls `onDone` when it has added subtitles.
  * @param onShowDevices for other players and users, null when the server doesn't know them.
+ * @param onShowCast to play on a TV, null when there is none.
+ * @param isCasting whether a TV shows the picture, so this screen can turn off.
  * @param hasCenteredButtons for fingers, otherwise the buttons are below the position.
  * @param picture draws what [playerHandle] plays.
  */
@@ -258,6 +290,8 @@ internal fun PlayerScreen(
     skipMode: SkipMode = SkipMode.BUTTON,
     subtitleFinder: @Composable (onDone: () -> Unit) -> SubtitleFinderModel = { SubtitleFinderModel() },
     onShowDevices: (() -> Unit)? = null,
+    onShowCast: (() -> Unit)? = null,
+    isCasting: Boolean = false,
     subtitleLook: SubtitleLook = SubtitleLook(),
     onReportProblem: (() -> Unit)? = null,
     isTelevision: Boolean = isTelevision(),
@@ -530,7 +564,7 @@ internal fun PlayerScreen(
             }.onKeyEvent(focusManager::moveFocus)
             .focusTarget()
             .then(
-                if (isPlaying && playerState.isActive) Modifier.keepScreenOn() else Modifier,
+                if (isPlaying && playerState.isActive && !isCasting) Modifier.keepScreenOn() else Modifier,
             ).pointerInput(Unit) {
                 fun sideOf(tap: Offset) = (tap.x * 3 / size.width).toInt() - 1
                 detectTapGestures(
@@ -685,6 +719,8 @@ internal fun PlayerScreen(
             isTelevision = isTelevision,
             onShowOptions = { isChoosingTracks = true },
             onShowDevices = onShowDevices,
+            onShowCast = onShowCast,
+            isCasting = isCasting,
             onClose = onClose,
             isFullscreen = isFullscreen,
             onToggleFullscreen = { isFullscreen = !isFullscreen }.takeIf { !isTelevision && composePlatform == ComposePlatform.DESKTOP },

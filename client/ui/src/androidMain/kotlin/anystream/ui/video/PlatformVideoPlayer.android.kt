@@ -47,6 +47,7 @@ internal actual fun PlatformVideoPlayer(
     playerHandle: PlayerHandle,
     modifier: Modifier,
 ) {
+    if (playerHandle is CastPlayerHandle) return CastPicture(playerHandle, modifier)
     val media3Handle = remember(playerHandle) { playerHandle as Media3PlayerHandle }
     val activity = LocalActivity.current
 

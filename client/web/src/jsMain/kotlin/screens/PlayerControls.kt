@@ -115,6 +115,7 @@ fun PlayerTopBar(
     }) {
         PlayerButton("Small player", "bi-chevron-down", "Esc".takeUnless { isFullscreen }, onClick = onEnterMiniMode)
         Div({ classes("as-player-info") }) { mediaItem?.let { MediaTitle(it, onEnterMiniMode) } }
+        CastButton()
         onShowDevices?.let { PlayerButton(TOGETHER_LABEL, "bi-display", id = TOGETHER_BUTTON, onClick = it) }
         PlayerButton(CLOSE_PLAYER, "bi-x-lg", onClick = onClose)
     }

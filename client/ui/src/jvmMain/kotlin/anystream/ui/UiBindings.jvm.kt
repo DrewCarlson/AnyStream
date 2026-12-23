@@ -20,6 +20,7 @@ package anystream.ui
 import anystream.client.AnyStreamClient
 import anystream.ui.music.MusicPlayer
 import anystream.ui.util.MobileData
+import anystream.ui.video.CastDevices
 import anystream.ui.video.PlayerHandle
 import anystream.ui.video.VlcjPlayerHandle
 import dev.zacsweers.metro.AppScope
@@ -44,4 +45,7 @@ object UiBindings {
 
     @Provides
     fun provideMobileData(): MobileData? = null
+
+    @Provides
+    fun provideCastDevices(): CastDevices? = null
 }

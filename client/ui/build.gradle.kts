@@ -78,6 +78,7 @@ kotlin {
                     implementation(libsClient.compose.ui.tooling.preview)
                     implementation(libsClient.bundles.camerax)
                     implementation(libsClient.bundles.media3)
+                    implementation(libsClient.mediarouter)
                     implementation(libsAndroid.androidx.activity.ktx)
                     implementation(libsAndroid.androidx.activity.compose)
                     implementation(libsAndroid.androidx.browser)

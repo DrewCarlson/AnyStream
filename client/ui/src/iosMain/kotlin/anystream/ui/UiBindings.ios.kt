@@ -26,6 +26,7 @@ import anystream.ui.music.MusicPlayer
 import anystream.ui.util.IosMobileData
 import anystream.ui.util.MobileData
 import anystream.ui.video.AvPlayerHandle
+import anystream.ui.video.CastDevices
 import anystream.ui.video.PlayerHandle
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.BindingContainer
@@ -52,6 +53,9 @@ object UiBindings {
     @SingleIn(AppScope::class)
     @Provides
     fun provideMobileData(): MobileData? = IosMobileData()
+
+    @Provides
+    fun provideCastDevices(): CastDevices? = null
 
     @SingleIn(AppScope::class)
     @Provides
