@@ -33,6 +33,8 @@ import anystream.models.api.Profile
 import anystream.models.api.ProfileBody
 import anystream.models.api.SwitchProfileBody
 import anystream.models.api.SwitchProfileResponse
+import anystream.models.api.ViewingLimits
+import anystream.models.api.ViewingTime
 import anystream.screens.settings.sections.ProfilesSection
 import anystream.settle
 import anystream.waitUntil
@@ -134,6 +136,34 @@ class ProfilesSectionTest {
             waitUntil { server.session.fetchToken() == "next" }
             assertEquals(child.user, server.session.fetchUser())
             assertEquals("1234", json.decodeFromString<SwitchProfileBody>(server.changes.single()).pin)
+        }
+
+    @Test
+    fun moreTimeCanBeAddedForToday() =
+        check {
+            val path = "$PROFILES/child/viewing-time"
+            val today = ViewingTime(ViewingLimits(timeZone = "Europe/Berlin"), "Europe/Berlin", watchedMinutes = 60, minutesLeft = 0)
+            server.bodies[path] = json.encodeToString(today)
+            server.results["$path/extra"] = json.encodeToString(today.copy(minutesLeft = 15))
+            press("Viewing time of Child")
+            waitUntil { root.all("dialog [role=group]").size == 7 }
+            assertContains(
+                root
+                    .all("dialog")
+                    .single()
+                    .textContent
+                    .orEmpty(),
+                "can't watch now",
+            )
+            press("15 minutes more today")
+            waitUntil {
+                "15 min left" in root
+                    .all("dialog [role=status]")
+                    .first()
+                    .textContent
+                    .orEmpty()
+            }
+            assertTrue("POST $path/extra" in server.requests)
         }
 
     @Test

@@ -85,17 +85,26 @@ internal fun TogetherMessages(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         listOfNotNull(notice, shownWaitingText).forEach { text ->
-            Surface(color = Color.Black.copy(alpha = 0.75f), contentColor = Color.White, shape = RoundedCornerShape(20.dp)) {
-                Text(
-                    text = text,
-                    style = MaterialTheme.typography.bodyMedium,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
-                        .semantics { liveRegion = LiveRegionMode.Polite },
-                )
-            }
+            NoticeBubble(text)
         }
+    }
+}
+
+/** Something over a picture that is read aloud, too. */
+@Composable
+internal fun NoticeBubble(
+    text: String,
+    modifier: Modifier = Modifier,
+) {
+    Surface(modifier, color = Color.Black.copy(alpha = 0.75f), contentColor = Color.White, shape = RoundedCornerShape(20.dp)) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyMedium,
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .padding(horizontal = 16.dp, vertical = 8.dp)
+                .semantics { liveRegion = LiveRegionMode.Polite },
+        )
     }
 }
 

@@ -186,9 +186,13 @@ internal fun PlayerTogetherPanel(
     }) { TogetherPanel(offer, onClose) }
 }
 
-/** What others did and who everybody waits for. */
+/**
+ * What others did and who everybody waits for.
+ *
+ * @param hint for the user alone.
+ */
 @Composable
-internal fun GroupMessages() {
+internal fun GroupMessages(hint: String? = null) {
     val together = LocalAnyStreamClient.current.together
     var notice by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(together) {
@@ -209,7 +213,7 @@ internal fun GroupMessages() {
         classes("as-group-messages")
         attr("role", "status")
     }) {
-        listOfNotNull(notice, shownWaitingText).forEach { Div { Text(it) } }
+        listOfNotNull(hint, notice, shownWaitingText).forEach { Div { Text(it) } }
     }
 }
 

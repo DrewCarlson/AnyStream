@@ -74,7 +74,7 @@ fun ProfilesSection() {
     val client = LocalAnyStreamClient.current
     val presenter = remember(client) { ProfilesScreenPresenter(client) }
     // The whole page starts over for the next user.
-    val props = remember { ProfilesScreenProps(onSwitched = {}) }
+    val props = remember { ProfilesScreenProps(onSwitched = {}, zoneId = browserZoneId()) }
     SettingsSection(
         title = "Profiles",
         subtitle = "Everyone who shares your account can have their own history, lists and limits.",
@@ -91,6 +91,7 @@ fun ProfilesSection() {
             is ProfilesScreenModel.Loaded -> {
                 Profiles(model)
                 model.pinPrompt?.let { PinDialog(it, model.isSwitching) }
+                model.viewingTime?.let { ViewingTimeDialog(it) }
             }
         }
     }
@@ -120,6 +121,7 @@ private fun Profiles(model: ProfilesScreenModel.Loaded) {
                     isSwitching = model.isSwitching,
                     libraries = libraries,
                     onSwitch = { model.onSelect(profile) },
+                    onViewingTime = model.onShowViewingTime?.takeIf { profile.user.isManaged }?.let { show -> { show(profile) } },
                     onEdit = if (model.canManage) ({ edited = profile }) else null,
                 )
             }
@@ -137,6 +139,7 @@ private fun ProfileRow(
     isSwitching: Boolean,
     libraries: List<Library>,
     onSwitch: () -> Unit,
+    onViewingTime: (() -> Unit)?,
     onEdit: (() -> Unit)?,
 ) {
     val name = profile.user.displayName
@@ -150,6 +153,7 @@ private fun ProfileRow(
             )
             if (details.isNotEmpty()) Div({ classes("as-setting-hint") }) { Text(details.joinToString(" · ")) }
         }
+        if (onViewingTime != null) SettingsButton("Viewing time", "Viewing time of $name", onClick = onViewingTime)
         if (onEdit != null) SettingsButton("Edit", "Edit $name", onClick = onEdit)
         if (!isCurrent) SettingsButton("Switch", "Switch to $name", isEnabled = !isSwitching, onClick = onSwitch)
     }

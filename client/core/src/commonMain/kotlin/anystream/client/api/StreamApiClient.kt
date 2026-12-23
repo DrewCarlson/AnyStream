@@ -33,6 +33,7 @@ import anystream.models.StreamFormat
 import anystream.models.SubtitleCues
 import anystream.models.SubtitleTrack
 import anystream.models.TrackChoice
+import anystream.models.VIEWING_MINUTES_LEFT
 import anystream.models.VideoQuality
 import anystream.models.api.PlaybackSessions
 import io.ktor.client.plugins.websocket.DefaultClientWebSocketSession
@@ -88,7 +89,9 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
@@ -144,6 +147,7 @@ class StreamApiClient(
         val failure = MutableStateFlow<PlaybackSessionException?>(null)
         val latestPosition = MutableStateFlow<Duration?>(null)
         val isPaused = MutableStateFlow<Boolean?>(null)
+        val viewingMinutesLeft = MutableStateFlow<Int?>(null)
         val closeRequested = CompletableDeferred<Unit>()
 
         // Outlives the caller's scope so the last position can still be sent.
@@ -169,7 +173,7 @@ class StreamApiClient(
                             ?.withAbsoluteUrls()
                             ?: createHlsSource(state, request),
                     )
-                    syncPosition(state, latestPosition, isPaused, closeRequested)
+                    syncPosition(state, latestPosition, isPaused, viewingMinutesLeft, closeRequested)
                 }
             } catch (e: Throwable) {
                 if (!closeRequested.isCompleted) {
@@ -202,6 +206,7 @@ class StreamApiClient(
             isPaused = isPaused,
             closeRequested = closeRequested,
             origin = this,
+            viewingMinutesLeft = viewingMinutesLeft,
         )
     }
 
@@ -302,6 +307,7 @@ class StreamApiClient(
         state: PlaybackState,
         latestPosition: StateFlow<Duration?>,
         isPaused: StateFlow<Boolean?>,
+        viewingMinutesLeft: MutableStateFlow<Int?>,
         closeRequested: Deferred<Unit>,
     ) = coroutineScope {
         suspend fun sendPosition() {
@@ -315,7 +321,10 @@ class StreamApiClient(
             .launchIn(this)
         val serverClosed = incoming
             .consumeAsFlow()
-            .catch { }
+            .onEach { frame ->
+                val message = (frame as? Frame.Text)?.let { runCatching { json.parseToJsonElement(it.readText()).jsonObject }.getOrNull() }
+                message?.get(VIEWING_MINUTES_LEFT)?.let { viewingMinutesLeft.value = it.jsonPrimitive.intOrNull }
+            }.catch { }
             .launchIn(this)
         select {
             closeRequested.onAwait { }
@@ -384,6 +393,8 @@ class PlaybackSessionHandle internal constructor(
     private val isPaused: MutableStateFlow<Boolean?>,
     private val closeRequested: CompletableDeferred<Unit>,
     val origin: PlaybackOrigin,
+    /** How long the user can go on watching today, null while there is no limit. */
+    val viewingMinutesLeft: StateFlow<Int?> = MutableStateFlow(null),
 ) {
     /** Identifies the session at the server, null when it didn't start. */
     @OptIn(ExperimentalCoroutinesApi::class)

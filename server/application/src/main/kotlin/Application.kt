@@ -229,6 +229,7 @@ fun Application.module(serverGraph: ServerGraph) {
         launch(Dispatchers.IO) { serverGraph.serverTasks.run() }
         launch(Dispatchers.IO) { serverGraph.webhookEvents.run() }
         launch(Dispatchers.IO) { serverGraph.scrobbling.run() }
+        launch(Dispatchers.IO) { serverGraph.viewingTimeMonitor.run() }
     }
     // The first player would have to wait for the result otherwise.
     val encoderDetection = applicationScope.launch {

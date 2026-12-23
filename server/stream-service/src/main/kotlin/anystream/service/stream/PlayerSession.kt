@@ -40,6 +40,7 @@ import kotlinx.coroutines.SupervisorJob
 import java.nio.file.Path
 import java.security.SecureRandom
 import kotlin.time.Duration
+import kotlin.time.Instant
 
 private const val STREAM_TOKEN_BYTES = 32
 
@@ -82,6 +83,8 @@ class PlayerSession internal constructor(
     internal val isAudiobook: Boolean = false,
     /** Only for music. */
     internal val listening: MusicListening? = null,
+    /** Not for TVs, which only ask for the stream. */
+    private val tellsPosition: Boolean = true,
 ) : ObservedPlayer {
     /** Changes when the stream could not be started as it was planned. */
     @Volatile
@@ -109,6 +112,16 @@ class PlayerSession internal constructor(
 
     @Volatile
     override var isWatched = false
+        internal set
+
+    /** The time that the user can go on watching today, null for no limit. */
+    @Volatile
+    var viewingMinutesLeft: Int? = null
+        internal set
+
+    /** Tells the user why the server ended the session, null when there is nothing to tell. */
+    @Volatile
+    var endMessage: String? = null
         internal set
 
     /** Grows when subtitles are downloaded. */
@@ -148,6 +161,8 @@ class PlayerSession internal constructor(
 
     /** Set until the player has moved on from it, guarded like the stored positions. */
     internal var watchedChange: WatchedChange? = null
+
+    internal fun isPlaying(now: Instant): Boolean = !tellsPosition || (isPaused != true && now - state.updatedAt < MAX_UPDATE_INTERVAL)
 
     internal fun end() = job.cancel()
 }

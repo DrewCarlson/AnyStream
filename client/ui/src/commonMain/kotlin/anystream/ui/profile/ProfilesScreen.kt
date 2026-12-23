@@ -67,6 +67,8 @@ import anystream.ui.components.MessageBar
 import anystream.ui.components.ScreenHeader
 import anystream.ui.components.StatusScreen
 import anystream.ui.login.OutlineTextField
+import anystream.ui.settings.NavigationRow
+import anystream.ui.settings.SettingsGroup
 import anystream.ui.settings.SettingsMessage
 import anystream.ui.theme.Corners
 import anystream.ui.theme.Space
@@ -94,6 +96,7 @@ fun ProfilesScreen(
         if (model is ProfilesScreenModel.Loaded) {
             MessageBar(model.message, model.onMessageShown, Modifier.align(Alignment.BottomCenter))
             model.pinPrompt?.let { PinDialog(it, isLocked = model.isSwitching) }
+            model.viewingTime?.let { ViewingTimeDialog(it) }
         }
     }
 }
@@ -118,6 +121,13 @@ private fun ProfileList(model: ProfilesScreenModel.Loaded) {
                     onClick = { model.onSelect(profile) },
                     modifier = Modifier.keepsFocus(isFirst = isCurrent || (!hasCurrent && index == 0)),
                 )
+            }
+        }
+        model.onShowViewingTime?.let { onShow ->
+            SettingsGroup("Viewing time", description = "How long and when the profiles can watch, and more time for today.") {
+                model.profiles.filter { it.user.isManaged }.forEach { profile ->
+                    NavigationRow(profile.user.displayName, onClick = { onShow(profile) })
+                }
             }
         }
         if (model.canManage) {

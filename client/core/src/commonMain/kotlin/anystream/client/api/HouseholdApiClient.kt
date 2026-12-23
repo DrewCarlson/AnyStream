@@ -18,11 +18,14 @@
 package anystream.client.api
 
 import anystream.models.UserId
+import anystream.models.api.ExtraViewingTimeBody
 import anystream.models.api.PinBody
 import anystream.models.api.Profile
 import anystream.models.api.ProfileBody
 import anystream.models.api.SwitchProfileBody
 import anystream.models.api.SwitchProfileResponse
+import anystream.models.api.ViewingLimits
+import anystream.models.api.ViewingTime
 import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.post
@@ -107,6 +110,32 @@ class HouseholdApiClient(
         val response = core.http.delete("/api/household/profiles/${userId.value}")
         if (response.status != NotFound) response.orThrow()
     }
+
+    /** Only for profiles that the user manages, like the changes of it. */
+    suspend fun getViewingTime(userId: UserId): ViewingTime = core.http.get(viewingTimePath(userId)).bodyOrThrow()
+
+    suspend fun setViewingLimits(
+        userId: UserId,
+        limits: ViewingLimits,
+    ): ViewingTime =
+        core.http
+            .put(viewingTimePath(userId)) {
+                contentType(ContentType.Application.Json)
+                setBody(limits)
+            }.bodyOrThrow()
+
+    /** Let the profile watch longer today, also outside of its usual hours. */
+    suspend fun addViewingTime(
+        userId: UserId,
+        minutes: Int,
+    ): ViewingTime =
+        core.http
+            .post("${viewingTimePath(userId)}/extra") {
+                contentType(ContentType.Application.Json)
+                setBody(ExtraViewingTimeBody(minutes))
+            }.bodyOrThrow()
+
+    private fun viewingTimePath(userId: UserId) = "/api/household/profiles/${userId.value}/viewing-time"
 
     /** The session before ends on the server, so this is finished even when the caller is cancelled. */
     suspend fun switchProfile(

@@ -38,6 +38,7 @@ import anystream.models.*
 import anystream.models.TrackPreferences
 import anystream.service.stream.prepared.PreparedVersionFiles
 import anystream.service.stream.subtitle.SubtitleStore
+import anystream.service.stream.viewing.ViewingTimes
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -74,6 +75,7 @@ class StreamServiceQueriesJooq(
     private val preparedVersionDao: PreparedVersionDao,
     private val preparedVersionFiles: PreparedVersionFiles,
     private val audiobookDao: AudiobookDao,
+    private val viewingTimes: ViewingTimes,
 ) : StreamServiceQueries {
     private val logger = LoggerFactory.getLogger(this::class.java)
 
@@ -194,7 +196,7 @@ class StreamServiceQueriesJooq(
     ): StreamLimits {
         val remoteBitrate = if (isAtHome) null else settingsDao.getInt("streaming.remote_max_mbps", 0).takeIf { it > 0 }?.times(1_000_000)
         val accountId = userLimitsDao.fetchAccountId(userId)
-        return StreamLimits(accountId, userLimitsDao.fetch(accountId), remoteBitrate)
+        return StreamLimits(accountId, userLimitsDao.fetch(accountId), remoteBitrate, viewingTimes.find(userId)?.message)
     }
 
     override suspend fun fetchMaxVideoEncodings(): Int = settingsDao.getInt("streaming.max_video_encodings", 0)

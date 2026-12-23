@@ -23,6 +23,9 @@ val PlaybackState.completedPercent: Float
 /** Next to the position in what players send about themselves. */
 const val IS_PAUSED = "isPaused"
 
+/** What a server sends during playback to players of users with a limit, the minutes they can go on watching or null. */
+const val VIEWING_MINUTES_LEFT = "viewingMinutesLeft"
+
 /** Of the runtime, when it isn't known where the credits start. */
 const val COMPLETE_PERCENT = 0.9f
 

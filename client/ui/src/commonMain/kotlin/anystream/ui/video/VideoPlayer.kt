@@ -727,6 +727,12 @@ internal fun PlayerScreen(
             modifier = Modifier.align(Alignment.TopCenter),
         )
 
+        ViewingTimeNotice(
+            hints = playerHandle.viewingTimeHints,
+            isVisible = !isInPictureInPicture && errorMessage == null,
+            modifier = Modifier.align(Alignment.TopCenter),
+        )
+
         val density = LocalDensity.current
         PlayerBottomBar(
             playerHandle = playerHandle,

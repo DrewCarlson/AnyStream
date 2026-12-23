@@ -110,13 +110,16 @@ private class FakeQueries(
     @Volatile
     var limits = UserStreamLimits()
 
+    @Volatile
+    var viewingMessage: String? = null
+
     /** Who manages a profile. */
     val accounts = mutableMapOf<UserId, UserId>()
 
     override suspend fun fetchLimits(
         userId: UserId,
         isAtHome: Boolean,
-    ) = StreamLimits(accounts[userId] ?: userId, limits)
+    ) = StreamLimits(accounts[userId] ?: userId, limits, viewingMessage = viewingMessage)
 
     /** By the version of the file. */
     val detectedMarkers = mutableMapOf<String, List<MediaMarker>>()
@@ -308,6 +311,7 @@ class StreamServiceTest :
             queries.additionalEpisodes = emptyList()
             queries.access = ContentAccess.All
             queries.limits = UserStreamLimits()
+            queries.viewingMessage = null
             queries.isDatabaseFull = false
         }
 
@@ -1605,6 +1609,30 @@ class StreamServiceTest :
             file.writeText("another video")
             service.start(request).original shouldBe null
             service.stopAll()
+        }
+
+        test("only music starts when the viewing time is over") {
+            val service = serviceFor()
+            queries.viewingMessage = "It's over"
+            shouldThrow<StreamStartException> { service.start() }.message shouldBe "It's over"
+            service.findVideoSessions().shouldBeEmpty()
+
+            currentKind = MediaKind.MUSIC
+            service.closeSession(service.start())
+        }
+
+        test("a player tells whether it plays, and why it was ended") {
+            val service = serviceFor()
+            val session = service.start()
+            service.updatePosition(session, 30.minutes)
+            session.isPlaying(Clock.System.now()) shouldBe true
+            session.isPlaying(Clock.System.now() + 1.minutes) shouldBe false
+            session.isPaused = true
+            session.isPlaying(Clock.System.now()) shouldBe false
+
+            service.closeSession(session, "It's over")
+            session.endMessage shouldBe "It's over"
+            service.findVideoSessions().shouldBeEmpty()
         }
 
         test("reasons fit into the frame that closes a socket") {

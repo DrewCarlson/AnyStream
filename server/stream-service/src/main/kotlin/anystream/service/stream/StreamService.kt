@@ -157,6 +157,9 @@ class StreamService(
     /** What the user watches. Not music and audiobooks, whose players don't tell other devices about it. */
     fun findSessions(userId: UserId): List<PlayerSession> = activeSessions().filter { it.state.userId == userId && it.isRemembered }
 
+    /** The movies, episodes and extras that all users watch. */
+    internal fun findVideoSessions(): List<PlayerSession> = activeSessions().filter { it.isRemembered }
+
     /** Null when there is none, or when the user can't see the file. */
     suspend fun getPlaybackState(
         mediaLinkId: MediaLinkId,
@@ -235,6 +238,7 @@ class StreamService(
             throw StreamStartException(e.message.orEmpty())
         } ?: throw StreamStartException("The media file is missing or can't be read")
         val limits = queries.fetchLimits(userId, isAtHome)
+        if (isRemembered) limits.viewingMessage?.let { throw StreamStartException(it) }
         val qualities = SessionQualities(info, request.quality, limits.maxBitrate, limits.allowsEncoding)
         val canBurnSubtitles = request.burnsSubtitles && info.canBurnSubtitles && limits.allowsEncoding
         val subtitleFiles = findSubtitleFiles(mediaLink, file, access)
@@ -378,6 +382,7 @@ class StreamService(
                 preparedFile = prepared?.file,
                 isAudiobook = isAudiobook,
                 listening = if (isMusic) replaced?.listening ?: listenRecorder.start(initialState.position) else null,
+                tellsPosition = startAt == null,
             ).also {
                 it.watchedChange = replaced?.watchedChange
                 // Together with the start of the new one, so that they never count as two streams.
@@ -969,6 +974,15 @@ class StreamService(
 
     /** End [session] when its player is gone. */
     suspend fun closeSession(session: PlayerSession) {
+        finishSession(session, deleteOutput = true)
+    }
+
+    /** End [session] and let its player show [message]. */
+    internal suspend fun closeSession(
+        session: PlayerSession,
+        message: String,
+    ) {
+        session.endMessage = message
         finishSession(session, deleteOutput = true)
     }
 

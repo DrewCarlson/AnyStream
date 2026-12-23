@@ -31,6 +31,8 @@ class StreamLimits(
     val accountId: UserId,
     limits: UserStreamLimits,
     remoteBitrate: Int? = null,
+    /** Why the user can't watch movies and episodes now, null when they can. */
+    internal val viewingMessage: String? = null,
 ) {
     val maxStreams: Int? = limits.maxStreams
     val allowsEncoding: Boolean = limits.allowsEncoding

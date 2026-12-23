@@ -179,6 +179,9 @@ interface PlayerHandle {
 
     fun skipBackward()
 
+    /** What users with a limited viewing time have to know, see [anystream.client.viewingTimeHints]. */
+    val viewingTimeHints: Flow<String> get() = emptyFlow()
+
     /** Where the user goes to, also with the buttons of the system. */
     val userSeeks: Flow<Duration> get() = emptyFlow()
 

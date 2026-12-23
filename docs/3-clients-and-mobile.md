@@ -167,6 +167,22 @@ Profiles**:
 - Set a PIN of 4 to 8 digits for a profile or for yourself. Others need it to switch to that person. After ten wrong
   PINs they have to wait. You can always change or remove a PIN, so nobody is locked out.
 - Delete a profile with everything it has watched.
+- Choose with **Viewing time** how long and when it can watch on each day of the week, see below.
+
+**Viewing time**
+
+Open **Viewing time** next to a managed profile under **Settings > Profiles** in the web client, or in the apps under
+**Profile > Switch profile**. For each day of the week you choose how much can be watched and between which hours. Days
+start at midnight in the time zone that is shown there, which is the one of the device where you first saved it.
+
+- Movies, episodes and their extras count while they play, on all devices together. Pauses don't. Two devices that play at
+  the same time use the time once. Music and audiobooks can always be played.
+- The player tells when 5 minutes are left and again for the last one. After that it stops and the position is kept.
+- You can add 15 or 30 minutes for today at any time, also when the time is over or outside of the usual hours.
+- Downloads can be played without the server, so it can't stop them. Their time counts as soon as the device is connected
+  again.
+
+Set a PIN for yourself as well, otherwise a child can simply switch to you.
 
 Managed profiles can only watch. They can't change other profiles or the server.
 

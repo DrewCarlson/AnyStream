@@ -121,4 +121,5 @@ private fun SectionRow(row: StatsRow) {
     }
 }
 
-private fun browserZoneId(): String = js("Intl.DateTimeFormat().resolvedOptions().timeZone").unsafeCast<String?>() ?: "UTC"
+/** The time zone of the system has no name in browsers. */
+internal fun browserZoneId(): String = js("Intl.DateTimeFormat().resolvedOptions().timeZone").unsafeCast<String?>() ?: "UTC"

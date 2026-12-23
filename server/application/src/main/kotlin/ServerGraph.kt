@@ -61,6 +61,7 @@ import anystream.service.stream.prepared.PreparedVersionEncoder
 import anystream.service.stream.preview.PreviewGenerator
 import anystream.service.stream.readHardwareOptions
 import anystream.service.stream.subtitle.SubtitleExtractor
+import anystream.service.stream.viewing.ViewingTimeMonitor
 import anystream.service.tasks.ServerTasks
 import anystream.service.user.ApiKeys
 import anystream.service.user.OidcProviderService
@@ -108,6 +109,7 @@ interface ServerGraph {
     val sessionStorage: SqlSessionStorage
     val apiKeys: ApiKeys
     val webhookEvents: WebhookEvents
+    val viewingTimeMonitor: ViewingTimeMonitor
     val plugins: Plugins
     val scrobbling: Scrobbling
     val routingControllers: RoutingControllers

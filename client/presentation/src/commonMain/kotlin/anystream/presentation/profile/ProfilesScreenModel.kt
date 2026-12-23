@@ -42,6 +42,10 @@ sealed interface ProfilesScreenModel : ScreenModel {
         val onSelect: (Profile) -> Unit = {},
         val onReload: () -> Unit = {},
         val onMessageShown: () -> Unit = {},
+        /** Of the managed profile that was chosen with [onShowViewingTime]. */
+        val viewingTime: ViewingTimeModel? = null,
+        /** Null for users who manage no profiles. */
+        val onShowViewingTime: ((Profile) -> Unit)? = null,
     ) : ProfilesScreenModel {
         /** Managed profiles can't change others. */
         val canManage: Boolean = profiles.any { it.user.id == currentUserId && !it.user.isManaged }

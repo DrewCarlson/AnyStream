@@ -25,6 +25,7 @@ import anystream.client.api.PlaybackSessionException
 import anystream.client.api.PlaybackSessionHandle
 import anystream.client.automaticQuality
 import anystream.client.downloads.Downloads
+import anystream.client.viewingTimeHints
 import anystream.models.AudioMode
 import anystream.models.ClientCapabilities
 import anystream.models.MediaLinkId
@@ -110,6 +111,8 @@ abstract class BasePlayerHandle(
     private val _markersFlow = MutableStateFlow(emptyList<MediaMarker>())
     private val _previewsFlow = MutableStateFlow<SeekPreviews?>(null)
     private val _userSeeks = MutableSharedFlow<Duration>(extraBufferCapacity = 8, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    private val _viewingTimeHints = MutableSharedFlow<String>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
 
     @Volatile
     private var speedFactor = 1f
@@ -405,6 +408,8 @@ abstract class BasePlayerHandle(
         applySpeed(appliedSpeed)
     }
 
+    final override val viewingTimeHints: Flow<String> = _viewingTimeHints.asSharedFlow()
+
     final override val userSeeks: Flow<Duration> = _userSeeks.asSharedFlow()
 
     override val isReady: Boolean get() = super.isReady && !isInterruptedFlow.value
@@ -493,6 +498,7 @@ abstract class BasePlayerHandle(
         session = newSession
         sessionJob = scope.launch {
             launch { failWith(newSession) }
+            launch { newSession.viewingMinutesLeft.viewingTimeHints().collect(_viewingTimeHints) }
             try {
                 val state = newSession.initialPlaybackState.await()
                 val startPosition = when {

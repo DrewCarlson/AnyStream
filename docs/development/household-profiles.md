@@ -28,3 +28,17 @@ Nothing of the user before may be shown to or sent for the next one:
 **Older apps**
 
 They decode `AuthSource` strictly, so `MANAGED` is never sent. `GET /api/users/admin` has `INTERNAL` and `managedBy`.
+
+**Viewing time**
+
+`viewing_limit` has the limits of a managed profile as JSON, `viewing_time` what it watched on each day in the time zone of
+the limits, and what was added for that day. It is apart from the history, which users can delete. What was played offline
+is the only part that is read from the history.
+
+- `ViewingTimes` answers what is left today. `StreamServiceQueries.fetchLimits` asks it before every stream, so TVs with
+  DLNA are limited, too.
+- `ViewingTimeMonitor` looks at all players every 5 seconds, adds the time once for each profile where at least one plays,
+  and ends their sessions with a message that the players show.
+- The socket of a player gets `viewingMinutesLeft` when it changes. Older clients ignore it.
+- `GET` and `PUT /api/household/profiles/{userId}/viewing-time` read and change the limits, `POST .../viewing-time/extra`
+  adds time for today. Only the user who manages the profile can use them.

@@ -870,7 +870,7 @@ private fun Player(
         ),
     )
     val isConnected by client.together.isConnected.collectAsState()
-    GroupMessages()
+    GroupMessages(rememberViewingTimeHint(sessionHandle).takeIf { errorMessage == null })
     if (isTogetherOpen && !isInMiniMode) {
         PlayerTogetherPanel(
             offer = PlayOffer(mediaLinkId, position = { lastPosition }, onMoved = { playerMediaLinkId.value = null }),

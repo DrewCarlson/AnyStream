@@ -180,6 +180,24 @@ class PlaybackSessionTest :
             }
         }
 
+        test("the server tells how long the user can go on watching") {
+            withSession(
+                server = {
+                    sendState()
+                    send("""{"viewingMinutesLeft":5}""")
+                    send("""{"unknown":true}""")
+                    incoming.receive()
+                    send("""{"viewingMinutesLeft":null}""")
+                    incoming.receiveCatching()
+                },
+            ) { handle, _ ->
+                handle.viewingMinutesLeft.first { it == 5 }
+                handle.updatePaused(true)
+                handle.viewingMinutesLeft.first { it == null }
+                handle.failure.value shouldBe null
+            }
+        }
+
         test("closing before the stream starts disconnects without a failure") {
             val connected = CompletableDeferred<Unit>()
             val disconnected = CompletableDeferred<Unit>()

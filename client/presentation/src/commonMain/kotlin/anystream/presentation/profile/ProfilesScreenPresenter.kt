@@ -36,10 +36,13 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.datetime.TimeZoneContext
 
 data class ProfilesScreenProps(
     /** Has to leave everything of the user before. */
     val onSwitched: () -> Unit,
+    /** Of this device. */
+    val zoneId: String = TimeZoneContext.System.currentTimeZone().id,
 )
 
 @SingleIn(AppScope::class)
@@ -57,6 +60,7 @@ class ProfilesScreenPresenter(
         var message by remember { mutableStateOf<String?>(null) }
         var isSwitching by remember { mutableStateOf(false) }
         var pinFor by remember { mutableStateOf<Profile?>(null) }
+        var viewingTimeFor by remember { mutableStateOf<Profile?>(null) }
         var pinError by remember { mutableStateOf<String?>(null) }
 
         LaunchedEffect(loads) {
@@ -116,6 +120,10 @@ class ProfilesScreenPresenter(
         }
 
         val loaded = profiles
+        val owner = loaded?.find { it.user.id == currentUserId && !it.user.isManaged }
+        val viewingTime = viewingTimeFor?.let {
+            produceViewingTime(client, it, hasOwnerPin = owner?.hasPin != false, onClose = { viewingTimeFor = null }, props.zoneId)
+        }
         val currentFailure = failure
         return when {
             loaded != null -> ProfilesScreenModel.Loaded(
@@ -151,6 +159,9 @@ class ProfilesScreenPresenter(
                 },
                 onReload = { loads += 1 },
                 onMessageShown = { if (message != null) message = null else failure = null },
+                viewingTime = viewingTime,
+                onShowViewingTime = { profile: Profile -> viewingTimeFor = profile }
+                    .takeIf { owner != null && loaded.any { it.user.isManaged } },
             )
 
             currentFailure != null -> ProfilesScreenModel.LoadingFailed(currentFailure, onRetry = { loads += 1 })

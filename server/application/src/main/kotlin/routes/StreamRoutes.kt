@@ -61,6 +61,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.encodeToJsonElement
@@ -438,15 +439,21 @@ class StreamRoutes(
         send(Frame.Text(JsonObject(state.jsonObject + ("source" to source)).toString()))
 
         launch {
+            var sentMinutesLeft: Int? = null
             // todo: provide flow from stream service, remove polling
             while (true) {
                 delay(2.seconds)
+                val minutesLeft = session.viewingMinutesLeft
+                if (minutesLeft != sentMinutesLeft) {
+                    send(Frame.Text(JsonObject(mapOf(VIEWING_MINUTES_LEFT to JsonPrimitive(minutesLeft))).toString()))
+                    sentMinutesLeft = minutesLeft
+                }
                 val failure = streamService.getSessionFailure(session)
                 if (failure != null) {
                     return@launch close(CloseReason(CloseReason.Codes.INTERNAL_ERROR, failure))
                 }
                 if (!streamService.isSessionActive(session)) {
-                    return@launch close(CloseReason(CloseReason.Codes.GOING_AWAY, "Session ended by server"))
+                    return@launch close(CloseReason(CloseReason.Codes.GOING_AWAY, session.endMessage ?: "Session ended by server"))
                 }
             }
         }
