@@ -66,11 +66,15 @@ import anystream.presentation.music.MusicPlaylistsScreenModel
 import anystream.presentation.newepisodes.NewEpisodesScreenModel
 import anystream.presentation.playlist.PlaylistScreenModel
 import anystream.presentation.playlist.PlaylistsScreenModel
+import anystream.presentation.podcast.PodcastScreenModel
+import anystream.presentation.podcast.PodcastsScreenModel
 import anystream.routing.Routes
 import anystream.routing.WebRouter
 import anystream.screens.*
 import anystream.screens.PlaylistScreen
 import anystream.screens.PlaylistsScreen
+import anystream.screens.PodcastScreen
+import anystream.screens.PodcastsScreen
 import anystream.screens.settings.SettingsOverview
 import anystream.screens.settings.SettingsScreen
 import anystream.state.LocalMediaImageVersions
@@ -336,6 +340,11 @@ private fun ContentContainer(appGraph: JsAppGraph) {
                 string { id -> currentRoute = Routes.Audiobook(MetadataId(id)) }
                 noMatch { redirect("/home") }
             }
+            route("podcasts") {
+                isWebExclusiveRoute = false
+                string { id -> currentRoute = Routes.Podcast(MetadataId(id)) }
+                noMatch { currentRoute = Routes.Podcasts }
+            }
             route("new-episodes") {
                 isWebExclusiveRoute = false
                 noMatch { currentRoute = Routes.NewEpisodes }
@@ -432,6 +441,14 @@ private fun ContentContainer(appGraph: JsAppGraph) {
 
                     is AudiobookScreenModel -> {
                         AudiobookScreen(screenModel)
+                    }
+
+                    is PodcastsScreenModel -> {
+                        PodcastsScreen(screenModel)
+                    }
+
+                    is PodcastScreenModel -> {
+                        PodcastScreen(screenModel)
                     }
 
                     is BookScreenModel -> {

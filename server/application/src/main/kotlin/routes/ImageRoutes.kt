@@ -35,6 +35,7 @@ import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.SessionId
 import anystream.models.TagId
+import anystream.service.podcast.PodcastCovers
 import anystream.service.user.ApiKeys
 import anystream.util.SqlSessionStorage
 import anystream.util.apiKey
@@ -87,6 +88,7 @@ class ImageRoutes(
     private val apiKeys: ApiKeys,
     private val bookDetailsDao: BookDetailsDao,
     private val authorImages: BookAuthorImages,
+    private val podcastCovers: PodcastCovers,
 ) : RoutingController {
     override fun init(parent: Route) {
         parent.route("/image") {
@@ -173,7 +175,7 @@ class ImageRoutes(
             ?: return call.respond(UnprocessableEntity, "unknown imageType '$imageTypeRaw'")
         // The path has either the id or the remote id, but `metadata_image` only the id.
         val metadataId = accesses.firstNotNullOfOrNull { metadataDao.find(MetadataId(imageKey), it) }?.id
-            ?: return respondNotFound()
+            ?: return if (imageType == ImageType.POSTER) respondPodcastCover(MetadataId(imageKey), accesses, width) else respondNotFound()
         val hash = call.parameters["image"]
         val image = imageStore.get(metadataId, imageType, hash) ?: return respondNotFound()
         val file = imageScaler.scale(image.path, width)
@@ -193,6 +195,17 @@ class ImageRoutes(
         } catch (_: ClosedByteChannelException) {
             // request was cancelled while reading file
         }
+    }
+
+    private suspend fun RoutingContext.respondPodcastCover(
+        podcastId: MetadataId,
+        accesses: List<ContentAccess>,
+        width: Int,
+    ) {
+        val cover = podcastCovers.get(podcastId, accesses) ?: return respondNotFound()
+        call.response.header(HttpHeaders.CacheControl, SHOWN_IMAGE_CACHING)
+        call.response.header("X-Content-Type-Options", "nosniff")
+        call.respondPath(imageScaler.scale(cover, width))
     }
 
     /** Other users can have access. */

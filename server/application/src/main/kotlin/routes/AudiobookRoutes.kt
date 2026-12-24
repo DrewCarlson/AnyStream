@@ -18,6 +18,7 @@
 package anystream.routes
 
 import anystream.db.AudiobookDao
+import anystream.db.PodcastDao
 import anystream.db.UserAccessDao
 import anystream.di.ServerScope
 import anystream.models.LibraryId
@@ -27,6 +28,7 @@ import anystream.models.api.AudiobookStateBody
 import anystream.models.api.AudiobooksResponse
 import anystream.models.api.MAX_AUDIOBOOK_SPEED
 import anystream.models.api.MIN_AUDIOBOOK_SPEED
+import anystream.service.podcast.Podcasts
 import anystream.util.contentAccess
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
@@ -49,6 +51,8 @@ import org.drewcarlson.ktor.permissions.withAnyPermission
 class AudiobookRoutes(
     private val audiobookDao: AudiobookDao,
     private val userAccessDao: UserAccessDao,
+    private val podcasts: Podcasts,
+    private val podcastDao: PodcastDao,
 ) : RoutingController {
     override fun init(parent: Route) {
         parent.route("/audiobooks") {
@@ -71,7 +75,9 @@ class AudiobookRoutes(
 
     suspend fun RoutingContext.getBook() {
         val bookId = MetadataId(call.parameters["bookId"]!!)
-        call.respond(audiobookDao.find(bookId, contentAccess(userAccessDao), checkNotNull(currentUserId())) ?: NotFound)
+        val access = contentAccess(userAccessDao)
+        val userId = checkNotNull(currentUserId())
+        call.respond(audiobookDao.find(bookId, access, userId) ?: podcasts.findAsBook(userId, bookId, access) ?: NotFound)
     }
 
     suspend fun RoutingContext.updateState() {
@@ -82,7 +88,12 @@ class AudiobookRoutes(
         val bookId = MetadataId(call.parameters["bookId"]!!)
         val userId = checkNotNull(currentUserId())
         val access = contentAccess(userAccessDao)
-        if (audiobookDao.findByIds(listOf(bookId), access, userId).isEmpty()) return call.respond(NotFound)
+        if (audiobookDao.findByIds(listOf(bookId), access, userId).isEmpty()) {
+            podcastDao.findAsBook(userId, bookId, access) ?: return call.respond(NotFound)
+            body.speed?.let { podcastDao.saveSpeed(userId, bookId, it) }
+            body.isFinished?.let { podcastDao.setPlayed(userId, bookId, it) }
+            return call.respond(checkNotNull(podcastDao.findAsBook(userId, bookId, access)))
+        }
         body.speed?.let { audiobookDao.saveSpeed(userId, bookId, it) }
         body.isFinished?.let { audiobookDao.setFinished(userId, bookId, it) }
         call.respond(checkNotNull(audiobookDao.find(bookId, access, userId)))

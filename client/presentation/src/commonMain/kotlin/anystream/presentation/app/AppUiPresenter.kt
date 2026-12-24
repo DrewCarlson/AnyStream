@@ -86,6 +86,10 @@ import anystream.presentation.playlist.PlaylistScreenPresenter
 import anystream.presentation.playlist.PlaylistScreenProps
 import anystream.presentation.playlist.PlaylistsScreenPresenter
 import anystream.presentation.playlist.PlaylistsScreenProps
+import anystream.presentation.podcast.PodcastScreenPresenter
+import anystream.presentation.podcast.PodcastScreenProps
+import anystream.presentation.podcast.PodcastsScreenPresenter
+import anystream.presentation.podcast.PodcastsScreenProps
 import anystream.presentation.problem.ProblemReportsScreenPresenter
 import anystream.presentation.problem.ProblemReportsScreenProps
 import anystream.presentation.profile.ProfileScreenPresenter
@@ -160,6 +164,8 @@ class AppUiPresenter(
     private val playlistScreenPresenter: PlaylistScreenPresenter,
     private val playlistsScreenPresenter: PlaylistsScreenPresenter,
     private val problemReportsScreenPresenter: ProblemReportsScreenPresenter,
+    private val podcastScreenPresenter: PodcastScreenPresenter,
+    private val podcastsScreenPresenter: PodcastsScreenPresenter,
     private val profileScreenPresenter: ProfileScreenPresenter,
     private val profilesScreenPresenter: ProfilesScreenPresenter,
     private val searchScreenPresenter: SearchScreenPresenter,
@@ -527,6 +533,22 @@ class AppUiPresenter(
                         lastLoaded = lastLoaded,
                         onDeleted = { router.replaceStack(listOf(Routes.Home, Routes.MusicPlaylists)) },
                         onDownloadsClicked = { router.pushRoute(Routes.Downloads) },
+                    ),
+                )
+            }
+
+            Routes.Podcasts -> {
+                podcastsScreenPresenter.model(
+                    PodcastsScreenProps(lastLoaded, onSubscribed = { router.pushRoute(Routes.Podcast(it)) }),
+                )
+            }
+
+            is Routes.Podcast -> {
+                podcastScreenPresenter.model(
+                    PodcastScreenProps(
+                        podcastId = route.podcastId,
+                        lastLoaded = lastLoaded,
+                        onUnsubscribed = { router.replaceStack(listOf(Routes.Home, Routes.Podcasts)) },
                     ),
                 )
             }

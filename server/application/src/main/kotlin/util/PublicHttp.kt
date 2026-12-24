@@ -1,0 +1,158 @@
+/*
+ * AnyStream
+ * Copyright (C) 2024 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.util
+
+import io.ktor.client.HttpClient
+import io.ktor.client.engine.apache.Apache
+import io.ktor.client.plugins.HttpTimeout
+import io.ktor.client.request.HttpRequestBuilder
+import io.ktor.client.request.header
+import io.ktor.client.request.prepareGet
+import io.ktor.client.statement.HttpResponse
+import io.ktor.http.HttpHeaders
+import io.ktor.http.URLBuilder
+import io.ktor.http.URLProtocol
+import io.ktor.http.Url
+import io.ktor.http.parseUrl
+import io.ktor.http.takeFrom
+import org.apache.http.config.RegistryBuilder
+import org.apache.http.conn.DnsResolver
+import org.apache.http.impl.nio.conn.PoolingNHttpClientConnectionManager
+import org.apache.http.impl.nio.reactor.DefaultConnectingIOReactor
+import org.apache.http.nio.conn.NoopIOSessionStrategy
+import org.apache.http.nio.conn.SchemeIOSessionStrategy
+import org.apache.http.nio.conn.ssl.SSLIOSessionStrategy
+import java.io.IOException
+import java.net.Inet4Address
+import java.net.InetAddress
+import java.net.UnknownHostException
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+
+/** Services that count listeners are often several redirects in a row. */
+private const val MAX_REDIRECTS = 10
+private const val MAX_CONNECTIONS = 200
+private const val MAX_CONNECTIONS_PER_HOST = 20
+private val REDIRECTS = setOf(301, 302, 303, 307, 308)
+
+/** Loads addresses that any user can enter, so it never connects to the server itself or to devices in its network. */
+class PublicHttp(
+    createClient: () -> HttpClient = { createPublicClient() },
+) {
+    private val http by lazy {
+        createClient().config {
+            followRedirects = false
+            install(HttpTimeout) {
+                connectTimeoutMillis = 10.seconds.inWholeMilliseconds
+                // A paused player stops reading for some time.
+                socketTimeoutMillis = 5.minutes.inWholeMilliseconds
+            }
+        }
+    }
+
+    /** Follows redirects. Throws an [IOException] or something else that a connection can fail with. */
+    suspend fun <T : Any> get(
+        address: String,
+        configure: HttpRequestBuilder.() -> Unit = {},
+        read: suspend (HttpResponse) -> T,
+    ): T {
+        var url = parseUrl(address) ?: throw IOException("The address is not valid")
+        repeat(MAX_REDIRECTS) {
+            if (url.protocol != URLProtocol.HTTP && url.protocol != URLProtocol.HTTPS) throw IOException("The address is not of a website")
+            var result: T? = null
+            val next = http
+                .prepareGet(url) {
+                    header(HttpHeaders.UserAgent, "AnyStream")
+                    configure()
+                }.execute { response -> response.findRedirect(url).also { if (it == null) result = read(response) } }
+            url = next ?: return checkNotNull(result)
+        }
+        throw IOException("The address redirects too often")
+    }
+}
+
+private fun HttpResponse.findRedirect(url: Url): Url? {
+    val location = headers[HttpHeaders.Location]?.takeIf { status.value in REDIRECTS } ?: return null
+    // The parameters can be secrets of this website.
+    return URLBuilder(url).apply { encodedParameters.clear() }.takeFrom(location).build()
+}
+
+/**
+ * The name of a host can lead to another address with every question, so the one that is connected to has to be checked.
+ *
+ * @param isAllowed tests connect to this computer.
+ */
+internal fun createPublicClient(isAllowed: (InetAddress) -> Boolean = InetAddress::isPublic): HttpClient =
+    HttpClient(Apache) {
+        engine {
+            customizeClient {
+                val strategies = RegistryBuilder
+                    .create<SchemeIOSessionStrategy>()
+                    .register("http", NoopIOSessionStrategy.INSTANCE)
+                    .register("https", SSLIOSessionStrategy.getDefaultStrategy())
+                    .build()
+                val resolver = DnsResolver { host ->
+                    InetAddress.getAllByName(host).filter(isAllowed).toTypedArray().ifEmpty {
+                        throw UnknownHostException("$host has no public address")
+                    }
+                }
+                setConnectionManager(
+                    PoolingNHttpClientConnectionManager(DefaultConnectingIOReactor(), null, strategies, resolver).apply {
+                        maxTotal = MAX_CONNECTIONS
+                        defaultMaxPerRoute = MAX_CONNECTIONS_PER_HOST
+                    },
+                )
+            }
+        }
+    }
+
+/** Whether it is an address in the internet. */
+internal fun InetAddress.isPublic(): Boolean {
+    if (isAnyLocalAddress || isLoopbackAddress || isLinkLocalAddress || isSiteLocalAddress || isMulticastAddress) return false
+    val bytes = address.map { it.toInt() and 0xff }
+    val (first, second) = bytes
+    if (this is Inet4Address) {
+        return when (first) {
+            0, 127 -> false
+
+            // Shared by the customers of a provider.
+            100 -> second !in 64..127
+
+            192 -> second != 0 || bytes[2] != 0
+
+            // For measurements.
+            198 -> second !in 18..19
+
+            else -> first < 224
+        }
+    }
+    val words = bytes.chunked(2) { (high, low) -> high shl 8 or low }
+    return when {
+        // Both lead to an IPv4 address.
+        words.take(6) == listOf(0x64, 0xff9b, 0, 0, 0, 0) -> ipv4(12).isPublic()
+
+        words[0] == 0x2002 -> ipv4(2).isPublic()
+
+        // Tunnels.
+        words[0] == 0x2001 && words[1] == 0 -> false
+
+        else -> first in 0x20..0x3f
+    }
+}
+
+private fun InetAddress.ipv4(start: Int): InetAddress = InetAddress.getByAddress(address.copyOfRange(start, start + 4))

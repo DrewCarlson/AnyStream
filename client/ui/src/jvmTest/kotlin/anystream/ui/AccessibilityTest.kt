@@ -283,7 +283,7 @@ private val screens = mapOf<String, @Composable () -> Unit>(
     },
     "audiobook library" to {
         val state = MusicState.Loaded(AudiobooksResponse(listOf(audiobook)))
-        AudiobookLibraryScreen(AudiobookLibraryScreenModel("Books", LibraryId("books"), state = state), {}, {}, {})
+        AudiobookLibraryScreen(AudiobookLibraryScreenModel("Books", LibraryId("books"), state = state), {}, {}, {}, {})
     },
     "audiobook" to {
         val content = AudiobookResponse(

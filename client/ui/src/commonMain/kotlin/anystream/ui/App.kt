@@ -69,6 +69,8 @@ import anystream.presentation.player.VideoPlayerModel
 import anystream.presentation.player.rememberCinemaSettings
 import anystream.presentation.playlist.PlaylistScreenModel
 import anystream.presentation.playlist.PlaylistsScreenModel
+import anystream.presentation.podcast.PodcastScreenModel
+import anystream.presentation.podcast.PodcastsScreenModel
 import anystream.presentation.problem.ProblemReportsScreenModel
 import anystream.presentation.profile.ProfileScreenModel
 import anystream.presentation.profile.ProfilesScreenModel
@@ -107,6 +109,8 @@ import anystream.ui.music.MusicPlaylistScreen
 import anystream.ui.person.PersonScreen
 import anystream.ui.playlist.PlaylistScreen
 import anystream.ui.playlist.PlaylistsScreen
+import anystream.ui.podcast.PodcastScreen
+import anystream.ui.podcast.PodcastsScreen
 import anystream.ui.profile.AccountScreen
 import anystream.ui.profile.DevicePairingScannerScreen
 import anystream.ui.profile.DownloadsScreen
@@ -815,6 +819,36 @@ private fun DisplayScreenModel(
                     .consumeWindowInsets(topPadding),
                 onBookClick = { appUiModel.navigate(Routes.Audiobook(it)) },
                 onGroupClick = { appUiModel.navigate(Routes.AudiobookGroup(it.libraryId, it.name, it.isSeries)) },
+                onPodcastsClick = { appUiModel.navigate(Routes.Podcasts) },
+                onBackClick = { appUiModel.goBack() },
+            )
+        }
+
+        is PodcastsScreenModel -> {
+            val music by musicPlayer.state.collectAsState()
+            PodcastsScreen(
+                model = screenModel,
+                modifier = Modifier
+                    .padding(topPadding)
+                    .consumeWindowInsets(topPadding),
+                playingId = music?.book?.book?.id,
+                onPodcastClick = { appUiModel.navigate(Routes.Podcast(it)) },
+                onEpisodeClick = { appUiModel.navigate(Routes.Audiobook(it)) },
+                onPlay = { id -> musicPlayer.continueBook(id, onFailure = { appUiModel.navigate(Routes.Audiobook(id)) }) },
+                onBackClick = { appUiModel.goBack() },
+            )
+        }
+
+        is PodcastScreenModel -> {
+            val music by musicPlayer.state.collectAsState()
+            PodcastScreen(
+                model = screenModel,
+                modifier = Modifier
+                    .padding(topPadding)
+                    .consumeWindowInsets(topPadding),
+                playingId = music?.book?.book?.id,
+                onEpisodeClick = { appUiModel.navigate(Routes.Audiobook(it)) },
+                onPlay = { id -> musicPlayer.continueBook(id, onFailure = { appUiModel.navigate(Routes.Audiobook(id)) }) },
                 onBackClick = { appUiModel.goBack() },
             )
         }

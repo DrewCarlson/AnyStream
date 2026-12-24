@@ -29,6 +29,9 @@ An album is allowed when `allowsTitle()` is true and it has a file that `allowsF
 albums is. See `MusicDao`. An audiobook is allowed like an album, see `AudiobookDao`. The number of books in a series only
 counts those that are allowed, see `BookDao`.
 
+Podcasts have no library and no rating, but can be marked as explicit. `ContentAccess.allowsPodcast()` decides about them,
+and users only see those that they have subscribed to, see `PodcastDao`.
+
 **Rules**
 
 - Tables with own content of users, like positions and playlists, keep it while a title is hidden. Filter it when it is
@@ -40,7 +43,8 @@ counts those that are allowed, see `BookDao`.
 - `user_list_share` lets others see a playlist, or change its titles. `UserPlaylists` checks this, and filters the titles by the
   access of whoever asks, never by that of the owner. Change a playlist inside of `PlaylistNotifier.announce`, which tells
   everybody who sees it. Users outside of the household are only found by their exact username, so that nobody can list users.
-- `music_listen` is only for its user. No route shows it to administrators, unlike `playback_history`.
+- `music_listen` is only for its user. No route shows it to administrators, unlike `playback_history`. The same applies to
+  `scrobble` and `scrobble_account`.
 - Collections belong to nobody. Users only see the part that is visible to them, and not even the name of a collection
   without such a part.
 - `StreamService.startPlayback` checks the access, and `endForbiddenSessions` ends what is playing after a change. The

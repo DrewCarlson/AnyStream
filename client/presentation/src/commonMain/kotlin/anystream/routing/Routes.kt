@@ -25,6 +25,7 @@ import anystream.models.TagId
 import anystream.models.UserListId
 import dev.drewhamilton.poko.Poko
 import kotlinx.serialization.Serializable
+import kotlin.time.Duration
 
 @Serializable
 sealed class Routes {
@@ -87,6 +88,16 @@ sealed class Routes {
         val bookId: MetadataId,
     ) : Routes() {
         override val path: String = "audiobook/${bookId.value}"
+    }
+
+    data object Podcasts : Routes() {
+        override val path: String = "podcasts"
+    }
+
+    data class Podcast(
+        val podcastId: MetadataId,
+    ) : Routes() {
+        override val path: String = "podcasts/${podcastId.value}"
     }
 
     /** The books of an author or a series. */
@@ -243,6 +254,7 @@ sealed class Routes {
     }
 
     /** For administrators, null for the overview. */
+    @Serializable
     data class Server(
         val page: ServerPage? = null,
     ) : Routes() {
@@ -250,7 +262,7 @@ sealed class Routes {
     }
 
     companion object {
-        val LOGIN_STACK = listOf(Welcome, Login)
+        val LOGIN_STACK: List<Routes> = listOf(Welcome, Login)
 
         fun isOnboardingRoute(route: Routes): Boolean {
             return when (route) {
@@ -283,6 +295,8 @@ sealed class Routes {
                 is Player,
                 is Playlist,
                 Playlists,
+                is Podcast,
+                Podcasts,
                 ProblemReports,
                 Profile,
                 Profiles,

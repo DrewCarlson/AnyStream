@@ -65,6 +65,8 @@
   &:focus-visible { outline: 2px solid var(--as-color-focus); outline-offset: 2px; }
 }
 
+.as-list-picture.is-square { width: 64px; aspect-ratio: 1; }
+
 .as-list-text {
   flex: 1;
   min-width: 0;

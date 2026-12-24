@@ -433,6 +433,24 @@ in the background like music, and the lock screen and headphones skip 30 seconds
 Audiobooks can be [downloaded](3-clients-and-mobile.md#downloads) in the apps. They can't be added to playlists, and don't show up in
 the history.
 
+#### Podcasts
+
+**Podcasts** at the top of an audiobook library lists what you have subscribed to. Every user, and every profile, has a
+list of their own. **Add podcast** needs the address of the RSS feed, which most podcasts have on their website. There is
+no search, as that would tell another service what you look for. In the browser the menu of the list imports and exports
+an OPML file, to exchange the podcasts with other apps.
+
+The server reads the feeds every hour, and those that don't answer less often. Administrators can start the task "Check
+for new podcast episodes" at any time in the maintenance settings. New episodes are marked, and **Next episodes** has what
+you have started and then the newest. Episodes play like audiobooks, with their chapters, a position and a speed that is
+remembered for each podcast. The audio isn't stored, it comes from the server of the podcast through yours.
+
+Feeds have to be in the internet, the server doesn't connect to addresses in its own network. The page of a podcast has
+the newest 1000 episodes. When you unsubscribe, your positions in its episodes are forgotten.
+
+Podcasts have no age rating. Users with an age limit only see them when titles without a rating are allowed, and never
+those that are marked as explicit when they are younger than 18.
+
 ### Books and Comics
 
 These libraries list their books or series. Books can be sorted by title, author, date added and release date, and limited

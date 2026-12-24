@@ -86,6 +86,12 @@ An audiobook is a single title that all of its files are linked to. `audiobook_t
 `audiobook_state` has the speed and the position of a user, as the file that was played last and the position in it, so
 it stays right when files are added in front. `playback_state` and the history have nothing about books.
 
+A `podcast` is a feed that is read once for everybody who has a `podcast_subscription` to it. Neither it nor its
+`podcast_episode`s are in `metadata`, because they belong to no library. `PodcastDao` returns an episode as an audiobook with
+one file, and `PodcastPlayback` answers the websocket of the players for it. So the players know nothing about podcasts.
+`podcast_episode_state` has the position of a user. Everything that users can make the server load has to use `PublicHttp`,
+which refuses addresses in the network of the server.
+
 Books are described in [Books](books.md).
 
 ## Migrations

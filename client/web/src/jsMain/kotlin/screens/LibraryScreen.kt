@@ -373,7 +373,10 @@ private fun configFor(mediaKind: MediaKind): LibraryEmptyConfig =
     }
 
 @Composable
-internal fun LibraryEmpty(library: Library) {
+internal fun LibraryEmpty(
+    library: Library,
+    actions: (@Composable () -> Unit)? = null,
+) {
     val client = LocalAnyStreamClient.current
     val router = Router.current
     val permissions by remember {
@@ -383,7 +386,7 @@ internal fun LibraryEmpty(library: Library) {
     val config = remember(library.mediaKind) { configFor(library.mediaKind) }
 
     Div({ classes("overflow-auto") }) {
-        PageHeader(library.name)
+        PageHeader(library.name, actions = actions)
         EmptyState(
             icon = config.icon,
             title = "No ${config.content} yet",

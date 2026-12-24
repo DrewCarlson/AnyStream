@@ -39,9 +39,11 @@ import anystream.client.api.NewEpisodesApiClient
 import anystream.client.api.NotificationsClient
 import anystream.client.api.PlaylistPeopleApiClient
 import anystream.client.api.PlaylistsApiClient
+import anystream.client.api.PodcastsApiClient
 import anystream.client.api.PreparedVersionsApiClient
 import anystream.client.api.ProblemsApiClient
 import anystream.client.api.SceneApiClient
+import anystream.client.api.ScrobblingApiClient
 import anystream.client.api.SettingsApiClient
 import anystream.client.api.StorageApiClient
 import anystream.client.api.StreamApiClient
@@ -95,12 +97,14 @@ class AnyStreamClient(
     val torrents = TorrentsApiClient(core = core)
     val images = ImagesApiClient(core = core)
     val themes = ThemeApiClient(core = core)
+    val scenes = SceneApiClient(core = core)
     val cinema = CinemaApiClient(core = core)
     val library = LibraryApiClient(core = core, dataStore = dataStore)
     val music = MusicApiClient(core = core)
     val musicListens = MusicListensApiClient(core = core)
     val musicQueue = MusicQueueStore(dataStore = dataStore, sessionManager = sessionManager)
     val audiobooks = AudiobooksApiClient(core = core)
+    val podcasts = PodcastsApiClient(core = core)
     val books = BookApiClient(core = core, dataStore = dataStore)
     val together = TogetherClient(core = core)
     val playlists = PlaylistsApiClient(core = core)

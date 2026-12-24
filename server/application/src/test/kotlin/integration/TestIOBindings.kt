@@ -19,6 +19,7 @@ package anystream.integration
 
 import anystream.di.ServerScope
 import anystream.metadata.testing.WireFixtures
+import anystream.util.PublicHttp
 import dev.zacsweers.metro.BindingContainer
 import dev.zacsweers.metro.Provides
 import dev.zacsweers.metro.SingleIn
@@ -67,4 +68,8 @@ class TestIOBindings(
             install(ContentNegotiation) { json() }
         }
     }
+
+    @SingleIn(ServerScope::class)
+    @Provides
+    fun providePublicHttp(http: HttpClient): PublicHttp = PublicHttp { http }
 }

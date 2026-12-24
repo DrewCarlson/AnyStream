@@ -239,7 +239,7 @@ class OperationsIntegrationTest :
                 val admin = signupAdmin()
 
                 suspend fun tasks() = client.get("/api/admin/tasks") { withSession(admin) }.body<List<ServerTask>>().associateBy { it.id }
-                tasks().keys shouldBe setOf("backup", "libraries", "metadata", "subtitles", "markers", "previews", "loudness")
+                tasks().keys shouldBe setOf("backup", "libraries", "metadata", "subtitles", "markers", "previews", "loudness", "podcasts")
                 tasks().getValue("backup").run {
                     lastStartedAt.shouldBeNull()
                     nextStartAt.shouldNotBeNull()

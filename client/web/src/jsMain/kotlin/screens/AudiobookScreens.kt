@@ -70,6 +70,7 @@ import anystream.presentation.audiobook.sortedBooks
 import anystream.presentation.audiobook.summary
 import anystream.presentation.core.LastLoaded
 import anystream.presentation.music.MusicState
+import anystream.routing.Routes
 import anystream.util.audiobookAddress
 import anystream.util.formatted
 import anystream.util.parseAudiobookGroup
@@ -93,10 +94,22 @@ internal fun AudiobookLibraryScreen(library: Library) {
     val sessions = remember { AudiobookSessions() }
     val model = presenter.model(AudiobookLibraryScreenProps(library.id, sessions = sessions, lastLoaded = lastLoaded))
     when (val state = model.state) {
-        MusicState.Loading -> LoadingBooks(library)
-        MusicState.NotFound -> LibraryEmpty(library)
-        is MusicState.LoadingFailed -> ErrorState("Couldn't load this library", onRetry = state.onRetry)
-        is MusicState.Loaded -> if (state.content.books.isEmpty()) LibraryEmpty(library) else Books(library, state.content.books, address)
+        MusicState.Loading -> {
+            LoadingBooks(library)
+        }
+
+        MusicState.NotFound -> {
+            LibraryEmpty(library)
+        }
+
+        is MusicState.LoadingFailed -> {
+            ErrorState("Couldn't load this library", onRetry = state.onRetry)
+        }
+
+        is MusicState.Loaded -> {
+            val books = state.content.books
+            if (books.isEmpty()) LibraryEmpty(library) { PodcastsLink() } else Books(library, books, address)
+        }
     }
 }
 
@@ -158,6 +171,7 @@ private fun AllBooks(
 ) {
     val router = Router.current
     PageHeader(library.name, bookCountLabel(books.size)) {
+        PodcastsLink()
         if (selection.view == AudiobookView.BOOKS) {
             ControlSelect("Sort by", AudiobookSort.entries.map { it to it.label }, selection.sort) {
                 router.navigate(audiobookAddress(library.id, selection.copy(sort = it)), replace = true)
@@ -182,6 +196,17 @@ private fun AllBooks(
                 GroupGrid(library.id, series, isSeries = true, menu)
             }
         }
+    }
+}
+
+@Composable
+private fun PodcastsLink() {
+    CardLink("/${Routes.Podcasts.path}", {
+        classes("as-btn-secondary", "as-toolbar-button", "as-toolbar-start")
+        attr("aria-label", "Podcasts")
+    }) {
+        BiIcon(PODCAST_ICON)
+        Span({ classes("as-toolbar-label") }) { Text("Podcasts") }
     }
 }
 
@@ -288,9 +313,14 @@ private fun BookPage(
                     if (!isInPlayer) {
                         val resetLabel = "Mark as not started"
                         FinishedButton(book.progress?.isFinished == true, "Mark as finished", resetLabel, onFinishedChange)
-                        if (book.playedShare != null) OverflowMenu(listOf(listOf(resetProgress(resetLabel) { onFinishedChange(false) })))
                     }
-                    val forget = if (!isInPlayer && book.playedShare != null) forgetProgress { onFinishedChange(false) } else null
+                    val forget = if (!isInPlayer &&
+                        book.playedShare != null
+                    ) {
+                        resetProgress("Mark as not started") { onFinishedChange(false) }
+                    } else {
+                        null
+                    }
                     OverflowMenu(listOf(listOfNotNull(forget), listOfNotNull(refreshBookDetails(book.id, book.title))))
                 }
             }

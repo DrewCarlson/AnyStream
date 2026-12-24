@@ -66,6 +66,7 @@ import anystream.service.tasks.ServerTasks
 import anystream.service.user.ApiKeys
 import anystream.service.user.OidcProviderService
 import anystream.service.webhook.WebhookEvents
+import anystream.util.PublicHttp
 import anystream.util.SqlSessionStorage
 import com.github.kokorin.jaffree.ffprobe.FFprobe
 import dev.zacsweers.metro.DependencyGraph
@@ -269,6 +270,10 @@ interface ServerGraph {
             }
         }
     }
+
+    @SingleIn(ServerScope::class)
+    @Provides
+    fun providePublicHttp(): PublicHttp = PublicHttp()
 
     @SingleIn(ServerScope::class)
     @Provides

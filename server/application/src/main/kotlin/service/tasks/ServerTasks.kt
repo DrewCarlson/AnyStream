@@ -28,6 +28,7 @@ import anystream.models.api.BackupReason
 import anystream.models.api.ServerTask
 import anystream.service.backup.DatabaseBackups
 import anystream.service.plugins.Plugins
+import anystream.service.podcast.Podcasts
 import anystream.service.subtitles.SubtitleDownloader
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -67,6 +68,7 @@ class ServerTasks(
     private val loudnessScheduler: LoudnessScheduler,
     private val subtitleDownloader: SubtitleDownloader,
     private val plugins: Plugins,
+    private val podcasts: Podcasts,
 ) {
     private val start = TimeSource.Monotonic.markNow()
 
@@ -107,6 +109,13 @@ class ServerTasks(
                 sinceLastStart?.let { interval - it } ?: (5.minutes - start.elapsedNow())
             },
         ) { subtitleDownloader.tick() },
+        ScheduledTask(
+            id = "podcasts",
+            name = "Check for new podcast episodes",
+            description = "Reads the feeds that users have subscribed to. Those that don't answer are asked less often, " +
+                "unless you start it.",
+            findWait = { sinceLastStart -> sinceLastStart?.let { 1.hours - it } ?: (2.minutes - start.elapsedNow()) },
+        ) { isRequested -> podcasts.refresh(all = isRequested) },
     )
 
     /** Why the last automatic backup failed. */

@@ -32,7 +32,7 @@ private val factory = XMLInputFactory.newDefaultFactory().apply {
 }
 
 /** The names are without their [namespace]. */
-internal class XmlElement(
+class XmlElement(
     val name: String,
     val namespace: String?,
     private val attributes: Map<String, String>,
@@ -70,7 +70,7 @@ internal class XmlElement(
 }
 
 /** The root element of a document, null when it isn't valid. */
-internal fun readXml(bytes: ByteArray): XmlElement? {
+fun readXml(bytes: ByteArray): XmlElement? {
     val open = ArrayDeque<XmlElement>()
     var root: XmlElement? = null
     var count = 0

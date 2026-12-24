@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Podcasts
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
@@ -49,6 +51,7 @@ import anystream.ui.components.EmptyState
 import anystream.ui.components.MenuAction
 import anystream.ui.components.MenuGroup
 import anystream.ui.components.PosterCard
+import anystream.ui.components.RoundIconButton
 import anystream.ui.components.ScreenHeader
 import anystream.ui.components.icon
 import anystream.ui.media.ChipRow
@@ -64,6 +67,7 @@ internal fun AudiobookLibraryScreen(
     model: AudiobookLibraryScreenModel,
     onBookClick: (MetadataId) -> Unit,
     onGroupClick: (AudiobookGroupKey) -> Unit,
+    onPodcastsClick: () -> Unit,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -73,6 +77,7 @@ internal fun AudiobookLibraryScreen(
     Column(modifier.fillMaxSize()) {
         ScreenHeader(title = model.title, onBackClick = onBackClick, subtitle = count?.let(::bookCountLabel)) {
             val selection = model.selection
+            if (model.group == null) RoundIconButton(Icons.Rounded.Podcasts, "Podcasts", onPodcastsClick, isFilled = false)
             if (model.group == null && !books.isNullOrEmpty() && selection.view == AudiobookView.BOOKS) {
                 SortMenu(
                     state = selection.sort.label,

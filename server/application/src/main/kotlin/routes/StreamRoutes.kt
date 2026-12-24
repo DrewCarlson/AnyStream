@@ -24,6 +24,7 @@ import anystream.json
 import anystream.models.*
 import anystream.models.api.MAX_DOWNLOAD_ITEMS
 import anystream.models.api.PlaybackProgressRequest
+import anystream.service.podcast.PodcastPlayback
 import anystream.service.stream.AUDIO_REPRESENTATION
 import anystream.service.stream.OriginalFile
 import anystream.service.stream.PlayerSession
@@ -146,6 +147,7 @@ class StreamRoutes(
     private val streamService: StreamService,
     private val previewStore: PreviewStore,
     private val homeNetwork: HomeNetwork,
+    private val podcastPlayback: PodcastPlayback,
 ) : RoutingController {
     override fun init(parent: Route) {
         parent.apply {
@@ -402,6 +404,7 @@ class StreamRoutes(
         val mediaLinkId = MediaLinkId(call.parameters["mediaLinkId"]!!)
 
         val request = receiveDeserialized<PlaybackRequest>()
+        if (podcastPlayback.play(this, userSession, mediaLinkId, request)) return
 
         var startedSession: PlayerSession? = null
         try {

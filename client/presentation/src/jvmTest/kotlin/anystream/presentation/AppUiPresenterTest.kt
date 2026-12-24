@@ -85,6 +85,8 @@ import anystream.presentation.player.VideoPlayerModel
 import anystream.presentation.playlist.PlaylistScreenModel
 import anystream.presentation.playlist.PlaylistScreenPresenter
 import anystream.presentation.playlist.PlaylistsScreenPresenter
+import anystream.presentation.podcast.PodcastScreenPresenter
+import anystream.presentation.podcast.PodcastsScreenPresenter
 import anystream.presentation.problem.ProblemReportsScreenModel
 import anystream.presentation.problem.ProblemReportsScreenPresenter
 import anystream.presentation.profile.ProfileScreenModel
@@ -564,6 +566,8 @@ internal fun appUiPresenter(
         playbackSettingsScreenPresenter = PlaybackSettingsScreenPresenter(client),
         playlistScreenPresenter = PlaylistScreenPresenter(client),
         playlistsScreenPresenter = PlaylistsScreenPresenter(client),
+        podcastScreenPresenter = PodcastScreenPresenter(client),
+        podcastsScreenPresenter = PodcastsScreenPresenter(client),
         problemReportsScreenPresenter = ProblemReportsScreenPresenter(client),
         profileScreenPresenter = ProfileScreenPresenter(client, signOut, downloads),
         profilesScreenPresenter = ProfilesScreenPresenter(client),
