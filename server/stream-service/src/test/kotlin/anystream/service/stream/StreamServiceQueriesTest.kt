@@ -37,6 +37,7 @@ import io.kotest.matchers.shouldBe
 import io.mockk.mockk
 import org.jooq.DSLContext
 import org.jooq.exception.DataAccessException
+import java.nio.file.FileSystems
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
@@ -65,6 +66,7 @@ class StreamServiceQueriesTest :
                 mockk(),
                 mockk(),
                 ViewingTimes(ViewingTimeDao(db)),
+                PreRollVideos(SettingsDao(db), FileSystems.getDefault()),
             )
         })
 

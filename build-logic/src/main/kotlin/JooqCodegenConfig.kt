@@ -148,6 +148,7 @@ fun forcedTypes(): List<ForcedType> =
                 "new_episodes_state.user_id",
                 "calendar_feed.user_id",
                 "user_music_preferences.user_id",
+                "user_cinema_mode.user_id",
                 "music_listen.user_id",
                 "scrobble.user_id",
                 "scrobble_account.user_id",

@@ -472,7 +472,8 @@ position. Another version of the same cut continues where you stopped last, for 
 Another edition is cut differently and starts at its own position or at the beginning. The same applies to files whose
 length differs by more than 5%, and to files with several episodes. Finishing any version marks the title as watched.
 
-Nothing is stored about playing [extras](2-library-management.md#extras).
+Nothing is stored about playing [extras](2-library-management.md#extras) and what [cinema mode](3-clients-and-mobile.md#cinema-mode)
+shows before a movie.
 
 What you watch in a [download](3-clients-and-mobile.md#downloads) without a connection counts the same once the device
 reaches the server again. The latest position wins, whichever device it comes from.

@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import anystream.models.KNOWN_LANGUAGES
 import anystream.presentation.music.ListensRemoval
 import anystream.presentation.music.MusicSettings
+import anystream.presentation.player.CinemaSettings
 import anystream.presentation.settings.PlaybackSettingsScreenModel
 import anystream.ui.components.ScreenHeader
 import anystream.ui.theme.Space
@@ -37,7 +38,7 @@ private val audioLanguages = listOf(null to "Default of the file") + KNOWN_LANGU
 
 /**
  * [deviceSettings] are stored on this device, so they don't depend on the server like the language. There are no
- * [musicSettings] on older servers.
+ * [musicSettings] and [cinemaSettings] on older servers.
  */
 @Composable
 internal fun PlaybackSettingsScreen(
@@ -47,6 +48,7 @@ internal fun PlaybackSettingsScreen(
     musicSettings: MusicSettings? = null,
     listensRemoval: ListensRemoval? = null,
     deviceSettings: (@Composable ColumnScope.() -> Unit)? = null,
+    cinemaSettings: CinemaSettings? = null,
 ) {
     SettingsScreen("Playback", onBackClick, modifier) {
         if (deviceSettings != null) SettingsGroup("On this device", content = deviceSettings)
@@ -62,6 +64,7 @@ internal fun PlaybackSettingsScreen(
                 )
             }
         }
+        cinemaSettings?.let { CinemaSettingsGroup(it) }
         musicSettings?.let { MusicSettingsGroup(it, listensRemoval) }
     }
 }

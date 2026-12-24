@@ -68,6 +68,7 @@ fun PlaybackSection() {
                 ) { languages.onSave(preferences.copy(audioLanguages = listOfNotNull(it))) }
             }
         }
+        CinemaGroup()
         MusicGroup()
     }
 }

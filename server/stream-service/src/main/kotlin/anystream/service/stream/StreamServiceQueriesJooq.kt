@@ -76,6 +76,7 @@ class StreamServiceQueriesJooq(
     private val preparedVersionFiles: PreparedVersionFiles,
     private val audiobookDao: AudiobookDao,
     private val viewingTimes: ViewingTimes,
+    private val preRollVideos: PreRollVideos,
 ) : StreamServiceQueries {
     private val logger = LoggerFactory.getLogger(this::class.java)
 
@@ -130,7 +131,7 @@ class StreamServiceQueriesJooq(
         mediaLinkId: MediaLinkId,
         access: ContentAccess,
     ): MediaLink? {
-        return mediaLinkDao.findById(mediaLinkId, access)
+        return mediaLinkDao.findById(mediaLinkId, access) ?: preRollVideos.find(mediaLinkId)
     }
 
     override suspend fun fetchTitleIds(mediaLinkId: MediaLinkId): List<MetadataId> {

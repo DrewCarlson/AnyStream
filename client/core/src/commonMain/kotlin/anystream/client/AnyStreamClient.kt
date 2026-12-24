@@ -23,6 +23,7 @@ import anystream.client.api.AnyStreamApiCore
 import anystream.client.api.AudiobooksApiClient
 import anystream.client.api.BookApiClient
 import anystream.client.api.BulkApiClient
+import anystream.client.api.CinemaApiClient
 import anystream.client.api.CollectionsApiClient
 import anystream.client.api.DownloadsApiClient
 import anystream.client.api.HouseholdApiClient
@@ -93,7 +94,7 @@ class AnyStreamClient(
     val torrents = TorrentsApiClient(core = core)
     val images = ImagesApiClient(core = core)
     val themes = ThemeApiClient(core = core)
-    val scenes = SceneApiClient(core = core)
+    val cinema = CinemaApiClient(core = core)
     val library = LibraryApiClient(core = core, dataStore = dataStore)
     val music = MusicApiClient(core = core)
     val musicListens = MusicListensApiClient(core = core)

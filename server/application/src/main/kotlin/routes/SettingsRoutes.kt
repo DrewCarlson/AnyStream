@@ -48,6 +48,8 @@ import kotlinx.serialization.json.jsonPrimitive
 import org.drewcarlson.ktor.permissions.withPermission
 import org.jooq.DSLContext
 import org.jooq.Record
+import java.nio.file.FileSystem
+import kotlin.io.path.isDirectory
 
 /** Tells users that there is a value, which is never sent to them. */
 private const val HIDDEN_SECRET = "********"
@@ -63,6 +65,7 @@ private val settingJson = Json { ignoreUnknownKeys = true }
 class SettingsRoutes(
     private val db: DSLContext,
     private val dlnaSettings: DlnaSettings,
+    private val fs: FileSystem,
 ) : RoutingController {
     override fun init(parent: Route) {
         parent.route("/settings") {
@@ -119,7 +122,7 @@ class SettingsRoutes(
         val request = call.receive<SettingUpdateRequest>()
         // The user saved what the server shows instead of the secret.
         if (current.value == HIDDEN_SECRET && request.value == HIDDEN_SECRET) return call.respond(current)
-        val rejection = validate(current, request.value) ?: dlnaSettings.findRejection(key, request.value)
+        val rejection = validate(current, request.value, fs) ?: dlnaSettings.findRejection(key, request.value)
         if (rejection != null) {
             return call.respond(BadRequest, rejection)
         }
@@ -197,6 +200,7 @@ private fun SettingView.hideSecret(): SettingView {
 private fun validate(
     setting: SettingView,
     value: String,
+    fs: FileSystem,
 ): String? {
     when (setting.type) {
         "bool" -> {
@@ -238,6 +242,10 @@ private fun validate(
             val format = parseConstraints(setting.constraints)?.get("format")?.jsonPrimitive?.contentOrNull
             val invalid = if (format == "networks") splitNetworks(value).firstOrNull { parseNetwork(it) == null } else null
             if (invalid != null) return "'$invalid' is no address or network like 10.0.0.2 or 10.0.0.0/8"
+            val folder = value.trim().trim('"')
+            if (format == "folder" && folder.isNotEmpty() && runCatching { fs.getPath(folder).isDirectory() }.getOrDefault(false).not()) {
+                return "The server can't find this folder"
+            }
         }
         // duration, json: accept as-is for now.
     }

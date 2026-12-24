@@ -66,6 +66,7 @@ import anystream.presentation.newepisodes.NewEpisodesScreenModel
 import anystream.presentation.pairing.PairingScannerScreenModel
 import anystream.presentation.person.PersonScreenModel
 import anystream.presentation.player.VideoPlayerModel
+import anystream.presentation.player.rememberCinemaSettings
 import anystream.presentation.playlist.PlaylistScreenModel
 import anystream.presentation.playlist.PlaylistsScreenModel
 import anystream.presentation.problem.ProblemReportsScreenModel
@@ -610,6 +611,7 @@ private fun DisplayScreenModel(
                 onBackClick = { appUiModel.goBack() },
                 musicSettings = rememberMusicSettings(LocalAppGraph.current.client.music),
                 listensRemoval = rememberListensRemoval(LocalAppGraph.current.client.musicListens),
+                cinemaSettings = rememberCinemaSettings(LocalAppGraph.current.client.cinema),
                 deviceSettings = {
                     MaxQualityRow()
                     MobileQualityRow()

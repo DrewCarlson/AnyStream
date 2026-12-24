@@ -138,7 +138,7 @@ own. They are recognized by their folder or by the end of their name:
 An extra belongs to the video with the same name, or else to the movie or show in the folder around it. When there are
 several movies it stays without a title until you choose one with "Fix match". Extras of an episode are listed with its
 show. Samples are kept out of the list. Playing an extra leaves no position and changes nothing about what you have
-watched.
+watched. Trailers can also play [before other movies](3-clients-and-mobile.md#cinema-mode).
 
 Files with the number of an episode, like `Extras/S00E03.mkv`, are episodes. To use another file in such a folder as an
 episode, choose the episode with "Fix match". The same works for a movie that looks like an extra, like

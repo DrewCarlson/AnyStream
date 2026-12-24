@@ -75,6 +75,8 @@ import anystream.presentation.player.VideoPlayerModel
 import anystream.presentation.player.findAdjacentEpisodes
 import anystream.presentation.player.findAdjacentTitles
 import anystream.presentation.player.findContinueWatching
+import anystream.presentation.player.subtitle
+import anystream.presentation.player.title
 import anystream.presentation.player.upNextCards
 import anystream.presentation.problem.ProblemTarget
 import anystream.presentation.problem.produceProblemForm
@@ -168,6 +170,15 @@ private fun VideoPlayerContent(
                     client.together.connectPlayer(connected.asConnectedPlayer())
                 }
             },
+            findCinemaVideos = { id ->
+                // Downloads start without the server, and a group is at the same position.
+                val isDownloaded = model.downloads
+                    ?.items
+                    ?.value
+                    .orEmpty()
+                    .any { it.mediaLinkId == id }
+                if (isDownloaded || client.together.group.value != null) emptyList() else client.cinema.findVideos(id)
+            },
         )
     }
     val playerHandle = playerViewModel.playerHandle
@@ -177,7 +188,7 @@ private fun VideoPlayerContent(
         playerViewModel.onClose = model.onClose
     }
     LaunchedEffect(model.mediaLinkId) {
-        playerViewModel.load(model.mediaLinkId, handover.take(model.mediaLinkId))
+        playerViewModel.load(model.mediaLinkId, model.startAt, handover.take(model.mediaLinkId))
     }
     DisposableEffect(playerHandle) {
         onDispose { handover.leave(playerHandle) }
@@ -195,43 +206,53 @@ private fun VideoPlayerContent(
         FocusRings(showsRings) { ProblemDialog(it) }
     }
 
+    val intro = playerViewModel.intro
+    val introVideo = intro.current
+    // Neither the intro nor its end has anything to do with what follows the movie.
+    val introOffer = remember(introVideo) { UpNextOffer() }
+    val playedId = introVideo?.mediaLinkId ?: model.mediaLinkId
     val media = playerViewModel.media
     var isTogetherOpen by remember { mutableStateOf(false) }
     val isConnected by appGraph.client.together.isConnected
         .collectAsState()
     PlayerScreen(
         playerHandle = playerHandle,
-        mediaLinkId = model.mediaLinkId,
-        title = media.item?.contentTitle,
-        subtitle = media.item
-            ?.subtitles
-            ?.joinToString(" · ")
-            ?.ifEmpty { null },
-        episodes = media.episodes,
+        mediaLinkId = playedId,
+        title = if (introVideo != null) introVideo.title else media.item?.contentTitle,
+        subtitle = if (introVideo != null) {
+            introVideo.subtitle
+        } else {
+            media.item
+                ?.subtitles
+                ?.joinToString(" · ")
+                ?.ifEmpty { null }
+        },
+        episodes = if (introVideo != null) AdjacentEpisodes() else media.episodes,
         onClose = model.onClose,
         onPlayEpisode = playerViewModel::playEpisode,
         onPlayOther = model.onPlayOther,
         onStartNext = playerViewModel::startNextEpisode,
         onInput = playerViewModel.stillWatching::onInput,
         modifier = modifier,
-        continueWatching = playerViewModel.continueWatching,
+        continueWatching = if (introVideo != null) emptyList() else playerViewModel.continueWatching,
         sleepTimer = playerViewModel.sleepTimer,
-        nextOffer = playerViewModel.nextOffer,
-        skipMode = remember(model.mediaLinkId) { appGraph.client.playbackPreferences.skipMode },
+        nextOffer = if (introVideo != null) introOffer else playerViewModel.nextOffer,
+        skipMode = remember(playedId) { if (introVideo != null) SkipMode.OFF else appGraph.client.playbackPreferences.skipMode },
         subtitleFinder = { onDone ->
-            produceSubtitleFinder(appGraph.client.subtitles, model.mediaLinkId, playerHandle::sessionToken) { track, token ->
+            produceSubtitleFinder(appGraph.client.subtitles, playedId, playerHandle::sessionToken) { track, token ->
                 playerHandle.addSubtitleTrack(track, token)
                 onDone()
             }
         },
-        onShowDevices = if (isConnected) ({ isTogetherOpen = true }) else null,
+        onShowDevices = if (isConnected && introVideo == null) ({ isTogetherOpen = true }) else null,
         onShowCast = if (castTargets.isNotEmpty() || castStatus.isConnected) ({ isCastOpen = true }) else null,
         isCasting = castStatus.isConnected,
         subtitleLook = rememberSubtitleLook(appGraph.client.playbackPreferences.subtitles),
         onReportProblem = {
             playerHandle.pause()
             problem = ProblemTarget(mediaLinkId = model.mediaLinkId, position = playerHandle.progressFlow.value)
-        },
+        }.takeIf { introVideo == null },
+        intro = intro.takeIf { introVideo != null },
     ) {
         PlatformVideoPlayer(playerHandle = playerHandle, modifier = Modifier.fillMaxSize())
     }
@@ -269,6 +290,7 @@ private fun VideoPlayerContent(
  * @param onShowCast to play on a TV, null when there is none.
  * @param isCasting whether a TV shows the picture, so this screen can turn off.
  * @param hasCenteredButtons for fingers, otherwise the buttons are below the position.
+ * @param intro while something plays before the movie.
  * @param picture draws what [playerHandle] plays.
  */
 @Composable
@@ -294,6 +316,7 @@ internal fun PlayerScreen(
     isCasting: Boolean = false,
     subtitleLook: SubtitleLook = SubtitleLook(),
     onReportProblem: (() -> Unit)? = null,
+    intro: CinemaIntro? = null,
     isTelevision: Boolean = isTelevision(),
     isScreenReaderOn: Boolean = isScreenReaderOn(),
     hasCenteredButtons: Boolean = !isTelevision && composePlatform != ComposePlatform.DESKTOP,
@@ -475,7 +498,7 @@ internal fun PlayerScreen(
             }
 
             PlayerAction.NEXT_EPISODE -> {
-                episodes.next?.let { onPlayEpisode(it.mediaLinkId) }
+                if (intro != null) intro.skip() else episodes.next?.let { onPlayEpisode(it.mediaLinkId) }
             }
 
             PlayerAction.SHOW_CONTROLS -> {
@@ -669,6 +692,16 @@ internal fun PlayerScreen(
                     playerHandle.seekByUser(it)
                 },
                 onPlayNext = { episodes.next?.let { onStartNext(it.mediaLinkId) } },
+                modifier = Modifier.align(Alignment.BottomEnd).padding(bottom = controlsHeight),
+            )
+        }
+
+        if (intro != null && !hasPanel && !isInPictureInPicture) {
+            CinemaSkipButtons(
+                intro = intro,
+                isTelevision = isTelevision,
+                takesFocus = isTelevision && controls != Controls.ALL,
+                focus = focus,
                 modifier = Modifier.align(Alignment.BottomEnd).padding(bottom = controlsHeight),
             )
         }

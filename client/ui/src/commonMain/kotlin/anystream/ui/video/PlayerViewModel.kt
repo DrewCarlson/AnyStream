@@ -25,6 +25,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import anystream.models.MediaItem
 import anystream.models.MediaLinkId
+import anystream.models.api.CinemaVideo
 import anystream.presentation.media.MediaCardModel
 import anystream.presentation.player.AdjacentEpisodes
 import anystream.presentation.player.SleepTimer
@@ -62,6 +63,7 @@ internal data class PlayedMedia(
  * @param findContinueWatching what the user can choose from after this media.
  * @param onSleep before the player pauses because the user is probably asleep.
  * @param connect lets other devices control the player, as long as it exists.
+ * @param findCinemaVideos what plays before a movie.
  * @param reloadEpisodes what is around the media now, null when that doesn't change while it is playing.
  */
 internal class PlayerViewModel(
@@ -73,7 +75,9 @@ internal class PlayerViewModel(
     val stillWatching: StillWatching = StillWatching(),
     private val onSleep: () -> Unit = {},
     connect: suspend (PlayerViewModel) -> Unit = {},
+    findCinemaVideos: (suspend (MediaLinkId) -> List<CinemaVideo>)? = null,
 ) : ViewModel() {
+    val intro = CinemaIntro(viewModelScope, playerHandle, findCinemaVideos)
     val sleepTimer = SleepTimer(viewModelScope, ::sleep)
 
     var media by mutableStateOf(PlayedMedia())
@@ -175,9 +179,13 @@ internal class PlayerViewModel(
         }
     }
 
-    /** @param handover where another player has stopped. */
+    /**
+     * @param startAt where to start instead of the last position.
+     * @param handover where another player has stopped.
+     */
     fun load(
         mediaLinkId: MediaLinkId,
+        startAt: Duration? = null,
         handover: HandoverPosition? = null,
     ) {
         if (mediaLinkId == this.mediaLinkId) return
@@ -188,7 +196,7 @@ internal class PlayerViewModel(
         continueWatching = emptyList()
         isReloadedAtEnd = false
         show(PlayedMedia())
-        playerHandle.loadMediaLink(mediaLinkId, startAt = handover?.position)
+        intro.start(mediaLinkId, startAt = handover?.position ?: startAt)
         if (handover?.isPlaying == false) {
             viewModelScope.launch {
                 playerHandle.mediaLinkIdFlow.first { it == mediaLinkId }

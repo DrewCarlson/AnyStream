@@ -373,6 +373,23 @@ It stays silent while you use the music player of AnyStream, while other apps pl
 Nothing is loaded when the device saves data: **Data Saver** in mobile networks on Android, **Low Data Mode** on
 iOS, and the setting of browsers that have one. Browsers only allow sound after you have clicked something.
 
+## Cinema Mode
+
+Movies can start like in the cinema, with up to three trailers of other movies in your library. Turn it on in
+**Settings > Playback** of the web client or **Profile > Playback** of the apps. It applies to all your devices, but not
+to other users.
+
+- The trailers are [files next to your movies](2-library-management.md#extras). They are chosen at random from movies that
+  you may see and have neither watched nor started. A movie with an age rating has no trailers with a higher one.
+- **Skip** goes on to the next one, **Skip all** to the movie. Nothing about them is stored, so they aren't in your
+  history.
+- Nothing plays before episodes, before a movie that continues where you stopped, before downloads and while you are
+  watching together.
+
+Administrators can show a video of their own right before the movie. Put one or more into a folder that the server can
+read, and enter it as **Folder with videos before a movie** in **Settings > Maintenance > All server settings**. One of
+them is chosen at random. The folder should be outside of your libraries, and only users with cinema mode see its videos.
+
 ## Controlling Other Devices
 
 Open the devices button in the web client, on the page of a title in the apps or in a player to see your other apps and

@@ -201,6 +201,12 @@ fun PlayerScreen(mediaLinkId: MediaLinkId) {
     produceProblemForm(LocalAnyStreamClient.current, problem, onDismiss = { problem = null })?.let { ProblemDialog(it) }
     // Kept for all episodes and attempts, because the browser leaves fullscreen when the element is removed.
     PlayerContainer(isInMiniMode) { container, isFullscreen, setFullscreen ->
+        val isInGroup = together.group.collectAsState().value != null
+        val cinema = rememberCinema(mediaLinkId, startOver, isBlocked = isInMiniMode || isInGroup)
+        if (!cinema.isOver) {
+            CinemaPlayer(cinema, isAsleep, container, isFullscreen, setFullscreen, onClose = { playerMediaLinkId.value = null })
+            return@PlayerContainer
+        }
         key(mediaLinkId, startOver) {
             var attempt by remember { mutableStateOf(0) }
             var resumePosition by remember { mutableStateOf(startOver?.position) }

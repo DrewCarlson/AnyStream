@@ -504,6 +504,8 @@
   bottom: calc(var(--as-player-controls) + 16px);
   z-index: 2;
   &.is-mini { position: fixed; right: 16px; bottom: 124px; }
+  // There are no controls below.
+  &.is-cinema { bottom: 24px; display: flex; gap: var(--as-space-12); }
 }
 
 // In the settings, bright and dark as both are hard to read on.

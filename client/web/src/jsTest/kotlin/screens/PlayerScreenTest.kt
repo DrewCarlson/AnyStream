@@ -34,6 +34,8 @@ import anystream.models.SubtitleTrack
 import anystream.models.UserId
 import anystream.models.UserListId
 import anystream.models.VideoQuality
+import anystream.models.api.CinemaProgram
+import anystream.models.api.CinemaVideo
 import anystream.models.api.Playlist
 import anystream.models.api.PlaylistItem
 import anystream.models.api.PlaylistResponse
@@ -170,6 +172,31 @@ class PlayerScreenTest {
             playerMediaLinkId.value = MediaLinkId("file-Y")
             waitUntil { playerPlaylist.value == null }
             assertEquals(null, playerPlaylist.value)
+        }
+
+    @Test
+    fun theMovieStartsAfterItsTrailersWereSkipped() =
+        runTest {
+            connectPlayer()
+            val trailers = listOf("One", "Two", "Three").map { CinemaVideo(MediaLinkId("trailer-$it"), it) }
+            server.bodies["/api/cinema/program/link"] = json.encodeToString(CinemaProgram(trailers))
+            composition = renderComposable(root) {
+                FakeApp(server.client, FakeRouter()) { PlayerScreen(MediaLinkId("link")) }
+            }
+            // There is no file, which would end the trailers.
+            root.addEventListener("error", { it.stopImmediatePropagation() }, true)
+
+            fun title() = root.all(".as-player-title").singleOrNull()?.textContent
+
+            waitUntil { title() == "One" && plays == 1 }
+            click("Skip")
+            waitUntil { title() == "Two" && plays == 2 }
+            assertEquals("Two", title())
+            assertTrue(root.all("#player").isEmpty())
+            click("Skip all")
+            waitUntil { root.all("#player").isNotEmpty() && plays == 3 }
+            assertEquals(3, plays)
+            assertTrue(buttons("Skip").isEmpty())
         }
 
     @Test
