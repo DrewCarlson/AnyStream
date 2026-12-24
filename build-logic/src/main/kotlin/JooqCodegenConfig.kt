@@ -139,6 +139,7 @@ fun forcedTypes(): List<ForcedType> =
                 "download_conversion.user_id",
                 "playback_history.user_id",
                 "user_list.user_id",
+                "user_list_share.user_id",
                 "user_rating.user_id",
                 "api_key.user_id",
                 "imported_state.user_id",
@@ -286,7 +287,7 @@ fun forcedTypes(): List<ForcedType> =
         ),
         forcedType(
             userType = "anystream.models.UserListId",
-            includeExpression = "user_list.id|user_list_item.list_id|imported_playlist.list_id",
+            includeExpression = "user_list.id|user_list_item.list_id|user_list_share.list_id|imported_playlist.list_id",
             converter = "anystream.db.converter.UserListIdConverter",
         ),
     )

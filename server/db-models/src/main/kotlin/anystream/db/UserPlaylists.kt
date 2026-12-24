@@ -18,8 +18,10 @@
 package anystream.db
 
 import anystream.db.tables.references.METADATA
+import anystream.db.tables.references.USER
 import anystream.db.tables.references.USER_LIST
 import anystream.db.tables.references.USER_LIST_ITEM
+import anystream.db.tables.references.USER_LIST_SHARE
 import anystream.db.util.awaitInto
 import anystream.models.ContentAccess
 import anystream.models.MetadataId
@@ -31,16 +33,26 @@ import kotlinx.coroutines.future.await
 import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.Condition
 import org.jooq.DSLContext
+import org.jooq.impl.DSL.exists
+import org.jooq.impl.DSL.field
 import org.jooq.impl.DSL.lower
+import org.jooq.impl.DSL.noCondition
+import org.jooq.impl.DSL.select
+import org.jooq.impl.DSL.selectOne
 import org.jooq.kotlin.coroutines.transactionCoroutine
 import kotlin.time.Clock
 
 private const val POSTER_COUNT = 4
 
+private val ANY_SHARE = USER_LIST_SHARE.`as`("any_share")
+
 /** What a playlist is made of. No player goes on from a video to a track. */
 internal enum class UserListKind { VIDEO, MUSIC }
 
-/** What playlists of every kind have in common. Everything is null or false for one of another user or kind. */
+/**
+ * What playlists of every kind have in common. Everything is null or false for one that the user doesn't see or may not
+ * change, see [PlaylistShareDao], and for one of another kind.
+ */
 abstract class UserPlaylists internal constructor(
     protected val db: DSLContext,
     private val kind: UserListKind,
@@ -48,25 +60,38 @@ abstract class UserPlaylists internal constructor(
     /** Restricts a query of [METADATA] to the titles that count for the size of a playlist. */
     protected abstract fun isShown(access: ContentAccess): Condition
 
-    /** By their names. */
+    /** Those of the user and those that others share with them, by their names. */
     suspend fun findAll(
         userId: UserId,
         access: ContentAccess,
-    ): List<Playlist> = findPlaylists(USER_LIST.USER_ID.eq(userId), access)
+    ): List<Playlist> = findPlaylists(userId, isVisible(userId), access)
 
     suspend fun find(
         userId: UserId,
         playlistId: UserListId,
         access: ContentAccess,
-    ): Playlist? = findPlaylists(isOwned(userId, playlistId), access).singleOrNull()
+    ): Playlist? = findPlaylists(userId, USER_LIST.ID.eq(playlistId).and(isVisible(userId)), access).singleOrNull()
 
     private suspend fun findPlaylists(
+        userId: UserId,
         condition: Condition,
         access: ContentAccess,
     ): List<Playlist> =
         db
-            .select(USER_LIST.ID, USER_LIST.NAME, METADATA.ID, METADATA.ROOT_ID)
-            .from(USER_LIST)
+            .select(
+                USER_LIST.ID,
+                USER_LIST.NAME,
+                METADATA.ID,
+                METADATA.ROOT_ID,
+                USER_LIST.USER_ID,
+                USER.DISPLAY_NAME,
+                USER_LIST_SHARE.CAN_EDIT,
+                field(exists(selectOne().from(ANY_SHARE).where(ANY_SHARE.LIST_ID.eq(USER_LIST.ID)))),
+            ).from(USER_LIST)
+            .join(USER)
+            .on(USER.ID.eq(USER_LIST.USER_ID))
+            .leftJoin(USER_LIST_SHARE)
+            .on(USER_LIST_SHARE.LIST_ID.eq(USER_LIST.ID), USER_LIST_SHARE.USER_ID.eq(userId))
             .leftJoin(USER_LIST_ITEM)
             .on(USER_LIST_ITEM.LIST_ID.eq(USER_LIST.ID))
             .leftJoin(METADATA)
@@ -79,11 +104,16 @@ abstract class UserPlaylists internal constructor(
             .map { (id, rows) ->
                 // An empty playlist is one row without a title.
                 val titles = rows.filter { it.value3() != null }
+                val list = rows.first()
+                val isOwn = list.value5() == userId
                 Playlist(
                     id = id,
-                    name = rows.first().value2()!!,
+                    name = list.value2()!!,
                     size = titles.size,
                     posterIds = titles.mapNotNull { it.value4() ?: it.value3() }.distinct().take(POSTER_COUNT),
+                    ownerName = list.value6().takeIf { !isOwn },
+                    canEdit = isOwn || list.value7() == true,
+                    isShared = isOwn && list.value8() == true,
                 )
             }
 
@@ -130,7 +160,7 @@ abstract class UserPlaylists internal constructor(
     ): Boolean =
         db.transactionCoroutine { configuration ->
             val tx = configuration.dsl()
-            tx.isOwner(userId, playlistId) &&
+            tx.canEdit(userId, playlistId) &&
                 tx.deleteFrom(USER_LIST_ITEM).where(isItem(playlistId, metadataId)).awaitFirstOrNull() == 1
         }
 
@@ -156,7 +186,7 @@ abstract class UserPlaylists internal constructor(
                     .awaitInto<Int>()
                     .singleOrNull()
 
-            if (!tx.isOwner(userId, playlistId) || findPosition(metadataId) == null) return@transactionCoroutine false
+            if (!tx.canEdit(userId, playlistId) || findPosition(metadataId) == null) return@transactionCoroutine false
             if (before == metadataId) return@transactionCoroutine true
             val position = if (before == null) {
                 tx.findEndOfList(playlistId) + 1
@@ -177,24 +207,37 @@ abstract class UserPlaylists internal constructor(
             true
         }
 
-    protected suspend fun DSLContext.isOwner(
+    protected suspend fun DSLContext.canEdit(
         userId: UserId,
         playlistId: UserListId,
     ): Boolean =
         select(USER_LIST.ID)
             .from(USER_LIST)
-            .where(isOwned(userId, playlistId))
+            .where(isPlaylist(playlistId), isOwnedOrShared(userId, USER_LIST_SHARE.CAN_EDIT.isTrue))
             .awaitInto<UserListId>()
             .isNotEmpty()
 
-    /** The watchlist has no name and isn't changed here. */
+    protected fun isVisible(userId: UserId): Condition = isOwnedOrShared(userId, noCondition())
+
+    private fun isOwnedOrShared(
+        userId: UserId,
+        right: Condition,
+    ): Condition =
+        USER_LIST.USER_ID.eq(userId).or(
+            USER_LIST.ID.`in`(
+                select(USER_LIST_SHARE.LIST_ID).from(USER_LIST_SHARE).where(USER_LIST_SHARE.USER_ID.eq(userId), right),
+            ),
+        )
+
     private fun isOwned(
         userId: UserId,
         playlistId: UserListId,
-    ): Condition =
+    ): Condition = isPlaylist(playlistId).and(USER_LIST.USER_ID.eq(userId))
+
+    /** The watchlist has no name and isn't changed here. */
+    private fun isPlaylist(playlistId: UserListId): Condition =
         USER_LIST.ID
             .eq(playlistId)
-            .and(USER_LIST.USER_ID.eq(userId))
             .and(USER_LIST.NAME.isNotNull)
             .and(USER_LIST.KIND.eq(kind.name))
 

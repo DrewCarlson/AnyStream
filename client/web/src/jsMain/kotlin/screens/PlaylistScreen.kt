@@ -37,7 +37,6 @@ import anystream.components.WatchedOverlay
 import anystream.components.activity.BiIcon
 import anystream.components.joinGroups
 import anystream.components.media.count
-import anystream.components.menuItem
 import anystream.components.rememberContextMenuState
 import anystream.components.wideImages
 import anystream.models.MetadataId
@@ -84,7 +83,7 @@ internal fun PlaylistNotFound(playlists: Routes) {
     EmptyState(
         icon = PLAYLIST_ICON,
         title = "This playlist doesn't exist",
-        body = "It may have been deleted on another device.",
+        body = "It may have been deleted, or its owner doesn't share it with you anymore.",
         action = EmptyAction("Show all playlists") { router.navigate("/${playlists.path}") },
     )
 }
@@ -93,30 +92,34 @@ internal fun PlaylistNotFound(playlists: Routes) {
 private fun PlaylistPage(model: PlaylistScreenModel.Loaded) {
     var isRenaming by remember { mutableStateOf(false) }
     var isDeleting by remember { mutableStateOf(false) }
+    var isLeaving by remember { mutableStateOf(false) }
     val menu = rememberContextMenuState()
     PlaylistMessage(model.message, model.onMessageShown)
     PlaybackEndEffect(model.onRefresh)
     Div({ classes("as-list-page") }) {
         ListHeader(
             title = model.name,
-            details = count(model.cards.size, "title"),
+            details = listOfNotNull(count(model.cards.size, "title"), model.sharing.label).joinToString(" · "),
             posterIds = model.cards.map { it.titleId }.distinct(),
             icon = PLAYLIST_ICON,
         ) {
             model.play?.let { play -> PlayAllButton(play.label) { playFromPlaylist(play.mediaLinkId, model.id) } }
             OverflowMenu(
-                listOf(
-                    listOfNotNull(
-                        ContextMenuItem.action("Rename", icon = "bi-pencil") { isRenaming = true },
-                        model.homePin?.menuItem(),
-                    ),
-                    listOf(ContextMenuItem.action("Delete playlist", icon = "bi-trash", danger = true) { isDeleting = true }),
+                model.sharing.menuItems(
+                    homePin = model.homePin,
+                    onRename = { isRenaming = true },
+                    onDelete = { isDeleting = true },
+                    onLeave = { isLeaving = true },
                 ),
             )
         }
         Div({ classes("as-list-body") }) {
             if (model.cards.isEmpty()) {
-                EmptyState(PLAYLIST_ICON, "This playlist is empty", "Open a movie, show or episode and choose \"Add to playlist\".")
+                EmptyState(
+                    icon = PLAYLIST_ICON,
+                    title = "This playlist is empty",
+                    body = "Open a movie, show or episode and choose \"Add to playlist\".".takeIf { model.sharing.canEdit },
+                )
             }
             var movedId by remember { mutableStateOf<MetadataId?>(null) }
             model.cards.forEachIndexed { index, card ->
@@ -136,6 +139,8 @@ private fun PlaylistPage(model: PlaylistScreenModel.Loaded) {
     menu.Render()
     if (isRenaming) PlaylistNameDialog("Rename playlist", "Rename", model.onRename, onClose = { isRenaming = false }, name = model.name)
     if (isDeleting) DeletePlaylistDialog(model.name, model.onDelete, onClose = { isDeleting = false })
+    if (isLeaving) LeavePlaylistDialog(model.name, model.sharing.onLeave, onClose = { isLeaving = false })
+    model.sharing.people?.let { PlaylistPeopleDialog(it) }
 }
 
 @Composable

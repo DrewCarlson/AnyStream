@@ -24,6 +24,7 @@ import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.Stage
 import anystream.models.UserId
+import anystream.models.UserListId
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -131,6 +132,21 @@ sealed interface Notification {
         val version: Long,
     ) : Notification {
         override val scope: NotificationScope get() = NotificationScope.Global
+    }
+
+    // ---- playlists ---------------------------------------------------------
+
+    /**
+     * A playlist that the user sees, or saw until now, was changed, shared or
+     * deleted, by them or by somebody else.
+     */
+    @Serializable
+    @SerialName("playlist.changed")
+    data class PlaylistChanged(
+        val userId: UserId,
+        val playlistId: UserListId,
+    ) : Notification {
+        override val scope: NotificationScope get() = NotificationScope.User(userId)
     }
 
     // ---- server ------------------------------------------------------------

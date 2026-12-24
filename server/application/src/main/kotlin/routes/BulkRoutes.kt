@@ -37,6 +37,7 @@ import anystream.models.UserListId
 import anystream.models.api.BulkAction
 import anystream.models.api.BulkActionBody
 import anystream.models.api.BulkActionResponse
+import anystream.service.PlaylistNotifier
 import anystream.service.stream.WatchedStateService
 import anystream.util.contentAccess
 import dev.zacsweers.metro.ContributesIntoSet
@@ -72,6 +73,7 @@ class BulkRoutes(
     private val metadataDao: MetadataDao,
     private val coordinator: LibraryCoordinator,
     private val userAccessDao: UserAccessDao,
+    private val playlistNotifier: PlaylistNotifier,
 ) : RoutingController {
     private val logger = LoggerFactory.getLogger(this::class.java)
 
@@ -104,6 +106,7 @@ class BulkRoutes(
                 failed += id
             }
         }
+        if (body.action == BulkAction.ADD_TO_PLAYLIST) playlistNotifier.changed(UserListId(body.target.orEmpty()))
         call.respond(BulkActionResponse(ids.size - notFound.size - failed.size, notFound, failed))
     }
 
@@ -113,7 +116,7 @@ class BulkRoutes(
         access: ContentAccess,
     ): Boolean =
         when (body.action) {
-            BulkAction.ADD_TO_PLAYLIST -> playlistDao.find(userId, UserListId(body.target.orEmpty()), access) != null
+            BulkAction.ADD_TO_PLAYLIST -> playlistDao.find(userId, UserListId(body.target.orEmpty()), access)?.canEdit == true
 
             BulkAction.ADD_TO_COLLECTION -> collectionDao.isCustom(CollectionId(body.target.orEmpty()))
 

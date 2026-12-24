@@ -39,6 +39,7 @@ import anystream.models.api.Playlist
 import anystream.models.api.PlaylistBody
 import anystream.presentation.playlist.PlaylistPickerModel
 import anystream.presentation.playlist.PlaylistsScreenModel
+import anystream.presentation.playlist.sharingLabel
 import anystream.routing.Routes
 import org.jetbrains.compose.web.attributes.ButtonType
 import org.jetbrains.compose.web.attributes.disabled
@@ -101,7 +102,7 @@ private fun PlaylistsPage(
                         CoverCard(
                             title = playlist.name,
                             url = "/$path/${playlist.id}",
-                            subtitle = count(playlist.size, "title"),
+                            subtitle = playlist.detail,
                             posterIds = playlist.posterIds,
                             icon = PLAYLIST_ICON,
                         )
@@ -177,7 +178,11 @@ internal fun <T> ListPicker(
 }
 
 @Composable
-private fun PlaylistName(playlist: Playlist) = ListName(playlist.name, count(playlist.size, "title"))
+private fun PlaylistName(playlist: Playlist) = ListName(playlist.name, playlist.detail)
+
+/** With whose playlist it is when it is shared. */
+internal val Playlist.detail: String
+    get() = listOfNotNull(count(size, "title"), sharingLabel).joinToString(" · ")
 
 @Composable
 internal fun ListName(

@@ -71,7 +71,7 @@ internal fun producePlaylistPicker(
 
     val model by produceState(PlaylistPickerModel()) {
         value = try {
-            PlaylistPickerModel(playlists.list())
+            PlaylistPickerModel(playlists.list().filter(Playlist::canEdit))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {

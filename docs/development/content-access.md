@@ -37,8 +37,10 @@ counts those that are allowed, see `BookDao`.
   libraries see all of them.
 - `user_list.kind` keeps playlists of videos and of music apart. Both have their own DAO and routes, which don't find a
   playlist of the other kind, because older apps would open tracks in the video player.
-- `music_listen` is only for its user. No route shows it to administrators, unlike `playback_history`. The same applies to
-  `scrobble` and `scrobble_account`.
+- `user_list_share` lets others see a playlist, or change its titles. `UserPlaylists` checks this, and filters the titles by the
+  access of whoever asks, never by that of the owner. Change a playlist inside of `PlaylistNotifier.announce`, which tells
+  everybody who sees it. Users outside of the household are only found by their exact username, so that nobody can list users.
+- `music_listen` is only for its user. No route shows it to administrators, unlike `playback_history`.
 - Collections belong to nobody. Users only see the part that is visible to them, and not even the name of a collection
   without such a part.
 - `StreamService.startPlayback` checks the access, and `endForbiddenSessions` ends what is playing after a change. The

@@ -33,7 +33,9 @@ import anystream.models.api.HomeResponse
 import anystream.models.api.MediaLookupResponse
 import anystream.models.api.MovieResponse
 import anystream.models.api.Playlist
+import anystream.models.api.PlaylistPeople
 import anystream.models.api.PlaylistResponse
+import anystream.models.api.PlaylistRight
 import anystream.models.api.TvShowResponse
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
@@ -183,6 +185,47 @@ class UserListsIntegrationTest :
                 send(HttpMethod.Delete, path).status shouldBe HttpStatusCode.NoContent
                 send(HttpMethod.Get, path).status shouldBe HttpStatusCode.NotFound
                 send(HttpMethod.Delete, path).status shouldBe HttpStatusCode.NotFound
+            }
+        }
+
+        test("a playlist is shared with another user until one of them ends it") {
+            integrationTest {
+                val owner = signupAdmin()
+                val friend = signup("friend", createInvite(owner, ContentAccess.All))
+                val friendId = currentUserId(friend)
+                TestLibrary(db).addMovie("movie")
+
+                suspend fun send(
+                    session: String,
+                    method: HttpMethod,
+                    path: String,
+                    body: String? = null,
+                ) = client.request("/api/playlists$path") {
+                    this.method = method
+                    withSession(session)
+                    if (body != null) {
+                        contentType(ContentType.Application.Json)
+                        setBody(body)
+                    }
+                }
+                val id = send(owner, HttpMethod.Post, "", """{"name":"Weekend"}""").body<Playlist>().id
+                send(owner, HttpMethod.Post, "/$id/people", """{"username":"nobody"}""").status shouldBe HttpStatusCode.NotFound
+                send(owner, HttpMethod.Post, "/$id/people", "{}").status shouldBe HttpStatusCode.UnprocessableEntity
+                send(owner, HttpMethod.Post, "/$id/people", """{"username":" friend "}""").status shouldBe HttpStatusCode.NoContent
+                send(owner, HttpMethod.Get, "/$id/people").body<PlaylistPeople>().people.map { it.id to it.right } shouldBe
+                    listOf(friendId to PlaylistRight.VIEW)
+
+                send(friend, HttpMethod.Get, "/$id").body<PlaylistResponse>().playlist.canEdit shouldBe false
+                send(friend, HttpMethod.Put, "/$id/items/movie").status shouldBe HttpStatusCode.NotFound
+                send(friend, HttpMethod.Get, "/$id/people").status shouldBe HttpStatusCode.NotFound
+                send(owner, HttpMethod.Put, "/$id/people/$friendId", """{"right":"EDIT"}""").status shouldBe HttpStatusCode.NoContent
+                send(friend, HttpMethod.Put, "/$id/items/movie").body<AddToPlaylistResponse>().added shouldBe 1
+                send(friend, HttpMethod.Delete, "/$id").status shouldBe HttpStatusCode.NotFound
+
+                send(friend, HttpMethod.Delete, "/$id/people/$friendId").status shouldBe HttpStatusCode.NoContent
+                send(friend, HttpMethod.Get, "/$id").status shouldBe HttpStatusCode.NotFound
+                send(friend, HttpMethod.Get, "").body<List<Playlist>>().shouldBeEmpty()
+                send(owner, HttpMethod.Get, "/$id").body<PlaylistResponse>().items.size shouldBe 1
             }
         }
 

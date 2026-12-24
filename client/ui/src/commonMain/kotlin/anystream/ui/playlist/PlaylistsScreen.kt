@@ -52,6 +52,7 @@ import anystream.models.api.Playlist
 import anystream.models.api.PlaylistBody
 import anystream.presentation.playlist.PlaylistPickerModel
 import anystream.presentation.playlist.PlaylistsScreenModel
+import anystream.presentation.playlist.sharingLabel
 import anystream.ui.components.BottomSheet
 import anystream.ui.components.CoverCard
 import anystream.ui.components.EmptyState
@@ -126,7 +127,7 @@ private fun PlaylistGrid(
         itemsIndexed(playlists, key = { _, playlist -> playlist.id.value }) { index, playlist ->
             CoverCard(
                 title = playlist.name,
-                subtitle = playlist.sizeText,
+                subtitle = listOfNotNull(playlist.sizeText, playlist.sharingLabel).joinToString(" · "),
                 posterIds = playlist.posterIds,
                 onClick = { onPlaylistClick(playlist.id) },
                 onClickLabel = "Open playlist",
@@ -149,7 +150,7 @@ internal fun PlaylistPicker(model: PlaylistPickerModel) {
         lists = model.playlists,
         failure = model.failure,
         name = Playlist::name,
-        detail = { it.sizeText },
+        detail = { listOfNotNull(it.sizeText, it.sharingLabel).joinToString(" · ") },
         onSelect = model.onSelect,
         onCreate = model.onCreate,
         onDismiss = model.onDismiss,
@@ -219,6 +220,7 @@ internal fun PlaylistNameDialog(
     onConfirm: (name: String) -> Unit,
     onDismiss: () -> Unit,
     name: String = "",
+    label: String = "Name",
 ) {
     var value by remember { mutableStateOf(TextFieldValue(name, TextRange(name.length))) }
     val canConfirm = value.text.isNotBlank()
@@ -237,7 +239,7 @@ internal fun PlaylistNameDialog(
                 textFieldValue = value,
                 onValueChange = { if (it.text.length <= PlaylistBody.MAX_NAME_LENGTH) value = it },
                 leadingIcon = null,
-                label = "Name",
+                label = label,
                 isError = false,
                 readOnly = false,
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),

@@ -37,6 +37,7 @@ import anystream.client.api.MusicListensApiClient
 import anystream.client.api.MusicPlaylistsApiClient
 import anystream.client.api.NewEpisodesApiClient
 import anystream.client.api.NotificationsClient
+import anystream.client.api.PlaylistPeopleApiClient
 import anystream.client.api.PlaylistsApiClient
 import anystream.client.api.PreparedVersionsApiClient
 import anystream.client.api.ProblemsApiClient
@@ -104,6 +105,7 @@ class AnyStreamClient(
     val together = TogetherClient(core = core)
     val playlists = PlaylistsApiClient(core = core)
     val musicPlaylists = MusicPlaylistsApiClient(core = core)
+    val playlistPeople = PlaylistPeopleApiClient(core = core)
     val mediaEdit = MediaEditApiClient(core = core)
     val collections = CollectionsApiClient(core = core)
     val bulk = BulkApiClient(core = core)

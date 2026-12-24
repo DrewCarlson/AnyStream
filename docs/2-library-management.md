@@ -400,7 +400,7 @@ The menu of an album, artist or track adds it to a **music playlist**, or to a n
 added track by track in the order of their pages, and a track is in a playlist only once. "Playlists" in a music library
 lists your music playlists, apart from those with [movies and episodes](#playlists). A playlist can be played in order or
 shuffled, and the menu of a track moves or removes it. Tracks whose files are missing are hidden and come back to their place.
-Nobody else can see your playlists.
+You can [share them](#sharing-playlists).
 
 A music library starts with the albums that you **played recently**, and the albums and tracks that you **played most** in
 the last 90 days. A track counts once you have heard half of it, or 4 minutes of a long one. Skipping doesn't count, a
@@ -546,7 +546,19 @@ playlist only once. The web client lists the playlists in its menu, the apps lis
 The menu of a title in a playlist moves it up, down or to an end, or removes it. "Play" continues with the first title
 that you haven't watched, and the player then goes on with the next title of the playlist instead of the next episode.
 Titles whose files are missing keep their place and are skipped. When you change a playlist while it is playing, the
-player notices it near the end of the current title. Nobody else can see your playlists. Music has [playlists of its own](#music_1).
+player notices it near the end of the current title. Music has [playlists of its own](#music-1).
+
+### Sharing Playlists
+
+Nobody else sees your playlists, until you choose "Share" in the menu of one. This works for videos and music:
+
+- **People in your household** are listed there. Choose "Can view", or "Can edit" to let them add, move and remove titles too.
+- **Other users** are added by their username, as only administrators see who else uses the server. Profiles without a login
+  can't do this, but share with their household.
+
+The playlist then appears among the playlists of the others, with your name. Everybody only sees the titles that they have
+access to, and has their own watched state. Changes show up on all devices at once. Only you can rename, share and delete
+it. "Not shared" takes the playlist back, and with "Leave playlist" in its menu others remove it from their lists.
 
 ## Collections
 

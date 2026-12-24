@@ -78,7 +78,7 @@ class MusicPlaylistDao(
         if (tracks.isEmpty()) return null
         return db.transactionCoroutine { configuration ->
             val tx = configuration.dsl()
-            if (tx.isOwner(userId, playlistId)) tx.appendToList(playlistId, tracks.map(MusicTrack::id)) else null
+            if (tx.canEdit(userId, playlistId)) tx.appendToList(playlistId, tracks.map(MusicTrack::id)) else null
         }
     }
 
@@ -92,7 +92,7 @@ class MusicPlaylistDao(
         val tracks = musicDao.findTracksById(trackIds.distinct(), access)
         return db.transactionCoroutine { configuration ->
             val tx = configuration.dsl()
-            tx.isOwner(userId, playlistId).also { if (it) tx.appendToList(playlistId, tracks.map(MusicTrack::id)) }
+            tx.canEdit(userId, playlistId).also { if (it) tx.appendToList(playlistId, tracks.map(MusicTrack::id)) }
         }
     }
 
@@ -107,7 +107,7 @@ class MusicPlaylistDao(
         val tracks = musicDao.findTracksById(trackIds.distinct(), access)
         return db.transactionCoroutine { configuration ->
             val tx = configuration.dsl()
-            if (!tx.isOwner(userId, playlistId)) return@transactionCoroutine false
+            if (!tx.canEdit(userId, playlistId)) return@transactionCoroutine false
             tx
                 .deleteFrom(USER_LIST_ITEM)
                 .where(USER_LIST_ITEM.LIST_ID.eq(playlistId), USER_LIST_ITEM.METADATA_ID.`in`(old.map(MusicTrack::id)))
@@ -117,12 +117,12 @@ class MusicPlaylistDao(
         }
     }
 
-    /** When the playlists of the user were created. */
+    /** When the playlists that the user sees were created. */
     suspend fun findCreationTimes(userId: UserId): Map<UserListId, Instant> =
         db
             .select(USER_LIST.ID, USER_LIST.CREATED_AT)
             .from(USER_LIST)
-            .where(USER_LIST.USER_ID.eq(userId))
+            .where(isVisible(userId))
             .fetchAsync()
             .await()
             .associate { (id, createdAt) -> id!! to createdAt!! }

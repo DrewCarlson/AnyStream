@@ -125,7 +125,7 @@ class PlaylistDao(
     ): Int? =
         db.transactionCoroutine { configuration ->
             val tx = configuration.dsl()
-            if (!tx.isOwner(userId, playlistId)) return@transactionCoroutine null
+            if (!tx.canEdit(userId, playlistId)) return@transactionCoroutine null
             val type = tx
                 .select(METADATA.MEDIA_TYPE)
                 .from(METADATA)

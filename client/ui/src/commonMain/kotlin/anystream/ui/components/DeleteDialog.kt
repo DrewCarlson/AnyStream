@@ -27,18 +27,22 @@ import androidx.compose.ui.Modifier
 import anystream.ui.util.arrowKeys
 import anystream.ui.util.takesFocus
 
-/** @param text what is lost, and what stays. */
+/**
+ * @param text what is lost, and what stays.
+ * @param verb what to call it, when nothing is deleted.
+ */
 @Composable
 internal fun DeleteDialog(
     name: String,
     text: String,
     onDelete: () -> Unit,
     onDismiss: () -> Unit,
+    verb: String = "Delete",
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.arrowKeys(),
-        title = { Text("Delete $name?") },
+        title = { Text("$verb $name?") },
         text = { Text(text) },
         confirmButton = {
             TextButton(
@@ -47,7 +51,7 @@ internal fun DeleteDialog(
                     onDelete()
                 },
                 colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-            ) { Text("Delete") }
+            ) { Text(verb) }
         },
         dismissButton = { TextButton(onClick = onDismiss, modifier = Modifier.takesFocus()) { Text("Cancel") } },
     )

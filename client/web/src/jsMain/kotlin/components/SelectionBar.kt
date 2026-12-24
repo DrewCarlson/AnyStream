@@ -26,7 +26,6 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import anystream.LocalAnyStreamClient
-import anystream.components.media.count
 import anystream.models.CollectionType
 import anystream.models.MetadataId
 import anystream.models.Permission
@@ -36,6 +35,7 @@ import anystream.presentation.collection.sizeLabel
 import anystream.screens.ListName
 import anystream.screens.ListPicker
 import anystream.screens.PLAYLIST_ICON
+import anystream.screens.detail
 import anystream.state.BulkChanges
 import anystream.state.Selection
 import anystream.state.WatchStates
@@ -139,9 +139,9 @@ internal fun SelectionBar(
             title = "Add to playlist",
             newLabel = "New playlist",
             failure = "Couldn't load your playlists.",
-            load = client.playlists::list,
+            load = { client.playlists.list().filter { it.canEdit } },
             nameOf = { it.name },
-            detailOf = { count(it.size, "title") },
+            detailOf = { it.detail },
             onSelect = { addTo(BulkAction.ADD_TO_PLAYLIST, it.name) { it.id.value } },
             onCreate = { name ->
                 addTo(BulkAction.ADD_TO_PLAYLIST, name) {

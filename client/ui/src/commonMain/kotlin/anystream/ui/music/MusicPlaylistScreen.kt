@@ -54,6 +54,7 @@ import anystream.ui.components.navigationBarHeight
 import anystream.ui.downloads.AudioDownloadState
 import anystream.ui.downloads.menuAction
 import anystream.ui.media.contentWidth
+import anystream.ui.playlist.NOTHING_SHARED
 import anystream.ui.playlist.PlaylistOptions
 import anystream.ui.playlist.PlaylistPicker
 import anystream.ui.theme.Space
@@ -82,7 +83,7 @@ internal fun MusicPlaylistScreen(
                 title = loaded?.playlist?.name.orEmpty(),
                 onBackClick = onBackClick,
                 modifier = Modifier.contentWidth().align(Alignment.CenterHorizontally),
-                subtitle = loaded?.summary(),
+                subtitle = loaded?.let { listOfNotNull(it.summary(), model.sharing.label).joinToString(" · ") },
             ) {
                 if (loaded != null) {
                     PlaylistOptions(
@@ -91,6 +92,7 @@ internal fun MusicPlaylistScreen(
                         onRename = model.onRename,
                         onDelete = model.onDelete,
                         download = model.download?.menuAction(),
+                        sharing = model.sharing,
                     )
                 }
             }
@@ -99,7 +101,10 @@ internal fun MusicPlaylistScreen(
     ) { content ->
         val tracks = content.tracks
         if (tracks.isEmpty()) {
-            EmptyState("Add tracks, albums and artists from their menus.", Icons.AutoMirrored.Rounded.QueueMusic)
+            EmptyState(
+                message = if (model.sharing.canEdit) "Add tracks, albums and artists from their menus." else NOTHING_SHARED,
+                icon = Icons.AutoMirrored.Rounded.QueueMusic,
+            )
         } else {
             LazyColumn(
                 modifier = Modifier.contentWidth(),
@@ -127,7 +132,8 @@ internal fun MusicPlaylistScreen(
                         modifier = Modifier.animateItem(),
                         number = index + 1,
                     ) {
-                        val actions = playlistEdits(index, tracks.size).map { edit ->
+                        val edits = if (model.sharing.canEdit) playlistEdits(index, tracks.size) else emptyList()
+                        val actions = edits.map { edit ->
                             MenuAction(edit.label, edit.icon) { model.onEdit(track.id, edit) }
                         }
                         MusicOptions(track.title, actions)

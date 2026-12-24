@@ -55,6 +55,7 @@ sealed interface PlaylistScreenModel : ScreenModel {
         val onEdit: (MediaCardAction.EditPlaylist) -> Unit = {},
         val onRename: (name: String) -> Unit = {},
         val onDelete: () -> Unit = {},
+        val sharing: PlaylistSharingModel = PlaylistSharingModel(),
         /** To show it on the home screen, null when that isn't possible. */
         val homePin: HomePin? = null,
         val onRefresh: () -> Unit = {},
@@ -73,7 +74,7 @@ sealed interface PlaylistScreenModel : ScreenModel {
 
 /** To choose the playlist that a title is added to. */
 data class PlaylistPickerModel(
-    /** Null until they are loaded. */
+    /** Those that the user may change, null until they are loaded. */
     val playlists: List<Playlist>? = null,
     /** Why they can't be shown. */
     val failure: String? = null,

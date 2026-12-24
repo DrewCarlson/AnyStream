@@ -46,11 +46,12 @@ class PlaylistsScreenPresenter(
     private val client: AnyStreamClient,
 ) : Presenter<PlaylistsScreenProps, PlaylistsScreenModel> {
     @Composable
-    override fun model(props: PlaylistsScreenProps): PlaylistsScreenModel = producePlaylists(client.playlists, props.lastLoaded)
+    override fun model(props: PlaylistsScreenProps): PlaylistsScreenModel = producePlaylists(client, client.playlists, props.lastLoaded)
 }
 
 @Composable
 internal fun producePlaylists(
+    client: AnyStreamClient,
     api: UserPlaylistsApiClient,
     lastLoaded: LastLoaded,
 ): PlaylistsScreenModel {
@@ -61,6 +62,7 @@ internal fun producePlaylists(
 
     @Suppress("UNCHECKED_CAST")
     var playlists by remember { mutableStateOf(lastLoaded.content as? List<Playlist>) }
+    PlaylistChangesEffect(client) { loads += 1 }
     LaunchedEffect(loads) {
         failure = null
         try {

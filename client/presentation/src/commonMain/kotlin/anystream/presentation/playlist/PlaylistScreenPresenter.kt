@@ -31,13 +31,13 @@ import anystream.client.AnyStreamClientException
 import anystream.models.UserListId
 import anystream.models.api.PinnedRowId
 import anystream.models.api.PinnedRowType
-import anystream.models.api.Playlist
 import anystream.models.api.PlaylistItem
 import anystream.models.api.PlaylistResponse
 import anystream.presentation.core.LastLoaded
 import anystream.presentation.core.Presenter
 import anystream.presentation.home.rememberHomePin
 import anystream.presentation.media.CardFactory
+import anystream.presentation.media.MediaCardAction
 import anystream.presentation.media.MediaCardModel
 import anystream.presentation.media.PlayModel
 import anystream.presentation.media.WatchedChanges
@@ -86,6 +86,7 @@ class PlaylistScreenPresenter(
         val homePin = rememberHomePin(client.library, PinnedRowId(PinnedRowType.PLAYLIST, id.value), onFailure = { edits.message = it })
         var loads by remember { mutableIntStateOf(0) }
         var state by remember { mutableStateOf<State?>(props.lastLoaded.content as? State.Loaded) }
+        PlaylistChangesEffect(client, id) { loads += 1 }
         LaunchedEffect(loads, edits.settled, changes.settledRevision) {
             if (state !is State.Loaded) state = null
             val revision = changes.revision
@@ -117,7 +118,8 @@ class PlaylistScreenPresenter(
                 val pending = changes.since(current.revision)
                 val cards = remember(response, pending) {
                     val factory = CardFactory(pending.applyTo(response.userStates))
-                    response.items.mapIndexed { index, item -> factory.playlistItem(item, index, response.items.size) }
+                    val all = response.items.mapIndexed { index, item -> factory.playlistItem(item, index, response.items.size) }
+                    if (response.playlist.canEdit) all else all.map(MediaCardModel::withoutEdits)
                 }
                 PlaylistScreenModel.Loaded(
                     id = id,
@@ -146,6 +148,12 @@ class PlaylistScreenPresenter(
                             }
                         }
                     },
+                    sharing = producePlaylistSharing(
+                        client = client,
+                        playlist = response.playlist,
+                        onLeft = props.onDeleted,
+                        onFailure = { edits.message = it },
+                    ),
                     homePin = homePin,
                     onRefresh = { loads += 1 },
                     message = edits.message ?: changes.message,
@@ -175,7 +183,10 @@ class PlaylistScreenPresenter(
 private fun PlaylistResponse.with(
     name: String = playlist.name,
     items: List<PlaylistItem> = this.items,
-) = PlaylistResponse(Playlist(playlist.id, name, items.size), items, userStates)
+) = PlaylistResponse(playlist.with(name, items.size), items, userStates)
+
+/** For playlists that the user may only see. */
+private fun MediaCardModel.withoutEdits() = copy(actions = actions.filterNot { it is MediaCardAction.EditPlaylist })
 
 private fun List<MediaCardModel>.findPlay(): PlayModel? {
     val playable = filter { it.mediaLinkId != null }

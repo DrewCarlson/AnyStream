@@ -44,6 +44,7 @@ import anystream.presentation.playlist.PlaylistPickerModel
 import anystream.presentation.playlist.PlaylistScreenModel
 import anystream.presentation.playlist.PlaylistScreenPresenter
 import anystream.presentation.playlist.PlaylistScreenProps
+import anystream.presentation.playlist.PlaylistSharingModel
 import anystream.settle
 import anystream.startOver
 import anystream.waitUntil
@@ -137,6 +138,29 @@ class PlaylistScreenTest {
             waitUntil { root.all("[role=menuitem]").isNotEmpty() }
             root.all("[role=menuitem]").single { it.textContent == "Show on home" }.click()
             assertEquals(listOf(true), changes)
+        }
+
+    @Test
+    fun aSharedPlaylistCanOnlyBeLeft() =
+        runTest {
+            var left = 0
+            val model = PlaylistScreenModel.Loaded(
+                id = UserListId("list"),
+                name = "List",
+                cards = emptyList(),
+                play = null,
+                sharing = PlaylistSharingModel(isOwn = false, canEdit = false, label = "From Anna", onLeave = { left += 1 }),
+            )
+            composition = renderComposable(root) { FakeApp(server.client, FakeRouter()) { PlaylistScreen(model) } }
+            waitUntil { root.all("[aria-label='More']").isNotEmpty() }
+            assertTrue("0 titles · From Anna" in root.textContent.orEmpty())
+            root.all("[aria-label='More']").single().click()
+            waitUntil { root.all("[role=menuitem]").isNotEmpty() }
+            assertEquals(listOf("Leave playlist"), root.all("[role=menuitem]").map { it.textContent })
+            root.all("[role=menuitem]").single().click()
+            waitUntil { root.all("dialog button").isNotEmpty() }
+            root.all("dialog button").single { it.textContent == "Leave" }.click()
+            assertEquals(1, left)
         }
 
     @Test

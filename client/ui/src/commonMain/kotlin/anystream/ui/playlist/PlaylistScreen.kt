@@ -31,10 +31,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -63,6 +65,7 @@ import anystream.presentation.media.MediaCardModel
 import anystream.presentation.media.PlayModel
 import anystream.presentation.media.description
 import anystream.presentation.playlist.PlaylistScreenModel
+import anystream.presentation.playlist.PlaylistSharingModel
 import anystream.ui.components.DeleteDialog
 import anystream.ui.components.EmptyState
 import anystream.ui.components.ErrorState
@@ -110,7 +113,9 @@ fun PlaylistScreen(
             ScreenHeader(
                 title = loaded?.name.orEmpty(),
                 onBackClick = onBackClick,
-                subtitle = loaded?.run { if (cards.size == 1) "1 title" else "${cards.size} titles" },
+                subtitle = loaded?.run {
+                    listOfNotNull(if (cards.size == 1) "1 title" else "${cards.size} titles", sharing.label).joinToString(" · ")
+                },
             ) {
                 if (loaded != null) {
                     PlaylistOptions(
@@ -119,6 +124,7 @@ fun PlaylistScreen(
                         onRename = loaded.onRename,
                         onDelete = loaded.onDelete,
                         homePin = loaded.homePin,
+                        sharing = loaded.sharing,
                     )
                 }
             }
@@ -156,7 +162,10 @@ private fun PlaylistTitles(
     onMetadataClick: (metadataId: MetadataId) -> Unit,
 ) {
     if (model.cards.isEmpty()) {
-        EmptyState("Add movies, shows and episodes from their pages.", Icons.AutoMirrored.Rounded.PlaylistPlay)
+        EmptyState(
+            message = if (model.sharing.canEdit) "Add movies, shows and episodes from their pages." else NOTHING_SHARED,
+            icon = Icons.AutoMirrored.Rounded.PlaylistPlay,
+        )
         return
     }
     var menuId by remember { mutableStateOf<MetadataId?>(null) }
@@ -267,6 +276,9 @@ private fun PlaylistRow(
     }
 }
 
+/** In a playlist of somebody else, which can have titles that the user doesn't see. */
+internal const val NOTHING_SHARED = "There is nothing for you in this playlist yet."
+
 /** @param isFirst whether the focus starts here. */
 @Composable
 internal fun PlaylistOptions(
@@ -276,13 +288,24 @@ internal fun PlaylistOptions(
     onDelete: () -> Unit,
     homePin: HomePin? = null,
     download: MenuAction? = null,
+    sharing: PlaylistSharingModel = PlaylistSharingModel(),
 ) {
     var isRenaming by remember { mutableStateOf(false) }
     var isDeleting by remember { mutableStateOf(false) }
+    var isLeaving by remember { mutableStateOf(false) }
     OverflowMenu(
         groups = listOf(
-            MenuGroup(MenuAction("Rename", Icons.Rounded.Edit) { isRenaming = true }, homePin?.menuAction(), download),
-            MenuGroup(MenuAction("Delete", Icons.Rounded.Delete, isDestructive = true) { isDeleting = true }),
+            MenuGroup(
+                MenuAction("Rename", Icons.Rounded.Edit) { isRenaming = true }.takeIf { sharing.isOwn },
+                MenuAction("Share", Icons.Rounded.PersonAdd, onClick = sharing.onShare).takeIf { sharing.isOwn },
+                homePin?.menuAction(),
+                download,
+            ),
+            if (sharing.isOwn) {
+                MenuGroup(MenuAction("Delete", Icons.Rounded.Delete, isDestructive = true) { isDeleting = true })
+            } else {
+                MenuGroup(MenuAction("Leave playlist", Icons.AutoMirrored.Rounded.Logout, isDestructive = true) { isLeaving = true })
+            },
         ),
         label = "Playlist options",
         isFilled = false,
@@ -299,4 +322,14 @@ internal fun PlaylistOptions(
             onDismiss = { isDeleting = false },
         )
     }
+    if (isLeaving) {
+        DeleteDialog(
+            name = name,
+            text = "Only its owner can share it with you again.",
+            onDelete = sharing.onLeave,
+            onDismiss = { isLeaving = false },
+            verb = "Leave",
+        )
+    }
+    sharing.people?.let { PlaylistPeople(it) }
 }

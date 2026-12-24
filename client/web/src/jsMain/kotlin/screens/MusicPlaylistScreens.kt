@@ -71,24 +71,30 @@ private fun MusicPlaylistPage(
     val menu = rememberContextMenuState()
     var isRenaming by remember { mutableStateOf(false) }
     var isDeleting by remember { mutableStateOf(false) }
+    var isLeaving by remember { mutableStateOf(false) }
     Div({ classes("as-list-page") }) {
         ListHeader(
             title = name,
-            details = content.summary(),
+            details = listOfNotNull(content.summary(), model.sharing.label).joinToString(" · "),
             posterIds = content.tracks.mapNotNull(MusicTrack::coverId).distinct(),
             icon = PLAYLIST_ICON,
         ) {
             PlayTracksButtons(content.tracks)
             OverflowMenu(
-                listOf(
-                    listOf(ContextMenuItem.action("Rename", icon = "bi-pencil") { isRenaming = true }),
-                    listOf(ContextMenuItem.action("Delete playlist", icon = "bi-trash", danger = true) { isDeleting = true }),
+                model.sharing.menuItems(
+                    onRename = { isRenaming = true },
+                    onDelete = { isDeleting = true },
+                    onLeave = { isLeaving = true },
                 ),
             )
         }
         Div({ classes("as-list-body") }) {
             if (content.tracks.isEmpty()) {
-                EmptyState(PLAYLIST_ICON, "This playlist is empty", "Open an album and choose \"Add to playlist\" in the menu of a track.")
+                EmptyState(
+                    icon = PLAYLIST_ICON,
+                    title = "This playlist is empty",
+                    body = "Open an album and choose \"Add to playlist\" in the menu of a track.".takeIf { model.sharing.canEdit },
+                )
             } else {
                 PlaylistTracks(model, content.tracks, menu)
             }
@@ -97,6 +103,8 @@ private fun MusicPlaylistPage(
     menu.Render()
     if (isRenaming) PlaylistNameDialog("Rename playlist", "Rename", model.onRename, onClose = { isRenaming = false }, name = name)
     if (isDeleting) DeletePlaylistDialog(name, model.onDelete, onClose = { isDeleting = false })
+    if (isLeaving) LeavePlaylistDialog(name, model.sharing.onLeave, onClose = { isLeaving = false })
+    model.sharing.people?.let { PlaylistPeopleDialog(it) }
 }
 
 @Composable
@@ -117,7 +125,8 @@ private fun PlaylistTracks(
                     number = index + 1,
                     options = {
                         MusicMenuButton(track.title, menu, place = index, isMoved = track.id == movedId) {
-                            val edits = playlistEdits(index, tracks.size).map { MediaCardAction.EditPlaylist(track.id, it) }
+                            val changes = if (model.sharing.canEdit) playlistEdits(index, tracks.size) else emptyList()
+                            val edits = changes.map { MediaCardAction.EditPlaylist(track.id, it) }
                             val editItems = edits.toMenu { action ->
                                 movedId = track.id
                                 model.onEdit(track.id, (action as MediaCardAction.EditPlaylist).edit)

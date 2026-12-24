@@ -53,7 +53,7 @@ ThinSlider(value, onValueChange, onValueChangeFinished, modifier, isEnabled = tr
 
 PosterCover(posterIds: List<MetadataId>, modifier, emptyIcon = Icons.Rounded.VideoLibrary)
 CoverCard(title, subtitle, posterIds, onClick, onClickLabel, modifier, width, isFirst = false, emptyIcon) // a playlist or collection
-DeleteDialog(name, text, onDelete, onDismiss)
+DeleteDialog(name, text, onDelete, onDismiss, verb = "Delete")
 UpdatingBar(isUpdating, label)
 ```
 

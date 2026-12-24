@@ -30,6 +30,7 @@ import anystream.models.UserListId
 import anystream.models.api.AddToPlaylistResponse
 import anystream.models.api.MovePlaylistItemBody
 import anystream.models.api.PlaylistBody
+import anystream.service.PlaylistNotifier
 import anystream.util.contentAccess
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
@@ -55,6 +56,7 @@ class PlaylistRoutes(
     private val queries: MetadataDbQueries,
     private val collectionQueries: CollectionQueries,
     private val userAccessDao: UserAccessDao,
+    private val playlistNotifier: PlaylistNotifier,
 ) : RoutingController {
     override fun init(parent: Route) {
         parent.route("/playlists") {
@@ -65,10 +67,10 @@ class PlaylistRoutes(
                     route("/{playlistId}") {
                         get { getPlaylist() }
                         put { renamePlaylist() }
-                        delete { respondDone(playlistDao.delete(userId(), playlistId())) }
+                        delete { change { playlistDao.delete(userId(), playlistId()) } }
                         route("/items/{metadataId}") {
                             put { addItem() }
-                            delete { respondDone(playlistDao.remove(userId(), playlistId(), metadataId())) }
+                            delete { change { playlistDao.remove(userId(), playlistId(), metadataId()) } }
                             put("/position") { moveItem() }
                         }
                     }
@@ -87,29 +89,34 @@ class PlaylistRoutes(
 
     private suspend fun RoutingContext.createPlaylist() {
         val name = receivePlaylistName() ?: return call.respond(UnprocessableEntity)
-        call.respond(playlistDao.create(userId(), name))
+        val playlist = playlistDao.create(userId(), name)
+        playlistNotifier.changed(playlist.id)
+        call.respond(playlist)
     }
 
     private suspend fun RoutingContext.renamePlaylist() {
         val name = receivePlaylistName() ?: return call.respond(UnprocessableEntity)
-        respondDone(playlistDao.rename(userId(), playlistId(), name))
+        change { playlistDao.rename(userId(), playlistId(), name) }
     }
 
     private suspend fun RoutingContext.addItem() {
-        val added = playlistDao.add(userId(), playlistId(), metadataId(), contentAccess(userAccessDao))
+        val access = contentAccess(userAccessDao)
+        val added = playlistNotifier.announce(playlistId()) { playlistDao.add(userId(), playlistId(), metadataId(), access) }
         respondOrNotFound(added?.let(::AddToPlaylistResponse))
     }
 
     private suspend fun RoutingContext.moveItem() {
         val body = runCatching { call.receive<MovePlaylistItemBody>() }.getOrNull() ?: return call.respond(UnprocessableEntity)
-        respondDone(playlistDao.move(userId(), playlistId(), metadataId(), body.before))
+        change { playlistDao.move(userId(), playlistId(), metadataId(), body.before) }
     }
 
     private suspend inline fun <reified T : Any> RoutingContext.respondOrNotFound(response: T?) {
         if (response == null) call.respond(NotFound) else call.respond(response)
     }
 
-    private suspend fun RoutingContext.respondDone(isKnown: Boolean) = call.respond(if (isKnown) NoContent else NotFound)
+    /** @param change returns false for what the user doesn't see or may not change. */
+    private suspend fun RoutingContext.change(change: suspend () -> Boolean) =
+        call.respond(if (playlistNotifier.announce(playlistId(), change)) NoContent else NotFound)
 
     private fun RoutingContext.userId(): UserId = checkNotNull(currentUserId())
 

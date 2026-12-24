@@ -23,12 +23,14 @@ import anystream.db.MetadataDao
 import anystream.db.MusicDao
 import anystream.db.MusicPlaylistDao
 import anystream.db.PlaylistDao
+import anystream.db.PlaylistShareDao
 import anystream.db.TagsDao
 import anystream.db.TestLibrary
 import anystream.db.UserAccessDao
 import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
 import anystream.json
+import anystream.library.observability.NotificationBus
 import anystream.models.ContentAccess
 import anystream.models.MetadataId
 import anystream.models.Permission
@@ -36,6 +38,7 @@ import anystream.models.UserId
 import anystream.models.api.AddToPlaylistResponse
 import anystream.models.api.MusicPlaylistResponse
 import anystream.models.api.Playlist
+import anystream.service.PlaylistNotifier
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import io.ktor.client.HttpClient
@@ -85,6 +88,7 @@ class MusicPlaylistRoutesTest :
                     val routes = MusicPlaylistRoutes(
                         playlistDao = MusicPlaylistDao(db, MusicDao(db, MetadataDao(db), TagsDao(db), MediaLinkDao(db))),
                         userAccessDao = mockk<UserAccessDao> { coEvery { findAccess(any(), any()) } returns ContentAccess.All },
+                        playlistNotifier = PlaylistNotifier(PlaylistShareDao(db), NotificationBus()),
                     )
                     routing { routes.init(this) }
                 }

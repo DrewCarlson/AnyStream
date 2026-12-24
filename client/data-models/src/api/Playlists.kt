@@ -33,6 +33,12 @@ class Playlist(
     val size: Int,
     /** For the cover, a few titles or the shows of their episodes. Empty from older servers. */
     val posterIds: List<MetadataId> = emptyList(),
+    /** Who shares it with the user, null for their own. */
+    val ownerName: String? = null,
+    /** Whether the user may change the titles. Only the owner renames, shares and deletes it. */
+    val canEdit: Boolean = true,
+    /** Whether others see this playlist of the user. */
+    val isShared: Boolean = false,
 )
 
 @Poko

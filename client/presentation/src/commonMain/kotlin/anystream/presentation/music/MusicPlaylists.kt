@@ -20,6 +20,7 @@ package anystream.presentation.music
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -32,7 +33,6 @@ import anystream.models.MetadataId
 import anystream.models.UserListId
 import anystream.models.api.MusicPlaylistResponse
 import anystream.models.api.MusicTrack
-import anystream.models.api.Playlist
 import anystream.models.asFriendlyString
 import anystream.presentation.core.LastLoaded
 import anystream.presentation.core.Presenter
@@ -41,12 +41,16 @@ import anystream.presentation.downloads.AudioDownloadModel
 import anystream.presentation.downloads.produceAudioDownload
 import anystream.presentation.media.PlaylistEdit
 import anystream.presentation.playlist.ListEdits
+import anystream.presentation.playlist.PlaylistChangesEffect
 import anystream.presentation.playlist.PlaylistPickerModel
+import anystream.presentation.playlist.PlaylistSharingModel
 import anystream.presentation.playlist.PlaylistsScreenModel
 import anystream.presentation.playlist.PlaylistsScreenProps
 import anystream.presentation.playlist.edit
 import anystream.presentation.playlist.producePlaylistPicker
+import anystream.presentation.playlist.producePlaylistSharing
 import anystream.presentation.playlist.producePlaylists
+import anystream.presentation.playlist.with
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -65,6 +69,7 @@ data class MusicPlaylistScreenModel(
     val onDelete: () -> Unit = {},
     /** Null when it can't be downloaded. */
     val download: AudioDownloadModel? = null,
+    val sharing: PlaylistSharingModel = PlaylistSharingModel(),
     /** Something that failed. */
     val message: String? = null,
     val onMessageShown: () -> Unit = {},
@@ -93,7 +98,8 @@ class MusicPlaylistsScreenPresenter(
     private val client: AnyStreamClient,
 ) : Presenter<PlaylistsScreenProps, MusicPlaylistsScreenModel> {
     @Composable
-    override fun model(props: PlaylistsScreenProps) = MusicPlaylistsScreenModel(producePlaylists(client.musicPlaylists, props.lastLoaded))
+    override fun model(props: PlaylistsScreenProps) =
+        MusicPlaylistsScreenModel(producePlaylists(client, client.musicPlaylists, props.lastLoaded))
 }
 
 @SingleIn(AppScope::class)
@@ -110,7 +116,9 @@ class MusicPlaylistScreenPresenter(
         val id = props.playlistId
         val scope = rememberCoroutineScope()
         val edits = remember { ListEdits<MusicPlaylistResponse>(scope, "Couldn't change the playlist.") }
-        val state = loadDetails(client, id, props.lastLoaded, libraryId = { null }, revision = edits.settled) {
+        var changes by remember { mutableIntStateOf(0) }
+        PlaylistChangesEffect(client, id) { changes += 1 }
+        val state = loadDetails(client, id, props.lastLoaded, libraryId = { null }, revision = edits.settled + changes) {
             client.musicPlaylists.get(id).also { if (!edits.isPending) edits.edited = null }
         }
         val loaded = (state as? MusicState.Loaded)?.content ?: return MusicPlaylistScreenModel(state)
@@ -134,6 +142,12 @@ class MusicPlaylistScreenPresenter(
                 }
             },
             download = produceAudioDownload(downloads, shown.toAudioDownload(), props.onDownloadsClicked),
+            sharing = producePlaylistSharing(
+                client = client,
+                playlist = shown.playlist,
+                onLeft = props.onDeleted,
+                onFailure = { edits.message = it },
+            ),
             message = edits.message,
             onMessageShown = { edits.message = null },
         )
@@ -174,4 +188,4 @@ internal fun produceAddToMusicPlaylist(client: AnyStreamClient): AddToMusicPlayl
 private fun MusicPlaylistResponse.with(
     name: String = playlist.name,
     tracks: List<MusicTrack> = this.tracks,
-) = MusicPlaylistResponse(Playlist(playlist.id, name, tracks.size), tracks)
+) = MusicPlaylistResponse(playlist.with(name, tracks.size), tracks)
