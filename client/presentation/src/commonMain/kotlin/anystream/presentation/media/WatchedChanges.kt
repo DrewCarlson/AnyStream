@@ -24,6 +24,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
+import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.PersonalRating
 import anystream.models.UserMediaState
@@ -46,6 +47,7 @@ import kotlin.time.Instant
 class WatchedChanges(
     private val client: AnyStreamClient,
     private val scope: CoroutineScope,
+    private val onPlay: (MediaLinkId) -> Unit = {},
 ) {
     internal class Entry(
         val change: MediaCardAction.Change,
@@ -73,16 +75,51 @@ class WatchedChanges(
     /** A change that failed and was undone. */
     internal var message by mutableStateOf<String?>(null)
 
+    /** What was removed last, as long as it can be undone. */
+    internal var removal by mutableStateOf<MediaCardAction.RemoveFromWatching?>(null)
+
     internal fun submit(change: MediaCardAction.Change) {
-        val userId = client.user.authedUser()?.id
         val entry = Entry(change)
         entries += entry
+        enqueue { send(entry) }
+    }
+
+    internal fun undoRemoval() {
+        val change = removal ?: return
+        removal = null
+        enqueue {
+            try {
+                client.library.restoreToWatching(change.metadataId)
+                reload()
+            } catch (_: Throwable) {
+                message = "Couldn't bring it back."
+            }
+        }
+    }
+
+    /** Which episodes these are is only known by the server. */
+    internal fun markPreviousWatched(
+        episodeId: MetadataId,
+        onFinished: (isSaved: Boolean) -> Unit,
+    ) = enqueue {
+        val isSaved = try {
+            client.library.setPreviousWatched(episodeId)
+            reload()
+            true
+        } catch (_: Throwable) {
+            false
+        }
+        onFinished(isSaved)
+    }
+
+    private fun enqueue(request: suspend () -> Unit) {
+        val userId = client.user.authedUser()?.id
         // Closing the app's window doesn't take it back.
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
             withContext(NonCancellable) {
                 requests.withLock {
                     // Someone else may have signed in while it was waiting.
-                    if (client.user.authedUser()?.id == userId) send(entry)
+                    if (client.user.authedUser()?.id == userId) request()
                 }
             }
         }
@@ -92,12 +129,23 @@ class WatchedChanges(
         try {
             when (val change = entry.change) {
                 is MediaCardAction.SetWatched -> client.library.setWatched(change.metadataId, change.isWatched)
+
                 is MediaCardAction.SetInWatchlist -> client.library.setInWatchlist(change.metadataId, change.isInWatchlist)
+
                 is MediaCardAction.SetRating -> client.library.setRating(change.metadataId, change.rating)
+
                 is MediaCardAction.RemoveFromWatching -> client.library.removeFromWatching(change.metadataId)
+
+                // Marking a title as what it already is only forgets its position.
+                is MediaCardAction.StartOver -> client.library.setWatched(change.metadataId, change.isWatched)
             }
             entry.revision = revision + 1
             revision += 1
+            when (val change = entry.change) {
+                is MediaCardAction.RemoveFromWatching -> removal = change
+                is MediaCardAction.StartOver -> onPlay(change.mediaLinkId)
+                else -> Unit
+            }
         } catch (_: Throwable) {
             entries -= entry
             message = entry.change.failureMessage
@@ -117,7 +165,11 @@ class WatchedChanges(
 
     /** What was watched or forgotten and isn't contained in something that was loaded at [revision]. */
     internal fun since(revision: Int): List<Entry> =
-        allSince(revision).filter { it.change is MediaCardAction.SetWatched || it.change is MediaCardAction.RemoveFromWatching }
+        allSince(revision).filter {
+            it.change is MediaCardAction.SetWatched ||
+                it.change is MediaCardAction.RemoveFromWatching ||
+                it.change is MediaCardAction.StartOver
+        }
 
     /** Like [since], whether titles were added to the watchlist or removed. */
     internal fun watchlistSince(revision: Int): Map<MetadataId, Boolean> =
@@ -157,7 +209,7 @@ internal fun WatchedChanges.Entry.applyTo(state: UserMediaState): UserMediaState
             else -> UserMediaState(watchedAt = time)
         }
 
-        is MediaCardAction.RemoveFromWatching -> state.copy(progress = null)
+        is MediaCardAction.RemoveFromWatching, is MediaCardAction.StartOver -> state.copy(progress = null)
 
         is MediaCardAction.SetInWatchlist, is MediaCardAction.SetRating -> state
     }
@@ -168,4 +220,5 @@ private val MediaCardAction.Change.failureMessage: String
         is MediaCardAction.SetInWatchlist -> "Couldn't ${if (isInWatchlist) "add it to" else "remove it from"} your watchlist."
         is MediaCardAction.SetRating -> "Couldn't save your rating."
         is MediaCardAction.RemoveFromWatching -> "Couldn't remove it."
+        is MediaCardAction.StartOver -> "Couldn't start over."
     }

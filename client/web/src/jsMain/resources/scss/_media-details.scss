@@ -44,6 +44,9 @@
 .as-media-meta { display: flex; flex-wrap: wrap; color: var(--as-color-text); gap: var(--as-space-4) var(--as-space-8); font-size: var(--as-text-item); margin: var(--as-space-8) 0;
   > span + span::before { content: '·'; margin-right: var(--as-space-8); color: var(--as-color-text-secondary); }
 }
+.as-media-badges { display: inline-flex; flex-wrap: wrap; gap: var(--as-space-4);
+  > span { padding: 1px var(--as-space-8); border-radius: var(--as-radius-small); background: rgba(255, 255, 255, .1); font-size: var(--as-text-detail); }
+}
 .as-media-genres { margin: var(--as-space-8) 0; color: var(--as-color-text-secondary); font-size: var(--as-text-item);
   > :not(:last-child)::after { content: ',\00a0'; }
   a:hover { color: var(--as-color-text); text-decoration: underline; }
@@ -162,7 +165,7 @@
 .as-dialog-field { display: grid; gap: var(--as-space-8); font-size: var(--as-text-item); + .as-dialog-field { margin-top: var(--as-space-16); } }
 // Stays in sight below content that scrolls.
 .as-dialog-actions {
-  position: sticky; bottom: 0; z-index: 1; display: flex; justify-content: flex-end; gap: var(--as-space-8);
+  position: sticky; bottom: calc(-1 * var(--as-space-24)); z-index: 1; display: flex; justify-content: flex-end; gap: var(--as-space-8);
   margin: var(--as-space-8) calc(-1 * var(--as-space-24)) calc(-1 * var(--as-space-24)); padding: var(--as-space-16) var(--as-space-24);
   background: var(--as-surface-solid);
 }

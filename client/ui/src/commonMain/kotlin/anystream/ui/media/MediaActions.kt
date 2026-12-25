@@ -36,8 +36,10 @@ import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.rounded.ArrowDropDown
 import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Devices
+import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.DownloadForOffline
@@ -50,6 +52,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.VideoLibrary
@@ -88,6 +91,7 @@ import anystream.ui.components.OverflowMenu
 import anystream.ui.components.RoundIconButton
 import anystream.ui.components.WatchedProgress
 import anystream.ui.theme.Space
+import anystream.ui.util.endTimeLabel
 import anystream.ui.util.focusHighlight
 import anystream.ui.util.keepsFocus
 import anystream.ui.util.playsWithKey
@@ -156,9 +160,14 @@ private fun PlayButton(
             Text(text = play.label, modifier = Modifier.padding(start = Space.xs))
         }
         play.progress?.let { WatchedProgress(it) }
-        play.remaining?.asFriendlyString()?.takeIf(String::isNotBlank)?.let { remaining ->
+        val remaining = play.remaining
+            ?.asFriendlyString()
+            ?.takeIf(String::isNotBlank)
+            ?.let { "$it left" }
+        val times = listOfNotNull(remaining, play.timeLeft?.let { endTimeLabel(it) })
+        if (times.isNotEmpty()) {
             Text(
-                text = "$remaining left",
+                text = times.joinToString(" · "),
                 color = SecondaryTextColor,
                 style = MaterialTheme.typography.bodySmall,
             )
@@ -230,9 +239,12 @@ private fun MoreMenu(
     val groups = listOf(
         MenuGroup(
             model.onStartOver?.let { MenuAction("Start over", Icons.Rounded.Replay, onClick = it) },
+            model.onPlayRandomEpisode?.let { MenuAction("Play a random episode", Icons.Rounded.Casino, onClick = it) },
+            model.onShuffle?.let { MenuAction("Shuffle episodes", Icons.Rounded.Shuffle, onClick = it) },
             onShowDevices?.let { MenuAction("Play on a device or together", Icons.Rounded.Devices, onClick = it) },
         ),
         MenuGroup(
+            model.onMarkPreviousWatched?.let { MenuAction("Mark all before this as watched", Icons.Rounded.DoneAll, onClick = it) },
             model.download?.takeUnless { it.isStarted }?.let { MenuAction(it.label, Icons.Rounded.Download, onClick = it.onClick) },
             model.keepEpisodes?.let {
                 MenuAction(

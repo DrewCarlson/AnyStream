@@ -62,6 +62,7 @@ import anystream.models.api.SeasonResponse
 import anystream.models.api.TvShowResponse
 import anystream.presentation.media.MediaDetailsModel
 import anystream.presentation.media.MediaScreenModel
+import anystream.presentation.media.timeLabel
 import anystream.ui.collection.CollectionPicker
 import anystream.ui.components.BackButton
 import anystream.ui.components.EmptyState
@@ -261,7 +262,7 @@ private fun MediaDetails(
                 .padding(WindowInsets.statusBars.asPaddingValues())
                 .padding(Space.xxs)
                 .focusProperties { down = list }
-                .background(MaterialTheme.colorScheme.background.copy(alpha = 0.6f), CircleShape),
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.9f), CircleShape),
         )
         SnackbarHost(snackbarState, Modifier.align(Alignment.BottomCenter).padding(bottom = navigationBarHeight()))
     }
@@ -348,7 +349,11 @@ private fun LazyListScope.episodes(
     item(key = "episodes") {
         when (val count = model.episodes.size) {
             0 -> EmptyState("No episodes in your library yet.", Icons.Rounded.VideoLibrary)
-            else -> SectionHeader(if (count == 1) "1 episode" else "$count episodes", modifier)
+
+            else -> SectionHeader(
+                title = listOfNotNull(if (count == 1) "1 episode" else "$count episodes", model.episodes.timeLabel).joinToString(" · "),
+                modifier = modifier,
+            )
         }
     }
     items(model.episodes, key = { it.episode.id.value }) { item ->

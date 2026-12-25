@@ -34,6 +34,7 @@ import anystream.presentation.home.HomeSection
 import anystream.presentation.media.MediaCardAction
 import anystream.presentation.media.MediaCardModel
 import anystream.routing.Routes
+import anystream.startOver
 import anystream.state.PlaybackEndEffect
 import anystream.state.WatchStates
 import anystream.state.rememberWatchStates
@@ -227,6 +228,7 @@ private fun ContinueWatching(
                 title = card.subtitle?.takeIf { showId != null } ?: card.title,
                 watchingId = showId ?: card.metadataId,
                 listName = "Continue watching",
+                onStartOver = card.mediaLinkId?.takeIf { card.state?.progress != null }?.let { { startOver(it) } },
                 onOpenShow = showId?.let { { router.navigate("/media/$it") } },
             ),
         )

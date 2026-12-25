@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.VerticalAlignBottom
 import androidx.compose.material.icons.rounded.VerticalAlignTop
@@ -159,5 +160,6 @@ private val MediaCardAction.icon: ImageVector
         is MediaCardAction.SetInWatchlist -> if (isInWatchlist) Icons.Rounded.BookmarkBorder else Icons.Rounded.BookmarkRemove
         is MediaCardAction.SetRating -> Icons.Rounded.Star
         is MediaCardAction.RemoveFromWatching -> Icons.Rounded.Close
+        is MediaCardAction.StartOver -> Icons.Rounded.Replay
         is MediaCardAction.EditPlaylist -> edit.icon
     }

@@ -151,8 +151,15 @@ class HomeScreenPresenter(
                         onRefetch()
                     },
                     onChange = changes::submit,
-                    message = message ?: changes.message,
-                    onMessageShown = { if (message != null) message = null else changes.message = null },
+                    message = message ?: changes.message ?: changes.removal?.let { "Removed from Continue watching." },
+                    onUndo = changes::undoRemoval.takeIf { message == null && changes.message == null && changes.removal != null },
+                    onMessageShown = {
+                        when {
+                            message != null -> message = null
+                            changes.message != null -> changes.message = null
+                            else -> changes.removal = null
+                        }
+                    },
                 )
             }
         }

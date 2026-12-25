@@ -254,6 +254,16 @@ class LibraryApiClient(
         core.http.delete("/api/media/${mediaId.value}/progress").orThrow()
     }
 
+    /** Undo [removeFromWatching], which the server can do for some minutes. */
+    suspend fun restoreToWatching(mediaId: MetadataId) {
+        core.http.put("/api/media/${mediaId.value}/progress").orThrow()
+    }
+
+    /** Mark all episodes of the show before [episodeId]. */
+    suspend fun setPreviousWatched(episodeId: MetadataId) {
+        core.http.put("/api/media/${episodeId.value}/previous/watched").orThrow()
+    }
+
     /** Rate a movie or show, null forgets it. */
     suspend fun setRating(
         mediaId: MetadataId,

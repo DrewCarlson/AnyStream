@@ -63,14 +63,17 @@ import anystream.presentation.problem.ProblemTarget
 import anystream.presentation.problem.produceProblemForm
 import anystream.presentation.subtitles.produceSubtitleFinder
 import anystream.util.BrowserMediaSession
+import anystream.util.BrowserTitle
 import anystream.util.GoogleCast
 import anystream.util.PlaybackCheck
 import anystream.util.PlayerSeeker
 import anystream.util.PlayerShortcut
 import anystream.util.SEEK_STEP
 import anystream.util.adaptiveStreamOptions
+import anystream.util.copyText
 import anystream.util.findStreamBandwidth
 import anystream.util.measureBandwidth
+import anystream.util.momentLink
 import anystream.util.playerShortcut
 import anystream.util.rememberBandwidth
 import anystream.util.toKeyTarget
@@ -106,7 +109,6 @@ import kotlin.time.DurationUnit.SECONDS
 private const val CONTROL_HIDE_DELAY = 2_750L
 
 private const val PLAYBACK_FAILED = "This video couldn't be played"
-
 
 private const val LARGE_PLAYER = "Large player"
 
@@ -202,7 +204,8 @@ fun PlayerScreen(mediaLinkId: MediaLinkId) {
     // Kept for all episodes and attempts, because the browser leaves fullscreen when the element is removed.
     PlayerContainer(isInMiniMode) { container, isFullscreen, setFullscreen ->
         val isInGroup = together.group.collectAsState().value != null
-        val cinema = rememberCinema(mediaLinkId, startOver, isBlocked = isInMiniMode || isInGroup)
+        val startsLater = startOver != null && startOver.position > ZERO
+        val cinema = rememberCinema(mediaLinkId, startOver, isBlocked = isInMiniMode || isInGroup || startsLater)
         if (!cinema.isOver) {
             CinemaPlayer(cinema, isAsleep, container, isFullscreen, setFullscreen, onClose = { playerMediaLinkId.value = null })
             return@PlayerContainer
@@ -1055,6 +1058,14 @@ private fun Player(
                 onShowKeys = { areKeysShown = true },
                 onReportProblem = reportProblem,
                 previews = previews,
+                // Trailers and the like have no page of their own.
+                onCopyLink = mediaItem?.mediaId?.takeUnless { upNextOffer.isBonusFile }?.let { id ->
+                    {
+                        val isCopied = copyText(momentLink(id, lastPosition ?: ZERO))
+                        hint = PlayerHint(if (isCopied) "The link was copied" else "Couldn't copy the link")
+                        openMenu = null
+                    }
+                },
             )
         }
         if (isFindingSubtitles) {
@@ -1163,6 +1174,7 @@ private fun Player(
             onTogglePlayback = togglePlayback,
             position = seeker.target ?: lastPosition ?: resumePosition ?: ZERO,
             duration = duration,
+            speed = speed,
             mediaItem = mediaItem,
             episodes = episodes,
             onPlayEpisode = onPlayEpisode,
@@ -1270,8 +1282,8 @@ private fun NowPlaying(
             (details.seekTime as? Double)?.let { seeker.seekTo(it.seconds) }
         }
         onDispose {
-            session.clear()
-            BrowserTitle.playing = null
+            // The music has already set both when it takes over.
+            if (session.clear()) BrowserTitle.playing = null
         }
     }
     LaunchedEffect(episodes) {

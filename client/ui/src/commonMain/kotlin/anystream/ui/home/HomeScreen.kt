@@ -256,6 +256,7 @@ private fun HomeScreenContent(
             message = model.message,
             onDismiss = model.onMessageShown,
             modifier = modifier.align(Alignment.BottomCenter),
+            onUndo = model.onUndo,
         )
     }
     MediaMenu(

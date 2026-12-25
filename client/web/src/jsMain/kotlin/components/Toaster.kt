@@ -34,9 +34,11 @@ val LocalToaster = compositionLocalOf<Toaster> { error("Toaster not provided") }
 
 typealias ToastLevel = FeedbackLevel
 
+/** Leads to [href], or does something with [onClick]. */
 data class ToastAction(
     val label: String,
-    val href: String,
+    val href: String? = null,
+    val onClick: (() -> Unit)? = null,
 )
 
 data class ToastMessage(
@@ -184,12 +186,24 @@ private fun ToastView(
                 message.detail?.let { detail -> Div({ classes("as-toast-detail") }) { Text(detail) } }
             }
             message.action?.let { action ->
-                A(href = action.href, attrs = {
-                    classes("as-toast-action")
-                    router?.let { navigateOnClick(it, action.href, afterClick = onDismiss) }
-                }) {
-                    Text(action.label)
-                    BiIcon("bi-arrow-right")
+                action.href?.let { href ->
+                    A(href = href, attrs = {
+                        classes("as-toast-action")
+                        router?.let { navigateOnClick(it, href, afterClick = onDismiss) }
+                    }) {
+                        Text(action.label)
+                        BiIcon("bi-arrow-right")
+                    }
+                }
+                action.onClick?.let { runAction ->
+                    Button({
+                        classes("as-toast-action")
+                        attr("type", "button")
+                        onClick {
+                            onDismiss()
+                            runAction()
+                        }
+                    }) { Text(action.label) }
                 }
             }
         }

@@ -25,12 +25,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import anystream.components.LinkedText
 import anystream.components.activity.BiIcon
+import anystream.components.media.EndTime
 import anystream.components.together.TOGETHER_LABEL
 import anystream.libs.VjsPlayer
 import anystream.models.MediaItem
 import anystream.models.MediaMarker
 import anystream.presentation.player.AdjacentEpisodes
 import anystream.presentation.player.PlayNext
+import anystream.presentation.player.playingTimeLeft
 import anystream.util.SEEK_STEP
 import anystream.util.formatProgressAndRuntime
 import anystream.util.formatted
@@ -146,6 +148,7 @@ fun PlaybackControls(
     onTogglePlayback: () -> Unit,
     position: Duration,
     duration: Duration,
+    speed: Float,
     mediaItem: MediaItem?,
     episodes: AdjacentEpisodes,
     onPlayEpisode: (PlayNext) -> Unit,
@@ -169,6 +172,7 @@ fun PlaybackControls(
                 Span({ classes("as-player-time") }) { Text(position.formatted()) }
                 large.seekBar()
                 Span({ classes("as-player-time") }) { Text(if (duration.isPositive()) duration.formatted() else "") }
+                playingTimeLeft(position, duration, speed.toDouble())?.let { Span({ classes("as-player-end") }) { EndTime(it) } }
             }
             Div({ classes("as-player-sound") }) { VolumeControl(player) }
         }

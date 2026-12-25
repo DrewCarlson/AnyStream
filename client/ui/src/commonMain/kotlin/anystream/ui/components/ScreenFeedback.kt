@@ -29,9 +29,12 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
@@ -89,25 +92,35 @@ internal fun RefreshBox(
     )
 }
 
-/** Shows [message] for some seconds. */
+/** Shows [message] for some seconds, longer with a button for [onUndo]. */
 @Composable
 internal fun MessageBar(
     message: String?,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    onUndo: (() -> Unit)? = null,
 ) {
     val hostState = remember { SnackbarHostState() }
     val currentOnDismiss by rememberUpdatedState(onDismiss)
-    LaunchedEffect(message) {
+    val currentOnUndo by rememberUpdatedState(onUndo)
+    val canUndo = onUndo != null
+    LaunchedEffect(message, canUndo) {
         if (message == null) return@LaunchedEffect
-        hostState.showSnackbar(message)
-        currentOnDismiss()
+        val result = if (canUndo) {
+            hostState.showSnackbar(message, actionLabel = "Undo", duration = SnackbarDuration.Long)
+        } else {
+            hostState.showSnackbar(message)
+        }
+        if (result == SnackbarResult.ActionPerformed) currentOnUndo?.invoke() else currentOnDismiss()
     }
     SnackbarHost(hostState, modifier) { data ->
         Snackbar(
             containerColor = colors.surfaceContainerHighest,
             contentColor = Color.White,
             modifier = Modifier.padding(12.dp),
+            action = data.visuals.actionLabel?.let { label ->
+                { TextButton(onClick = data::performAction) { Text(label) } }
+            },
         ) {
             Text(data.visuals.message)
         }

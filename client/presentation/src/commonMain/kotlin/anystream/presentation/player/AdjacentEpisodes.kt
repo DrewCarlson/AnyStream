@@ -84,7 +84,7 @@ suspend fun PlaylistsApiClient.findAdjacentTitles(
     known: AdjacentEpisodes = AdjacentEpisodes(),
 ): AdjacentEpisodes {
     val items = try {
-        get(playlistId).items
+        getPlayedTitles(playlistId)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Throwable) {

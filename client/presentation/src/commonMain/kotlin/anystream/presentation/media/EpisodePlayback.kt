@@ -84,7 +84,9 @@ private fun MediaLookupResponse.findPlayModel(
     val position = playbackState?.let { latest ->
         if (filePositions == null) latest.takeIf { it.mediaLinkId == link.id } else filePositions[link.id]
     }
-    return createPlayModel(link.id, position)
+    val play = createPlayModel(link.id, position)
+    if (play.progress != null) return play
+    return play.copy(timeLeft = streamEncodings[link.id]?.videoDuration()?.takeIf(Duration::isPositive))
 }
 
 private fun SeasonResponse.findFirstEpisode(): UpNext? =

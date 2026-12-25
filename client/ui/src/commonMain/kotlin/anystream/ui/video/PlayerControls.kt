@@ -54,10 +54,12 @@ import androidx.compose.ui.unit.dp
 import anystream.client.cast.CAST_LABEL
 import anystream.models.MediaLinkId
 import anystream.presentation.player.AdjacentEpisodes
+import anystream.presentation.player.playingTimeLeft
 import anystream.ui.theme.Corners
 import anystream.ui.theme.Space
 import anystream.ui.util.TV_MARGIN
 import anystream.ui.util.TV_SIDE_MARGIN
+import anystream.ui.util.endTimeLabel
 import anystream.util.formatted
 import kotlin.time.Duration
 
@@ -272,9 +274,19 @@ internal fun PlayerBottomBar(
                 frameAt = remember(previews) { previews?.let { it::frameAt } },
             )
 
-            Row(Modifier.fillMaxWidth().padding(bottom = Space.xxs)) {
-                TimeLabel(scrubbed?.let(duration::at) ?: progress)
+            val position = scrubbed?.let(duration::at) ?: progress
+            val speed by playerHandle.speedFlow.collectAsState()
+            Row(Modifier.fillMaxWidth().padding(bottom = Space.xxs), verticalAlignment = Alignment.CenterVertically) {
+                TimeLabel(position)
                 Spacer(Modifier.weight(1f))
+                playingTimeLeft(position, duration, speed.toDouble())?.let { timeLeft ->
+                    Text(
+                        text = endTimeLabel(timeLeft),
+                        color = Color.White.copy(alpha = 0.7f),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Spacer(Modifier.weight(1f))
+                }
                 TimeLabel(duration)
             }
 

@@ -54,6 +54,7 @@ import anystream.models.api.EpisodeResponse
 import anystream.models.api.HomeResponse
 import anystream.models.api.MovieResponse
 import anystream.models.api.MoviesResponse
+import anystream.models.api.PlaylistItem
 import anystream.models.api.SearchResponse
 import anystream.models.api.SeasonResponse
 import anystream.models.api.TvShowResponse
@@ -66,8 +67,10 @@ import anystream.service.stream.WatchedStateService
 import anystream.util.CHANGES
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
 import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.get
 import io.ktor.client.request.request
@@ -85,6 +88,7 @@ import io.ktor.server.testing.testApplication
 import io.mockk.mockk
 import org.drewcarlson.ktor.permissions.PermissionAuthorization
 import java.nio.file.FileSystems
+import kotlin.time.Duration.Companion.minutes
 
 class WatchedRoutesTest :
     FunSpec({
@@ -305,6 +309,87 @@ class WatchedRoutesTest :
                 }
                 send(HttpMethod.Put, "/media/open-s1e1/watched") shouldBe HttpStatusCode.NoContent
                 home().nextUp.map { it.upNext.episode.id } shouldBe listOf(id("open-s1e2"))
+            }
+        }
+
+        test("what was removed from the home screen can be brought back once") {
+            watchedTest {
+                listOf("user", "other").forEach { library.addUser(it) }
+                library.addMovie("movie")
+                listOf("open", "next").forEach { library.addShow(it, mapOf(1 to 2)) }
+                listOf("movie", "open-s1e1").forEach { library.addPosition(UserId("user"), id(it)) }
+                send(HttpMethod.Put, "/media/next-s1e1/watched") shouldBe HttpStatusCode.NoContent
+
+                suspend fun home() =
+                    json.decodeFromString<HomeResponse>(read("/home")).run {
+                        currentlyWatching.playbackStates.map { it.metadataId }.toSet() to nextUp.map { it.upNext.episode.id }
+                    }
+
+                val before = home()
+                before shouldBe (setOf(id("movie"), id("open-s1e1")) to listOf(id("next-s1e2")))
+                val titles = listOf("movie", "open", "next")
+                titles.forEach { send(HttpMethod.Put, "/media/$it/progress") shouldBe HttpStatusCode.NotFound }
+                titles.forEach { send(HttpMethod.Delete, "/media/$it/progress") shouldBe HttpStatusCode.NoContent }
+                home() shouldBe (emptySet<MetadataId>() to emptyList<MetadataId>())
+
+                titles.forEach { send(HttpMethod.Put, "/media/$it/progress", "other") shouldBe HttpStatusCode.NotFound }
+                titles.forEach { send(HttpMethod.Put, "/media/$it/progress") shouldBe HttpStatusCode.NoContent }
+                home() shouldBe before
+                send(HttpMethod.Put, "/media/movie/progress") shouldBe HttpStatusCode.NotFound
+            }
+        }
+
+        test("a new position isn't replaced by the one that was removed") {
+            watchedTest {
+                val user = library.addUser("user")
+                val movie = library.addMovie("movie")
+                library.addPosition(user, movie)
+                send(HttpMethod.Delete, "/media/movie/progress") shouldBe HttpStatusCode.NoContent
+                library.addPosition(user, movie, 10.minutes)
+                send(HttpMethod.Put, "/media/movie/progress") shouldBe HttpStatusCode.NoContent
+                PlaybackStatesDao(db).all().map { it.position } shouldBe listOf(10.minutes)
+            }
+        }
+
+        test("all episodes before one are marked, but no specials") {
+            watchedTest {
+                val user = library.addUser("user")
+                library.addMovie("movie")
+                library.addShow("show", mapOf(0 to 2, 1 to 2, 2 to 3))
+                val marks = WatchedMediaDao(db)
+
+                suspend fun watched() =
+                    listOf("s0e1", "s0e2", "s1e1", "s1e2", "s2e1", "s2e2", "s2e3")
+                        .filter { marks.findWatchedAt(user, listOf(id("show-$it"))).isNotEmpty() }
+
+                listOf("movie", "show", "show-s1", "unknown").forEach {
+                    send(HttpMethod.Put, "/media/$it/previous/watched") shouldBe HttpStatusCode.NotFound
+                }
+                send(HttpMethod.Put, "/media/show-s1e1/previous/watched") shouldBe HttpStatusCode.NoContent
+                watched().shouldBeEmpty()
+                send(HttpMethod.Put, "/media/show-s2e2/previous/watched") shouldBe HttpStatusCode.NoContent
+                watched() shouldBe listOf("s1e1", "s1e2", "s2e1")
+                send(HttpMethod.Put, "/media/show-s0e2/previous/watched") shouldBe HttpStatusCode.NoContent
+                watched() shouldBe listOf("s0e1", "s1e1", "s1e2", "s2e1")
+            }
+        }
+
+        test("the episodes of a show are shuffled in an order that stays the same") {
+            watchedTest {
+                library.addUser("user")
+                library.addMovie("movie")
+                library.addShow("show", mapOf(0 to 1, 1 to 20), hasFile = { _, episode -> episode != 3 })
+
+                suspend fun shuffle(seed: Int) =
+                    json.decodeFromString<List<PlaylistItem>>(read("/media/show/shuffle?seed=$seed")).map { it.metadataId.value }
+
+                send(HttpMethod.Get, "/media/movie/shuffle") shouldBe HttpStatusCode.NotFound
+                val inOrder = (1..20).filter { it != 3 }.map { "show-s1e$it" }
+                val shuffled = shuffle(seed = 1)
+                shuffled shouldContainExactlyInAnyOrder inOrder
+                shuffled shouldNotBe inOrder
+                shuffle(seed = 1) shouldBe shuffled
+                shuffle(seed = 2) shouldNotBe shuffled
             }
         }
     })

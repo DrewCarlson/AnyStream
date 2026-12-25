@@ -300,7 +300,7 @@ internal fun ServerRow(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 56.dp)
-            .padding(start = Space.m, end = Space.xxs, top = Space.xs, bottom = Space.xs),
+            .padding(start = Space.m, end = Space.xxs, top = Space.s, bottom = Space.s),
         horizontalArrangement = Arrangement.spacedBy(Space.s),
         verticalAlignment = Alignment.CenterVertically,
     ) {

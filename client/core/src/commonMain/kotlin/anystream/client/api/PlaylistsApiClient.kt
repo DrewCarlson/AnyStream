@@ -18,12 +18,20 @@
 package anystream.client.api
 
 import anystream.models.UserListId
+import anystream.models.api.PlaylistItem
 import anystream.models.api.PlaylistResponse
 import io.ktor.client.request.get
+import io.ktor.client.request.parameter
 
 /** The playlists of the current user with movies and episodes. */
 class PlaylistsApiClient(
     core: AnyStreamApiCore,
 ) : UserPlaylistsApiClient(core, "/api/playlists") {
     suspend fun get(id: UserListId): PlaylistResponse = core.http.get("$path/$id").bodyOrThrow()
+
+    /** What is played one after the other, [id] can also be the one of a [ShuffledShow]. */
+    suspend fun getPlayedTitles(id: UserListId): List<PlaylistItem> = ShuffledShow.parse(id)?.let { getEpisodes(it) } ?: get(id).items
+
+    suspend fun getEpisodes(show: ShuffledShow): List<PlaylistItem> =
+        core.http.get("/api/media/${show.showId.value}/shuffle") { parameter("seed", show.seed) }.bodyOrThrow()
 }

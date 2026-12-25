@@ -117,7 +117,7 @@ MP3 files, can have a gap everywhere. While two tracks are loaded, they count as
 ## Audio and Subtitles
 
 Choose another audio track or subtitles in the options of the player. Your choice is remembered for the movie or the
-whole show. For everything else, set your languages under **Playback** and **Subtitles** in the settings of
+whole show, the player says so there. For everything else, set your languages under **Playback** and **Subtitles** in the settings of
 the web app or in the profile of the other apps: which audio you prefer, and whether subtitles are shown never, only for
 foreign parts, when the audio is in another language, or always.
 
@@ -520,7 +520,7 @@ The same pictures show the chapters of a film: its page has them under **Scenes*
 players list them under **Chapters** in their options. A file needs at least two chapters, and pages show scenes only once
 its pictures exist.
 
-Turn off **Pictures for seeking** in the server settings to stop creating them, existing ones are still used.
+Turn off **Pictures for seeking** in **Settings > Maintenance > All server settings** to stop creating them, existing ones are still used.
 
 ## Skipping Intros and Credits
 

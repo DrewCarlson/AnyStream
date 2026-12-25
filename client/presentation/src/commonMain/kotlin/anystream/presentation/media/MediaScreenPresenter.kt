@@ -42,6 +42,7 @@ import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.Permission
 import anystream.models.RefreshDepth
+import anystream.models.UserListId
 import anystream.models.api.EpisodeResponse
 import anystream.models.api.MediaLookupResponse
 import anystream.models.api.MovieResponse
@@ -78,6 +79,8 @@ data class MediaScreenProps(
     val changes: WatchedChanges,
     val lastLoaded: LastLoaded = LastLoaded(),
     val onPlay: (MediaLinkId) -> Unit = {},
+    /** Plays a title of a playlist or of a shuffled show. */
+    val onPlayFrom: (MediaLinkId, UserListId) -> Unit = { _, _ -> },
     val onDownloadsClicked: () -> Unit = {},
 )
 
@@ -202,6 +205,21 @@ class MediaScreenPresenter(
             }
         }
 
+        val shuffle = rememberShufflePlayer(
+            playlists = client.playlists,
+            onPlay = { file, listId -> if (listId == null) props.onPlay(file) else props.onPlayFrom(file, listId) },
+            onMessage = { feedback = CommandFeedback(it, level = FeedbackLevel.Error) },
+        )
+        val playableShow = (response as? TvShowResponse)?.takeIf { play != null }?.tvShow
+        val markPreviousWatched = {
+            changes.markPreviousWatched(props.mediaId) { isSaved ->
+                feedback = if (isSaved) {
+                    CommandFeedback("Earlier episodes marked as watched", level = FeedbackLevel.Success)
+                } else {
+                    failedFeedback("Couldn't mark the earlier episodes")
+                }
+            }
+        }
         val details = remember(response) { response.toDetails() }
         var isChoosingPlaylist by remember { mutableStateOf(false) }
         val playlistPicker = producePlaylistPicker(
@@ -264,6 +282,9 @@ class MediaScreenPresenter(
             },
             problemForm = produceProblemForm(client, problem, onDismiss = { problem = null }),
             onStartOver = play?.takeIf { canMark }?.run { resumedId?.let { { startOver(it, mediaLinkId) } } },
+            onPlayRandomEpisode = playableShow?.let { { shuffle.playOne(it.id) } },
+            onShuffle = playableShow?.let { { shuffle.playAll(it.id) } },
+            onMarkPreviousWatched = markPreviousWatched.takeIf { canMark && (response as? EpisodeResponse)?.previousEpisode != null },
             onSelectFile = { selectedFile = it },
             scenes = produceScenes(client, play?.mediaLinkId?.takeIf { response is MovieResponse }),
             shareUrl = client.core.serverUrl?.let { "$it/${Routes.Details(details.mediaId).path}" },

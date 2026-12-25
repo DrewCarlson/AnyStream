@@ -43,6 +43,8 @@ import anystream.startOver
 import anystream.state.LocalMediaImageVersions
 import anystream.util.clockTimeAfter
 import anystream.util.findAppLink
+import anystream.util.formatted
+import anystream.util.parseMoment
 import anystream.util.shareLink
 import anystream.util.toAddressQuery
 import anystream.util.tooltip
@@ -71,10 +73,13 @@ internal fun MediaHero(
     val personalRating = model.personalRating
     var isRating by remember { mutableStateOf(false) }
     if (isRating && personalRating != null) RatingDialog(details.title, personalRating, model.onRate, onClose = { isRating = false })
-    val quality = details.response.streamEncodings[play?.mediaLinkId]
+    val badges = model.details.files
+        .find { it.id == play?.mediaLinkId }
+        ?.badges
         .orEmpty()
-        .video()
-        ?.quality()
+    // From a link to a moment of it.
+    val moment = remember(details.item.mediaId) { parseMoment(window.location.search) }
+        ?.takeIf { it < (details.runtime ?: Duration.INFINITE) }
     val isVideo = details.response is MovieResponse || details.response is EpisodeResponse
     Section({ classes("as-media-hero", "is-title") }) {
         MediaBackButton()
@@ -94,7 +99,7 @@ internal fun MediaHero(
                             Text(it)
                         }
                     }
-                    quality?.let { Span { Text(it) } }
+                    if (badges.isNotEmpty()) Span { Span({ classes("as-media-badges") }) { badges.forEach { Span { Text(it) } } } }
                     if (isVideo && play != null && play.remaining == null) details.runtime?.let { Span { EndTime(it) } }
                 }
                 if (details.item.genres.isNotEmpty()) {
@@ -105,14 +110,17 @@ internal fun MediaHero(
                 play?.let { ResumeLine(it) }
                 if (play == null) P({ classes("as-media-availability") }) { Text("There is no file to play in your library.") }
                 Div({ classes("as-media-actions") }) {
+                    val linked = moment?.takeIf { isVideo }
                     if (play != null) {
                         Button({
                             classes("as-media-play")
                             type(ButtonType.Button)
-                            onClick { playerMediaLinkId.value = play.mediaLinkId }
+                            onClick {
+                                if (linked == null) playerMediaLinkId.value = play.mediaLinkId else startOver(play.mediaLinkId, linked)
+                            }
                         }) {
                             MediaIcon("play-fill")
-                            Text(play.label)
+                            Text(if (linked == null) play.label else "Play from ${linked.formatted()}")
                         }
                     }
                     model.isInWatchlist?.let { isInWatchlist ->
@@ -143,7 +151,7 @@ internal fun MediaHero(
                             tooltip("Watch the trailer on YouTube")
                         }) { MediaIcon("film") }
                     }
-                    MoreMenu(details, model, play, onEditDetails, onEditArtwork)
+                    MoreMenu(details, model, play, linked != null, onEditDetails, onEditArtwork)
                 }
                 val files = details.response.mediaLinks.filter { it.canPlay() }
                 if (isVideo && play != null && files.size > 1) VersionSelect(details, files, play.mediaLinkId, onSelectFile)
@@ -253,6 +261,8 @@ private fun MoreMenu(
     details: MediaDetails,
     model: MediaScreenModel.Loaded,
     play: PlayModel?,
+    /** The button of the page starts somewhere else than [play]. */
+    hasOtherPlay: Boolean,
     onEditDetails: () -> Unit,
     onEditArtwork: () -> Unit,
 ) {
@@ -260,12 +270,20 @@ private fun MoreMenu(
     val toaster = LocalToaster.current
     val onPlayTogether = play?.let { togetherAction(PlayOffer(it.mediaLinkId)) }
     val playing = listOfNotNull(
+        play?.takeIf { hasOtherPlay }?.let {
+            ContextMenuItem.action(it.label, icon = "bi-play") { playerMediaLinkId.value = it.mediaLinkId }
+        },
         play?.takeIf { it.progress != null }?.let {
             ContextMenuItem.action("Start over", icon = "bi-arrow-counterclockwise") { startOver(it.mediaLinkId) }
         },
+        model.onPlayRandomEpisode?.let { ContextMenuItem.action("Play a random episode", icon = "bi-dice-5", onClick = it) },
+        model.onShuffle?.let { ContextMenuItem.action("Shuffle episodes", icon = "bi-shuffle", onClick = it) },
         onPlayTogether?.let { ContextMenuItem.action("Play on a device or together", icon = "bi-display", onClick = it) },
     )
     val lists = listOfNotNull(
+        model.onMarkPreviousWatched?.let {
+            ContextMenuItem.action("Mark all before this as watched", icon = "bi-check-all", onClick = it)
+        },
         ContextMenuItem.action("Add to playlist", icon = PLAYLIST_ICON, onClick = model.onAddToPlaylist),
         model.onAddToCollection?.let { ContextMenuItem.action("Add to collection", icon = COLLECTION_ICON, onClick = it) },
         model.follow?.let { follow ->
@@ -308,7 +326,7 @@ private fun hasTouchScreen(): Boolean = window.matchMedia("(pointer: coarse)").m
 
 /** When [duration] is over if it starts now. */
 @Composable
-private fun EndTime(duration: Duration) {
+internal fun EndTime(duration: Duration) {
     val time by produceState(clockTimeAfter(duration), duration) {
         while (true) {
             value = clockTimeAfter(duration)

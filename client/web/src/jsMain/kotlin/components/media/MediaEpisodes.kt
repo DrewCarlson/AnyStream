@@ -38,6 +38,7 @@ import anystream.models.api.EpisodeResponse
 import anystream.models.api.SeasonResponse
 import anystream.models.asFriendlyString
 import anystream.playerMediaLinkId
+import anystream.presentation.media.timeLabel
 import anystream.state.WatchStates
 import anystream.util.formatReleaseDate
 import org.jetbrains.compose.web.attributes.ButtonType
@@ -145,6 +146,7 @@ private fun SeasonResponse.summary(states: WatchStates): String {
     val playable = episodes.filter { mediaLinkMap[it.id]?.canPlay() == true }
     val unwatched = playable.count { states[it.id]?.isWatched != true }
     val missing = episodes.size - playable.size
+    val current = episodes.mapNotNull { episode -> states[episode.id]?.let { episode.id to it } }.toMap()
     return listOfNotNull(
         count(episodes.size, "episode"),
         when {
@@ -153,6 +155,7 @@ private fun SeasonResponse.summary(states: WatchStates): String {
             unwatched < playable.size -> "$unwatched unwatched"
             else -> null
         },
+        timeLabel(current),
         "$missing not in your library".takeIf { missing > 0 },
     ).joinToString(" · ")
 }

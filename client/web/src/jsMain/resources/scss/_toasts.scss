@@ -61,6 +61,7 @@
   text-decoration: none;
   &:hover { color: white; text-decoration: underline; }
 }
+button.as-toast-action { border: 0; background: none; }
 .as-toast-dismiss {
   display: flex;
   justify-content: center;

@@ -18,6 +18,7 @@
 package anystream.presentation
 
 import anystream.client.json
+import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.Movie
 import anystream.models.UserMediaState
@@ -43,7 +44,9 @@ import anystream.presentation.media.MediaCardAction
 import anystream.presentation.media.MediaCardAction.RemoveFromWatching
 import anystream.presentation.media.MediaCardAction.SetInWatchlist
 import anystream.presentation.media.MediaCardAction.SetWatched
+import anystream.presentation.media.MediaCardAction.StartOver
 import anystream.presentation.media.MediaCardModel
+import anystream.presentation.media.WatchedChanges
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
@@ -52,6 +55,8 @@ import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.ktor.http.HttpMethod
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
@@ -125,6 +130,7 @@ class HomeScreenPresenterTest :
                 started.remaining shouldBe 30.minutes
                 started.actions shouldContainExactly listOf(
                     MediaCardAction.Play(link(current).id, "Resume"),
+                    StartOver(current.id, link(current).id, isWatched = false),
                     MediaCardAction.Open(currentShow.id, "Go to show"),
                     MediaCardAction.Open(current.id, "Go to episode"),
                     SetWatched(current.id, true),
@@ -327,6 +333,40 @@ class HomeScreenPresenterTest :
                 undone.onMessageShown()
                 models.awaitModel<HomeScreenModel.Loaded> { it.message == null }
             }
+        }
+
+        test("what was removed can be brought back") {
+            val server = FakeServer().apply { answerHome(home()) }
+            server.bodies["/api/media/next/progress"] = { "" }
+            val presenter = HomeScreenPresenter(server.client())
+            val props = HomeScreenProps(server.changes())
+            present({ presenter.model(props) }) { models ->
+                val loaded = models.awaitModel<HomeScreenModel.Loaded>()
+                loaded.onUndo.shouldBeNull()
+                loaded.onChange(RemoveFromWatching(nextShow.id, ""))
+                val removed = models.awaitModel<HomeScreenModel.Loaded> { it.onUndo != null }
+                removed.message shouldBe "Removed from Continue watching."
+                removed.onUndo.shouldNotBeNull()()
+                models.awaitModel<HomeScreenModel.Loaded> { it.message == null && it.cards("Continue watching").size == 2 }
+            }
+            server.requests.filter { it.url.encodedPath == "/api/media/next/progress" }.map { it.method } shouldContainExactly
+                listOf(HttpMethod.Delete, HttpMethod.Put)
+        }
+
+        test("starting over forgets the position before it plays") {
+            val server = FakeServer().apply { answerHome(home()) }
+            val path = "/api/media/${current.id.value}/watched"
+            val played = mutableListOf<MediaLinkId>()
+            val changes = WatchedChanges(server.client(), CoroutineScope(Dispatchers.Unconfined), onPlay = { played += it })
+            val action = StartOver(current.id, link(current).id, isWatched = false)
+
+            changes.submit(action)
+            played.shouldBeEmpty()
+            changes.message shouldBe "Couldn't start over."
+            server.bodies[path] = { "" }
+            changes.submit(action)
+            played shouldContainExactly listOf(link(current).id)
+            server.requests.last { it.url.encodedPath == path }.method shouldBe HttpMethod.Delete
         }
 
         test("the rows are in the order of the user, without hidden ones") {

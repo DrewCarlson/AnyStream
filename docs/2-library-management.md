@@ -256,8 +256,8 @@ Comics that start again with number 1 need the year, or both runs become one tit
 
 ### Details of Books from the Internet
 
-What the files of books and audiobooks don't tell comes from [Open Library](https://openlibrary.org): the description,
-genres, the year and a cover. The page of a book also has a picture and biography of its authors. Files always win, and
+Turn on **Look up books online** in **Settings > Maintenance > All server settings** to get what the files of books and
+audiobooks don't tell from [Open Library](https://openlibrary.org): the description, genres, the year and a cover. The page of a book also has a picture and biography of its authors. Files always win, and
 comics are not looked up.
 
 - **Finding a book** needs its ISBN, or a title and author that fit exactly. EPUB files and some audiobooks have an ISBN,
@@ -265,7 +265,7 @@ comics are not looked up.
 - **It takes a while**: five books are looked up in a minute, new ones first. They are asked for again after half a year,
   or a month when nothing was found, and when their title or author changes.
 - **Refresh details** in the menu of a book, in the browser and for those who manage the libraries, does it at once.
-- **Turn off** "Look up books online" in the server settings to ask nobody. What was found stays.
+- **Turned off** again, nobody is asked, and what was found stays.
 
 Open Library gets the ISBN, title and author of a book, and nothing about you or your server but its address.
 
@@ -503,11 +503,13 @@ details change. This needs folders that AnyStream may write to, they are often m
 
 Every user has their own watched state. A title is marked as watched when you finish it, and movies, episodes, seasons
 and whole shows can be marked as watched or unwatched in their menu or on their page. Marking a show leaves its specials
-alone, they don't count as unwatched either.
+alone, they don't count as unwatched either. "Mark all before this as watched" in the **More** menu of an episode does it for
+every earlier episode of the show.
 
 The home screen lists what you started and the following episodes of your shows under "Continue watching", what you
 watched last comes first. A title can be removed from it without changing what you have watched, a show returns once you
-watch something of it again. The player shows the same list [when the credits start](6-streaming.md#playback-state).
+watch something of it again. "Undo" brings it back with its position, for some seconds after you removed it. "Start over" in the
+menu of a title plays it from the beginning. The player shows the same list [when the credits start](6-streaming.md#playback-state).
 
 ## Changing Several Titles
 
@@ -549,6 +551,15 @@ while nothing in it can be played, for example when its smart collection is empt
 "Play a random title" in a library plays something that you haven't watched and that matches the current filters. Of a show
 it plays the next episode.
 
+The **More** menu of a show has "Play a random episode", which goes on with the episode after it, and "Shuffle episodes",
+which goes on with other random episodes until all were played. Both leave out specials and include what you have watched.
+
+## Title Pages
+
+The page of a movie or episode shows the resolution, HDR and surround sound of the file that is played, and when it would end if
+you started now. A season shows how long all of its episodes take and how much of that is left, once the length of every
+file is known.
+
 ## Watchlist
 
 "Add to watchlist" (the bookmark) on the page of a movie or show remembers it for later. The home screen lists these titles with the
@@ -564,7 +575,7 @@ playlist only once. The web client lists the playlists in its menu, the apps lis
 The menu of a title in a playlist moves it up, down or to an end, or removes it. "Play" continues with the first title
 that you haven't watched, and the player then goes on with the next title of the playlist instead of the next episode.
 Titles whose files are missing keep their place and are skipped. When you change a playlist while it is playing, the
-player notices it near the end of the current title. Music has [playlists of its own](#music-1).
+player notices it near the end of the current title. Music has [playlists of its own](#music_1).
 
 ### Sharing Playlists
 

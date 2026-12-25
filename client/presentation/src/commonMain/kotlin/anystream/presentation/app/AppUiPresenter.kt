@@ -214,7 +214,7 @@ class AppUiPresenter(
         val audiobookSessions = remember(userId) { AudiobookSessions() }
         val bookSessions = remember(userId) { BookLibrarySessions(client.librarySelections, userId) }
         val scope = rememberCoroutineScope()
-        val changes = remember(userId) { WatchedChanges(client, scope) }
+        val changes = remember(userId) { WatchedChanges(client, scope, onPlay = { router.pushRoute(Routes.Player(it)) }) }
         // A player tells its last position after the screen below it is back.
         LaunchedEffect(changes) { downloads?.positionsSent?.collect { changes.reload() } }
 
@@ -414,6 +414,7 @@ class AppUiPresenter(
                         changes = changes,
                         lastLoaded = lastLoaded,
                         onPlay = { router.pushRoute(Routes.Player(it)) },
+                        onPlayFrom = { file, listId -> router.pushRoute(Routes.Player(file, listId)) },
                         onDownloadsClicked = { router.pushRoute(Routes.Downloads) },
                     ),
                 )
@@ -539,7 +540,7 @@ class AppUiPresenter(
 
             Routes.Podcasts -> {
                 podcastsScreenPresenter.model(
-                    PodcastsScreenProps(lastLoaded, onSubscribed = { router.pushRoute(Routes.Podcast(it)) }),
+                    PodcastsScreenProps(lastLoaded, onSubscribe = { router.pushRoute(Routes.Podcast(it)) }),
                 )
             }
 

@@ -50,8 +50,10 @@ sealed interface HomeScreenModel : ScreenModel {
         val isRefreshing: Boolean = false,
         val onRefresh: () -> Unit = {},
         val onChange: (MediaCardAction.Change) -> Unit = {},
-        /** Something that failed and was undone. */
+        /** Something that failed and was undone, or that was removed. */
         val message: String? = null,
+        /** Takes back what [message] tells, null when that isn't possible. */
+        val onUndo: (() -> Unit)? = null,
         val onMessageShown: () -> Unit = {},
     ) : HomeScreenModel
 

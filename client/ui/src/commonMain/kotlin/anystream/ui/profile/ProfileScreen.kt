@@ -160,7 +160,8 @@ private fun UserHeader(model: ProfileScreenModel) {
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.semantics { heading() },
             )
-            listOfNotNull(model.user?.takeUnless { it.isManaged }?.username, model.serverUrl).forEach { detail ->
+            val username = model.user?.takeUnless { it.isManaged || it.username == it.displayName }?.username
+            listOfNotNull(username, model.serverUrl).forEach { detail ->
                 Text(
                     text = detail,
                     style = MaterialTheme.typography.bodySmall,

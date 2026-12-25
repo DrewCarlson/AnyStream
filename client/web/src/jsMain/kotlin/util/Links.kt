@@ -51,14 +51,29 @@ internal fun shareLink(
     }
 }
 
-/** Servers without HTTPS don't get the newer clipboard API. */
 internal fun copyLink(
     url: String,
     toaster: Toaster,
 ) {
+    if (copyText(url)) {
+        toaster.show(
+            "The link was copied",
+            ToastLevel.Success,
+        )
+    } else {
+        toaster.show("Couldn't copy the link", ToastLevel.Warning, url)
+    }
+}
+
+/**
+ * Servers without HTTPS don't get the newer clipboard API.
+ *
+ * @return whether it worked.
+ */
+internal fun copyText(text: String): Boolean {
     val focused = document.activeElement as? HTMLElement
     val field = document.createElement("input") as HTMLInputElement
-    field.value = url
+    field.value = text
     field.readOnly = true
     field.style.position = "fixed"
     field.style.opacity = "0"
@@ -67,14 +82,7 @@ internal fun copyLink(
     val isCopied = document.execCommand("copy")
     field.remove()
     focused?.focus()
-    if (isCopied) {
-        toaster.show(
-            "The link was copied",
-            ToastLevel.Success,
-        )
-    } else {
-        toaster.show("Couldn't copy the link", ToastLevel.Warning, url)
-    }
+    return isCopied
 }
 
 /** Opens a page of a title in the app, with the group that the address invites to. Null for other pages. */

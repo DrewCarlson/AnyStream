@@ -90,6 +90,7 @@ import anystream.ui.login.OutlineTextField
 import anystream.ui.music.Cover
 import anystream.ui.music.CoverGrid
 import anystream.ui.music.CoverHeader
+import anystream.ui.music.EmptyCover
 import anystream.ui.music.LoadingCovers
 import anystream.ui.music.MusicDetails
 import anystream.ui.theme.Corners
@@ -260,10 +261,17 @@ private fun PodcastHeader(
 ) {
     val podcast = content.podcast
     var isLeaving by rememberSaveable { mutableStateOf(false) }
-    CoverHeader(podcast.coverId, podcast.title) { textAlign ->
+    CoverHeader(podcast.coverId, podcast.title, emptyIcon = Icons.Rounded.Podcasts) { textAlign ->
         podcast.author?.let { Text(it, style = MaterialTheme.typography.titleMedium, textAlign = textAlign) }
         content.description?.let {
-            Text(it, style = MaterialTheme.typography.bodyMedium, textAlign = textAlign, maxLines = 6, overflow = TextOverflow.Ellipsis)
+            Text(
+                text = it,
+                style = MaterialTheme.typography.bodyMedium,
+                textAlign = textAlign,
+                maxLines = 6,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(vertical = Space.xs),
+            )
         }
         when {
             content.hasFailed -> "The server couldn't load this podcast lately, so new episodes can be missing."
@@ -315,7 +323,14 @@ private fun EpisodeRow(
             horizontalArrangement = Arrangement.spacedBy(Space.s),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (showsPodcast) Cover(episode.podcast.coverId, Modifier.size(56.dp))
+            if (showsPodcast) {
+                val coverId = episode.podcast.coverId
+                if (coverId == null) {
+                    EmptyCover(Icons.Rounded.Podcasts, Modifier.size(56.dp))
+                } else {
+                    Cover(coverId, Modifier.size(56.dp))
+                }
+            }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.xxs)) {
                 Text(
                     text = episode.title,

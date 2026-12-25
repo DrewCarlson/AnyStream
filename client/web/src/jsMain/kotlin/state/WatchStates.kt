@@ -29,6 +29,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import anystream.LocalAnyStreamClient
 import anystream.components.LocalToaster
+import anystream.components.ToastAction
 import anystream.components.ToastLevel
 import anystream.components.media.count
 import anystream.models.MetadataId
@@ -55,6 +56,9 @@ internal class WatchStates(
     private val onFailed: (message: String) -> Unit,
     /** The server knows the counts of the show and what comes next, so the screen should load again. */
     private val onChanged: () -> Unit,
+    private val sendRestore: suspend (MetadataId) -> Unit = {},
+    /** Offers to undo a removal. */
+    private val onRemoved: (title: String, undo: () -> Unit) -> Unit = { _, _ -> },
 ) {
     private var saved by mutableStateOf(emptyMap<MetadataId, UserMediaState>())
     private val changes = mutableStateMapOf<MetadataId, UserMediaState>()
@@ -130,6 +134,17 @@ internal class WatchStates(
         val state = (this[id] ?: UserMediaState()).copy(progress = null)
         change(mapOf(id to state), { "Couldn't remove $title" }) {
             sendRemoval(id)
+            onRemoved(title) { restoreToWatching(id, title) }
+            emptySet()
+        }
+    }
+
+    private fun restoreToWatching(
+        id: MetadataId,
+        title: String,
+    ) {
+        change(mapOf(id to (this[id] ?: UserMediaState())), { "Couldn't bring $title back" }) {
+            sendRestore(id)
             emptySet()
         }
     }
@@ -178,6 +193,10 @@ internal fun rememberWatchStates(
             sendRemoval = client.library::removeFromWatching,
             onFailed = { toaster.show(it, ToastLevel.Error, "Check your connection and try again.") },
             onChanged = { currentOnChanged() },
+            sendRestore = client.library::restoreToWatching,
+            onRemoved = { title, undo ->
+                toaster.show("Removed from Continue watching", detail = title, action = ToastAction("Undo", onClick = undo))
+            },
         ).apply { update(states) }
     }
     DisposableEffect(watchStates, states) {

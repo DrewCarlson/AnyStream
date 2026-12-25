@@ -24,6 +24,7 @@ import anystream.di.ServerScope
 import anystream.models.MetadataId
 import anystream.models.Permission
 import anystream.models.RemoteId
+import anystream.models.UserId
 import anystream.models.api.*
 import anystream.service.stream.WatchedStateService
 import anystream.util.contentAccess
@@ -38,6 +39,7 @@ import io.ktor.server.auth.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import org.drewcarlson.ktor.permissions.withAnyPermission
+import kotlin.random.Random
 
 @SingleIn(ServerScope::class)
 @ContributesIntoSet(
@@ -59,7 +61,14 @@ class MediaRoutes(
                         get { getMedia() }
                         put("/watched") { setWatched(isWatched = true) }
                         delete("/watched") { setWatched(isWatched = false) }
+                        put("/previous/watched") {
+                            respondDone(watchedStateService.setPreviousWatched(userId(), metadataId(), contentAccess(userAccessDao)))
+                        }
                         delete("/progress") { removeFromWatching() }
+                        put("/progress") {
+                            respondDone(watchedStateService.restoreToWatching(userId(), metadataId(), contentAccess(userAccessDao)))
+                        }
+                        get("/shuffle") { getShuffledEpisodes() }
                     }
                 }
             }
@@ -99,15 +108,22 @@ class MediaRoutes(
         }
     }
 
-    suspend fun RoutingContext.setWatched(isWatched: Boolean) {
-        val metadataId = MetadataId(call.parameters["metadataId"]!!)
-        val isKnown = watchedStateService.setWatched(checkNotNull(currentUserId()), metadataId, contentAccess(userAccessDao), isWatched)
-        call.respond(if (isKnown) NoContent else NotFound)
+    /** The first one is a random episode, the others are played after it. */
+    private suspend fun RoutingContext.getShuffledEpisodes() {
+        val seed = call.request.queryParameters["seed"]?.toIntOrNull() ?: Random.nextInt()
+        val episodes = queries.findShuffledEpisodes(metadataId(), seed, contentAccess(userAccessDao), userId())
+        if (episodes == null) call.respond(NotFound) else call.respond(episodes)
     }
 
-    suspend fun RoutingContext.removeFromWatching() {
-        val metadataId = MetadataId(call.parameters["metadataId"]!!)
-        val isKnown = watchedStateService.removeFromWatching(checkNotNull(currentUserId()), metadataId, contentAccess(userAccessDao))
-        call.respond(if (isKnown) NoContent else NotFound)
-    }
+    suspend fun RoutingContext.setWatched(isWatched: Boolean) =
+        respondDone(watchedStateService.setWatched(userId(), metadataId(), contentAccess(userAccessDao), isWatched))
+
+    suspend fun RoutingContext.removeFromWatching() =
+        respondDone(watchedStateService.removeFromWatching(userId(), metadataId(), contentAccess(userAccessDao)))
+
+    private suspend fun RoutingContext.respondDone(isKnown: Boolean) = call.respond(if (isKnown) NoContent else NotFound)
+
+    private fun RoutingContext.userId(): UserId = checkNotNull(currentUserId())
+
+    private fun RoutingContext.metadataId() = MetadataId(call.parameters["metadataId"]!!)
 }

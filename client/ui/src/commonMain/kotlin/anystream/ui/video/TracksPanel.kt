@@ -76,6 +76,7 @@ import anystream.client.PlayerTracks.SubtitleStatus
 import anystream.models.VideoQuality
 import anystream.presentation.player.BURNED_SUBTITLES
 import anystream.presentation.player.PLAYBACK_SPEEDS
+import anystream.presentation.player.REMEMBERED_TRACKS_NOTE
 import anystream.presentation.player.SleepTime
 import anystream.presentation.player.SleepTimer
 import anystream.presentation.player.detail
@@ -182,6 +183,14 @@ internal fun TracksPanel(
             modifier = panel.pointerInput(Unit) { detectTapGestures {} }.padding(Space.s),
         ) {
             PanelHeader(onClose.takeUnless { takesFocus })
+            if (tracks.audio.size > 1 || tracks.subtitles.isNotEmpty()) {
+                Text(
+                    text = REMEMBERED_TRACKS_NOTE,
+                    color = Color.White.copy(alpha = 0.7f),
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(horizontal = Space.s),
+                )
+            }
             val columnSpacing = Arrangement.spacedBy(Space.s)
             if (hasTracks && this@BoxWithConstraints.maxWidth >= COLUMNS_WIDTH) {
                 Row(Modifier.weight(1f, fill = false), horizontalArrangement = columnSpacing) {

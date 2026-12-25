@@ -18,6 +18,7 @@
 package anystream.screens
 
 import anystream.client.PlayerTracks
+import anystream.models.AudioTrack
 import anystream.models.MediaMarker
 import anystream.models.MediaMarkerType
 import anystream.models.PlaybackLimits
@@ -26,6 +27,7 @@ import anystream.models.SubtitleTrack
 import anystream.models.VideoQuality
 import anystream.presentation.player.BURNED_SUBTITLES
 import anystream.presentation.player.PLAYBACK_SPEEDS
+import anystream.presentation.player.REMEMBERED_TRACKS_NOTE
 import anystream.presentation.player.SleepTime
 import anystream.presentation.player.SleepTimer
 import kotlinx.browser.document
@@ -64,6 +66,8 @@ class PlayerMenuTest {
     private val openedMenus = mutableListOf<PlayerMenu>()
     private var keysShown = 0
     private var problems = 0
+    private var canCopyLink = false
+    private var copies = 0
 
     private fun render(
         menu: PlayerMenu,
@@ -98,6 +102,7 @@ class PlayerMenuTest {
                 onFindSubtitles = { finds++ },
                 onShowKeys = { keysShown++ },
                 onReportProblem = { problems++ },
+                onCopyLink = if (canCopyLink) ({ copies++ }) else null,
             )
         }
         return root
@@ -229,6 +234,23 @@ class PlayerMenuTest {
         assertEquals("30 minutesPauses in 12 min", times.checked())
         times.forEach { it.click() }
         assertEquals(listOf(null) + SleepTime.entries, chosenSleepTimes)
+    }
+
+    @Test
+    fun onlyTitlesWithAPageHaveALinkToTheMoment() {
+        fun button() = render(PlayerMenu.SETTINGS).querySelectorAll("button").asList().find { it.textContent == "Copy link to this moment" }
+        assertEquals(null, button())
+        canCopyLink = true
+        (button() as HTMLElement).click()
+        assertEquals(1, copies)
+    }
+
+    @Test
+    fun tellsThatTheChoiceOfTracksIsRemembered() {
+        val single = PlayerTracks.State(audio = listOf(AudioTrack(0, "aac")))
+        val tracks = PlayerTracks.State(audio = listOf(AudioTrack(0, "aac"), AudioTrack(1, "ac3")))
+        assertFalse(REMEMBERED_TRACKS_NOTE in render(PlayerMenu.TRACKS, tracks = single).textContent.orEmpty())
+        assertContains(render(PlayerMenu.TRACKS, tracks = tracks).textContent.orEmpty(), REMEMBERED_TRACKS_NOTE)
     }
 
     @Test

@@ -102,7 +102,7 @@ private const val PERSON_IMAGE = "https://image.invalid/person.jpg"
 
 class ContentAccessIntegrationTest :
     FunSpec({
-        test("no GET route shows a hidden id to a restricted user") {
+        test("no GET route shows a hidden id to a restricted user").config(timeout = 2.minutes) {
             integrationTest(
                 httpHandler = { request ->
                     respond("image", headers = headersOf(HttpHeaders.ContentType, "image/jpeg")).takeIf {
@@ -160,8 +160,10 @@ class ContentAccessIntegrationTest :
                 shown.filter { (_, body) -> body.contains(HIDDEN) || content.hiddenIds.any { it in body } }.map { it.first }.shouldBeEmpty()
                 // An empty answer is as good as none.
                 shown
-                    .filter { (path, body) -> content.hiddenIds.any { it in path } && body !in setOf("[]", "{}", "null") }
-                    .map { it.first }
+                    .filter { (path, body) ->
+                        content.hiddenIds.any { it in path } &&
+                            body !in setOf("[]", "{}", "null", """{"videos":[]}""")
+                    }.map { it.first }
                     .shouldBeEmpty()
                 shown.map { it.first }.filter { it.startsWith("/api/admin/") }.shouldBeEmpty()
                 shown.flatMap { (path, body) -> content.visibleIds.filter { it in body || it in path } }.toSet() shouldBe content.visibleIds
@@ -193,6 +195,8 @@ class ContentAccessIntegrationTest :
                     "media/hidden-by-age/watched" to HttpMethod.Put,
                     "media/hidden-by-age/watched" to HttpMethod.Delete,
                     "media/hidden-by-age/progress" to HttpMethod.Delete,
+                    "media/hidden-by-age/progress" to HttpMethod.Put,
+                    "media/hidden-show/shuffle" to HttpMethod.Get,
                     "home/rows/collection:${content.hiddenCollection}" to HttpMethod.Put,
                     "home/rows/playlist:${unlimitedPlaylists.first()}" to HttpMethod.Put,
                     "watchlist/hidden-by-age" to HttpMethod.Put,

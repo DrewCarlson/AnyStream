@@ -231,11 +231,13 @@ class MediaDetailsModelTest :
             val (first, second) = details.files
             first.label shouldBe "4K HDR · HEVC · 12.4 GB"
             first.resolution shouldBe "4K HDR"
+            first.badges shouldContainExactly listOf("4K", "HDR", "5.1")
             first.video shouldContainExactly listOf("HEVC · 3840×1600 · HDR")
             first.audio.single() shouldBe "English · 5.1 Dolby Digital Plus"
             first.subtitles shouldContainExactly listOf("German")
             second.label shouldBe "b.mp4"
             second.resolution.shouldBeNull()
+            second.badges.shouldBeEmpty()
         }
 
         test("a page is named after its title, season or episode") {

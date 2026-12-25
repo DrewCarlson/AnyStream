@@ -268,10 +268,12 @@ internal fun WatchStates.cardMenu(
     title: String,
     watchingId: MetadataId? = null,
     listName: String = "",
+    onStartOver: (() -> Unit)? = null,
     onOpenShow: (() -> Unit)? = null,
 ): List<ContextMenuItem> =
     buildList {
         val state = get(id)
+        if (onStartOver != null) add(ContextMenuItem.action("Start over", icon = "bi-arrow-counterclockwise", onClick = onStartOver))
         if (state != null) {
             if (!state.isWatched) {
                 add(ContextMenuItem.action("Mark as watched", icon = "bi-check-circle") { setWatched(id, title, true) })

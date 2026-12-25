@@ -18,6 +18,7 @@
 package anystream.presentation.media
 
 import anystream.client.json
+import anystream.models.Episode
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.UserMediaState
@@ -258,6 +259,32 @@ class WatchedChangesTest :
                 server.titleIs(response)
                 server.openTitle { it.awaitModel<MediaScreenModel.Loaded>().isInWatchlist.shouldBeNull() }
             }
+        }
+
+        test("the episodes before one are marked by the server") {
+            val server = FakeServer()
+            val episode = episode(1, 2)
+
+            fun response(previous: Episode?) =
+                EpisodeResponse(
+                    episode = episode,
+                    show = show("show"),
+                    mediaLinks = listOf(link(episode)),
+                    previousEpisode = previous,
+                    userStates = mapOf(episode.id to UserMediaState()),
+                )
+            server.titleIs(response(previous = null))
+            server.openTitle { it.awaitModel<MediaScreenModel.Loaded>().onMarkPreviousWatched.shouldBeNull() }
+
+            server.titleIs(response(previous = episode(1, 1)))
+            server.openTitle { models ->
+                models.awaitModel<MediaScreenModel.Loaded>().onMarkPreviousWatched.shouldNotBeNull()()
+                models.awaitModel<MediaScreenModel.Loaded> { it.feedback?.title == "Couldn't mark the earlier episodes" }
+                server.bodies["/api/media/id/previous/watched"] = { "" }
+                models.awaitModel<MediaScreenModel.Loaded>().onMarkPreviousWatched.shouldNotBeNull()()
+                models.awaitModel<MediaScreenModel.Loaded> { it.feedback?.title == "Earlier episodes marked as watched" }
+            }
+            server.marks().toSet() shouldBe setOf("PUT /api/media/id/previous/watched")
         }
 
         test("older servers offer neither marks nor starting over") {

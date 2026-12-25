@@ -26,6 +26,7 @@ import anystream.models.api.*
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import org.jooq.DSLContext
+import kotlin.random.Random
 import kotlin.time.Duration
 
 /** SQLite limits the variables of a query. */
@@ -506,6 +507,32 @@ class MetadataDbQueries(
             items = items.map { PlaylistItem(it.metadataId, it.title, it.episode, it.year, files[it.metadataId]?.id) },
             userStates = userMediaStateQueries.findStates(userId, access, titles = ids),
         )
+    }
+
+    /**
+     * The regular episodes of a show that can be played, in an order that is always the same for a [seed]. Episodes that are
+     * added later don't change the order of the others.
+     *
+     * @return null for anything else than a show that the user can see.
+     */
+    suspend fun findShuffledEpisodes(
+        showId: MetadataId,
+        seed: Int,
+        access: ContentAccess,
+        userId: UserId?,
+    ): List<PlaylistItem>? {
+        if (metadataDao.findType(showId, access) != MediaType.TV_SHOW) return null
+        val items = playlistDao.findItemsOf(listOf(showId), access)
+        val files = findFirstFiles(items.map(PlaylistItem::metadataId), access, userId)
+        return items
+            .sortedBy {
+                Random(
+                    seed.toLong() shl 32 or it.metadataId.value
+                        .hashCode()
+                        .toUInt()
+                        .toLong(),
+                ).nextLong()
+            }.map { PlaylistItem(it.metadataId, it.title, it.episode, it.year, files[it.metadataId]?.id) }
     }
 
     /** What is played of each of the movies and episodes [ids] that has a file. */

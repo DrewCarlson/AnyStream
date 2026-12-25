@@ -92,6 +92,11 @@ sealed interface MediaScreenModel : ScreenModel {
         val problemForm: ProblemFormModel? = null,
         /** Plays from the beginning, null when it would do that anyway. */
         val onStartOver: (() -> Unit)? = null,
+        /** Play the episodes of a show by chance, null for other titles. */
+        val onPlayRandomEpisode: (() -> Unit)? = null,
+        val onShuffle: (() -> Unit)? = null,
+        /** Marks all episodes before this one, null when there are none or the server can't. */
+        val onMarkPreviousWatched: (() -> Unit)? = null,
         /** Choose the file to play. */
         val onSelectFile: (MediaLinkId) -> Unit = {},
         /** The address of this title in the web client, for everyone who can use the server. */
@@ -118,6 +123,8 @@ data class PlayModel(
     val remaining: Duration?,
     /** The movie or episode that continues where it was left, null when it starts at the beginning. */
     val resumedId: MetadataId? = null,
+    /** How long it takes from the position, or all of it. Null when that isn't known. */
+    val timeLeft: Duration? = remaining,
 )
 
 data class EpisodeModel(

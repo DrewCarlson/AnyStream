@@ -272,4 +272,6 @@ private val MediaCardAction.icon: String
         is MediaCardAction.SetInWatchlist -> if (isInWatchlist) "bookmark" else "bookmark-x"
 
         is MediaCardAction.RemoveFromWatching -> "x-circle"
+
+        is MediaCardAction.StartOver -> "arrow-counterclockwise"
     }

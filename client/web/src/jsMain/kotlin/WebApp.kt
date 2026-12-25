@@ -94,7 +94,10 @@ import kotlin.time.Duration
 
 val playerMediaLinkId = MutableStateFlow<MediaLinkId?>(null)
 
-/** Asks the player to ignore the stored position. Every request is a new object, so a playing video starts over too. */
+/**
+ * Asks the player to ignore the stored position and to start at [position]. Every request is a new object, so a playing video
+ * starts over too.
+ */
 class StartOver(
     val mediaLinkId: MediaLinkId,
     val position: Duration = Duration.ZERO,

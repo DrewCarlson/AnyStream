@@ -123,6 +123,8 @@ data class FileModel(
     val edition: String? = null,
     /** Like "4K HDR", null when it isn't known. */
     val resolution: String? = null,
+    /** What is good about the picture and sound, like "4K", "HDR" and "5.1". */
+    val badges: List<String> = emptyList(),
 ) {
     val label: String get() = summary.ifEmpty { name }
 
@@ -410,8 +412,21 @@ private fun MediaLookupResponse.files(): List<FileModel> =
             },
             edition = link.edition,
             resolution = resolution,
+            badges = resolution?.split(' ').orEmpty() + listOfNotNull(streams.soundBadge()),
         )
     }
+
+/** The best sound of all tracks, null when it is only stereo. */
+private fun List<StreamEncoding>.soundBadge(): String? {
+    val tracks = filter { it.type == StreamEncodingType.AUDIO }
+    val channels = tracks.maxOfOrNull { it.channels ?: 0 } ?: return null
+    return when {
+        tracks.any { it.codecName == "eac3_joc" || it.profile.orEmpty().contains("Atmos") } -> "Dolby Atmos"
+        channels >= 8 -> "7.1"
+        channels >= 6 -> "5.1"
+        else -> null
+    }
+}
 
 /** The bars of wide movies are often cut off, so the height alone doesn't tell. */
 private fun StreamEncoding.resolutionLabel(): String? {

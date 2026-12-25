@@ -24,6 +24,10 @@ The video keeps playing in a small player while you browse. Move along the seek 
 the names of its chapters, if the server has them. **Audio and subtitles** has its own button, and **Settings** next to it
 has the quality, the speed, the chapters, the sleep timer and a list of the keyboard shortcuts. Media keys, headphones and the media controls of your system work too.
 
+Next to the length of the video you see when it ends at the present speed, also in the apps. **Copy link to this moment** in
+the settings copies a link to the page of the title, where the main button then plays it from there. Only people with an
+account on your server can open it.
+
 | Key | Action |
 |---|---|
 | `Space` or `K` | Play or pause |
@@ -129,6 +133,34 @@ administrator, stop the server and run this in its database:
 DELETE FROM user_recovery_code WHERE user_id = (SELECT id FROM user WHERE username = 'admin');
 DELETE FROM user_two_step WHERE user_id = (SELECT id FROM user WHERE username = 'admin');
 ```
+
+## Connected Accounts
+
+The server can send what you finish or listen to from any of your devices to your account at
+
+- [Trakt](https://trakt.tv), for movies and episodes,
+- [Last.fm](https://www.last.fm) and [ListenBrainz](https://listenbrainz.org), for music.
+
+Open **Settings > Account** in the web client, or **Profile > Account** in the apps, and choose **Connect**. ListenBrainz asks
+for the token from your settings there. For the others, open the page that is shown and allow the connection. Trakt also
+asks for the code.
+
+- Movies and episodes are sent when you have watched them to the end, or when you mark them as watched. A track counts
+  after half of it or four minutes. What you have watched before, or import from another server, isn't sent.
+- When the service or your internet connection doesn't work, the server keeps everything and tries again later.
+- If you remove the mark of a title before it was sent, it isn't sent. Nothing is ever deleted at the service.
+- Each profile of a household connects its own accounts. Nothing is sent for the others.
+- **Disconnect** also forgets what wasn't sent yet. You can remove the permission of AnyStream in the settings of the
+  service as well.
+
+Last.fm and Trakt are only offered when an administrator has entered keys for them in **Settings > Integrations**:
+
+- Last.fm: [create an API account](https://www.last.fm/api/account/create) and copy the API key and the shared secret. The
+  callback address can stay empty.
+- Trakt: [create an application](https://trakt.tv/oauth/applications/new) with the redirect URI
+  `urn:ietf:wg:oauth:2.0:oob`, and copy the client ID and the client secret.
+
+The keys and your accounts are never shown again, not even to administrators.
 
 ## Managing the Server in the Apps
 

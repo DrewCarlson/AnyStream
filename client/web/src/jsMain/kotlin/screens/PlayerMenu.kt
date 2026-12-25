@@ -38,6 +38,7 @@ import anystream.models.api.chapterName
 import anystream.presentation.player.BURNED_SUBTITLES
 import anystream.presentation.player.DELAY_STEPS
 import anystream.presentation.player.PLAYBACK_SPEEDS
+import anystream.presentation.player.REMEMBERED_TRACKS_NOTE
 import anystream.presentation.player.SleepTime
 import anystream.presentation.player.SleepTimer
 import anystream.presentation.player.delayLabel
@@ -125,6 +126,7 @@ fun PlayerMenuPanel(
     onShowKeys: () -> Unit,
     onReportProblem: () -> Unit,
     previews: SeekPreviews? = null,
+    onCopyLink: (() -> Unit)? = null,
 ) {
     var lastMenu by remember { mutableStateOf<PlayerMenu?>(null) }
     Div({
@@ -144,7 +146,7 @@ fun PlayerMenuPanel(
 
             PlayerMenu.SETTINGS -> {
                 val rows = menuRows(tracks, quality, speed, sleep, chapters, currentChapter)
-                SettingsPage(rows, onMenuChange, isNightModeOn, onNightModeChange, onShowKeys, onReportProblem)
+                SettingsPage(rows, onMenuChange, isNightModeOn, onNightModeChange, onShowKeys, onReportProblem, onCopyLink)
             }
 
             PlayerMenu.QUALITY -> {
@@ -238,6 +240,7 @@ private fun SettingsPage(
     onNightModeChange: (Boolean) -> Unit,
     onShowKeys: () -> Unit,
     onReportProblem: () -> Unit,
+    onCopyLink: (() -> Unit)?,
 ) {
     Div({
         attr("role", "group")
@@ -261,6 +264,7 @@ private fun SettingsPage(
             }) { onNightModeChange(!isNightModeOn) }
         }
         Div({ classes("as-player-menu-divider") })
+        if (onCopyLink != null) ActionButton("Copy link to this moment", "bi-link-45deg", onClick = onCopyLink)
         ActionButton("Keyboard shortcuts", "bi-keyboard", attrs = { classes("needs-keyboard") }, onClick = onShowKeys)
         ActionButton(REPORT_PROBLEM, "bi-flag", onClick = onReportProblem)
     }
@@ -278,6 +282,7 @@ private fun TracksPage(
         P({ classes("as-player-menu-note") }) { Text("This video has no audio or subtitles to choose from.") }
         return
     }
+    if (tracks.hasChoice) P({ classes("as-player-menu-note") }) { Text(REMEMBERED_TRACKS_NOTE) }
     Div {
         OptionList("Audio", hasTitle = true) {
             if (tracks.audio.isEmpty()) OptionButton("No audio", isSelected = true) {}

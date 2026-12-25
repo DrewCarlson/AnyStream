@@ -181,6 +181,13 @@ class EpisodePlaybackTest :
             episodes.map { it.runtime } shouldContainExactly listOf(42.minutes, 40.minutes, null)
             episodes.map { it.isWatched } shouldContainExactly listOf(true, false, false)
             episodes.map { it.progress } shouldContainExactly listOf(null, 0.25f, null)
+            episodes.timeLabel shouldBe "1 hr 22 min · 30 min left"
+            episodes.map { it.copy(isWatched = true) }.timeLabel shouldBe "1 hr 22 min"
+            episodes.map { it.copy(isWatched = false, progress = null) }.timeLabel shouldBe "1 hr 22 min"
+            episodes.map { it.copy(runtime = null) }.timeLabel shouldBe null
+            // One file with both episodes.
+            val shared = episodes.take(2).map { it.copy(mediaLinkId = firstLink, runtime = 42.minutes, isWatched = false) }
+            shared.timeLabel shouldBe "42 min"
         }
 
         test("specials come after the other seasons") {

@@ -129,7 +129,7 @@ internal fun MediaHeader(
                 )
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(Space.m)) {
-                MediaMetadata(details, file?.resolution, model.personalRating?.value, isWide, onMetadataClick)
+                MediaMetadata(details, file?.badges.orEmpty(), model.personalRating?.value, isWide, onMetadataClick)
                 val hasSummary = isWide && details.hasSummary
                 // It would move the play button out of sight on phones.
                 val isSummaryLast = isShortWindow && !LocalKeyFocus.current.isTelevision
@@ -188,7 +188,7 @@ private fun Backdrop(
 @Composable
 private fun MediaMetadata(
     details: MediaDetailsModel,
-    resolution: String?,
+    badges: List<String>,
     personalRating: Int?,
     isWide: Boolean,
     onMetadataClick: (metadataId: MetadataId) -> Unit,
@@ -202,7 +202,7 @@ private fun MediaMetadata(
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.semantics { heading() },
         )
-        listOf(details.facts + listOfNotNull(resolution), details.genres).filter { it.isNotEmpty() }.forEach { facts ->
+        listOf(details.facts, details.genres).filter { it.isNotEmpty() }.forEach { facts ->
             Text(
                 text = facts.joinToString(" · "),
                 color = SecondaryTextColor,
@@ -210,6 +210,15 @@ private fun MediaMetadata(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
+        }
+        if (badges.isNotEmpty()) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(Space.xs),
+                verticalArrangement = Arrangement.spacedBy(Space.xxs),
+                modifier = Modifier.padding(vertical = Space.xxs),
+            ) {
+                badges.forEach { FileBadge(it) }
+            }
         }
         val ownRating = personalRating?.let { RatingModel("Your rating", "$it/${PersonalRating.MAX}") }
         val ratings = details.ratings + listOfNotNull(ownRating)
@@ -263,6 +272,16 @@ private fun ParentLink(
 @Composable
 private fun Separator() {
     Text("·", Modifier.clearAndSetSemantics {}, style = MaterialTheme.typography.titleLarge, color = SecondaryTextColor)
+}
+
+/** Tells something about the file, like "4K". */
+@Composable
+private fun FileBadge(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelMedium,
+        modifier = Modifier.background(CardColor, Corners.small).padding(horizontal = Space.xs, vertical = 2.dp),
+    )
 }
 
 @Composable

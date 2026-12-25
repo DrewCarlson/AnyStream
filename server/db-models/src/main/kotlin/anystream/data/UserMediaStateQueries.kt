@@ -193,10 +193,7 @@ class UserMediaStateQueries(
             parent,
             METADATA.MEDIA_TYPE.eq(MediaType.TV_EPISODE),
             METADATA.PARENT_INDEX.ne(0).takeIf { type == MediaType.TV_SHOW && !includeSpecials },
-            METADATA.FIRST_AVAILABLE_AT
-                .le(Clock.System.now())
-                .or(hasFile(METADATA.ID, access))
-                .takeIf { !includeUnreleased },
+            isReleased(access).takeIf { !includeUnreleased },
         )
         val episodeIds = db
             .select(METADATA.ID)
@@ -205,6 +202,34 @@ class UserMediaStateQueries(
             .awaitInto<MetadataId>()
         return MarkableTitles(type, episodeIds)
     }
+
+    /**
+     * The released episodes of a show before [episodeId]. Specials are only before other specials.
+     *
+     * @return null for anything else than an episode that the user can see.
+     */
+    suspend fun findPreviousEpisodes(
+        episodeId: MetadataId,
+        access: ContentAccess,
+    ): List<MetadataId>? {
+        val episode = metadataDao.find(episodeId, access)?.takeIf { it.mediaType == MediaType.TV_EPISODE } ?: return null
+        val showId = episode.rootId ?: return null
+        val season = episode.parentIndex ?: return null
+        val number = episode.index ?: return null
+        val isEarlierInSeason = METADATA.PARENT_INDEX.eq(season).and(METADATA.INDEX.lt(number))
+        return db
+            .select(METADATA.ID)
+            .from(METADATA)
+            .where(
+                METADATA.ROOT_ID.eq(showId),
+                METADATA.MEDIA_TYPE.eq(MediaType.TV_EPISODE),
+                if (season == 0) isEarlierInSeason else isEarlierInSeason.or(METADATA.PARENT_INDEX.between(1, season - 1)),
+                isReleased(access),
+            ).awaitInto<MetadataId>()
+    }
+
+    private fun isReleased(access: ContentAccess): Condition =
+        METADATA.FIRST_AVAILABLE_AT.le(Clock.System.now()).or(hasFile(METADATA.ID, access))
 }
 
 /** The movies or [episodes][ids] that something of the [type] stands for. */

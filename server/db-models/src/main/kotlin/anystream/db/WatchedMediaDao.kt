@@ -17,21 +17,26 @@
  */
 package anystream.db
 
+import anystream.db.tables.records.PlaybackStateRecord
 import anystream.db.tables.references.FORGOTTEN_POSITION
 import anystream.db.tables.references.HIDDEN_NEXT_UP
+import anystream.db.tables.references.MEDIA_LINK
 import anystream.db.tables.references.MEDIA_LINK_EPISODE
 import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.PLAYBACK_STATE
 import anystream.db.tables.references.WATCHED_MEDIA
 import anystream.db.util.awaitInto
 import anystream.di.ServerScope
+import anystream.models.MediaLinkId
 import anystream.models.MetadataId
+import anystream.models.PlaybackState
 import anystream.models.UserId
 import anystream.models.WatchedMedia
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.reactive.awaitFirstOrNull
+import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.impl.DSL.select
 import org.jooq.impl.DSL.`val`
@@ -140,14 +145,16 @@ class WatchedMediaDao(
      * Forget the positions of movies and episodes.
      *
      * @param showId a show that isn't next up until something of it is watched again.
+     * @return the positions, for [restorePositions].
      */
     suspend fun removePositions(
         userId: UserId,
         metadataIds: List<MetadataId>,
         showId: MetadataId? = null,
-    ) {
+    ): List<PlaybackState> =
         db.transactionCoroutine { configuration ->
             val tx = configuration.dsl()
+            val removed = tx.selectFrom(PLAYBACK_STATE).where(tx.isPositionOf(userId, metadataIds)).awaitInto<PlaybackState>()
             tx.deletePositions(userId, metadataIds)
             tx.rememberForgotten(userId, metadataIds)
             if (showId != null) {
@@ -161,6 +168,39 @@ class WatchedMediaDao(
                     .doUpdate()
                     .set(HIDDEN_NEXT_UP.HIDDEN_AT, now)
                     .awaitFirstOrNull()
+            }
+            removed
+        }
+
+    /**
+     * Take [removePositions] back. Files that were played again since then keep their new position.
+     *
+     * @param titleId what was removed, a movie or show.
+     */
+    suspend fun restorePositions(
+        userId: UserId,
+        titleId: MetadataId,
+        positions: List<PlaybackState>,
+    ) {
+        db.transactionCoroutine { configuration ->
+            val tx = configuration.dsl()
+            tx
+                .deleteFrom(HIDDEN_NEXT_UP)
+                .where(HIDDEN_NEXT_UP.USER_ID.eq(userId), HIDDEN_NEXT_UP.METADATA_ID.eq(titleId))
+                .awaitFirstOrNull()
+            val files = positions.map(PlaybackState::mediaLinkId)
+            val existing = tx
+                .select(MEDIA_LINK.ID)
+                .from(MEDIA_LINK)
+                .where(MEDIA_LINK.ID.`in`(files))
+                .awaitInto<MediaLinkId>()
+            val played = tx
+                .select(PLAYBACK_STATE.MEDIA_LINK_ID)
+                .from(PLAYBACK_STATE)
+                .where(PLAYBACK_STATE.USER_ID.eq(userId), PLAYBACK_STATE.MEDIA_LINK_ID.`in`(files))
+                .awaitInto<MediaLinkId>()
+            positions.filter { it.mediaLinkId in existing && it.mediaLinkId !in played }.forEach { position ->
+                tx.insertInto(PLAYBACK_STATE).set(PlaybackStateRecord(position)).awaitFirstOrNull()
             }
         }
     }
@@ -187,13 +227,18 @@ class WatchedMediaDao(
         userId: UserId,
         metadataIds: List<MetadataId>,
     ) {
+        deleteFrom(PLAYBACK_STATE).where(isPositionOf(userId, metadataIds)).awaitFirstOrNull()
+    }
+
+    private fun DSLContext.isPositionOf(
+        userId: UserId,
+        metadataIds: List<MetadataId>,
+    ): Condition {
         val files = select(MEDIA_LINK_EPISODE.MEDIA_LINK_ID)
             .from(MEDIA_LINK_EPISODE)
             .where(MEDIA_LINK_EPISODE.METADATA_ID.`in`(metadataIds))
-        deleteFrom(PLAYBACK_STATE)
-            .where(
-                PLAYBACK_STATE.USER_ID.eq(userId),
-                PLAYBACK_STATE.METADATA_ID.`in`(metadataIds).or(PLAYBACK_STATE.MEDIA_LINK_ID.`in`(files)),
-            ).awaitFirstOrNull()
+        return PLAYBACK_STATE.USER_ID
+            .eq(userId)
+            .and(PLAYBACK_STATE.METADATA_ID.`in`(metadataIds).or(PLAYBACK_STATE.MEDIA_LINK_ID.`in`(files)))
     }
 }

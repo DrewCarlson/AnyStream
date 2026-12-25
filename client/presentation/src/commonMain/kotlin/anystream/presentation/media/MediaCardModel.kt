@@ -108,6 +108,16 @@ sealed interface MediaCardAction {
         override val label: String = if (isWatched) "Mark as watched" else "Mark as unwatched"
     }
 
+    /** Forgets the position and plays [mediaLinkId]. */
+    data class StartOver(
+        override val metadataId: MetadataId,
+        val mediaLinkId: MediaLinkId,
+        /** Stays as it is. */
+        val isWatched: Boolean,
+    ) : Change {
+        override val label: String = "Start over"
+    }
+
     /** Only movies and shows can be in there. */
     data class SetInWatchlist(
         override val metadataId: MetadataId,
@@ -303,8 +313,9 @@ internal class CardFactory(
         mediaLinkId = playbackState.mediaLinkId,
         state = states[movie.id].resumedAt(playbackState),
         remaining = playbackState.remaining,
-        actions = listOf(
+        actions = listOfNotNull(
             play(playbackState.mediaLinkId, isResumed = true),
+            startOver(movie.id, playbackState.mediaLinkId),
             MediaCardAction.Open(movie.id, "Go to movie"),
         ) + changeWatched(movie.id) + removeFromWatching(movie.id),
     )
@@ -341,8 +352,9 @@ internal class CardFactory(
         mediaLinkId = mediaLinkId,
         state = if (playbackState == null) states[episode.id] else states[episode.id].resumedAt(playbackState),
         remaining = playbackState?.remaining,
-        actions = listOf(
+        actions = listOfNotNull(
             play(mediaLinkId, isResumed = playbackState != null),
+            if (playbackState == null) null else startOver(episode.id, mediaLinkId),
             MediaCardAction.Open(show.id, "Go to show"),
             MediaCardAction.Open(episode.id, "Go to episode"),
         ) + changeWatched(episode.id) + removeFromWatching(show.id),
@@ -352,6 +364,11 @@ internal class CardFactory(
         mediaLinkId: MediaLinkId,
         isResumed: Boolean,
     ) = MediaCardAction.Play(mediaLinkId, if (isResumed) "Resume" else "Play")
+
+    private fun startOver(
+        id: MetadataId,
+        mediaLinkId: MediaLinkId,
+    ) = if (states.isEmpty()) null else MediaCardAction.StartOver(id, mediaLinkId, isWatched = states[id]?.isWatched == true)
 
     private fun changeWatched(
         id: MetadataId,

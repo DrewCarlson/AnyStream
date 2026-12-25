@@ -23,9 +23,17 @@ import anystream.di.ServerScope
 import anystream.models.ContentAccess
 import anystream.models.MediaType
 import anystream.models.MetadataId
+import anystream.models.PlaybackState
 import anystream.models.UserId
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
+
+/** Longer than any client offers to undo it. */
+private val UNDO_TIME = 5.minutes
 
 /** What users change about the titles they have watched, also while these are played. */
 @SingleIn(ServerScope::class)
@@ -35,6 +43,13 @@ class WatchedStateService(
     private val userMediaStateQueries: UserMediaStateQueries,
     private val watchedMediaDao: WatchedMediaDao,
 ) {
+    private class Removal(
+        val positions: List<PlaybackState>,
+        val expiresAt: TimeMark = TimeSource.Monotonic.markNow() + UNDO_TIME,
+    )
+
+    private val removals = ConcurrentHashMap<Pair<UserId, MetadataId>, Removal>()
+
     /** @return false when the user can't see such a title. */
     suspend fun setWatched(
         userId: UserId,
@@ -51,6 +66,23 @@ class WatchedStateService(
         return true
     }
 
+    /**
+     * Mark all episodes of the show before [episodeId].
+     *
+     * @return false when the user can't see such an episode.
+     */
+    suspend fun setPreviousWatched(
+        userId: UserId,
+        episodeId: MetadataId,
+        access: ContentAccess,
+    ): Boolean {
+        val ids = userMediaStateQueries.findPreviousEpisodes(episodeId, access) ?: return false
+        streamService.changeWatched(userId, ids, isWatched = true) {
+            watchedMediaDao.setWatched(userId, ids, isWatched = true)
+        }
+        return true
+    }
+
     /** @return false when the user can't see such a title. */
     suspend fun removeFromWatching(
         userId: UserId,
@@ -58,9 +90,27 @@ class WatchedStateService(
         access: ContentAccess,
     ): Boolean {
         val titles = userMediaStateQueries.findTitles(metadataId, access, includeSpecials = true) ?: return false
+        removals.values.removeIf { it.expiresAt.hasPassedNow() }
         streamService.removePositions(userId, titles.ids) {
-            watchedMediaDao.removePositions(userId, titles.ids, metadataId.takeIf { titles.type == MediaType.TV_SHOW })
+            val positions = watchedMediaDao.removePositions(userId, titles.ids, metadataId.takeIf { titles.type == MediaType.TV_SHOW })
+            removals[userId to metadataId] = Removal(positions)
         }
+        return true
+    }
+
+    /**
+     * Undo [removeFromWatching], for a few minutes.
+     *
+     * @return false when it is too late or the user can't see such a title.
+     */
+    suspend fun restoreToWatching(
+        userId: UserId,
+        metadataId: MetadataId,
+        access: ContentAccess,
+    ): Boolean {
+        if (userMediaStateQueries.findTitles(metadataId, access, includeSpecials = true) == null) return false
+        val removal = removals.remove(userId to metadataId)?.takeUnless { it.expiresAt.hasPassedNow() } ?: return false
+        watchedMediaDao.restorePositions(userId, metadataId, removal.positions)
         return true
     }
 }

@@ -17,7 +17,9 @@
  */
 package anystream.ui.music
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -73,6 +75,7 @@ internal fun CoverHeader(
     title: String,
     modifier: Modifier = Modifier,
     coverRatio: Float = 1f,
+    emptyIcon: ImageVector? = null,
     details: @Composable ColumnScope.(TextAlign) -> Unit,
 ) {
     val images = LocalImageProvider.current
@@ -80,11 +83,15 @@ internal fun CoverHeader(
         coverRatio = coverRatio,
         modifier = modifier,
         cover = { size ->
-            MediaImage(
-                urls = remember(coverId) { listOfNotNull(coverId?.let { images.url("poster", it, 600) }) },
-                title = "",
-                modifier = size.clip(Corners.small),
-            )
+            if (coverId == null && emptyIcon != null) {
+                EmptyCover(emptyIcon, size)
+            } else {
+                MediaImage(
+                    urls = remember(coverId) { listOfNotNull(coverId?.let { images.url("poster", it, 600) }) },
+                    title = "",
+                    modifier = size.clip(Corners.small),
+                )
+            }
         },
     ) { textAlign ->
         Text(
@@ -94,6 +101,24 @@ internal fun CoverHeader(
             modifier = Modifier.semantics { heading() },
         )
         details(textAlign)
+    }
+}
+
+@Composable
+internal fun EmptyCover(
+    icon: ImageVector,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier.clip(Corners.small).background(MaterialTheme.colorScheme.surfaceContainerHighest),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.fillMaxSize(0.3f),
+        )
     }
 }
 

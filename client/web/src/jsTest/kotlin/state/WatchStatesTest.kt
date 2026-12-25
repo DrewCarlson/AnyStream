@@ -40,6 +40,7 @@ class WatchStatesTest {
     private val messages = mutableListOf<String>()
     private var answer = CompletableDeferred<Unit>()
     private var changedCount = 0
+    private val undos = mutableListOf<Pair<String, () -> Unit>>()
 
     private fun TestScope.states() =
         WatchStates(
@@ -54,6 +55,8 @@ class WatchStatesTest {
             },
             onFailed = messages::add,
             onChanged = { changedCount++ },
+            sendRestore = { id -> requests += "restore $id" },
+            onRemoved = { title, undo -> undos += title to undo },
         ).apply { update(mapOf(movie to inProgress, show to UserMediaState(unwatchedCount = 3))) }
 
     private fun List<ContextMenuItem>.labels() = map { (it as ContextMenuItem.Action).label }
@@ -97,6 +100,23 @@ class WatchStatesTest {
             assertFalse(states.isChanged(movie))
             assertEquals(listOf("Couldn't remove Movie"), messages)
             assertEquals(0, changedCount)
+        }
+
+    @Test
+    fun bringsBackWhatWasRemoved() =
+        runTest {
+            val states = states()
+            states.removeFromWatching(movie, "Movie")
+            runCurrent()
+            assertEquals(emptyList(), undos)
+            answer.complete(Unit)
+            runCurrent()
+            val (title, undo) = undos.single()
+            assertEquals("Movie", title)
+            undo()
+            runCurrent()
+            assertEquals(listOf("remove movie", "restore movie"), requests)
+            assertEquals(2, changedCount)
         }
 
     @Test
@@ -190,6 +210,7 @@ class WatchStatesTest {
                 listOf("Mark as watched", "Remove from Continue watching"),
                 states.cardMenu(movie, "Movie", movie, "Continue watching").labels(),
             )
+            assertEquals(listOf("Start over", "Mark as watched"), states.cardMenu(movie, "Movie", onStartOver = {}).labels())
             assertEquals(listOf("Mark as watched", "Mark as unwatched"), states.cardMenu(show, "Show").labels())
             // Older servers send no states and can't change them.
             states.update(emptyMap())
