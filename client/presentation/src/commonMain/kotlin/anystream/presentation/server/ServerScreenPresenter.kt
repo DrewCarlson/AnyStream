@@ -77,6 +77,7 @@ class ServerScreenPresenter(
             null -> overview(props, actions)
             ServerPage.CONVERSION -> conversion(props.lastLoaded, actions)
             ServerPage.LIBRARIES -> libraries(props.lastLoaded, actions)
+            ServerPage.STORAGE -> storage(client, props.lastLoaded, actions)
             ServerPage.PROBLEMS -> problems(props.lastLoaded, actions)
             ServerPage.TASKS -> tasks(props.lastLoaded, actions)
             ServerPage.USERS -> users(props.lastLoaded, actions)

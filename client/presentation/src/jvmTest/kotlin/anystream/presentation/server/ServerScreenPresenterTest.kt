@@ -123,7 +123,8 @@ class ServerScreenPresenterTest :
 
         test("pages need the permission that the server asks for") {
             ServerPage.allowed(setOf(Permission.ViewCollection)).shouldBeEmpty()
-            ServerPage.allowed(setOf(Permission.ManageCollection)) shouldContainExactly listOf(ServerPage.LIBRARIES, ServerPage.PROBLEMS)
+            ServerPage.allowed(setOf(Permission.ManageCollection)) shouldContainExactly
+                listOf(ServerPage.LIBRARIES, ServerPage.STORAGE, ServerPage.PROBLEMS)
             ServerPage.allowed(setOf(Permission.ConfigureSystem)) shouldContainExactly listOf(ServerPage.CONVERSION, ServerPage.TASKS)
             ServerPage.allowed(setOf(Permission.Global)) shouldContainExactly ServerPage.entries
         }
@@ -163,7 +164,7 @@ class ServerScreenPresenterTest :
             val server = FakeServer()
             val presenter = server.presenter(Permission.ManageCollection)
             present(presenter, ServerScreenProps()) { models ->
-                val model = models.awaitModel<ServerScreenModel.Overview> { it.pages.size == 2 }
+                val model = models.awaitModel<ServerScreenModel.Overview> { it.pages.size == 3 }
                 model.playing.shouldBeNull()
             }
             present(presenter, ServerScreenProps(ServerPage.LIBRARIES)) { models ->

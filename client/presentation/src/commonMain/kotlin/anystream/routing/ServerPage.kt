@@ -27,6 +27,7 @@ enum class ServerPage(
 ) {
     CONVERSION("Conversion", Permission.ConfigureSystem),
     LIBRARIES("Libraries", Permission.ManageCollection),
+    STORAGE("Storage", Permission.ManageCollection),
     PROBLEMS("Reported problems", Permission.ManageCollection),
     TASKS("Background tasks", Permission.ConfigureSystem),
     USERS("Users", Permission.Global),

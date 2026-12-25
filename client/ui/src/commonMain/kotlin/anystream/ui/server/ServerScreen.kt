@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.LinearProgressIndicator
@@ -97,6 +98,8 @@ internal fun ServerScreen(
             LibraryRows(model)
         }
 
+        is ServerScreenModel.Storage -> ServerPageBox(model.feedback, modifier) { StorageList(model, onMediaClick, onBackClick) }
+
         is ServerScreenModel.Problems -> ServerPageBox(model.feedback, modifier) { ProblemList(model, onMediaClick, onBackClick) }
 
         is ServerScreenModel.Tasks -> ServerSettings(ServerPage.TASKS.title, model.feedback, onBackClick, modifier) { TaskRows(model) }
@@ -132,6 +135,7 @@ private val ServerPage.icon: ImageVector
     get() = when (this) {
         ServerPage.CONVERSION -> Icons.Rounded.Memory
         ServerPage.LIBRARIES -> Icons.Rounded.VideoLibrary
+        ServerPage.STORAGE -> Icons.Rounded.Storage
         ServerPage.PROBLEMS -> Icons.Rounded.Flag
         ServerPage.TASKS -> Icons.Rounded.Schedule
         ServerPage.USERS -> Icons.Rounded.Person

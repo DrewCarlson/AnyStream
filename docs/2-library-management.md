@@ -310,7 +310,8 @@ earlier. Connect all disks before, files of a disk inside of a library folder ar
 
 ## Storage
 
-**Settings > Libraries > Storage** shows what takes space, for users with the permission to manage libraries:
+**Settings > Libraries > Storage** in the web client and **Profile > Server > Storage** in the apps show what takes space, for
+users with the permission to manage libraries:
 
 - The size of each library, and the free space of each disk with its folders. Sizes are those of the last scan.
 - The largest movies and shows, those with several versions, and those that nobody has watched for 3 months to 2 years. A

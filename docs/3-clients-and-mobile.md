@@ -170,6 +170,8 @@ permission for it:
 - **Playing now** shows who plays what and whether it is converted, and stops it. The user can start it again.
 - **Conversion** shows what is converted at the moment, and what the graphics hardware does.
 - **Libraries** starts a scan, and shows what the last ones have found.
+- **Storage** shows [what takes space](2-library-management.md#storage), and removes titles, versions and what the server
+  made itself.
 - **Reported problems** are what users have reported. Answer and close them.
 - **Background tasks** run by themselves, or when you choose **Run now**.
 - **Users** lists everybody, and creates invites. Choose an age limit and the libraries for the invited person, then share

@@ -62,6 +62,18 @@ sealed interface ServerScreenModel : ScreenModel {
         val onRetry: () -> Unit = {},
     ) : ServerScreenModel
 
+    data class Storage(
+        val summary: StorageSummary? = null,
+        val hasFailed: Boolean = false,
+        val list: StorageListModel = StorageListModel(),
+        /** What the user has to confirm, or null. */
+        val removal: StorageRemoval? = null,
+        val isBusy: Boolean = false,
+        override val feedback: ServerFeedback = ServerFeedback(),
+        val onDeleteServerFiles: (ServerFilesKind) -> Unit = {},
+        val onRetry: () -> Unit = {},
+    ) : ServerScreenModel
+
     data class Problems(
         /** The newest is first. */
         val reports: List<ProblemReport>? = null,
