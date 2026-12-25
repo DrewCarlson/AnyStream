@@ -26,7 +26,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import anystream.client.AnyStreamClient
 import anystream.client.downloads.Downloads
 import anystream.models.Library
@@ -43,6 +45,8 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flowOf
@@ -101,20 +105,20 @@ class HomeScreenPresenter(
         var isUpToDate by remember { mutableStateOf(false) }
         var isRefreshing by remember { mutableStateOf(false) }
         val booksRevision by client.books.revision.collectAsState()
-        val state by produceState<LoadState>(
-            props.lastLoaded.content as? LoadState.Loaded ?: LoadState.Loading,
-            refetchTick + booksRevision,
-            changes.settledRevision,
-        ) {
-            val loaded = load(changes.revision)
-            if (loaded is LoadState.Loaded || !isUpToDate) {
-                value = loaded
-                isUpToDate = loaded is LoadState.Loaded
-                props.lastLoaded.content = loaded
-            } else if (isRefreshing) {
-                message = "Couldn't refresh."
+        val request by rememberUpdatedState(Triple(refetchTick, booksRevision, changes.settledRevision))
+        val state by produceState<LoadState>(props.lastLoaded.content as? LoadState.Loaded ?: LoadState.Loading) {
+            // A change while it loads loads it once more afterwards, instead of starting over.
+            snapshotFlow { request }.collect {
+                val loaded = load(changes.revision)
+                if (loaded is LoadState.Loaded || !isUpToDate) {
+                    value = loaded
+                    isUpToDate = loaded is LoadState.Loaded
+                    props.lastLoaded.content = loaded
+                } else if (isRefreshing) {
+                    message = "Couldn't refresh."
+                }
+                isRefreshing = false
             }
-            isRefreshing = false
         }
 
         return when (val state = state) {
@@ -167,7 +171,11 @@ class HomeScreenPresenter(
 
     private suspend fun load(revision: Int): LoadState =
         try {
-            LoadState.Loaded(client.library.getHomeData(), client.library.getLibraries(), revision)
+            coroutineScope {
+                val home = async { client.library.getHomeData() }
+                val libraries = async { client.library.getLibraries() }
+                LoadState.Loaded(home.await(), libraries.await(), revision)
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Throwable) {

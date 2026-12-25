@@ -41,6 +41,7 @@ import anystream.models.api.HomeRow
 import anystream.models.api.HomeRowType
 import anystream.models.api.PinnedRowId
 import anystream.models.api.RandomTitle
+import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainAll
@@ -56,6 +57,7 @@ import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
+import kotlin.time.Duration.Companion.seconds
 
 private fun DiscoveryRow.ids() = items.map { it.metadataId?.value }
 
@@ -142,7 +144,8 @@ class HomeDiscoveryIntegrationTest :
                 markWatched(session, "gone")
                 library.addPosition(currentUserId(session), MetadataId("started"))
 
-                val home = home(session)
+                // The suggestions from before are shown until the new ones are found.
+                val home = eventually(5.seconds) { home(session).also { it.rows(HomeRowType.BECAUSE_YOU_WATCHED).size shouldBe 1 } }
                 val because = home.rows(HomeRowType.BECAUSE_YOU_WATCHED).single()
                 because.title shouldBe "Because you watched seen"
                 because.ids().sortedBy { it } shouldContainExactly listOf("show") + names

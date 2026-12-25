@@ -72,7 +72,6 @@ dependencies {
     implementation(libsClient.coil.compose)
     implementation(libsClient.molecule)
     implementation(libsAndroid.okhttp)
-    implementation(libsCommon.ktor.client.cio)
 
     debugImplementation(libsAndroid.anrWatchdog)
     debugImplementation(libsAndroid.leakcanary)

@@ -20,6 +20,7 @@ package anystream.presentation
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import anystream.client.AnyStreamClient
 import anystream.client.ServerDiscovery
 import anystream.client.SignOut
@@ -324,6 +325,25 @@ class AppUiPresenterTest :
                 val reloaded = CompletableDeferred<String>()
                 server.bodies["/api/home"] = { reloaded.await() }
                 home.goBack()
+                models.awaitModel<AppUiModel> { it.screen is HomeScreenModel }.homeShows() shouldBe listOf("old")
+                reloaded.complete(home("new"))
+                models.awaitModel<AppUiModel> { it.homeShows() == listOf("new") }
+            }
+        }
+
+        test("returning to a page of the web client shows what was loaded") {
+            val server = FakeServer()
+            server.bodies["/api/home"] = { home("old") }
+            val presenter = appUiPresenter(server)
+            var route by mutableStateOf<Routes>(Routes.Home)
+            present({ presenter.model(AppUiProps(authState = authed, externalRoute = route)) }) { models ->
+                models.awaitModel<AppUiModel> { it.homeShows() == listOf("old") }
+                Snapshot.withMutableSnapshot { route = Routes.Details(MetadataId("old")) }
+                models.awaitModel<AppUiModel> { it.screen is MediaScreenModel }
+
+                val reloaded = CompletableDeferred<String>()
+                server.bodies["/api/home"] = { reloaded.await() }
+                Snapshot.withMutableSnapshot { route = Routes.Home }
                 models.awaitModel<AppUiModel> { it.screen is HomeScreenModel }.homeShows() shouldBe listOf("old")
                 reloaded.complete(home("new"))
                 models.awaitModel<AppUiModel> { it.homeShows() == listOf("new") }

@@ -49,7 +49,7 @@ internal fun HomeHero(
             attr("aria-hidden", "true")
         }) {
             val episode = card.showId?.let { CardImage(card.metadataId) }
-            PosterImage(listOfNotNull(CardImage(card.titleId, ImageType.BACKDROP), episode), card.title, 1920)
+            PosterImage(listOfNotNull(CardImage(card.titleId, ImageType.BACKDROP), episode), card.title, 1920, isMain = true)
         }
         Div({ classes("as-home-hero-content") }) {
             P({ classes("as-home-hero-reason") }) {

@@ -29,7 +29,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -44,7 +43,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -53,7 +51,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -78,7 +75,6 @@ import anystream.ui.util.focusHighlight
 import anystream.ui.util.screenEndMargin
 import anystream.ui.util.screenMargin
 import anystream.ui.util.windowSize
-import coil3.compose.AsyncImage
 import kotlinx.coroutines.delay
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -106,7 +102,7 @@ internal fun HomeHero(
                 .padding(start = screenMargin, end = screenEndMargin, top = Space.l, bottom = Space.xs),
             verticalArrangement = Arrangement.spacedBy(Space.s, Alignment.Bottom),
         ) {
-            HeroTitle(card)
+            HeroTitle(card.title, Modifier.semantics { heading() })
             HeroFacts(card.facts)
             card.state?.progress?.let {
                 WatchedProgress(it, Modifier.widthIn(max = 240.dp).clip(Corners.full).clearAndSetSemantics {})
@@ -135,26 +131,6 @@ private fun HeroButton(
     Button(onClick = onClick, modifier = modifier.heightIn(min = 48.dp).focusHighlight(isFirst = true)) {
         Icon(icon, contentDescription = null, modifier = Modifier.padding(end = Space.xs).size(24.dp))
         Text(label)
-    }
-}
-
-/** The logo of the title or show, or else its name. */
-@Composable
-private fun HeroTitle(card: MediaCardModel) {
-    val logo = LocalImageProvider.current.url("logo", card.titleId, 640)
-    var hasLogo by remember(logo) { mutableStateOf(true) }
-    val modifier = Modifier.semantics { heading() }
-    if (hasLogo) {
-        AsyncImage(
-            model = logo,
-            contentDescription = card.title,
-            alignment = Alignment.BottomStart,
-            contentScale = ContentScale.Fit,
-            onError = { hasLogo = false },
-            modifier = modifier.fillMaxWidth(0.7f).height(72.dp),
-        )
-    } else {
-        HeroTitle(card.title, modifier)
     }
 }
 
@@ -202,7 +178,6 @@ internal fun MusicAlbum.toHero() = HeroContent(title, listOfNotNull(artist, year
 
 internal fun Book.toHero() = HeroContent(title, listOfNotNull(author, series, year?.toString()))
 
-/** Always the name instead of a logo, which would appear too late while the focus moves. */
 @Composable
 internal fun TelevisionHero(
     content: HeroContent,

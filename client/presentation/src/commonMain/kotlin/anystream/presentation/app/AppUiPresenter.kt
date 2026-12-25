@@ -130,6 +130,9 @@ data class AppUiProps(
     val savedScreens: String? = null,
 )
 
+/** Of the web client, whose pages are in the history of the browser. */
+private const val MAX_KEPT_PAGES = 10
+
 private val TABS = listOf(Routes.Home, Routes.Search, Routes.Profile, Routes.Server())
 
 @SingleIn(AppScope::class)
@@ -221,7 +224,15 @@ class AppUiPresenter(
 
         // Returning to a screen loads it again, which would lose its place if it started from a spinner.
         val lastLoaded = remember(userId) { mutableMapOf<String, LastLoaded>() }
-        SideEffect { lastLoaded.keys.retainAll(screenKeys) }
+        SideEffect {
+            if (props.externalRoute == null) {
+                lastLoaded.keys.retainAll(screenKeys)
+            } else {
+                // The browser has the other pages, so the ones opened last are kept.
+                lastLoaded.remove(screenKeys.last())?.let { lastLoaded[screenKeys.last()] = it }
+                while (lastLoaded.size > MAX_KEPT_PAGES) lastLoaded.remove(lastLoaded.keys.first())
+            }
+        }
 
         var linkedServer by remember { mutableStateOf<String?>(null) }
         LaunchedEffect(userId) { if (userId != null) linkedServer = null }

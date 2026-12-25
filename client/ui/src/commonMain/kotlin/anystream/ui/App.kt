@@ -34,8 +34,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import anystream.client.AnyStreamClient
+import anystream.client.PlatformCoreBindings
 import anystream.di.AppGraph
 import anystream.models.MediaLinkId
+import anystream.models.api.Notification
 import anystream.presentation.account.AccountScreenModel
 import anystream.presentation.app.AppModel
 import anystream.presentation.app.AppUiModel
@@ -139,11 +141,13 @@ import anystream.ui.together.PlayOffer
 import anystream.ui.together.RemotePlayerBar
 import anystream.ui.together.TogetherMessages
 import anystream.ui.together.TogetherSheet
+import anystream.ui.util.ChangedPictures
 import anystream.ui.util.FocusRings
 import anystream.ui.util.KeyNavigation
 import anystream.ui.util.LocalBottomSpace
 import anystream.ui.util.LocalImageProvider
 import anystream.ui.util.LocalKeyFocus
+import anystream.ui.util.PictureChecks
 import anystream.ui.util.RememberFocus
 import anystream.ui.util.RevalidatingCacheStrategy
 import anystream.ui.util.TV_MARGIN
@@ -156,6 +160,8 @@ import anystream.ui.util.pausesWithKey
 import anystream.ui.util.systemBarHeight
 import anystream.ui.video.VideoPlayer
 import coil3.ImageLoader
+import coil3.SingletonImageLoader
+import coil3.compose.LocalPlatformContext
 import coil3.compose.setSingletonImageLoaderFactory
 import coil3.network.ktor3.KtorNetworkFetcherFactory
 import dev.chrisbanes.haze.HazeState
@@ -169,6 +175,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.withContext
 
 val LocalAppGraph = compositionLocalOf<AppGraph> { error("No AppGraph provided") }
@@ -186,12 +193,28 @@ fun App(
     val isConnected by client.together.isConnected.collectAsState()
     var isTogetherOpen by remember { mutableStateOf(false) }
     var offer by remember { mutableStateOf<PlayOffer?>(null) }
+    // Not the client of the API, which pictures could hold up.
+    val pictureClient by remember { lazy { HttpClient(PlatformCoreBindings.provideHttpClientEngine()) } }
+    val changedPictures = remember { ChangedPictures() }
+    val platformContext = LocalPlatformContext.current
+    val checksScope = rememberCoroutineScope()
+    val cacheStrategy = remember {
+        val checks = PictureChecks(checksScope, { SingletonImageLoader.get(platformContext) }, platformContext)
+        RevalidatingCacheStrategy(changed = changedPictures, onOutdated = checks::start)
+    }
+    LaunchedEffect(client) {
+        client.notifications.notifications.filterIsInstance<Notification.MediaImageChanged>().collect { change ->
+            changedPictures.add(change.metadataId)
+            val pictures = SingletonImageLoader.get(platformContext).memoryCache ?: return@collect
+            pictures.keys.filter { "/${change.metadataId.value}/" in it.key }.forEach(pictures::remove)
+        }
+    }
     setSingletonImageLoaderFactory { context ->
         ImageLoader
             .Builder(context)
             .components {
                 add(client.asImageInterceptor())
-                add(KtorNetworkFetcherFactory(httpClient = { HttpClient() }, cacheStrategy = { RevalidatingCacheStrategy() }))
+                add(KtorNetworkFetcherFactory(httpClient = { pictureClient }, cacheStrategy = { cacheStrategy }))
             }.build()
     }
     val showDevices = { mediaLinkId: MediaLinkId? ->

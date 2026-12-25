@@ -35,7 +35,7 @@ kotlin {
         if (hasAndroidSdk) {
             val androidMain by getting {
                 dependencies {
-                    implementation(libsCommon.ktor.client.cio)
+                    implementation(libsCommon.ktor.client.okhttp)
                     implementation(libsClient.objectstore.secure)
                 }
             }
@@ -58,12 +58,13 @@ kotlin {
             dependencies {
                 implementation(libsClient.objectstore.fs)
                 implementation(libsCommon.jmdns)
-                implementation(libsCommon.ktor.client.cio)
+                implementation(libsCommon.ktor.client.okhttp)
             }
         }
 
         val jvmTest by getting {
             dependencies {
+                implementation(libsCommon.ktor.client.cio)
                 implementation(libsCommon.ktor.client.mock)
                 implementation(libsCommon.ktor.server.tests)
                 implementation(libsCommon.ktor.server.websockets)

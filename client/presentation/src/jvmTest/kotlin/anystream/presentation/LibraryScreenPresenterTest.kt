@@ -124,7 +124,7 @@ class LibraryScreenPresenterTest :
         test("titles stay visible until those for another choice were loaded") {
             val server = browsableServer()
             presentLibrary(server) { models ->
-                val loaded = models.awaitModel<LibraryScreenModel.Loaded>()
+                val loaded = models.awaitModel<LibraryScreenModel.Loaded> { it.filters != null }
                 loaded.filters?.decades shouldBe listOf(1990)
 
                 val filtered = CompletableDeferred<String>()
@@ -156,6 +156,19 @@ class LibraryScreenPresenterTest :
                 loaded.onQueryChange(LibraryQuery(watched = true))
                 val undone = models.awaitModel<LibraryScreenModel.Loaded> { it.message != null && it.query == LibraryQuery() }
                 undone.titles() shouldContainExactly listOf("a", "b")
+            }
+        }
+
+        test("titles don't wait for the filters") {
+            val server = browsableServer()
+            val filters = CompletableDeferred<String>()
+            server.bodies["$PATH/filters"] = { filters.await() }
+            presentLibrary(server) { models ->
+                val loaded = models.awaitModel<LibraryScreenModel.Loaded>()
+                loaded.titles() shouldContainExactly listOf("a", "b")
+                loaded.filters.shouldBeNull()
+                filters.complete(json.encodeToString(LibraryFilters(decades = listOf(1990))))
+                models.awaitModel<LibraryScreenModel.Loaded> { it.filters?.decades == listOf(1990) }
             }
         }
 

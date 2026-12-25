@@ -86,6 +86,8 @@ import io.ktor.server.routing.routing
 import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
 import io.mockk.mockk
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import org.drewcarlson.ktor.permissions.PermissionAuthorization
 import java.nio.file.FileSystems
 import kotlin.time.Duration.Companion.minutes
@@ -121,7 +123,7 @@ class WatchedRoutesTest :
                         access,
                         musicDao,
                         homeLayoutDao,
-                        DiscoveryService(DiscoveryQueries(db), queries),
+                        DiscoveryService(DiscoveryQueries(db), queries, CoroutineScope(Dispatchers.Default)),
                         reader,
                         audiobookDao,
                         bookDao,

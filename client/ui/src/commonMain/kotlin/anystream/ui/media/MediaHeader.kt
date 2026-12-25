@@ -151,7 +151,7 @@ private fun Backdrop(
     val topAlpha = if (isShortWindow) 0.6f else 0.2f
     Box(Modifier.fillMaxWidth().height(if (isWide && !isShortWindow) 480.dp else 340.dp)) {
         AsyncImage(
-            model = LocalImageProvider.current.url("backdrop", metadataId),
+            model = LocalImageProvider.current.url("backdrop", metadataId, 1280),
             contentDescription = null,
             contentScale = ContentScale.Crop,
             alignment = Alignment.TopCenter,

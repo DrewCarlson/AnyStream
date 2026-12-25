@@ -113,6 +113,19 @@ class DiscoveryQueries(
         limit: Int,
     ): List<MetadataId> = extrasQueries.findSimilar(id, isNew(userId, access), limit).map { it.id }
 
+    /** Those of [ids] that the user can still see and hasn't started. */
+    suspend fun findNew(
+        ids: Collection<MetadataId>,
+        userId: UserId,
+        access: ContentAccess,
+    ): Set<MetadataId> =
+        db
+            .select(METADATA.ID)
+            .from(METADATA)
+            .where(METADATA.ID.`in`(ids), isNew(userId, access))
+            .awaitInto<MetadataId>()
+            .toSet()
+
     /** The genres that the user watched most, or those with the most titles while they have watched nothing. */
     suspend fun findFavoriteGenres(
         userId: UserId,

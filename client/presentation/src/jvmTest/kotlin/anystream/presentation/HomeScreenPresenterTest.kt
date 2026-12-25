@@ -47,6 +47,7 @@ import anystream.presentation.media.MediaCardAction.SetWatched
 import anystream.presentation.media.MediaCardAction.StartOver
 import anystream.presentation.media.MediaCardModel
 import anystream.presentation.media.WatchedChanges
+import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
@@ -57,7 +58,9 @@ import io.ktor.http.HttpMethod
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
 private val current = episode(1, 2)
@@ -436,6 +439,27 @@ class HomeScreenPresenterTest :
             rows.move(1, 1).map { it.id } shouldContainExactly listOf("a", "c", "b")
             rows.move(0, -1) shouldBe rows
             rows.move(2, 1) shouldBe rows
+        }
+
+        test("a change while it loads doesn't start over") {
+            val answer = CompletableDeferred<String>()
+            val server = FakeServer()
+            server.bodies["/api/home"] = { answer.await() }
+            val client = server.client()
+            val changes = server.changes(client)
+
+            fun loads() = server.requests.count { it.url.encodedPath == "/api/home" }
+            present({ HomeScreenPresenter(client).model(HomeScreenProps(changes)) }) { models ->
+                models.awaitModel<HomeScreenModel.Loading>()
+                eventually(5.seconds) { loads() shouldBe 1 }
+                changes.reload()
+                changes.reload()
+                delay(100)
+                loads() shouldBe 1
+                answer.complete(json.encodeToString(home()))
+                models.awaitModel<HomeScreenModel.Loaded>()
+                eventually(5.seconds) { loads() shouldBe 2 }
+            }
         }
 
         test("a failed refresh keeps the content") {

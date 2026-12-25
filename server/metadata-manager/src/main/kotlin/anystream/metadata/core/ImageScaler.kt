@@ -20,6 +20,7 @@ package anystream.metadata.core
 import anystream.di.ServerScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -34,6 +35,7 @@ import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import javax.imageio.IIOImage
 import javax.imageio.ImageIO
+import javax.imageio.ImageReader
 import javax.imageio.ImageWriteParam
 import javax.imageio.stream.MemoryCacheImageInputStream
 import javax.imageio.stream.MemoryCacheImageOutputStream
@@ -45,7 +47,7 @@ import kotlin.io.path.nameWithoutExtension
 import kotlin.io.path.outputStream
 
 /** Only these are created, so that nobody can fill the disk. */
-private val WIDTHS = listOf(180, 300, 640, 1280)
+private val WIDTHS = listOf(180, 300, 640, 1280, 1920)
 
 private val SCALED_NAME = Regex("(.+)-(?:${WIDTHS.joinToString("|")})\\.(?:jpg|png)")
 
@@ -86,15 +88,18 @@ class ImageScaler {
         val target = WIDTHS.firstOrNull { it >= width }
         if (width <= 0 || target == null || picture.extension !in SCALED_EXTENSIONS) return picture
         return withContext(Dispatchers.IO) {
-            findScaled(picture, target) ?: decoding.withPermit {
+            findScaled(picture, target)?.let { return@withContext it }
+            try {
+                // Most are small enough and don't have to wait for others.
+                if (!isScalable(picture, target)) return@withContext picture
                 // Several can ask for the same one.
-                findScaled(picture, target) ?: try {
-                    create(picture, target)
-                } catch (e: Exception) {
-                    // The readers fail in many ways, also with colors that browsers know.
-                    logger.debug("Can't scale {}", picture, e)
-                    picture
-                }
+                decoding.withPermit { findScaled(picture, target) ?: create(picture, target) }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // The readers fail in many ways, also with colors that browsers know.
+                logger.debug("Can't scale {}", picture, e)
+                picture
             }
         }
     }
@@ -108,7 +113,7 @@ class ImageScaler {
         picture: Path,
         width: Int,
     ): Path {
-        val image = read(picture, width) ?: return picture
+        val image = picture.useReader { read(0) } ?: return picture
         val isTransparent = image.colorModel.hasAlpha()
         val scaled = image.scaleTo(width, isTransparent)
         val (jpeg, png) = candidates(picture, width)
@@ -125,18 +130,20 @@ class ImageScaler {
         return file
     }
 
-    /** Null when it isn't wider than [width], or too large. */
-    private fun read(
+    /** Only reads the start of the file. False when it isn't wider than [width], or too large. */
+    private fun isScalable(
         picture: Path,
         width: Int,
-    ): BufferedImage? =
-        picture.inputStream().use { file ->
+    ): Boolean = picture.useReader { getWidth(0) > width && getWidth(0).toLong() * getHeight(0) <= MAX_PIXELS } == true
+
+    /** Null when no reader knows the format. */
+    private fun <T> Path.useReader(block: ImageReader.() -> T): T? =
+        inputStream().use { file ->
             val input = MemoryCacheImageInputStream(file)
             val reader = ImageIO.getImageReaders(input).asSequence().firstOrNull() ?: return null
             try {
                 reader.setInput(input, true, true)
-                val isUsable = reader.getWidth(0) > width && reader.getWidth(0).toLong() * reader.getHeight(0) <= MAX_PIXELS
-                if (isUsable) reader.read(0) else null
+                reader.block()
             } finally {
                 reader.dispose()
             }

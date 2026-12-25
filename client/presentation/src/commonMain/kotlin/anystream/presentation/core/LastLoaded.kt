@@ -17,7 +17,12 @@
  */
 package anystream.presentation.core
 
+import anystream.models.LibraryFilters
+
 /** What a screen has loaded, so that returning to it starts from there instead of a spinner. */
 class LastLoaded {
     internal var content: Any? = null
+
+    /** Of a library, they are loaded on their own. */
+    internal var filters: LibraryFilters? = null
 }

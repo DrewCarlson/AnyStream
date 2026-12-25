@@ -28,9 +28,14 @@ import anystream.models.api.HomeRowType
 import anystream.models.api.WatchlistItem
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import org.slf4j.LoggerFactory
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
@@ -57,7 +62,10 @@ private val LIFETIME = 15.minutes
 class DiscoveryService(
     private val discoveryQueries: DiscoveryQueries,
     private val queries: MetadataDbQueries,
+    private val scope: CoroutineScope,
 ) {
+    private val logger = LoggerFactory.getLogger(javaClass)
+
     /** The titles are loaded for every request, so that what the user may not see anymore is never shown. */
     private class Row(
         val type: HomeRowType,
@@ -76,10 +84,15 @@ class DiscoveryService(
         val key: Key,
         val rows: List<Row>,
         val time: TimeMark = TimeSource.Monotonic.markNow(),
-    )
+    ) {
+        fun isCurrent(key: Key) = this.key == key && time.elapsedNow() < LIFETIME
+    }
 
     private class UserRows {
         val lock = Mutex()
+        val isUpdating = AtomicBoolean()
+
+        @Volatile
         var cached: CachedRows? = null
     }
 
@@ -119,13 +132,70 @@ class DiscoveryService(
         types: Set<HomeRowType>,
     ): List<Row> {
         val userRows = rowsByUser.getOrPut(userId, ::UserRows)
-        // Several devices don't have to find the same.
-        return userRows.lock.withLock {
-            val key = Key(access, types, discoveryQueries.findActivity(userId))
-            val cached = userRows.cached?.takeIf { it.key == key && it.time.elapsedNow() < LIFETIME }
-                ?: CachedRows(key, computeRows(userId, access, types))
-            userRows.cached = cached
-            cached.rows
+        val key = Key(access, types, discoveryQueries.findActivity(userId))
+        val cached = userRows.cached
+        return when {
+            cached == null || cached.key.access != access || cached.key.types != types -> {
+                userRows.update(userId, key)
+            }
+
+            cached.isCurrent(key) -> {
+                cached.rows
+            }
+
+            cached.rows.all { it.type == HomeRowType.UNFINISHED_SHOWS || it.ids.isEmpty() } -> {
+                userRows.update(userId, key)
+            }
+
+            else -> {
+                userRows.updateInBackground(userId, key)
+                cached.rows.withoutStarted(userId, access)
+            }
+        }
+    }
+
+    /** Several devices don't have to find the same. */
+    private suspend fun UserRows.update(
+        userId: UserId,
+        key: Key,
+    ): List<Row> =
+        lock.withLock {
+            val current = cached?.takeIf { it.isCurrent(key) } ?: CachedRows(key, computeRows(userId, key.access, key.types))
+            cached = current
+            current.rows
+        }
+
+    /** Finding suggestions takes longest of the whole home screen, which doesn't wait for new ones. */
+    private fun UserRows.updateInBackground(
+        userId: UserId,
+        key: Key,
+    ) {
+        if (!isUpdating.compareAndSet(false, true)) return
+        scope.launch {
+            try {
+                update(userId, key)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logger.warn("Couldn't update the suggestions of {}", userId, e)
+            } finally {
+                isUpdating.set(false)
+            }
+        }
+    }
+
+    /** Rows from before the user watched something. */
+    private suspend fun List<Row>.withoutStarted(
+        userId: UserId,
+        access: ContentAccess,
+    ): List<Row> {
+        val newIds = discoveryQueries.findNew(filter { it.type != HomeRowType.UNFINISHED_SHOWS }.flatMap(Row::ids), userId, access)
+        return map { row ->
+            val ids = when (row.type) {
+                HomeRowType.UNFINISHED_SHOWS -> discoveryQueries.findUnfinishedShows(userId, access, MAX_UNFINISHED_SHOWS)
+                else -> row.ids.filter(newIds::contains)
+            }
+            Row(row.type, ids, row.genre, row.watchedId)
         }
     }
 

@@ -22,13 +22,22 @@ import dev.zacsweers.metro.BindingContainer
 import dev.zacsweers.metro.Provides
 import dev.zacsweers.metro.SingleIn
 import io.ktor.client.engine.HttpClientEngine
-import io.ktor.client.engine.cio.CIO
+import io.ktor.client.engine.okhttp.OkHttp
+import okhttp3.Dispatcher
+import kotlin.time.Duration.Companion.seconds
 
 @BindingContainer
 actual object PlatformCoreBindings {
     @SingleIn(AppScope::class)
     @Provides
-    actual fun provideHttpClientEngine(): HttpClientEngine = CIO.create { }
+    actual fun provideHttpClientEngine(): HttpClientEngine =
+        OkHttp.create {
+            config {
+                // A server that has to read from a slow disk first can take a while.
+                readTimeout(30.seconds)
+                dispatcher(Dispatcher().apply { maxRequestsPerHost = 16 })
+            }
+        }
 
     @SingleIn(AppScope::class)
     @Provides

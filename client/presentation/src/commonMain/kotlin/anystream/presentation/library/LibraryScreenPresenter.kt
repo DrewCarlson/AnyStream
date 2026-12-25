@@ -59,8 +59,6 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.FlowPreview
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
@@ -129,7 +127,6 @@ class LibraryScreenPresenter(
         val refetchTick: Int,
         val revision: Int,
         val page: Page,
-        val filters: LibraryFilters?,
     )
 
     private data class Page(
@@ -160,6 +157,7 @@ class LibraryScreenPresenter(
         // One at a time, a page has to continue the items it is added to.
         val requests = remember { Mutex() }
         var content by remember { mutableStateOf(lastLoaded.content as? Content) }
+        var filters by remember { mutableStateOf(lastLoaded.filters) }
         var isUpToDate by remember { mutableStateOf(false) }
         var message by remember { mutableStateOf<String?>(null) }
         val randomPlayer = rememberRandomPlayer(client.library, onPlay, onMessage = { message = it })
@@ -178,12 +176,9 @@ class LibraryScreenPresenter(
                     return@LaunchedEffect
                 }
                 try {
-                    content = coroutineScope {
-                        val filters = async { loadFilters(library) ?: shown?.filters }
-                        val count = if (shown == null || shown.query == query) session.itemCount else 0
-                        val page = loadPage(library, query, offset = 0, limit = count.coerceAtLeast(PAGE_SIZE))
-                        Content(query, refetchTick, revision, page, filters.await())
-                    }
+                    val count = if (shown == null || shown.query == query) session.itemCount else 0
+                    val page = loadPage(library, query, offset = 0, limit = count.coerceAtLeast(PAGE_SIZE))
+                    content = Content(query, refetchTick, revision, page)
                     session.onLoaded(query)
                     isUpToDate = true
                     hasLoadingMoreFailed = false
@@ -201,8 +196,11 @@ class LibraryScreenPresenter(
                 isRefreshing = false
             }
         }
+        // The titles don't wait for them.
+        LaunchedEffect(refetchTick, changes.settledRevision) { loadFilters(library)?.let { filters = it } }
         SideEffect {
             lastLoaded.content = content
+            lastLoaded.filters = filters
             content?.let { session.itemCount = it.page.items.size }
         }
 
@@ -267,7 +265,7 @@ class LibraryScreenPresenter(
             userStates = userStates,
             cards = remember(items, userStates) { items.map(CardFactory(userStates)::libraryItem) },
             total = shown.page.total - (shown.page.items.size - items.size),
-            filters = shown.filters,
+            filters = filters,
             query = query,
             loadedQuery = shown.query,
             onQueryChange = { session.query = it },
@@ -287,7 +285,7 @@ class LibraryScreenPresenter(
                 refetchTick += 1
             },
             onChange = changes::submit,
-            onSaveAsCollection = if (canEditCollections && shown.filters?.hasCollections == true && query.filterCount > 0) {
+            onSaveAsCollection = if (canEditCollections && filters?.hasCollections == true && query.filterCount > 0) {
                 { name -> saveAsCollection(name, query) }
             } else {
                 null

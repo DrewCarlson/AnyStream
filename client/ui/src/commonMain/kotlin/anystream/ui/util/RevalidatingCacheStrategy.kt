@@ -17,16 +17,88 @@
  */
 package anystream.ui.util
 
+import anystream.models.MetadataId
+import coil3.Extras
+import coil3.ImageLoader
+import coil3.PlatformContext
+import coil3.decode.BlackholeDecoder
+import coil3.getExtra
 import coil3.network.CacheStrategy
 import coil3.network.CacheStrategy.ReadResult
 import coil3.network.NetworkRequest
 import coil3.network.NetworkResponse
+import coil3.request.CachePolicy
+import coil3.request.ImageRequest
 import coil3.request.Options
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.getAndUpdate
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 
-/** How long a stored picture is shown without a question to the server. */
-private val MaxAge = 10.minutes
+/** How long a stored picture is used without a question to the server, also one that is missing. */
+private val FreshAge = 10.minutes
+
+/** How long it is shown while the server is asked in the background. */
+private val ShownAge = 7.days
+
+/** When the background can start, the pictures on the screen come first. */
+private val CheckDelay = 2.seconds
+private const val MAX_CHECKS = 2
+
+private val IsCheck = Extras.Key(default = false)
+
+/** Asks for newer versions of stored pictures, which are shown from the next time on. */
+internal class PictureChecks(
+    private val scope: CoroutineScope,
+    private val loader: () -> ImageLoader,
+    private val context: PlatformContext,
+) {
+    private val running = MutableStateFlow(emptySet<String>())
+    private val permits = Semaphore(MAX_CHECKS)
+
+    fun start(url: String) {
+        if (url in running.getAndUpdate { it + url }) return
+        scope.launch {
+            try {
+                delay(CheckDelay)
+                val request = ImageRequest
+                    .Builder(context)
+                    .data(url)
+                    .memoryCachePolicy(CachePolicy.DISABLED)
+                    // Only the file is needed.
+                    .decoderFactory(BlackholeDecoder.Factory())
+                    .apply { extras[IsCheck] = true }
+                    .build()
+                permits.withPermit { loader().execute(request) }
+            } finally {
+                running.update { it - url }
+            }
+        }
+    }
+}
+
+/** The pictures that got new ones since the app started. */
+internal class ChangedPictures(
+    private val clock: Clock = Clock.System,
+) {
+    private val times = MutableStateFlow<Map<MetadataId, Long>>(emptyMap())
+
+    fun add(id: MetadataId) = times.update { it + (id to clock.now().toEpochMilliseconds()) }
+
+    /** @param url as from ImagesApiClient.buildImageUrl. */
+    fun hasChangedSince(
+        url: String,
+        millis: Long,
+    ): Boolean = times.value.any { (id, time) -> time >= millis && "/${id.value}/" in url }
+}
 
 /**
  * Asks the server whether a picture is still the one that was stored, because users can choose another one.
@@ -34,6 +106,9 @@ private val MaxAge = 10.minutes
  */
 internal class RevalidatingCacheStrategy(
     private val clock: Clock = Clock.System,
+    private val changed: ChangedPictures = ChangedPictures(clock),
+    /** Gets the address of a picture that is shown although there can be a newer one. */
+    private val onOutdated: (url: String) -> Unit,
 ) : CacheStrategy by CacheStrategy.DEFAULT {
     override suspend fun read(
         cacheResponse: NetworkResponse,
@@ -42,7 +117,16 @@ internal class RevalidatingCacheStrategy(
     ): ReadResult {
         val age = clock.now().toEpochMilliseconds() - cacheResponse.responseMillis
         // The time is negative when the clock was changed.
-        if (age in 0..<MaxAge.inWholeMilliseconds) return ReadResult(cacheResponse)
+        val url = networkRequest.url
+        if (!changed.hasChangedSince(url, cacheResponse.responseMillis)) {
+            if (age in 0..<FreshAge.inWholeMilliseconds) return ReadResult(cacheResponse)
+            // The code is that of the last answer, which can be that nothing has changed.
+            val isPicture = cacheResponse.code == 200 || cacheResponse.code == 304
+            if (isPicture && age in 0..<ShownAge.inWholeMilliseconds && !options.getExtra(IsCheck)) {
+                onOutdated(url)
+                return ReadResult(cacheResponse)
+            }
+        }
         val headers = networkRequest.headers.newBuilder()
         val etag = cacheResponse.headers["ETag"]
         val changedAt = cacheResponse.headers["Last-Modified"]

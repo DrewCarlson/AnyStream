@@ -17,12 +17,14 @@
  */
 package anystream.ui.util
 
+import anystream.models.MetadataId
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.disk.DiskCache
 import coil3.network.ktor3.KtorNetworkFetcherFactory
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
+import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
@@ -38,14 +40,20 @@ import io.ktor.server.response.respond
 import io.ktor.server.response.respondBytes
 import io.ktor.server.routing.get
 import io.ktor.server.routing.routing
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
 import okio.Path.Companion.toOkioPath
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
 import java.nio.file.Files
+import java.util.concurrent.CopyOnWriteArrayList
 import javax.imageio.ImageIO
 import kotlin.time.Clock
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.seconds
 
 class RevalidatingCacheStrategyTest :
     FunSpec({
@@ -54,10 +62,10 @@ class RevalidatingCacheStrategyTest :
 
         test("a picture that was replaced on the server is loaded again") {
             var width = 10
-            val answers = mutableListOf<HttpStatusCode>()
+            val answers = CopyOnWriteArrayList<HttpStatusCode>()
             val server = embeddedServer(CIO, port = 0, host = "127.0.0.1") {
                 routing {
-                    get("/poster.jpg") {
+                    get("/image/some-id/poster.jpg") {
                         val etag = "\"$width\""
                         call.response.header(HttpHeaders.ETag, etag)
                         val isSame = call.request.header(HttpHeaders.IfNoneMatch) == etag
@@ -71,14 +79,17 @@ class RevalidatingCacheStrategyTest :
             val clock = object : Clock {
                 override fun now() = Clock.System.now() + passed
             }
-            val loader = ImageLoader
+            val changed = ChangedPictures(clock)
+            val scope = CoroutineScope(Dispatchers.Default)
+            lateinit var loader: ImageLoader
+            val checks = PictureChecks(scope, { loader }, PlatformContext.INSTANCE)
+            val strategy = RevalidatingCacheStrategy(clock, changed, checks::start)
+            loader = ImageLoader
                 .Builder(PlatformContext.INSTANCE)
                 .memoryCache(null)
                 .diskCache(DiskCache.Builder().directory(folder.toOkioPath()).build())
                 .components {
-                    add(
-                        KtorNetworkFetcherFactory(httpClient = { HttpClient() }, cacheStrategy = { RevalidatingCacheStrategy(clock) }),
-                    )
+                    add(KtorNetworkFetcherFactory(httpClient = { HttpClient() }, cacheStrategy = { strategy }))
                 }.build()
             try {
                 val port = server.engine
@@ -86,21 +97,39 @@ class RevalidatingCacheStrategyTest :
                     .first()
                     .port
 
+                val url = "http://127.0.0.1:$port/image/some-id/poster.jpg"
+
                 suspend fun load(): Int =
                     loader
-                        .execute(ImageRequest.Builder(PlatformContext.INSTANCE).data("http://127.0.0.1:$port/poster.jpg").build())
+                        .execute(ImageRequest.Builder(PlatformContext.INSTANCE).data(url).build())
                         .shouldBeInstanceOf<SuccessResult>()
                         .image.width
 
                 load() shouldBe 10
                 load() shouldBe 10
                 answers shouldBe listOf(HttpStatusCode.OK)
+                // What is stored is shown at once and replaced for the next time.
                 passed = 1.hours
-                load() shouldBe 10
                 width = 20
+                load() shouldBe 10
+                load() shouldBe 10
+                eventually(10.seconds) { load() shouldBe 20 }
+                answers.count { it == HttpStatusCode.OK } shouldBe 2
+
+                eventually(10.seconds) { answers.last() shouldBe HttpStatusCode.NotModified }
                 load() shouldBe 20
-                answers shouldBe listOf(HttpStatusCode.OK, HttpStatusCode.NotModified, HttpStatusCode.OK)
+
+                // Nobody has to wait for the time when the server tells about it.
+                width = 30
+                changed.add(MetadataId("other-id"))
+                load() shouldBe 20
+                changed.add(MetadataId("some-id"))
+                load() shouldBe 30
+                passed = 10.days
+                width = 40
+                load() shouldBe 40
             } finally {
+                scope.cancel()
                 loader.shutdown()
                 server.stop(0, 0)
                 folder.toFile().deleteRecursively()

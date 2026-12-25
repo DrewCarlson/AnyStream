@@ -215,6 +215,8 @@ internal fun PosterImage(
     title: String,
     width: Int,
     icon: String = "bi-film",
+    /** The main picture of the page, which is loaded before the others. */
+    isMain: Boolean = false,
 ) {
     val client = LocalAnyStreamClient.current
     val versions = LocalMediaImageVersions.current
@@ -239,7 +241,7 @@ internal fun PosterImage(
         Img(url) {
             classes("as-poster-image")
             if (isLoaded) classes("loaded")
-            attr("loading", "lazy")
+            if (isMain) attr("fetchpriority", "high") else attr("loading", "lazy")
             attr("decoding", "async")
             ref { element ->
                 element.onload = {

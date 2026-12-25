@@ -406,7 +406,7 @@ internal fun MediaArtwork(
 ) {
     val client = LocalAnyStreamClient.current
     val version = LocalMediaImageVersions.current.version(id, ImageType.fromLegacyString(type) ?: ImageType.POSTER)
-    val url = client.images.buildImageUrl(type, id, width) + "&t=$version"
+    val url = client.images.buildImageUrl(type, id, width) + if (version > 0L) "&t=$version" else ""
     var failed by remember(url) { mutableStateOf(false) }
     if (failed) {
         Div({
@@ -420,7 +420,7 @@ internal fun MediaArtwork(
         // The handler belongs to one address.
         key(url) {
             Img(url, description) {
-                if (type != "backdrop") attr("loading", "lazy")
+                if (type == "backdrop") attr("fetchpriority", "high") else attr("loading", "lazy")
                 ref { element ->
                     element.onerror = { _, _, _, _, _ ->
                         failed = true

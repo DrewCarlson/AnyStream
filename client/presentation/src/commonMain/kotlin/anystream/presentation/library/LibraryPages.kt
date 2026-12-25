@@ -38,8 +38,6 @@ import anystream.presentation.music.REFETCH_DEBOUNCE
 import io.ktor.client.call.NoTransformationFoundException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.FlowPreview
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
@@ -98,7 +96,6 @@ private data class PagesContent<S, T>(
     val selection: S,
     val version: Int,
     val page: LibraryPage<T>,
-    val filters: LibraryFilters,
 )
 
 /**
@@ -151,6 +148,7 @@ private fun <S, T> AnyStreamClient.loadPages(
 
     @Suppress("UNCHECKED_CAST")
     var content by remember { mutableStateOf(lastLoaded.content as? PagesContent<S, T>) }
+    var filters by remember { mutableStateOf(lastLoaded.filters) }
     var isUpToDate by remember { mutableStateOf(false) }
     var hasFailed by remember { mutableStateOf(false) }
     var isRefreshing by remember { mutableStateOf(false) }
@@ -180,11 +178,8 @@ private fun <S, T> AnyStreamClient.loadPages(
             if (isUpToDate && shown?.selection == selection && shown?.version == version) return@LaunchedEffect
             try {
                 val count = if (shown == null || shown.selection == selection) session.itemCount else 0
-                content = coroutineScope {
-                    val filters = async { loadFilters(libraryId) ?: shown?.filters ?: LibraryFilters() }
-                    val page = load(selection, offset = 0, limit = count.coerceAtLeast(PAGE_SIZE))
-                    PagesContent(selection, version, page, filters.await())
-                }
+                val page = load(selection, offset = 0, limit = count.coerceAtLeast(PAGE_SIZE))
+                content = PagesContent(selection, version, page)
                 session.onLoaded(selection)
                 isUpToDate = true
                 hasLoadingMoreFailed = false
@@ -201,8 +196,11 @@ private fun <S, T> AnyStreamClient.loadPages(
             isRefreshing = false
         }
     }
+    // The items don't wait for them.
+    LaunchedEffect(version) { loadFilters(libraryId)?.let { filters = it } }
     SideEffect {
         lastLoaded.content = content
+        lastLoaded.filters = filters
         content?.let { session.itemCount = it.page.items.size }
     }
 
@@ -236,7 +234,7 @@ private fun <S, T> AnyStreamClient.loadPages(
         loadedSelection = shown.selection,
         items = shown.page.items,
         total = shown.page.total,
-        filters = shown.filters,
+        filters = filters ?: LibraryFilters(),
         paging = when {
             shown.page.items.size >= shown.page.total -> Paging.COMPLETE
             isLoadingMore -> Paging.LOADING
