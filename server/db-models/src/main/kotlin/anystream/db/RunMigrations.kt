@@ -36,6 +36,7 @@ fun runMigrations(
         .configure()
         .loggers("slf4j")
         .dataSource(dataSource)
+        .callbacks(KeepFirstTitles)
         .load()
         .tryMigrate(logger)
 
@@ -57,6 +58,7 @@ private fun createFlyway(connectionString: String): Flyway =
         .configure()
         .loggers("slf4j")
         .dataSource("$connectionString?foreign_keys=on;", null, null)
+        .callbacks(KeepFirstTitles)
         .load()
 
 private fun Flyway.tryMigrate(logger: Logger?): Boolean =
