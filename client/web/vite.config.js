@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto'
 import { readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { promisify } from 'node:util'
+import { brotliCompress, constants, gzip } from 'node:zlib'
 
 /** Tells the service worker which files the build has. Their names change with their content, so a new list is a new version. */
 const listFilesForServiceWorker = () => ({
@@ -22,6 +24,26 @@ const listFilesForServiceWorker = () => ({
     },
 })
 
+/** The server sends these instead of compressing the files again for every browser. */
+const compressFiles = () => ({
+    name: 'compress-files',
+    apply: 'build',
+    async writeBundle({ dir }, bundle) {
+        const names = Object.keys(bundle).filter((name) => /^assets\/.*\.(js|css)$/.test(name))
+        await Promise.all(
+            names.map(async (name) => {
+                const path = join(dir, name)
+                const content = await readFile(path)
+                const params = { [constants.BROTLI_PARAM_SIZE_HINT]: content.length }
+                await Promise.all([
+                    promisify(brotliCompress)(content, { params }).then((small) => writeFile(`${path}.br`, small)),
+                    promisify(gzip)(content, { level: 9 }).then((small) => writeFile(`${path}.gz`, small)),
+                ])
+            }),
+        )
+    },
+})
+
 export default {
     server: {
         port: 3000,
@@ -38,7 +60,7 @@ export default {
             },
         },
     },
-    plugins: [listFilesForServiceWorker()],
+    plugins: [listFilesForServiceWorker(), compressFiles()],
     css: {
         preprocessorOptions: {
             scss: {

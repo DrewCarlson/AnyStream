@@ -24,12 +24,15 @@ import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.ktor.client.request.get
+import io.ktor.client.request.header
 import io.ktor.client.statement.bodyAsBytes
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
+import io.ktor.server.application.install
+import io.ktor.server.plugins.compression.Compression
 import io.ktor.server.testing.testApplication
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
@@ -75,7 +78,7 @@ class WebClientRoutesTest :
             val webFiles = tempdir()
             webFiles.resolve("index.html").writeText("<title>app</title>")
             webFiles.resolve("assets").mkdir()
-            webFiles.resolve("assets/index-abc.js").writeText("app")
+            webFiles.resolve("assets/index-abc.js").writeText("the app")
             publicFiles.copyRecursively(webFiles)
             testApplication {
                 application {
@@ -98,6 +101,35 @@ class WebClientRoutesTest :
                 serviceWorker.contentType()?.contentSubtype shouldBe "javascript"
                 // The build puts its files there, see vite.config.js.
                 listOf("const VERSION = ''", "const FILES = []").forEach { serviceWorker.bodyAsText() shouldContain it }
+            }
+        }
+
+        test("browsers get the smallest file they can read") {
+            val webFiles = tempdir()
+            webFiles.resolve("index.html").writeText("<title>app</title>")
+            webFiles.resolve("assets").mkdir()
+            webFiles.resolve("assets/index-abc.js").writeText("the app")
+            webFiles.resolve("assets/index-abc.js.br").writeText("br")
+            webFiles.resolve("assets/index-abc.js.gz").writeText("gzip!")
+            testApplication {
+                application {
+                    install(Compression)
+                    installWebClientRoutes(AnyStreamConfig(web = AnyStreamConfig.WebConfig(path = webFiles.toPath())))
+                }
+                mapOf("gzip, deflate, br" to "br", "gzip" to "gzip", null to null).forEach { (accepted, sent) ->
+                    val response = client.get("/assets/index-abc.js") {
+                        accepted?.let { header(HttpHeaders.AcceptEncoding, it) }
+                    }
+                    response.headers[HttpHeaders.ContentEncoding] shouldBe sent
+                    response.contentType()?.contentSubtype shouldBe "javascript"
+                    response.headers[HttpHeaders.CacheControl] shouldBe "max-age=31536000"
+                    response.headers[HttpHeaders.Vary].orEmpty().contains(HttpHeaders.AcceptEncoding) shouldBe (sent != null)
+                    response.bodyAsText() shouldBe when (sent) {
+                        "br" -> "br"
+                        "gzip" -> "gzip!"
+                        else -> "the app"
+                    }
+                }
             }
         }
 

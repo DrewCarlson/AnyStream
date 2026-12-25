@@ -26,7 +26,6 @@ import io.ktor.server.http.content.*
 import io.ktor.server.plugins.cachingheaders.CachingHeaders
 import io.ktor.server.request.path
 import io.ktor.server.routing.*
-import kotlin.io.path.absolutePathString
 import kotlin.io.path.exists
 
 /** Where the build puts the web client into the jar. */
@@ -66,19 +65,20 @@ fun Application.installWebClientRoutes(config: AnyStreamConfig) {
     if (webPath != null) {
         log.debug("This instance will serve the web client from '{}'.", webPath)
         routing {
-            singlePageApplication {
-                filesPath = webPath.absolutePathString()
-            }
+            staticFiles("/", webPath.toFile()) { serveApp() }
         }
     } else if (javaClass.classLoader.getResource("$WEB_CLIENT_RESOURCES/index.html") != null) {
         log.debug("This instance will serve the web client from jar resources.")
         routing {
-            singlePageApplication {
-                filesPath = WEB_CLIENT_RESOURCES
-                useResources = true
-            }
+            staticResources("/", WEB_CLIENT_RESOURCES) { serveApp() }
         }
     } else {
         log.error("Failed to find web client, this instance will serve the API only.")
     }
+}
+
+/** The app page answers for all paths that aren't files. The build adds the compressed files, see vite.config.js. */
+private fun StaticContentConfig<*>.serveApp() {
+    default("index.html")
+    preCompressed(CompressedFileType.BROTLI, CompressedFileType.GZIP)
 }

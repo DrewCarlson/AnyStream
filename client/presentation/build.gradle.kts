@@ -5,6 +5,12 @@ plugins {
     alias(libsClient.plugins.composejb)
 }
 
+composeCompiler {
+    // Only tools for developers read them, but every browser would load them.
+    includeSourceInformation = false
+    includeTraceMarkers = false
+}
+
 kotlin {
     if (hasAndroidSdk) {
         configure<com.android.build.api.dsl.KotlinMultiplatformAndroidLibraryTarget> {

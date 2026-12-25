@@ -13,6 +13,12 @@ plugins {
 
 val localProperties = gradleLocalProperties(rootDir, providers)
 
+composeCompiler {
+    // Only tools for developers read them, but every browser would load them.
+    includeSourceInformation = false
+    includeTraceMarkers = false
+}
+
 kotlinVite {
     viteVersion = "8.4.6"
     val anystreamUrl = localProperties.getProperty("anystream.serverUrl", "http://localhost:8888")

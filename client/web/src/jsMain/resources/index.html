@@ -28,9 +28,17 @@
     <link rel="manifest" href="/manifest.json">
     <link rel="stylesheet" href="/scss/anystream.scss">
     <base href="/">
+    <style>
+        /* Until the app has loaded. */
+        body { margin: 0; background: #0b0c0f; }
+        .as-start { position: fixed; inset: 0; margin: auto; width: 70px; height: 94px; animation: as-start 300ms 200ms ease-out both; }
+        #root:not(:empty) + .as-start { display: none; }
+        @keyframes as-start { from { opacity: 0; } }
+    </style>
 </head>
 <body>
 <div id="root"></div>
+<img class="as-start" src="/images/as-emblem.svg" alt="" width="70" height="94">
 <script type="module" src="/AnyStream-client-web.mjs"></script>
 </body>
 </html>
