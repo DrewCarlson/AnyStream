@@ -26,7 +26,8 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.nio.file.Path
-import kotlin.io.path.appendLines
+import java.nio.file.StandardOpenOption.APPEND
+import java.nio.file.StandardOpenOption.CREATE
 import kotlin.io.path.exists
 import kotlin.io.path.readLines
 import kotlin.io.path.writeLines
@@ -48,7 +49,7 @@ internal class WatchLog(
         val title = event.title ?: return
         val name = listOfNotNull(title.show, title.name).joinToString(": ")
         val line = listOf(event.time.toString(), event.user?.name.orEmpty(), name).joinToString("\t") { it.replace(Regex("\\s"), " ") }
-        write { file.appendLines(listOf(line)) }
+        write { file.writeLines(listOf(line), options = arrayOf(CREATE, APPEND)) }
     }
 
     /** Returns how many lines were removed. */
