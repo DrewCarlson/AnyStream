@@ -174,7 +174,7 @@ played. Theme music is off until you [turn it on](3-clients-and-mobile.md#theme-
 ### Music
 
 Artists, albums, and tracks come from your files' tags: title, artist, album, album artist, track, disc, year, and genre.
-AnyStream doesn't look anything up online. It reads MP3, FLAC, M4A, AAC, Ogg, Opus, WAV, AIFF, WMA, and other common
+AnyStream reads MP3, FLAC, M4A, AAC, Ogg, Opus, WAV, AIFF, WMA, and other common
 formats. Missing tags are filled in from the names, so files without tags also work if they're organized in artist and album
 folders:
 
@@ -196,6 +196,20 @@ folders:
 - **Loudness** comes from the ReplayGain or R128 tags of a file. If there are none, the server analyzes the whole file once in the
   background, one file at a time, and waits while it transcodes a stream. To stop it after the current file, turn off
   **Analyze music loudness** in **Settings > Maintenance > All server settings**. Loudness that's already known is still used.
+
+#### Look Up Music Online
+
+Turn on **Look up music online** in **Settings > Maintenance > All server settings** to fill in missing covers, genres, and years
+of albums. They come from AnyStream's metadata service, which gets them from [MusicBrainz](https://musicbrainz.org), the
+[Cover Art Archive](https://coverartarchive.org), and [Wikidata](https://www.wikidata.org). Tags and images from your files
+always take priority.
+
+- **Finding an album** works best if its files have a MusicBrainz release ID, which many tagging programs add. Otherwise, the
+  title and artist have to match.
+- **It takes time.** The server looks up five albums per minute. It asks again after six months, or after a month if nothing was
+  found.
+
+The metadata service receives an album's title, artist, year, number of tracks, and MusicBrainz release ID.
 
 ### Audiobooks
 
@@ -259,6 +273,10 @@ photo and biography of the authors. Details from your files always take priority
 
 Open Library receives a book's ISBN, title, and author. It doesn't receive anything about you or your server except its
 IP address.
+
+To find more, also turn on **Use AnyStream's metadata service for books**. It combines Open Library with
+[Wikidata](https://www.wikidata.org) and [LibriVox](https://librivox.org), and then receives the same details of your books. The
+server still asks Open Library directly for books that the service doesn't know.
 
 ### Subtitle Files
 

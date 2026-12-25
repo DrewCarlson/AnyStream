@@ -43,9 +43,9 @@ import anystream.db.tables.references.SETTING
 import anystream.metadata.core.MetadataImageStore
 import anystream.metadata.core.api.ProviderId
 import anystream.metadata.core.api.ProviderImageBytes
-import anystream.metadata.providers.openlibrary.OpenLibrary
 import anystream.metadata.providers.openlibrary.OpenLibraryAuthor
 import anystream.metadata.providers.openlibrary.OpenLibraryBook
+import anystream.metadata.providers.wire.BookCatalog
 import anystream.models.ContentAccess
 import anystream.models.ImageType
 import anystream.models.MetadataId
@@ -84,7 +84,7 @@ class BookDetailsUpdaterTest :
         val images by bindForTest({ MetadataImageStore(fs.getPath("/data"), db) })
         val coverReader = mockk<MusicCoverReader> { coEvery { read(any()) } answers { firstArg<Path>().readBytes() } }
         val authorImages by bindForTest({ BookAuthorImages(fs.getPath("/data"), coverReader, details) })
-        val openLibrary = mockk<OpenLibrary>()
+        val catalog = mockk<BookCatalog>()
         val updater by bindForTest({
             val libraryDao = LibraryDao(db)
             val bookFiles = BookFileDao(db)
@@ -94,7 +94,7 @@ class BookDetailsUpdaterTest :
                 bookFiles = bookFiles,
                 audiobookFiles = audiobookFiles,
                 settings = SettingsDao(db),
-                openLibrary = openLibrary,
+                catalog = catalog,
                 books = BookLibrary(bookFiles, MusicFileDao(db), mediaLinkDao, libraryDao, mockk(), images, coverReader, fs),
                 audiobooks = AudiobookLibrary(audiobookFiles, mediaLinkDao, libraryDao, mockk(), CoverImages(images, coverReader), fs),
                 images = images,
@@ -115,12 +115,12 @@ class BookDetailsUpdaterTest :
         beforeTest {
             library.addUser(USER.value)
             lookUpBooks(true)
-            clearMocks(openLibrary)
-            coEvery { openLibrary.findBook(any(), any(), any()) } returns found
-            coEvery { openLibrary.getBook("OL1W") } returns found
-            coEvery { openLibrary.getAuthor("OL1A") } returns OpenLibraryAuthor("Ann Writer", "She writes.", 7)
-            coEvery { openLibrary.loadCover(5) } returns "cover".encodeToByteArray()
-            coEvery { openLibrary.loadAuthorPicture(7) } returns "photo".encodeToByteArray()
+            clearMocks(catalog)
+            coEvery { catalog.findBook(any(), any(), any()) } returns found
+            coEvery { catalog.getBook("OL1W") } returns found
+            coEvery { catalog.getAuthor("OL1A") } returns OpenLibraryAuthor("Ann Writer", "She writes.", 7)
+            coEvery { catalog.loadCover(5) } returns "cover".encodeToByteArray()
+            coEvery { catalog.loadAuthorPicture(7) } returns "photo".encodeToByteArray()
         }
 
         val info = BookInfo(BookFormat.EPUB, "The Title", "Ann Writer")
@@ -178,8 +178,8 @@ class BookDetailsUpdaterTest :
                 sourceUrl = null,
             )
             update(id)
-            coVerify { openLibrary.findBook("The Title", "Ann Writer", "9780441013593") }
-            coVerify(exactly = 0) { openLibrary.loadCover(any()) }
+            coVerify { catalog.findBook("The Title", "Ann Writer", "9780441013593") }
+            coVerify(exactly = 0) { catalog.loadCover(any()) }
             book(id).run {
                 description shouldBe "From the file"
                 genres.map { it.name } shouldBe listOf("Own")
@@ -192,7 +192,7 @@ class BookDetailsUpdaterTest :
         test("an audiobook is filled as well") {
             val id = library.addAudiobook("a", tags = AudiobookTags("The Title", listOf("Ann Writer"), year = 2001, isbn = "9780441013593"))
             update(id)
-            coVerify { openLibrary.findBook("The Title", "Ann Writer", "9780441013593") }
+            coVerify { catalog.findBook("The Title", "Ann Writer", "9780441013593") }
             AudiobookDao(db, TagsDao(db), mediaLinkDao).find(id, ContentAccess.All, USER).shouldNotBeNull().run {
                 overview shouldBe "From the internet"
                 book.year shouldBe 2001
@@ -204,13 +204,13 @@ class BookDetailsUpdaterTest :
             val id = addBook(info)
             update(id)
             update(id)
-            coVerify(exactly = 1) { openLibrary.findBook(any(), any(), any()) }
-            coVerify(exactly = 1) { openLibrary.getAuthor(any()) }
+            coVerify(exactly = 1) { catalog.findBook(any(), any(), any()) }
+            coVerify(exactly = 1) { catalog.getAuthor(any()) }
 
             store(id, info.copy(title = "Other"))
             nextLookup(id).shouldBeNull()
             update(id)
-            coVerify(exactly = 1) { openLibrary.findBook("Other", "Ann Writer", null) }
+            coVerify(exactly = 1) { catalog.findBook("Other", "Ann Writer", null) }
         }
 
         test("the picture of a known author is loaded again after it was deleted") {
@@ -244,17 +244,17 @@ class BookDetailsUpdaterTest :
             update(addBook(info.copy(format = BookFormat.COMIC)))
             lookUpBooks(false)
             update(library.addBook("Book"))
-            coVerify(exactly = 0) { openLibrary.findBook(any(), any(), any()) }
+            coVerify(exactly = 0) { catalog.findBook(any(), any(), any()) }
         }
 
         test("a book is looked up later when the server can't be reached or doesn't know it") {
             val id = addBook(info)
-            coEvery { openLibrary.findBook(any(), any(), any()) } throws IOException("No connection")
+            coEvery { catalog.findBook(any(), any(), any()) } throws IOException("No connection")
             update(id).shouldBeInstanceOf<WorkerOutcome.Failure.ProviderFailure>()
             nextLookup(id).shouldBeNull()
             details.find(id).shouldBeNull()
 
-            coEvery { openLibrary.findBook(any(), any(), any()) } returns null
+            coEvery { catalog.findBook(any(), any(), any()) } returns null
             update(id).shouldBeNull()
             nextLookup(id).shouldNotBeNull()
             book(id).detailsUrl.shouldBeNull()

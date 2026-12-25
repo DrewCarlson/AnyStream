@@ -117,6 +117,15 @@ suspend fun CommandTarget.resolveScope(
                     mediaLinkDao.findByMetadataIds(episodes.map { it.id }, ContentAccess.All).minByOrNull { it.id.value }
                 }
 
+                MediaType.MUSIC_ALBUM -> {
+                    mediaLinkDao.findByRootMetadataIds(listOf(metadataId), ContentAccess.All).minByOrNull { it.id.value }
+                }
+
+                MediaType.MUSIC_ARTIST -> {
+                    val albums = metadataDao.findAllByParentIdAndType(metadataId, MediaType.MUSIC_ALBUM)
+                    mediaLinkDao.findByRootMetadataIds(albums.map { it.id }, ContentAccess.All).minByOrNull { it.id.value }
+                }
+
                 else -> {
                     null
                 }

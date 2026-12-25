@@ -51,6 +51,9 @@ import kotlin.time.Instant
 /** Whether the server may ask others about books. */
 const val LOOK_UP_BOOKS_SETTING = "books.look_up_details"
 
+/** Whether that includes Wire, and not only Open Library. */
+const val ASK_WIRE_FOR_BOOKS_SETTING = "books.use_metadata_service"
+
 /** What was found about a book. */
 data class BookDetails(
     /** What was looked for. */
@@ -174,13 +177,17 @@ class BookDetailsDao(
     suspend fun setNextLookup(
         bookId: MetadataId,
         time: Instant,
-    ) {
-        db
-            .update(METADATA)
-            .set(METADATA.NEXT_REFRESH_AT, time.toEpochMilliseconds())
-            .where(METADATA.ID.eq(bookId))
-            .awaitFirstOrNull()
-    }
+    ) = db.setNextLookup(bookId, time)
+}
+
+internal suspend fun DSLContext.setNextLookup(
+    id: MetadataId,
+    time: Instant,
+) {
+    update(METADATA)
+        .set(METADATA.NEXT_REFRESH_AT, time.toEpochMilliseconds())
+        .where(METADATA.ID.eq(id))
+        .awaitFirstOrNull()
 }
 
 internal suspend fun DSLContext.findBookDetails(bookId: MetadataId): BookDetails? =
@@ -230,7 +237,7 @@ internal suspend fun DSLContext.fillBookDetails(bookId: MetadataId) {
     }
 }
 
-private fun isNotLocked(field: MediaField): Condition =
+internal fun isNotLocked(field: MediaField): Condition =
     notExists(
         selectOne()
             .from(METADATA_FIELD_SOURCE)

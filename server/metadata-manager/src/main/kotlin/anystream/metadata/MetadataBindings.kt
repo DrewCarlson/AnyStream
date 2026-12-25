@@ -22,10 +22,14 @@ import dev.zacsweers.metro.BindingContainer
 import dev.zacsweers.metro.ContributesTo
 import dev.zacsweers.metro.Provides
 import io.ktor.client.HttpClient
+import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.defaultRequest
 import wire.client.WireApiClient
 
 internal const val WIRE_URL = "https://wire.anystream.dev"
+
+/** Wire waits up to 30 seconds for others before it answers that something isn't ready. */
+private const val WIRE_TIMEOUT_MILLIS = 45_000L
 
 @ContributesTo(ServerScope::class)
 @BindingContainer
@@ -36,6 +40,8 @@ object MetadataBindings {
             http.config {
                 // Titles that don't exist are answered with an error.
                 expectSuccess = true
+
+                install(HttpTimeout) { socketTimeoutMillis = WIRE_TIMEOUT_MILLIS }
                 defaultRequest {
                     url(WIRE_URL)
                 }

@@ -646,6 +646,9 @@ const val DEFAULT_JOB_PRIORITY: Int = 100
  */
 const val VISIBLE_WORK_JOB_PRIORITY: Int = 50
 
+/** For looking up books and music, which takes long and nobody waits for. */
+const val LOOKUP_JOB_PRIORITY: Int = 200
+
 /**
  * The full shape of a row in the `job` table.
  */

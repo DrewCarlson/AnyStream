@@ -20,9 +20,9 @@ package anystream.music
 import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
 import anystream.db.MediaLinkMetadataUpdate
+import anystream.db.MusicDetailsDao
 import anystream.db.MusicFile
 import anystream.db.MusicFileDao
-import anystream.db.MusicTags
 import anystream.db.MusicTitle
 import anystream.di.ServerScope
 import anystream.models.Directory
@@ -66,6 +66,7 @@ class MusicLibrary(
     private val libraryDao: LibraryDao,
     private val reader: MusicTagReader,
     private val covers: MusicCovers,
+    private val details: MusicDetailsDao,
     private val fs: FileSystem,
 ) {
     /** Files of one album are read at the same time. */
@@ -96,6 +97,12 @@ class MusicLibrary(
     /** Looks for changed covers at or below [directory]. */
     suspend fun refreshCovers(directory: Directory) = covers.refresh(directory.filePath)
 
+    /** Fills the gaps that the tags leave with what was found online. */
+    suspend fun fillDetails(albumId: MetadataId) =
+        lock.withLock {
+            withContext(NonCancellable) { details.fillAlbum(albumId, dao.findByAlbum(albumId).map(MusicFile::tags)) }
+        }
+
     private suspend fun place(
         link: MediaLink,
         file: MusicFile,
@@ -109,10 +116,14 @@ class MusicLibrary(
             if (old.artist != null && (old.folder != file.folder || old.album != file.album || file.artist == null)) {
                 regroup(old.folder, old.album, libraryId)
             }
-            // What the old tags said about the album is gone.
-            val tags = dao.findByAlbum(place.albumId).map(MusicFile::tags)
-            dao.setGenres(place.albumId, tags.flatMap(MusicTags::genres))
         }
+        // What the old tags said about the album is gone, and genres in new ones replace those that were found online.
+        val hasFoundGenres = details
+            .find(place.albumId)
+            ?.genres
+            .orEmpty()
+            .isNotEmpty()
+        if (old != null || hasFoundGenres) details.fillAlbum(place.albumId, dao.findByAlbum(place.albumId).map(MusicFile::tags))
         return place
     }
 

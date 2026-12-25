@@ -30,7 +30,7 @@ import anystream.di.ServerScope
 import anystream.metadata.core.MetadataImageStore
 import anystream.metadata.core.api.ProviderId
 import anystream.metadata.core.api.ProviderImageBytes
-import anystream.metadata.providers.openlibrary.OpenLibrary
+import anystream.metadata.providers.wire.BookCatalog
 import anystream.models.ImageType
 import anystream.models.MediaKind
 import anystream.models.Metadata
@@ -52,7 +52,7 @@ private val AUTHOR_AGAIN_AFTER = 90.days
 /** Open Library knows few single issues, and would answer with other books of that name. */
 private val COMIC_AGAIN_AFTER = 365.days
 
-/** Fills the gaps in what the files of a book tell with what Open Library knows. */
+/** Fills the gaps in what the files of a book tell with what is known online. */
 @SingleIn(ServerScope::class)
 @Inject
 class BookDetailsUpdater(
@@ -60,7 +60,7 @@ class BookDetailsUpdater(
     private val bookFiles: BookFileDao,
     private val audiobookFiles: AudiobookFileDao,
     private val settings: SettingsDao,
-    private val openLibrary: OpenLibrary,
+    private val catalog: BookCatalog,
     private val books: BookLibrary,
     private val audiobooks: AudiobookLibrary,
     private val images: MetadataImageStore,
@@ -93,7 +93,7 @@ class BookDetailsUpdater(
         val author = book.originalTitle.orEmpty()
         val lookedUp = listOf(isbn.orEmpty(), title, author).joinToString("|")
         val known = dao.find(book.id)?.takeIf { it.lookedUp == lookedUp }
-        val found = known?.workId?.let { openLibrary.getBook(it) } ?: openLibrary.findBook(title, author, isbn)
+        val found = known?.workId?.let { catalog.getBook(it) } ?: catalog.findBook(title, author, isbn)
         val details = BookDetails(
             lookedUp = lookedUp,
             workId = found?.workId,
@@ -115,10 +115,10 @@ class BookDetailsUpdater(
         // The picture is deleted while the author has no book.
         val isComplete = known?.pictureId?.let { authorImages.find(authorId, it) != null } ?: true
         if (known != null && isComplete && known.loadedAt > now - AUTHOR_AGAIN_AFTER) return true
-        val author = openLibrary.getAuthor(authorId) ?: return known != null
+        val author = catalog.getAuthor(authorId) ?: return known != null
         val pictureId = author.pictureId?.takeIf { id ->
             authorImages.find(authorId, id) != null ||
-                openLibrary.loadAuthorPicture(id)?.let { authorImages.save(authorId, id, it) } == true
+                catalog.loadAuthorPicture(id)?.let { authorImages.save(authorId, id, it) } == true
         }
         dao.saveAuthor(StoredBookAuthor(authorId, author.name, author.biography.orEmpty(), pictureId, now))
         return true
@@ -130,7 +130,7 @@ class BookDetailsUpdater(
         coverId: Int,
     ) {
         if (images.findWithImage(listOf(bookId), ImageType.POSTER).isNotEmpty()) return
-        val image = openLibrary.loadCover(coverId)?.let { coverReader.convert(it) } ?: return
+        val image = catalog.loadCover(coverId)?.let { coverReader.convert(it) } ?: return
         images.save(bookId, ImageType.POSTER, ProviderImageBytes(image, "image/jpeg"), OPEN_LIBRARY, sourceUrl = null)
     }
 

@@ -22,13 +22,21 @@ import anystream.commands.LibraryCommand
 import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
 import anystream.db.MetadataDao
+import anystream.db.TestLibrary
 import anystream.db.bindFileSystem
 import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
+import anystream.library.jobs.DEFAULT_JOB_PRIORITY
 import anystream.library.jobs.DaoJobScopeResolver
+import anystream.library.jobs.JobTrigger
+import anystream.library.jobs.LOOKUP_JOB_PRIORITY
 import anystream.library.jobs.SqliteJobDao
 import anystream.library.jobs.TargetKind
+import anystream.models.ContentAccess
 import anystream.models.MediaKind
+import anystream.models.MetadataId
+import anystream.models.MetadataTarget
+import anystream.models.RefreshDepth
 import anystream.models.Stage
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.booleans.shouldBeTrue
@@ -144,5 +152,26 @@ class CommandCoordinatorScopeTest :
                 acceptance.shouldBeInstanceOf<CommandAcceptance.Accepted>()
                 val row = SqliteJobDao(db).get(acceptance.jobId).shouldNotBeNull()
                 row.directoryId shouldBe seeded.id
+            }
+
+        test("scheduled lookups of albums and artists are accepted, and come after everything else")
+            .config(timeout = testTimeout) {
+                val album = TestLibrary(db).addAlbum("album", artist = "artist")
+                val directory = mediaLinkDao
+                    .findByRootMetadataIds(listOf(album), ContentAccess.All)
+                    .single()
+                    .directoryId
+                for (id in listOf(album, MetadataId("artist"))) {
+                    val command = LibraryCommand.RefreshMetadata(MetadataTarget.Book(id), RefreshDepth.SELF_ONLY)
+                    val acceptance = coordinator().submit(command).shouldBeInstanceOf<CommandAcceptance.Accepted>()
+                    val row = SqliteJobDao(db).get(acceptance.jobId).shouldNotBeNull()
+                    row.directoryId shouldBe directory
+                    row.priority shouldBe LOOKUP_JOB_PRIORITY
+                }
+                val command = LibraryCommand.RefreshMetadata(MetadataTarget.Book(album), RefreshDepth.SELF_ONLY)
+                val manual = coordinator()
+                    .submit(command, trigger = JobTrigger.MANUAL)
+                    .shouldBeInstanceOf<CommandAcceptance.Accepted>()
+                SqliteJobDao(db).get(manual.jobId).shouldNotBeNull().priority shouldBe DEFAULT_JOB_PRIORITY
             }
     })

@@ -154,8 +154,16 @@ class BulkIntegrationTest :
                 bulk(manager, BulkAction.ADD_TO_COLLECTION, "movie", target = "unknown").status shouldBe HttpStatusCode.NotFound
 
                 // A refresh belongs to the library of a file.
-                bulk(manager, BulkAction.REFRESH_METADATA, "movie", "missing", "album", "show").body<BulkActionResponse>() shouldBe
-                    BulkActionResponse(2, notFound = listOf(MetadataId("album")), failed = listOf(MetadataId("missing")))
+                bulk(
+                    manager,
+                    BulkAction.REFRESH_METADATA,
+                    "movie",
+                    "missing",
+                    "album",
+                    "album-1",
+                    "show",
+                ).body<BulkActionResponse>() shouldBe
+                    BulkActionResponse(3, notFound = listOf(MetadataId("album-1")), failed = listOf(MetadataId("missing")))
             }
         }
 

@@ -17,10 +17,16 @@
  */
 package anystream.metadata.core
 
+import anystream.commands.CommandAcceptance
+import anystream.commands.JobId
 import anystream.commands.LibraryCommand
+import anystream.commands.RejectionReason
 import anystream.db.LOOK_UP_BOOKS_SETTING
+import anystream.db.LOOK_UP_MUSIC_SETTING
+import anystream.db.LibraryDao
 import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
+import anystream.db.tables.references.JOB
 import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.SETTING
 import anystream.models.MediaKind
@@ -36,6 +42,7 @@ import kotlinx.coroutines.future.await
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.hours
 
 class RefreshSchedulerTest :
     FunSpec({
@@ -63,6 +70,7 @@ class RefreshSchedulerTest :
                         MediaType.MOVIE -> MediaKind.MOVIE
                         MediaType.BOOK -> MediaKind.BOOK
                         MediaType.AUDIOBOOK -> MediaKind.AUDIOBOOK
+                        MediaType.MUSIC_ARTIST, MediaType.MUSIC_ALBUM, MediaType.MUSIC_TRACK -> MediaKind.MUSIC
                         else -> MediaKind.TV
                     },
                 ).set(METADATA.MEDIA_TYPE, type)
@@ -75,8 +83,9 @@ class RefreshSchedulerTest :
         class RecordingSink : RefreshCommandSink {
             val commands = mutableListOf<LibraryCommand>()
 
-            override suspend fun submit(command: LibraryCommand) {
+            override suspend fun submit(command: LibraryCommand): CommandAcceptance {
                 commands += command
+                return CommandAcceptance.Accepted(JobId(commands.size.toLong()))
             }
         }
 
@@ -136,18 +145,21 @@ class RefreshSchedulerTest :
                     listOf(MetadataTarget.Movie(MetadataId("latest")), MetadataTarget.Movie(MetadataId("later")))
             }
 
-        suspend fun lookUpBooks(isEnabled: Boolean) {
+        suspend fun set(
+            setting: String,
+            isEnabled: Boolean,
+        ) {
             db
                 .update(SETTING)
                 .set(SETTING.VALUE, "$isEnabled")
-                .where(SETTING.KEY.eq(LOOK_UP_BOOKS_SETTING))
+                .where(SETTING.KEY.eq(setting))
                 .executeAsync()
                 .await()
         }
 
         test("a few books are looked up in every minute, if that is turned on")
             .config(timeout = Duration.parse("10s")) {
-                lookUpBooks(true)
+                set(LOOK_UP_BOOKS_SETTING, isEnabled = true)
                 repeat(7) { seedMetadata("book-$it", MediaType.BOOK, nextRefreshAt = null) }
                 seedMetadata("audiobook", MediaType.AUDIOBOOK, nextRefreshAt = 5_000L)
                 seedMetadata("later", MediaType.BOOK, nextRefreshAt = 20_000L)
@@ -162,8 +174,73 @@ class RefreshSchedulerTest :
                     .target shouldBe
                     MetadataTarget.Book(MetadataId("audiobook"))
 
-                lookUpBooks(false)
+                set(LOOK_UP_BOOKS_SETTING, isEnabled = false)
                 scheduler.tick(nowEpochMillis = 30_000L) shouldBe 0
+            }
+
+        test("only a few lookups are in the queue at a time")
+            .config(timeout = Duration.parse("10s")) {
+                set(LOOK_UP_BOOKS_SETTING, isEnabled = true)
+                repeat(9) { seedMetadata("book-$it", MediaType.BOOK, nextRefreshAt = null) }
+                seedMetadata("movie", MediaType.MOVIE, nextRefreshAt = 5_000L)
+                val library = LibraryDao(db).run {
+                    insertDefaultLibraries()
+                    fetchLibraries().first()
+                }
+                val directory = LibraryDao(db).insertDirectory(parentId = null, libraryId = library.id, path = "/books")
+
+                suspend fun addJob(
+                    target: String,
+                    state: String,
+                ) = db
+                    .insertInto(JOB)
+                    .set(JOB.STAGE, "REFRESH_METADATA")
+                    .set(JOB.TARGET_KIND, "METADATA")
+                    .set(JOB.TARGET_ID, target)
+                    .set(JOB.TARGET_PATH, "/metadata/$target")
+                    .set(JOB.LIBRARY_ID, library.id)
+                    .set(JOB.DIRECTORY_ID, directory.id)
+                    .set(JOB.STATE, state)
+                    .set(JOB.NEXT_ATTEMPT_AT, 0L)
+                    .set(JOB.CREATED_AT, 0L)
+                    .set(JOB.UPDATED_AT, 0L)
+                    .executeAsync()
+                    .await()
+                addJob("book-0", "RUNNING")
+                addJob("book-1", "PENDING")
+                addJob("book-2", "PENDING")
+                addJob("book-3", "DONE")
+                val scheduler = RefreshScheduler(db, RecordingSink())
+                scheduler.tick(nowEpochMillis = 10_000L) shouldBe 3
+                addJob("book-4", "PENDING")
+                addJob("book-5", "PENDING")
+                scheduler.tick(nowEpochMillis = 10_000L) shouldBe 0
+            }
+
+        test("a rejected refresh isn't counted")
+            .config(timeout = Duration.parse("10s")) {
+                seedMetadata("movie", MediaType.MOVIE, nextRefreshAt = 5_000L)
+                val scheduler = RefreshScheduler(db) { CommandAcceptance.Rejected(RejectionReason.TargetNotFound) }
+                scheduler.tick(nowEpochMillis = 10_000L) shouldBe 0
+            }
+
+        test("albums are looked up when all of their files were read, but not their artists")
+            .config(timeout = Duration.parse("10s")) {
+                seedMetadata("artist", MediaType.MUSIC_ARTIST, nextRefreshAt = null)
+                seedMetadata("album", MediaType.MUSIC_ALBUM, nextRefreshAt = null)
+                seedMetadata("track", MediaType.MUSIC_TRACK, nextRefreshAt = null, rootId = "album")
+                val sink = RecordingSink()
+                val scheduler = RefreshScheduler(db, sink)
+                val now = System.currentTimeMillis()
+                scheduler.tick(now + 1.hours.inWholeMilliseconds) shouldBe 0
+
+                set(LOOK_UP_MUSIC_SETTING, isEnabled = true)
+                scheduler.tick(now) shouldBe 0
+                scheduler.tick(now + 1.hours.inWholeMilliseconds) shouldBe 1
+                sink.commands
+                    .single()
+                    .shouldBeInstanceOf<LibraryCommand.RefreshMetadata>()
+                    .target.id.value shouldBe "album"
             }
 
         test("tick is a no-op when nothing is due")

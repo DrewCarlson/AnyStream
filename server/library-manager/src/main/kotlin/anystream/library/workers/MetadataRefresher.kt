@@ -49,6 +49,7 @@ import anystream.models.Metadata
 import anystream.models.MetadataId
 import anystream.models.RemoteId
 import anystream.models.Stage
+import anystream.music.MusicDetailsUpdater
 import anystream.util.isRemoteId
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
@@ -77,6 +78,7 @@ class MetadataRefresher(
     private val lifecycle: LifecyclePublisher,
     private val nfoExporter: NfoExporter,
     private val bookDetails: BookDetailsUpdater,
+    private val musicDetails: MusicDetailsUpdater,
 ) : Worker {
     private val logger = LoggerFactory.getLogger(this::class.java)
 
@@ -100,7 +102,11 @@ class MetadataRefresher(
         } else {
             metadataDao.find(targetIdInput)
         }
-        if (record != null && record.mediaKind in listOf(MediaKind.BOOK, MediaKind.AUDIOBOOK)) return refreshBook(record)
+        when (record?.mediaKind) {
+            MediaKind.BOOK, MediaKind.AUDIOBOOK -> return finishLookup(record, bookDetails.update(record))
+            MediaKind.MUSIC -> return finishLookup(record, musicDetails.update(record))
+            else -> Unit
+        }
         // Existing row uses its stored `remote_id`; first-time import parses
         // it from the target id directly.
         val remoteId = (record?.remoteId ?: targetIdInput.value.takeIf { targetIdInput.isRemoteId })
@@ -146,9 +152,12 @@ class MetadataRefresher(
         }
     }
 
-    private suspend fun refreshBook(book: Metadata): WorkerOutcome<JobResult> {
-        bookDetails.update(book)?.let { return it }
-        publishRefresh(book.id)
+    private suspend fun finishLookup(
+        title: Metadata,
+        failure: WorkerOutcome.Failure?,
+    ): WorkerOutcome<JobResult> {
+        if (failure != null) return failure
+        publishRefresh(title.id)
         return WorkerOutcome.Success(JobResult(change = ItemChange(ItemChangeKind.METADATA_UPDATED)))
     }
 

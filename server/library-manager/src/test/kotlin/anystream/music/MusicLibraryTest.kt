@@ -21,6 +21,8 @@ import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
 import anystream.db.MetadataDao
 import anystream.db.MusicDao
+import anystream.db.MusicDetails
+import anystream.db.MusicDetailsDao
 import anystream.db.MusicFileDao
 import anystream.db.TagsDao
 import anystream.db.bindFileSystem
@@ -71,6 +73,7 @@ class MusicLibraryTest :
         val mediaLinkDao by bindForTest({ MediaLinkDao(db) })
         val musicDao by bindForTest({ MusicDao(db, MetadataDao(db), TagsDao(db), mediaLinkDao) })
         val images by bindForTest({ MetadataImageStore(fs.getPath("/data"), db) })
+        val details by bindForTest({ MusicDetailsDao(db) })
         val tags = mutableMapOf<String, ReadTags>()
         val withPicture = mutableSetOf<String>()
         val readCovers = mutableListOf<String>()
@@ -90,7 +93,7 @@ class MusicLibraryTest :
                 }
             }
             val dao = MusicFileDao(db)
-            MusicLibrary(dao, mediaLinkDao, libraryDao, reader, MusicCovers(dao, CoverImages(images, coverReader), fs), fs)
+            MusicLibrary(dao, mediaLinkDao, libraryDao, reader, MusicCovers(dao, CoverImages(images, coverReader), fs), details, fs)
         })
         var libraryId = LibraryId("")
 
@@ -165,6 +168,18 @@ class MusicLibraryTest :
             add("flac/song.flac", song)
             album("Album").tracks shouldHaveSize 1
             rows("MUSIC_TRACK") shouldBe 1
+        }
+
+        test("genres in tags replace those that were found online, which come back without them") {
+            add("a/1.mp3", ReadTags("One", "Artist", "Album"))
+            val id = album("Album").album.id
+            details.save(id, MusicDetails("Album", foundId = "id", genres = listOf("Found")))
+            library.fillDetails(id)
+            album("Album").genres.map { it.name } shouldBe listOf("Found")
+            add("a/2.mp3", ReadTags("Two", "Artist", "Album", genres = listOf("Own")))
+            album("Album").genres.map { it.name } shouldBe listOf("Own")
+            add("a/2.mp3", ReadTags("Two", "Artist", "Album"))
+            album("Album").genres.map { it.name } shouldBe listOf("Found")
         }
 
         test("an album with several artists is a compilation") {

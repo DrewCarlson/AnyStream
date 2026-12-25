@@ -23,11 +23,13 @@ import anystream.commands.LibraryCommand
 import anystream.commands.RejectionReason
 import anystream.di.ServerScope
 import anystream.library.jobs.CommandTarget
+import anystream.library.jobs.DEFAULT_JOB_PRIORITY
 import anystream.library.jobs.JobDao
 import anystream.library.jobs.JobPayload
 import anystream.library.jobs.JobScope
 import anystream.library.jobs.JobScopeResolver
 import anystream.library.jobs.JobTrigger
+import anystream.library.jobs.LOOKUP_JOB_PRIORITY
 import anystream.library.jobs.NewJobRow
 import anystream.library.jobs.TargetKind
 import anystream.library.jobs.encode
@@ -95,6 +97,7 @@ class CommandCoordinator(
             val outcome = policyResolver.resolve(command, target, path, stage)
             val now = System.currentTimeMillis()
             val payload = payloadFor(command, isCurrent)
+            val priority = priorityFor(command, trigger)
 
             when (outcome) {
                 is PolicyOutcome.ProceedAsNew -> {
@@ -109,6 +112,7 @@ class CommandCoordinator(
                             parentJobId = null,
                             rootJobId = rootJobId,
                             payload = payload,
+                            priority = priority,
                         ),
                     )
                     CommandAcceptance.Accepted(jobId)
@@ -132,6 +136,7 @@ class CommandCoordinator(
                             parentJobId = null,
                             rootJobId = rootJobId,
                             payload = payload,
+                            priority = priority,
                         ),
                     )
                     CommandAcceptance.Replaced(jobId = jobId, supersededJobId = outcome.existingJobId)
@@ -153,6 +158,7 @@ class CommandCoordinator(
                             parentJobId = outcome.parentJobId,
                             rootJobId = rootJobId,
                             payload = payload,
+                            priority = priority,
                         ),
                     )
                     CommandAcceptance.Accepted(jobId)
@@ -174,6 +180,7 @@ class CommandCoordinator(
                             parentJobId = null,
                             rootJobId = rootJobId,
                             payload = payload,
+                            priority = priority,
                         ),
                     )
                     CommandAcceptance.Accepted(jobId)
@@ -191,6 +198,7 @@ class CommandCoordinator(
         parentJobId: JobId?,
         rootJobId: JobId? = null,
         payload: String? = null,
+        priority: Int,
     ): NewJobRow =
         NewJobRow(
             stage = stage,
@@ -206,6 +214,7 @@ class CommandCoordinator(
             rootJobId = rootJobId,
             nextAttemptAt = now,
             payload = payload,
+            priority = priority,
         )
 
     private data class Origin(
@@ -213,6 +222,15 @@ class CommandCoordinator(
         val cause: RunCause,
         val requestedBy: UserId?,
     )
+
+    /** Scheduled lookups of books and music are many and slow, so everything else comes first. */
+    private fun priorityFor(
+        command: LibraryCommand,
+        trigger: JobTrigger,
+    ): Int {
+        val isLookup = trigger == JobTrigger.AUTO && command is LibraryCommand.RefreshMetadata && command.target is MetadataTarget.Book
+        return if (isLookup) LOOKUP_JOB_PRIORITY else DEFAULT_JOB_PRIORITY
+    }
 
     private fun payloadFor(
         command: LibraryCommand,

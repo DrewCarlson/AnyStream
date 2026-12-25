@@ -104,6 +104,6 @@ internal fun MediaType.toRefreshTarget(id: MetadataId): MetadataTarget? =
         MediaType.TV_SHOW -> MetadataTarget.Show(id)
         MediaType.TV_SEASON -> MetadataTarget.Season(id)
         MediaType.TV_EPISODE -> MetadataTarget.Episode(id)
-        MediaType.AUDIOBOOK, MediaType.BOOK -> MetadataTarget.Book(id)
-        MediaType.MUSIC_ARTIST, MediaType.MUSIC_ALBUM, MediaType.MUSIC_TRACK -> null
+        MediaType.AUDIOBOOK, MediaType.BOOK, MediaType.MUSIC_ALBUM -> MetadataTarget.Book(id)
+        MediaType.MUSIC_ARTIST, MediaType.MUSIC_TRACK -> null
     }

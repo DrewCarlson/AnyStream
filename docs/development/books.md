@@ -41,6 +41,8 @@ all of its fields, while a book belongs to its files.
   null for new books and after the title or author has changed. The `REFRESH_METADATA` stage does the rest.
 - `OpenLibrary` sends one request in a second and only `AnyStream` as its name. A search result counts when
   `BookMatching` finds the same title and author, otherwise there is no answer.
+- `BookCatalog` asks the metadata service first when `books.use_metadata_service` is on, and `OpenLibrary` when that has no
+  answer. It is a setting of its own, because `books.look_up_details` only ever named Open Library.
 - The pictures of authors are in the `authors` folder of the data, and are only sent to those who can see one of their books.
 
 ## Reading
