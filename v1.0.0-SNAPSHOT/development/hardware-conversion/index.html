@@ -1,0 +1,2072 @@
+
+<!doctype html>
+<html lang="en" class="no-js">
+  <head>
+    
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width,initial-scale=1">
+      
+        <meta name="description" content="A self-hosted streaming service for your media collection.">
+      
+      
+      
+        <link rel="canonical" href="https://docs.anystream.dev/v1.0.0-SNAPSHOT/development/hardware-conversion/">
+      
+      
+        <link rel="prev" href="../dash/">
+      
+      
+        <link rel="next" href="../devices-and-groups/">
+      
+      
+        
+      
+      
+      <link rel="icon" href="../../img/favicon.ico">
+      <meta name="generator" content="mkdocs-1.6.1, mkdocs-material-9.8.3">
+    
+    
+      
+        <title>Hardware Conversion - Docs</title>
+      
+    
+    
+      <link rel="stylesheet" href="../../assets/stylesheets/main.57a0d79d.min.css">
+      
+      
+
+
+    
+    
+      
+    
+    
+      
+        
+        
+        <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+        <link rel="stylesheet" href="https://fonts.googleapis.com/css?family=Roboto:300,300i,400,400i,700,700i%7CRoboto+Mono:400,400i,700,700i&display=fallback">
+        <style>:root{--md-text-font:"Roboto";--md-code-font:"Roboto Mono"}</style>
+      
+    
+    
+      <link rel="stylesheet" href="../../stylesheets/extra.css">
+    
+    <script>__md_scope=new URL("../..",location),__md_hash=e=>[...e].reduce((e,_)=>(e<<5)-e+_.charCodeAt(0),0),__md_get=(e,_=localStorage,t=__md_scope)=>JSON.parse(_.getItem(t.pathname+"."+e)),__md_set=(e,_,t=localStorage,a=__md_scope)=>{try{t.setItem(a.pathname+"."+e,JSON.stringify(_))}catch(e){}}</script>
+    
+      
+
+    
+    
+  </head>
+  
+  
+    <body dir="ltr">
+  
+    
+    <input class="md-toggle" data-md-toggle="drawer" type="checkbox" id="__drawer" autocomplete="off">
+    <input class="md-toggle" data-md-toggle="search" type="checkbox" id="__search" autocomplete="off">
+    <label class="md-overlay" for="__drawer"></label>
+    <div data-md-component="skip">
+      
+        
+        <a href="#hardware-conversion" class="md-skip">
+          Skip to content
+        </a>
+      
+    </div>
+    <div data-md-component="announce">
+      
+    </div>
+    
+      <div data-md-color-scheme="default" data-md-component="outdated" hidden>
+        
+      </div>
+    
+    
+      
+
+  
+
+<header class="md-header md-header--shadow" data-md-component="header">
+  <nav class="md-header__inner md-grid" aria-label="Header">
+    <a href="../.." title="Docs" class="md-header__button md-logo" aria-label="Docs" data-md-component="logo">
+      
+  <img src="../../img/as-emblem.svg" alt="logo">
+
+    </a>
+    <label class="md-header__button md-icon" for="__drawer">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M3 6h18v2H3zm0 5h18v2H3zm0 5h18v2H3z"/></svg>
+    </label>
+    <div class="md-header__title" data-md-component="header-title">
+      <div class="md-header__ellipsis">
+        <div class="md-header__topic">
+          <span class="md-ellipsis">
+            Docs
+          </span>
+        </div>
+        <div class="md-header__topic" data-md-component="header-topic">
+          <span class="md-ellipsis">
+            
+              Hardware Conversion
+            
+          </span>
+        </div>
+      </div>
+    </div>
+    
+    
+      <script>var palette=__md_get("__palette");if(palette&&palette.color){if("(prefers-color-scheme)"===palette.color.media){var media=matchMedia("(prefers-color-scheme: light)"),input=document.querySelector(media.matches?"[data-md-color-media='(prefers-color-scheme: light)']":"[data-md-color-media='(prefers-color-scheme: dark)']");palette.color.media=input.getAttribute("data-md-color-media"),palette.color.scheme=input.getAttribute("data-md-color-scheme"),palette.color.primary=input.getAttribute("data-md-color-primary"),palette.color.accent=input.getAttribute("data-md-color-accent")}for(var[key,value]of Object.entries(palette.color))document.body.setAttribute("data-md-color-"+key,value)}</script>
+    
+    
+    
+      
+      
+        <label class="md-header__button md-icon" for="__search">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        </label>
+        <div class="md-search" data-md-component="search" role="dialog">
+  <label class="md-search__overlay" for="__search"></label>
+  <div class="md-search__inner" role="search">
+    <form class="md-search__form" name="search">
+      <input type="text" class="md-search__input" name="query" aria-label="Search" placeholder="Search" autocapitalize="off" autocorrect="off" autocomplete="off" spellcheck="false" data-md-component="search-query" required>
+      <label class="md-search__icon md-icon" for="__search">
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M9.5 3A6.5 6.5 0 0 1 16 9.5c0 1.61-.59 3.09-1.56 4.23l.27.27h.79l5 5-1.5 1.5-5-5v-.79l-.27-.27A6.52 6.52 0 0 1 9.5 16 6.5 6.5 0 0 1 3 9.5 6.5 6.5 0 0 1 9.5 3m0 2C7 5 5 7 5 9.5S7 14 9.5 14 14 12 14 9.5 12 5 9.5 5"/></svg>
+        
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M20 11v2H8l5.5 5.5-1.42 1.42L4.16 12l7.92-7.92L13.5 5.5 8 11z"/></svg>
+      </label>
+      <nav class="md-search__options" aria-label="Search">
+        
+        <button type="reset" class="md-search__icon md-icon" title="Clear" aria-label="Clear" tabindex="-1">
+          
+          <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z"/></svg>
+        </button>
+      </nav>
+      
+    </form>
+    <div class="md-search__output">
+      <div class="md-search__scrollwrap" tabindex="0" data-md-scrollfix>
+        <div class="md-search-result" data-md-component="search-result">
+          <div class="md-search-result__meta">
+            Initializing search
+          </div>
+          <ol class="md-search-result__list" role="presentation"></ol>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+      
+    
+    
+      <div class="md-header__source">
+        <a href="https://github.com/drewcarlson/anystream" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"/></svg>
+  </div>
+  <div class="md-source__repository">
+    GitHub
+  </div>
+</a>
+      </div>
+    
+  </nav>
+  
+</header>
+    
+    <div class="md-container" data-md-component="container">
+      
+      
+        
+          
+        
+      
+      <main class="md-main" data-md-component="main">
+        <div class="md-main__inner md-grid">
+          
+            
+              
+              <div class="md-sidebar md-sidebar--primary" data-md-component="sidebar" data-md-type="navigation" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+
+
+<nav class="md-nav md-nav--primary" aria-label="Navigation" data-md-level="0">
+  <label class="md-nav__title" for="__drawer">
+    <a href="../.." title="Docs" class="md-nav__button md-logo" aria-label="Docs" data-md-component="logo">
+      
+  <img src="../../img/as-emblem.svg" alt="logo">
+
+    </a>
+    Docs
+  </label>
+  
+    <div class="md-nav__source">
+      <a href="https://github.com/drewcarlson/anystream" title="Go to repository" class="md-source" data-md-component="source">
+  <div class="md-source__icon md-icon">
+    
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"/></svg>
+  </div>
+  <div class="md-source__repository">
+    GitHub
+  </div>
+</a>
+    </div>
+  
+  <ul class="md-nav__list" data-md-scrollfix>
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../.." class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Home
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_2" >
+        
+          
+          <label class="md-nav__link" for="__nav_2" id="__nav_2_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Installation
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_2_label" aria-expanded="false">
+          <label class="md-nav__title" for="__nav_2">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Installation
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../installation/getting-started/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Getting Started
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../installation/docker/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Docker Setup
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../installation/hardware/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Graphics Hardware
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../installation/configure-server/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Configure Server
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../2-library-management/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Library Management
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../6-streaming/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Streaming and Transcoding
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../7-maintenance/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Backups and Maintenance
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../8-moving-from-plex-and-jellyfin/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Moving from Plex or Jellyfin
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../3-clients-and-mobile/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Clients and Mobile Apps
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../3-music-apps/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Music Apps
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../4-connecting-qbittorrent/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Connecting qBittorrent
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../5-oidc-authentication/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    OIDC Authentication
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../8-api-and-webhooks/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    API Keys and Webhooks
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../10-api-reference/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    API Reference
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../9-plugins/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Plugins
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+    
+      
+      
+  
+  
+    
+  
+  
+  
+    
+    
+    
+    
+    
+    <li class="md-nav__item md-nav__item--active md-nav__item--nested">
+      
+        
+        
+        <input class="md-nav__toggle md-toggle " type="checkbox" id="__nav_14" checked>
+        
+          
+          <label class="md-nav__link" for="__nav_14" id="__nav_14_label" tabindex="0">
+            
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Development
+  
+
+    
+  </span>
+  
+  
+
+            <span class="md-nav__icon md-icon"></span>
+          </label>
+        
+        <nav class="md-nav" data-md-level="1" aria-labelledby="__nav_14_label" aria-expanded="true">
+          <label class="md-nav__title" for="__nav_14">
+            <span class="md-nav__icon md-icon"></span>
+            
+  
+    Development
+  
+
+          </label>
+          <ul class="md-nav__list" data-md-scrollfix>
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../documentation/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Documentation
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../database/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Database
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../content-access/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Content Access
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../library-activity/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Library Activity
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../household-profiles/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Household Profiles
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../downloads/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Downloads
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../plugins/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Plugins
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../subtitles-in-streams/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Subtitles in Streams
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../app-layouts/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    App Layouts
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../web-design/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Web Design
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../app-design/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    App Design
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../automatic-quality/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Automatic Quality
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../dash/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    DASH
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+    
+  
+  
+  
+    <li class="md-nav__item md-nav__item--active">
+      
+      <input class="md-nav__toggle md-toggle" type="checkbox" id="__toc">
+      
+      
+        
+      
+      
+        <label class="md-nav__link md-nav__link--active" for="__toc">
+          
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Hardware Conversion
+  
+
+    
+  </span>
+  
+  
+
+          <span class="md-nav__icon md-icon"></span>
+        </label>
+      
+      <a href="./" class="md-nav__link md-nav__link--active">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Hardware Conversion
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+      
+        
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#overview" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Overview
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#steps" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Steps
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#write-a-platform" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Write a Platform
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#amd" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        AMD
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="AMD">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#linux" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Linux
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#windows" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Windows
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#videotoolbox" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        VideoToolbox
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#known-limits" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Known Limits
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#detection" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Detection
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#choice-and-limits" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Choice and Limits
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#failures" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Failures
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#administration" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Administration
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+      
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../devices-and-groups/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Devices and Groups
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../books/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Books
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
+          </ul>
+        </nav>
+      
+    </li>
+  
+
+    
+  </ul>
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+            
+              
+              <div class="md-sidebar md-sidebar--secondary" data-md-component="sidebar" data-md-type="toc" >
+                <div class="md-sidebar__scrollwrap">
+                  <div class="md-sidebar__inner">
+                    
+
+<nav class="md-nav md-nav--secondary" aria-label="Table of contents">
+  
+  
+  
+    
+  
+  
+    <label class="md-nav__title" for="__toc">
+      <span class="md-nav__icon md-icon"></span>
+      Table of contents
+    </label>
+    <ul class="md-nav__list" data-md-component="toc" data-md-scrollfix>
+      
+        <li class="md-nav__item">
+  <a href="#overview" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Overview
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#steps" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Steps
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#write-a-platform" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Write a Platform
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#amd" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        AMD
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="AMD">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#linux" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Linux
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#windows" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Windows
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#videotoolbox" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        VideoToolbox
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#known-limits" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Known Limits
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#detection" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Detection
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#choice-and-limits" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Choice and Limits
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#failures" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Failures
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#administration" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Administration
+      
+    </span>
+  </a>
+  
+</li>
+      
+    </ul>
+  
+</nav>
+                  </div>
+                </div>
+              </div>
+            
+          
+          
+            <div class="md-content" data-md-component="content">
+              
+              <article class="md-content__inner md-typeset">
+                
+                  
+
+
+  
+    <a href="https://github.com/drewcarlson/anystream/edit/main/docs/development/hardware-conversion.md" title="Edit this page" class="md-content__button md-icon" rel="edit">
+      
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M10 20H6V4h7v5h5v3.1l2-2V8l-6-6H6c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h4zm10.2-7c.1 0 .3.1.4.2l1.3 1.3c.2.2.2.6 0 .8l-1 1-2.1-2.1 1-1c.1-.1.2-.2.4-.2m0 3.9L14.1 23H12v-2.1l6.1-6.1z"/></svg>
+    </a>
+  
+  
+
+
+<h1 id="hardware-conversion">Hardware Conversion</h1>
+<p>How videos are converted with graphics hardware. Everything is in <code>anystream.service.stream.encoding.hardware</code>, apart
+from <code>EncoderDetector</code>, <code>VideoEncoder</code>, <code>VideoTarget</code>, <code>ToneMapper</code> and <code>SubtitleOverlay</code> one package above.</p>
+<h2 id="overview">Overview</h2>
+<table>
+<thead>
+<tr>
+<th>Part</th>
+<th>Does</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>HardwarePlatform</code></td>
+<td>Knows the arguments of one programming interface, like NVENC or VAAPI</td>
+</tr>
+<tr>
+<td><code>HARDWARE_PLATFORMS</code></td>
+<td>The only place where platforms are registered, best first</td>
+</tr>
+<tr>
+<td><code>EncoderDetector</code>, <code>DeviceTests</code></td>
+<td>Find the devices and test each step with short videos</td>
+</tr>
+<tr>
+<td><code>planPipeline</code></td>
+<td>Decides what the hardware does for one video and returns all arguments</td>
+</tr>
+<tr>
+<td><code>HardwareConversions</code></td>
+<td>Chooses the device, counts conversions, remembers failures</td>
+</tr>
+</tbody>
+</table>
+<p>Live streams, all sizes of <a href="../automatic-quality/">automatic quality</a>, prepared versions and converted downloads start with
+<code>HardwareConversions.start(VideoJob)</code>. Pictures for seeking only decode and use <code>HardwareConversions.findDecoder</code>. A stream
+converts one size at a time, so there is never a second output that would have to share the decoder.</p>
+<h2 id="steps">Steps</h2>
+<p><code>HardwareStep</code> lists what hardware can do: <code>DECODE</code>, <code>DEINTERLACE</code>, <code>SCALE</code>, <code>TONE_MAP</code>, <code>OVERLAY</code>, <code>ENCODE</code>. The planner
+goes through what a video needs in this order:</p>
+<ul>
+<li>A step uses the filter of the platform when the pictures are on the hardware already, or when all steps after it can stay
+  there. Otherwise it uses the filter of the processor.</li>
+<li><code>hwdownload</code> and the filters of <code>uploadFilters</code> are added between the two, so each happens once at most.</li>
+<li>Pictures stay on the hardware after decoding when the first step is done there. Otherwise they are decoded in the
+  hardware and copied to the memory, but only for HEVC, AV1 and VP9 above 1080p, as it isn't worth it for others.</li>
+<li>Rotated video is never decoded on the hardware with pictures that stay there, as ffmpeg only rotates them in the memory.</li>
+<li>Subtitles that need black bars around the video are drawn by the processor.</li>
+<li>Dolby Vision without a base layer is only encoded, unless the platform converts its colors.</li>
+</ul>
+<p>Without a device, the arguments are those of the processor alone.</p>
+<h2 id="write-a-platform">Write a Platform</h2>
+<ol>
+<li>Add a file <code>&lt;Name&gt;Platform.kt</code> with a class that implements <code>HardwarePlatform</code>.</li>
+<li>Add it to <code>HARDWARE_PLATFORMS</code>. Nothing else has to be registered.</li>
+<li>Write a test like <code>VideoPipelineTest</code> that compares the arguments of <code>planPipeline</code> with the ones you expect.</li>
+</ol>
+<p><code>encoder</code> identifies the platform, so there is one platform for each <code>VideoEncoder</code>. The options for encoding are in
+<code>VideoEncoder.arguments</code>. Change them there when they are for everybody, or add to them in <code>encoderArguments</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Function</th>
+<th>Returns</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>findDevices</code></td>
+<td>One <code>HardwareDevice</code> for each card, empty when there is surely none. Has to be quick</td>
+</tr>
+<tr>
+<td><code>deviceArguments</code></td>
+<td><code>-init_hw_device</code> and <code>-filter_hw_device</code>, called for every command. Gets the steps that are used, for devices that only some of them need</td>
+</tr>
+<tr>
+<td><code>decoderArguments</code></td>
+<td>With <code>keepsSurfaces</code>, <code>-hwaccel</code>, <code>-hwaccel_device</code> and <code>-hwaccel_output_format</code>. Without it, the same without the output format</td>
+</tr>
+<tr>
+<td><code>uploadFilters</code></td>
+<td>From the memory to the hardware, <code>format=nv12,hwupload</code> or <code>format=p010le,hwupload</code> by default</td>
+</tr>
+<tr>
+<td><code>downloadFilters</code></td>
+<td>The other way. Only when the hardware has pictures in a format that can't be downloaded as nv12 or p010</td>
+</tr>
+<tr>
+<td><code>deinterlaceFilters</code></td>
+<td>One picture for each frame, not for each field</td>
+</tr>
+<tr>
+<td><code>scaleFilters</code></td>
+<td>Also converts between 8 and 10 bits</td>
+</tr>
+<tr>
+<td><code>convertsBitDepth</code></td>
+<td>False when <code>scaleFilters</code> can't do that. The planner then never asks for it, and the encoder gets 10 bits</td>
+</tr>
+<tr>
+<td><code>toneMapFilters</code></td>
+<td>From 10 bits to BT.709 with 8 bits (nv12). Null for a <code>range</code> that the filter converts wrong</td>
+</tr>
+<tr>
+<td><code>overlay</code></td>
+<td>The filter that draws the subtitle, what moves the subtitle to the hardware, and <code>videoFilters</code> when the video needs another format for it. The result has to be nv12</td>
+</tr>
+<tr>
+<td><code>encoderUploadFilters</code></td>
+<td>From the memory to the encoder. Only when <code>VideoEncoder.inputFilter</code> doesn't work with all devices that <code>deviceArguments</code> opens for filters</td>
+</tr>
+<tr>
+<td><code>encoderFilters</code></td>
+<td>Only when the encoder needs another kind of surface, like <code>hwmap=derive_device=qsv,format=qsv</code></td>
+</tr>
+<tr>
+<td><code>readLoad</code></td>
+<td>How busy the card is, for administrators</td>
+</tr>
+</tbody>
+</table>
+<p>Rules:</p>
+<ul>
+<li>Return null for everything that this ffmpeg doesn't have. <code>context.ffmpeg.hasFilter("tonemap_cuda")</code> tells whether a
+  filter exists, and <code>hasOption("scale_vt", "format")</code> whether it has an option. For the second one the filter has to be in
+  <code>inspectedFilters</code>. The Docker image has the ffmpeg of Jellyfin, other installations usually don't.</li>
+<li>Don't check the model of the card. Every step is tested on every device, so it is enough that the arguments are right.</li>
+<li>Look up every option in the source of FFmpeg or the patches of Jellyfin.</li>
+<li>Use the same <code>card</code> as the other platforms for the same card, as they share the limit of conversions. On Linux that is the
+  path of the render node, which <code>findRenderNodes()</code> lists with the maker of the card.</li>
+<li><code>id</code> must stay the same after a restart. <code>driver</code> should have the version when it is easy to find, as the tests are
+  repeated when it changes, and at every start without it. <code>model</code> tells cards apart that would have the same <code>id</code>.</li>
+<li>Set <code>isGeneric</code> for an interface that reaches cards that others support better, like Vulkan. It is only used when none of
+  the others works.</li>
+<li>On Linux, VAAPI platforms extend <code>VaapiSurfacePlatform</code>. What depends on the vendor looks at <code>HardwareDevice.maker</code>.
+  <code>HardwareDevice.interfaces</code> has what <code>findDevices</code> found out about the card, like whether it shares pictures with OpenCL.</li>
+<li>Set <code>keepsFieldOrder</code> to false when the decoder loses which field is the first. The processor then decodes interlaced
+  video, and the hardware can still deinterlace it.</li>
+<li>Set <code>hasLowPowerMode</code> when a device might only encode with <code>context.isLowPower</code>.</li>
+<li>Surfaces that <code>encoderFilters</code> moves to the encoder are tested, too. When that fails, the card only encodes.</li>
+<li>The planner adds <code>setparams</code> with the colors of the original at the start, and removes the HDR metadata after
+  <code>toneMapFilters</code>.</li>
+<li>Use <code>createOpenClToneMap</code> for <code>tonemap_opencl</code>. HLG needs another curve than HDR10 there, as the filter makes it too dark.</li>
+<li>A frame that is wrong but has no error is worse than one that fails. White paper (203 nits) should be about as bright as
+  with <code>ToneMapper</code>, otherwise return null for this range.</li>
+</ul>
+<h2 id="amd">AMD</h2>
+<h3 id="linux">Linux</h3>
+<p>VAAPI has one platform for all cards, but the driver of AMD needs other filters. <code>AmdVaapiPlatform(others)</code> is registered for
+<code>VideoEncoder.VAAPI</code>. It finds the cards of AMD by <code>HardwareDevice.maker</code> and replaces what they need differently. <code>others</code> is
+<code>VaapiPlatform</code>, which does everything else for them, and everything for the other cards. It only looks for those, so that no
+card is found twice.</p>
+<table>
+<thead>
+<tr>
+<th>Step</th>
+<th>Filters</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Decode, encode</td>
+<td>VAAPI. H.264 without reordered pictures, HEVC with the headers of the driver unless ffmpeg is the one of Jellyfin</td>
+</tr>
+<tr>
+<td>Deinterlace, scale</td>
+<td><code>deinterlace_vaapi</code>, <code>scale_vaapi</code></td>
+</tr>
+<tr>
+<td>Tone mapping</td>
+<td><code>libplacebo</code> on Vulkan, for HDR10, HLG and Dolby Vision with and without a base layer</td>
+</tr>
+<tr>
+<td>Subtitles</td>
+<td><code>libplacebo</code> to RGB, then <code>overlay_vulkan</code>, only with the options that Jellyfin adds</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>Pictures go from VAAPI to Vulkan as DRM PRIME and back without a copy. All devices have to be derived from the same <code>drm</code>
+  device for that. libplacebo only runs on the device of <code>-filter_hw_device</code>, so that is Vulkan when one of these steps is
+  used, and uploads need <code>hwupload=derive_device=vaapi</code>.</li>
+<li>The pictures come back as RGB. <code>scale_vaapi</code> converts them to nv12 and removes an offset that the encoder can't handle.</li>
+<li>Cards before Vega don't have <code>VK_EXT_image_drm_format_modifier</code>. Their pictures are imported by <code>hwmap</code> and copied by
+  <code>scale_vulkan</code> first, which needs a change of Jellyfin. <code>findDevices</code> runs ffmpeg once for each card to find out, and keeps it
+  with the version of Mesa in <code>driver</code>.</li>
+<li>Never use <code>tonemap_vaapi</code> and <code>overlay_vaapi</code>, the driver doesn't support them. OpenCL would have to copy all pictures, so
+  the processor converts HDR when Vulkan is missing, after the hardware made the pictures smaller.</li>
+<li>Encoders pad 1080 lines to 1088 or, for AV1 on the first cards that have it, 1082. H.264 and HEVC say which lines are
+  visible. For AV1 the additional lines can be seen.</li>
+</ul>
+<h3 id="windows">Windows</h3>
+<p><code>AmfPlatform</code> decodes with D3D11VA and encodes with AMF. Its filters depend on ffmpeg:</p>
+<ul>
+<li><strong>Jellyfin</strong>: <code>bwdif_opencl</code>, <code>scale_opencl</code>, <code>tonemap_opencl</code> and <code>overlay_opencl</code>. Each step maps the Direct3D surface to
+  OpenCL and back, which needs surfaces from a pool with a fixed size. Newer versions also have filters for Direct3D like
+  <code>scale_d3d11</code>, which could replace them when they have been tested more.</li>
+<li><strong>FFmpeg 8</strong>: only <code>vpp_amf</code>, which needs an AMF device for the filters. With one of Direct3D it negotiates the wrong format.</li>
+<li><strong>Others</strong>: the processor does everything between decoding and encoding.</li>
+</ul>
+<p>H.264 is only decoded with the ffmpeg of Jellyfin, as others show broken pictures after seeking in files with open GOPs.
+<code>forced_idr</code> needs FFmpeg 8 or Jellyfin. Without it, the test for keyframes fails and the encoder isn't used.</p>
+<h2 id="videotoolbox">VideoToolbox</h2>
+<p><code>VideoToolboxPlatform</code> is for all Macs. They have a single device, as macOS distributes the work when there are several
+encoders. There is no fixed number of conversions.</p>
+<table>
+<thead>
+<tr>
+<th>Step</th>
+<th>FFmpeg</th>
+<th>FFmpeg of Jellyfin</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Decode</td>
+<td>H.264, HEVC, VP9, AV1 and MPEG-2, as far as the chip can</td>
+<td>The same</td>
+</tr>
+<tr>
+<td>Scale</td>
+<td><code>scale_vt</code>, which keeps the number of bits</td>
+<td><code>scale_vt</code> with <code>format</code>, which it needs</td>
+</tr>
+<tr>
+<td>Convert HDR</td>
+<td>Processor, after scaling</td>
+<td><code>tonemap_videotoolbox</code></td>
+</tr>
+<tr>
+<td>Subtitles</td>
+<td>Processor, after scaling</td>
+<td><code>overlay_videotoolbox</code></td>
+</tr>
+<tr>
+<td>Deinterlace</td>
+<td>Processor</td>
+<td><code>bwdif_videotoolbox</code></td>
+</tr>
+<tr>
+<td>Encode</td>
+<td>H.264, HEVC and HEVC with HDR10. There is no encoder for AV1</td>
+<td>The same</td>
+</tr>
+</tbody>
+</table>
+<p>Tested with FFmpeg 8.1 on an M1 Max:</p>
+<ul>
+<li>Interlaced H.264, MPEG-2 and AV1 aren't decoded. ffmpeg then reports <code>Failed setup for format videotoolbox_vld</code>.</li>
+<li><code>scale_vt</code> can convert colors, but isn't used for HDR10: it cuts off everything above 230 nits. White in HLG gets 61% of the
+  signal instead of 84%. Its conversion from HLG to PQ is exact, though, with white at 203 nits.</li>
+<li><code>scale_vt</code> reads the colors that the decoder found. <code>setparams</code> only changes them for pictures that are uploaded after it.</li>
+<li><code>yadif_videotoolbox</code> returns right pictures but crashes when it ends, so it is never used.</li>
+<li>Without <code>-allow_sw</code>, ffmpeg only uses encoders in hardware.</li>
+<li>All forced keyframes are IDR frames, for H.264 and HEVC, also with pictures that never leave the hardware.</li>
+</ul>
+<p><code>tonemap_videotoolbox</code> wasn't run. By its source, <code>tonemap=mobius:param=0.3:tonemap_mode=max:peak=400</code> is the same curve as
+the one of <code>ToneMapper</code>. Only colors that SDR doesn't have look different, as they are cut off. Average Y, U and V of
+<code>testsrc2</code> with less saturation in HLG:</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Y</th>
+<th>U</th>
+<th>V</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Processor</td>
+<td>121.6</td>
+<td>127.7</td>
+<td>115.5</td>
+</tr>
+<tr>
+<td><code>scale_vt</code>, then processor</td>
+<td>121.6</td>
+<td>127.7</td>
+<td>115.7</td>
+</tr>
+<tr>
+<td><code>scale_vt</code> to PQ, then the formula of <code>tonemap_videotoolbox</code></td>
+<td>120.9</td>
+<td>127.0</td>
+<td>116.0</td>
+</tr>
+<tr>
+<td><code>scale_vt</code> to BT.709</td>
+<td>96.8</td>
+<td>125.7</td>
+<td>121.1</td>
+</tr>
+</tbody>
+</table>
+<p>Processor time for 5 seconds of HDR10 in 4K, converted to 1080p:</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>Seconds</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Processor alone</td>
+<td>12.5</td>
+</tr>
+<tr>
+<td>Only decoded and encoded on the hardware</td>
+<td>7.7</td>
+</tr>
+<tr>
+<td>Also scaled there, colors converted by the processor</td>
+<td>5.4</td>
+</tr>
+<tr>
+<td>HDR kept in HEVC, or SDR</td>
+<td>0.2</td>
+</tr>
+</tbody>
+</table>
+<h2 id="known-limits">Known Limits</h2>
+<table>
+<thead>
+<tr>
+<th>Platform</th>
+<th>Limit</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Rockchip</td>
+<td>Only with the FFmpeg of Jellyfin. The encoder has 8 bits, so HDR10 is always converted. There is no encoder for AV1. HDR and interlaced video need the OpenCL driver of the Mali card</td>
+</tr>
+<tr>
+<td>Vulkan</td>
+<td>Changing the size or the number of bits, and converting HDR need libplacebo. Subtitles need the FFmpeg of Jellyfin, as the original filter drops pictures between them. AMD, Intel and NVIDIA have different versions of the extensions for video, and older drivers have none</td>
+</tr>
+<tr>
+<td>Video4Linux</td>
+<td>Only encodes. The encoder isn't used when it writes the headers of H.264 only once, as segments can't be played without them. That is the case for the Raspberry Pi 4, whose driver can repeat them, but ffmpeg doesn't set <code>V4L2_CID_MPEG_VIDEO_REPEAT_SEQ_HEADER</code>. The Raspberry Pi 5 has no encoder</td>
+</tr>
+</tbody>
+</table>
+<h2 id="detection">Detection</h2>
+<p><code>findDevices</code> is called at the start of the server and only tests whether H.264 with forced keyframes works, for all
+platforms at the same time. Videos can be converted from then on. <code>detectCapabilities</code> tests everything else:</p>
+<ul>
+<li><strong>Decoders</strong>: small files are created with the software encoders of ffmpeg. They are decoded with pictures that stay on
+  the hardware and are then downloaded, which fails when ffmpeg uses the processor instead. Formats for which there is no
+  software encoder are trusted.</li>
+<li><strong>Filters</strong>: grey pictures are uploaded, filtered and downloaded. They have to be grey afterwards. After
+  tone mapping and drawing half transparent white, the brightness has to be right as well.</li>
+<li><strong>HEVC and AV1</strong>: only with <code>EFFICIENT_CODECS</code>, together with the speed.</li>
+</ul>
+<p>Cards are tested at the same time, everything on the same card one after the other. The result is in <code>hardware.json</code> in the
+data folder. It is used again when the version, encoders and filters of ffmpeg, and the device with its driver are the
+same. Devices that didn't work or don't tell the version of their driver, like those of AMD and Intel on Windows, are always
+tested again. When an administrator repeats the detection, the old results are used until all new ones are there.</p>
+<h2 id="choice-and-limits">Choice and Limits</h2>
+<p><code>HardwareConversions</code> sorts the devices by the preferred one, then by the number of conversions on the card, then by the
+order of <code>HARDWARE_PLATFORMS</code>. For HEVC and AV1, those that are too slow for the video come last. Cards that reached their
+limit are skipped. The limit is the setting, or the number of other conversions that were running when a driver reported
+that there are too many. That can be 0 when other programs use the encoder. It is tried again after 10 minutes.</p>
+<p>HEVC and AV1 can't continue in software. They ignore the limit when a stream is running already, and only new videos avoid
+a card that is full. After players got the header of such a stream, it stays on its device, also when an administrator turns
+off the hardware.</p>
+<h2 id="failures">Failures</h2>
+<p><code>VideoPipeline.findSuspects</code> finds the step that failed from the errors of ffmpeg, by the names of filters and known
+messages of decoders. When nothing matches, it suspects the filters for tone mapping, subtitles and deinterlacing first, then
+decoding and scaling, then encoding. The next command for this file leaves the suspects out. So each failure removes at least
+one step until the device isn't used at all, and then the next device or the processor takes over.</p>
+<p><code>TranscodeSessionManager</code> starts the next command at the first segment that is missing. This also happens when nothing was
+written for 30 seconds, which avoids the whole device for the file, as players don't wait for several attempts. Before the
+first segment, 8 seconds without a file and without work for the processor are enough, and only decoding is avoided at first.
+After failures of two files with the same codec, profile, size and target, the step is avoided for all of them. Everything is
+forgotten after an hour, or after 10 minutes when ffmpeg only hung, as the computer can have been busy. It is also forgotten
+when the server stops, and when the detection is repeated.</p>
+<p>Tests that took too long are repeated at the next start, all other results are kept.</p>
+<h2 id="administration">Administration</h2>
+<ul>
+<li><code>GET /api/admin/hardware</code> returns a <code>HardwareStatus</code> with the devices, what they can do and why not more, their
+  conversions, and the last failures.</li>
+<li><code>POST /api/admin/hardware/detect</code> repeats the detection. It answers at once with <code>isDetecting</code>.</li>
+<li><code>TranscodeSession.hardwareSteps</code> tells what the hardware does for a stream.</li>
+<li><code>anystream --check-hardware</code> runs <code>HardwareCheck</code> instead of the server. It repeats the detection without <code>hardware.json</code>,
+  converts videos of 4 seconds with <code>planPipeline</code> on every device, compares the average colors, pictures and keyframes with the
+  processor, and tries again without the suspects after a failure. Use it for a new platform, and ask for its output when
+  somebody has other hardware than you.</li>
+<li><code>findHint</code> explains the usual reasons why a device doesn't work at all, by the messages of ffmpeg.</li>
+</ul>
+<p>The settings are rows of the table <code>setting</code> with keys that start with <code>hardware.</code>, read by <code>readHardwareOptions</code>.</p>
+
+
+
+
+
+
+
+
+
+
+
+
+                
+              </article>
+            </div>
+          
+          
+<script>var target=document.getElementById(location.hash.slice(1));target&&target.name&&(target.checked=target.name.startsWith("__tabbed_"))</script>
+        </div>
+        
+      </main>
+      
+        <footer class="md-footer">
+  
+  <div class="md-footer-meta md-typeset">
+    <div class="md-footer-meta__inner md-grid">
+      <div class="md-copyright">
+  
+    <div class="md-copyright__highlight">
+      Copyright &copy; 2026 AnyStream Maintainers
+    </div>
+  
+  
+    Made with
+    <a href="https://squidfunk.github.io/mkdocs-material/" target="_blank" rel="noopener">
+      Material for MkDocs
+    </a>
+  
+</div>
+      
+        
+<div class="md-social">
+  
+    
+    
+    
+    
+      
+      
+    
+    <a href="https://github.com/DrewCarlson/AnyStream" target="_blank" rel="noopener" title="github.com" class="md-social__link">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M173.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6m-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3m44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9M252.8 8C114.1 8 8 113.3 8 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C436.2 457.8 504 362.9 504 252 504 113.3 391.5 8 252.8 8M105.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1m-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7m32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1m-11.4-14.7c-1.6 1-1.6 3.6 0 5.9s4.3 3.3 5.6 2.3c1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2"/></svg>
+    </a>
+  
+    
+    
+    
+    
+      
+      
+    
+    <a href="https://github.com/DrewCarlson/AnyStream/pkgs/container/anystream" target="_blank" rel="noopener" title="github.com" class="md-social__link">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 512"><!--! Font Awesome Free 7.1.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2025 Fonticons, Inc.--><path d="M349.9 236.3h-66.1v-59.4h66.1zm0-204.3h-66.1v60.7h66.1zm78.2 144.8H362v59.4h66.1zm-156.3-72.1h-66.1v60.1h66.1zm78.1 0h-66.1v60.1h66.1zm276.8 100c-14.4-9.7-47.6-13.2-73.1-8.4-3.3-24-16.7-44.9-41.1-63.7l-14-9.3-9.3 14c-18.4 27.8-23.4 73.6-3.7 103.8-8.7 4.7-25.8 11.1-48.4 10.7H2.4c-8.7 50.8 5.8 116.8 44 162.1 37.1 43.9 92.7 66.2 165.4 66.2 157.4 0 273.9-72.5 328.4-204.2 21.4.4 67.6.1 91.3-45.2 1.5-2.5 6.6-13.2 8.5-17.1zm-511.1-27.9h-66v59.4h66.1v-59.4zm78.1 0h-66.1v59.4h66.1zm78.1 0h-66.1v59.4h66.1zm-78.1-72.1h-66.1v60.1h66.1z"/></svg>
+    </a>
+  
+</div>
+      
+    </div>
+  </div>
+</footer>
+      
+    </div>
+    <div class="md-dialog" data-md-component="dialog">
+      <div class="md-dialog__inner md-typeset"></div>
+    </div>
+    
+    
+    
+      
+      
+      <script id="__config" type="application/json">{"annotate": null, "base": "../..", "features": ["content.action.edit"], "search": "../../assets/javascripts/workers/search.a7633da7.min.js", "tags": null, "translations": {"clipboard.copied": "Copied to clipboard", "clipboard.copy": "Copy to clipboard", "search.result.more.one": "1 more on this page", "search.result.more.other": "# more on this page", "search.result.none": "No matching documents", "search.result.one": "1 matching document", "search.result.other": "# matching documents", "search.result.placeholder": "Type to start searching", "search.result.term.missing": "Missing", "select.version": "Select version"}, "version": {"provider": "mike"}}</script>
+    
+    
+      <script src="../../assets/javascripts/bundle.a5f9d56c.min.js"></script>
+      
+    
+  </body>
+</html>
