@@ -26,13 +26,11 @@ import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.promise
 import org.jetbrains.compose.web.renderComposable
-import org.w3c.dom.HTMLButtonElement
 import org.w3c.dom.HTMLElement
 import org.w3c.dom.events.KeyboardEvent
 import org.w3c.dom.events.KeyboardEventInit
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.ZERO
 import kotlin.time.Duration.Companion.hours
@@ -83,18 +81,4 @@ class PlayerSeekBarTest {
         assertEquals("1 minute 1 second", 61.seconds.spoken())
         assertEquals("2 hours", 2.hours.spoken())
     }
-
-    @Test
-    fun skipsAPart() =
-        GlobalScope.promise {
-            val intro = MediaMarker(MediaMarkerType.INTRO, 1.minutes, 2.minutes)
-            var skipped: MediaMarker? = null
-            val root = document.createElement("div") as HTMLElement
-            val composition = renderComposable(root) { SkipButton(intro, isInMiniMode = false) { skipped = it } }
-            val button = root.querySelector("button") as HTMLButtonElement
-            assertEquals("Skip intro", button.textContent)
-            button.click()
-            assertTrue(skipped === intro)
-            composition.dispose()
-        }
 }

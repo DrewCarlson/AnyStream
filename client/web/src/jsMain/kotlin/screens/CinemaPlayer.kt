@@ -41,6 +41,7 @@ import anystream.models.AudioMode
 import anystream.models.MediaLinkId
 import anystream.models.PlaybackSource
 import anystream.models.api.CinemaVideo
+import anystream.presentation.player.ButtonReveal
 import anystream.presentation.player.subtitle
 import anystream.presentation.player.title
 import anystream.util.PlayerShortcut
@@ -56,7 +57,6 @@ import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.launch
-import org.jetbrains.compose.web.dom.Button
 import org.jetbrains.compose.web.dom.Div
 import org.jetbrains.compose.web.dom.Text
 import org.jetbrains.compose.web.dom.Video
@@ -190,26 +190,17 @@ internal fun CinemaPlayer(
             onClick { playback.toggle() }
         }) { BiIcon("bi-play-fill") }
     }
-    if (video != null) {
-        Div({ classes("as-player-skip", "is-cinema") }) {
-            CinemaButton("Skip") { cinema.skip(video) }
-            if (cinema.hasMore) CinemaButton("Skip all", onClick = cinema::skipAll)
-        }
-    }
-}
-
-@Composable
-private fun CinemaButton(
-    label: String,
-    onClick: () -> Unit,
-) {
-    Button({
-        classes("as-player-pill")
-        attr("type", "button")
-        // Otherwise space would press it again instead of pausing the next video.
-        onMouseDown { it.preventDefault() }
-        onClick { onClick() }
-    }) { Text(label) }
+    PlayerPills(
+        pills = listOfNotNull(
+            video?.let { PlayerPill("Skip", "bi-skip-end-fill") { cinema.skip(it) } },
+            PlayerPill("Skip all", "bi-fast-forward-fill", cinema::skipAll).takeIf { cinema.hasMore },
+        ),
+        reveal = remember(video) { ButtonReveal().apply { start() } },
+        areControlsVisible = isActive || !playback.isPlaying,
+        // There are no controls below.
+        isRaised = false,
+        isPlaying = playback.isPlaying && !playback.isLoading,
+    )
 }
 
 @Composable

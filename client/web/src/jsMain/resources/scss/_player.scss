@@ -427,16 +427,36 @@
   display: inline-flex;
   align-items: center;
   gap: var(--as-space-8);
+  position: relative;
   min-height: 44px;
-  padding: 0 var(--as-space-24);
-  border: 0;
+  padding: 0 var(--as-space-16) 0 var(--as-space-24);
+  border: 1px solid rgba(255, 255, 255, .2);
   border-radius: var(--as-radius-full);
-  background: white;
-  color: black;
+  // Dark enough for the text on a bright picture.
+  background: rgba(0, 0, 0, .7);
+  color: white;
   font-size: 15px;
   font-weight: 600;
-  &:hover { background: #ddd; }
+  white-space: nowrap;
+  transition: background-color var(--as-motion-fast), border-color var(--as-motion-fast), transform var(--as-motion-fast);
+  .bi { font-size: 20px; line-height: 1; }
+  &:hover, &.is-revealed { border-color: rgba(255, 255, 255, .4); background: rgba(41, 41, 41, .8); }
+  &:active { transform: scale(.96); }
 }
+// How long the button is still there by itself.
+.as-player-pill-time {
+  position: absolute;
+  right: 22px;
+  bottom: 4px;
+  left: 22px;
+  height: 2px;
+  border-radius: 1px;
+  background: rgba(255, 255, 255, .6);
+  transform-origin: left;
+  animation: as-player-time-left linear forwards;
+  &.is-held { animation-play-state: paused; }
+}
+@keyframes as-player-time-left { to { transform: scaleX(0); } }
 
 // ── Seek bar ────────────────────────────────────────────────────
 .as-seek-bar {
@@ -501,14 +521,19 @@
   font-variant-numeric: tabular-nums;
 }
 
+.as-player-pills { display: flex; gap: var(--as-space-8); }
+// Hidden buttons can still get the focus like the controls, which shows both.
 .as-player-skip {
   position: absolute;
-  right: 24px;
-  bottom: calc(var(--as-player-controls) + 16px);
+  right: var(--as-space-24);
+  bottom: 24px;
   z-index: 2;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--as-motion-fast);
+  &.is-visible { opacity: 1; pointer-events: auto; }
+  &.is-raised { bottom: var(--as-player-controls); }
   &.is-mini { position: fixed; right: 16px; bottom: 124px; }
-  // There are no controls below.
-  &.is-cinema { bottom: 24px; display: flex; gap: var(--as-space-12); }
 }
 
 // In the settings, bright and dark as both are hard to read on.
@@ -550,6 +575,7 @@
   .as-player-volume { display: none; }
   .as-player-top-bar { gap: var(--as-space-8); padding: var(--as-space-8) var(--as-space-8) var(--as-space-32); .as-player-title { font-size: 16px; } }
   .as-player:not(.as-player-mini) .as-player-controls { padding-inline: var(--as-space-12); }
+  .as-player-skip { right: var(--as-space-12); }
   .as-player-menu { right: var(--as-space-16); }
   .as-player-mini {
     .as-player-video { width: 114px; height: 64px; }

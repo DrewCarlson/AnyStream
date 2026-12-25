@@ -62,8 +62,10 @@ class PlayerInputTest {
             val types = listOf("pointerdown", "pointermove", "pointerup")
             types.forEach { player.querySelector("[role=slider]")!!.dispatchEvent(Event(it, EventInit(bubbles = true))) }
             assertEquals(3, activities)
-            // A tap there only shows the controls when they are hidden.
-            types.forEach { player.querySelector("video")!!.dispatchEvent(Event(it, EventInit(bubbles = true))) }
+            // A tap there only shows the controls when they are hidden, and the buttons on it would move away from the finger.
+            listOf("video", ".as-player-skip").forEach { selector ->
+                types.forEach { player.querySelector(selector)!!.dispatchEvent(Event(it, EventInit(bubbles = true))) }
+            }
             assertEquals(3, activities)
         }
 
@@ -74,7 +76,11 @@ class PlayerInputTest {
     private fun withPlayer(test: (player: Element) -> Unit) {
         val player = document.createElement("div") as HTMLElement
         player.innerHTML =
-            """<video></video><div class="as-player-controls"><div role="slider"></div><input type="range"></div>"""
+            """
+            <video></video>
+            <div class="as-player-skip"></div>
+            <div class="as-player-controls"><div role="slider"></div><input type="range"></div>
+            """
         document.body!!.appendChild(player)
         val composition = renderComposable(document.createElement("div")) {
             PlayerInput(

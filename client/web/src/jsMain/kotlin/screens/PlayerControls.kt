@@ -29,7 +29,6 @@ import anystream.components.media.EndTime
 import anystream.components.together.TOGETHER_LABEL
 import anystream.libs.VjsPlayer
 import anystream.models.MediaItem
-import anystream.models.MediaMarker
 import anystream.presentation.player.AdjacentEpisodes
 import anystream.presentation.player.PlayNext
 import anystream.presentation.player.playingTimeLeft
@@ -137,6 +136,7 @@ class LargeControls(
 )
 
 /**
+ * @param position only read where it is shown, because it changes all the time.
  * @param duration zero while it is unknown.
  * @param large null in the small player.
  */
@@ -146,7 +146,7 @@ fun PlaybackControls(
     player: VjsPlayer,
     isPlaying: Boolean,
     onTogglePlayback: () -> Unit,
-    position: Duration,
+    position: () -> Duration,
     duration: Duration,
     speed: Float,
     mediaItem: MediaItem?,
@@ -164,15 +164,15 @@ fun PlaybackControls(
             Div({ classes("as-player-info") }) {
                 mediaItem?.let { MediaTitle(it, onEnterMiniMode) }
                 Div({ classes("as-player-time") }) {
-                    Text(if (duration.isPositive()) formatProgressAndRuntime(position, duration) else "")
+                    Text(if (duration.isPositive()) formatProgressAndRuntime(position(), duration) else "")
                 }
             }
         } else {
             Div({ classes("as-player-timeline") }) {
-                Span({ classes("as-player-time") }) { Text(position.formatted()) }
+                Span({ classes("as-player-time") }) { Text(position().formatted()) }
                 large.seekBar()
                 Span({ classes("as-player-time") }) { Text(if (duration.isPositive()) duration.formatted() else "") }
-                playingTimeLeft(position, duration, speed.toDouble())?.let { Span({ classes("as-player-end") }) { EndTime(it) } }
+                PlayingEnd(position, duration, speed)
             }
             Div({ classes("as-player-sound") }) { VolumeControl(player) }
         }
@@ -200,6 +200,15 @@ fun PlaybackControls(
             }
         }
     }
+}
+
+@Composable
+private fun PlayingEnd(
+    position: () -> Duration,
+    duration: Duration,
+    speed: Float,
+) {
+    playingTimeLeft(position(), duration, speed.toDouble())?.let { Span({ classes("as-player-end") }) { EndTime(it) } }
 }
 
 @Composable
@@ -384,31 +393,4 @@ fun VjsPlayer.changeVolume(steps: Int): Int {
     volume(new / VOLUME_STEPS.toFloat())
     if (steps > 0) muted(false)
     return new * 100 / VOLUME_STEPS
-}
-
-/** Offers to continue behind [marker], in the place of the next episode. */
-@Composable
-fun SkipButton(
-    marker: MediaMarker?,
-    isInMiniMode: Boolean,
-    onSkip: (MediaMarker) -> Unit,
-) {
-    // Exists before the button, otherwise screen readers wouldn't announce it.
-    Div({
-        classes("as-player-skip")
-        if (isInMiniMode) classes("is-mini")
-        attr("role", "status")
-    }) {
-        if (marker != null) {
-            Button({
-                classes("as-player-pill")
-                attr("type", "button")
-                onMouseDown { it.preventDefault() }
-                onClick { onSkip(marker) }
-            }) {
-                BiIcon("bi-skip-forward-fill")
-                Text("Skip ${marker.type.name.lowercase()}")
-            }
-        }
-    }
 }

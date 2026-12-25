@@ -58,7 +58,9 @@ import anystream.presentation.player.delayLabel
 import anystream.presentation.player.findAdjacentEpisodes
 import anystream.presentation.player.findAdjacentTitles
 import anystream.presentation.player.findContinueWatching
+import anystream.presentation.player.skipLabel
 import anystream.presentation.player.skipTarget
+import anystream.presentation.player.skippedLabel
 import anystream.presentation.player.upNextCards
 import anystream.presentation.problem.ProblemTarget
 import anystream.presentation.problem.produceProblemForm
@@ -406,7 +408,6 @@ private fun Player(
     onChoiceChange: (PlaybackAttempts, position: Duration?, token: String?, isPlaying: Boolean) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    val currentIsInMiniMode by rememberUpdatedState(isInMiniMode)
     val client = LocalAnyStreamClient.current
     var player: VjsPlayer? by remember { mutableStateOf(null) }
     var videoElement by remember { mutableStateOf<HTMLVideoElement?>(null) }
@@ -429,6 +430,14 @@ private fun Player(
                 emit(false)
             }
     }.collectAsState(false)
+    var isOverPills by remember { mutableStateOf(false) }
+    LaunchedEffect(isOverPills) {
+        // They would move away from the mouse with the controls.
+        while (isOverPills && isActive) {
+            activityFlow.tryEmit(Unit)
+            delay(CONTROL_HIDE_DELAY / 2)
+        }
+    }
     var openMenu by remember { mutableStateOf<PlayerMenu?>(null) }
     val isMenuOpen = openMenu != null
     var areKeysShown by remember { mutableStateOf(false) }
@@ -486,7 +495,9 @@ private fun Player(
     // Null until the server has answered.
     var startPosition by remember { mutableStateOf<Duration?>(null) }
     var source by remember { mutableStateOf<PlaybackSource?>(null) }
+    // Changes several times a second, so it is only read where it is shown.
     var lastPosition by remember { mutableStateOf<Duration?>(null) }
+    val hasPosition by remember { derivedStateOf { lastPosition != null } }
     var pictureSize by remember { mutableStateOf(0 to 0) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     val seeker = remember {
@@ -618,9 +629,7 @@ private fun Player(
         seeker.commit()
     }
     LaunchedEffect(Unit) {
-        snapshotFlow {
-            listOf(lastPosition, duration, hasEnded, source, episodes, areControlsVisible, currentIsInMiniMode)
-        }.collect {
+        snapshotFlow { listOf(lastPosition, duration, hasEnded, source, episodes) }.collect {
             val position = lastPosition ?: ZERO
             val knownDuration = if (lastPosition == null) ZERO else duration
             val markers = source?.markers.orEmpty()
@@ -629,8 +638,6 @@ private fun Player(
                 markers = markers,
                 position = position,
                 duration = knownDuration,
-                // The small player always shows them.
-                areControlsVisible = areControlsVisible && !currentIsInMiniMode,
                 hasUpNext = episodes.next != null,
                 mode = client.playbackPreferences.skipMode,
             )
@@ -664,6 +671,9 @@ private fun Player(
         value = client.stream.getPreviews(url)
     }
     val chapters = remember(source) { source?.markers.orEmpty().filter { it.type == MediaMarkerType.CHAPTER } }
+    val currentChapter by remember(chapters) {
+        derivedStateOf { lastPosition?.let { position -> chapters.lastOrNull { position >= it.start } } }
+    }
     val seekBar = @Composable {
         SeekBar(
             position = lastPosition ?: resumePosition ?: ZERO,
@@ -900,7 +910,7 @@ private fun Player(
             mediaItem = mediaItem,
             player = player,
             element = videoElement,
-            isOpen = lastPosition != null && errorMessage == null,
+            isOpen = hasPosition && errorMessage == null,
             duration = duration,
             tracks = trackState,
             sessionToken = sessionHandle?.token,
@@ -1038,7 +1048,7 @@ private fun Player(
     NowPlaying(
         mediaItem = mediaItem,
         episodes = episodes,
-        position = lastPosition ?: ZERO,
+        position = { lastPosition ?: ZERO },
         duration = duration,
         speed = speed,
         isPlaying = playerIsPlaying,
@@ -1049,10 +1059,43 @@ private fun Player(
         onAction = stillWatching::onInput,
     )
 
+    val marker = skipOffer.marker
+    val followed = episodes.next?.takeIf { upNextOffer.isWatchedToEnd && !isInMiniMode }
+    // The small player always has controls, there the button leaves when it was seen.
+    val arePillsControls = areControlsVisible && !isInMiniMode
+    val pills: List<PlayerPill> = when {
+        errorMessage != null || isUpNext || (episodes.next != null && upNextOffer.isVisible) -> {
+            emptyList()
+        }
+
+        marker != null && (!isInMiniMode || skipOffer.reveal.isActive) -> {
+            val skip = {
+                skipOffer.reveal.end()
+                skipTo(marker.skipTarget(duration))
+                // Shows for a moment where the video goes on.
+                activityFlow.tryEmit(Unit)
+                Unit
+            }
+            listOf(PlayerPill(marker.skipLabel, "bi-fast-forward-fill", skip))
+        }
+
+        followed != null -> {
+            listOf(PlayerPill("Next ${followed.kind}", "bi-skip-end-fill") { onPlayEpisode(followed) })
+        }
+
+        else -> {
+            emptyList()
+        }
+    }
     if (!isInMiniMode && !isUpNext) {
         // Read again when the player gets large, as it can be changed while it is small.
         val subtitleStyle = remember { client.playbackPreferences.subtitles.style }
-        SubtitleOverlay(cues, subtitleStyle, isRaised = areControlsVisible)
+        SubtitleOverlay(
+            cues = cues,
+            look = subtitleStyle,
+            isRaised = areControlsVisible,
+            isAbovePills = pills.isNotEmpty() && !isMenuOpen && (areControlsVisible || skipOffer.reveal.isActive),
+        )
         openMenu?.let { menu ->
             PlayerMenuPanel(
                 menu = menu,
@@ -1063,7 +1106,7 @@ private fun Player(
                 speed = speed,
                 sleep = sleep,
                 chapters = chapters,
-                currentChapter = lastPosition?.let { position -> chapters.lastOrNull { position >= it.start } },
+                currentChapter = currentChapter,
                 onSelectAudio = { if (tracks.chooseAudio(it)) restartWith(attempts.forNewAudio()) },
                 onSelectSubtitles = { selectSubtitles(it) },
                 onSelectQuality = { selected ->
@@ -1149,7 +1192,7 @@ private fun Player(
         classes("as-player-hint")
         attr("role", "status")
     }) {
-        val notice = skipOffer.skipped?.let { "Skipped ${it.type.name.lowercase()}" }
+        val notice = skipOffer.skipped?.skippedLabel
         (hint?.text ?: notice)?.also { Div { Text(it) } }
     }
 
@@ -1195,12 +1238,15 @@ private fun Player(
             onClose = { playerMediaLinkId.value = null },
         )
     }
-    SkipButton(
-        marker = skipOffer.marker.takeIf {
-            errorMessage == null && !isMenuOpen && !isUpNext && (episodes.next == null || !upNextOffer.isVisible)
-        },
+    PlayerPills(
+        pills = pills,
+        reveal = skipOffer.reveal,
+        areControlsVisible = arePillsControls,
+        isRaised = !isInMiniMode,
+        isPlaying = playerIsPlaying && !isLoading,
+        isCovered = isMenuOpen,
         isInMiniMode = isInMiniMode,
-        onSkip = { skipTo(it.skipTarget(duration)) },
+        onHoverChange = { isOverPills = it },
     )
 
     player?.takeIf { errorMessage == null && !isUpNext }?.also { currentPlayer ->
@@ -1209,7 +1255,7 @@ private fun Player(
             player = currentPlayer,
             isPlaying = playerIsPlaying,
             onTogglePlayback = togglePlayback,
-            position = seeker.target ?: lastPosition ?: resumePosition ?: ZERO,
+            position = { seeker.target ?: lastPosition ?: resumePosition ?: ZERO },
             duration = duration,
             speed = speed,
             mediaItem = mediaItem,
@@ -1256,7 +1302,7 @@ internal fun PlayerInput(
     DisposableEffect(container, isInMiniMode) {
         fun isInPlayer(event: Event) = container?.contains(event.target as? Node) == true
         val onMouseMove: (Event) -> Unit = { if (!isInMiniMode) onActivity() }
-        // A finger doesn't move the mouse. The picture has its own listeners.
+        // A finger doesn't move the mouse. The picture has its own listeners, and the buttons on it would move away.
         val onPointer: (Event) -> Unit = {
             val controls = (it.target as? Element)?.closest(".as-player-controls, .as-player-top-bar")
             if (controls != null && isInPlayer(it)) onActivity()
@@ -1294,7 +1340,7 @@ internal fun PlayerInput(
 private fun NowPlaying(
     mediaItem: MediaItem?,
     episodes: AdjacentEpisodes,
-    position: Duration,
+    position: () -> Duration,
     duration: Duration,
     speed: Float,
     isPlaying: Boolean,
@@ -1337,7 +1383,9 @@ private fun NowPlaying(
             artworkUrl = client.images.buildImageUrl("poster", mediaItem.rootMetadataId ?: mediaItem.mediaId, 300),
         )
     }
-    LaunchedEffect(position.inWholeSeconds, duration, speed, isPlaying) { session.setProgress(position, duration, speed, isPlaying) }
+    LaunchedEffect(duration, speed, isPlaying) {
+        snapshotFlow { position().inWholeSeconds }.collect { session.setProgress(position(), duration, speed, isPlaying) }
+    }
 }
 
 @Composable

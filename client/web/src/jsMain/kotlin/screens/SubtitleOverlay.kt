@@ -39,17 +39,35 @@ private const val BAR_HEIGHT = "var(--as-picture-bar)"
 
 private val SubtitleColor.css: String get() = "#" + rgb.toString(16).padStart(6, '0')
 
-/** Draws [cues] over the picture like [look], [isRaised] keeps them above the controls. */
+/**
+ * Draws [cues] over the picture like [look].
+ *
+ * @param isRaised keeps them above the controls.
+ * @param isAbovePills keeps them above the [PlayerPills], too.
+ */
 @Composable
 fun SubtitleOverlay(
     cues: List<SubtitleCue>,
     look: SubtitleStyle,
     isRaised: Boolean,
+    isAbovePills: Boolean = false,
 ) {
     val (topCues, bottomCues) = cues.partition(SubtitleCue::isAtTop)
     CueList(topCues, look, "top", "calc($BAR_HEIGHT + $PICTURE_HEIGHT * 0.05)")
     val margin = "calc($BAR_HEIGHT + $PICTURE_HEIGHT * ${look.position.margin})"
-    CueList(bottomCues, look, "bottom", if (isRaised) "max($margin, calc(var(--as-player-controls) + 12px))" else margin)
+    val pills = if (isAbovePills) "44px" else "0px"
+    CueList(
+        bottomCues,
+        look,
+        "bottom",
+        if (isRaised ||
+            isAbovePills
+        ) {
+            "max($margin, calc(var(--as-player-controls) + $pills + 12px))"
+        } else {
+            margin
+        },
+    )
 }
 
 @Composable
