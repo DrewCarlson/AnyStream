@@ -59,9 +59,9 @@
 		<string>_anystream._tcp</string>
 	</array>
 	<key>NSCameraUsageDescription</key>
-	<string>Your camera is used to scan QR codes.</string>
+	<string>AnyStream uses your camera to scan QR codes when you pair a device.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Find and connect to AnyStream servers in your local network.</string>
+	<string>AnyStream uses your local network to find and connect to your server.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>
@@ -71,8 +71,13 @@
 	<array>
 		<string>audio</string>
 	</array>
-	<key>UILaunchStoryboardName</key>
-	<string>SplashScreen</string>
+	<key>UILaunchScreen</key>
+	<dict>
+		<key>UIColorName</key>
+		<string>dark1</string>
+		<key>UIImageName</key>
+		<string>SplashPlay</string>
+	</dict>
 	<key>UISupportedInterfaceOrientations~ipad</key>
 	<array>
 		<string>UIInterfaceOrientationPortrait</string>

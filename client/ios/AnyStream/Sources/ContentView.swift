@@ -34,11 +34,21 @@ class WrappedUIViewController : UIViewController, SystemBarController {
     init(onStatusBarChange: @escaping (Bool) -> Void) {
         self.onStatusBarChange = onStatusBarChange
         super.init(nibName: nil, bundle: nil)
-        let controller = Main_iosKt.MainViewController(statusBarController: self)
+        // Same as the launch screen, until the app has drawn the same picture and animates it.
+        let launchPicture = UIImageView(image: UIImage(named: "SplashPlay"))
+        launchPicture.backgroundColor = UIColor(named: "dark1")
+        launchPicture.contentMode = .center
+        let controller = Main_iosKt.MainViewController(
+            statusBarController: self,
+            onFirstFrame: { launchPicture.removeFromSuperview() }
+        )
         controller.view.backgroundColor = UIColor(named: "dark1")
         self.addChild(controller)
         
         view.addSubview(controller.view)
+        launchPicture.frame = view.bounds
+        launchPicture.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(launchPicture)
 
         controller.view.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([

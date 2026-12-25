@@ -1,0 +1,16 @@
+<!-- The play button of the logo, where the animation of the app begins. Same size and place as in SplashTimeline.kt. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="288dp"
+    android:height="288dp"
+    android:viewportWidth="288"
+    android:viewportHeight="288">
+  <group
+      android:scaleX="4.08"
+      android:scaleY="4.08"
+      android:translateX="-14.304"
+      android:translateY="-122.016">
+    <path
+        android:pathData="M38.8,52.7c-6.9,0 -12.5,5.6 -12.5,12.5c0,6.9 5.6,12.5 12.5,12.5s12.5,-5.6 12.5,-12.5C51.3,58.3 45.7,52.7 38.8,52.7zM44.2,66.5l-8,4.6c-1,0.6 -2.2,-0.1 -2.2,-1.3v-9.2c0,-1.1 1.2,-1.9 2.2,-1.3l8,4.6C45.2,64.5 45.2,65.9 44.2,66.5z"
+        android:fillColor="#FFFFFF"/>
+  </group>
+</vector>

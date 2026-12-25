@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?><resources>
-    <style name="Theme.AppSplash" parent="Theme.SplashScreen.IconBackground">
+    <style name="Theme.AppSplash" parent="Theme.SplashScreen">
         <item name="windowSplashScreenBackground">#0B0C0F</item>
+        <item name="windowSplashScreenAnimatedIcon">@drawable/splash_play</item>
         <item name="postSplashScreenTheme">@style/Theme.AppCompat.NoActionBar</item>
     </style>
 </resources>

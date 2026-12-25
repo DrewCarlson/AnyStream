@@ -31,6 +31,8 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.lifecycleScope
 import anystream.presentation.auth.OidcLauncher
@@ -40,10 +42,20 @@ import anystream.routing.AppShortcut
 import anystream.ui.App
 import anystream.ui.launcher.WatchNextPublisher
 import anystream.ui.launcher.createResumeLink
+import anystream.ui.splash.SplashScreen
 import anystream.ui.util.isTelevision
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlin.time.Duration.Companion.seconds
 
 private const val SCREENS_KEY = "screens"
+private const val LAUNCH_SCREEN_FADE_MILLIS = 200L
+
+/** Some systems never say that their launch screen is gone, or don't show one. */
+private val LONGEST_LAUNCH_SCREEN = 1.seconds
+
+/** Only when the app really starts, not each time it is opened again. */
+private var hasPlayedSplash = false
 
 class LeanbackActivity : MainActivity()
 
@@ -54,7 +66,7 @@ open class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val app = application as anystream.android.App
-        installSplashScreen()
+        val launchScreen = installSplashScreen()
         enableEdgeToEdge(
             // The app is always dark, whatever the system uses.
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
@@ -72,15 +84,41 @@ open class MainActivity : AppCompatActivity() {
                 finish()
             }
         }
+        // Somebody who opens a link or a video wants to see that.
+        val playsSplash = !hasPlayedSplash && savedInstanceState == null && (isFromHistory || intent.isLauncher)
+        hasPlayedSplash = true
+        var isLaunchScreenGone by mutableStateOf(false)
+        // Before Android 12, listening shows the launch screen again when only the language or the text size has changed.
+        if (playsSplash || Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            launchScreen.setOnExitAnimationListener { screen ->
+                if (playsSplash) {
+                    // The animation begins with the same picture.
+                    screen.remove()
+                } else {
+                    screen.view
+                        .animate()
+                        .alpha(0f)
+                        .setDuration(LAUNCH_SCREEN_FADE_MILLIS)
+                        .withEndAction(screen::remove)
+                }
+                isLaunchScreenGone = true
+            }
+        }
         setContent {
+            LaunchedEffect(Unit) {
+                delay(LONGEST_LAUNCH_SCREEN)
+                isLaunchScreenGone = true
+            }
             val appModel by app.appModels.collectAsState()
             val screen = appModel.appUiModel.screen
             val isFollowing = screen is NewEpisodesScreenModel || (screen as? MediaScreenModel.Loaded)?.follow?.isFollowing == true
             LaunchedEffect(isFollowing) { if (isFollowing) askForNotifications() }
-            App(
-                appGraph = appGraph,
-                appModel = appModel,
-            )
+            SplashScreen(isPlayed = playsSplash, isStarted = isLaunchScreenGone) {
+                App(
+                    appGraph = appGraph,
+                    appModel = appModel,
+                )
+            }
         }
     }
 
@@ -147,3 +185,6 @@ open class MainActivity : AppCompatActivity() {
         }
     }
 }
+
+private val Intent.isLauncher: Boolean
+    get() = action == Intent.ACTION_MAIN && data == null
