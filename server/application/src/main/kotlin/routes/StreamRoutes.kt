@@ -125,15 +125,18 @@ internal suspend fun RoutingContext.respondOriginal(
     contentType: ContentType,
     job: Job,
 ) {
-    try {
+    val failure = try {
         call.respond(OriginalFileContent(original, contentType, job))
+        null
     } catch (e: Exception) {
         if (job.isActive) throw e
-        // Ktor leaves the connection open, on which the player would wait for the rest.
-        (call.pipelineCall.engineCall as? NettyApplicationCall)?.context?.close()
-        // Ends the call without an error in the log.
-        throw IOException("The session ended", e)
+        e
     }
+    if (job.isActive) return
+    // Ktor leaves the connection open, on which the player would wait for the rest. It doesn't always fail either.
+    (call.pipelineCall.engineCall as? NettyApplicationCall)?.context?.close()
+    // Ends the call without an error in the log.
+    throw IOException("The session ended", failure)
 }
 
 internal fun PlayerSession.withUrl(track: SubtitleTrack): SubtitleTrack =
