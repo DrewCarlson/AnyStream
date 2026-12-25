@@ -279,7 +279,7 @@ class WatchedChangesTest :
             server.titleIs(response(previous = episode(1, 1)))
             server.openTitle { models ->
                 models.awaitModel<MediaScreenModel.Loaded>().onMarkPreviousWatched.shouldNotBeNull()()
-                models.awaitModel<MediaScreenModel.Loaded> { it.feedback?.title == "Couldn't mark the earlier episodes" }
+                models.awaitModel<MediaScreenModel.Loaded> { it.feedback?.title == "Couldn't mark earlier episodes as watched" }
                 server.bodies["/api/media/id/previous/watched"] = { "" }
                 models.awaitModel<MediaScreenModel.Loaded>().onMarkPreviousWatched.shouldNotBeNull()()
                 models.awaitModel<MediaScreenModel.Loaded> { it.feedback?.title == "Earlier episodes marked as watched" }

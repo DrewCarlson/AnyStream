@@ -92,7 +92,7 @@ class ConversionTestsTest :
             tests.convert(hdr, null, null).single().problem shouldBe null
             val longer = expected.copy(pictures = 96)
             ConversionTests(fakeRunner(), dir, "subtitle").convert(hdr, usable(), longer).first().problem shouldBe
-                "48 instead of 96 pictures"
+                "48 frames instead of 96"
         }
 
         test("subtitles come from the second input") {
@@ -116,7 +116,7 @@ class ConversionTestsTest :
         test("administrators are told how to repair a device") {
             fun hint(problem: String) =
                 DetectedDevice(createDevice(VideoEncoder.NVENC), VideoEncoder.NVENC, problems = mapOf("h264_nvenc" to problem)).findHint()
-            hint("[h264_nvenc @ 0x1] Cannot load libnvidia-encode.so.1") shouldStartWith "The NVIDIA driver is missing"
+            hint("[h264_nvenc @ 0x1] Cannot load libnvidia-encode.so.1") shouldStartWith "The NVIDIA driver isn't available"
             hint("Something else") shouldBe null
             createDetected(VideoEncoder.NVENC).findHint() shouldBe null
         }

@@ -209,7 +209,7 @@ class WebhooksTest :
             webhooks.isWanted(WebhookEvent.JOB_FAILED).shouldBeFalse()
 
             // A test shows whether it works again, but doesn't change that.
-            webhooks.test(id)?.problem shouldBe "The answer was 500."
+            webhooks.test(id)?.problem shouldBe "The receiver returned an error (500)."
             status = HttpStatusCode.OK
             webhooks
                 .test(id)

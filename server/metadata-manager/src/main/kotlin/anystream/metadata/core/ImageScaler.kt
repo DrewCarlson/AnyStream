@@ -47,6 +47,8 @@ import kotlin.io.path.outputStream
 /** Only these are created, so that nobody can fill the disk. */
 private val WIDTHS = listOf(180, 300, 640, 1280)
 
+private val SCALED_NAME = Regex("(.+)-(?:${WIDTHS.joinToString("|")})\\.(?:jpg|png)")
+
 /** Others can be animated, or Java can't read them. */
 private val SCALED_EXTENSIONS = setOf("jpg", "png", "webp")
 private const val JPEG_QUALITY = 0.85f
@@ -59,6 +61,9 @@ private fun candidates(
     picture: Path,
     width: Int,
 ): List<Path> = listOf("jpg", "png").map { picture.resolveSibling("${picture.nameWithoutExtension}-$width.$it") }
+
+/** The name without extension of the picture that [fileName] is, or was made of by an [ImageScaler]. */
+fun findPictureName(fileName: String): String = SCALED_NAME.matchEntire(fileName)?.groupValues?.get(1) ?: fileName.substringBeforeLast('.')
 
 /** Deletes what an [ImageScaler] made of [picture]. */
 internal fun deleteScaled(picture: Path) =

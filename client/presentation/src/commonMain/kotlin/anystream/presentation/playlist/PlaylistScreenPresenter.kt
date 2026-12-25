@@ -82,7 +82,7 @@ class PlaylistScreenPresenter(
         val id = props.playlistId
         val changes = props.changes
         val scope = rememberCoroutineScope()
-        val edits = remember { ListEdits<PlaylistResponse>(scope, "Couldn't change the playlist.") }
+        val edits = remember { ListEdits<PlaylistResponse>(scope, "Couldn't update the playlist.") }
         val homePin = rememberHomePin(client.library, PinnedRowId(PinnedRowType.PLAYLIST, id.value), onFailure = { edits.message = it })
         var loads by remember { mutableIntStateOf(0) }
         var state by remember { mutableStateOf<State?>(props.lastLoaded.content as? State.Loaded) }

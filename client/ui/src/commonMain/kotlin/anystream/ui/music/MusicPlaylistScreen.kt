@@ -50,7 +50,6 @@ import anystream.ui.components.ScreenHeader
 import anystream.ui.components.Skeleton
 import anystream.ui.components.SkeletonList
 import anystream.ui.components.icon
-import anystream.ui.components.navigationBarHeight
 import anystream.ui.downloads.AudioDownloadState
 import anystream.ui.downloads.menuAction
 import anystream.ui.media.contentWidth
@@ -58,6 +57,7 @@ import anystream.ui.playlist.NOTHING_SHARED
 import anystream.ui.playlist.PlaylistOptions
 import anystream.ui.playlist.PlaylistPicker
 import anystream.ui.theme.Space
+import anystream.ui.util.navigationBarHeight
 import anystream.ui.util.playsWithKey
 import anystream.ui.util.screenEndMargin
 import anystream.ui.util.screenMargin

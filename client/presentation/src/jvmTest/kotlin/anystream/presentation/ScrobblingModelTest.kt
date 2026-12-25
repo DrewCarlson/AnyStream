@@ -76,10 +76,10 @@ class ScrobblingModelTest :
 
         test("a connection tells what it is for and what is wrong with it") {
             ScrobbleConnection(TRAKT).details shouldBe "Movies and episodes"
-            ScrobbleConnection(TRAKT, "lea", waiting = 2).details shouldBe "Connected as lea · 2 waiting to be sent"
+            ScrobbleConnection(TRAKT, "lea", waiting = 2).details shouldBe "Connected as lea · 2 waiting to sync"
             ScrobbleConnection(TRAKT, "lea").warning.shouldBeNull()
-            ScrobbleConnection(TRAKT, "lea", problem = "Down.").warning shouldBe "Down. It is tried again later."
+            ScrobbleConnection(TRAKT, "lea", problem = "Down.").warning shouldBe "Down. The server will try again later."
             ScrobbleConnection(TRAKT, "lea", problem = "Ended.", isRejected = true).warning shouldBe
-                "Ended. Connect it again, nothing is lost."
+                "Ended. Reconnect to continue. Nothing will be lost."
         }
     })

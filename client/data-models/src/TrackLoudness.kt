@@ -30,10 +30,10 @@ enum class LoudnessMode(
     OFF("Off"),
 
     /** All of them. */
-    TRACK("Every track"),
+    TRACK("By track"),
 
     /** Quiet tracks of an album stay quieter than its others. */
-    ALBUM("Every album"),
+    ALBUM("By album"),
     ;
 
     /**

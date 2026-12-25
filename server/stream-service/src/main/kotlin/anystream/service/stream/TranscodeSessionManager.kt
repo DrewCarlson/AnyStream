@@ -265,17 +265,17 @@ class TranscodeSessionManager(
         )
         synchronized(streams) {
             if (stream.encodesVideo && maxVideoEncodings > 0 && streams.values.count { it.encodesVideo } >= maxVideoEncodings) {
-                throw StreamStartException("The server is already converting as many videos as it may. Try again later.")
+                throw StreamStartException("The server has reached its transcoding limit. Try again later.")
             }
             streams[id] = stream
         }
         try {
             createSessionDir(sessionDir)
             if (!awaitSegment(id, stream.current, startSegment)) {
-                throw StreamStartException(stream.failure ?: "The stream could not be started")
+                throw StreamStartException(stream.failure ?: "Couldn't start the stream. Try again.")
             }
         } catch (e: Throwable) {
-            val error = if (e is IOException) StreamStartException("The stream could not be started") else e
+            val error = if (e is IOException) StreamStartException("Couldn't start the stream. Try again.") else e
             if (e !== error) logger.error("Failed to start converting $mediaFile", e)
             streams.remove(id)
             withContext(NonCancellable) { stream.close(deleteOutput = true) }
@@ -396,7 +396,7 @@ class TranscodeSessionManager(
                 }
 
                 available == null -> {
-                    stream.failure = "Timed out while converting the file"
+                    stream.failure = "Transcoding timed out"
                     return false
                 }
 
@@ -406,7 +406,7 @@ class TranscodeSessionManager(
                 }
             }
         }
-        stream.failure = "The file could not be converted"
+        stream.failure = "Couldn't transcode this file"
         return false
     }
 

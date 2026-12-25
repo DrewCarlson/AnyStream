@@ -97,6 +97,6 @@ class ShufflePlayerTest :
             work.children.forEach { it.join() }
             played.shouldBeEmpty()
             messages shouldContainExactly
-                listOf("Couldn't choose an episode. Check your connection and try again", "There is no episode to play")
+                listOf("Couldn't pick an episode. Check your connection and try again", "There are no episodes to play")
         }
     })

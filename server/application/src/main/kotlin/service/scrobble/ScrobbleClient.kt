@@ -139,17 +139,17 @@ class ScrobbleHttp(
 internal fun unavailable(
     service: ScrobbleService,
     retryAfter: Duration? = null,
-) = ScrobbleException("${service.label} can't be reached at the moment.", ScrobbleException.Reason.UNAVAILABLE, retryAfter)
+) = ScrobbleException("Couldn't reach ${service.label}.", ScrobbleException.Reason.UNAVAILABLE, retryAfter)
 
 internal fun loginRejected(service: ScrobbleService) =
-    ScrobbleException("${service.label} no longer accepts the connection.", ScrobbleException.Reason.LOGIN)
+    ScrobbleException("${service.label} ended the connection. Connect again.", ScrobbleException.Reason.LOGIN)
 
 internal fun titlesRejected(service: ScrobbleService) =
-    ScrobbleException("${service.label} doesn't accept the titles.", ScrobbleException.Reason.TITLES)
+    ScrobbleException("${service.label} rejected the titles.", ScrobbleException.Reason.TITLES)
 
 internal fun keyRejected(service: ScrobbleService) =
     ScrobbleException(
-        "${service.label} doesn't accept the keys that an administrator has entered in the settings.",
+        "${service.label} rejected the keys in the server settings. Ask an administrator to check them.",
         ScrobbleException.Reason.UNAVAILABLE,
     )
 

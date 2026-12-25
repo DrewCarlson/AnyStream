@@ -52,7 +52,7 @@ class MediaServerConnectionTest :
                 server.status = HttpStatusCode.Found
                 server.location = target
                 val error = server.connect().fail()
-                error.message shouldContain if (target == "/login") "http://remote.test:1234," else "https://other.test,"
+                error.message shouldContain if (target == "/login") "http://remote.test:1234." else "https://other.test."
                 error.message shouldNotContain "secret"
                 server.requests.size shouldBe 1
             }
@@ -60,15 +60,15 @@ class MediaServerConnectionTest :
 
         test("problems are explained") {
             FakeMediaServer { null }.connect().fail().status shouldBe 404
-            FakeMediaServer { "<html>" }.connect().fail().message shouldContain "can't be read"
+            FakeMediaServer { "<html>" }.connect().fail().message shouldContain "unexpected response"
             FakeMediaServer { "{}" }.run {
                 status = HttpStatusCode.Unauthorized
-                connect().fail().message shouldContain "refuses the token"
+                connect().fail().message shouldContain "rejected the token"
                 status = HttpStatusCode.ServiceUnavailable
                 connect().fail().message shouldContain "isn't ready"
             }
             val offline = HttpClient(MockEngine { throw IOException("Connection refused") }).forImports()
-            MediaServerConnection(offline, "remote.test", emptyMap()).fail().message shouldContain "can't be reached"
+            MediaServerConnection(offline, "remote.test", emptyMap()).fail().message shouldContain "Couldn't reach"
             val untrusted = HttpClient(MockEngine { throw CertificateException("Unknown") }).forImports()
             MediaServerConnection(untrusted, "https://remote.test", emptyMap()).fail().message shouldContain "certificate"
         }

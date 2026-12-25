@@ -76,7 +76,7 @@ fun MissingFiles(
                         toaster.show(
                             "Removed ${filesLabel(result.removed)}",
                             if (result.kept > 0) ToastLevel.Warning else ToastLevel.Success,
-                            "${filesLabel(result.kept)} kept, they exist again or their folder can't be read."
+                            "Kept ${filesLabel(result.kept)} because they're back or their folder can't be read."
                                 .takeIf { result.kept > 0 },
                         )
                         isOpen = false
@@ -95,14 +95,14 @@ fun MissingFiles(
     ) {
         P {
             Text(
-                "These files are gone from the disk and hidden in the library. " +
-                    "They return with their playback positions when a scan finds them again. ",
+                "These files are no longer on disk, so they're hidden from the library. " +
+                    "If a scan finds them again, they come back with their playback positions. ",
             )
-            Text("If their disk is only disconnected, connect it and scan the library instead of removing them.")
+            Text("If their disk is disconnected, reconnect it and scan the library instead of removing them.")
         }
         P {
-            if (current.keptDays > 0) Text("Files that don't return are removed after ${current.keptDays} days. ")
-            Text("Removing them deletes their playback positions, but not what was watched.")
+            if (current.keptDays > 0) Text("Missing files are removed automatically after ${current.keptDays} days. ")
+            Text("Removing them deletes their playback positions but keeps the watch history.")
         }
         Ul({ classes("as-missing-files") }) {
             current.files.forEach { file ->
@@ -118,7 +118,7 @@ private fun MissingFileItem(file: MissingFile) {
     Li {
         Div { Text(file.title ?: file.path.substringAfterLast('/').substringAfterLast('\\')) }
         Div({ classes("as-folder-status-path") }) { Text(file.path) }
-        Div({ classes("as-folder-status-path") }) { Text("Disappeared ${relativeTimeAgo(file.missingSince)}") }
+        Div({ classes("as-folder-status-path") }) { Text("Went missing ${relativeTimeAgo(file.missingSince)}") }
     }
 }
 

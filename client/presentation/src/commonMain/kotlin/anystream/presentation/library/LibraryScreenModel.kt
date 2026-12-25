@@ -109,7 +109,7 @@ fun LibrarySort.directionLabel(isDescending: Boolean): String =
     when (this) {
         LibrarySort.TITLE, LibrarySort.ARTIST -> if (isDescending) "Z to A" else "A to Z"
         LibrarySort.ADDED, LibrarySort.RELEASED, LibrarySort.EPISODE_ADDED -> if (isDescending) "Newest first" else "Oldest first"
-        LibrarySort.LAST_WATCHED -> if (isDescending) "Most recent first" else "Longest ago first"
+        LibrarySort.LAST_WATCHED -> if (isDescending) "Most recent first" else "Oldest first"
         LibrarySort.RATING, LibrarySort.MY_RATING -> if (isDescending) "Highest first" else "Lowest first"
         LibrarySort.RUNTIME -> if (isDescending) "Longest first" else "Shortest first"
     }

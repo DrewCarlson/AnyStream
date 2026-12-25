@@ -73,7 +73,7 @@ fun copyDatabase(
         val sessions = connect(target).use { connection ->
             connection.query("PRAGMA journal_mode = DELETE")
             if (connection.query("SELECT 1 FROM sqlite_schema WHERE name = 'session'").isEmpty()) {
-                throw UnusableDatabaseException("The file is not a database of AnyStream.")
+                throw UnusableDatabaseException("This file isn't an AnyStream database.")
             }
             connection.query("PRAGMA secure_delete = ON")
             connection.query("SELECT id FROM session").also {
@@ -104,11 +104,11 @@ fun copyAndUpdateDatabase(
     copyDatabase(source, target)
     val url = databaseUrl(target)
     try {
-        if (isWithoutMigrations(url)) throw UnusableDatabaseException("The file is not a database of AnyStream.")
+        if (isWithoutMigrations(url)) throw UnusableDatabaseException("This file isn't an AnyStream database.")
         if (hasUnknownMigrations(url)) {
             throw UnusableDatabaseException("The backup is from a newer version of AnyStream. Update the server first.")
         }
-        if (!runMigrations(url)) throw UnusableDatabaseException("The backup can't be updated to this version of AnyStream.")
+        if (!runMigrations(url)) throw UnusableDatabaseException("Couldn't update the backup to this version of AnyStream.")
     } catch (e: Throwable) {
         deleteDatabase(target)
         throw e

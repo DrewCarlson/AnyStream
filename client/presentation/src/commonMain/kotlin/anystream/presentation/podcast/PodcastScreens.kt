@@ -95,15 +95,15 @@ class PodcastsScreenPresenter(
                         val added = client.podcasts.import(opml).added
                         revision += 1
                         when (added) {
-                            0 -> "There are no new podcasts in this file."
-                            1 -> "Added 1 podcast. Its episodes appear soon."
-                            else -> "Added $added podcasts. Their episodes appear soon."
+                            0 -> "This file doesn't have any new podcasts."
+                            1 -> "Added 1 podcast. Episodes will appear soon."
+                            else -> "Added $added podcasts. Episodes will appear soon."
                         }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Throwable) {
                         when ((e as? AnyStreamClientException)?.response?.status) {
-                            HttpStatusCode.UnprocessableEntity -> "This is not a list of podcasts. Choose an OPML file."
+                            HttpStatusCode.UnprocessableEntity -> "This file isn't a list of podcasts. Choose an OPML file."
                             HttpStatusCode.PayloadTooLarge -> "This file is too large."
                             else -> "Couldn't import the podcasts."
                         }
@@ -209,7 +209,7 @@ class PodcastScreenPresenter(
                 }
             },
             onPlayedChange = { episodeId, isPlayed ->
-                change("Couldn't save this.") {
+                change("Couldn't save your change. Try again.") {
                     client.audiobooks.setFinished(episodeId, isPlayed)
                     revision += 1
                 }
@@ -224,10 +224,10 @@ class PodcastScreenPresenter(
 private val PodcastProblem.message: String
     get() = when (this) {
         PodcastProblem.INVALID_ADDRESS -> "Enter the address of the podcast's RSS feed, like https://example.com/feed.xml."
-        PodcastProblem.UNREACHABLE -> "The server can't load this address."
-        PodcastProblem.NO_PODCAST -> "There is no podcast at this address. Look for the link to its RSS feed."
+        PodcastProblem.UNREACHABLE -> "The server couldn't load this address. Check it and try again."
+        PodcastProblem.NO_PODCAST -> "There's no podcast at this address. Use the link to its RSS feed."
         PodcastProblem.NOT_ALLOWED -> "Your age limit doesn't allow this podcast."
-        PodcastProblem.TOO_MANY -> "You have subscribed to too many podcasts. Remove one first."
+        PodcastProblem.TOO_MANY -> "You've reached the podcast limit. Unsubscribe from one first."
     }
 
 /** Like "3 new episodes", or who makes it. */

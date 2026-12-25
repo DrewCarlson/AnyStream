@@ -68,7 +68,8 @@ data class ViewingTimeModel(
     val onRetry: () -> Unit = {},
     val onClose: () -> Unit = {},
 ) {
-    val pinHint: String? get() = if (hasOwnerPin) null else "Set a PIN for yourself, or $name can switch to you and watch on."
+    val pinHint: String?
+        get() = if (hasOwnerPin) null else "Set a PIN for yourself. Otherwise, $name can switch to your profile and keep watching."
     val canExtend: Boolean get() = !isBusy && viewingTime?.minutesLeft != null
     val canCopyMonday: Boolean get() = days.distinct().size > 1
 }
@@ -76,7 +77,7 @@ data class ViewingTimeModel(
 /** What can be chosen as [ViewingDay.maxMinutes]. */
 val ViewingDay.maxMinutesOptions: List<Pair<Int?, String>>
     get() = listOf<Pair<Int?, String>>(null to "No limit") +
-        (MAX_MINUTES + listOfNotNull(maxMinutes)).distinct().sorted().map { it to if (it == 0) "Nothing" else minutesLabel(it) }
+        (MAX_MINUTES + listOfNotNull(maxMinutes)).distinct().sorted().map { it to if (it == 0) "None" else minutesLabel(it) }
 
 val ViewingDay.fromOptions: List<Pair<Int, String>> get() = timeOptions(0..<MINUTES_PER_DAY, fromMinute)
 
@@ -136,7 +137,7 @@ fun produceViewingTime(
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Throwable) {
-                failure = "The change could not be saved."
+                failure = "Couldn't save your change. Try again."
             } finally {
                 isBusy = false
             }

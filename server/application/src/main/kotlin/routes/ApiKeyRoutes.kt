@@ -74,7 +74,7 @@ class ApiKeyRoutes(
         val name = body.name.trim()
         if (name.length !in 1..API_KEY_NAME_LENGTH_MAX) return call.respond(UnprocessableEntity, "The name is missing or too long")
         if (body.expiresAt.let { it != null && it <= Clock.System.now() }) {
-            return call.respond(UnprocessableEntity, "The key would have expired already")
+            return call.respond(UnprocessableEntity, "Choose an expiration date in the future")
         }
         val (key, stored) = apiKeys.create(session(), name, body.isReadOnly, body.expiresAt)
         call.respond(CreateApiKeyResponse(key, stored.toInfo()))

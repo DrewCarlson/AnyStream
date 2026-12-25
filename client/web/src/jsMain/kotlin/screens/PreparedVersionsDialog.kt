@@ -40,9 +40,9 @@ import org.jetbrains.compose.web.dom.Ul
 /** Shows what is converted in advance for a title, and orders more. */
 @Composable
 internal fun PreparedVersionsDialog(model: PreparedVersionsModel) {
-    Dialog("Prepare versions", model.onDismiss) {
+    Dialog("Create optimized versions", model.onDismiss) {
         P({ classes("as-media-muted") }) {
-            Text("Converts the video in advance, so that it starts right away and plays smoothly everywhere.")
+            Text("Transcode videos ahead of time so the server doesn't have to do it during playback.")
         }
         if (model.targets.size > 1) {
             SelectRow(
@@ -99,7 +99,7 @@ internal fun PreparedVersionList(
 ) {
     Ul({
         classes("list-unstyled", "mb-3")
-        attr("aria-label", "Prepared versions")
+        attr("aria-label", "Optimized versions")
     }) {
         versions.forEach { version ->
             key(version.id) {
@@ -110,7 +110,7 @@ internal fun PreparedVersionList(
                         SettingsButton("Cancel", "Cancel $name", isEnabled) { onDelete(version) }
                     } else {
                         SettingsButton("Delete", "Delete $name", isEnabled, isDangerous = true) {
-                            if (window.confirm("Delete $name? The original stays.")) onDelete(version)
+                            if (window.confirm("Delete $name? The original file stays.")) onDelete(version)
                         }
                     }
                 }

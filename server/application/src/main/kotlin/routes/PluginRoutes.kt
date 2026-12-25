@@ -65,7 +65,7 @@ class PluginRoutes(
 
     private suspend fun RoutingContext.updatePlugin() {
         val change = runCatching { call.receive<PluginBody>() }.getOrNull()
-            ?: return call.respond(UnprocessableEntity, "The settings can't be read.")
+            ?: return call.respond(UnprocessableEntity, "The settings aren't valid.")
         try {
             val plugin = plugins.update(call.parameters.getOrFail("id"), change) ?: return call.respond(NotFound)
             call.respond(plugin)

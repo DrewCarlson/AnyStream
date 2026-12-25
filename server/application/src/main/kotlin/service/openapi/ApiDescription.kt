@@ -34,8 +34,8 @@ import kotlinx.serialization.json.putJsonArray
 import kotlinx.serialization.json.putJsonObject
 
 private const val ABOUT =
-    "The API of AnyStream, which its own apps use too. It can change with a new version of the server. " +
-        "The server always sends all fields of an answer. Fields of a request that aren't required can be left out."
+    "The AnyStream API, which the AnyStream apps also use. It can change between server versions. " +
+        "Responses always include all fields. Optional request fields can be left out."
 private const val API_KEY = "apiKey"
 private const val BEARER_KEY = "bearerKey"
 private const val DEVICE = "device"
@@ -111,9 +111,9 @@ private fun describe(
 private fun accessOf(route: ApiRoute): String? {
     val permissions = Permission.all.filter { it.toString() in route.permission.orEmpty() }
     return listOfNotNull(
-        permissions.takeIf { it.isNotEmpty() }?.joinToString(" or ", prefix = "Needs the permission ", postfix = "."),
+        permissions.takeIf { it.isNotEmpty() }?.joinToString(" or ", prefix = "Requires the permission ", postfix = "."),
         "API keys can't be used.".takeIf { DEVICE_ONLY in route.logins },
-        "Not with an API key that can only read.".takeIf {
+        "Not available to read-only API keys.".takeIf {
             CHANGES in route.logins || (route.logins.isNotEmpty() && DEVICE_ONLY !in route.logins && route.method !in READING)
         },
     ).joinToString(" ").ifEmpty { null }
@@ -155,16 +155,16 @@ private fun JsonObjectBuilder.responses(
     schemas: ApiSchemas,
 ) {
     putJsonObject("2XX") {
-        put("description", if (operation.response == null) "Done, without content" else "The answer")
+        put("description", if (operation.response == null) "Success, no content" else "Success")
         operation.response?.let { content(it, schemas) }
     }
     val failures = buildMap<String, String> {
         if (route.logins.isNotEmpty()) {
-            put("401", "Nobody is signed in, or the key is not valid")
-            put("403", "The user or the key isn't allowed to do this")
+            put("401", "Not signed in, or the API key isn't valid")
+            put("403", "The user or API key isn't allowed to do this")
         }
-        if (route.pathParameters.isNotEmpty()) put("404", "It doesn't exist, or the user can't see it")
-        if (operation.body != null || operation.query.isNotEmpty()) put("422", "Something in the request is missing or not valid")
+        if (route.pathParameters.isNotEmpty()) put("404", "Not found, or not visible to the user")
+        if (operation.body != null || operation.query.isNotEmpty()) put("422", "Something in the request is missing or invalid")
     }
     failures.forEach { (status, description) -> putJsonObject(status) { put("description", description) } }
 }
@@ -191,12 +191,12 @@ private fun JsonObjectBuilder.logins() {
         put("type", "apiKey")
         put("in", "header")
         put("name", API_KEY_HEADER)
-        put("description", "The same key, if something in front of the server uses the bearer token itself")
+        put("description", "The same API key, for when a proxy in front of the server uses the bearer token")
     }
     putJsonObject(DEVICE) {
         put("type", "apiKey")
         put("in", "header")
         put("name", UserSession.KEY)
-        put("description", "The token of a signed in device, from the same header of the answer to POST /api/users/session")
+        put("description", "The token of a signed-in device, returned in the same header by POST /api/users/session")
     }
 }

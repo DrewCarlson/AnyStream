@@ -90,7 +90,7 @@ fun rememberHomePin(
 
 private fun Throwable.pinFailure(): String =
     if ((this as? AnyStreamClientException)?.response?.status == HttpStatusCode.Conflict) {
-        "You can add up to ${PinnedRowId.MAX_COUNT} rows to your home screen. Remove another one first."
+        "You can add up to ${PinnedRowId.MAX_COUNT} rows to your home screen. Remove one first."
     } else {
-        "Couldn't change your home screen."
+        "Couldn't update your home screen."
     }

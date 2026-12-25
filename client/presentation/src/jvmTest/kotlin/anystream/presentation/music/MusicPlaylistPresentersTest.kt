@@ -111,7 +111,7 @@ class MusicPlaylistPresentersTest :
                     .awaitModel<MusicPlaylistScreenModel> { it.ids() != null }
                     .onEdit(MetadataId("a"), PlaylistEdit.MOVE_DOWN)
                 val failed = models.awaitModel<MusicPlaylistScreenModel> { it.message != null }
-                failed.message shouldBe "Couldn't change the playlist."
+                failed.message shouldBe "Couldn't update the playlist."
                 failed.ids() shouldBe listOf("a", "b")
                 failed.onMessageShown()
                 models.awaitModel<MusicPlaylistScreenModel> { it.message == null }
@@ -167,7 +167,7 @@ class MusicPlaylistPresentersTest :
                 }
                 choose { it.onSelect(list) } shouldBe ("Added 12 tracks to List" to FeedbackLevel.Success)
                 added = 0
-                choose { it.onSelect(list) } shouldBe ("Nothing new to add to List" to FeedbackLevel.Info)
+                choose { it.onSelect(list) } shouldBe ("Everything is already in List" to FeedbackLevel.Info)
                 added = 1
                 choose { picker ->
                     server.bodies[LISTS] = { json.encodeToString(Playlist(id, "New", 0)) }

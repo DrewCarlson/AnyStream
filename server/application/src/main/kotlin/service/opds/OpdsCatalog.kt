@@ -57,11 +57,11 @@ class OpdsCatalog(
     suspend fun findRoot(viewer: OpdsViewer): OpdsFeed {
         val libraries = findLibraries(viewer.access)
         val folders = listOf(
-            OpdsFolder("New", "$OPDS_PATH/new", hasBooks = true, text = "The books and comics that were added last"),
-            OpdsFolder("Continue reading", "$OPDS_PATH/reading", hasBooks = true, text = "What you have begun in AnyStream"),
+            OpdsFolder("New", "$OPDS_PATH/new", hasBooks = true, text = "Recently added books and comics"),
+            OpdsFolder("Continue reading", "$OPDS_PATH/reading", hasBooks = true, text = "Books you've started in AnyStream"),
         )
         val content = libraries.singleOrNull()?.let(::createFolders)
-            ?: libraries.map { OpdsFolder(it.name, it.path, text = "Books, authors and series") }
+            ?: libraries.map { OpdsFolder(it.name, it.path, text = "Books, authors, and series") }
         return OpdsFeed("AnyStream", OPDS_PATH, folders + content)
     }
 

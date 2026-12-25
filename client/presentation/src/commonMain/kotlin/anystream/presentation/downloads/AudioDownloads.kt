@@ -92,7 +92,7 @@ val AudioDownloadItem.statusText: String
     get() {
         val files = "$completeCount of $fileCount files"
         return when (val status = status) {
-            DownloadStatus.Complete -> formatBytes(size) + if (isOutdated) " · The server has newer files" else ""
+            DownloadStatus.Complete -> formatBytes(size) + if (isOutdated) " · Newer version available" else ""
 
             DownloadStatus.Running -> "Downloading · $files"
 
@@ -106,10 +106,10 @@ val AudioDownloadItem.statusText: String
             }
 
             is Failed -> when (status.reason) {
-                Failed.Reason.REPLACED -> "The server has other files now. Download them again."
-                Failed.Reason.MISSING -> "The server doesn't have all files at the moment · $files"
-                Failed.Reason.SPACE -> "There is not enough free space on this device · $files"
-                Failed.Reason.CONVERSION, Failed.Reason.OTHER -> "Not everything could be downloaded · $files"
+                Failed.Reason.REPLACED -> "The files on the server have changed. Download them again."
+                Failed.Reason.MISSING -> "Some files aren't available on the server right now · $files"
+                Failed.Reason.SPACE -> "There isn't enough free space on this device · $files"
+                Failed.Reason.CONVERSION, Failed.Reason.OTHER -> "Some files couldn't be downloaded · $files"
             }
         }
     }

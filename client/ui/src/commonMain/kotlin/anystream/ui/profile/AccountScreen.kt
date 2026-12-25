@@ -79,7 +79,7 @@ internal fun AccountScreen(
 ) {
     SettingsScreen("Account", onBackClick, modifier.imePadding()) {
         if (model.hasPassword || model.twoStep.state != null) {
-            SettingsGroup("Signing in") {
+            SettingsGroup("Sign-in") {
                 if (model.hasPassword) PasswordRows(model)
                 TwoStepRows(model.twoStep)
             }
@@ -87,7 +87,7 @@ internal fun AccountScreen(
         SettingsGroup("Your devices") { DeviceRows(model) }
         ScrobblingGroup(model.scrobbling)
         if (!model.apiKeys.isNullOrEmpty() || model.hasFailedToRevoke) {
-            SettingsGroup("API keys", description = "Other programs use your account with them. Create new ones in the web app.") {
+            SettingsGroup("API keys", description = "Let other apps use your account. Create new keys in the web app.") {
                 ApiKeyRows(model)
             }
         }

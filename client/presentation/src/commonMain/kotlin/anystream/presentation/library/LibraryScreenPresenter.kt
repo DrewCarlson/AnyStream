@@ -236,7 +236,7 @@ class LibraryScreenPresenter(
             scope.launch {
                 message = try {
                     client.collections.create(CollectionBody(name, filter = CollectionFilter(library.id, query)))
-                    "$name was added to the collections."
+                    "$name was added to your collections."
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Throwable) {

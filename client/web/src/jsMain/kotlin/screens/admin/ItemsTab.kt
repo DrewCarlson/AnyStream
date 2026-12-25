@@ -38,6 +38,7 @@ import anystream.components.activity.PageControls
 import anystream.components.activity.ProblemCard
 import anystream.components.activity.ProblemGroups
 import anystream.components.activity.rememberActivityPager
+import anystream.components.media.count
 import anystream.components.submit
 import anystream.models.DirectoryId
 import anystream.models.MediaLinkId
@@ -69,7 +70,7 @@ private data class VerbCategory(
 
 private val VERB_CATEGORIES = listOf(
     VerbCategory("attention", "Needs attention", "broken", "Choose a match for unidentified files, or review processing errors and retry."),
-    VerbCategory("all", "All files", "all", "All files of your libraries"),
+    VerbCategory("all", "All files", "all", "All files in your libraries"),
     VerbCategory("broken", "Broken", "broken", "Files with processing errors. Check the details, fix the cause, then retry."),
     VerbCategory("unmatched", "Unmatched", "unmatched", "Files without a matching title. Choose a movie or show to continue."),
     VerbCategory("inflight", "Processing", "inflight", "Files currently being processed"),
@@ -135,7 +136,7 @@ fun ItemsTab() {
             }
         }
         Div({ classes("as-activity-toolbar-spacer") })
-        Span({ classes("as-activity-toolbar-count") }) { Text("${page.items.size} items loaded") }
+        Span({ classes("as-activity-toolbar-count") }) { Text("${count(page.items.size, "file")} loaded") }
     }
 
     if (page.loading && page.items.isEmpty()) ItemLoading()
@@ -157,7 +158,7 @@ fun ItemTable(
             Div({ classes("as-attention-empty") }) {
                 anystream.components.activity.BiIcon("bi-check2-circle")
                 H3 { Text("No files to show") }
-                P { Text("Files in this category will appear here after a library scan.") }
+                P { Text("Files appear here after a library scan.") }
             }
             return@Div
         }

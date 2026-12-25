@@ -101,7 +101,7 @@ fun EditLibraryModal(
                 emptyMessage = "No folders yet",
                 onRemove = { dir ->
                     val question = "Remove ${dir.filePath} from ${library.name}? " +
-                        "Its titles disappear from AnyStream, but your files stay where they are."
+                        "Its titles will disappear from AnyStream, but your files won't be deleted."
                     if (window.confirm(question)) {
                         scope.launch {
                             toaster.submit(CommandAction.RemoveFolder, dir.filePath) { client.library.removeDirectory(dir.id) }
@@ -175,8 +175,8 @@ private fun NfoOption(library: Library) {
     SectionLabel("Other apps", topMargin = 22)
     SettingsToggleRow(
         label = "Write NFO files",
-        description = "Saves details next to the media, so that apps like Kodi and Jellyfin can read them. " +
-            "Files that other apps wrote are never changed.",
+        description = "Saves metadata next to your media so other media apps can read it. " +
+            "Files from other apps are never changed.",
         checked = writesFiles == true,
         isEnabled = writesFiles != null && !isSaving,
         onCheckedChange = { isOn ->

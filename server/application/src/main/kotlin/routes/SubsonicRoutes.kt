@@ -144,7 +144,7 @@ class SubsonicRoutes(
     ) {
         val content = getAccount(method, request) ?: library.answer(method, request) ?: playlists.answer(method, request)
         if (content == null) {
-            val failure = subsonicFailure(SubsonicException(SubsonicError.GENERIC, "'$method' is not supported"))
+            val failure = subsonicFailure(SubsonicException(SubsonicError.GENERIC, "'$method' isn't supported"))
             respond(parameters, failure, HttpStatusCode.NotFound)
         } else {
             respond(parameters, subsonicResponse(content))

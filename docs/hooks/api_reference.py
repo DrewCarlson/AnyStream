@@ -26,7 +26,7 @@ def write_group(name, entries):
 
 def describe(operation):
     lines = [operation["summary"] + "."]
-    for field, label in (("body", "Send"), ("response", "Answer")):
+    for field, label in (("body", "Send"), ("response", "Response")):
         if field in operation:
             lines.append(f"{label}: {write_type(operation[field])}")
     parameters = [f"`{name}` ({text.split(': ')[0]}): {text.split(': ', 1)[1]}" for name, text in operation.get("query", {}).items()]

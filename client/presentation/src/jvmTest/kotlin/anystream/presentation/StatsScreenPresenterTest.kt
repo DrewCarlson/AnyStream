@@ -132,7 +132,7 @@ class StatsScreenPresenterTest :
             )
 
             val sections = stats.sections(2025, TimeZoneContext.System.get("UTC+1"))
-            sections.map { it.title } shouldBe listOf("Top movies", "First and last", "Months", "Days of the week", "Time of day")
+            sections.map { it.title } shouldBe listOf("Top movies", "First and last watched", "Months", "Days of the week", "Time of day")
             val (movies, titles, months, weekdays, dayParts) = sections.map { it.rows }
             movies shouldBe listOf(StatsRow("Film", "2 hr", 1f, MetadataId("film")), StatsRow("Unknown title", "1 hr", 0.5f))
             titles shouldBe listOf(StatsRow("Film", "Jan 1, 2025", metadataId = MetadataId("film")))

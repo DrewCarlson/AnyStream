@@ -106,7 +106,7 @@ class PlaylistSharingTest :
                 server.bodies.remove("$PATH/people/child")
                 changed.onSetRight(child.id, null)
                 awaitPeople { it.message != null && it.people?.single()?.right == PlaylistRight.EDIT }
-                    .message shouldBe "Couldn't change who sees this playlist."
+                    .message shouldBe "Couldn't change who can see this playlist."
                 changed.onDismiss()
                 models.awaitModel<PlaylistScreenModel.Loaded> { it.sharing.people == null }
             }

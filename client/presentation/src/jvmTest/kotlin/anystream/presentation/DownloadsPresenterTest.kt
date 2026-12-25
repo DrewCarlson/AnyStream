@@ -215,7 +215,7 @@ class DownloadsPresenterTest :
                     .onClick()
                 val refused = models.awaitModel<MediaScreenModel.Loaded> { it.feedback != null && it.download?.label == "Download" }
                 refused.feedback?.detail shouldBe
-                    "This device can't play the file, and the server can't convert it for you."
+                    "This device can't play the file, and the server can't transcode it for you."
 
                 fixture.server.statuses.clear()
                 refused.download!!.onClick()
@@ -274,7 +274,7 @@ class DownloadsPresenterTest :
                 fixture.server.statuses["/api/downloads/${file.value}"] = HttpStatusCode.NotFound
                 loaded.onRetry(loaded.items!!.single())
                 val failed = models.awaitModel<DownloadsScreenModel> { it.message != null }
-                failed.message shouldBe "The server doesn't have the file."
+                failed.message shouldBe "This file isn't on the server anymore."
                 failed.onMessageShown()
                 models.awaitModel<DownloadsScreenModel> { it.message == null }
                 loaded.onRemove(loaded.items!!.single())
@@ -401,7 +401,7 @@ class DownloadsPresenterTest :
                 val failed = models.awaitModel<AlbumScreenModel> {
                     it.download?.message != null && it.download?.action?.label == "Download failed"
                 }
-                failed.download?.message shouldBe "The server doesn't have the file."
+                failed.download?.message shouldBe "This file isn't on the server anymore."
                 fixture.server.statuses.clear()
                 fixture.downloads.retryAudio(album.toAudioDownload().key)
                 models
@@ -430,12 +430,12 @@ class DownloadsPresenterTest :
                 isOutdated: Boolean = false,
             ) = item(1, status = status, isOutdated = isOutdated).run { statusText to canRetry }
             textOf(DownloadStatus.Complete) shouldBe ("1.5 GB" to false)
-            textOf(DownloadStatus.Complete, isOutdated = true) shouldBe ("1.5 GB · The server has a newer file" to true)
+            textOf(DownloadStatus.Complete, isOutdated = true) shouldBe ("1.5 GB · Newer version available" to true)
             textOf(DownloadStatus.Running) shouldBe ("Downloading · 34% of 1.5 GB" to false)
             textOf(Waiting(Waiting.Reason.WIFI)) shouldBe ("Waiting for Wi-Fi · 34% of 1.5 GB" to false)
-            textOf(DownloadStatus.Preparing(isRunning = true)) shouldBe ("The server converts it · 34%" to false)
-            textOf(DownloadStatus.Preparing(isRunning = false)) shouldBe ("Waiting for the server to convert it" to false)
-            textOf(Failed(Failed.Reason.CONVERSION)) shouldBe ("The server couldn't convert it: Unknown problem" to true)
+            textOf(DownloadStatus.Preparing(isRunning = true)) shouldBe ("Transcoding on the server · 34%" to false)
+            textOf(DownloadStatus.Preparing(isRunning = false)) shouldBe ("Waiting for the server to transcode it" to false)
+            textOf(Failed(Failed.Reason.CONVERSION)) shouldBe ("The server couldn't transcode it: Unknown error" to true)
             textOf(Failed(Failed.Reason.OTHER)) shouldBe ("The download was interrupted at 34%." to true)
             listOf(999_499_999L, 999_999_999L, 2_960_000_000L).map(::formatBytes) shouldBe listOf("999 MB", "1.0 GB", "3.0 GB")
             listOf(0L, 12L, 45_600L, 999_400L, 1_200_000L).map(::formatBytes) shouldBe listOf("0 KB", "1 KB", "46 KB", "999 KB", "1 MB")

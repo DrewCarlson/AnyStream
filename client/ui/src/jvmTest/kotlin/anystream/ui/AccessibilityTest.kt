@@ -66,6 +66,7 @@ import anystream.models.api.Playlist
 import anystream.models.api.ProblemReport
 import anystream.models.api.ReadingProgress
 import anystream.models.api.SearchResponse
+import anystream.models.api.SettingView
 import anystream.models.api.TitleStats
 import anystream.models.api.UpcomingEpisode
 import anystream.models.api.UserDevice
@@ -244,7 +245,15 @@ private val screens = mapOf<String, @Composable () -> Unit>(
         ProblemReportsScreen(ProblemReportsScreenModel(listOf(report)), {}, {})
     },
     "server" to {
-        val session = PlayingSession(PlaybackSessionId("a"), user = null, "Movie", "Lea", "Original", isConverted = false, progress = .5f)
+        val session = PlayingSession(
+            id = PlaybackSessionId("a"),
+            user = null,
+            title = "Movie",
+            subtitle = null,
+            method = "Direct play",
+            isConverted = false,
+            progress = .5f,
+        )
         ServerScreen(ServerScreenModel.Overview(PlayingModel(listOf(session)), ServerPage.entries, openProblemCount = 2), {}, {})
     },
     "server libraries" to {
@@ -257,6 +266,12 @@ private val screens = mapOf<String, @Composable () -> Unit>(
     "server users" to {
         val invite = ServerInvite("code", "https://test.local/signup?inviteCode=code", "Expires in 2 days")
         ServerScreen(ServerScreenModel.Users(users = emptyList(), invites = listOf(invite)), {}, {})
+    },
+    "server settings" to {
+        val settings = listOf("bool" to "true", "int" to "10").map { (type, value) ->
+            SettingView("libraries.$type", value, type, "basic", "libraries", "A setting", "What it does", value, null, 0)
+        }
+        ServerScreen(ServerScreenModel.Settings(settings), {}, {})
     },
     "playlists" to {
         PlaylistsScreen(PlaylistsScreenModel.Loaded(listOf(Playlist(UserListId("a"), "Weekend", 1)), {}), {}, {})

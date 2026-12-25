@@ -91,7 +91,7 @@ private fun PreparedVersionsResponse.describeState(version: PreparedVersionView)
             when {
                 progress == null -> "Queued"
                 waitingFor != null -> "Paused at ${(progress * 100).toInt()}%"
-                else -> "Converting, ${(progress * 100).toInt()}%"
+                else -> "Transcoding, ${(progress * 100).toInt()}%"
             }
         }
 
@@ -104,7 +104,7 @@ private fun PreparedVersionsResponse.describeState(version: PreparedVersionView)
         }
 
         PreparedVersionState.UNNEEDED -> {
-            "Not needed, every player can play the original"
+            "Not needed, the original plays on every device"
         }
 
         null -> {

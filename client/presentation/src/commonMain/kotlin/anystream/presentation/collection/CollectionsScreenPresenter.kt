@@ -72,7 +72,7 @@ class CollectionsScreenPresenter(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                failure = e.collectionFailure("Couldn't load the collections.")
+                failure = e.collectionFailure("Couldn't load your collections.")
             }
         }
 
@@ -118,4 +118,4 @@ internal fun AnyStreamClient.canEditCollections(): Boolean {
 
 /** Older servers answer unknown paths with the web client. */
 internal fun Throwable.collectionFailure(message: String): String =
-    if (this is NoTransformationFoundException) "This server doesn't support collections yet." else message
+    if (this is NoTransformationFoundException) "Update your server to use collections." else message

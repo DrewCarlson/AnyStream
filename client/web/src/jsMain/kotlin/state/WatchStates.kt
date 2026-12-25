@@ -143,7 +143,7 @@ internal class WatchStates(
         id: MetadataId,
         title: String,
     ) {
-        change(mapOf(id to (this[id] ?: UserMediaState())), { "Couldn't bring $title back" }) {
+        change(mapOf(id to (this[id] ?: UserMediaState())), { "Couldn't restore $title" }) {
             sendRestore(id)
             emptySet()
         }

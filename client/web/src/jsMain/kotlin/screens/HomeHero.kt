@@ -91,7 +91,7 @@ private fun HeroActions(card: MediaCardModel) {
         }
         CardLink("/media/${card.titleId}", {
             classes(if (play == null) "as-btn-primary" else "as-btn-secondary")
-            attr("aria-label", "Details of ${card.title}")
+            attr("aria-label", "Details for ${card.title}")
         }) {
             BiIcon("bi-info-circle")
             Text("Details")

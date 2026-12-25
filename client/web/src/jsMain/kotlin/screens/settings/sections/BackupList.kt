@@ -91,26 +91,26 @@ internal fun BackupList() {
         }
     }
 
-    LoadingState(state, "The backups couldn't be loaded.")
+    LoadingState(state, "Couldn't load the backups.")
     val loaded = state.value ?: return
     val response = loaded.response
     RestoreState(response, isEnabled = current == null) {
-        change("Cancelling…", "The database stays as it is", "The restore couldn't be cancelled") { client.admin.cancelRestore() }
+        change("Canceling…", "Restore canceled", "Couldn't cancel the restore") { client.admin.cancelRestore() }
     }
     BackupSettings(loaded.settings, isEnabled = current == null) { key, value ->
-        change("Saving…", null, "The setting couldn't be saved") { client.settings.update(key, value) }
+        change("Saving…", null, "Couldn't save the setting") { client.settings.update(key, value) }
     }
     Div({
         classes("d-flex", "flex-wrap", "align-items-center", "mt-3")
         style { gap(12.px) }
     }) {
         SettingsButton("Back up now", isEnabled = current == null) {
-            change("Creating the backup…", "The backup was created", "The backup couldn't be created") { client.admin.createBackup() }
+            change("Creating the backup…", "Backup created", "Couldn't create the backup") { client.admin.createBackup() }
         }
         // Always there, as screen readers only announce changes of its text.
         Span({ attr("role", "status") }) { Text(current.orEmpty()) }
     }
-    if (response.backups.isEmpty()) P({ classes("as-setting-hint", "mt-3") }) { Text("There is no backup yet.") }
+    if (response.backups.isEmpty()) P({ classes("as-setting-hint", "mt-3") }) { Text("No backups yet") }
     Ul({
         classes("list-unstyled", "mb-3")
         attr("aria-label", "Backups")
@@ -121,13 +121,13 @@ internal fun BackupList() {
                     backup = backup,
                     isEnabled = current == null,
                     onDownload = {
-                        change("Downloading…", null, "The backup couldn't be downloaded") { download(client, backup.name) }
+                        change("Downloading…", null, "Couldn't download the backup") { download(client, backup.name) }
                     },
                     onRestore = {
-                        change("Checking the backup…", null, "The backup can't be restored") { client.admin.prepareRestore(backup.name) }
+                        change("Checking the backup…", null, "Couldn't restore the backup") { client.admin.prepareRestore(backup.name) }
                     },
                     onDelete = {
-                        change("Deleting…", "The backup was deleted", "The backup couldn't be deleted") {
+                        change("Deleting…", "Backup deleted", "Couldn't delete the backup") {
                             client.admin.deleteBackup(backup.name)
                         }
                     },
@@ -155,20 +155,20 @@ private fun RestoreState(
         }) {
             P {
                 Text(
-                    "Restart the server to restore $prepared. Until then nothing changes. What happens until the restart will be lost, " +
-                        "and everybody has to sign in again. The current database is saved before.",
+                    "Restart the server to restore $prepared. Any changes made before the restart will be lost, " +
+                        "and all users will have to sign in again. The current database is backed up first.",
                 )
             }
-            SettingsButton("Cancel the restore", isEnabled = isEnabled, onClick = onCancel)
+            SettingsButton("Cancel restore", isEnabled = isEnabled, onClick = onCancel)
         }
         return
     }
     val result = response.lastRestore ?: return
     val problem = result.problem
     if (problem == null) {
-        FormMessage("The database was restored when the server started.", isError = false)
+        FormMessage("The backup was restored when the server started.", isError = false)
     } else {
-        FormMessage("The database was not restored, the server uses the one from before. $problem", isError = true)
+        FormMessage("Couldn't restore the backup. The server is still using the previous database. $problem", isError = true)
     }
 }
 
@@ -193,7 +193,7 @@ private fun BackupSettings(
     settings[KEPT]?.let { setting ->
         SelectRow(
             label = "Keep",
-            description = "Older automatic ones are deleted, but never those you create yourself",
+            description = "Older automatic backups are deleted. Backups you create are always kept.",
             options = withCurrent(listOf("3", "7", "14", "30").map { it to "$it backups" }, setting.value),
             selected = setting.value.trim('"'),
             isEnabled = isEnabled,
@@ -222,19 +222,19 @@ private fun BackupRow(
     val reason = when (backup.reason) {
         BackupReason.MANUAL -> "Created by you or another administrator"
         BackupReason.SCHEDULED -> "Automatic"
-        BackupReason.BEFORE_UPDATE -> "Before an update of the server"
-        BackupReason.BEFORE_RESTORE -> "Before another backup was restored"
+        BackupReason.BEFORE_UPDATE -> "Before a server update"
+        BackupReason.BEFORE_RESTORE -> "Before restoring a backup"
         null -> backup.name
     }
     SettingsRow(time, listOf("$reason · ${formatBytes(backup.sizeBytes)}")) {
-        SettingsButton("Download", "Download the backup of $time", isEnabled, onClick = onDownload)
-        SettingsButton("Restore", "Restore the backup of $time", isEnabled) {
-            val question = "Restore the backup of $time? It replaces the database when you restart the server. " +
-                "Everything since then is lost, and everybody has to sign in again."
+        SettingsButton("Download", "Download the backup from $time", isEnabled, onClick = onDownload)
+        SettingsButton("Restore", "Restore the backup from $time", isEnabled) {
+            val question = "Restore the backup from $time? It replaces the database when you restart the server. " +
+                "Everything since then will be lost, and all users will have to sign in again."
             if (window.confirm(question)) onRestore()
         }
-        SettingsButton("Delete", "Delete the backup of $time", isEnabled, isDangerous = true) {
-            if (window.confirm("Delete the backup of $time? This can't be undone.")) onDelete()
+        SettingsButton("Delete", "Delete the backup from $time", isEnabled, isDangerous = true) {
+            if (window.confirm("Delete the backup from $time? This can't be undone.")) onDelete()
         }
     }
 }

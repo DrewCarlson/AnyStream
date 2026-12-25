@@ -126,7 +126,7 @@ class SubsonicPlaylists(
         id: UserListId,
     ): MusicPlaylistResponse {
         val found = playlistDao.findWithTracks(request.userId, id, request.access) ?: notFound()
-        if (!found.playlist.canEdit) throw SubsonicException(SubsonicError.NOT_ALLOWED, "Only its owner can change this playlist")
+        if (!found.playlist.canEdit) throw SubsonicException(SubsonicError.NOT_ALLOWED, "Only the owner can change this playlist")
         return found
     }
 

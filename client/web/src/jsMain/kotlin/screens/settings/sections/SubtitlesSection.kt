@@ -28,16 +28,16 @@ import anystream.screens.settings.SettingsToggleRow
 fun SubtitlesSection() {
     val languages = rememberLanguageSettings()
     SettingsSection("Subtitles") {
-        SettingsGroup("On all your devices", hint = "What you choose for a movie or show while you watch is remembered for it.") {
-            LoadingState(languages.loaded, "Your settings couldn't be loaded.")
+        SettingsGroup("On all your devices", hint = "Choices you make in the player are saved for each title.") {
+            LoadingState(languages.loaded, "Couldn't load your settings.")
             LanguageRows(languages) { preferences ->
                 SelectRow(
                     label = "Show subtitles",
                     description = null,
                     options = listOf(
                         SubtitleMode.OFF to "Off",
-                        SubtitleMode.FORCED to "Only for foreign parts",
-                        SubtitleMode.FOREIGN_AUDIO to "When the audio is in another language",
+                        SubtitleMode.FORCED to "Foreign dialogue only",
+                        SubtitleMode.FOREIGN_AUDIO to "When audio is in another language",
                         SubtitleMode.ALWAYS to "Always",
                     ),
                     selected = preferences.subtitleMode,
@@ -51,15 +51,15 @@ fun SubtitlesSection() {
                     isEnabled = !languages.isSaving,
                 ) { languages.onSave(preferences.copy(subtitleLanguages = listOfNotNull(it))) }
                 SettingsToggleRow(
-                    label = "Describe sounds",
-                    description = "Prefers subtitles for people who are hard of hearing (SDH)",
+                    label = "Prefer SDH subtitles",
+                    description = "Includes sound descriptions for viewers who are deaf or hard of hearing",
                     checked = preferences.prefersHearingImpaired,
                     isEnabled = !languages.isSaving,
                     onCheckedChange = { languages.onSave(preferences.copy(prefersHearingImpaired = it)) },
                 )
             }
         }
-        SettingsGroup("On this device", hint = "Subtitles from Blu-rays and DVDs are pictures, so their look can't be changed.") {
+        SettingsGroup("On this device", hint = "Image-based subtitles from Blu-rays and DVDs can't be changed.") {
             SubtitleStyleRows()
         }
     }

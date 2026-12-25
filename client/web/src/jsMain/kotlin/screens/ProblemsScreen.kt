@@ -50,8 +50,8 @@ import anystream.presentation.problem.heading
 import anystream.presentation.problem.label
 import anystream.presentation.problem.stateLabel
 import anystream.presentation.problem.summary
+import anystream.presentation.server.reasonLabel
 import anystream.screens.settings.sections.SettingsButton
-import anystream.screens.settings.sections.reasonsLabel
 import anystream.util.formatted
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -90,7 +90,7 @@ private fun OwnReports() {
     ListPage(TITLE) {
         ReportList(
             reports = model.reports,
-            empty = { EmptyState(ICON, "You haven't reported a problem", "You can do that on the page of a title or in the player.") },
+            empty = { EmptyState(ICON, "No reported problems", "You can report a problem from a title's page or the player.") },
             failure = model.failure,
             hasMore = model.hasMore,
             isLoading = model.isLoading,
@@ -154,9 +154,9 @@ private fun AllReports() {
         ReportList(
             reports = page.items.takeIf { hasLoaded },
             empty = {
-                EmptyState(ICON, if (showsClosed == false) "No open problems" else "No problems", "What people report appears here.")
+                EmptyState(ICON, if (showsClosed == false) "No open problems" else "No problems", "Problems that users report appear here.")
             },
-            failure = "Couldn't load the reports.".takeIf { page.failed },
+            failure = "Couldn't load the problem reports.".takeIf { page.failed },
             hasMore = page.hasMore,
             isLoading = page.loading,
             onRetry = { if (hasLoaded) scope.launch { pager.loadMore() } else refreshes += 1 },
@@ -255,16 +255,16 @@ private fun MultilineText(text: String) {
 
 private fun ProblemDetails.facts(): List<String> {
     val method = when (method) {
-        PlaybackMethod.DIRECT -> "played directly"
-        PlaybackMethod.HLS_COPY -> "repackaged"
-        PlaybackMethod.HLS_PARTIAL -> "partly converted"
-        PlaybackMethod.HLS_FULL -> "converted"
+        PlaybackMethod.DIRECT -> "Direct play"
+        PlaybackMethod.HLS_COPY -> "Direct stream"
+        PlaybackMethod.HLS_PARTIAL -> "Partly transcoded"
+        PlaybackMethod.HLS_FULL -> "Transcoded"
         null -> null
     }
     val playback = listOfNotNull(
         position?.let { "At ${it.formatted()}" },
         method,
-        reasonsLabel(reasons).ifEmpty { null },
+        reasonLabel(reasons),
     )
     return listOf(
         listOfNotNull(user.displayName, device, client).joinToString(" · "),

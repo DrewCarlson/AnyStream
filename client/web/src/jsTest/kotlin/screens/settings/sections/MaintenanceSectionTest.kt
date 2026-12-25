@@ -107,7 +107,7 @@ class MaintenanceSectionTest {
             }
             composition = renderComposable(root) { FakeApp(server.client, FakeRouter()) { MaintenanceSection() } }
             waitUntil {
-                root.querySelector("ul[aria-label='Messages of the server']") != null &&
+                root.querySelector("ul[aria-label='Server messages']") != null &&
                     root.all("ul").all { it.childElementCount > 0 }
             }
             block()
@@ -125,8 +125,8 @@ class MaintenanceSectionTest {
     fun problemsAreNamedAndTasksStarted() =
         check {
             assertContains(root.querySelector("ul[aria-label='Problems']")?.textContent.orEmpty(), "FFmpeg")
-            assertFalse("Everything works" in text())
-            assertContains(text(), "Failed the last time: Disk full")
+            assertFalse("Everything is working" in text())
+            assertContains(text(), "Last run failed: Disk full")
             assertContains(text(), "file.mkv")
             assertEquals(1, root.all("button").count { it.textContent == "Run now" })
             button("Run now").click()
@@ -137,7 +137,7 @@ class MaintenanceSectionTest {
     @Test
     fun healthIsOneLineWithoutProblems() =
         check(checks = listOf(HealthCheck("Database", HealthStatus.OK, "Connected"))) {
-            assertContains(text(), "Everything works")
+            assertContains(text(), "Everything is working")
             assertFalse("Connected" in text())
             button("Show all checks").click()
             waitUntil { "Connected" in text() }
@@ -147,8 +147,8 @@ class MaintenanceSectionTest {
     @Test
     fun theNewestMessageIsFirst() =
         check {
-            waitUntil { root.all("ul[aria-label='Messages of the server'] li").size == 2 }
-            val rows = root.all("ul[aria-label='Messages of the server'] li").map { it.textContent.orEmpty() }
+            waitUntil { root.all("ul[aria-label='Server messages'] li").size == 2 }
+            val rows = root.all("ul[aria-label='Server messages'] li").map { it.textContent.orEmpty() }
             assertEquals(2, rows.size)
             assertContains(rows.first(), "newer")
             assertContains(rows.first(), "at line 1")
@@ -168,8 +168,8 @@ class MaintenanceSectionTest {
             assertContains(server.requests, "POST $BACKUPS/first.db/restore")
             assertContains(root.querySelector("[role=alert]")!!.textContent.orEmpty(), "Restart the server")
 
-            waitUntil { !button("Cancel the restore").disabled }
-            button("Cancel the restore").click()
+            waitUntil { !button("Cancel restore").disabled }
+            button("Cancel restore").click()
             waitUntil { "DELETE $BACKUPS/restore" in server.requests }
             assertContains(server.requests, "DELETE $BACKUPS/restore")
         }
@@ -178,7 +178,7 @@ class MaintenanceSectionTest {
     fun settingsShowOtherValuesAndAreSaved() =
         check(response = BackupsResponse(emptyList(), "/data", lastRestore = RestoreResult("Broken"))) {
             assertContains(text(), "Broken")
-            assertContains(text(), "There is no backup yet")
+            assertContains(text(), "No backups yet")
             val interval = root.all("select").first() as HTMLSelectElement
             assertEquals("36h", interval.selectedOptions.item(0)?.textContent)
             interval.value = "0"

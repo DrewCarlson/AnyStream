@@ -58,7 +58,7 @@ import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.arrowKeys
 import anystream.ui.util.takesFocus
 
-private const val TEXT_LABEL = "What is wrong?"
+private const val TEXT_LABEL = "What's wrong?"
 
 /** Lets the user report what is wrong with a title or file. */
 @Composable
@@ -69,7 +69,7 @@ internal fun ProblemDialog(model: ProblemFormModel) {
         title = { Text(if (model.isSent) "Problem reported" else "Report a problem") },
         text = {
             if (model.isSent) {
-                Text("You'll find the answer in your profile, under Problem reports.")
+                Text("You'll find the answer in your profile under Problem reports.")
             } else {
                 ProblemFields(model)
             }

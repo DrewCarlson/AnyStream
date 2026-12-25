@@ -68,7 +68,6 @@ import anystream.ui.components.BackButton
 import anystream.ui.components.EmptyState
 import anystream.ui.components.ErrorState
 import anystream.ui.components.SectionHeader
-import anystream.ui.components.navigationBarHeight
 import anystream.ui.playlist.PlaylistPicker
 import anystream.ui.prepared.PreparedVersions
 import anystream.ui.problem.ProblemDialog
@@ -77,6 +76,7 @@ import anystream.ui.theme.Space
 import anystream.ui.theme.colors
 import anystream.ui.util.WindowSize
 import anystream.ui.util.hasWideDetails
+import anystream.ui.util.navigationBarHeight
 import anystream.ui.util.rememberLinkSharing
 import anystream.ui.util.screenEndMargin
 import anystream.ui.util.screenMargin

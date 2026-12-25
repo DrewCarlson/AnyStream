@@ -66,8 +66,8 @@ fun List<UpcomingEpisode>.toCalendar(now: Instant): String {
 private fun UpcomingEpisode.toEvent(createdAt: String): List<String> {
     val number = listOfNotNull(season?.let { "S$it" }, episode?.let { "E$it" }).joinToString(" ")
     val note = when {
-        isSeasonStart -> "First episode of the season"
-        isSeasonEnd -> "Last episode of the season"
+        isSeasonStart -> "Season premiere"
+        isSeasonEnd -> "Season finale"
         else -> null
     }
     return listOf(

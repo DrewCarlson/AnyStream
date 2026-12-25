@@ -57,7 +57,7 @@ internal fun copyLink(
 ) {
     if (copyText(url)) {
         toaster.show(
-            "The link was copied",
+            "Link copied",
             ToastLevel.Success,
         )
     } else {

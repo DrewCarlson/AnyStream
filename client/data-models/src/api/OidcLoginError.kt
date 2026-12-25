@@ -27,25 +27,25 @@ enum class OidcLoginError(
     val message: String,
 ) {
     /** Also when the provider refused the user, as it says the same for both. */
-    CANCELLED("cancelled", "The sign-in was cancelled."),
+    CANCELLED("cancelled", "Sign-in was canceled."),
 
     /** It can't be reached, or isn't set up correctly. */
     PROVIDER_UNAVAILABLE(
         "provider_unavailable",
-        "Your identity provider isn't available. Try again later or ask the administrator of this server.",
+        "Your identity provider isn't available. Try again later or contact your server administrator.",
     ),
-    EXPIRED("expired", "The sign-in has expired. Try again."),
-    ACCOUNT_DISABLED("account_disabled", "Your account is disabled. Ask the administrator of this server."),
-    NOT_ALLOWED("not_allowed", "Your account can't use this server. Ask its administrator for access."),
+    EXPIRED("expired", "Your sign-in expired. Try again."),
+    ACCOUNT_DISABLED("account_disabled", "Your account is disabled. Contact your server administrator."),
+    NOT_ALLOWED("not_allowed", "Your account can't use this server. Ask your server administrator for access."),
     USERNAME_TAKEN(
         "username_taken",
-        "This server already has another account with your username. Ask its administrator.",
+        "This server already has another account with your username. Contact your server administrator.",
     ),
     USERNAME_INVALID(
         "username_invalid",
-        "Your username must have $USERNAME_LENGTH_MIN to $USERNAME_LENGTH_MAX characters. Ask the administrator of this server.",
+        "Your username must be $USERNAME_LENGTH_MIN to $USERNAME_LENGTH_MAX characters long. Contact your server administrator.",
     ),
-    ADMINISTRATOR_REQUIRED("administrator_required", "An administrator has to sign in to this server first."),
+    ADMINISTRATOR_REQUIRED("administrator_required", "An administrator needs to sign in to this server first."),
     SERVER_UNREACHABLE(null, "Couldn't reach the server. Check your connection and try again."),
     NO_BROWSER(null, "Couldn't open a browser to sign in."),
     FAILED("failed", "Couldn't sign you in. Try again."),

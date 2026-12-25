@@ -53,7 +53,7 @@ internal fun ListensRemovalRow(removal: ListensRemoval) {
             onDismissRequest = { isAsking = false },
             modifier = Modifier.arrowKeys(),
             title = { Text("Clear listening history?") },
-            text = { Text("Recently and most played music starts from the beginning. This can't be undone.") },
+            text = { Text("This resets your recently played and most played music and can't be undone.") },
             confirmButton = {
                 TextButton(
                     onClick = {

@@ -78,9 +78,9 @@ data class MusicQueue(
     /** What happens after [upcoming], null when the music just ends. */
     val endNote: String?
         get() = when (repeat) {
-            RepeatMode.OFF -> "Nothing comes after this track".takeIf { position == order.lastIndex }
-            RepeatMode.ALL -> "Then everything is played again"
-            RepeatMode.ONE -> "This track is repeated until you skip it"
+            RepeatMode.OFF -> "This is the last track".takeIf { position == order.lastIndex }
+            RepeatMode.ALL -> "The queue starts over after this"
+            RepeatMode.ONE -> "Repeating this track"
         }
 
     /** Null when there is no such index. */

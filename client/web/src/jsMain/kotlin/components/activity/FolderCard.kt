@@ -44,7 +44,7 @@ fun FolderCard(
         active != null -> Triple(active.kind.label(), "active", "bi-arrow-repeat")
         needsAttention > 0 -> Triple("Needs attention", "warning", "bi-exclamation-circle")
         scan?.state == OperationStateView.Failed -> Triple("Scan failed", "error", "bi-exclamation-circle")
-        scan?.state == OperationStateView.Cancelled -> Triple("Scan cancelled", "muted", "bi-dash-circle")
+        scan?.state == OperationStateView.Cancelled -> Triple("Scan canceled", "muted", "bi-dash-circle")
         folder.lastScanCompletedAt == null -> Triple("Not scanned", "muted", "bi-clock")
         else -> Triple("Checked", "success", "bi-check2-circle")
     }
@@ -155,11 +155,11 @@ fun LibraryReadiness(folders: List<FolderView>) {
     val cancelled = folders.count { it.latestScan?.state == OperationStateView.Cancelled }
     val pending = (total - ready - issues).coerceAtLeast(0)
     val title = when {
-        folders.isEmpty() -> "Add a folder to start"
-        active > 0 -> "Working in $active of ${folders.size} folders"
+        folders.isEmpty() -> "Add a folder to get started"
+        active > 0 -> "Processing $active of ${folders.size} folders"
         issues > 0 -> filesNeedAttention(issues)
         failed > 0 -> if (failed == 1) "1 folder needs a new scan" else "$failed folders need a new scan"
-        cancelled > 0 -> "Scan cancelled · some folders still need checking"
+        cancelled > 0 -> "Scan canceled · some folders still need checking"
         checked < folders.size -> "Waiting for a scan"
         pending > 0 -> if (pending == 1) "1 file is not ready" else "$pending files are not ready"
         total == 0 -> "No media files found"

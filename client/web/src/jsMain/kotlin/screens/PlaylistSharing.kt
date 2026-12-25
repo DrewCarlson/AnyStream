@@ -76,7 +76,7 @@ internal fun LeavePlaylistDialog(
     onClose: () -> Unit,
 ) {
     Dialog("Leave $name?", onClose) {
-        P { Text("Only its owner can share it with you again.") }
+        P { Text("You can only rejoin if the owner shares it with you again.") }
         Div({ classes("as-dialog-actions") }) {
             CancelButton(onClose)
             Button({
@@ -95,7 +95,7 @@ internal fun LeavePlaylistDialog(
 internal fun PlaylistPeopleDialog(model: PlaylistPeopleModel) {
     val people = model.people
     Dialog("Share playlist", model.onDismiss) {
-        P { Text("Everybody only sees the titles that they have access to.") }
+        P { Text("People only see titles they have access to.") }
         model.message?.let { DialogError(it) }
         if (people != null) {
             people.forEach { person ->
@@ -114,7 +114,7 @@ internal fun PlaylistPeopleDialog(model: PlaylistPeopleModel) {
             if (model.canInvite) {
                 InviteForm(model.onInvite)
             } else if (people.isEmpty()) {
-                P { Text("There is nobody to share it with.") }
+                P { Text("There's no one to share it with yet.") }
             }
         } else if (model.message == null) {
             MediaLoading("Loading")
@@ -143,7 +143,7 @@ private fun InviteForm(onInvite: (username: String) -> Unit) {
         }
     }) {
         Label(null, { classes("as-dialog-field") }) {
-            Text("Username of somebody else")
+            Text("Username of another person")
             Div({ classes("d-flex", "gap-2") }) {
                 TextInput(username) {
                     classes("form-control")

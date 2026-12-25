@@ -81,7 +81,7 @@ internal fun readBluRay(folder: Path): DiscTitle {
         .mapNotNull(::readPlaylist)
         .filter { playlist -> playlist.items.all { "${it.clip}.M2TS" in clips } }
         .maxByOrNull { it.length }
-        ?: throw DiscException("No film was found on the Blu-ray, or its files are incomplete")
+        ?: throw DiscException("Couldn't find a movie on the Blu-ray, or its files are incomplete")
     // FFmpeg takes the streams of the first clip for those of all, a logo in front of the film often has less.
     val main = playlist.items.maxBy { it.duration }
     val skipped = playlist.items.indexOfFirst { it.duration >= MAX_LOGO_LENGTH || it.streams.keys == main.streams.keys }

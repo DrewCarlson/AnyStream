@@ -137,7 +137,7 @@ private fun producePeople(
         } catch (e: CancellationException) {
             throw e
         } catch (_: Throwable) {
-            message = message ?: "Couldn't load who sees this playlist."
+            message = message ?: "Couldn't load who can see this playlist."
         }
     }
 
@@ -164,10 +164,10 @@ private fun producePeople(
         message = message,
         onSetRight = { userId, right ->
             response = response?.run { copy(people = people.map { if (it.id == userId) it.copy(right = right) else it }) }
-            submit({ "Couldn't change who sees this playlist." }) { client.playlistPeople.setRight(id, userId, right) }
+            submit({ "Couldn't change who can see this playlist." }) { client.playlistPeople.setRight(id, userId, right) }
         },
         onInvite = { username ->
-            submit({ if (it.isNotFound) "There is no user called $username." else "Couldn't share the playlist." }) {
+            submit({ if (it.isNotFound) "There's no user named $username." else "Couldn't share the playlist." }) {
                 client.playlistPeople.invite(id, username)
             }
         },

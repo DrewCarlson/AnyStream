@@ -81,7 +81,7 @@ internal fun WebhookList() {
         }
     }
 
-    LoadingState(webhooks, "The webhooks couldn't be loaded.")
+    LoadingState(webhooks, "Couldn't load the webhooks.")
     val list = webhooks.value ?: return
     if (list.isNotEmpty()) {
         Ul({
@@ -94,24 +94,24 @@ internal fun WebhookList() {
                         webhook = webhook,
                         isEnabled = !isBusy,
                         onTest = {
-                            change("The test couldn't be sent") {
+                            change("Couldn't send the test") {
                                 val problem = client.admin.testWebhook(webhook.id).problem
                                 if (problem == null) {
-                                    toaster.show("The test has arrived", ToastLevel.Success)
+                                    toaster.show("Test delivered", ToastLevel.Success)
                                 } else {
-                                    toaster.show("The test didn't arrive", ToastLevel.Warning, problem)
+                                    toaster.show("The test wasn't delivered", ToastLevel.Warning, problem)
                                 }
                             }
                         },
                         onEdit = { edited = webhook.id },
                         onToggle = {
-                            change("The webhook couldn't be changed") {
+                            change("Couldn't change the webhook") {
                                 val body = WebhookBody(webhook.name, webhook.url, webhook.events, isEnabled = !webhook.isEnabled)
                                 client.admin.updateWebhook(webhook.id, body)
                             }
                         },
                         onDelete = {
-                            change("The webhook couldn't be deleted") {
+                            change("Couldn't delete the webhook") {
                                 client.admin.deleteWebhook(webhook.id)
                                 if (edited == webhook.id) edited = null
                             }
@@ -121,7 +121,7 @@ internal fun WebhookList() {
             }
         }
     }
-    created?.let { SecretField("Secret of ${it.name}, to check that messages are from this server", it.secret) }
+    created?.let { SecretField("Secret for ${it.name}. Use it to verify that messages come from this server.", it.secret) }
     val id = edited
     if (id == null) {
         SettingsButton("Add a webhook") {
@@ -132,7 +132,7 @@ internal fun WebhookList() {
     }
     key(id) {
         WebhookForm(list.firstOrNull { it.id == id }, isBusy, onCancel = { edited = null }) { body ->
-            change("The webhook couldn't be saved") {
+            change("Couldn't save the webhook") {
                 if (id.isEmpty()) {
                     created = WebhookSecret(body.name, client.admin.createWebhook(body).secret)
                 } else {
@@ -156,7 +156,7 @@ private fun WebhookRow(
     val result = webhook.lastResult
     val lastSent = result?.let { "Last sent ${it.sentAt.toLocalText()} (${it.event?.label ?: "Test"})" }
     val problem = listOfNotNull(
-        "Turned off, because too many events in a row didn't arrive.".takeIf { webhook.hasGivenUp },
+        "Turned off because too many deliveries in a row failed.".takeIf { webhook.hasGivenUp },
         result?.problem,
     ).joinToString(" ")
     SettingsRow(
@@ -236,6 +236,6 @@ private val WebhookEvent.label: String
         WebhookEvent.PLAYBACK_STOPPED -> "Playback stopped"
         WebhookEvent.PLAYBACK_WATCHED -> "Title watched"
         WebhookEvent.TITLES_ADDED -> "Titles added"
-        WebhookEvent.USER_NEW_DEVICE -> "User signed in on a new device"
-        WebhookEvent.JOB_FAILED -> "A task of the server failed"
+        WebhookEvent.USER_NEW_DEVICE -> "Sign-in on a new device"
+        WebhookEvent.JOB_FAILED -> "Server task failed"
     }

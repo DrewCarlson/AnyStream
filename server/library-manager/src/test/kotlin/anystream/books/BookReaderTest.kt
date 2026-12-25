@@ -268,7 +268,7 @@ class BookReaderTest :
                 return shouldThrow<BookException> { reader.read(file, emptyList()) }.message.orEmpty()
             }
             failure("a.cbr", "Rar!\u001a\u0007\u0001".encodeToByteArray()) shouldContain "RAR"
-            failure("b.epub", "nothing".encodeToByteArray()) shouldContain "not an EPUB"
+            failure("b.epub", "nothing".encodeToByteArray()) shouldContain "isn't an EPUB"
             failure("c.cbz", "PK\u0003\u0004 and nothing else".encodeToByteArray()) shouldContain "damaged"
             failure("d.pdf", "%PDF-1.4 and nothing else".encodeToByteArray()) shouldContain "damaged"
 

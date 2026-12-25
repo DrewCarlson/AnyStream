@@ -41,7 +41,7 @@ val CreateUserResponse.PasswordError.message: String
 /** The message for a failure that is not caused by the username or password, or null when one of them is. */
 val CreateUserResponse.Error.generalMessage: String?
     get() = when (val reason = reason) {
-        is CreateUserResponse.ErrorReason.MissingOidcGroup -> "Missing groups: ${reason.groups}"
+        is CreateUserResponse.ErrorReason.MissingOidcGroup -> "Your account is missing these groups: ${reason.groups}"
 
         // The server also answers with this when the invite code is missing, used or wrong.
         CreateUserResponse.ErrorReason.SignupDisabled -> "You need a valid invite code to join this server."

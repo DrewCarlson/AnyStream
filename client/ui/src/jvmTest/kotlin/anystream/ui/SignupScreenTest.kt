@@ -32,7 +32,7 @@ class SignupScreenTest :
             listOf(false, true).forEach { isInvited ->
                 val model = SignupScreenModel(isInviteCodeLocked = isInvited)
                 ScreenFixture(isTelevision = false, hasTabs = false) { SignupScreen(model, {}) }.use { screen ->
-                    screen.names.any { it.startsWith("Not needed for the first account") } shouldBe !isInvited
+                    screen.names.any { it.startsWith("Leave blank for the first account") } shouldBe !isInvited
                 }
             }
         }

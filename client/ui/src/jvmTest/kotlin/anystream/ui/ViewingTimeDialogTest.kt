@@ -50,9 +50,9 @@ class ViewingTimeDialogTest :
                 onShowViewingTime = {},
             )
             ScreenFixture { ProfilesScreen(model, {}) }.use { screen ->
-                screen.names shouldContain "Viewing time of Lea"
-                screen.names shouldContain "1 h watched today, can't watch now"
-                screen.click("30 min more")
+                screen.names shouldContain "Viewing time for Lea"
+                screen.names shouldContain "1 h watched today, can't watch right now"
+                screen.click("+30 min")
                 added shouldBe listOf(30)
             }
         }

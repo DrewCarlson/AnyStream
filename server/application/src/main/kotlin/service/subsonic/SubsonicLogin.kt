@@ -48,32 +48,32 @@ class SubsonicLogin(
         val password = parameters["p"]
         val apiKey = parameters["apiKey"]
         if (apiKey != null && listOf("u", "p", "t", "s").any { it in parameters }) {
-            throw SubsonicException(SubsonicError.CONFLICTING_LOGIN, "An API key needs no user name, password or token")
+            throw SubsonicException(SubsonicError.CONFLICTING_LOGIN, "Don't send a username, password, or token with an API key")
         }
         if (password == null && "t" in parameters) {
             throw SubsonicException(
                 SubsonicError.UNSUPPORTED_LOGIN,
-                "AnyStream only stores a hash of your API key and can't check tokens. Turn on the login with a plain password " +
-                    "in the app, often called legacy login, and enter your API key as the password.",
+                "AnyStream doesn't support token login. In your app, turn on plain password login, " +
+                    "often called legacy login, and enter your AnyStream API key as the password.",
             )
         }
         val username = parameters["u"]
         if (apiKey == null && (username == null || password == null)) {
-            throw SubsonicException(SubsonicError.MISSING_PARAMETER, "The user name or the password is missing")
+            throw SubsonicException(SubsonicError.MISSING_PARAMETER, "The username or password is missing")
         }
         val login = (apiKey ?: password?.let(::decodePassword))?.let { apiKeys.authenticate(it) }
         val user = login?.let { userDao.fetchUser(it.session.userId) }
         if (login == null || user == null || (username != null && !username.equals(user.username, ignoreCase = true))) {
             throw if (apiKey == null) {
-                SubsonicException(SubsonicError.WRONG_LOGIN, "Wrong user name or password. Use an API key of AnyStream as the password.")
+                SubsonicException(SubsonicError.WRONG_LOGIN, "Incorrect username or password. Use an AnyStream API key as the password.")
             } else {
-                SubsonicException(SubsonicError.INVALID_KEY, "The API key is not valid")
+                SubsonicException(SubsonicError.INVALID_KEY, "The API key isn't valid")
             }
         }
         if (!Permission.check(Permission.ViewCollection, login.session.permissions)) {
             throw SubsonicException(SubsonicError.NOT_ALLOWED, "Your account can't play music")
         }
-        if (login.isReadOnly && method in CHANGES) throw SubsonicException(SubsonicError.NOT_ALLOWED, "The API key is read only")
+        if (login.isReadOnly && method in CHANGES) throw SubsonicException(SubsonicError.NOT_ALLOWED, "This API key is read-only")
         return SubsonicRequest(
             parameters = parameters,
             userId = login.session.userId,

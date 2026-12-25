@@ -47,23 +47,23 @@ fun HistorySection() {
     val model = presenter.model(remember { HistoryScreenProps() })
     SettingsSection(
         title = "History",
-        subtitle = "What you watched for more than a minute. Administrators of this server can see it too.",
+        subtitle = "Everything you've watched for more than a minute. Server administrators can see it too.",
         actions = {
             if (!model.entries.isNullOrEmpty()) {
                 CardLink("/settings/history/stats", { classes("as-btn-secondary") }) { Text("Statistics") }
                 SettingsButton("Clear history", isDangerous = true) {
-                    val question = "Remove everything from your history? What you have watched stays marked. This can't be undone."
+                    val question = "Clear your entire history? Titles stay marked as watched. This can't be undone."
                     if (window.confirm(question)) model.onDeleteAll()
                 }
             }
         },
     ) {
         val entries = model.entries
-        if (model.hasFailedToDelete) FormMessage("Your history couldn't be changed.", isError = true)
+        if (model.hasFailedToDelete) FormMessage("Couldn't update your history. Try again.", isError = true)
         if (entries != null) EntryList(model, entries)
         when {
             model.hasFailedToLoad -> {
-                ErrorBar("Your history couldn't be loaded.", model.onRetry)
+                ErrorBar("Couldn't load your history.", model.onRetry)
             }
 
             entries == null -> {
@@ -75,7 +75,7 @@ fun HistorySection() {
             }
 
             entries.isEmpty() -> {
-                EmptyState("bi-clock-history", "Nothing here yet", "What you watch or listen to appears here.")
+                EmptyState("bi-clock-history", "No history yet", "What you watch or listen to appears here.")
             }
         }
     }

@@ -59,10 +59,10 @@ oidc:
 
 When using OIDC, you must set `BASE_URL` in your AnyStream configuration (or ensure proper forwarded headers
 are being passed) so that the callback URL is generated correctly. Include the scheme, e.g. `https://stream.example.com`.
-The web client can only complete a login when it is opened from this address.
+The web client can only complete a login if you open it from this address.
 
-A login has to end in the browser where it started. Every login therefore continues at this address, also when an app uses
-another one of the server, so it must be reachable from the devices where people sign in.
+A login must end in the browser where it started, so every login continues at this address, even if an app uses another
+address of the server. Make sure the devices where people sign in can reach it.
 
 ## How It Works
 
@@ -72,57 +72,57 @@ standard username/password login.
 - **New users**: When a user logs in via OIDC for the first time, an AnyStream account is created automatically.
   Permissions are assigned based on the user's group membership in the identity provider.
 - **Returning users**: The account is recognized by the provider's issuer and subject (`sub`), so it stays the same
-  when the username changes at the provider. Group membership is checked on every login. If it changed, the
+  if the username changes at the provider. Group membership is checked on every login. If it changed, the
   account's permissions are updated and its other sessions are ended.
 - **Existing password accounts**: Logging in is denied if an account with the same username was created with a
   password. Set `link_by_username` to `true` to link such accounts on their first OIDC login instead. Only do this if
   users cannot choose their own username at the provider, otherwise they could take over someone else's account.
-  Linked accounts get the permissions of their groups when they log in with the provider, and the stored ones when they
-  log in with their password. Once an administrator saved them in AnyStream, these are used for both.
+  Linked accounts use the permissions of their groups when they log in with the provider, and their stored permissions when
+  they log in with their password. If an administrator saves permissions in AnyStream, those are used for both.
 
-AnyStream asks for no [two-step login](3-clients-and-mobile.md#two-step-login) code after a login with the provider, use
-the second factor of the provider for these. Linked accounts can use it for logins with their password.
+AnyStream doesn't ask for a [two-step login](3-clients-and-mobile.md#two-step-login) code after a login with the provider. Use
+your provider's second factor instead. Linked accounts can use two-step login when they sign in with their password.
 
 New users get their provider's username (determined by `username_fields`), which must have 4 to 64 characters.
 
-### Protection of the Login
+### Login Security
 
-A login ends with an address that carries a code. The mobile apps use `anystream://auth/callback` for it, which another
-app on the device could claim too. The app that starts a login therefore keeps a random secret and only sends its SHA-256
-to the server, like [PKCE](https://datatracker.ietf.org/doc/html/rfc7636) does. The server exchanges the code for a session
-only together with the secret, and each code can only be tried once within a minute. The web and desktop clients do the same.
+A login ends with an address that contains a code. The mobile apps use `anystream://auth/callback`, which another app on the
+device could also claim. To prevent misuse, the app that starts a login keeps a random secret and only sends its SHA-256 hash to
+the server, like [PKCE](https://datatracker.ietf.org/doc/html/rfc7636) does. The server only exchanges the code for a session
+if it gets the secret too, and each code works once within a minute. The web and desktop clients do the same.
 
-Apps from before this protection can still log in, but their codes aren't protected, so update them. This doesn't weaken
-newer apps: the server remembers how each login started, and never accepts a code without the secret that belongs to it.
+Older apps without this protection can still log in, but their codes aren't protected, so update them. This doesn't affect
+newer apps. The server remembers how each login started, and never accepts a code without its secret.
 
-AnyStream also uses PKCE with the method `S256` for its own requests to the provider. There is nothing to configure in
+AnyStream also uses PKCE with the `S256` method for its own requests to the provider. You don't need to configure anything in
 AnyStream, and you can require PKCE for the client in your provider.
 
 ## Troubleshooting
 
-When a login fails, the app shows why. The log of the server in **Settings > Maintenance** has the details that aren't shown to users.
+If a login fails, the app shows the reason. The server log in **Settings > Maintenance** has more details.
 
 | Message | What to check |
 |---------|---------------|
 | Your identity provider isn't available | The server couldn't reach `endpoint`, or the provider refused the login. Check `endpoint`, `client_id`, `client_secret`, `scopes` and the redirect URI. |
-| Your account can't use this server | The user is in neither `admin_group` nor `viewer_group`, or the provider doesn't send the groups in `groups_field`. |
-| An administrator has to sign in to this server first | The first user of a new server must be in `admin_group`. |
-| This server already has another account with your username | An account with a password has this username, see `link_by_username`. |
-| Your username must have 4 to 64 characters | None of the `username_fields` has a name that can be used. |
+| Your account can't use this server | The user isn't in `admin_group` or `viewer_group`, or the provider doesn't send the groups in `groups_field`. |
+| An administrator needs to sign in to this server first | The first user of a new server must be in `admin_group`. |
+| This server already has another account with your username | A password account already has this username. See `link_by_username`. |
+| Your username must be 4 to 64 characters long | None of the `username_fields` contains a valid username. |
 | Your account is disabled | Enable it in **Settings > Users**. |
-| The sign-in has expired | A login has to be finished within ten minutes, in the browser where it started. Check that `BASE_URL` is the address in the browser. |
-| The sign-in was cancelled | The user cancelled at the provider, or the provider doesn't allow them to use AnyStream. |
+| Your sign-in expired | You have to finish a login within ten minutes, in the browser where it started. Check that `BASE_URL` is the address in the browser. |
+| Sign-in was canceled | The user canceled at the provider, or the provider doesn't allow them to use AnyStream. |
 | Couldn't open a browser to sign in | The device has no browser. Sign in with a QR code instead. |
 
-Apps from before these messages, and logins that the server doesn't know any more, show a page in the browser instead.
+Older apps and expired logins show a page in the browser instead.
 
 ## Managing Users
 
-Accounts that only sign in with the provider get their permissions and password there, so AnyStream doesn't let you
-change them. You can still disable them in Settings > Users, which signs them out and denies further logins.
+The provider manages the permissions and passwords of accounts that only sign in there, so you can't change them in
+AnyStream. You can still disable these accounts in **Settings > Users**, which signs them out and blocks new logins.
 
-For linked accounts, Settings > Users shows the permissions for the password, and tells when the groups decide
-about logins with the provider. Save the permissions, also unchanged, to use them for both.
+For linked accounts, **Settings > Users** shows the permissions used for password logins, and notes if groups determine the
+permissions for provider logins. To use the same permissions for both, save them, even without changes.
 
-Removing a user from their groups at the provider takes effect at their next login. A former administrator also loses
-their unused invites then. Disable them in AnyStream to end their sessions at once.
+If you remove a user from a group at the provider, the change takes effect the next time they log in. Former administrators
+also lose their unused invites then. To end a user's sessions right away, disable the account in AnyStream.

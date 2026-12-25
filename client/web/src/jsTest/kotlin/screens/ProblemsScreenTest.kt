@@ -149,7 +149,7 @@ class ProblemsScreenTest {
                 .single()
                 .textContent
                 .orEmpty()
-            listOf("Movie", "Open", "No voices", "Ann", "At 5:00 · converted", "/media/movie.mkv").forEach { assertContains(row, it) }
+            listOf("Movie", "Open", "No voices", "Ann", "At 5:00 · Transcoded", "/media/movie.mkv").forEach { assertContains(row, it) }
 
             button("Answer").click()
             waitUntil { root.all("dialog textarea").isNotEmpty() }
@@ -228,7 +228,7 @@ class ProblemsScreenTest {
             assertEquals(listOf(true, false), root.all("li").map { "New" in it.textContent.orEmpty() })
             root.all("li a").first().click()
             assertEquals(listOf("/media/e2"), router.opened)
-            root.all("[aria-label='Choose which shows to follow']").single().click()
+            root.all("[aria-label='Choose shows to follow']").single().click()
             waitUntil { root.all("dialog input[role=switch]").isNotEmpty() }
             root.all("dialog input[role=switch]").single().click()
             assertEquals(false, followsWatched)

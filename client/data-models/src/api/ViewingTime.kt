@@ -70,8 +70,8 @@ data class ViewingTime(
         get() {
             val watched = if (watchedMinutes == 0) "Nothing watched today" else "${minutesLabel(watchedMinutes)} watched today"
             return when (minutesLeft) {
-                null -> "$watched, no limit now"
-                0 -> "$watched, can't watch now"
+                null -> "$watched, no limit right now"
+                0 -> "$watched, can't watch right now"
                 else -> "$watched, ${minutesLabel(minutesLeft)} left"
             }
         }

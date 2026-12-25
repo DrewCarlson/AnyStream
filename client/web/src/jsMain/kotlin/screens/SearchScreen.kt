@@ -155,7 +155,7 @@ fun SearchScreen() {
 
             SearchState.Loading -> SearchLoading()
 
-            SearchState.Failed -> ErrorState("The search didn't work") { reload++ }
+            SearchState.Failed -> ErrorState("Search failed") { reload++ }
 
             is SearchState.Loaded -> Div({
                 // Whoever opens a result has found something with these words.
@@ -245,7 +245,7 @@ private fun SearchResults(
     val states = rememberWatchStates(response.userStates, load = state, onChanged = onRefresh)
     val menu = rememberContextMenuState()
     if (!response.hasResult()) {
-        EmptyState("bi-search", "Nothing found for \"${state.query}\"", "Check the spelling or try another title.")
+        EmptyState("bi-search", "No results for \"${state.query}\"", "Check the spelling or try another title.")
         return
     }
     val titles = collectMatches(response)

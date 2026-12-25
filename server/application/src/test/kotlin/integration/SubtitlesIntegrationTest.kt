@@ -125,7 +125,7 @@ class SubtitlesIntegrationTest :
                 downloads shouldBe 1
 
                 content = "nothing that can be read"
-                download(subtitle.copy(fileId = "2")).problem.shouldNotBeNull() shouldContain "no subtitles"
+                download(subtitle.copy(fileId = "2")).problem.shouldNotBeNull() shouldContain "Couldn't read"
 
                 val stored = findDownloads().subtitles.single()
                 stored.title shouldBe "Release"

@@ -82,7 +82,7 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.DurationUnit.SECONDS
 
-private const val PLAYBACK_FAILED = "This track couldn't be played"
+private const val PLAYBACK_FAILED = "Couldn't play this track"
 
 /** Later, going back starts the current track again. */
 private val RESTART_POSITION = 3.seconds

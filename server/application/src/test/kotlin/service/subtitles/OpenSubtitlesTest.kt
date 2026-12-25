@@ -162,17 +162,17 @@ class OpenSubtitlesTest :
             ) = shouldThrow<SubtitleProviderException> { Fixture { respond(body, status) }.provider.download("1") }
 
             failure(HttpStatusCode.NotAcceptable, """{"remaining":-1,"message":"no","reset_time":"5 hours"}""").run {
-                message shouldContain "limit of OpenSubtitles is reached. More are possible in 5 hours."
+                message shouldContain "download limit on OpenSubtitles. Try again in 5 hours."
                 isLimit shouldBe true
             }
             failure(HttpStatusCode.Forbidden, "<html>").message shouldContain "API key"
             failure(HttpStatusCode.Unauthorized).message shouldContain "API key"
             failure(HttpStatusCode.TooManyRequests).message shouldContain "too many requests"
-            failure(HttpStatusCode.BadGateway, "<html>").message shouldContain "doesn't work"
-            failure(HttpStatusCode.OK, "<html>").message shouldContain "can't be read"
+            failure(HttpStatusCode.BadGateway, "<html>").message shouldContain "unavailable"
+            failure(HttpStatusCode.OK, "<html>").message shouldContain "unexpected response"
             failure(HttpStatusCode.OK, "{}").message shouldContain "didn't send"
             shouldThrow<SubtitleProviderException> { Fixture { throw IOException() }.provider.search(movie) }
-                .message shouldContain "can't reach"
+                .message shouldContain "Couldn't reach"
 
             val fixture = Fixture(mutableMapOf()) { error("Nothing may be sent") }
             shouldThrow<SubtitleProviderException> { fixture.provider.search(movie) }.message shouldContain "API key"

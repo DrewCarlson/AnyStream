@@ -72,7 +72,7 @@ class HomeSettingsScreenPresenter(
                 throw e
             } catch (_: NoTransformationFoundException) {
                 // Older servers answer unknown paths with the web client.
-                failure = HomeSettingsScreenModel.LoadingFailed("This server can't change the home screen yet.", onRetry = null)
+                failure = HomeSettingsScreenModel.LoadingFailed("Update your server to customize your home screen.", onRetry = null)
             } catch (_: Throwable) {
                 failure = HomeSettingsScreenModel.LoadingFailed("Couldn't load your home screen.", onRetry)
             }

@@ -26,13 +26,14 @@ import kotlin.io.path.isWritable
 /** What to do about messages of ffmpeg, which come from its files nvenc.c, hwcontext_vaapi.c and vaapi_encode.c. */
 private val HINTS = listOf(
     "Cannot load lib" to
-        "The NVIDIA driver is missing. A container needs the NVIDIA Container Toolkit and the capabilities compute, video and utility.",
-    "Driver does not support the required nvenc API version" to "Update the NVIDIA driver.",
-    "OpenEncodeSessionEx failed" to "Other programs may use all conversions that the driver allows. End them and check again.",
+        "The NVIDIA driver isn't available. Containers need the NVIDIA Container Toolkit and the capabilities compute, video, and utility.",
+    "Driver does not support the required nvenc API version" to "The NVIDIA driver is too old. Update it.",
+    "OpenEncodeSessionEx failed" to
+        "The driver's limit for simultaneous encodes is reached. Close other programs that encode video, then check again.",
     "No usable encoding profile found" to
-        "The driver can't convert to H.264. Some Linux distributions remove that from Mesa. Install the complete driver, or use Docker.",
-    "No VA display found" to "The VAAPI driver of the graphics card is missing.",
-    "Failed to initialise VAAPI connection" to "The VAAPI driver of the graphics card is missing or too old.",
+        "The driver can't encode H.264. Some Linux distributions remove it from Mesa. Install the full driver, or use Docker.",
+    "No VA display found" to "The VAAPI driver for this GPU is missing.",
+    "Failed to initialise VAAPI connection" to "The VAAPI driver for this GPU is missing or too old.",
 )
 
 /** What administrators can do when this doesn't work, null when only ffmpeg can explain it. */
@@ -40,8 +41,8 @@ internal fun DetectedDevice.findHint(): String? {
     if (isWorking) return null
     val file = device.address?.takeIf { it.startsWith("/dev/") }?.let(Path::of)
     if (file != null && file.exists() && !file.isUsable) {
-        val group = file.findGroup()?.let { "the group with the number $it" } ?: "the group that owns it"
-        return "The server may not use $file. Add its user to $group."
+        val group = file.findGroup()?.let { "group $it" } ?: "the group that owns it"
+        return "The server doesn't have access to $file. Add its user to $group."
     }
     return HINTS.firstOrNull { (message) -> problems.values.any { message in it } }?.second
 }

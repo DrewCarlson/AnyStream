@@ -167,7 +167,7 @@ class LibraryScreenPresenterTest :
                 val filtered = models.awaitModel<LibraryScreenModel.Loaded> { it.loadedQuery.decade == 1990 }
                 filtered.onPlaySomething()
                 models.awaitModel<LibraryScreenModel.Loaded> { it.message != null }.message shouldBe
-                    "There is nothing here that you haven't watched."
+                    "You've already watched everything here."
             }
             val request = server.requests
                 .single { it.url.encodedPath == "/api/home/random" }
@@ -367,7 +367,7 @@ class LibraryScreenPresenterTest :
                 models.awaitModel<LibraryScreenModel.Loaded> { it.query.filterCount == 3 }.onSaveAsCollection.shouldBeNull()
                 server.session.writePermissions(setOf(Permission.ManageCollection))
                 models.awaitModel<LibraryScreenModel.Loaded> { it.onSaveAsCollection != null }.onSaveAsCollection!!("Best in 4K")
-                models.awaitModel<LibraryScreenModel.Loaded> { it.message == "Best in 4K was added to the collections." }
+                models.awaitModel<LibraryScreenModel.Loaded> { it.message == "Best in 4K was added to your collections." }
             }
             val sent = server.requests.single { it.method == HttpMethod.Post }.body as TextContent
             json.decodeFromString<CollectionBody>(sent.text) shouldBe CollectionBody(

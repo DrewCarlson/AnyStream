@@ -110,11 +110,11 @@ class MediaEditDialogsTest {
             type(MediaField.RELEASE_DATE, "2001-01-01")
             type(MediaField.RELEASE_DATE, "2000-10-11")
             settle()
-            root.all("[aria-label='Undo the edit of Overview']").single().click()
+            root.all("[aria-label='Undo edit of Overview']").single().click()
             settle()
             assertEquals("Theirs", (input(MediaField.OVERVIEW) as HTMLTextAreaElement).value)
             assertEquals(input(MediaField.OVERVIEW), document.activeElement)
-            assertEquals(0, root.all("[aria-label='Undo the edit of Overview']").size)
+            assertEquals(0, root.all("[aria-label='Undo edit of Overview']").size)
 
             press("Save")
             waitUntil { closed > 0 }
@@ -171,11 +171,11 @@ class MediaEditDialogsTest {
             waitUntil { root.all(".as-artwork").size == 2 }
             val (poster, background) = root.all(".as-artwork")
             assertEquals(
-                listOf("Poster 1 of 2, Next to the files" to "true", "Poster 2 of 2, Provider" to "false"),
+                listOf("Poster 1 of 2, Local file" to "true", "Poster 2 of 2, Provider" to "false"),
                 poster.all("[aria-pressed]").map { it.getAttribute("aria-label") to it.getAttribute("aria-pressed") },
             )
             assertTrue("&image=hash" in poster.all("img").first().getAttribute("src")!!)
-            assertTrue("didn't answer" in root.textContent!!)
+            assertTrue("didn't respond" in root.textContent!!)
 
             poster.all("[aria-pressed=true]").single().click()
             settle()

@@ -118,7 +118,7 @@ internal fun MusicBar(
                     modifier = Modifier
                         .weight(1f)
                         .clip(Corners.small)
-                        .clickable(onClickLabel = "Show the player", role = Role.Button) { isSheetOpen = true }
+                        .clickable(onClickLabel = "Show player", role = Role.Button) { isSheetOpen = true }
                         .padding(Space.xxs),
                     horizontalArrangement = Arrangement.spacedBy(Space.s),
                     verticalAlignment = Alignment.CenterVertically,
@@ -160,7 +160,7 @@ internal fun MusicBar(
                     SkipButton(player, isForward = true)
                 }
                 if (isWide) {
-                    ControlButton(Icons.Rounded.Close, if (book == null) "Stop the music" else "Close the player", onClick = player::stop)
+                    ControlButton(Icons.Rounded.Close, if (book == null) "Stop music" else "Close player", onClick = player::stop)
                 }
             }
         }
@@ -248,7 +248,7 @@ private fun NowPlaying(
                 isActive = showsLyrics,
                 onClick = { showsLyrics = !showsLyrics },
             )
-            ControlButton(Icons.Rounded.Stop, "Stop the music", onClick = player::stop)
+            ControlButton(Icons.Rounded.Stop, "Stop music", onClick = player::stop)
         }
     }
     UpcomingTracks(state.queue, onPlay = player::jumpTo, onRemove = player::removeAt, onMove = player::moveTo)

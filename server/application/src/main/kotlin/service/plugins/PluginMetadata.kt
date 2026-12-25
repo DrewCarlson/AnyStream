@@ -77,7 +77,7 @@ internal class PluginMetadata(
         val remoteId = query.remoteId
         val externalIds = query.externalIds
         val text = query.text
-        return attempt("The search for titles") {
+        return attempt("Title search") {
             when {
                 remoteId != null -> {
                     listOfNotNull(if (remoteId.provider == pluginId) load(remoteId)?.toMatch(query.mediaKind) else null)
@@ -123,14 +123,14 @@ internal class PluginMetadata(
 
     override suspend fun fetch(remoteId: RemoteId): WorkerOutcome<ProviderRecord> {
         if (remoteId.kind.toTitleKind() == null) return WorkerOutcome.Failure.UnsupportedMediaKind
-        return when (val record = attempt("Loading a title") { load(remoteId)?.toRecord(remoteId.kind) }) {
+        return when (val record = attempt("Title lookup") { load(remoteId)?.toRecord(remoteId.kind) }) {
             is WorkerOutcome.Failure -> {
                 record
             }
 
             is WorkerOutcome.Success -> {
                 record.value?.let { WorkerOutcome.Success(it) }
-                    ?: WorkerOutcome.Failure.ParserFailure("The plugin doesn't know $remoteId")
+                    ?: WorkerOutcome.Failure.ParserFailure("The plugin couldn't find $remoteId")
             }
         }
     }
@@ -151,12 +151,12 @@ internal class PluginMetadata(
 
             is WorkerOutcome.Success -> {
                 readPicture(content.value)?.let { WorkerOutcome.Success(it) }
-                    ?: WorkerOutcome.Failure.ParserFailure("${source.remoteUrl} is no picture that can be used")
+                    ?: WorkerOutcome.Failure.ParserFailure("${source.remoteUrl} isn't a supported image")
             }
         }
 
     private suspend fun loadPicture(source: ProviderImageSource): WorkerOutcome<ByteArray> =
-        when (val content = attempt("Loading a picture") { provider.loadPicture(source.remoteUrl) }) {
+        when (val content = attempt("Image download") { provider.loadPicture(source.remoteUrl) }) {
             is WorkerOutcome.Failure -> {
                 content
             }
@@ -174,7 +174,7 @@ internal class PluginMetadata(
         try {
             WorkerOutcome.Success(runner.call(work, block))
         } catch (e: PluginException) {
-            val cause = if (e.isForUsers) e else PluginException("The plugin $name doesn't work, see its state in the settings.", cause = e)
+            val cause = if (e.isForUsers) e else PluginException("The plugin $name failed. See Settings > Integrations.", cause = e)
             WorkerOutcome.Failure.ProviderFailure(pluginId, cause)
         }
 
@@ -182,7 +182,7 @@ internal class PluginMetadata(
         kind: MediaKind,
         id: String,
     ): RemoteId {
-        require(TITLE_ID.matches(id)) { "The id '$id' of a title is not valid" }
+        require(TITLE_ID.matches(id)) { "The title ID '$id' isn't valid" }
         return RemoteId.parseOrThrow("$pluginId:${kind.name.lowercase()}:$id")
     }
 

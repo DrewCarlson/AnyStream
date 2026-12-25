@@ -57,14 +57,14 @@ class ShufflePlayer internal constructor(
         job = scope.launch {
             try {
                 val file = playlists.getEpisodes(show).firstNotNullOfOrNull { it.mediaLinkId }
-                if (file == null) onMessage("There is no episode to play") else onPlay(file, show.listId.takeIf { isShuffled })
+                if (file == null) onMessage("There are no episodes to play") else onPlay(file, show.listId.takeIf { isShuffled })
             } catch (e: CancellationException) {
                 throw e
             } catch (_: NoTransformationFoundException) {
                 // Older servers answer unknown paths with the web client.
-                onMessage("This server can't shuffle episodes yet")
+                onMessage("Update your server to shuffle episodes")
             } catch (_: Throwable) {
-                onMessage("Couldn't choose an episode. Check your connection and try again")
+                onMessage("Couldn't pick an episode. Check your connection and try again")
             }
         }
     }

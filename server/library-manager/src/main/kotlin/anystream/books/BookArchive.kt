@@ -81,7 +81,7 @@ internal class BookArchive private constructor(
                 }
             }
             try {
-                if (zip.size() > MAX_ENTRIES) throw BookException("The file contains too many files")
+                if (zip.size() > MAX_ENTRIES) throw BookException("The archive contains too many files")
                 return BookArchive(zip)
             } catch (e: Throwable) {
                 zip.close()

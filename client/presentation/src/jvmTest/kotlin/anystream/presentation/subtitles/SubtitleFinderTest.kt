@@ -159,7 +159,7 @@ class SubtitleFinderTest :
                 answer("", "<html></html>")
                 server.contentTypes[PATH] = "text/html"
                 open { models ->
-                    models.awaitModel<SubtitleFinderModel> { it.message?.contains("doesn't support") == true }
+                    models.awaitModel<SubtitleFinderModel> { it.message == "Update your server to search for subtitles." }
                 }
             }
         }

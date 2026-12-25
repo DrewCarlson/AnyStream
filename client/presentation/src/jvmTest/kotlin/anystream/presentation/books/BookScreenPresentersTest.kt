@@ -109,7 +109,7 @@ class BookScreenPresentersTest :
                 models.awaitModel<BookScreenModel> { (it.state as? MusicState.Loaded)?.content?.book?.progressLabel == "Finished" }
                 server.bodies -= "/api/books/a/finished"
                 loaded.onFinishedChange(false)
-                models.awaitModel<BookScreenModel> { it.message == "Couldn't save this." }
+                models.awaitModel<BookScreenModel> { it.message == "Couldn't save your change. Try again." }
             }
         }
 

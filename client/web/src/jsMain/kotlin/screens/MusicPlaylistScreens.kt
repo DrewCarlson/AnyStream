@@ -93,7 +93,7 @@ private fun MusicPlaylistPage(
                 EmptyState(
                     icon = PLAYLIST_ICON,
                     title = "This playlist is empty",
-                    body = "Open an album and choose \"Add to playlist\" in the menu of a track.".takeIf { model.sharing.canEdit },
+                    body = "Open an album and choose \"Add to playlist\" in a track's menu.".takeIf { model.sharing.canEdit },
                 )
             } else {
                 PlaylistTracks(model, content.tracks, menu)

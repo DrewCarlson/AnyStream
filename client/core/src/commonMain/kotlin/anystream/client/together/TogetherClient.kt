@@ -265,7 +265,7 @@ class TogetherClient internal constructor(
                 val sentAt = now()
                 outgoing.trySend(DeviceRequest.Ping(sentAt))
                 delay(PING_INTERVAL)
-                check(answeredPing >= sentAt) { "The server doesn't answer" }
+                check(answeredPing >= sentAt) { "The server isn't responding" }
             }
         }
     }

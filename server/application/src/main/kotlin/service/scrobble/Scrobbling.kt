@@ -109,9 +109,9 @@ class Scrobbling(
         service: ScrobbleService,
         token: String,
     ): String? {
-        if (service != ScrobbleService.LISTENBRAINZ) return "${service.label} has no such token."
+        if (service != ScrobbleService.LISTENBRAINZ) return "${service.label} doesn't use tokens."
         return try {
-            val account = listenBrainz.connect(token) ?: return "${service.label} doesn't know this token."
+            val account = listenBrainz.connect(token) ?: return "${service.label} rejected this token. Check it and try again."
             dao.connect(userId, service, account.name, vault.encrypt(account.credentials))
             null
         } catch (e: ScrobbleException) {

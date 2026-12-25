@@ -83,7 +83,7 @@ internal fun PlaylistNotFound(playlists: Routes) {
     EmptyState(
         icon = PLAYLIST_ICON,
         title = "This playlist doesn't exist",
-        body = "It may have been deleted, or its owner doesn't share it with you anymore.",
+        body = "It may have been deleted, or it's no longer shared with you.",
         action = EmptyAction("Show all playlists") { router.navigate("/${playlists.path}") },
     )
 }

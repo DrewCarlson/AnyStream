@@ -48,7 +48,7 @@ internal fun ListensRemovalRow() {
             }) { Text(removal.status) }
         }
         SettingsButton("Clear", "Clear listening history", isDangerous = true) {
-            val question = "Clear your listening history? Recently and most played music starts from the beginning. This can't be undone."
+            val question = "Clear your listening history? This also resets your recently and most played music. This can't be undone."
             if (window.confirm(question)) removal.onRemove()
         }
     }

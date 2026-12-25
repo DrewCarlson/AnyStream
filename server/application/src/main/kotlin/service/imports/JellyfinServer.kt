@@ -46,7 +46,7 @@ internal class JellyfinServer(
 
     override suspend fun connect(): ConnectedServer {
         val info = connection.get("/System/Info", JellyfinInfo.serializer())
-        val id = info.id ?: throw ImportException("There is no Jellyfin server at this address.")
+        val id = info.id ?: throw ImportException("Couldn't find a Jellyfin server at this address.")
         val users = connection.get("/Users", ListSerializer(JellyfinUser.serializer()))
         val libraries = connection.get("/Library/VirtualFolders", ListSerializer(JellyfinLibrary.serializer()))
         return ConnectedServer(

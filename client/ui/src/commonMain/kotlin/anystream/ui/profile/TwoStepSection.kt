@@ -80,7 +80,7 @@ internal fun ColumnScope.TwoStepRows(model: TwoStepModel) {
         TwoStepState.Off -> {
             ExpandableRow(LABEL, isOpen, onClick = { isOpen = !isOpen }, value = "Off")
             if (isOpen) {
-                SettingsMessage("Signing in with your password then also needs a code from an authenticator app on your phone.")
+                SettingsMessage("When you sign in with your password, you'll also enter a code from an authenticator app on your phone.")
                 PasswordAction(model, "Set up", model.onStartSetup)
             }
         }
@@ -198,13 +198,13 @@ private fun ColumnScope.RecoveryCodes(
         verticalArrangement = Arrangement.spacedBy(Space.s),
     ) {
         Text(
-            text = "It is on. Write down these recovery codes, they are only shown now. " +
-                "Each signs you in once when you don't have your phone.",
+            text = "Two-step login is on. Save these recovery codes now because you won't see them again. " +
+                "Each one lets you sign in once without your phone.",
             style = MaterialTheme.typography.bodyMedium,
         )
         CopyableText(state.codes.joinToString("\n"))
     }
-    ActionButton(model, "I have saved them", isEnabled = true, model.onClose)
+    ActionButton(model, "I've saved them", isEnabled = true, model.onClose)
 }
 
 @Composable

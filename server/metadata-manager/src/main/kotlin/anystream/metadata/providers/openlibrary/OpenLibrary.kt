@@ -174,7 +174,7 @@ class OpenLibrary(
         waitForTurn()
         val response = http.get("$SITE$path") { parameters.forEach { (name, value) -> parameter(name, value) } }
         if (response.status == HttpStatusCode.NotFound) return null
-        if (!response.status.isSuccess()) throw IOException("Open Library answered with ${response.status.value}")
+        if (!response.status.isSuccess()) throw IOException("Open Library returned an error (${response.status.value})")
         return openLibraryJson.decodeFromString<T>(response.bodyAsText())
     }
 

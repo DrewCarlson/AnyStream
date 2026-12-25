@@ -52,11 +52,11 @@ private fun TwoStepContent(
 ) {
     when (state) {
         TwoStepState.FailedToLoad -> {
-            ErrorBar("Two-step login couldn't be loaded.", model.onRetry)
+            ErrorBar("Couldn't load two-step login.", model.onRetry)
         }
 
         TwoStepState.Off -> {
-            P { Text("Protects your account with a code from an authenticator app when you sign in with your password.") }
+            P { Text("Protect your account with a code from an authenticator app when you sign in with your password.") }
             PasswordAction(model, "Set up two-step login", model.onStartSetup)
         }
 
@@ -67,12 +67,12 @@ private fun TwoStepContent(
         is TwoStepState.RecoveryCodes -> {
             P {
                 Text(
-                    "Two-step login is on. Write down these recovery codes, they are only shown now. " +
-                        "Each signs you in once when you don't have your phone.",
+                    "Two-step login is on. Save these recovery codes now. They won't be shown again. " +
+                        "Each code lets you sign in once if you don't have your phone.",
                 )
             }
             Pre { Text(state.codes.joinToString("\n")) }
-            SettingsButton("I have saved them", isEnabled = !model.isBusy, onClick = model.onClose)
+            SettingsButton("I've saved them", isEnabled = !model.isBusy, onClick = model.onClose)
         }
 
         is TwoStepState.On -> {
@@ -108,7 +108,7 @@ private fun Setup(
     state: TwoStepState.Confirming,
 ) {
     var code by remember { mutableStateOf("") }
-    P { Text("Scan this with your authenticator app, or enter the key there.") }
+    P { Text("Scan this code with your authenticator app, or enter the key manually.") }
     QRCodeImage(state.uri) {
         attr("role", "img")
         attr("aria-label", "QR code for your authenticator app")

@@ -45,7 +45,7 @@ import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.shouldBe
 import kotlin.time.Duration.Companion.milliseconds
 
-private const val SYSTEM_SETTINGS = "Use the captioning settings of the system"
+private const val SYSTEM_SETTINGS = "Use system caption settings"
 
 class SubtitleStyleSettingsTest :
     FunSpec({
@@ -119,7 +119,7 @@ class SubtitleStyleSettingsTest :
                 tracks = PlaybackSettingsScreenModel.Loaded(TrackPreferences(), isSaving = false, hasFailedToSave = false) { saved += it }
                 screen.advance(600.milliseconds)
                 screen.focused shouldBe "Show subtitles"
-                screen.click("Describe sounds")
+                screen.click("Prefer SDH subtitles")
                 saved shouldBe listOf(TrackPreferences(prefersHearingImpaired = true))
             }
         }

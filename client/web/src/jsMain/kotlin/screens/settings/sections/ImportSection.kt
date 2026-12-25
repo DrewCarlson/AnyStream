@@ -101,7 +101,7 @@ fun ImportSection() {
     }
 
     fun connect() =
-        request("The other server couldn't be read.") {
+        request("Couldn't connect to the server. Check the address and try again.") {
             val connected = client.serverImport.connect(source)
             users = client.user.getManagedUsers()
             assigned.clear()
@@ -113,15 +113,15 @@ fun ImportSection() {
         }
 
     fun start(isPreview: Boolean) =
-        request("The import couldn't be started.") {
+        request("Couldn't start the import. Try again.") {
             val isStarted = client.serverImport.start(ImportRequest(source, assigned.toMap(), isPreview))
-            if (!isStarted) problem = "Another import is running."
+            if (!isStarted) problem = "Another import is already running."
             status.load()
         }
 
     SettingsSection(
         title = "Import from Plex or Jellyfin",
-        subtitle = "Brings over what everybody watched and rated, their positions, watchlists and playlists.",
+        subtitle = "Bring over watch history, ratings, playback positions, watchlists and playlists for your users.",
     ) {
         SourceForm(
             source = source,
@@ -150,10 +150,10 @@ fun ImportSection() {
             }
         }
         problem?.let { FormMessage(it, isError = true) }
-        if (status.hasFailed) FormMessage("The state of the import couldn't be loaded.", isError = true)
+        if (status.hasFailed) FormMessage("Couldn't load the import status.", isError = true)
         status.value?.let { current ->
             Result(current) {
-                request("The import couldn't be cancelled.") {
+                request("Couldn't cancel the import. Try again.") {
                     client.serverImport.cancel()
                     status.load()
                 }
@@ -177,7 +177,7 @@ private fun SourceForm(
     }) {
         SelectRow(
             label = "Server",
-            description = "It has to be running, in a network that this server can reach",
+            description = "It must be running and reachable from this server",
             options = ImportServerType.entries.map { it to it.label },
             selected = source.type,
             isEnabled = isEnabled,
@@ -194,12 +194,12 @@ private fun SourceForm(
             }
         }
         PasswordField(
-            label = if (source.type == ImportServerType.PLEX) "Token of the owner" else "API key",
+            label = if (source.type == ImportServerType.PLEX) "Owner's token" else "API key",
             value = source.token,
             autoComplete = AutoComplete.off,
             isVisible = false,
         ) { token -> if (isEnabled) onChange { ImportSource(it.type, it.address, token) } }
-        P({ classes("text-secondary", "small") }) { Text("It is only used for the import and not stored.") }
+        P({ classes("text-secondary", "small") }) { Text("Only used for the import and never stored.") }
         Button({
             type(ButtonType.Submit)
             classes("as-btn-primary")
@@ -220,14 +220,14 @@ private fun Assignment(
     val (supported, others) = server.libraries.partition { it.isSupported }
     P { Text("Libraries: ${supported.joinToString { it.name }.ifEmpty { "none with movies or shows" }}") }
     if (others.isNotEmpty()) {
-        P({ classes("text-secondary") }) { Text("Left out, as they have no movies or shows: ${others.joinToString { it.name }}") }
+        P({ classes("text-secondary") }) { Text("Skipped because they have no movies or shows: ${others.joinToString { it.name }}") }
     }
     val options: List<Pair<UserId?, String>> = listOf(null to "Don't import") + users.map { it.user.id to it.user.displayName }
     server.users.forEach { remote ->
         key(remote.id) {
             SelectRow(
                 label = remote.name,
-                description = if (remote.hasEverything) "Everything" else "Only what was watched",
+                description = if (remote.hasEverything) "Everything" else "Watch history only",
                 options = options,
                 selected = assigned[remote.id],
                 isEnabled = isEnabled,
@@ -260,10 +260,10 @@ private fun Unmatched(
     count: Int,
 ) {
     SettingsSubheading("Not found in AnyStream: $count")
-    P { Text("Import again after you added them. What was imported already isn't imported twice.") }
+    P { Text("Add them to AnyStream, then import again. Nothing is imported twice.") }
     Ul({
         classes("list-unstyled", "mb-3")
-        attr("aria-label", "Titles that were not found")
+        attr("aria-label", "Titles not found")
     }) {
         titles.forEach { title ->
             val episodes = title.episodes.takeIf { it > 0 }?.let { if (it == 1) "1 episode" else "$it episodes" }
@@ -279,9 +279,9 @@ private val ManagedUser.nameToCompare: String get() = if (user.isManaged) user.d
 private fun ImportStatus.describe(): String =
     when {
         isRunning -> listOfNotNull(step ?: "Starting", total?.let { "$done of $it" }).joinToString(" · ")
-        isCancelled -> if (isPreview) "Cancelled" else "Cancelled, what was imported until then stays"
-        problem != null -> "Ended early"
-        isPreview -> "This would be imported"
+        isCancelled -> if (isPreview) "Canceled" else "Canceled. Anything already imported is kept."
+        problem != null -> "Stopped early"
+        isPreview -> "Ready to import"
         else -> "Done"
     }
 

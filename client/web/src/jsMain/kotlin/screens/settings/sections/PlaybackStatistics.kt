@@ -46,7 +46,7 @@ private val PERIODS = listOf(7 to "Last 7 days", 30 to "Last 30 days", 90 to "La
 
 @Composable
 fun PlaybackStatisticsSection() {
-    SettingsSection("Activity and history", "What everybody watches on this server.") { PlaybackStatistics() }
+    SettingsSection("Activity and history", "See what people watch on this server.") { PlaybackStatistics() }
 }
 
 /** How much all users watch, only for administrators. */
@@ -75,7 +75,7 @@ internal fun PlaybackStatistics() {
 
     Select({
         classes("form-select", "w-auto", "mb-3")
-        attr("aria-label", "Time of the statistics")
+        attr("aria-label", "Period")
         onChange { event -> event.value?.toIntOrNull()?.let { days = it } }
     }) {
         PERIODS.forEach { (value, name) -> Option("$value", { if (value == days) selected() }) { Text(name) } }
@@ -83,7 +83,7 @@ internal fun PlaybackStatistics() {
     val current = stats
     when {
         hasFailed -> {
-            ErrorBar("The statistics couldn't be loaded.") { loads += 1 }
+            ErrorBar("Couldn't load the statistics.") { loads += 1 }
         }
 
         current == null -> {
@@ -91,7 +91,7 @@ internal fun PlaybackStatistics() {
         }
 
         current.plays == 0 -> {
-            P { Text("Nobody watched anything in this time.") }
+            P { Text("Nothing was watched in this period.") }
         }
 
         else -> {

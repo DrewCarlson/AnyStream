@@ -89,7 +89,7 @@ class PersonalStatsSectionTest {
         runTest {
             server.bodies["/api/history/stats"] = json.encodeToString(PersonalStats())
             show()
-            waitUntil { "You watched nothing" in root.textContent.orEmpty() }
-            assertContains(root.textContent.orEmpty(), "You watched nothing in this time.")
+            waitUntil { "You didn't watch anything" in root.textContent.orEmpty() }
+            assertContains(root.textContent.orEmpty(), "You didn't watch anything during this period.")
         }
 }

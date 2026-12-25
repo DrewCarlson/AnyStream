@@ -56,16 +56,16 @@ data class ScrobblingModel(
     val onDisconnect: (ScrobbleService) -> Unit = {},
 )
 
-/** Like "Movies and episodes", or "Connected as Lea · 2 waiting to be sent". */
+/** Like "Movies and episodes", or "Connected as Lea · 2 waiting to sync". */
 val ScrobbleConnection.details: String
     get() {
         val name = accountName ?: return if (service.isForMusic) "Music" else "Movies and episodes"
-        return listOfNotNull("Connected as $name", "$waiting waiting to be sent".takeIf { waiting > 0 }).joinToString(" · ")
+        return listOfNotNull("Connected as $name", "$waiting waiting to sync".takeIf { waiting > 0 }).joinToString(" · ")
     }
 
 /** What the user should know about a connection that doesn't work. */
 val ScrobbleConnection.warning: String?
-    get() = problem?.let { if (isRejected) "$it Connect it again, nothing is lost." else "$it It is tried again later." }
+    get() = problem?.let { if (isRejected) "$it Reconnect to continue. Nothing will be lost." else "$it The server will try again later." }
 
 /** @param loads another number loads the connections again. */
 @Composable
@@ -136,7 +136,7 @@ internal fun scrobblingModel(
             when (state) {
                 ScrobbleLoginState.WAITING -> continue
                 ScrobbleLoginState.CONNECTED -> load()
-                ScrobbleLoginState.ENDED -> error = "${service.label} wasn't connected. Try again."
+                ScrobbleLoginState.ENDED -> error = "Couldn't connect ${service.label}. Try again."
             }
             close()
             break
@@ -155,7 +155,7 @@ internal fun scrobblingModel(
                 connecting = chosen
                 error = null
                 if (!chosen.needsToken) {
-                    change("${chosen.label} could not be connected. Try again.") {
+                    change("Couldn't connect ${chosen.label}. Try again.") {
                         try {
                             val started = client.startLogin(chosen)
                             if (connecting == chosen) login = started
@@ -169,7 +169,7 @@ internal fun scrobblingModel(
         },
         onEnterToken = { token ->
             connecting?.let { chosen ->
-                change("${chosen.label} could not be connected. Try again.") {
+                change("Couldn't connect ${chosen.label}. Try again.") {
                     withContext(NonCancellable) { client.connect(chosen, token) }
                     close()
                     load()
@@ -181,7 +181,7 @@ internal fun scrobblingModel(
             error = null
         },
         onDisconnect = { chosen ->
-            change("${chosen.label} could not be disconnected. Try again.") {
+            change("Couldn't disconnect ${chosen.label}. Try again.") {
                 // Leaving the screen must not keep what the user has ended.
                 withContext(NonCancellable) { client.disconnect(chosen) }
                 close()

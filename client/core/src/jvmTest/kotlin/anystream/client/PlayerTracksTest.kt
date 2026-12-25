@@ -269,9 +269,9 @@ class PlayerTracksTest :
                 tracks.chooseSubtitles("image") shouldBe false
                 tracks.choice shouldBe null
                 tracks.state.value.subtitleTrack shouldBe null
-                tracks.state.value.missingSubtitlesNote shouldBe "Image subtitles are not supported yet"
+                tracks.state.value.missingSubtitlesNote shouldBe "Image-based subtitles aren't supported yet"
                 begin(source.copy(canBurnSubtitles = false, limits = PlaybackLimits(allowsEncoding = false)))
-                tracks.state.value.missingSubtitlesNote shouldBe "Your account can't show image subtitles"
+                tracks.state.value.missingSubtitlesNote shouldBe "Image-based subtitles aren't available for your account"
                 remembered.tryReceive().isFailure shouldBe true
             }
         }

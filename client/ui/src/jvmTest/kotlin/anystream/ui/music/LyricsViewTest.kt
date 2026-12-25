@@ -101,8 +101,8 @@ class LyricsViewTest :
             }.use { screen ->
                 screen.click("Crossfade")
                 screen.click("4 seconds")
-                screen.click("Same loudness")
-                screen.click("Every album")
+                screen.click("Normalize volume")
+                screen.click("By album")
             }
             changes shouldContainExactly listOf(MusicPreferences(crossfade = 4.seconds), MusicPreferences(LoudnessMode.ALBUM))
         }

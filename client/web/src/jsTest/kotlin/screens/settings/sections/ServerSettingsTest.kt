@@ -86,7 +86,7 @@ class ServerSettingsTest {
     @Test
     fun aTimeIsShownAndSavedAsTheServerStoresIt() =
         check(setting("libraries.scan_interval", "duration", "\"24h\"")) {
-            val field = field("libraries.scan_interval")
+            val field = field("Scan interval")
             assertEquals("24h", field.value)
             assertEquals(null, saveButton())
 
@@ -102,12 +102,12 @@ class ServerSettingsTest {
     fun aRefusedValueStaysInTheField() =
         check(setting("downloads.max_gb", "int", "10")) {
             server.refused = setOf("$SETTINGS/downloads.max_gb")
-            field("downloads.max_gb").enter("-1")
+            field("Storage for transcoded downloads").enter("-1")
             waitUntil { saveButton() != null }
             saveButton()!!.click()
             waitUntil { root.all(".as-toast").isNotEmpty() }
-            assertContains(root.textContent.orEmpty(), "couldn't be changed")
-            assertEquals("-1", field("downloads.max_gb").value)
+            assertContains(root.textContent.orEmpty(), "Couldn't change")
+            assertEquals("-1", field("Storage for transcoded downloads").value)
         }
 
     @Test
@@ -141,22 +141,22 @@ class ServerSettingsTest {
             setting("dlna.enabled", "bool", "false"),
             setting("hardware.low_power", "enum", "auto", constraints = """{"members":["auto","on"]}"""),
         ) {
-            assertEquals(listOf("Graphics hardware", "TVs without an app (DLNA)"), root.all("h3").map { it.textContent })
+            assertEquals(listOf("Hardware acceleration", "DLNA"), root.all("h3").map { it.textContent })
             assertEquals(listOf("Automatic", "On"), root.all("select option").map { it.textContent })
         }
 
     @Test
     fun settingsWithoutAnEffectAreHidden() =
         check(setting("libraries.scan_on_add", "bool", "true"), setting("libraries.watch_filesystem", "bool", "true")) {
-            assertContains(root.textContent.orEmpty(), "Notice new files")
+            assertContains(root.textContent.orEmpty(), "Watch for new files")
             assertFalse("scan_on_add" in root.textContent.orEmpty())
         }
 
     @Test
     fun onlyChangedSettingsCanBeRestored() =
         check(setting("downloads.max_gb", "int", "10", defaultValue = "50"), setting("libraries.trash_days", "int", "30")) {
-            fun restoreButtons() = root.all("button[aria-label^='Restore the default of']")
+            fun restoreButtons() = root.all("button[aria-label^='Restore default for']")
             assertEquals(1, restoreButtons().size)
-            assertTrue("downloads.max_gb" in restoreButtons().single().getAttribute("aria-label").orEmpty())
+            assertTrue("Storage for transcoded downloads" in restoreButtons().single().getAttribute("aria-label").orEmpty())
         }
 }

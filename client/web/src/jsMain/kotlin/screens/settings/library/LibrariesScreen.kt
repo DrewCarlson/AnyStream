@@ -60,7 +60,7 @@ fun LibrariesScreen(onOpenTasks: (anystream.models.api.OperationSummaryView) -> 
         return
     }
     if (activity.failed && activity.foldersByLibrary.isEmpty()) {
-        ErrorState("Your libraries couldn't be loaded") { scope.launch { activity.refresh(client) } }
+        ErrorState("Couldn't load your libraries") { scope.launch { activity.refresh(client) } }
         return
     }
 
@@ -139,7 +139,7 @@ fun LibrariesScreen(onOpenTasks: (anystream.models.api.OperationSummaryView) -> 
                     Div({ classes("as-library-folder-list") }) {
                         if (folders.isEmpty()) {
                             Div({ classes("as-library-no-folders") }) {
-                                P({ classes("as-setting-hint") }) { Text("Add a folder of the server to fill this library.") }
+                                P({ classes("as-setting-hint") }) { Text("Add a folder from your server to fill this library.") }
                                 Button({
                                     classes("as-btn-secondary")
                                     onClick { editing = library }
@@ -169,13 +169,13 @@ fun LibrariesScreen(onOpenTasks: (anystream.models.api.OperationSummaryView) -> 
                                         folder.activeOperation?.let { operation ->
                                             try {
                                                 client.activity.cancelOperation(operation.rootJobId)
-                                                toaster.show("Cancellation requested", ToastLevel.Info, folder.path)
+                                                toaster.show("Canceling…", ToastLevel.Info, folder.path)
                                                 client.activityStore.invalidate()
                                             } catch (e: CancellationException) {
                                                 throw e
                                             } catch (_: Exception) {
                                                 toaster.show(
-                                                    "Couldn't request cancellation",
+                                                    "Couldn't cancel",
                                                     ToastLevel.Error,
                                                     "Check the folder status and try again.",
                                                 )
@@ -189,7 +189,7 @@ fun LibrariesScreen(onOpenTasks: (anystream.models.api.OperationSummaryView) -> 
                 }
             }
             if (libraries.isEmpty()) {
-                EmptyState("bi-collection", "No libraries", "This server has none that you can manage.")
+                EmptyState("bi-collection", "No libraries", "There are no libraries that you can manage.")
             }
         }
     }
@@ -245,7 +245,7 @@ private fun LibraryCard(
         }
         Div({ classes("as-library-heading-actions") }) {
             IconButton("bi-arrow-clockwise", "Scan ${library.name}") { onRescan() }
-            IconButton("bi-folder-plus", "Manage folders of ${library.name}") { onEdit() }
+            IconButton("bi-folder-plus", "Manage folders in ${library.name}") { onEdit() }
         }
     }
 }

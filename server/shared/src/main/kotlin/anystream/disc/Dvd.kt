@@ -67,15 +67,15 @@ internal fun readDvd(folder: Path): DiscTitle {
         .sorted()
         .flatMap { number -> readChains(number, files.getValue("VTS_${number}_0.IFO")) }
         .maxByOrNull { it.duration }
-        ?: throw DiscException("No film was found on the DVD")
+        ?: throw DiscException("Couldn't find a movie on the DVD")
     // A missing one ends the list, the size tells then that something isn't there.
     val vobs = (1..MAX_VOBS).map { files["VTS_${title.titleSet}_$it.VOB"] }.takeWhile { it != null }.filterNotNull()
-    if (vobs.any { '|' in it.toString() }) throw DiscException("The name of the folder of a DVD can't have the character |")
+    if (vobs.any { '|' in it.toString() }) throw DiscException("The folder name of a DVD can't contain the character |")
     return VobReader(vobs).use { reader ->
         val cells = readCells(title, reader)
-        if (cells.isEmpty()) throw DiscException("No film was found on the DVD")
+        if (cells.isEmpty()) throw DiscException("Couldn't find a movie on the DVD")
         if (cells.any { it.last < it.first || it.last * SECTOR >= reader.size }) {
-            throw DiscException("Files of the DVD are missing or incomplete")
+            throw DiscException("Some of the DVD's files are missing or incomplete")
         }
         if (reader.isEncrypted(cells)) throw DiscException(ENCRYPTED)
         DiscTitle(
@@ -121,7 +121,7 @@ private fun readCells(
         val flags = ifo.getUByte(offset)
         // Only the first one of several angles.
         if (flags shr 6 > 1) return@mapNotNull null
-        if (flags and 0x04 != 0) throw DiscException("DVDs with several angles or versions of a film in the same files are not supported")
+        if (flags and 0x04 != 0) throw DiscException("DVDs with several angles or versions of a movie in the same files aren't supported")
         val first = ifo.getUInt(offset + 8)
         val last = ifo.getUInt(offset + 20)
         val length = readTime(ifo, offset + 4)

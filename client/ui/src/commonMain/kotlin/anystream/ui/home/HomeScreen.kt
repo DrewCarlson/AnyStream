@@ -120,7 +120,7 @@ fun HomeScreen(
             HomeScreenModel.Empty -> {
                 EmptyState(
                     modifier = modifier,
-                    message = "Movies, shows, music and books appear here once your server has some.",
+                    message = "Movies, shows, music and books appear here once they're on your server.",
                     icon = Icons.Rounded.VideoLibrary,
                 )
             }
@@ -205,7 +205,7 @@ private fun HomeScreenContent(
         when {
             model.sections.isEmpty() -> {
                 EmptyState(
-                    message = "There is nothing in the rows of your home screen.",
+                    message = "The rows on your home screen are empty.",
                     icon = Icons.Rounded.VisibilityOff,
                     actionLabel = "Choose rows",
                     onAction = onSettingsClick,

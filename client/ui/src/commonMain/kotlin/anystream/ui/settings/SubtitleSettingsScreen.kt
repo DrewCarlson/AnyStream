@@ -27,8 +27,8 @@ import anystream.presentation.settings.SubtitleSettingsScreenModel
 private val languages = listOf(null to "Same as audio") + KNOWN_LANGUAGES.toList()
 private val modes = listOf(
     SubtitleMode.OFF to "Off",
-    SubtitleMode.FORCED to "Only for foreign parts",
-    SubtitleMode.FOREIGN_AUDIO to "When the audio is in another language",
+    SubtitleMode.FORCED to "Foreign dialogue only",
+    SubtitleMode.FOREIGN_AUDIO to "When audio is in another language",
     SubtitleMode.ALWAYS to "Always",
 )
 
@@ -41,7 +41,7 @@ internal fun SubtitleSettingsScreen(
     modifier: Modifier = Modifier,
 ) {
     SettingsScreen("Subtitles", onBackClick, modifier) {
-        SettingsGroup("Language", description = "On all your devices. What you choose in the player is remembered for each title.") {
+        SettingsGroup("Language", description = "On all your devices. Choices you make in the player are saved for each title.") {
             TrackRows(model.tracks, count = 3, isFirst = true) { loaded ->
                 val tracks = loaded.preferences
                 val isEnabled = !loaded.isSaving
@@ -63,8 +63,8 @@ internal fun SubtitleSettingsScreen(
                     onSelect = { loaded.onPreferencesChanged(tracks.copy(subtitleLanguages = listOfNotNull(it))) },
                 )
                 ToggleRow(
-                    label = "Describe sounds",
-                    description = "Prefers subtitles for people who are hard of hearing (SDH)",
+                    label = "Prefer SDH subtitles",
+                    description = "Includes sound descriptions for viewers who are deaf or hard of hearing",
                     isChecked = tracks.prefersHearingImpaired,
                     isEnabled = isEnabled,
                     onCheckedChange = { loaded.onPreferencesChanged(tracks.copy(prefersHearingImpaired = it)) },

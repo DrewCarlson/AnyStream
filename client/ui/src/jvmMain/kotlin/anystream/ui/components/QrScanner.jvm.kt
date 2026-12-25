@@ -30,5 +30,5 @@ internal actual fun QrScannerNative(
     onError: (String?) -> Unit,
     modifier: Modifier,
 ) {
-    Text("QR Scanner is not supported on desktop")
+    Text("QR scanning isn't available on desktop")
 }

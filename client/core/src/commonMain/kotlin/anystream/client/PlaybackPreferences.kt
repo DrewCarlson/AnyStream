@@ -48,7 +48,7 @@ enum class LeaveAction { PICTURE_IN_PICTURE, SOUND, PAUSE }
 enum class SkipMode(
     val label: String,
 ) {
-    BUTTON("Show a button"),
+    BUTTON("Show skip button"),
 
     /** Only for intros and recaps, as something can follow the credits. */
     AUTOMATIC("Skip intros and recaps automatically"),
@@ -60,8 +60,8 @@ enum class RefreshRateMode(
     val label: String,
 ) {
     /** The picture never disappears. */
-    SEAMLESS("Only without interruption"),
-    ALWAYS("Always, even if the screen turns black for a moment"),
+    SEAMLESS("Only when seamless"),
+    ALWAYS("Always (screen may go black briefly)"),
     OFF("Off"),
 }
 
@@ -173,4 +173,4 @@ fun maxQualityOptions(stored: VideoQuality?): List<Pair<VideoQuality?, String>> 
 }
 
 fun mobileQualityOptions(stored: MobileQuality?): List<Pair<MobileQuality?, String>> =
-    listOf(null to "Same as on Wi-Fi") + maxQualityOptions(stored?.quality).map { (quality, label) -> MobileQuality(quality) to label }
+    listOf(null to "Same as Wi-Fi") + maxQualityOptions(stored?.quality).map { (quality, label) -> MobileQuality(quality) to label }

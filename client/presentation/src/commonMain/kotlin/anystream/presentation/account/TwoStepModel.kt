@@ -60,11 +60,11 @@ sealed class TwoStepState {
 
 internal val TwoStepError.message: String
     get() = when (reason) {
-        TwoStepError.Reason.WRONG_PASSWORD -> "The password is wrong."
+        TwoStepError.Reason.WRONG_PASSWORD -> "Incorrect password."
         TwoStepError.Reason.TOO_MANY_ATTEMPTS -> tooManyAttemptsMessage((retryAfterSeconds ?: 60).seconds)
-        TwoStepError.Reason.WRONG_CODE -> "The code is wrong. Check that the clock of your device is right."
-        TwoStepError.Reason.SETUP_EXPIRED -> "That took too long. Start again and remove the old entry from your app."
-        TwoStepError.Reason.ALREADY_ENABLED -> "Two-step login is already on. Create new recovery codes if you have none."
+        TwoStepError.Reason.WRONG_CODE -> "Incorrect code. Make sure your device's clock is correct."
+        TwoStepError.Reason.SETUP_EXPIRED -> "Setup timed out. Remove the old entry from your authenticator app and start again."
+        TwoStepError.Reason.ALREADY_ENABLED -> "Two-step login is already on. If you don't have recovery codes, create new ones."
         TwoStepError.Reason.NOT_ENABLED -> "Two-step login is off."
-        TwoStepError.Reason.NO_PASSWORD -> "Your account has no password here, you sign in with another service."
+        TwoStepError.Reason.NO_PASSWORD -> "Your account doesn't have a password because you sign in with another service."
     }

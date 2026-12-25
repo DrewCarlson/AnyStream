@@ -77,7 +77,7 @@ class PluginRunnerTest :
                     shouldThrow<PluginException> { runner.call("The work") { latch.await() } }.message shouldContain "took longer"
                 }
                 var wasCalled = false
-                shouldThrow<PluginException> { runner.call("The work") { wasCalled = true } }.message shouldContain "some minutes"
+                shouldThrow<PluginException> { runner.call("The work") { wasCalled = true } }.message shouldContain "isn't responding"
                 wasCalled shouldBe false
                 // Long work has its own limit.
                 runner.callAlways("The task", 10.seconds) { "done" } shouldBe "done"

@@ -15,23 +15,23 @@
 
 ### Features
 
-- **Your library**: movies, shows, [music](docs/2-library-management.md#music), audiobooks, books and comics, with artwork,
-  cast, collections, extras and NFO files
-- **Playback**: the original file whenever the device can play it, otherwise only what it can't play is
-  [converted](docs/6-streaming.md), with HLS or DASH, hardware encoders, HDR and automatic quality
-- **Subtitles and audio**: embedded, external and online subtitles in your own style, and tracks that are remembered per show
-- **Continue watching** on every device, skip intros and credits, ratings, watchlists, playlists and new episodes
-- **Apps** for Android, Android TV and iOS, and a web client, with [downloads](docs/3-clients-and-mobile.md), watching together
+- **Your library**: movies, shows, [music](docs/2-library-management.md#music), audiobooks, books, and comics, with artwork,
+  cast, collections, extras, and NFO files
+- **Playback**: the original file whenever your device supports it, and [transcoding](docs/6-streaming.md) of only the parts it can't
+  play, with HLS or DASH, hardware acceleration, HDR, and automatic quality
+- **Subtitles and audio**: embedded, external, and online subtitles in your own style, with track choices remembered for each show
+- **Watching**: continue on any device, skip intros and credits, and use ratings, watchlists, playlists, and new episode alerts
+- **Apps** for Android, Android TV, and iOS, and a web client, with [downloads](docs/3-clients-and-mobile.md), watching together,
   and control of other devices
-- **Your household**: profiles, age limits, libraries and limits per user, invites, two-step login and OIDC
+- **Your household**: profiles, age limits, library access and streaming limits for each user, invites, two-step login, and OIDC
 - **Open**: [import from Plex and Jellyfin](docs/8-moving-from-plex-and-jellyfin.md),
-  [Trakt, Last.fm and ListenBrainz](docs/3-clients-and-mobile.md#connected-accounts),
-  [API keys and webhooks](docs/8-api-and-webhooks.md), [plugins](docs/9-plugins.md) and DLNA
+  [Trakt, Last.fm, and ListenBrainz](docs/3-clients-and-mobile.md#connected-accounts),
+  [API keys and webhooks](docs/8-api-and-webhooks.md), [plugins](docs/9-plugins.md), and DLNA
 
 ### Project Structure
 
 - [server](server) &mdash; Web server for managing and streaming media built with [Ktor](https://github.com/ktorio/ktor)
-- [server/plugin-api](server/plugin-api) &mdash; Interface for [plugins](docs/development/plugins.md) of the server, with an [example](server/example-plugin)
+- [server/plugin-api](server/plugin-api) &mdash; API for server [plugins](docs/development/plugins.md), with an [example](server/example-plugin)
 - [client/data-models](client/data-models) &mdash; Data models shared between the server and clients
 - [client/core](client/core) &mdash; Multiplatform infrastructure for AnyStream client applications
 - [client/presentation](client/presentation) &mdash; Multiplatform presentation logic for AnyStream client applications

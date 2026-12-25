@@ -64,7 +64,6 @@ import anystream.ui.components.EmptyState
 import anystream.ui.components.ErrorState
 import anystream.ui.components.MediaImage
 import anystream.ui.components.ScreenHeader
-import anystream.ui.components.navigationBarHeight
 import anystream.ui.settings.RetryMessage
 import anystream.ui.settings.SettingsHeading
 import anystream.ui.settings.SettingsMessage
@@ -75,6 +74,7 @@ import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.arrowKeys
 import anystream.ui.util.keepsFocus
 import anystream.ui.util.listWidth
+import anystream.ui.util.navigationBarHeight
 import anystream.ui.util.scrollsWithKeys
 import anystream.ui.util.takesFocus
 import kotlin.time.Clock
@@ -98,12 +98,23 @@ internal fun HistoryScreen(
                 ) { Text("Clear") }
             }
         }
-        if (model.hasFailedToDelete) SettingsMessage("Couldn't change your history.", Modifier.listWidth(), isError = true)
+        if (model.hasFailedToDelete) SettingsMessage("Couldn't update your history. Try again.", Modifier.listWidth(), isError = true)
         when {
-            entries == null && model.hasFailedToLoad -> ErrorState("Couldn't load your history.", model.onRetry)
-            entries == null -> LoadingList()
-            entries.isEmpty() && !model.hasMore -> EmptyState("What you watch for more than a minute appears here.", Icons.Rounded.History)
-            else -> EntryList(model, entries, onMediaClick)
+            entries == null && model.hasFailedToLoad -> {
+                ErrorState("Couldn't load your history.", model.onRetry)
+            }
+
+            entries == null -> {
+                LoadingList()
+            }
+
+            entries.isEmpty() && !model.hasMore -> {
+                EmptyState("No history yet. Videos appear after a minute of watching.", Icons.Rounded.History)
+            }
+
+            else -> {
+                EntryList(model, entries, onMediaClick)
+            }
         }
     }
     if (isClearing) {
@@ -111,7 +122,7 @@ internal fun HistoryScreen(
             onDismissRequest = { isClearing = false },
             modifier = Modifier.arrowKeys(),
             title = { Text("Clear history?") },
-            text = { Text("Everything is removed from your history. What you have watched stays marked, but this can't be undone.") },
+            text = { Text("This removes everything from your history and can't be undone. Titles stay marked as watched.") },
             confirmButton = {
                 TextButton(
                     onClick = {

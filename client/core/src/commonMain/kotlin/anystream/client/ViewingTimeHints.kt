@@ -34,7 +34,7 @@ fun Flow<Int?>.viewingTimeHints(): Flow<String> =
                 else -> 1
             }
             if (step != null && minutesLeft != null && step != toldAt) {
-                emit("${minutesLabel(minutesLeft)} of watching left today. The player stops after that.")
+                emit("${minutesLabel(minutesLeft)} of viewing time left today. Playback stops after that.")
             }
             toldAt = step
         }

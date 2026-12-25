@@ -93,7 +93,7 @@ private val RATING_SOURCES = mapOf(
 )
 
 /**
- * Reads the NFO files that Kodi, Jellyfin, Emby and similar programs write. They are found next to downloaded files as well,
+ * Reads the NFO files that media programs write. They are found next to downloaded files as well,
  * so nothing that they refer to is loaded.
  *
  * @return null when there is nothing in it that can be used.

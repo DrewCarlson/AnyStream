@@ -59,17 +59,17 @@ class PasswordResult(
 
 internal val UpdateUserError.PasswordError.message: String
     get() = when (this) {
-        UpdateUserError.PasswordError.INCORRECT -> "The current password is wrong."
+        UpdateUserError.PasswordError.INCORRECT -> "Your current password is incorrect."
         UpdateUserError.PasswordError.TOO_SHORT -> "The new password must be at least $PASSWORD_LENGTH_MIN characters."
         UpdateUserError.PasswordError.TOO_LONG -> "The new password must be $PASSWORD_LENGTH_MAX or fewer characters."
-        UpdateUserError.PasswordError.NO_PASSWORD -> "Your account has no password here, you sign in with another service."
+        UpdateUserError.PasswordError.NO_PASSWORD -> "Your account doesn't have a password because you sign in with another service."
     }
 
 internal fun tooManyAttemptsMessage(
     wait: Duration,
     secrets: String = "passwords",
 ): String =
-    "Too many wrong $secrets. Try again " +
+    "Too many incorrect $secrets. Try again " +
         if (wait <= 1.minutes) "in a minute." else "in ${(wait + 59.seconds).inWholeMinutes} minutes."
 
 val UserDevice.title: String
@@ -83,7 +83,7 @@ fun UserDevice.details(now: Instant): String {
     return listOfNotNull(profileName, client.takeIf { name != null }, used).joinToString(" · ")
 }
 
-/** What it may do and when it was used, like "Read only · Used 3 hours ago · Expires in 2 days". */
+/** What it may do and when it was used, like "Read-only · Used 3 hours ago · Expires in 2 days". */
 fun ApiKeyInfo.details(now: Instant): String {
     val used = lastUsedAt?.let { "Used ${timeAgo(now - it).replaceFirstChar(Char::lowercase)}" } ?: "Never used"
     val expiry = expiresAt?.let {
@@ -94,7 +94,7 @@ fun ApiKeyInfo.details(now: Instant): String {
             else -> "Expires in ${count(left.inWholeDays, "day")}"
         }
     }
-    return listOfNotNull("Read only".takeIf { isReadOnly }, used, expiry).joinToString(" · ")
+    return listOfNotNull("Read-only".takeIf { isReadOnly }, used, expiry).joinToString(" · ")
 }
 
 internal fun timeAgo(age: Duration): String =

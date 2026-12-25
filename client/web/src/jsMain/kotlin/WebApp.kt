@@ -433,7 +433,7 @@ private fun ContentContainer(appGraph: JsAppGraph) {
                             model = screenModel.playlists,
                             title = "Music playlists",
                             path = Routes.MusicPlaylists.path,
-                            advice = "Open an album and choose \"Add to playlist\" in the menu of a track.",
+                            advice = "Open an album and choose \"Add to playlist\" in a track's menu.",
                             hasBackButton = true,
                         )
                     }

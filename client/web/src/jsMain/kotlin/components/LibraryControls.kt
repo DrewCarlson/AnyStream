@@ -184,7 +184,7 @@ private fun filterGroups(
             query.copy(minRating = it)
         },
         group("Resolution", filters.resolutions, query.resolution, VideoResolution::label) { query.copy(resolution = it) },
-        group("Picture", if (filters.hasHdr) listOf(true) else emptyList(), query.isHdr, { if (it) "HDR" else "No HDR" }) {
+        group("Video", if (filters.hasHdr) listOf(true) else emptyList(), query.isHdr, { if (it) "HDR" else "No HDR" }) {
             query.copy(isHdr = it)
         },
         group("Audio", filters.audioLanguages, query.audioLanguage, ::languageName, { "${languageName(it)} audio" }) {

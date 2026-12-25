@@ -104,7 +104,7 @@ internal fun SelectionBar(
     val libraryItems = listOf(
         ContextMenuItem.action("Add to collection", icon = COLLECTION_ICON) { picker = BulkAction.ADD_TO_COLLECTION },
         ContextMenuItem.action("Refresh metadata", icon = "bi-arrow-clockwise") {
-            change(BulkAction.REFRESH_METADATA, { "Refreshing the metadata of $it" }, { "Couldn't refresh $it" })
+            change(BulkAction.REFRESH_METADATA, { "Refreshing metadata for $it" }, { "Couldn't refresh metadata for $it" })
         },
     ).takeIf { Permission.check(Permission.ManageCollection, permissions.orEmpty()) }.orEmpty()
 
@@ -156,7 +156,7 @@ internal fun SelectionBar(
         BulkAction.ADD_TO_COLLECTION -> TargetPicker(
             title = "Add to collection",
             newLabel = "New collection",
-            failure = "Couldn't load the collections.",
+            failure = "Couldn't load your collections.",
             load = { client.collections.list(type = CollectionType.CUSTOM) },
             nameOf = { it.name },
             detailOf = { it.sizeLabel },

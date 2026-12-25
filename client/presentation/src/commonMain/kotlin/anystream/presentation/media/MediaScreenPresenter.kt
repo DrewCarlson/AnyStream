@@ -171,7 +171,7 @@ class MediaScreenPresenter(
             val findSubtitles = MenuOptionModel("Find subtitles", MenuOptionIcon.SUBTITLES) { isFindingSubtitles = true }.takeIf { isVideo }
             produceViewMenuOptions() + listOfNotNull(findSubtitles) +
                 produceManageMenuOptions(response, client, scope) { feedback = it } +
-                MenuOptionModel("Prepare versions", MenuOptionIcon.VERSIONS) { isPreparing = true }
+                MenuOptionModel("Create optimized versions", MenuOptionIcon.VERSIONS) { isPreparing = true }
         } else {
             produceViewMenuOptions()
         }
@@ -216,7 +216,7 @@ class MediaScreenPresenter(
                 feedback = if (isSaved) {
                     CommandFeedback("Earlier episodes marked as watched", level = FeedbackLevel.Success)
                 } else {
-                    failedFeedback("Couldn't mark the earlier episodes")
+                    failedFeedback("Couldn't mark earlier episodes as watched")
                 }
             }
         }
@@ -382,7 +382,7 @@ class MediaScreenPresenter(
         return listOfNotNull(
             refreshMenuOption(response, client, scope, onFeedback),
             MenuOptionModel(
-                label = "Create preview images",
+                label = "Create preview thumbnails",
                 icon = MenuOptionIcon.PREVIEW,
                 onClick = {
                     scope.launch {

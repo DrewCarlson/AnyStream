@@ -57,13 +57,13 @@ class ViewingAllowanceTest :
         }
 
         test("outside of the limits it tells why") {
-            allow(hours, 7.hours).run { left to message } shouldBe (ZERO to "It's too early to watch. You can start at 8:00.")
+            allow(hours, 7.hours).run { left to message } shouldBe (ZERO to "It's too early to watch. Come back at 8:00.")
             allow(hours, 20.hours).message.shouldNotBeNull() shouldContain "too late"
             allow(hours, 12.hours, ViewedDay(61.minutes)).run {
                 left shouldBe ZERO
-                message.shouldNotBeNull() shouldContain "is over"
+                message.shouldNotBeNull() shouldContain "is up"
             }
-            allow(ViewingDay(maxMinutes = 0), 12.hours).message.shouldNotBeNull() shouldContain "no watching time"
+            allow(ViewingDay(maxMinutes = 0), 12.hours).message.shouldNotBeNull() shouldContain "any watch time"
         }
 
         test("more time is added to what is left") {

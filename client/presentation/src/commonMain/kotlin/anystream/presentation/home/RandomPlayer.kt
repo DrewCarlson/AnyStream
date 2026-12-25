@@ -54,16 +54,16 @@ class RandomPlayer internal constructor(
                     if (query.watched == true) {
                         "You haven't watched anything that matches."
                     } else {
-                        "There is nothing here that you haven't watched."
+                        "You've already watched everything here."
                     },
                 )
             } catch (e: CancellationException) {
                 throw e
             } catch (_: NoTransformationFoundException) {
                 // Older servers answer unknown paths with the web client.
-                onMessage("This server can't choose something to play yet.")
+                onMessage("Update your server to play random titles.")
             } catch (_: Throwable) {
-                onMessage("Couldn't choose something to play. Check your connection and try again.")
+                onMessage("Couldn't pick something to play. Check your connection and try again.")
             }
         }
     }

@@ -160,7 +160,7 @@ class Identifier(
         jobRow.payload.decodeJobPayload<JobPayload.ManualMatch>()?.let { chosen ->
             val remote = chosen.remoteId
             if (remote.kind != link.mediaKind) {
-                return matchFailed(link, ProblemCode.WRONG_MEDIA_TYPE, "Selected match has the wrong media type")
+                return matchFailed(link, ProblemCode.WRONG_MEDIA_TYPE, "The selected match has the wrong media type")
             }
             val episode = if (link.mediaKind == MediaKind.TV) {
                 val chosenEpisode = chooseEpisode(link, remote.extras as? RemoteIdExtras.TvShowExtras)
@@ -184,7 +184,7 @@ class Identifier(
                 MetadataTarget.Movie(MetadataId(rootRemote.canonical))
             }
             val refreshJob = enqueueRefresh(LibraryCommand.RefreshMetadata(target, RefreshDepth.SELF_ONLY), rootJobId, scope, trigger)
-                ?: return matchFailed(link, ProblemCode.INTERNAL, "Metadata refresh was rejected")
+                ?: return matchFailed(link, ProblemCode.INTERNAL, "Couldn't refresh the metadata")
             reEnqueueWithParent(link, refreshJob, resume, rootJobId, scope, trigger)
             return WorkerOutcome.Success(JobResult.None)
         }
@@ -301,7 +301,7 @@ class Identifier(
             }
 
             MusicFileResult.Unreadable -> {
-                matchFailed(link, ProblemCode.PROBE_FAILED, "The file can't be read or contains no sound")
+                matchFailed(link, ProblemCode.PROBE_FAILED, "Couldn't read the file, or it has no audio")
             }
         }
     }
@@ -323,7 +323,7 @@ class Identifier(
             }
 
             AudiobookFileResult.Unreadable -> {
-                matchFailed(link, ProblemCode.PROBE_FAILED, "The file can't be read or contains no sound")
+                matchFailed(link, ProblemCode.PROBE_FAILED, "Couldn't read the file, or it has no audio")
             }
         }
     }
@@ -545,7 +545,7 @@ class Identifier(
         val location = showLocator.locate(directory, file, link.renamedAt)
         if (kept != null && (episode == null || location == null)) return keepTitle(link, rootJobId, scope, trigger, kept.fit)
         if (episode == null) return parseFailed(link, "episode filename parse failed")
-        if (location == null) return matchFailed(link, ProblemCode.NO_MATCH, "Episode files must be inside a folder of their show")
+        if (location == null) return matchFailed(link, ProblemCode.NO_MATCH, "Episodes must be in a folder named after their show")
 
         val (folder, parent) = when (location) {
             // Local fast path: no need to call the provider.

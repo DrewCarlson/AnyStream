@@ -93,8 +93,8 @@ class ServerImportService(
     suspend fun start(request: ImportRequest): Boolean {
         val server = open(request.source)
         val userIds = request.users.values.distinct()
-        if (userIds.isEmpty()) throw ImportException("Assign at least one user.")
-        if (userDao.fetchUsers(userIds).size != userIds.size) throw ImportException("One of the users was deleted. Assign them again.")
+        if (userIds.isEmpty()) throw ImportException("Match at least one user.")
+        if (userDao.fetchUsers(userIds).size != userIds.size) throw ImportException("One of the users was deleted. Match the users again.")
         return launch(server, request.users, request.isPreview)
     }
 
@@ -156,7 +156,7 @@ class ServerImportService(
                 val name = connected.view.users
                     .firstOrNull { it.id == remoteId }
                     ?.name
-                    ?: throw ImportException("One of the users is no longer on the other server. Connect again.")
+                    ?: throw ImportException("One of the users no longer exists on the other server. Connect again.")
                 UserImport(server, connected.id, matcher, unmatched, remoteId, userId, name, isPreview, status).run()
             }
         } catch (e: CancellationException) {
@@ -166,7 +166,7 @@ class ServerImportService(
             status.update { it.copy(problem = e.message) }
         } catch (e: Exception) {
             logger.error("The import failed", e)
-            status.update { it.copy(problem = "Something went wrong, the log of the server tells more.") }
+            status.update { it.copy(problem = "Something went wrong. Check the server log for details.") }
         }
     }
 
@@ -187,14 +187,14 @@ class ServerImportService(
 
         suspend fun run() {
             status.update { it.copy(users = it.users + result) }
-            show("Reading what $name watched")
-            val states = server.findStates(remoteId) { done, total -> show("Reading what $name watched", done, total) }
+            show("Reading the watch history of $name")
+            val states = server.findStates(remoteId) { done, total -> show("Reading the watch history of $name", done, total) }
             states.chunked(CHUNK_SIZE).forEachIndexed { index, chunk ->
-                show("Importing what $name watched", index * CHUNK_SIZE, states.size)
+                show("Importing the watch history of $name", index * CHUNK_SIZE, states.size)
                 saveStates(chunk)
                 publish()
             }
-            show("Importing the lists of $name")
+            show("Importing the watchlist and playlists of $name")
             val favorites = server.findFavorites(remoteId).flatMap { find(it) }.distinct()
             val newFavorites = importDao.saveWatchlist(userId, serverId, favorites, isPreview)
             result = result.copy(watchlist = count(newFavorites, favorites.size))

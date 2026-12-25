@@ -182,7 +182,7 @@ fun ItemActions(
                     }
                 }
                 if (!busy && candidates?.isEmpty() == true) {
-                    P({ classes("as-match-empty") }) { Text("No matches found. Try another title or check the spelling.") }
+                    P({ classes("as-match-empty") }) { Text("No matches found. Check the spelling or try another title.") }
                 }
                 candidates.orEmpty().forEach { candidate ->
                     Button({

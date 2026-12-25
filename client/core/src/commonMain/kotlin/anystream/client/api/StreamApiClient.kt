@@ -95,7 +95,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
-private const val CONNECTION_LOST = "The connection to the server was lost"
+private const val CONNECTION_LOST = "Lost connection to the server"
 private const val ABNORMAL_CLOSE_CODE: Short = 1006
 private val START_TIMEOUT = 60.seconds
 private val CLOSE_TIMEOUT = 5.seconds
@@ -299,7 +299,7 @@ class StreamApiClient(
             ?: throw PlaybackSessionException("The server took too long to start playback")
         return (frame.getOrNull() as? Frame.Text)
             ?.let { json.parseToJsonElement(it.readText()).jsonObject }
-            ?: throw closedByServer("The server could not start playback")
+            ?: throw closedByServer("The server couldn't start playback")
     }
 
     /** Sends position updates until the client closes the session, throws when the server ends it. */
@@ -332,7 +332,7 @@ class StreamApiClient(
         }
         updates.cancelAndJoin()
         if (!closeRequested.isCompleted) {
-            throw closedByServer("The server ended playback")
+            throw closedByServer("The server stopped playback")
         }
         withTimeoutOrNull(CLOSE_TIMEOUT) {
             if (latestPosition.value != null) sendPosition()

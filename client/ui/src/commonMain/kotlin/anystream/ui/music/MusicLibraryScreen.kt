@@ -42,7 +42,6 @@ import anystream.ui.components.RefreshBox
 import anystream.ui.components.RoundIconButton
 import anystream.ui.components.ScreenHeader
 import anystream.ui.components.UpdatingBar
-import anystream.ui.components.navigationBarHeight
 import anystream.ui.media.ChipRow
 import anystream.ui.media.EmptyLibrary
 import anystream.ui.media.FilterButton
@@ -51,6 +50,7 @@ import anystream.ui.media.LibraryFailure
 import anystream.ui.media.NameOrderButton
 import anystream.ui.media.NoMatches
 import anystream.ui.media.SortButton
+import anystream.ui.util.navigationBarHeight
 
 @Composable
 internal fun MusicLibraryScreen(

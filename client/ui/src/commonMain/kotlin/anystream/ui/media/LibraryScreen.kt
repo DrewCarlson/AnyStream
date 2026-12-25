@@ -47,7 +47,7 @@ import anystream.ui.components.ScreenHeader
 import anystream.ui.components.Skeleton
 import anystream.ui.components.SkeletonGrid
 import anystream.ui.components.UpdatingBar
-import anystream.ui.components.navigationBarHeight
+import anystream.ui.util.navigationBarHeight
 
 @Composable
 fun LibraryScreen(

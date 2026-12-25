@@ -90,7 +90,7 @@ class ProblemReportsScreenPresenter(
             isLoading = state.loading,
             failure = when {
                 !state.failed -> null
-                content.isUnsupported -> "This server doesn't support problem reports yet."
+                content.isUnsupported -> "Update your server to report problems."
                 else -> "Couldn't load your reports."
             },
             onLoadMore = ::loadMore,

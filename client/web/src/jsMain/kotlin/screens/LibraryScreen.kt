@@ -334,7 +334,7 @@ private fun SaveAsCollection(
                 try {
                     val collection = client.collections.create(CollectionBody(name, filter = CollectionFilter(libraryId, query)))
                     val action = ToastAction("Open", "/${Routes.Collection(collection.id).path}")
-                    toaster.show("$name was added to the collections", ToastLevel.Success, action = action)
+                    toaster.show("$name was added to your collections", ToastLevel.Success, action = action)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Throwable) {
@@ -355,19 +355,19 @@ private data class LibraryEmptyConfig(
 
 private fun configFor(mediaKind: MediaKind): LibraryEmptyConfig =
     when (mediaKind) {
-        MediaKind.MOVIE -> LibraryEmptyConfig("bi-film", "movies", "AnyStream finds their posters and details.")
+        MediaKind.MOVIE -> LibraryEmptyConfig("bi-film", "movies", "AnyStream adds the artwork and details.")
 
-        MediaKind.TV -> LibraryEmptyConfig("bi-tv", "shows", "AnyStream sorts the episodes into seasons and finds their pictures.")
+        MediaKind.TV -> LibraryEmptyConfig("bi-tv", "shows", "AnyStream organizes the episodes and adds artwork.")
 
-        MediaKind.MUSIC -> LibraryEmptyConfig("bi-music-note-beamed", "music", "AnyStream sorts it by artist and album.")
+        MediaKind.MUSIC -> LibraryEmptyConfig("bi-music-note-beamed", "music", "AnyStream organizes it by artist and album.")
 
         MediaKind.AUDIOBOOK -> LibraryEmptyConfig(
             icon = "bi-headphones",
             content = "audiobooks",
-            advice = "Use one file or one folder for each book, like Author/Series/Title.",
+            advice = "Use one file or folder per book, like Author/Series/Title.",
         )
 
-        MediaKind.BOOK -> LibraryEmptyConfig("bi-book", "books", "AnyStream sorts books and comics by author and series.")
+        MediaKind.BOOK -> LibraryEmptyConfig("bi-book", "books", "AnyStream organizes them by author and series.")
 
         else -> LibraryEmptyConfig("bi-folder2-open", mediaKind.libraryName.lowercase(), "Everything in it appears here.")
     }
@@ -393,7 +393,7 @@ internal fun LibraryEmpty(
             body = if (canConfigure) {
                 "Add a folder with ${config.content}. ${config.advice}"
             } else {
-                "Everything appears here as soon as somebody adds it to the server."
+                "New titles appear here once they're added to the server."
             },
             action = EmptyAction("Add a folder", icon = "bi-plus-lg") { router.navigate("/settings/library") }.takeIf { canConfigure },
         )

@@ -34,9 +34,9 @@ internal fun CinemaGroup() {
     val settings = rememberCinemaSettings(LocalAnyStreamClient.current.cinema) ?: return
     val toaster = LocalToaster.current
     LaunchedEffect(settings.hasFailedToSave) {
-        if (settings.hasFailedToSave) toaster.show("Your choice could not be saved", ToastLevel.Error)
+        if (settings.hasFailedToSave) toaster.show("Couldn't save your choice", ToastLevel.Error)
     }
-    SettingsGroup("Movies", hint = "On all your devices.") {
+    SettingsGroup("Movies", hint = "Applies to all your devices.") {
         // The browser keeps showing the choice that could not be saved.
         key(settings.hasFailedToSave) {
             SettingsToggleRow(

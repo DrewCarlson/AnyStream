@@ -96,7 +96,7 @@ internal fun RemoteControl(
     Column {
         Column(Modifier.padding(horizontal = 24.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text(player.fullTitle, style = MaterialTheme.typography.titleLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text("On ${device.name}", style = MaterialTheme.typography.bodyMedium, color = SecondaryLabelColor)
+            Text("Playing on ${device.name}", style = MaterialTheme.typography.bodyMedium, color = SecondaryLabelColor)
             var position by remember { mutableStateOf(player.position) }
             LaunchedEffect(player, receivedAt) {
                 while (true) {
@@ -273,7 +273,7 @@ internal fun RemotePlayerBar(
             Row(
                 modifier = Modifier
                     .weight(1f)
-                    .clickable(onClickLabel = "Control it", role = Role.Button, onClick = onOpen)
+                    .clickable(onClickLabel = "Open controls", role = Role.Button, onClick = onOpen)
                     .heightIn(min = 56.dp)
                     .padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),

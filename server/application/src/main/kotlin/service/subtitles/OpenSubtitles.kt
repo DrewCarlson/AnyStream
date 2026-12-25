@@ -97,7 +97,7 @@ class OpenSubtitles(
     private var login: Login? = null
 
     override suspend fun findProblem(): String? =
-        "To find subtitles, an administrator has to enter an API key of OpenSubtitles.com in Settings > Integrations.".takeIf {
+        "To find subtitles, an administrator needs to add an OpenSubtitles.com API key in Settings > Integrations.".takeIf {
             findKey().isEmpty()
         }
 
@@ -131,7 +131,7 @@ class OpenSubtitles(
     }
 
     override suspend fun download(fileId: String): ByteArray {
-        val number = fileId.toLongOrNull() ?: throw SubtitleProviderException("This subtitle doesn't exist anymore.")
+        val number = fileId.toLongOrNull() ?: throw SubtitleProviderException("These subtitles are no longer available.")
 
         suspend fun request(token: String?) =
             send("download", expects = setOf(HttpStatusCode.Unauthorized)) {
@@ -149,7 +149,7 @@ class OpenSubtitles(
         var response = request(token)
         if (token != null && response.status == HttpStatusCode.Unauthorized) response = request(findToken(rejected = token))
         if (!response.status.isSuccess()) throw response.toException()
-        val link = decode<Download>(response).link ?: throw SubtitleProviderException("OpenSubtitles didn't send the subtitle.")
+        val link = decode<Download>(response).link ?: throw SubtitleProviderException("OpenSubtitles didn't send any subtitles.")
         return readFile(link)
     }
 
@@ -159,7 +159,7 @@ class OpenSubtitles(
             http.prepareGet(link) { header(HttpHeaders.UserAgent, USER_AGENT) }.execute { response ->
                 if (!response.status.isSuccess()) throw response.toException()
                 val content = response.bodyAsChannel().readRemaining(MAX_SIZE + 1).readByteArray()
-                if (content.size > MAX_SIZE) throw SubtitleProviderException("The file is too large for a subtitle.")
+                if (content.size > MAX_SIZE) throw SubtitleProviderException("The file is too large to be a subtitle file.")
                 content
             }
         }
@@ -186,12 +186,12 @@ class OpenSubtitles(
             }
             if (!response.status.isSuccess()) {
                 throw SubtitleProviderException(
-                    "OpenSubtitles rejects the user name or the password in Settings > Integrations.",
+                    "OpenSubtitles rejected the username or password in Settings > Integrations.",
                     isLimit = true,
                 )
             }
             val token = decode<LoginResult>(response).token
-                ?: throw SubtitleProviderException("OpenSubtitles didn't accept the login.", isLimit = true)
+                ?: throw SubtitleProviderException("Couldn't sign in to OpenSubtitles.", isLimit = true)
             login = Login(user, password, token)
             token
         }
@@ -222,44 +222,44 @@ class OpenSubtitles(
         try {
             withTimeout(TIMEOUT) { block() }
         } catch (e: TimeoutCancellationException) {
-            throw SubtitleProviderException("OpenSubtitles took too long to answer. Try again later.", isLimit = true, e)
+            throw SubtitleProviderException("OpenSubtitles took too long to respond. Try again later.", isLimit = true, e)
         } catch (e: CancellationException) {
             throw e
         } catch (e: SubtitleProviderException) {
             throw e
         } catch (e: Exception) {
-            throw SubtitleProviderException("The server can't reach OpenSubtitles. Try again later.", isLimit = true, e)
+            throw SubtitleProviderException("Couldn't reach OpenSubtitles. Try again later.", isLimit = true, e)
         }
 
     private suspend fun HttpResponse.toException(): SubtitleProviderException {
         val failure = runCatching { json.decodeFromString<Failure>(bodyAsText()) }.getOrNull()
         return when (status.value) {
             401, 403 -> {
-                SubtitleProviderException("OpenSubtitles rejects the API key in Settings > Integrations.", isLimit = true)
+                SubtitleProviderException("OpenSubtitles rejected the API key in Settings > Integrations.", isLimit = true)
             }
 
             406 -> {
-                val reset = failure?.resetTime?.let { " More are possible in $it." }.orEmpty()
+                val reset = failure?.resetTime?.let { " Try again in $it." }.orEmpty()
                 SubtitleProviderException(
-                    "No more subtitles can be downloaded today, the limit of OpenSubtitles is reached.$reset",
+                    "You've reached today's download limit on OpenSubtitles.$reset",
                     isLimit = true,
                 )
             }
 
             429 -> {
-                SubtitleProviderException("OpenSubtitles got too many requests. Try again in a minute.", isLimit = true)
+                SubtitleProviderException("OpenSubtitles received too many requests. Try again in a minute.", isLimit = true)
             }
 
             404, 410 -> {
-                SubtitleProviderException("This subtitle doesn't exist anymore.")
+                SubtitleProviderException("These subtitles are no longer available.")
             }
 
             in 500..599 -> {
-                SubtitleProviderException("OpenSubtitles doesn't work at the moment. Try again later.", isLimit = true)
+                SubtitleProviderException("OpenSubtitles is currently unavailable. Try again later.", isLimit = true)
             }
 
             else -> {
-                SubtitleProviderException("OpenSubtitles couldn't answer the request (error ${status.value}).")
+                SubtitleProviderException("OpenSubtitles returned an error (${status.value}).")
             }
         }
     }
@@ -269,9 +269,9 @@ class OpenSubtitles(
         return try {
             json.decodeFromString<T>(text)
         } catch (e: SerializationException) {
-            throw SubtitleProviderException("The answer of OpenSubtitles can't be read. Try again later.", cause = e)
+            throw SubtitleProviderException("OpenSubtitles sent an unexpected response. Try again later.", cause = e)
         } catch (e: IllegalArgumentException) {
-            throw SubtitleProviderException("The answer of OpenSubtitles can't be read. Try again later.", cause = e)
+            throw SubtitleProviderException("OpenSubtitles sent an unexpected response. Try again later.", cause = e)
         }
     }
 

@@ -50,6 +50,7 @@ import anystream.ui.components.RoundIconButton
 import anystream.ui.components.ScreenHeader
 import anystream.ui.components.StatusScreen
 import anystream.ui.theme.Space
+import anystream.ui.util.bottomInset
 import anystream.ui.util.listWidth
 
 /** Which rows the home screen has, and in which order. Every change is applied at once. */
@@ -65,7 +66,7 @@ internal fun HomeSettingsScreen(
                 if (model is HomeSettingsScreenModel.Loaded) {
                     RoundIconButton(
                         icon = Icons.Rounded.RestartAlt,
-                        label = "Reset to default",
+                        label = "Restore defaults",
                         onClick = { model.onReset?.invoke() },
                         isFilled = false,
                         isEnabled = model.onReset != null,
@@ -80,7 +81,7 @@ internal fun HomeSettingsScreen(
             }
         }
         if (model is HomeSettingsScreenModel.Loaded) {
-            MessageBar(model.message, model.onMessageShown, Modifier.align(Alignment.BottomCenter))
+            MessageBar(model.message, model.onMessageShown, Modifier.align(Alignment.BottomCenter).bottomInset())
         }
     }
 }
@@ -98,6 +99,7 @@ private fun HomeRows(
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .listWidth()
+            .bottomInset()
             .padding(bottom = Space.m),
     ) {
         SettingsGroup(title = "Rows", description = "Your home screen looks the same on all your devices.") {

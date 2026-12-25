@@ -5,11 +5,11 @@
   "apiVersion": 1,
   "main": "anystream.plugin.example.ExamplePlugin",
   "author": "AnyStream",
-  "description": "Shows what plugins can do: titles from text files, subtitles from a folder, and a log of what is watched.",
+  "description": "Shows what plugins can do: metadata from text files, subtitles from a folder, and a watch log.",
   "settings": [ {
     "key": "subtitleFolder",
-    "title": "Folder with subtitles",
-    "description": "A path on the server with files like Movie.eng.srt for the video Movie.mkv."
+    "title": "Subtitle folder",
+    "description": "A folder on the server with files like Movie.eng.srt for the video Movie.mkv."
   }, {
     "key": "keptDays",
     "title": "Days to keep the log",

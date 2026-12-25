@@ -62,7 +62,7 @@ internal fun ViewingTimeDialog(model: ViewingTimeModel) {
     AlertDialog(
         onDismissRequest = model.onClose,
         modifier = Modifier.arrowKeys(),
-        title = { Text("Viewing time of ${model.name}") },
+        title = { Text("Viewing time for ${model.name}") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 model.failure?.let { SettingsMessage(it, isError = true) }
@@ -98,7 +98,7 @@ private fun ViewingTimeFields(
         if (viewingTime.minutesLeft != null) {
             Row(Modifier.fillMaxWidth().padding(vertical = Space.xs), horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
                 EXTRA_VIEWING_MINUTES.forEach { minutes ->
-                    OutlinedButton(onClick = { model.onExtend(minutes) }, enabled = model.canExtend) { Text("$minutes min more") }
+                    OutlinedButton(onClick = { model.onExtend(minutes) }, enabled = model.canExtend) { Text("+$minutes min") }
                 }
             }
         }
@@ -112,10 +112,10 @@ private fun ViewingTimeFields(
             )
             if (openDay == index) DayFields(day, isEnabled = !model.isBusy) { model.onDayChange(index, it) }
         }
-        if (model.canCopyMonday) ActionRow("Use Monday for all days", model.onCopyMonday)
-        SettingsMessage("The times are those of ${model.timeZone}. Music and audiobooks can always be played.")
+        if (model.canCopyMonday) ActionRow("Copy Monday to all days", model.onCopyMonday)
+        SettingsMessage("Times are in the ${model.timeZone} time zone. Music and audiobooks are always allowed.")
         model.pinHint?.let { SettingsMessage(it) }
-        model.otherTimeZone?.let { ActionRow("Use the time zone $it", model.onUseOtherTimeZone) }
+        model.otherTimeZone?.let { ActionRow("Use the $it time zone", model.onUseOtherTimeZone) }
     }
 }
 

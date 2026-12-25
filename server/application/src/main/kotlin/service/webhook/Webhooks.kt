@@ -68,9 +68,9 @@ internal const val WEBHOOK_FAILURE_LIMIT = 10
 private const val SECRET_BYTES = 32
 private const val PROBLEM_LENGTH_MAX = 300
 private const val HMAC = "HmacSHA256"
-private const val ADDRESS_NOT_FOUND = "The address was not found."
+private const val ADDRESS_NOT_FOUND = "Couldn't find the address."
 private val TIMEOUT = 10.seconds
-private val NO_ANSWER = "There was no answer within ${TIMEOUT.inWholeSeconds} seconds."
+private val NO_ANSWER = "No response within ${TIMEOUT.inWholeSeconds} seconds."
 
 /** Before each attempt. */
 private val WAITS = listOf(ZERO, 5.seconds, 30.seconds)
@@ -206,8 +206,8 @@ class Webhooks internal constructor(
                 }.execute { it.status }
             when {
                 status.isSuccess() -> null
-                status.value in 300..399 -> "The address redirects to another one, which isn't followed (${status.value})."
-                else -> "The answer was ${status.value}."
+                status.value in 300..399 -> "The address redirects (${status.value}). Enter the final address instead."
+                else -> "The receiver returned an error (${status.value})."
             }
         } catch (e: CancellationException) {
             currentCoroutineContext().ensureActive()

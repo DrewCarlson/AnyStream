@@ -15,21 +15,20 @@
 
 AnyStream is [free and open-source](https://en.wikipedia.org/wiki/Open-source_software) software that makes it easy to
 manage and stream your media library from anywhere, on any device.
-Once running, share access to your collection privately and securely with friends and family.
-Find missing and newly released content for your collection.
+Share your collection privately and securely with friends and family, and keep track of new episodes.
 
 <span style="font-size:18pt;font-weight:bold;">[Getting Started](installation/getting-started.md)</span>
 
 ## Features
 
-- **Your library**: movies, shows, [music](2-library-management.md#music), audiobooks, books and comics, with artwork,
-  cast, collections, extras and NFO files
-- **Playback**: the original file whenever the device can play it, otherwise only what it can't play is
-  [converted](6-streaming.md), with HLS or DASH, hardware encoders, HDR and automatic quality
-- **Subtitles and audio**: embedded, external and online subtitles in your own style, and tracks that are remembered per show
-- **Continue watching** on every device, skip intros and credits, ratings, watchlists, playlists and new episodes
-- **Apps** for Android, Android TV and iOS, and a web client, with [downloads](3-clients-and-mobile.md), watching together
+- **Your library**: movies, shows, [music](2-library-management.md#music), audiobooks, books, and comics, with artwork,
+  cast, collections, extras, and NFO files
+- **Playback**: the original file whenever your device supports it, and [transcoding](6-streaming.md) of only the parts it can't
+  play, with HLS or DASH, hardware acceleration, HDR, and automatic quality
+- **Subtitles and audio**: embedded, external, and online subtitles in your own style, with track choices remembered for each show
+- **Watching**: continue on any device, skip intros and credits, and use ratings, watchlists, playlists, and new episode alerts
+- **Apps** for Android, Android TV, and iOS, and a web client, with [downloads](3-clients-and-mobile.md), watching together,
   and control of other devices
-- **Your household**: profiles, age limits, libraries and limits per user, invites, two-step login and OIDC
+- **Your household**: profiles, age limits, library access and streaming limits for each user, invites, two-step login, and OIDC
 - **Open**: [import from Plex and Jellyfin](8-moving-from-plex-and-jellyfin.md),
-  [API keys and webhooks](8-api-and-webhooks.md), [plugins](9-plugins.md) and DLNA
+  [API keys and webhooks](8-api-and-webhooks.md), [plugins](9-plugins.md), and DLNA

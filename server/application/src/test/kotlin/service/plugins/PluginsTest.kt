@@ -152,7 +152,7 @@ class PluginsTest :
             file("copy.jar").writePlugin()
             val both = plugins.reload().plugins
             both.map { it.isRunning } shouldBe listOf(false, false)
-            both.forEach { it.problem.orEmpty() shouldContain "The same plugin" }
+            both.forEach { it.problem.orEmpty() shouldContain "Several files contain this plugin" }
             shouldThrow<PluginChangeException> { plugins.update(TEST_PLUGIN, ON) }
             plugins.update(TEST_PLUGIN, OFF)
             dao.find(TEST_PLUGIN)?.settings.orEmpty() shouldContain "s3cret"
@@ -233,7 +233,7 @@ class PluginsTest :
                 .shouldBeInstanceOf<WorkerOutcome.Failure.ParserFailure>()
             val moved = provider.fetch(RemoteId.parseOrThrow("$TEST_PLUGIN:movie:moved"))
             moved.shouldBeInstanceOf<WorkerOutcome.Failure.ProviderFailure>().cause?.message shouldBe
-                "The plugin Test doesn't work, see its state in the settings."
+                "The plugin Test failed. See Settings > Integrations."
             listOf("error", "cancelled", "wrong id").forEach { text ->
                 provider.search(query.copy(text = text)).shouldBeInstanceOf<WorkerOutcome.Failure.ProviderFailure>()
             }
@@ -241,7 +241,7 @@ class PluginsTest :
                 .single()
                 .lastFailure
                 ?.message
-                .orEmpty() shouldContain "The search for titles"
+                .orEmpty() shouldContain "Title search"
             // Neither the text of the plugin nor the one from the web is a picture, and other addresses are unknown.
             listOf("local:text", "https://image.invalid/a.jpg", "file:///etc/passwd").forEach { address ->
                 provider.fetchImageBytes(ProviderImageSource(address, ImageType.POSTER)).shouldBeInstanceOf<WorkerOutcome.Failure>()

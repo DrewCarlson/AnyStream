@@ -57,23 +57,23 @@ private const val START_HOUR = "prepared.start_hour"
 private const val END_HOUR = "prepared.end_hour"
 private const val MAX_GB = "prepared.max_gb"
 
-/** What the server converts, in advance and while somebody watches. */
+/** What the server transcodes, in advance and during playback. */
 @Composable
 fun ConversionSection() {
     val client = LocalAnyStreamClient.current
     val permissions by remember { client.user.permissions }.collectAsState(client.user.userPermissions())
     val canConfigure = Permission.check(Permission.ConfigureSystem, permissions.orEmpty())
     SettingsSection(
-        title = "Conversion",
-        subtitle = "Devices that can't play a video as it is get a converted one. Prepared versions save the server that work.",
+        title = "Transcoding",
+        subtitle = "The server transcodes videos your device can't play directly. Optimized versions are transcoded ahead of time.",
     ) {
         if (Permission.check(Permission.ManageCollection, permissions.orEmpty())) PreparedVersionOverview()
         if (canConfigure) {
-            SettingsGroup("When and how much is prepared") { PreparedVersionSettings() }
+            SettingsGroup("Optimization schedule") { PreparedVersionSettings() }
             val settings = rememberServerSettings()
-            LoadingState(settings.loaded, "The settings couldn't be loaded.")
+            LoadingState(settings.loaded, "Couldn't load your settings.")
             ServerSettingsGroup(settings, "Limits", "streaming.max_video_encodings", "downloads.max_gb")
-            SettingsLink("Graphics hardware", "/settings/conversion/hardware", hint = "What it can convert, and what it is used for")
+            SettingsLink("Hardware acceleration", "/settings/conversion/hardware", hint = "Your graphics cards and what they can transcode")
         }
     }
 }
@@ -115,7 +115,7 @@ private fun PreparedVersionOverview() {
         }
     }
 
-    LoadingState(loaded, "The prepared versions couldn't be loaded.")
+    LoadingState(loaded, "Couldn't load your optimized versions.")
     // The page from before is shown until the next one is there.
     val response = loaded.value ?: last ?: return
     LaunchedEffect(response) {
@@ -123,15 +123,15 @@ private fun PreparedVersionOverview() {
         if (response === loaded.value && page > 0 && response.versions.isEmpty()) page--
     }
     val space = response.maxBytes?.let { " of ${it.fileSize()}" }.orEmpty()
-    P { Text("${response.usedBytes.fileSize()}$space used. You can also prepare a single title on its page.") }
+    P { Text("${response.usedBytes.fileSize()}$space used. You can also optimize a single title from its page.") }
     response.waitingFor?.let { P { Text(it) } }
     UnwatchedOrder(response.qualities, isEnabled = !isChanging) { libraryId, quality ->
-        change("The versions couldn't be added") { orderedMessage(client.preparedVersions.orderUnwatched(quality, libraryId)) }
+        change("Couldn't add the versions. Try again.") { orderedMessage(client.preparedVersions.orderUnwatched(quality, libraryId)) }
     }
-    SettingsSubheading("Prepared versions")
+    SettingsSubheading("Optimized versions")
     SelectRow(
         label = "Show",
-        description = "They are updated when their original changes",
+        description = "Versions update when the original file changes",
         options = listOf(null to "All (${response.counts.values.sum()})") +
             PreparedVersionState.entries.map { it to "${it.label} (${response.counts[it.name] ?: 0})" },
         selected = state,
@@ -141,19 +141,19 @@ private fun PreparedVersionOverview() {
         page = 0
     }
     if (response.versions.isEmpty()) {
-        P({ classes("as-setting-hint", "mt-3") }) { Text(if (state == null) "Nothing has been prepared yet" else "None") }
+        P({ classes("as-setting-hint", "mt-3") }) { Text(if (state == null) "No optimized versions" else "None") }
     }
     PreparedVersionList(
         versions = remember(response) { response.toModels() },
         isEnabled = !isChanging,
         onRetry = { version ->
-            change("It couldn't be tried again") {
+            change("Couldn't retry the version. Try again.") {
                 client.preparedVersions.retry(version.id)
                 null
             }
         },
         onDelete = { version ->
-            change("The version couldn't be deleted") {
+            change("Couldn't delete the version. Try again.") {
                 client.preparedVersions.delete(version.id)
                 null
             }
@@ -168,8 +168,8 @@ private fun PreparedVersionOverview() {
         state?.takeIf { (response.counts[it.name] ?: 0) > 0 }?.let { shown ->
             val label = if (shown == PreparedVersionState.QUEUED) "Cancel all" else "Delete all"
             SettingsButton(label, isEnabled = !isChanging, isDangerous = true) {
-                if (window.confirm("${shown.deleteQuestion} The originals stay.")) {
-                    change("The versions couldn't be deleted") {
+                if (window.confirm("${shown.deleteQuestion} Your original files stay.")) {
+                    change("Couldn't delete the versions. Try again.") {
                         client.preparedVersions.deleteAll(shown)
                         null
                     }
@@ -192,23 +192,23 @@ private fun UnwatchedOrder(
     var chosenQuality by remember { mutableStateOf<VideoQuality?>(null) }
     val libraryId = libraries.find { it.id == chosenLibrary }?.id ?: libraries.firstOrNull()?.id ?: return
     val quality = chosenQuality ?: qualities.find { it.bitrate <= 8_000_000 } ?: qualities.firstOrNull() ?: return
-    SettingsSubheading("Everything you haven't watched")
+    SettingsSubheading("Optimize unwatched titles")
     SelectRow(
         label = "Library",
-        description = "Only what is there now, not what is added later",
+        description = "Titles you add later aren't included",
         options = libraries.map { it.id to it.name },
         selected = libraryId,
         isEnabled = isEnabled,
     ) { chosenLibrary = it }
     SelectRow(
         label = "Quality",
-        description = "Smaller videos keep their size",
+        description = "Videos below this quality keep their resolution",
         options = qualities.map { it to it.label },
         selected = quality,
         isEnabled = isEnabled,
     ) { chosenQuality = it }
     Div({ classes("mt-3") }) {
-        SettingsButton("Prepare", "Prepare everything unwatched", isEnabled) { onOrder(libraryId, quality) }
+        SettingsButton("Optimize", "Optimize all unwatched titles", isEnabled) { onOrder(libraryId, quality) }
     }
 }
 
@@ -239,7 +239,7 @@ private fun PreparedVersionSettings() {
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Throwable) {
-                toaster.show("The setting couldn't be saved", ToastLevel.Error)
+                toaster.show("Couldn't save the setting. Try again.", ToastLevel.Error)
             } finally {
                 isSaving = false
             }
@@ -247,7 +247,7 @@ private fun PreparedVersionSettings() {
         }
     }
 
-    LoadingState(loaded, "The settings couldn't be loaded.")
+    LoadingState(loaded, "Couldn't load your settings.")
     val values = loaded.value ?: return
     val hours = (0..23).map { "$it" to "${it.toString().padStart(2, '0')}:00" }
 
@@ -261,12 +261,12 @@ private fun PreparedVersionSettings() {
         val value = values.getValue(key)
         SelectRow(label, description, withCurrent(options, value), value, isEnabled = !isSaving) { save(key, it) }
     }
-    Row(START_HOUR, "Convert from", "In the time of the server. Choose the same hour twice for all day.", hours)
-    Row(END_HOUR, "Convert until", "What isn't finished then continues the next time.", hours)
+    Row(START_HOUR, "Start at", "In the server's time zone. Choose the same start and end time to run all day.", hours)
+    Row(END_HOUR, "Stop at", "Unfinished versions continue the next day.", hours)
     Row(
         key = MAX_GB,
-        label = "Space",
-        description = "Nothing more is converted when it is used up",
+        label = "Storage limit",
+        description = "Optimization stops when it's full",
         options = listOf(25, 50, 100, 250, 500, 1000, 2000).map { "$it" to "$it GB" } + ("0" to "No limit"),
     )
 }
@@ -281,8 +281,8 @@ private val PreparedVersionState.label: String
 
 private val PreparedVersionState.deleteQuestion: String
     get() = when (this) {
-        PreparedVersionState.QUEUED -> "Cancel everything that is queued?"
-        PreparedVersionState.READY -> "Delete all versions that are ready?"
-        PreparedVersionState.FAILED -> "Forget everything that failed?"
-        PreparedVersionState.UNNEEDED -> "Forget everything that isn't needed?"
+        PreparedVersionState.QUEUED -> "Cancel all queued versions?"
+        PreparedVersionState.READY -> "Delete all ready versions?"
+        PreparedVersionState.FAILED -> "Remove all failed versions?"
+        PreparedVersionState.UNNEEDED -> "Remove all versions that aren't needed?"
     }

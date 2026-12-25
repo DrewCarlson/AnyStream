@@ -30,7 +30,7 @@ import anystream.ui.components.icon
 internal fun EmptyLibrary(
     mediaKind: MediaKind,
     onRefresh: (() -> Unit)? = null,
-) = EmptyState("There is nothing in this library yet.", mediaKind.icon, actionLabel = "Refresh", onAction = onRefresh)
+) = EmptyState("There's nothing in this library yet.", mediaKind.icon, actionLabel = "Refresh", onAction = onRefresh)
 
 @Composable
 internal fun NoMatches(onClear: () -> Unit) =

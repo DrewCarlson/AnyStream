@@ -85,7 +85,11 @@ class PlayerTracks(
 
         /** Why [canShow] is false. */
         val missingSubtitlesNote: String
-            get() = if (isEncodingForbidden) "Your account can't show image subtitles" else "Image subtitles are not supported yet"
+            get() = if (isEncodingForbidden) {
+                "Image-based subtitles aren't available for your account"
+            } else {
+                "Image-based subtitles aren't supported yet"
+            }
     }
 
     enum class SubtitleStatus { LOADING, READY, FAILED }

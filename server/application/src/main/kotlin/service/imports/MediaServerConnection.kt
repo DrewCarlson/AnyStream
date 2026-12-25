@@ -100,7 +100,7 @@ internal class MediaServerConnection(
             remoteJson.decodeFromString(answer, text)
         } catch (e: SerializationException) {
             logger.debug("Unexpected answer to {}", path, e)
-            throw ImportException("The answer of the server can't be read. Check its address and whether the type is right.")
+            throw ImportException("The server sent an unexpected response. Check the address and the server type.")
         }
     }
 
@@ -113,7 +113,7 @@ internal class MediaServerConnection(
         } catch (e: CancellationException) {
             currentCoroutineContext().ensureActive()
             // Only the request was cancelled, as it took too long.
-            throw ImportException("The server takes too long to answer.")
+            throw ImportException("The server took too long to respond. Try again later.")
         } catch (e: SSLException) {
             throw insecure(path, e)
         } catch (e: GeneralSecurityException) {
@@ -129,7 +129,7 @@ internal class MediaServerConnection(
         cause: Exception,
     ): ImportException {
         logger.warn("No secure connection for {}", path, cause)
-        return ImportException("There is no secure connection to the server, its certificate has to be valid for this address.")
+        return ImportException("Couldn't connect securely. The server's certificate must be valid for this address.")
     }
 
     private fun unreachable(
@@ -137,25 +137,25 @@ internal class MediaServerConnection(
         cause: Exception,
     ): ImportException {
         logger.warn("No answer to {}", path, cause)
-        return ImportException("The server can't be reached or doesn't answer.")
+        return ImportException("Couldn't reach the server. Check the address and that the server is running.")
     }
 
     private fun HttpResponse.requireSuccess() {
         if (status.isSuccess()) return
         val message = when (status) {
             HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden -> {
-                "The server refuses the token. Plex needs the one of the owner, and Jellyfin an API key."
+                "The server rejected the token. Use the owner's token for Plex, or an API key for Jellyfin."
             }
 
             HttpStatusCode.ServiceUnavailable -> {
-                "The server isn't ready yet, try again later."
+                "The server isn't ready yet. Try again later."
             }
 
             else -> {
                 if (status.value in 300..399) {
-                    "The server redirects to ${findRedirect()}, which is not followed. Enter the address without redirects."
+                    "The server redirects to ${findRedirect()}. Enter the final address instead."
                 } else {
-                    "The server answers with an error (${status.value}). Check its address."
+                    "The server returned an error (${status.value}). Check the address."
                 }
             }
         }
@@ -181,9 +181,9 @@ internal fun parseAddress(address: String): String {
         url.user == null &&
         url.password == null &&
         text.none { it == '?' || it == '#' || it.isWhitespace() }
-    if (!isUsable) throw ImportException("Enter the address of the server like http://192.168.1.10:32400.")
+    if (!isUsable) throw ImportException("Enter a server address like http://192.168.1.10:32400.")
     return text
 }
 
 internal fun parseToken(token: String): String =
-    token.trim().takeIf(TOKEN::matches) ?: throw ImportException("Enter the token of the server, without anything around it.")
+    token.trim().takeIf(TOKEN::matches) ?: throw ImportException("Enter only the token, without quotes or spaces.")

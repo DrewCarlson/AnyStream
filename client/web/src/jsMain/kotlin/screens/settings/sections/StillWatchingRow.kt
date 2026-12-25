@@ -30,8 +30,8 @@ internal fun StillWatchingRow() {
     val preferences = LocalAnyStreamClient.current.playbackPreferences
     var isOn by remember { mutableStateOf(preferences.asksIfStillWatching) }
     SettingsToggleRow(
-        label = "Ask if you are still watching",
-        description = "After several episodes and two hours without any input",
+        label = "Ask if you're still watching",
+        description = "After several episodes and two hours without activity",
         checked = isOn,
         onCheckedChange = {
             preferences.asksIfStillWatching = it

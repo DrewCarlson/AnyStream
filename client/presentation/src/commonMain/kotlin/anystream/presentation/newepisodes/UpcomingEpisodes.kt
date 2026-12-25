@@ -25,15 +25,15 @@ import kotlinx.datetime.TimeZoneContext
 import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Instant
 
-/** Like "S1 · E1 · Pilot · First of the season". */
+/** Like "S1 · E1 · Pilot · Season premiere". */
 val UpcomingEpisode.details: String
     get() = listOfNotNull(
         season?.let { "S$it" },
         episode?.let { "E$it" },
         title.ifEmpty { null },
         when {
-            isSeasonStart -> "First of the season"
-            isSeasonEnd -> "Last of the season"
+            isSeasonStart -> "Season premiere"
+            isSeasonEnd -> "Season finale"
             else -> null
         },
     ).joinToString(" · ")

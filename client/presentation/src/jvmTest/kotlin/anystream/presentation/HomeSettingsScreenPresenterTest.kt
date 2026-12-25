@@ -66,7 +66,7 @@ class HomeSettingsScreenPresenterTest :
             val presenter = HomeSettingsScreenPresenter(server.client())
             present({ presenter.model(HomeSettingsScreenProps) }) { models ->
                 val failed = models.awaitModel<HomeSettingsScreenModel.LoadingFailed>()
-                failed.message shouldBe "This server can't change the home screen yet."
+                failed.message shouldBe "Update your server to customize your home screen."
                 failed.onRetry.shouldBeNull()
             }
         }

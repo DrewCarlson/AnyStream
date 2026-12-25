@@ -82,7 +82,7 @@ internal fun produceMusicMix(client: AnyStreamClient): MusicMixModel {
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Throwable) {
-                        message = "Couldn't make a mix. Try again."
+                        message = "Couldn't create a mix. Try again."
                     } finally {
                         isLoading = false
                     }
@@ -96,7 +96,7 @@ internal fun produceMusicMix(client: AnyStreamClient): MusicMixModel {
 
 /** Lets the user forget what they have listened to. */
 data class ListensRemoval(
-    val status: String = "Removes what you played recently and most from your music libraries",
+    val status: String = "Resets your recently played and most played music",
     val onRemove: () -> Unit = {},
 )
 
@@ -110,7 +110,7 @@ fun rememberListensRemoval(listens: MusicListensApiClient): ListensRemoval {
                 status = try {
                     // Leaving the screen must not keep what the user wanted to hide.
                     withContext(NonCancellable) { listens.deleteListens() }
-                    "Your listening history is empty now"
+                    "Listening history cleared"
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Throwable) {

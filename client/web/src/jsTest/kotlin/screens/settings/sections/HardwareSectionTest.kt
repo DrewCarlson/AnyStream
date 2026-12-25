@@ -122,7 +122,7 @@ class HardwareSectionTest {
                     json.encodeToString(SettingView("hardware.$key", value, "", "", "", "", "", "", null, 0))
             }
             composition = renderComposable(root) { FakeApp(server.client, FakeRouter()) { HardwareSection() } }
-            waitUntil { "film.mkv" in text() && "Use the graphics hardware" in text() }
+            waitUntil { "film.mkv" in text() && "Use hardware acceleration" in text() }
             block()
         }
 
@@ -133,13 +133,13 @@ class HardwareSectionTest {
     @Test
     fun devicesTellWhatTheyDo() =
         check {
-            assertContains(text(), "Converts 2 videos of at most 8 · 25% busy")
-            assertContains(text(), "Also does: scaling")
-            assertContains(text(), "Left to the processor: deinterlacing, HDR to SDR, drawing subtitles")
+            assertContains(text(), "Transcoding 2 videos of 8 max · 25% busy")
+            assertContains(text(), "Also handles: Scaling")
+            assertContains(text(), "Handled by the CPU: Deinterlacing, tone mapping, subtitles")
             assertContains(text(), "The server may not use it.")
-            assertContains(text(), "Not done by this hardware for now: HDR to SDR")
+            assertContains(text(), "Turned off for now: Tone mapping")
             assertFalse("No such filter" in text())
-            button("What doesn't work (1)").click()
+            button("Unsupported features (1)").click()
             waitUntil { "No such filter" in text() }
             assertContains(text(), "No such filter")
         }
@@ -152,7 +152,7 @@ class HardwareSectionTest {
             button("Check again").click()
             waitUntil { "Checking…" in text() }
             assertContains(server.requests, "POST $PATH/detect")
-            assertContains(text(), "Finding out what the hardware can do")
+            assertContains(text(), "Checking your hardware")
         }
 
     @Test
@@ -187,12 +187,12 @@ class HardwareSectionTest {
     }
 
     @Test
-    fun theSummaryTellsWhyTheProcessorConverts() {
+    fun theSummaryTellsWhyTheCpuTranscodes() {
         assertEquals(null, status().summary(isTurnedOn = true))
-        assertContains(status(devices = listOf(broken)).summary(isTurnedOn = true).orEmpty(), "no hardware was found")
-        assertContains(status(isEnabled = false).summary(isTurnedOn = true).orEmpty(), "configuration of the server")
-        assertContains(status(isEnabled = false).summary(isTurnedOn = false).orEmpty(), "turned off below")
-        assertContains(status(ffmpegVersion = null).summary(isTurnedOn = true).orEmpty(), "FFmpeg can't be started")
-        assertEquals("The hardware had too many videos at once", failure(emptySet()).consequence())
+        assertContains(status(devices = listOf(broken)).summary(isTurnedOn = true).orEmpty(), "No supported graphics hardware found")
+        assertContains(status(isEnabled = false).summary(isTurnedOn = true).orEmpty(), "server configuration")
+        assertContains(status(isEnabled = false).summary(isTurnedOn = false).orEmpty(), "Hardware acceleration is off.")
+        assertContains(status(ffmpegVersion = null).summary(isTurnedOn = true).orEmpty(), "FFmpeg didn't start")
+        assertEquals("The hardware was transcoding too many videos", failure(emptySet()).consequence())
     }
 }

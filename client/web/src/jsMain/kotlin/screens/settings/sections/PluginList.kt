@@ -45,8 +45,8 @@ import org.jetbrains.compose.web.attributes.selected
 import org.jetbrains.compose.web.dom.*
 
 private const val WARNING =
-    "A plugin has all rights of the server: it can read, change and delete your files, see all users and send " +
-        "anything to the internet. Only use plugins from people you trust."
+    "Plugins have full access to your server. They can read, change and delete your files, see all users and send " +
+        "data to the internet. Only use plugins from people you trust."
 
 /** Turns plugins on and off that are already on the server. They can't be added here on purpose. */
 @Composable
@@ -86,19 +86,19 @@ internal fun PluginList() {
         name: String,
         body: PluginBody,
         onSaved: () -> Unit = {},
-    ) = change("$name couldn't be changed") {
+    ) = change("Couldn't change $name") {
         val problem = client.admin.updatePlugin(id, body).problem
         onSaved()
-        if (body.isEnabled && problem != null) toaster.show("$name doesn't run", ToastLevel.Warning, problem)
+        if (body.isEnabled && problem != null) toaster.show("$name isn't running", ToastLevel.Warning, problem)
     }
 
     FormMessage(WARNING, isError = false)
-    LoadingState(plugins, "The plugins couldn't be loaded.")
+    LoadingState(plugins, "Couldn't load the plugins.")
     val response = plugins.value ?: return
     P {
-        Text("Put the .jar file of a plugin into the folder ")
+        Text("Put a plugin's .jar file in the folder ")
         Code { Text(response.folder) }
-        Text(" on the server and look for plugins. It does nothing until you turn it on.")
+        Text(" on the server, then check for plugins. New plugins stay off until you turn them on.")
     }
     response.problem?.let { FormMessage(it, isError = true) }
     if (response.plugins.isNotEmpty()) {
@@ -123,8 +123,8 @@ internal fun PluginList() {
             }
         }
     }
-    SettingsButton(if (isBusy) "Working…" else "Look for plugins", isEnabled = !isBusy) {
-        change("The server couldn't look for plugins") { client.admin.reloadPlugins() }
+    SettingsButton(if (isBusy) "Working…" else "Check for plugins", isEnabled = !isBusy) {
+        change("Couldn't check for plugins") { client.admin.reloadPlugins() }
     }
     val plugin = response.plugins.firstOrNull { it.id != null && it.id == edited } ?: return
     val id = plugin.id ?: return
@@ -171,7 +171,7 @@ private fun PluginRow(
     ) {
         if (id != null) {
             if (plugin.isUsable && plugin.settings.isNotEmpty()) {
-                SettingsButton("Settings", "Settings of ${plugin.name}", isEnabled, onClick = onEdit)
+                SettingsButton("Settings", "Settings for ${plugin.name}", isEnabled, onClick = onEdit)
             }
             if (plugin.isEnabled || plugin.isUsable) {
                 val action = if (plugin.isEnabled) "Turn off" else "Turn on"
@@ -192,7 +192,7 @@ private fun PluginForm(
     val changes = remember { mutableStateMapOf<String, String>() }
     Form(attrs = {
         classes("mt-3")
-        attr("aria-label", "Settings of ${plugin.name}")
+        attr("aria-label", "Settings for ${plugin.name}")
         onSubmit {
             it.preventDefault()
             if (!isBusy) onSave(changes.toMap())
@@ -235,7 +235,7 @@ private fun PluginField(
                     onChange { onValue(it.value.orEmpty()) }
                 }) {
                     (listOf(current) + setting.choices).distinct().forEach { choice ->
-                        Option(choice, { if (choice == current) selected() }) { Text(choice.ifEmpty { "Not chosen" }) }
+                        Option(choice, { if (choice == current) selected() }) { Text(choice.ifEmpty { "Not set" }) }
                     }
                 }
             }
@@ -246,7 +246,7 @@ private fun PluginField(
                     attr("autocomplete", "new-password")
                     value(current)
                     if (setting.hasValue) {
-                        placeholder(if (changed == null) "Saved, enter another one to replace it" else "Is removed when you save")
+                        placeholder(if (changed == null) "Saved. Enter a new one to replace it." else "Will be removed when you save")
                     }
                     classes("form-control", "mt-1")
                     onInput { onValue(it.value) }

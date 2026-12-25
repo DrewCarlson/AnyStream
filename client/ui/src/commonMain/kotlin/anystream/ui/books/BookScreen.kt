@@ -61,7 +61,6 @@ import anystream.ui.components.MessageBar
 import anystream.ui.components.POSTER_ASPECT_RATIO
 import anystream.ui.components.RoundIconButton
 import anystream.ui.components.SectionHeader
-import anystream.ui.components.navigationBarHeight
 import anystream.ui.media.SecondaryTextColor
 import anystream.ui.media.contentWidth
 import anystream.ui.music.CoverHeader
@@ -71,6 +70,7 @@ import anystream.ui.music.HeaderLink
 import anystream.ui.music.MusicDetails
 import anystream.ui.theme.Space
 import anystream.ui.util.keepsFocus
+import anystream.ui.util.navigationBarHeight
 import anystream.ui.util.screenEndMargin
 import anystream.ui.util.screenMargin
 import anystream.ui.util.scrollsWithKeys
@@ -118,7 +118,7 @@ internal fun BookScreen(
                 }
                 aboutAuthors(content.aboutAuthors, content.detailsUrl)
                 if (content.series.size > 1) {
-                    item(key = "series") { SectionHeader("More of ${content.book.series.orEmpty()}") }
+                    item(key = "series") { SectionHeader("More in ${content.book.series.orEmpty()}") }
                     item(key = "series books") {
                         val size = windowSize
                         LazyRow(

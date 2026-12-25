@@ -87,7 +87,7 @@ val Float.speedLabel: String
         return if (fraction.isEmpty()) "${hundredths / 100}×" else "${hundredths / 100}.$fraction×"
     }
 
-val SleepTime.audiobookLabel: String get() = if (this == SleepTime.END) "At the end of the chapter" else label
+val SleepTime.audiobookLabel: String get() = if (this == SleepTime.END) "End of chapter" else label
 
 /** Pauses a book at the end of the chapter in which the user chose it. */
 class ChapterSleep(

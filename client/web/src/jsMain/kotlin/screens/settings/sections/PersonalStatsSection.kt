@@ -54,11 +54,11 @@ fun PersonalStatsSection() {
     val presenter = remember(client) { StatsScreenPresenter(client) }
     val model = presenter.model(remember { StatsScreenProps(zoneId = browserZoneId()) })
     val stats = model.stats
-    SettingsSection(title = "Statistics", subtitle = "What you watched, from your history. Only you can see this page.") {
+    SettingsSection(title = "Statistics", subtitle = "Based on your history. Only you can see this page.") {
         PeriodSelect(model)
         when {
             stats == null && model.hasFailed -> {
-                FormMessage("Your statistics couldn't be loaded.", isError = true)
+                FormMessage("Couldn't load your statistics.", isError = true)
                 SettingsButton("Try again", onClick = model.onRetry)
             }
 
@@ -67,7 +67,7 @@ fun PersonalStatsSection() {
             }
 
             stats.watched == Duration.ZERO -> {
-                P { Text("You watched nothing in this time.") }
+                P { Text("You didn't watch anything during this period.") }
             }
 
             else -> {

@@ -234,7 +234,7 @@ internal fun SearchScreen(
             }
 
             is State.NoResults -> EmptyState(
-                message = "Nothing found for \"${state.query}\".",
+                message = "No results for \"${state.query}\".",
                 icon = Icons.Rounded.SearchOff,
                 actionLabel = "Clear search",
                 onAction = ::clearQuery,

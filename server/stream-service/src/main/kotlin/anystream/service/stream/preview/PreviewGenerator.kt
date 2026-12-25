@@ -85,7 +85,7 @@ class PreviewGenerator(
         mediaFile: Path,
         target: Path,
     ) {
-        val info = probe.probeInBackground(mediaFile, ffmpeg) ?: throw PreviewException("The file can't be read")
+        val info = probe.probeInBackground(mediaFile, ffmpeg) ?: throw PreviewException("Couldn't read the file")
         val video = info.video ?: throw PreviewException("The file has no video")
         withContext(IO) {
             val directory = target.resolveSibling("${target.name}.frames")
@@ -93,7 +93,7 @@ class PreviewGenerator(
             directory.deleteRecursively()
             directory.createDirectories()
             try {
-                if (directory.fileStore().usableSpace < MIN_FREE_SPACE) throw IOException("Not enough space in ${target.parent}")
+                if (directory.fileStore().usableSpace < MIN_FREE_SPACE) throw IOException("Not enough free space in ${target.parent}")
                 val input = info.discScript ?: mediaFile
                 val decoder = hardware.findDecoder(video)
                 val hardwareResult = if (decoder.isEmpty()) {
@@ -111,7 +111,7 @@ class PreviewGenerator(
                     .sortedBy { it.name }
                 // Without enough keyframes the same picture would be shown for most of the video.
                 if (frames.isEmpty() || frames.size < (info.runtime / INTERVAL).toInt() / 2) {
-                    throw PreviewException("Only ${frames.size} pictures were found")
+                    throw PreviewException("Only ${frames.size} images were created")
                 }
                 writeBifFile(target, frames, INTERVAL)
             } finally {

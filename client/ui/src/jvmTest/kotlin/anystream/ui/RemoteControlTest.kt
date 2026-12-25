@@ -244,7 +244,7 @@ class RemoteControlTest :
                     screen.press(Key.DirectionCenter)
                     model = model.copy(isSwitching = true)
                     screen.advance(500.milliseconds)
-                    model = model.copy(isSwitching = false, pinPrompt = model.pinPrompt?.copy(error = "The PIN is wrong."))
+                    model = model.copy(isSwitching = false, pinPrompt = model.pinPrompt?.copy(error = "Incorrect PIN."))
                     screen.advance(500.milliseconds)
                     (SemanticsProperties.EditableText in screen.focusedNode.shouldNotBeNull().config) shouldBe true
                 }

@@ -241,9 +241,9 @@ class PreparedVersionSchedulerTest :
             setSetting("start_hour", 22)
             setSetting("end_hour", 6)
             runScheduler { scheduler ->
-                eventually(5.seconds) { scheduler.waitingFor.shouldNotBeNull() shouldContain "somebody watches" }
+                eventually(5.seconds) { scheduler.waitingFor.shouldNotBeNull() shouldContain "Waiting for a stream" }
                 isEncoding = false
-                eventually(5.seconds) { scheduler.waitingFor shouldBe "Waits until 22:00." }
+                eventually(5.seconds) { scheduler.waitingFor shouldBe "Waiting until 22:00." }
                 converted.shouldBeEmpty()
                 hour = 3
                 eventually(5.seconds) { isReady("a.mkv") shouldBe true }
@@ -254,7 +254,7 @@ class PreparedVersionSchedulerTest :
             dao.order(listOf(addVideo("a.mkv")), quality)
             work.isConvertingDownload = true
             runScheduler { scheduler ->
-                eventually(5.seconds) { scheduler.waitingFor shouldBe "Waits while a download is converted." }
+                eventually(5.seconds) { scheduler.waitingFor shouldBe "Waiting for a download to finish transcoding." }
                 converted.shouldBeEmpty()
                 work.isConvertingDownload = false
                 eventually(5.seconds) { isReady("a.mkv") shouldBe true }
@@ -292,7 +292,7 @@ class PreparedVersionSchedulerTest :
                 scheduler.order(listOf(first), quality)
                 eventually(5.seconds) { isReady("first.mkv") shouldBe true }
                 scheduler.order(listOf(second), quality)
-                eventually(5.seconds) { scheduler.waitingFor.shouldNotBeNull() shouldContain "used up" }
+                eventually(5.seconds) { scheduler.waitingFor.shouldNotBeNull() shouldContain "storage limit" }
                 scheduler.delete(idOf("first.mkv")) shouldBe true
                 eventually(5.seconds) { isReady("second.mkv") shouldBe true }
             }

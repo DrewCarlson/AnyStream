@@ -108,7 +108,7 @@ class PodcastPlayback(
         val episodeId = MetadataId(mediaLinkId.value)
         val audio = dao.findAudio(userId, episodeId, userAccessDao.findAccess(userSession)) ?: return false
         if (request.failedMethod != null) {
-            socket.close(CloseReason(CloseReason.Codes.INTERNAL_ERROR, "This episode can't be played"))
+            socket.close(CloseReason(CloseReason.Codes.INTERNAL_ERROR, "Couldn't play this episode"))
             return true
         }
         val token = ObjectId.next() + ObjectId.next()

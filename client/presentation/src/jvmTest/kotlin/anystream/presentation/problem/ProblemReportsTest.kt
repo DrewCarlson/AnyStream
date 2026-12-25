@@ -133,7 +133,7 @@ class ProblemReportsTest :
                 models
                     .awaitModel<ProblemReportsScreenModel> { it.failure != null && !it.isLoading }
                     .failure
-                    .shouldNotBeNull() shouldContain "doesn't support"
+                    .shouldNotBeNull() shouldContain "Update your server"
             }
         }
 

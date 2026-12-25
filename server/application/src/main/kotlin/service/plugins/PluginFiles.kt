@@ -74,7 +74,7 @@ internal class PluginFiles(
                     null
                 } catch (e: IOException) {
                     logger.warn("The plugin {} can't be read", file, e)
-                    PluginFile(file.name, hash = "", copy = file, manifest = null, problem = "The file can't be read: $e")
+                    PluginFile(file.name, hash = "", copy = file, manifest = null, problem = "Couldn't read the file: $e")
                 }
             }
     }

@@ -68,7 +68,7 @@ fun PersonScreen(id: TagId) {
 
             PersonState.NotFound -> MediaPageError(
                 title = "This person isn't available",
-                message = "Nothing in your library is with this person.",
+                message = "No titles in your library feature this person.",
                 onRetry = null,
             )
 
@@ -101,7 +101,7 @@ private fun PersonPage(
         }
         Div({ classes("as-person-titles") }) {
             if (response.movies.isEmpty() && response.tvShows.isEmpty()) {
-                EmptyState("bi-film", "Nothing with ${response.person.name} in your library")
+                EmptyState("bi-film", "No titles with ${response.person.name} in your library")
             }
             if (response.movies.isNotEmpty()) {
                 SectionHeader("Movies")

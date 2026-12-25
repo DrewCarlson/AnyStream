@@ -72,7 +72,7 @@ class TwoStepPresenterTest :
 
                 await { it.twoStep.state == TwoStepState.Off }.onStartSetup("wrong")
                 val refused = await { it.twoStep.error != null }
-                refused.error shouldBe "The password is wrong."
+                refused.error shouldBe "Incorrect password."
                 refused.state shouldBe TwoStepState.Off
 
                 server.accept(SETUP, json.encodeToString(TwoStepSetup("ABC", "otpauth://totp")))
@@ -117,7 +117,7 @@ class TwoStepPresenterTest :
                     .onConfirmSetup("123456")
                 models
                     .awaitModel<AccountScreenModel> { it.twoStep.state == TwoStepState.Off && it.twoStep.error != null }
-                    .twoStep.error shouldBe "That took too long. Start again and remove the old entry from your app."
+                    .twoStep.error shouldBe "Setup timed out. Remove the old entry from your authenticator app and start again."
             }
         }
 
@@ -139,7 +139,7 @@ class TwoStepPresenterTest :
                 answer.complete("")
                 models
                     .awaitModel<AccountScreenModel> { it.twoStep.error != null && !it.twoStep.isBusy }
-                    .twoStep.error shouldBe "Two-step login could not be changed."
+                    .twoStep.error shouldBe "Couldn't update two-step login. Try again."
             }
             server.requests.count { it.method == HttpMethod.Post } shouldBe 1
         }

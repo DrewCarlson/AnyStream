@@ -266,7 +266,7 @@ class AccountScreensTest {
                     .single()
                     .textContent
                     .orEmpty(),
-                "2 videos at a time · up to 8 Mbps · no converting",
+                "2 videos at a time · up to 8 Mbps · no transcoding",
             )
         }
 
@@ -274,7 +274,7 @@ class AccountScreensTest {
     fun limitsAreShownWhileTheyApply() =
         checkUsers(limits = ContentAccess(setOf(libraries.last().id), maxAge = 12)) {
             val (me, viewer) = root.all("details summary").map { it.textContent.orEmpty() }
-            assertContains(viewer, "Up to 12 years · Shows")
+            assertContains(viewer, "Up to age 12 · Shows")
             assertFalse("12" in me)
         }
 
@@ -295,7 +295,7 @@ class AccountScreensTest {
                 "two-step login",
             )
 
-            fun buttons() = root.all("button").filter { it.textContent == "Remove two-step login" }
+            fun buttons() = root.all("button").filter { it.textContent == "Turn off two-step login" }
             val confirm = window.asDynamic().confirm
             try {
                 server.requests.clear()
@@ -344,7 +344,7 @@ class AccountScreensTest {
 
             server.bodies["/api/two-step"] =
                 json.encodeToString(TwoStepStatus(isAvailable = true, isEnabled = true, recoveryCodesLeft = 10))
-            button("I have saved them")!!.click()
+            button("I've saved them")!!.click()
             waitUntil { button("Turn off two-step login") != null }
             assertContains(root.textContent.orEmpty(), "Recovery codes left: 10.")
         }
@@ -384,7 +384,7 @@ class AccountScreensTest {
             server.answers["POST $KEYS"] = json.encodeToString(CreateApiKeyResponse("ask_secret", new))
             composition = renderComposable(root) { FakeApp(server.client, FakeRouter()) { AccountSection() } }
             waitUntil { root.all("ul[aria-label='API keys'] li").size == 1 }
-            assertContains(root.textContent.orEmpty(), "Read only · Never used")
+            assertContains(root.textContent.orEmpty(), "Read-only · Never used")
             assertEquals(1, root.all("a[href$='/api/openapi.json']").size)
 
             root.all("button").single { it.textContent == "Create a key" }.click()
@@ -429,7 +429,7 @@ class AccountScreensTest {
                     .single()
                     .textContent
                     .orEmpty(),
-                "was changed",
+                "Password changed",
             )
             assertTrue(fields.all { it.value.isEmpty() })
         }

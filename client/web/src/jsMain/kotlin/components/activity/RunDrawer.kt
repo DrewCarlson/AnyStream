@@ -207,7 +207,7 @@ private fun JobStatusPill(state: anystream.models.api.JobState) {
         anystream.models.api.JobState.RUNNING -> "Running" to "running"
         anystream.models.api.JobState.DONE -> "Completed" to "completed"
         anystream.models.api.JobState.FAILED -> "Failed" to "failed"
-        anystream.models.api.JobState.CANCELLED -> "Cancelled" to "cancelled"
+        anystream.models.api.JobState.CANCELLED -> "Canceled" to "cancelled"
     }
     Span({ classes("as-activity-pill", "tone-$tone") }) { Text(label) }
 }

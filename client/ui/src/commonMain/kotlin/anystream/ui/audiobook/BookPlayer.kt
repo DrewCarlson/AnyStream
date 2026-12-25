@@ -130,7 +130,7 @@ internal fun ColumnScope.BookPlayer(
         }
         Row(horizontalArrangement = Arrangement.spacedBy(Space.l), verticalAlignment = Alignment.CenterVertically) {
             SpeedButtons(content.speed, player::setSpeed)
-            ControlButton(Icons.Rounded.Stop, "Close the player", onClick = player::stop)
+            ControlButton(Icons.Rounded.Stop, "Close player", onClick = player::stop)
         }
     }
     SleepChoice(player)

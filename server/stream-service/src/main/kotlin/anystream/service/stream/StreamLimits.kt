@@ -45,17 +45,17 @@ class StreamLimits(
 
     internal val streamsMessage: String
         get() = if (maxStreams == 1) {
-            "Your account can only play one video at a time. Stop the other one first."
+            "You can only play one video at a time. Stop the other one first."
         } else {
-            "Your account can only play $maxStreams videos at a time. Stop another one first."
+            "You can only play $maxStreams videos at a time. Stop another one first."
         }
 
     /** Why nothing can be played when the video had to be converted. */
     internal fun encodingMessage(isOriginalTooLarge: Boolean): String =
         if (isOriginalTooLarge && maxBitrate != null) {
-            val place = if (isBitrateRemote) "outside the home" else "for you"
-            "The video needs more than the ${bitrateLabel(maxBitrate)} allowed $place, and your account can't convert it."
+            val place = if (isBitrateRemote) "away from home" else "for your account"
+            "This video exceeds the ${bitrateLabel(maxBitrate)} limit $place, and your account doesn't allow transcoding."
         } else {
-            "This device can't play the original video, and your account can't convert it."
+            "This device can't play this video directly, and your account doesn't allow transcoding."
         }
 }

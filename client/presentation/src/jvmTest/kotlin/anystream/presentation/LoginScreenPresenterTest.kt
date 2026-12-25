@@ -153,20 +153,20 @@ class LoginScreenPresenterTest :
                 asked.onSubmitLogin()
                 val refused = models.awaitModel<LoginScreenModel> { it.loginError != null }
                 refused.needsCode shouldBe true
-                refused.loginError?.message shouldBe "Wrong code. Each code only works once."
+                refused.loginError?.message shouldBe "Incorrect code. Each code only works once."
 
                 answer(CodeError.INCORRECT, retryAfterSeconds = 30)
                 refused.onSubmitLogin()
                 models
                     .awaitModel<LoginScreenModel> { it.loginError?.retryAfterSeconds != null }
                     .loginError
-                    ?.message shouldBe "Too many wrong codes. Try again in a minute."
+                    ?.message shouldBe "Too many incorrect codes. Try again in a minute."
 
                 // The password was changed since.
                 answer(null)
                 refused.onSubmitLogin()
                 val restarted = models.awaitModel<LoginScreenModel> { it.loginError != null && !it.needsCode }
-                restarted.loginError?.message shouldBe "Wrong username or password."
+                restarted.loginError?.message shouldBe "Incorrect username or password."
                 restarted.code shouldBe ""
 
                 answer(CodeError.REQUIRED)

@@ -170,7 +170,7 @@ private fun SignupForm(
             leadingIcon = Icons.Rounded.Key,
             error = generalError.takeIf { error?.reason == CreateUserResponse.ErrorReason.SignupDisabled },
             readOnly = model.isInputLocked || model.isInviteCodeLocked,
-            hint = "Not needed for the first account of a new server, which becomes its administrator."
+            hint = "Leave blank for the first account on a new server. That account becomes the administrator."
                 .takeUnless { model.isInviteCodeLocked },
             imeAction = ImeAction.Done,
             onDone = {

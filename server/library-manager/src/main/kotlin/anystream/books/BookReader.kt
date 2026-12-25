@@ -99,7 +99,7 @@ class BookReader {
         } catch (e: CancellationException) {
             throw e
         } catch (e: IOException) {
-            throw BookException("The file can't be read", e)
+            throw BookException("Couldn't read the file", e)
         } catch (e: RuntimeException) {
             // The parsers fail in many ways with broken files.
             logger.warn("Failed to read {}", file, e)
@@ -121,11 +121,11 @@ class BookReader {
             }
 
             start.startsWith("Rar!") -> {
-                throw BookException("RAR archives are not supported, convert the comic to CBZ")
+                throw BookException("RAR archives aren't supported. Convert the comic to CBZ.")
             }
 
             else -> {
-                throw BookException("The file is not an EPUB, PDF or CBZ")
+                throw BookException("The file isn't an EPUB, PDF, or CBZ")
             }
         }
     }
@@ -136,7 +136,7 @@ class BookReader {
     ): ReadBook =
         BookArchive.open(file).use { archive ->
             val epub = EpubFile(archive)
-            if (epub.isProtected) throw BookException("The book is protected against copies and can't be read here")
+            if (epub.isProtected) throw BookException("This book is copy-protected and can't be opened")
             if (!epub.isReadable) throw BookException("The EPUB has no chapters")
             val tags = epub.readTags().complete(parseBookNames(folders, file.nameWithoutExtension))
             val cover = epub.readCover()?.takeIf { readPicture(it) != null }
@@ -151,7 +151,7 @@ class BookReader {
             val pages = archive.pages().ifEmpty { throw BookException("The comic has no pages") }
             val tags = (archive.readComicInfo() ?: BookTags()).complete(parseComicNames(folders, file.nameWithoutExtension))
             val cover = pages.take(COVER_ATTEMPTS).firstNotNullOfOrNull { page -> archive.read(page)?.takeIf { readPicture(it) != null } }
-            if (cover == null) throw BookException("The pages of the comic can't be read")
+            if (cover == null) throw BookException("Couldn't read the pages of the comic")
             ReadBook(tags.toInfo(BookFormat.COMIC, file, pages.size), cover)
         }
 

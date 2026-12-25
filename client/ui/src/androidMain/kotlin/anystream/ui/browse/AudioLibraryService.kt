@@ -207,7 +207,7 @@ class AudioLibraryService : MediaLibraryService() {
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
-                    mediaSession.sendError(SessionError(SessionError.ERROR_IO, "Couldn't play it. Try again."))
+                    mediaSession.sendError(SessionError(SessionError.ERROR_IO, "Couldn't play this. Try again."))
                     throw e
                 }
                 MediaSession.MediaItemsWithStartPosition(listOf(item), 0, C.TIME_UNSET)
@@ -234,7 +234,7 @@ class AudioLibraryService : MediaLibraryService() {
                 }
 
                 null -> {
-                    throw NoSuchElementException("There is nothing to play")
+                    throw NoSuchElementException("There's nothing to play")
                 }
             }
             player.onOpened()

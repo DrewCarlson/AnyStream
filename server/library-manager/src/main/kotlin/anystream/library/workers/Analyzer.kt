@@ -100,7 +100,7 @@ class Analyzer(
 
                 is MediaAnalyzerResult.ProcessError -> WorkerOutcome.Failure.Problem(
                     ProblemCode.PROBE_FAILED,
-                    "Stream information could not be read",
+                    "Couldn't read the video and audio streams",
                 )
 
                 else -> WorkerOutcome.Failure.Problem(ProblemCode.INTERNAL, firstError::class.simpleName)

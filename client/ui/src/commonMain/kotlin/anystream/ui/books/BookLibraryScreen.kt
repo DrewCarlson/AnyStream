@@ -45,7 +45,6 @@ import anystream.ui.components.RefreshBox
 import anystream.ui.components.ScreenHeader
 import anystream.ui.components.UpdatingBar
 import anystream.ui.components.icon
-import anystream.ui.components.navigationBarHeight
 import anystream.ui.media.ChipRow
 import anystream.ui.media.EmptyLibrary
 import anystream.ui.media.FilterButton
@@ -57,6 +56,7 @@ import anystream.ui.media.SortButton
 import anystream.ui.music.CoverGrid
 import anystream.ui.music.LoadingCovers
 import anystream.ui.music.PagedGrid
+import anystream.ui.util.navigationBarHeight
 
 @Composable
 internal fun BookLibraryScreen(
@@ -107,7 +107,7 @@ private fun BookLibrary(
                     seriesItems(model.series, onSeriesClick)
                 }
 
-                shown.showsSeries -> EmptyState("None of these books belongs to a series.", MediaKind.BOOK.icon)
+                shown.showsSeries -> EmptyState("None of these books are part of a series.", MediaKind.BOOK.icon)
 
                 shown.query.filterCount > 0 -> NoMatches(onClear = { model.changeQuery(model.selection.query.withoutFilters()) })
 

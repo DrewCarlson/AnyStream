@@ -80,12 +80,12 @@ internal class EpubFile(
         ?.let(::readXml)
         ?.all("rootfile")
         ?.firstNotNullOfOrNull { file -> file["full-path"]?.let { resolve("", it) } }
-        ?: throw BookException("The file is not a valid EPUB")
+        ?: throw BookException("The file isn't a valid EPUB")
 
     private val root: XmlElement = archive
         .read(packagePath, MAX_METADATA_BYTES)
         ?.let(::readXml)
-        ?: throw BookException("The description of the EPUB can't be read")
+        ?: throw BookException("Couldn't read the metadata of the EPUB")
 
     private val items: List<Item> = root.child("manifest")?.children("item").orEmpty().mapNotNull { item ->
         val path = item["href"]?.let { resolveLink(packagePath, it) } ?: return@mapNotNull null

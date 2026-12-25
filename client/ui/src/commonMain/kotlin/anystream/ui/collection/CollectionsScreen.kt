@@ -51,11 +51,11 @@ import anystream.ui.components.Skeleton
 import anystream.ui.components.SkeletonGrid
 import anystream.ui.components.TextFieldKeys
 import anystream.ui.components.minCoverCardWidth
-import anystream.ui.components.navigationBarHeight
 import anystream.ui.music.CoverGrid
 import anystream.ui.playlist.ListPicker
 import anystream.ui.theme.Space
 import anystream.ui.util.arrowKeys
+import anystream.ui.util.navigationBarHeight
 import anystream.ui.util.takesFocus
 
 @Composable
@@ -99,7 +99,7 @@ private fun CollectionGrid(
 ) {
     if (collections.isEmpty()) {
         EmptyState(
-            message = "No collections yet. Movies that belong together show up here on their own.",
+            message = "No collections yet. Movies from the same series are grouped here automatically.",
             icon = Icons.Rounded.VideoLibrary,
             actionLabel = "New collection",
             onAction = onCreateClick,

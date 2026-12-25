@@ -123,12 +123,12 @@ private suspend fun checkHardware(config: AnyStreamConfig): Boolean {
 internal fun readConfig(path: String?): AnyStreamConfig {
     if (path.isNullOrBlank()) return AnyStreamConfig()
     if (path.substringAfterLast('.') !in configFileSuffixes) {
-        println("The config file '$path' is ignored, CONFIG_PATH has to end with .yml or .yaml")
+        println("Ignoring the config file '$path'. CONFIG_PATH must end with .yml or .yaml.")
         return AnyStreamConfig()
     }
     val configFile = Path(path)
     if (!configFile.exists()) {
-        println("AnyStream config file does not exist, creating at '${configFile.absolutePathString()}'")
+        println("No config file found. Creating one at '${configFile.absolutePathString()}'.")
         try {
             configFile.createParentDirectories().writeText(
                 yaml.encodeToString(
@@ -137,7 +137,7 @@ internal fun readConfig(path: String?): AnyStreamConfig {
                 ),
             )
         } catch (e: Throwable) {
-            println("Failed to write config file:")
+            println("Couldn't write the config file:")
             e.printStackTrace()
         }
     }
@@ -180,7 +180,7 @@ internal fun createFolders(config: AnyStreamConfig) {
         try {
             folder.createDirectories()
         } catch (e: IOException) {
-            throw IOException("The folder $folder can't be created. The reason is: $e", e)
+            throw IOException("Couldn't create the folder $folder: $e", e)
         }
     }
 }
@@ -196,7 +196,7 @@ fun Application.module(serverGraph: ServerGraph) {
     serverGraph.databaseBackups.restorePrepared()
     check(serverGraph.databaseBackups.update { runMigrations(config.databaseUrl, log) }) {
         val copy = serverGraph.databaseBackups.findBeforeUpdate()
-        "The database could not be updated." + copy?.let { " $it is a copy from before." }.orEmpty()
+        "Couldn't update the database." + copy?.let { " $it is a backup from before the update." }.orEmpty()
     }
     logConfiguration(config)
     runCatching { serverGraph.processRegistry.killOrphans() }
@@ -370,7 +370,7 @@ private fun Application.logConfiguration(config: AnyStreamConfig) {
     }
     if (!config.paths.ffmpeg.hasFfmpeg()) {
         log.warn(
-            "FFmpeg: ffmpeg or ffprobe is missing in ${config.paths.ffmpeg}, so videos can't be analyzed or converted. " +
+            "FFmpeg: ffmpeg or ffprobe is missing in ${config.paths.ffmpeg}, so videos can't be analyzed or transcoded. " +
                 "Install FFmpeg or set FFMPEG_PATH to its folder.",
         )
     }

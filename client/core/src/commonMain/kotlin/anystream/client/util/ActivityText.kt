@@ -41,17 +41,17 @@ enum class ProblemFix(
 fun ProblemCode.text(): ProblemText =
     when (this) {
         ProblemCode.PATH_UNAVAILABLE -> {
-            ProblemText("Folder unavailable", "The folder could not be read. Check that it is mounted and readable.", ProblemFix.Retry)
+            ProblemText("Folder unavailable", "Couldn't read the folder. Check that it's mounted and readable.", ProblemFix.Retry)
         }
 
         ProblemCode.FILE_UNREADABLE -> {
-            ProblemText("File unreadable", "The file could not be opened. Check its permissions, then retry.", ProblemFix.Retry)
+            ProblemText("File unreadable", "Couldn't open the file. Check its permissions, then retry.", ProblemFix.Retry)
         }
 
         ProblemCode.PROBE_FAILED -> {
             ProblemText(
                 "Stream details unavailable",
-                "The file's video and audio streams could not be read. It may be damaged.",
+                "Couldn't read the file's video and audio streams. It may be damaged.",
                 ProblemFix.Retry,
             )
         }
@@ -61,17 +61,17 @@ fun ProblemCode.text(): ProblemText =
         }
 
         ProblemCode.NEEDS_EPISODE -> {
-            ProblemText("Episode not identified", "The season and episode could not be found. Choose them for this file.", ProblemFix.Match)
+            ProblemText("Episode not identified", "Couldn't find the season and episode. Choose them for this file.", ProblemFix.Match)
         }
 
         ProblemCode.WRONG_MEDIA_TYPE -> {
-            ProblemText("Match is the wrong type", "The chosen match is not the same kind of media as this library.", ProblemFix.Match)
+            ProblemText("Match is the wrong type", "The chosen match isn't the same kind of media as this library.", ProblemFix.Match)
         }
 
         ProblemCode.PROVIDER_UNAVAILABLE -> {
             ProblemText(
                 "Metadata provider unavailable",
-                "The metadata provider could not be reached. It is retried automatically.",
+                "Couldn't reach the metadata provider. The server will try again automatically.",
                 ProblemFix.Retry,
             )
         }
@@ -85,15 +85,15 @@ fun ProblemCode.text(): ProblemText =
         }
 
         ProblemCode.UNSUPPORTED -> {
-            ProblemText("Not supported", "This file type is not supported and was skipped.", ProblemFix.None)
+            ProblemText("Not supported", "This file type isn't supported and was skipped.", ProblemFix.None)
         }
 
         ProblemCode.DEPENDENCY_FAILED -> {
-            ProblemText("Waiting on another problem", "An earlier step this file depends on failed.", ProblemFix.Retry)
+            ProblemText("Blocked by another problem", "An earlier step this file depends on failed.", ProblemFix.Retry)
         }
 
         ProblemCode.IMAGE_FAILED -> {
-            ProblemText("Artwork missing", "Artwork could not be downloaded. It is retried in the background.", ProblemFix.Retry)
+            ProblemText("Artwork missing", "Couldn't download the artwork. The server will try again automatically.", ProblemFix.Retry)
         }
 
         ProblemCode.INTERNAL -> {

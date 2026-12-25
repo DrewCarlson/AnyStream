@@ -34,7 +34,7 @@ internal class FolderSubtitles(
 ) : SubtitleProvider {
     override suspend fun search(query: SubtitleQuery): List<SubtitleMatch> =
         withContext(Dispatchers.IO) {
-            if (!folder.isDirectory()) throw UserMessageException("The folder with subtitles is gone.")
+            if (!folder.isDirectory()) throw UserMessageException("The subtitle folder no longer exists.")
             val name = "${query.fileName.substringBeforeLast('.')}.${query.language}.srt"
             if (find(name) == null) return@withContext emptyList()
             listOf(
@@ -46,7 +46,7 @@ internal class FolderSubtitles(
         }
 
     override suspend fun download(id: String): ByteArray =
-        withContext(Dispatchers.IO) { find(id)?.readBytes() } ?: throw UserMessageException("The subtitle is gone.")
+        withContext(Dispatchers.IO) { find(id)?.readBytes() } ?: throw UserMessageException("These subtitles no longer exist.")
 
     /** Ids come from the outside, so they must not lead out of the [folder]. */
     private fun find(name: String): Path? = folder.resolve(name).takeIf { it.normalize().parent == folder.normalize() && it.exists() }

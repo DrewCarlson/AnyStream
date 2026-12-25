@@ -89,7 +89,7 @@ class UpdateUserError(
     val passwordError: PasswordError,
 ) {
     enum class PasswordError {
-        /** The current password is wrong. */
+        /** Your current password is incorrect. */
         INCORRECT,
         TOO_SHORT,
         TOO_LONG,

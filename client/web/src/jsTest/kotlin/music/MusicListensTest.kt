@@ -102,8 +102,8 @@ class MusicListensTest {
             fun button() = root.all("button").firstOrNull { "Play mix" in it.textContent.orEmpty() }
             waitUntil { button() != null }
             button()!!.click()
-            waitUntil { "Couldn't make a mix" in root.textContent.orEmpty() }
-            assertTrue("Couldn't make a mix" in root.textContent.orEmpty())
+            waitUntil { "Couldn't create a mix" in root.textContent.orEmpty() }
+            assertTrue("Couldn't create a mix" in root.textContent.orEmpty())
 
             server.bodies["/api/music/mix"] = json.encodeToString(MusicMixResponse(tracks))
             waitUntil { button()?.hasAttribute("disabled") == false }

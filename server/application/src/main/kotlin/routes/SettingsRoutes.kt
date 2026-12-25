@@ -205,12 +205,12 @@ private fun validate(
     when (setting.type) {
         "bool" -> {
             if (value != "true" && value != "false") {
-                return "value must be 'true' or 'false'"
+                return "Enter 'true' or 'false'"
             }
         }
 
         "int" -> {
-            val n = value.toIntOrNull() ?: return "value must be an integer"
+            val n = value.toIntOrNull() ?: return "Enter a whole number"
             val constraints = parseConstraints(setting.constraints)
             val min = constraints
                 ?.get("min")
@@ -222,8 +222,8 @@ private fun validate(
                 ?.jsonPrimitive
                 ?.contentOrNull
                 ?.toIntOrNull()
-            if (min != null && n < min) return "value must be >= $min"
-            if (max != null && n > max) return "value must be <= $max"
+            if (min != null && n < min) return "Enter $min or more"
+            if (max != null && n > max) return "Enter $max or less"
         }
 
         "enum" -> {
@@ -234,17 +234,17 @@ private fun validate(
                 ?: return "enum constraints missing 'members'"
             val allowed = members.mapNotNull { it.jsonPrimitive.contentOrNull }
             if (value !in allowed) {
-                return "value must be one of: ${allowed.joinToString()}"
+                return "Choose one of: ${allowed.joinToString()}"
             }
         }
 
         "string" -> {
             val format = parseConstraints(setting.constraints)?.get("format")?.jsonPrimitive?.contentOrNull
             val invalid = if (format == "networks") splitNetworks(value).firstOrNull { parseNetwork(it) == null } else null
-            if (invalid != null) return "'$invalid' is no address or network like 10.0.0.2 or 10.0.0.0/8"
+            if (invalid != null) return "'$invalid' isn't a valid address or network. Use a format like 10.0.0.2 or 10.0.0.0/8."
             val folder = value.trim().trim('"')
             if (format == "folder" && folder.isNotEmpty() && runCatching { fs.getPath(folder).isDirectory() }.getOrDefault(false).not()) {
-                return "The server can't find this folder"
+                return "The server can't find this folder. Check the path."
             }
         }
         // duration, json: accept as-is for now.

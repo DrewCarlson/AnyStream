@@ -65,7 +65,6 @@ import anystream.ui.components.OverflowMenu
 import anystream.ui.components.ScreenHeader
 import anystream.ui.components.Skeleton
 import anystream.ui.components.SkeletonGrid
-import anystream.ui.components.navigationBarHeight
 import anystream.ui.generated.resources.Res
 import anystream.ui.generated.resources.ic_play
 import anystream.ui.home.menuAction
@@ -74,6 +73,7 @@ import anystream.ui.media.MediaItemGrid
 import anystream.ui.theme.Space
 import anystream.ui.util.LocalImageProvider
 import anystream.ui.util.focusHighlight
+import anystream.ui.util.navigationBarHeight
 import coil3.compose.AsyncImage
 import org.jetbrains.compose.resources.painterResource
 
@@ -227,7 +227,7 @@ private fun CollectionOptions(model: CollectionScreenModel.Loaded) {
     if (isDeleting) {
         DeleteDialog(
             name = collection.name,
-            text = "It is gone for everybody. The titles stay in the library.",
+            text = "This deletes the collection for everyone. Its titles stay in your library.",
             onDelete = model.onDelete,
             onDismiss = { isDeleting = false },
         )

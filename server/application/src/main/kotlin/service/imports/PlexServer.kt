@@ -60,7 +60,7 @@ internal class PlexServer(
 
     override suspend fun connect(): ConnectedServer {
         val info = get("/")
-        val id = info.machineIdentifier ?: throw ImportException("There is no Plex server at this address.")
+        val id = info.machineIdentifier ?: throw ImportException("Couldn't find a Plex server at this address.")
         // Only the owner can see the others.
         val accounts = try {
             get("/accounts").accounts.filter { !it.name.isNullOrBlank() && it.id != null && it.id != "0" }
@@ -74,7 +74,7 @@ internal class PlexServer(
             view = ImportServer(
                 name = info.friendlyName ?: "Plex",
                 version = info.version,
-                users = users.ifEmpty { listOf(ImportServerUser(OWNER_ID, "The user of the token")) },
+                users = users.ifEmpty { listOf(ImportServerUser(OWNER_ID, "Token owner")) },
                 libraries = findSections().map { ImportServerLibrary(it.title.orEmpty(), it.isSupported) },
             ),
         )

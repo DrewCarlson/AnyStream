@@ -69,7 +69,7 @@ class DownloadsScreenTest {
     private fun button(name: String) = root.all("button").single { it.textContent?.trim() == name || it.getAttribute("aria-label") == name }
 
     private suspend fun choose(entry: String) {
-        button("More for Movie").click()
+        button("More options for Movie").click()
         waitUntil { root.all("[role=menuitem]").isNotEmpty() }
         root.all("[role=menuitem]").single { it.textContent?.trim() == entry }.click()
         waitUntil { root.all("dialog").isNotEmpty() }
@@ -79,13 +79,13 @@ class DownloadsScreenTest {
     fun aFailureCanBeTriedAgain() =
         runTest {
             show()
-            waitUntil { "couldn't be loaded" in text() }
-            assertContains(text(), "couldn't be loaded")
+            waitUntil { "Couldn't load your downloads" in text() }
+            assertContains(text(), "Couldn't load your downloads")
 
             server.bodies["/api/torrents"] = "[]"
             button("Try again").click()
-            waitUntil { "No downloads" in text() }
-            assertContains(text(), "No downloads")
+            waitUntil { "No downloads yet" in text() }
+            assertContains(text(), "No downloads yet")
         }
 
     @Test
@@ -105,9 +105,9 @@ class DownloadsScreenTest {
                 override fun remove(key: String) = Unit
             }
             show(AnyStreamClient("https://test.invalid", HttpClient(engine), server.session, dataStore))
-            waitUntil { "refused the login" in text() }
-            assertContains(text(), "refused the login")
-            assertEquals(false, "No downloads" in text())
+            waitUntil { "rejected the login" in text() }
+            assertContains(text(), "rejected the login")
+            assertEquals(false, "No downloads yet" in text())
         }
 
     @Test
@@ -115,7 +115,7 @@ class DownloadsScreenTest {
         runTest {
             server.bodies["/api/torrents"] = "[]"
             show()
-            waitUntil { "No downloads" in text() }
+            waitUntil { "No downloads yet" in text() }
             button("Add download").click()
             waitUntil { root.all("dialog input").isNotEmpty() }
             val field = root.all("dialog input").single()

@@ -62,7 +62,6 @@ import anystream.ui.components.MessageBar
 import anystream.ui.components.OverflowMenu
 import anystream.ui.components.RoundIconButton
 import anystream.ui.components.SectionHeader
-import anystream.ui.components.navigationBarHeight
 import anystream.ui.downloads.AudioDownloadState
 import anystream.ui.downloads.menuAction
 import anystream.ui.media.SecondaryTextColor
@@ -73,6 +72,7 @@ import anystream.ui.music.HeaderLink
 import anystream.ui.music.MusicDetails
 import anystream.ui.theme.Space
 import anystream.ui.util.keepsFocus
+import anystream.ui.util.navigationBarHeight
 import anystream.ui.util.playsWithKey
 import anystream.ui.util.screenEndMargin
 import anystream.ui.util.screenMargin

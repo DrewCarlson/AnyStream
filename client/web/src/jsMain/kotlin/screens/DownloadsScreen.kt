@@ -136,7 +136,7 @@ fun DownloadsScreen() {
             val retry: () -> Unit = { scope.launch { downloads.load() } }
             when {
                 loaded == null && downloads.hasFailed -> {
-                    ErrorState("The downloads couldn't be loaded", onRetry = retry)
+                    ErrorState("Couldn't load your downloads", onRetry = retry)
                 }
 
                 loaded == null -> {
@@ -152,22 +152,22 @@ fun DownloadsScreen() {
                 }
 
                 torrents.isEmpty() -> {
-                    if (downloads.hasFailed) ErrorBar("The downloads couldn't be updated.", retry)
+                    if (downloads.hasFailed) ErrorBar("Couldn't update your downloads.", retry)
                     EmptyState(
                         icon = "bi-download",
-                        title = "No downloads",
-                        body = "What qBittorrent downloads on your server appears here.",
+                        title = "No downloads yet",
+                        body = "Downloads from qBittorrent appear here.",
                         action = EmptyAction("Add download", icon = "bi-plus-lg") { isAdding = true },
                     )
                 }
 
                 else -> {
-                    if (downloads.hasFailed) ErrorBar("The downloads couldn't be updated.", retry)
+                    if (downloads.hasFailed) ErrorBar("Couldn't update your downloads.", retry)
                     DownloadSummary(torrents)
                     DownloadList(
                         torrents = torrents,
-                        onPause = { change("The download couldn't be paused") { client.torrents.pauseTorrent(it.hash) } },
-                        onResume = { change("The download couldn't be resumed") { client.torrents.resumeTorrent(it.hash) } },
+                        onPause = { change("Couldn't pause the download") { client.torrents.pauseTorrent(it.hash) } },
+                        onResume = { change("Couldn't resume the download") { client.torrents.resumeTorrent(it.hash) } },
                         onShowFiles = { withFiles = it },
                         onRemove = { toRemove = it },
                     )
@@ -179,7 +179,7 @@ fun DownloadsScreen() {
         AddDownloadDialog(
             onAdded = {
                 isAdding = false
-                toaster.show("The download was added")
+                toaster.show("Download added")
                 scope.launch { downloads.load() }
             },
             onClose = { isAdding = false },
@@ -192,7 +192,7 @@ fun DownloadsScreen() {
             torrent = torrent,
             onRemove = { deleteFiles ->
                 toRemove = null
-                change("The download couldn't be removed") { client.torrents.deleteTorrent(torrent.hash, deleteFiles) }
+                change("Couldn't remove the download") { client.torrents.deleteTorrent(torrent.hash, deleteFiles) }
             },
             onClose = { toRemove = null },
         )
@@ -206,32 +206,32 @@ private val TorrentProblem.needsChange: Boolean
 private val TorrentProblem.title: String
     get() = when (this) {
         TorrentProblem.NOT_CONFIGURED -> "No torrent client is set up"
-        TorrentProblem.UNREACHABLE -> "qBittorrent can't be reached"
-        TorrentProblem.LOGIN_REFUSED -> "qBittorrent refused the login"
-        TorrentProblem.UNEXPECTED_ANSWER -> "qBittorrent didn't answer as expected"
+        TorrentProblem.UNREACHABLE -> "Couldn't connect to qBittorrent"
+        TorrentProblem.LOGIN_REFUSED -> "qBittorrent rejected the login"
+        TorrentProblem.UNEXPECTED_ANSWER -> "qBittorrent sent an unexpected response"
         TorrentProblem.INVALID_MAGNET_LINK -> "This isn't a magnet link"
-        TorrentProblem.ALREADY_ADDED -> "This download was already added"
-        TorrentProblem.NOT_FOUND -> "This download doesn't exist anymore"
+        TorrentProblem.ALREADY_ADDED -> "This download has already been added"
+        TorrentProblem.NOT_FOUND -> "This download no longer exists"
     }
 
 /** What to do about it, null when [title] says it all. */
 private val TorrentProblem.explanation: String?
     get() = when (this) {
         TorrentProblem.NOT_CONFIGURED -> {
-            "Add the address and login of qBittorrent to the configuration of the server to manage its downloads here."
+            "To manage downloads here, add the address and login for qBittorrent to the server configuration."
         }
 
         TorrentProblem.UNREACHABLE -> {
-            "Check that it is running, and its address in the configuration of the server."
+            "Make sure it's running and the address in the server configuration is correct."
         }
 
         TorrentProblem.LOGIN_REFUSED -> {
-            "Check the user name and password in the configuration of the server. " +
-                "After several failed logins qBittorrent blocks the server for a while."
+            "Check the username and password in the server configuration. " +
+                "After several failed logins, qBittorrent temporarily blocks the server."
         }
 
         TorrentProblem.UNEXPECTED_ANSWER -> {
-            "Version 5.0 or newer is needed. Also check its address in the configuration of the server."
+            "AnyStream needs qBittorrent 5.0 or later. Also check the address in the server configuration."
         }
 
         TorrentProblem.INVALID_MAGNET_LINK,
@@ -313,14 +313,14 @@ private fun DownloadFilesDialog(
     val client = LocalAnyStreamClient.current
     val files = rememberLoaded(REFRESH_INTERVAL) { client.torrents.getTorrentFiles(torrent.hash) }
     Dialog("Files", onClose) {
-        LoadingState(files, "The files couldn't be loaded.")
+        LoadingState(files, "Couldn't load the files.")
         val shown = files.value
         if (shown != null) {
-            if (shown.isEmpty()) P { Text("The files aren't known yet.") }
+            if (shown.isEmpty()) P { Text("The file list isn't available yet.") }
             Ul({
                 classes("list-unstyled", "as-storage-paths")
                 attr("tabindex", "0")
-                attr("aria-label", "Files of ${torrent.name}")
+                attr("aria-label", "Files in ${torrent.name}")
             }) {
                 shown.forEach { file ->
                     key(file.index) {
@@ -358,14 +358,14 @@ private fun RemoveDownloadDialog(
                 classes("form-check-input")
                 onChange { deleteFiles = it.value }
             }
-            Text("Delete the files from the disk")
+            Text("Also delete the files from disk")
         }
         P({ classes("as-setting-hint", "mt-2") }) {
             Text(
                 if (deleteFiles) {
-                    "What was downloaded is deleted for good. This can't be undone."
+                    "The downloaded files will be permanently deleted. This can't be undone."
                 } else {
-                    "What was downloaded so far stays on the server."
+                    "Files that were already downloaded stay on the server."
                 },
             )
         }
@@ -400,7 +400,7 @@ private fun DownloadSummary(torrents: List<Torrent>) {
     }
     val speed = torrents.sumOf { it.dlspeed }
     val summary = listOfNotNull(
-        if (speed > 0) "Downloading at ${formatBytes(speed)}/s" else "Nothing is downloading right now",
+        if (speed > 0) "Downloading at ${formatBytes(speed)}/s" else "Nothing is downloading",
         freeBytes?.takeIf { it > 0 }?.let { "${formatBytes(it)} free on the server" },
     )
     P({ classes("as-setting-hint", "mb-4") }) { Text(summary.joinToString(" · ")) }
@@ -478,7 +478,7 @@ private fun DownloadRow(
         }
         val files = ContextMenuItem.action("Show files", icon = "bi-files", onClick = onShowFiles)
         val remove = ContextMenuItem.action("Remove", icon = "bi-trash", danger = true, onClick = onRemove)
-        OverflowMenu(listOf(listOf(files), listOf(remove)), label = "More for ${torrent.name}")
+        OverflowMenu(listOf(listOf(files), listOf(remove)), label = "More options for ${torrent.name}")
     }
 }
 
@@ -510,7 +510,7 @@ private val Torrent.status: DownloadStatus
         Torrent.State.META_DL,
         Torrent.State.FORCED_META_DL,
         Torrent.State.STALLED_DL,
-        -> DownloadStatus(DownloadGroup.ACTIVE, "Looking for sources", "bi-search")
+        -> DownloadStatus(DownloadGroup.ACTIVE, "Finding sources", "bi-search")
 
         Torrent.State.MOVING -> DownloadStatus(DownloadGroup.ACTIVE, "Moving files", "bi-folder-symlink")
 
@@ -528,9 +528,9 @@ private val Torrent.status: DownloadStatus
 
         Torrent.State.ERROR -> DownloadStatus(DownloadGroup.PROBLEM, "Failed", "bi-exclamation-triangle")
 
-        Torrent.State.MISSING_FILES -> DownloadStatus(DownloadGroup.PROBLEM, "Files are missing", "bi-exclamation-triangle")
+        Torrent.State.MISSING_FILES -> DownloadStatus(DownloadGroup.PROBLEM, "Missing files", "bi-exclamation-triangle")
 
-        Torrent.State.UNKNOWN -> DownloadStatus(DownloadGroup.PROBLEM, "Unknown state", "bi-question-circle")
+        Torrent.State.UNKNOWN -> DownloadStatus(DownloadGroup.PROBLEM, "Unknown status", "bi-question-circle")
     }
 
 /** Null when the torrent client can't tell. */

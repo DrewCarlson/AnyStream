@@ -115,7 +115,7 @@ class ViewingTimesTest :
                 .find(profile)
                 .shouldNotBeNull()
                 .message
-                .shouldNotBeNull() shouldContain "no watching time"
+                .shouldNotBeNull() shouldContain "any watch time today"
         }
 
         test("more time can be added again and again") {
@@ -184,7 +184,7 @@ class ViewingTimesTest :
             coVerify(exactly = 0) { service.closeSession(any(), any()) }
 
             monitor.update(4.minutes, clock.time)
-            players.forEach { player -> coVerify { service.closeSession(player, match { "is over" in it }) } }
+            players.forEach { player -> coVerify { service.closeSession(player, match { "is up" in it }) } }
         }
 
         test("nothing counts while everything is paused") {

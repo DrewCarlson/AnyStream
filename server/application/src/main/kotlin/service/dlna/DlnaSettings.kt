@@ -56,21 +56,21 @@ class DlnaSettings(
     private val userLimitsDao: UserLimitsDao,
     private val trackPreferencesDao: TrackPreferencesDao,
 ) {
-    /** Adds the settings to databases that don't have them yet. */
+    /** Adds the settings to databases that don't have them yet, and updates their texts. */
     suspend fun createSettings() {
         createSetting(
             key = ENABLED,
             type = "bool",
-            title = "Play on TVs without an app",
-            description = "Older TVs and other DLNA devices find this server in the home network and play from it. " +
-                "Nobody has to sign in there, so everyone at home sees what the user below can see.",
+            title = "DLNA server",
+            description = "Lets TVs and other DLNA devices on your home network play from this server. " +
+                "They don't sign in, so everyone at home sees what the user below can see.",
             default = "false",
         )
         createSetting(
             key = USER,
             type = "string",
-            title = "User for TVs without an app",
-            description = "The username whose libraries, age limit and stream limits apply to them.",
+            title = "DLNA user",
+            description = "The username whose libraries, age limit, and streaming limits apply to DLNA devices.",
             default = "",
         )
     }
@@ -93,7 +93,10 @@ class DlnaSettings(
             .set(SETTING.DESCRIPTION, description)
             .set(SETTING.DEFAULT_VALUE, default)
             .set(SETTING.UPDATED_AT, System.currentTimeMillis())
-            .onConflictDoNothing()
+            .onConflict(SETTING.KEY)
+            .doUpdate()
+            .set(SETTING.TITLE, title)
+            .set(SETTING.DESCRIPTION, description)
             .awaitFirstOrNull()
     }
 
@@ -120,8 +123,8 @@ class DlnaSettings(
     ): String? {
         val username = value.trim().trim('"')
         return when {
-            key == USER && username.isNotEmpty() && findViewer(username) == null -> "'$username' is no user who can watch"
-            key == ENABLED && value == "true" && findViewer(settings.getText(USER)) == null -> "Choose the user first"
+            key == USER && username.isNotEmpty() && findViewer(username) == null -> "'$username' doesn't exist or can't watch anything"
+            key == ENABLED && value == "true" && findViewer(settings.getText(USER)) == null -> "Choose a DLNA user first"
             else -> null
         }
     }

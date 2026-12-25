@@ -101,7 +101,7 @@ class NavigationTest {
     fun theCollapsedMenuOnlyHasIcons() =
         runTest {
             openMenu(setOf(Permission.ViewCollection))
-            root.all("[aria-label='Collapse the menu']").single().click()
+            root.all("[aria-label='Collapse menu']").single().click()
             settle()
             val items = root.all(".as-sidebar a.as-sidenav-item")
             assertTrue(items.all { it.textContent.isNullOrEmpty() })

@@ -71,9 +71,11 @@ class PublicHttp(
         configure: HttpRequestBuilder.() -> Unit = {},
         read: suspend (HttpResponse) -> T,
     ): T {
-        var url = parseUrl(address) ?: throw IOException("The address is not valid")
+        var url = parseUrl(address) ?: throw IOException("The address isn't valid")
         repeat(MAX_REDIRECTS) {
-            if (url.protocol != URLProtocol.HTTP && url.protocol != URLProtocol.HTTPS) throw IOException("The address is not of a website")
+            if (url.protocol != URLProtocol.HTTP && url.protocol != URLProtocol.HTTPS) {
+                throw IOException("The address must start with http:// or https://")
+            }
             var result: T? = null
             val next = http
                 .prepareGet(url) {
@@ -82,7 +84,7 @@ class PublicHttp(
                 }.execute { response -> response.findRedirect(url).also { if (it == null) result = read(response) } }
             url = next ?: return checkNotNull(result)
         }
-        throw IOException("The address redirects too often")
+        throw IOException("The address redirects too many times")
     }
 }
 
@@ -108,7 +110,7 @@ internal fun createPublicClient(isAllowed: (InetAddress) -> Boolean = InetAddres
                     .build()
                 val resolver = DnsResolver { host ->
                     InetAddress.getAllByName(host).filter(isAllowed).toTypedArray().ifEmpty {
-                        throw UnknownHostException("$host has no public address")
+                        throw UnknownHostException("$host doesn't have a public address")
                     }
                 }
                 setConnectionManager(

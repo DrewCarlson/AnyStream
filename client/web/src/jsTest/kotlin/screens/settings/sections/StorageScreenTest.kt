@@ -143,7 +143,7 @@ class StorageScreenTest {
     fun disksAndFilesAreShown() =
         check {
             assertContains(text(), "1.5 TB free of 4 TB")
-            assertContains(text(), "Can't be read")
+            assertContains(text(), "Can't read this disk")
             assertContains(text(), "7 MB · 2 files")
             val deletions = root.all("button").mapNotNull { it.getAttribute("aria-label") }.filter { it.startsWith("Delete all") }
             assertEquals(listOf("Delete all: Downloads"), deletions)
@@ -162,7 +162,7 @@ class StorageScreenTest {
 
             click("Remove from library")
             waitUntil { "/tv/e2.mkv" in text() }
-            assertFalse("Delete the files" in text())
+            assertFalse("delete the files" in text())
             click("Remove")
             waitUntil { "Removed 3 videos" in document.body!!.textContent.orEmpty() }
             val body = json.decodeFromString<StorageRemovalBody>(server.changes.last())
@@ -179,7 +179,7 @@ class StorageScreenTest {
             click("Select Big show")
             waitUntil { "1 selected" in text() }
             click("Remove from library")
-            waitUntil { "Delete the files from the disk" in text() }
+            waitUntil { "Also delete the files from disk" in text() }
             root.all("dialog input").single().click()
             waitUntil { "can't be undone" in text() }
             click("Delete files")
@@ -192,7 +192,7 @@ class StorageScreenTest {
     fun copiesAreMarkedAndFilesChosenOnTheirOwn() =
         check {
             click("Select Big show")
-            click("Several versions")
+            click("Multiple versions")
             waitUntil { root.all(".as-list-tag").size == 2 }
             assertEquals(2, root.all(".as-list-tag").size)
             assertFalse("selected" in text())

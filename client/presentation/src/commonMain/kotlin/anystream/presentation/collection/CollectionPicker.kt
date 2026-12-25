@@ -78,7 +78,7 @@ internal fun produceCollectionPicker(
         } catch (e: CancellationException) {
             throw e
         } catch (_: Throwable) {
-            CollectionPickerModel(failure = "Couldn't load the collections.")
+            CollectionPickerModel(failure = "Couldn't load your collections.")
         }
     }
     return model.copy(

@@ -72,10 +72,10 @@ internal class ViewingAllowance(
     val message: String?
         get() = when {
             left != ZERO -> null
-            closesAt == null && now < opensAt -> "It's too early to watch. You can start at ${timeOfDayLabel(limits.fromMinute)}."
-            closesAt == null -> "It's too late to watch today. See you next time!"
-            limits.maxMinutes == 0 -> "There is no watching time today. See you next time!"
-            else -> "Your watching time for today is over. See you next time!"
+            closesAt == null && now < opensAt -> "It's too early to watch. Come back at ${timeOfDayLabel(limits.fromMinute)}."
+            closesAt == null -> "It's too late to watch today. Come back tomorrow."
+            limits.maxMinutes == 0 -> "You don't have any watch time today. Come back tomorrow."
+            else -> "Your watch time for today is up. Come back tomorrow."
         }
 
     /** The day after which [extra] more can be watched than now, also outside of the usual hours. */

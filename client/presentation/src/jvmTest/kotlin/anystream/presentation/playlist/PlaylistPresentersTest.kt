@@ -139,7 +139,7 @@ class PlaylistPresentersTest :
             server.openPlaylist { models ->
                 models.awaitModel<PlaylistScreenModel.Loaded>().edit("a", PlaylistEdit.MOVE_DOWN)
                 val failed = models.awaitModel<PlaylistScreenModel.Loaded> { it.message != null }
-                failed.message shouldBe "Couldn't change the playlist."
+                failed.message shouldBe "Couldn't update the playlist."
                 failed.names() shouldBe listOf("a", "b")
                 failed.onMessageShown()
                 server.statuses[PATH] = HttpStatusCode.InternalServerError
@@ -240,7 +240,7 @@ class PlaylistPresentersTest :
             server.contentTypes["/api/playlists"] = "text/html"
             val presenter = PlaylistsScreenPresenter(server.client())
             present({ presenter.model(PlaylistsScreenProps()) }) { models ->
-                models.awaitModel<PlaylistsScreenModel.LoadingFailed>().message shouldBe "This server doesn't support playlists yet."
+                models.awaitModel<PlaylistsScreenModel.LoadingFailed>().message shouldBe "Update your server to use playlists."
             }
         }
 
@@ -266,7 +266,7 @@ class PlaylistPresentersTest :
                 }
                 choose { it.onSelect(list) } shouldBe ("Added 3 episodes to List" to FeedbackLevel.Success)
                 added = 0
-                choose { it.onSelect(list) } shouldBe ("Nothing new to add to List" to FeedbackLevel.Info)
+                choose { it.onSelect(list) } shouldBe ("Everything is already in List" to FeedbackLevel.Info)
                 added = 1
                 choose { picker ->
                     server.bodies["/api/playlists"] = { json.encodeToString(Playlist(id, "New", 0)) }

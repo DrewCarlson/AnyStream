@@ -1,70 +1,72 @@
 # Backups and Maintenance
 
-Settings > Maintenance shows the state of the server, its backups, its tasks and its log, and leads to all settings of the
-server. It needs the permission "Configure the server", backups are only for administrators.
-[Webhooks](8-api-and-webhooks.md#webhooks) and [plugins](9-plugins.md) are in Settings > Integrations.
+**Settings > Maintenance** shows the health of the server, its backups, scheduled tasks, and log, and links to all server
+settings. It requires the "Configure the server" permission, and only administrators can manage backups.
+[Webhooks](8-api-and-webhooks.md#webhooks) and [plugins](9-plugins.md) are in **Settings > Integrations**.
 
 ## Backups
 
-The server saves its database once a day while it runs and keeps the last 7 of these backups. You can change both, and
-create a backup whenever you like with "Back up now". Those are kept until you delete them.
+The server backs up its database once a day while it's running and keeps the last 7 backups. You can change both settings,
+and create a backup at any time with **Back up now**. Manual backups are kept until you delete them.
 
-It also saves the database:
+The server also backs up the database before:
 
-- before a new version of AnyStream changes it,
-- before another backup is restored.
+- a new version of AnyStream updates it
+- another backup is restored
 
-The last 3 of each are kept. [Prepared versions](6-streaming.md#prepare-versions) of videos aren't part of a backup, and are
-converted again when their files are missing.
+The last 3 of each are kept. [Optimized versions](6-streaming.md#optimized-versions) of videos aren't part of a backup.
+The server creates them again if their files are missing.
 
-If the database can't be saved before a new version changes it, for example because the disk is full or the folder isn't
-writable, the server doesn't start and leaves the database as it is. The log tells why. Correct that and start the server
-again, or go back to the version from before.
+If the database can't be backed up before an update, for example because the disk is full or the folder isn't writable, the
+server doesn't start and leaves the database unchanged. The log shows the reason. Fix the problem and start the server
+again, or go back to the previous version.
 
-A backup contains users and what they may see, settings, libraries, titles, playback positions, what was watched, the
-history, watchlists, playlists, collections, ratings, followed shows and problem reports. It doesn't contain:
+A backup contains users and their access limits, settings, libraries, metadata, playback positions, watched states, watch
+history, watchlists, playlists, collections, ratings, followed shows, and problem reports. It doesn't contain:
 
-- your media files,
-- pictures, which are in the data folder next to the database,
-- downloaded subtitles, which are in its folder `downloaded-subtitles`,
-- the config file,
-- [plugins](9-plugins.md) and their files, only their settings,
-- sessions, so everybody has to sign in again after a restore.
+- your media files
+- artwork, which is in the data folder next to the database
+- downloaded subtitles, which are in the `downloaded-subtitles` folder
+- the config file
+- [plugins](9-plugins.md) and their files, only their settings
+- sessions, so everyone has to sign in again after a restore
 
 !!! warning
 
-    Backups contain the hashes of all passwords and PINs, the keys that create the codes for two-step login, the invites
-    that are still valid, the [webhooks](8-api-and-webhooks.md#webhooks) with their secrets, the settings of
-    [plugins](9-plugins.md) with their keys, the key and password of OpenSubtitles.com and the keys of Last.fm and Trakt when
-    you use them. Keep them as private as the database itself. The [connected accounts](3-clients-and-mobile.md#connected-accounts)
-    of users are encrypted. The key is the file `scrobbling.key` in the data folder, so on another server they have to be
-    connected again unless you copy it as well. PINs are short enough to be found from their hash. Backups also keep what users have
-    removed from their history since.
+    Backups contain the hashes of all passwords and PINs, the keys for two-step login codes, open invites,
+    [webhooks](8-api-and-webhooks.md#webhooks) with their secrets, [plugin](9-plugins.md) settings with their keys, and your
+    OpenSubtitles.com, Last.fm, and Trakt keys. Keep them as private as the database itself. PINs are short enough to be
+    guessed from their hash. Backups also contain history that users have removed since.
 
-Backups are in the folder `backups` next to the database, and their names start with its name. They don't help when that disk breaks, so download some of
-them, or copy the folder to another computer regularly. Every file is complete and can be copied at any time.
+    The [connected accounts](3-clients-and-mobile.md#connected-accounts) of users are encrypted. The key is the
+    `scrobbling.key` file in the data folder. If you move to another server, copy this file too, or users have to connect
+    their accounts again.
+
+Backups are in the `backups` folder next to the database, and their names start with the name of the database. They don't help
+if that disk fails, so download backups or copy the folder to another computer regularly. Every file is complete and can be
+copied at any time.
 
 ### Restore a Backup
 
-1. Navigate to Settings > Maintenance.
-2. Click "Restore" next to the backup. The server checks it and updates it to the current version, without changing
-   anything yet.
+1. Open **Settings > Maintenance**.
+2. Click **Restore** next to the backup. The server checks the backup and updates it to the current version. Nothing
+   changes yet.
 3. Restart the server.
 
-Everything that changed since the backup is lost, also what changes between the second and the third step. That
-includes new limits of users, so check them afterwards. [API keys](8-api-and-webhooks.md#api-keys) that were revoked
-since the backup work again, until you revoke them once more. You can cancel the restore until you restart the server.
+You lose everything that changed since the backup, including changes made between steps 2 and 3. This includes user limits, so
+check them afterward. [API keys](8-api-and-webhooks.md#api-keys) that you revoked since the backup work again until you
+revoke them once more. You can cancel the restore until you restart the server.
 
-The database from before is saved when the server starts. If the backup can't be used after all, the server continues
-with the database it had and tells you why in Settings > Maintenance.
+The server saves the current database before it restores the backup. If the backup can't be used, the server keeps the current
+database and shows the reason in **Settings > Maintenance**.
 
-Backups of older versions of AnyStream can be restored, those of newer versions can't. To use a backup from another
-server, copy it to the folder `backups`. The file name has to end with `.db`.
+You can restore backups from older versions of AnyStream, but not from newer ones. To use a backup from another server, copy it
+to the `backups` folder. The file name must end with `.db`.
 
-### When the Server Doesn't Start
+### If the Server Doesn't Start
 
 1. Stop the server.
-2. Copy a backup next to the database and name it like the database with `.restore` at the end:
+2. Copy a backup next to the database, and name it like the database with `.restore` at the end:
 
     ```shell
     cp backups/anystream_2026-01-31_04-00-00_scheduled.db anystream.db.restore
@@ -72,41 +74,46 @@ server, copy it to the folder `backups`. The file name has to end with `.db`.
 
 3. Start the server.
 
-A damaged database isn't deleted, it stays next to the new one as `anystream.db.damaged-` with the time.
+The damaged database isn't deleted. It stays next to the new one as `anystream.db.damaged-` followed by the time.
 
-If a new version of AnyStream doesn't start and you want to go back to the version from before, do the same with the
-newest backup whose name ends with `before-update`, and start the old version. AnyStream versions from before backups
-existed don't know `.restore`: replace `anystream.db` with the backup, and delete `anystream.db-wal` and
-`anystream.db-shm`.
+If a new version of AnyStream doesn't start and you want to go back to the previous one, follow the same steps with the latest
+backup whose name ends with `before-update`, and start the old version. AnyStream versions from before backups were added don't
+support `.restore`. For those, replace `anystream.db` with the backup, and delete `anystream.db-wal` and `anystream.db-shm`.
 
 ## Health
 
-Settings > Maintenance checks the database, FFmpeg, the free space, all library folders and the backups, including
-whether the last automatic one worked. A check without an answer after 5 seconds is shown as a problem, which is often
-a network drive that is gone.
+**Settings > Maintenance** checks the database, FFmpeg, free disk space, all library folders, and backups, including whether
+the last automatic backup worked. A check that doesn't respond within 5 seconds is shown as a problem. This is often caused by
+a disconnected network drive.
 
-For monitoring, `/api/health` answers without a login. The status is 200 when the server and its database work,
-and 503 otherwise. Missing disks and other problems don't change it, as starting the server again wouldn't solve them.
-The [Docker image](installation/docker.md#health) uses it.
+For monitoring, `/api/health` responds without a login. It returns status 200 if the server and its database work, and 503
+otherwise. Missing disks and other problems don't change the status, because restarting the server wouldn't fix them.
+The [Docker image](installation/docker.md#health) uses this address.
 
-## Regular Work
+## Scheduled Tasks
 
-| Task                          | When                                                                                  |
-|-------------------------------|---------------------------------------------------------------------------------------|
-| Back up the database          | Once a day, unless you change it.                                                     |
-| Check the libraries           | Every hour. Scans libraries that weren't scanned for a day, or all when you start it. |
-| Refresh metadata              | Every minute, for titles whose metadata is old.                                       |
-| Download subtitles            | Every hour, when [languages](6-streaming.md#find-subtitles-online) are chosen for it.  |
-| Find intros and credits       | Whenever files are new or changed and no stream needs the processor.                  |
-| Create pictures for seeking   | Whenever videos have none and no stream needs the processor.                          |
-| Measure the loudness of music | Whenever music is new or changed and no stream needs the processor.                   |
+| Task                      | When it runs                                                                                             |
+|---------------------------|----------------------------------------------------------------------------------------------------------|
+| Back up the database      | Once a day by default.                                                                                   |
+| Scan libraries            | Every hour, for libraries that weren't scanned in the last day. If you start it, it scans all libraries. |
+| Refresh metadata          | Every minute, for titles with outdated metadata.                                                         |
+| Download subtitles        | Every hour, if you've chosen [languages](6-streaming.md#find-subtitles-online) for it.                   |
+| Check for new podcast episodes | Every hour.                                                                                         |
+| Delete unused files       | Once a day.                                                                                              |
+| Detect intros and credits | When files are new or changed and no stream is transcoding.                                              |
+| Create preview thumbnails | When videos don't have thumbnails and no stream is transcoding.                                          |
+| Analyze music loudness    | When music is new or changed and no stream is transcoding.                                               |
 
-[Plugins](9-plugins.md) can add more. After a failed backup the server tries again after an hour.
+[Plugins](9-plugins.md) can add more tasks. After a failed backup, the server tries again after an hour.
+
+**Delete unused files** removes artwork, preview thumbnails, and extracted subtitles of titles that are no longer in the
+database. It never touches your media files. If it finds an unusually large number of unused files, it leaves them alone until you
+start the task yourself.
 
 ## Log
 
-The newest messages since the server started, warnings and errors are remembered longer than others. Passwords,
-sessions and other secrets are removed, so you can download the log and send it to somebody who helps you. It still
+The log shows the latest messages since the server started. Warnings and errors are kept longer than other messages. Passwords,
+sessions, and other secrets are removed, so you can download the log and share it with someone who's helping you. It still
 contains the names of your files.
 
 Messages from before a restart are only in the output of the server, for example with `docker logs anystream`.

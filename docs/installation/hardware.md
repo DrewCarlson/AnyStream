@@ -1,77 +1,78 @@
-# Graphics Hardware
+# Hardware Acceleration
 
-AnyStream [converts videos](../6-streaming.md#hardware-encoding) with the graphics hardware of the server when it can. It
-finds and tests the hardware by itself, so there is nothing to turn on. This page is about what the computer needs for that,
-and what to do when it doesn't work. Which hardware can do what is in
-[Streaming and Transcoding](../6-streaming.md#which-hardware-can-do-what).
+If possible, AnyStream [transcodes videos](../6-streaming.md#hardware-acceleration) with your server's GPU. It detects
+and tests the hardware automatically, so there's nothing to turn on. This page covers what your computer needs for that,
+and what to do if it doesn't work. For what each type of hardware supports, see [Streaming and
+Transcoding](../6-streaming.md#hardware-support).
 
-Administrators see what was found in **Settings > Conversion**, with the reason for everything that doesn't work. After you
-changed a driver, a device or a permission, click **Check again** there. A new group of the user needs a restart of the server.
+Administrators can see the detected hardware, and the reason for anything that doesn't work, in **Settings >
+Transcoding > Hardware acceleration**. After you change a driver, device, or permission, click **Check again** there. If
+you add the user to a group, restart the server.
 
 ## Linux
 
-Use [Docker](docker.md#graphics-hardware) when you can. The image contains the FFmpeg of Jellyfin with the drivers for Intel and
-AMD, which does more on the hardware than the one of most distributions. Without Docker, install the package
-`jellyfin-ffmpeg8` from its [releases](https://github.com/jellyfin/jellyfin-ffmpeg/releases) and set `FFMPEG_PATH` to
-`/usr/lib/jellyfin-ffmpeg`.
+If possible, use [Docker](docker.md#hardware-acceleration). The image includes `jellyfin-ffmpeg` with the drivers for
+Intel and AMD, which supports more hardware steps than the FFmpeg of most distributions. Without Docker, install the
+package `jellyfin-ffmpeg8` from its [releases](https://github.com/jellyfin/jellyfin-ffmpeg/releases) and set
+`FFMPEG_PATH` to `/usr/lib/jellyfin-ffmpeg`.
 
-- **Intel and AMD** need access to `/dev/dri/renderD128`. Find the group that owns it, usually `render` or `video`, and add
-  the user that runs AnyStream. Then restart the server:
+- **Intel and AMD** require access to `/dev/dri/renderD128`. Find the group that owns it, usually `render` or `video`,
+  and add the user that runs AnyStream to it. Then restart the server:
 
     ```shell
     ls -l /dev/dri
     sudo usermod -aG render anystream
     ```
 
-- **Intel** also needs OpenCL to convert some HDR videos, from the package `intel-opencl-icd` on Debian and Ubuntu.
-- **NVIDIA** needs the driver of NVIDIA, not Nouveau. On some distributions the libraries for video are packages of their
-  own, `libnvcuvid1` and `libnvidia-encode1` on Debian.
-- **Rockchip** needs the kernel of the maker (5.10 or 6.1) and the FFmpeg of Jellyfin. `/dev/mpp_service`, `/dev/rga`,
-  `/dev/dma_heap` and `/dev/dri` have to exist, and the user needs the group that owns them.
-  To convert HDR and deinterlace, it also needs the OpenCL driver of the Mali card and access to `/dev/mali0`.
-- **Raspberry Pi** converts with the processor. The encoder of the Raspberry Pi 4 doesn't repeat its headers with FFmpeg, and
-  the Raspberry Pi 5 has none.
+- **Intel** also requires OpenCL to convert some HDR videos. On Debian and Ubuntu, install the package `intel-opencl-icd`.
+- **NVIDIA** requires the official NVIDIA driver, not Nouveau. Some distributions have separate packages for the video
+  libraries, such as `libnvcuvid1` and `libnvidia-encode1` on Debian.
+- **Rockchip** requires the manufacturer's kernel (5.10 or 6.1) and `jellyfin-ffmpeg`. `/dev/mpp_service`, `/dev/rga`,
+  `/dev/dma_heap`, and `/dev/dri` must exist, and the user must be in the group that owns them. To convert HDR and
+  deinterlace, it also requires the OpenCL driver for the Mali GPU and access to `/dev/mali0`.
+- **Raspberry Pi** transcodes with the CPU. With FFmpeg, the Raspberry Pi 4 encoder doesn't repeat its headers, and the
+  Raspberry Pi 5 has no encoder.
 
-Fedora, openSUSE and Manjaro ship Mesa without H.264 and HEVC. AMD cards then only work with the complete driver from another
+Fedora, openSUSE, and Manjaro include Mesa without H.264 and HEVC. AMD cards then only work with the complete driver from another
 repository, or with Docker.
 
-New Intel graphics need a new kernel: 6.2 for Arc A, 6.7 for Meteor Lake, 6.11 for Arrow Lake, 6.12 for Lunar Lake and Arc B.
-Arc B also needs Resizable BAR in the BIOS. Jasper Lake and Elkhart Lake, like the N5105, only encode with the
-low power mode. AnyStream finds that out, but the kernel has to load the firmware for it, see
-[Low-Power Encoding](https://jellyfin.org/docs/general/post-install/transcoding/hardware-acceleration/intel#low-power-encoding).
+New Intel graphics require a recent kernel: 6.2 for Arc A, 6.7 for Meteor Lake, 6.11 for Arrow Lake, and 6.12 for Lunar
+Lake and Arc B. Arc B also requires Resizable BAR in the BIOS. Jasper Lake and Elkhart Lake, like the N5105, only encode
+in low-power mode. AnyStream detects this, but the kernel has to load the firmware for it. See [Low-Power
+Encoding](https://jellyfin.org/docs/general/post-install/transcoding/hardware-acceleration/intel#low-power-encoding).
 
 ## macOS
 
-VideoToolbox is part of macOS and works with every Mac, also with the FFmpeg of Homebrew. Run AnyStream without Docker, as
-containers can't use the graphics hardware of a Mac. Macs from 2017 on decode and encode HEVC, those with an M3 or later also
-decode AV1.
+VideoToolbox is part of macOS and works on every Mac, including with FFmpeg from Homebrew. Run AnyStream without Docker,
+because containers can't use a Mac's GPU. Macs from 2017 or later decode and encode HEVC, and those with an M3 or later
+also decode AV1.
 
-The FFmpeg of Jellyfin does a bit more on the hardware, like drawing subtitles. Download `portable_macarm64` or
-`portable_mac64` from its [releases](https://github.com/jellyfin/jellyfin-ffmpeg/releases), unpack it and set `FFMPEG_PATH` to
-the folder.
+`jellyfin-ffmpeg` supports more hardware steps, like burning in subtitles. Download `portable_macarm64` or
+`portable_mac64` from its [releases](https://github.com/jellyfin/jellyfin-ffmpeg/releases), extract it, and set
+`FFMPEG_PATH` to the folder.
 
 ## Windows
 
-Install the current driver from [NVIDIA](https://www.nvidia.com/drivers), [AMD](https://www.amd.com/support) or
-[Intel](https://www.intel.com/content/www/us/en/download-center/home.html), not only the one that Windows brings. The
-[recommended FFmpeg builds](getting-started.md#ffmpeg) support all three, and so does `portable_win64` of the
-[FFmpeg of Jellyfin](https://github.com/jellyfin/jellyfin-ffmpeg/releases).
+Install the current driver from [NVIDIA](https://www.nvidia.com/drivers), [AMD](https://www.amd.com/support), or
+[Intel](https://www.intel.com/content/www/us/en/download-center/home.html) instead of relying on the one included with
+Windows. The [recommended FFmpeg builds](getting-started.md#ffmpeg) support all three, as does `portable_win64` of
+[jellyfin-ffmpeg](https://github.com/jellyfin/jellyfin-ffmpeg/releases).
 
-- When it stops working while you are connected with Remote Desktop, disable **Use hardware graphics adapters for all Remote
-  Desktop Services sessions** in the group policies.
-- Green pictures with HDR videos on Intel come from drivers 31.0.101.5186 to 31.0.101.5534, and errors with an AMD
-  RX 5000 or later from Adrenalin 24.1.1 to 24.4.1. Install a newer driver.
-- Docker Desktop only gives containers access to NVIDIA cards. Run AnyStream without Docker for the others.
+- If hardware acceleration stops working while you're connected with Remote Desktop, disable **Use hardware graphics
+  adapters for all Remote Desktop Services sessions** in the group policies.
+- Green video with HDR on Intel is caused by drivers 31.0.101.5186 to 31.0.101.5534. Errors with an AMD RX 5000 or later
+  are caused by Adrenalin 24.1.1 to 24.4.1. Install a newer driver.
+- Docker Desktop only gives containers access to NVIDIA cards. For others, run AnyStream without Docker.
 
 ## Proxmox and LXC
 
-The driver of the kernel comes from the host, so set it up there first until `ls -l /dev/dri` shows a `renderD128`.
+The kernel driver comes from the host, so set it up there first. `ls -l /dev/dri` on the host has to list a `renderD128`.
 
-1. With Proxmox 8 or later, open the container, then **Resources > Add > Device Passthrough** as `root`. Enter
-   `/dev/dri/renderD128`, and in the advanced options the number of the group `render` **inside** the container, from
-   `getent group render`.
-2. Restart the container, and add the user of AnyStream to the group in it.
-3. When AnyStream runs with Docker inside the container, continue with [Docker](docker.md#graphics-hardware) there.
+1. With Proxmox 8 or later, open the container and choose **Resources > Add > Device Passthrough** as `root`. Enter
+   `/dev/dri/renderD128`. In the advanced options, enter the number of the `render` group **inside** the container,
+   which you can find with `getent group render`.
+2. Restart the container, and add the AnyStream user to the group inside it.
+3. If AnyStream runs in Docker inside the container, continue with [Docker](docker.md#hardware-acceleration) there.
 
 With Proxmox 7, use a privileged container and add this to `/etc/pve/lxc/<number>.conf`:
 
@@ -80,14 +81,14 @@ lxc.cgroup2.devices.allow: c 226:128 rwm
 lxc.mount.entry: /dev/dri/renderD128 dev/dri/renderD128 none bind,optional,create=file
 ```
 
-For NVIDIA, install the same version of the driver on the host and in the container, there without its kernel module
-(`--no-kernel-module`), and pass `/dev/nvidia0`, `/dev/nvidiactl` and `/dev/nvidia-uvm`. A virtual machine needs the whole
-card instead, which the host then can't use.
+For NVIDIA, install the same driver version on the host and in the container, but without the kernel module in the
+container (`--no-kernel-module`). Then pass `/dev/nvidia0`, `/dev/nvidiactl`, and `/dev/nvidia-uvm`. A virtual machine
+needs the entire card instead, and the host can't use it then.
 
-## Test Everything
+## Run the Full Test
 
-The start only tests short pictures. This command converts videos in all ways that AnyStream uses, compares them with those of
-the processor, and prints a report. It takes some minutes, and works while the server is running:
+At startup, AnyStream only runs a short test. This command transcodes videos in every way that AnyStream uses, compares
+the results with the CPU's, and prints a report. It takes a few minutes and also works while the server is running:
 
 ```shell
 # Docker
@@ -100,35 +101,35 @@ docker exec anystream ./entrypoint.sh --check-hardware
 anystream --check-hardware
 ```
 
-Set the same environment variables as for the server, above all `FFMPEG_PATH`.
+Use the same environment variables as for the server, especially `FFMPEG_PATH`.
 
-- **OK** shows what the hardware did, how many times faster than playing it was, and the average colors. The colors of
-  converted HDR videos differ a bit from those of the processor.
-- **FAILED** has the message of FFmpeg and the command, to run it again by hand. The files for it are kept. Below it, AnyStream
-  tries again with less help of the hardware, like it does while you watch.
+- **OK** shows what the hardware did, how much faster than real time it was, and the average colors. The colors of
+  converted HDR videos differ slightly from the CPU's.
+- **FAILED** shows the FFmpeg message and the command, so you can run it again yourself. The files it needs are kept.
+  Below it, AnyStream tries again with fewer hardware steps, like it does during playback.
 
-Attach the whole report when you [report a problem](https://github.com/DrewCarlson/AnyStream/issues). It contains the
+Attach the entire report when you [report a problem](https://github.com/DrewCarlson/AnyStream/issues). It contains the
 names of your hardware and folders, but nothing about your library.
 
-## Find Faults
+## Troubleshooting
 
-Run these commands as the user of the server, in Docker with `docker exec anystream` before them. A container with
-`user: root` runs them as root, who may use every device, so only the test above shows missing permissions there. The paths
-are those of the Docker image, use your own `ffmpeg` otherwise.
+Run these commands as the server's user. With Docker, put `docker exec anystream` in front of them. A container with
+`user: root` runs them as root, which can use every device, so only the test above shows missing permissions there. The
+paths are those of the Docker image. Otherwise, use your own `ffmpeg`.
 
 | Question | Command |
 |---|---|
-| Is the device there, and which group owns it? | `ls -ln /dev/dri` |
-| Which groups does the user have? | `id` |
-| What can the driver of Intel or AMD do? | `/usr/lib/jellyfin-ffmpeg/vainfo --display drm --device /dev/dri/renderD128` |
+| Does the device exist, and which group owns it? | `ls -ln /dev/dri` |
+| Which groups is the user in? | `id` |
+| What does the Intel or AMD driver support? | `/usr/lib/jellyfin-ffmpeg/vainfo --display drm --device /dev/dri/renderD128` |
 | Does the NVIDIA driver work? | `nvidia-smi` |
-| Which encoders does FFmpeg have? | `/usr/lib/jellyfin-ffmpeg/ffmpeg -hide_banner -encoders` |
+| Which encoders does FFmpeg include? | `/usr/lib/jellyfin-ffmpeg/ffmpeg -hide_banner -encoders` |
 | Does OpenCL work on Intel? | `/usr/lib/jellyfin-ffmpeg/ffmpeg -v verbose -init_hw_device vaapi=va:/dev/dri/renderD128 -init_hw_device opencl@va` |
 | Does Vulkan work on AMD? | `/usr/lib/jellyfin-ffmpeg/ffmpeg -v verbose -init_hw_device drm=dr:/dev/dri/renderD128 -init_hw_device vulkan@dr` |
 
-The last two end with an error about a missing output file, which is no problem. What counts are the lines before it.
+The last two end with an error about a missing output file, which you can ignore. The lines before it show whether it works.
 
-Encode a test picture without AnyStream:
+To encode a test video without AnyStream:
 
 ```shell
 # NVIDIA. Use h264_qsv for Intel, h264_amf for AMD on Windows, h264_videotoolbox for Macs, h264_rkmpp for Rockchip.
@@ -140,12 +141,12 @@ ffmpeg -vaapi_device /dev/dri/renderD128 -f lavfi -i testsrc2=s=1920x1080 -t 5 -
 
 | Message | Cause |
 |---|---|
-| `Failed to open /dev/dri/renderD128`, `No VA display found` | The user may not use the device, or the driver is missing |
+| `Failed to open /dev/dri/renderD128`, `No VA display found` | The user doesn't have access to the device, or the driver is missing |
 | `No usable encoding profile found` | The distribution removed the codecs from Mesa, or the card can't encode them |
-| `Cannot load libnvidia-encode.so.1`, `Cannot load libcuda.so.1` | The driver is missing, or the container has no access to it |
-| `Driver does not support the required nvenc API version` | The NVIDIA driver is too old, the message contains the one that is needed |
-| `OpenEncodeSessionEx failed` | More videos at once than the driver of a GeForce card allows, newer ones allow more |
-| `Failed setup for format` | The card can't decode this file, AnyStream decodes it with the processor instead |
+| `Cannot load libnvidia-encode.so.1`, `Cannot load libcuda.so.1` | The driver is missing, or the container doesn't have access to it |
+| `Driver does not support the required nvenc API version` | The NVIDIA driver is too old. The message contains the required version |
+| `OpenEncodeSessionEx failed` | Too many videos at once for the driver of a GeForce card. Newer drivers allow more |
+| `Failed setup for format` | The card can't decode this file, so AnyStream decodes it with the CPU |
 
-When videos work but look wrong, turn off **Convert HDR with the hardware**, or the format of the video, in
-**Settings > Conversion**. Please report it with the output of the test above.
+If videos play but look wrong, turn off **Hardware tone mapping** or the video's format in **Settings > Transcoding >
+Hardware acceleration**. Please report it with the output of the test above.

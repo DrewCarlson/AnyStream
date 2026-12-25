@@ -158,7 +158,7 @@ class AudiobookScreenPresenter(
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Throwable) {
-                        message = "Couldn't save this."
+                        message = "Couldn't save your change. Try again."
                     }
                 }
             },

@@ -127,16 +127,16 @@ class AccountScreenPresenterTest :
         test("a key tells what it can do and until when") {
             ApiKeyInfo("id", "Script", createdAt = now).details(now) shouldBe "Never used"
             ApiKeyInfo("id", "Script", isReadOnly = true, now - 9.days, now + 30.days, lastUsedAt = now - 1.hours).details(now) shouldBe
-                "Read only · Used 1 hour ago · Expires in 30 days"
+                "Read-only · Used 1 hour ago · Expires in 30 days"
             ApiKeyInfo("id", "Script", createdAt = now, expiresAt = now - 1.hours).details(now) shouldBe "Never used · Expired"
         }
 
         test("the reason of a refused password is shown") {
             val incorrect = json.encodeToString(UpdateUserError(UpdateUserError.PasswordError.INCORRECT))
             listOf(
-                Triple(HttpStatusCode.UnprocessableEntity, incorrect, "The current password is wrong."),
-                Triple(HttpStatusCode.TooManyRequests, "", "Too many wrong passwords. Try again in a minute."),
-                Triple(HttpStatusCode.InternalServerError, "", "Your password could not be changed."),
+                Triple(HttpStatusCode.UnprocessableEntity, incorrect, "Your current password is incorrect."),
+                Triple(HttpStatusCode.TooManyRequests, "", "Too many incorrect passwords. Try again in a minute."),
+                Triple(HttpStatusCode.InternalServerError, "", "Couldn't change your password. Try again."),
             ).forEach { (status, body, message) ->
                 val server = FakeServer()
                 server.bodies[USER] = { body }
@@ -165,11 +165,11 @@ class AccountScreenPresenterTest :
         test("a refused login tells what to do") {
             val wrong = CreateSessionResponse.PasswordError.INCORRECT
             listOf<Pair<CreateSessionResponse?, String>>(
-                CreateSessionResponse.Error(passwordError = wrong) to "Wrong username or password.",
+                CreateSessionResponse.Error(passwordError = wrong) to "Incorrect username or password.",
                 CreateSessionResponse.Error(passwordError = wrong, isDisabled = true) to
-                    "Your account is disabled. Ask the administrator of this server.",
+                    "Your account is disabled. Contact your server administrator.",
                 CreateSessionResponse.Error(passwordError = wrong, retryAfterSeconds = 61) to
-                    "Too many wrong passwords. Try again in 2 minutes.",
+                    "Too many incorrect passwords. Try again in 2 minutes.",
                 null to "Couldn't sign you in. Try again.",
             ).forEach { (answer, message) ->
                 val server = FakeServer(signedIn = false)

@@ -78,7 +78,6 @@ import anystream.ui.components.MessageBar
 import anystream.ui.components.RoundIconButton
 import anystream.ui.components.ScreenHeader
 import anystream.ui.components.WatchedProgress
-import anystream.ui.components.navigationBarHeight
 import anystream.ui.settings.ChoiceRow
 import anystream.ui.settings.SettingsGroup
 import anystream.ui.settings.ToggleRow
@@ -89,6 +88,7 @@ import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.arrowKeys
 import anystream.ui.util.keepsFocus
 import anystream.ui.util.listWidth
+import anystream.ui.util.navigationBarHeight
 import anystream.ui.util.scrollsWithKeys
 import anystream.ui.util.takesFocus
 import kotlinx.coroutines.launch
@@ -138,7 +138,7 @@ internal fun DownloadsScreen(
                 ) {
                     if (count == 0) {
                         item(key = "empty") {
-                            EmptyState("Download videos, music and audiobooks on their page to play them offline.", Icons.Rounded.Download)
+                            EmptyState("No downloads yet. Download videos and audio to play them offline.", Icons.Rounded.Download)
                         }
                     }
                     items(items, key = { it.mediaLinkId.value }, contentType = { "download" }) { item ->
@@ -164,7 +164,7 @@ internal fun DownloadsScreen(
                 }
             }
         }
-        MessageBar(model.message, model.onMessageShown, Modifier.align(Alignment.BottomCenter))
+        MessageBar(model.message, model.onMessageShown, Modifier.align(Alignment.BottomCenter).padding(bottom = navigationBarHeight()))
     }
     removed?.let { removal ->
         val focusManager = LocalFocusManager.current
@@ -173,7 +173,7 @@ internal fun DownloadsScreen(
             onDismissRequest = { removed = null },
             modifier = Modifier.arrowKeys(),
             title = { Text("Delete download?") },
-            text = { Text("${removal.label} is deleted from this device. It stays on the server.") },
+            text = { Text("${removal.label} will be deleted from this device but stays on the server.") },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -196,7 +196,7 @@ private fun DownloadSettings(model: DownloadsScreenModel) {
     SettingsGroup("New downloads") {
         ChoiceRow(
             label = "Quality",
-            description = "Smaller files take longer, the server converts them first",
+            description = "Lower quality takes longer because the server transcodes it first",
             options = downloadQualityOptions,
             selected = model.quality,
             isEnabled = true,
@@ -204,7 +204,7 @@ private fun DownloadSettings(model: DownloadsScreenModel) {
         )
         ToggleRow(
             label = "Download over mobile data",
-            description = "Otherwise downloads wait for Wi-Fi",
+            description = "When off, downloads wait for Wi-Fi",
             isChecked = model.allowsMobileData,
             isEnabled = true,
             onCheckedChange = model.onSetAllowsMobileData,
@@ -214,7 +214,7 @@ private fun DownloadSettings(model: DownloadsScreenModel) {
 
 @Composable
 private fun KeptShows(model: DownloadsScreenModel) {
-    SettingsGroup("Keep episodes", description = "New episodes replace those that you have watched.") {
+    SettingsGroup("Keep episodes", description = "New episodes replace the ones you've watched.") {
         model.keptShows.forEach { show ->
             key(show.id) {
                 ChoiceRow(

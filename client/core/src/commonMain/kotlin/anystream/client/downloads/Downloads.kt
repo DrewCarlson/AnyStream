@@ -266,7 +266,7 @@ class Downloads(
         try {
             keepEpisodes(userId, show)
         } catch (_: AnyStreamClientException) {
-            throw DownloadException("The episodes are downloaded once the server can be reached.")
+            throw DownloadException("Episodes will download when the server is available again.")
         }
     }
 
@@ -444,7 +444,7 @@ class Downloads(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                val error = PlaybackSessionException("The download can't be read", e)
+                val error = PlaybackSessionException("Couldn't open the download.", e)
                 failure.value = error
                 initialState.completeExceptionally(error)
                 source.completeExceptionally(error)
@@ -581,10 +581,10 @@ class Downloads(
             throw DownloadException(
                 when (e.response?.status) {
                     null -> "Check your connection and try again."
-                    HttpStatusCode.UnprocessableEntity -> "This device can't play the file, and the server can't convert it for you."
-                    HttpStatusCode.NotFound -> "The server doesn't have the file."
-                    HttpStatusCode.TooManyRequests -> "The server already converts many files for you. Try again later."
-                    else -> "The server refused the download."
+                    HttpStatusCode.UnprocessableEntity -> "This device can't play the file, and the server can't transcode it for you."
+                    HttpStatusCode.NotFound -> "This file isn't on the server anymore."
+                    HttpStatusCode.TooManyRequests -> "Too many of your downloads are being transcoded. Try again later."
+                    else -> "The server couldn't start the download. Try again later."
                 },
                 stopsOthers = e.response == null,
             )
@@ -604,7 +604,7 @@ class Downloads(
         val replaced = existing?.keyOf(userId)?.takeIf { it != key }
         val available = transfers.freeSpace() + (replaced?.let { states[it]?.receivedBytes } ?: 0)
         if (available - missing - RESERVED_BYTES < info.size - (states[key]?.receivedBytes ?: 0)) {
-            throw DownloadException("There is not enough free space on this device.", stopsOthers = true)
+            throw DownloadException("There isn't enough free space on this device.", stopsOthers = true)
         }
         if (existing != null && replaced != null) deleteFiles(userId, existing)
         // Tracks mean the same only in the same file.

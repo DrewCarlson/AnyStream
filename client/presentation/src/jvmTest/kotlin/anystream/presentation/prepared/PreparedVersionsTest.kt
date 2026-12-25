@@ -89,7 +89,7 @@ class PreparedVersionsTest :
         suspend fun StateFlow<Any>.openVersions() =
             awaitModel<MediaScreenModel.Loaded> { it.menuOptions.isNotEmpty() }
                 .menuOptions
-                .first { it.label == "Prepare versions" }
+                .first { it.label == "Create optimized versions" }
                 .onClick()
 
         test("only those who manage the library prepare versions") {
@@ -105,7 +105,7 @@ class PreparedVersionsTest :
             openTitle(server) { models ->
                 models.openVersions()
                 val opened = models.awaitVersions { it.versions != null }
-                opened.versions?.map { it.state } shouldBe listOf("Converting, 42%", "Queued")
+                opened.versions?.map { it.state } shouldBe listOf("Transcoding, 42%", "Queued")
                 opened.versions?.first()?.run { name to quality } shouldBe ("Show · S1 E2 · Pilot" to "720p · 3 Mbps")
                 opened.moreCount shouldBe 1
                 opened.qualities shouldBe listOf(quality)
@@ -161,7 +161,7 @@ class PreparedVersionsTest :
             server.contentTypes[PATH] = "text/html"
             openTitle(server) { models ->
                 models.openVersions()
-                models.awaitVersions { it.failure != null }.failure shouldBe "This server can't prepare versions yet."
+                models.awaitVersions { it.failure != null }.failure shouldBe "Update your server to create optimized versions."
             }
         }
     })

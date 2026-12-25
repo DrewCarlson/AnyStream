@@ -56,7 +56,7 @@ class RemoteControlTest :
         test("the buttons control the other device") {
             val commands = mutableListOf<PlayerCommand>()
             control(player, commands).use { screen ->
-                screen.names.shouldContainAll("Movie", "On TV", "10:00", "40:00")
+                screen.names.shouldContainAll("Movie", "Playing on TV", "10:00", "40:00")
                 listOf("Play", "Go forward 10 seconds", "Stop").forEach { name ->
                     checkNotNull(screen.node(name).config[SemanticsActions.OnClick].action).invoke()
                 }

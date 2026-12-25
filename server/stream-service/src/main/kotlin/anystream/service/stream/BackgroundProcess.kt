@@ -97,7 +97,7 @@ internal suspend fun MediaFileProbe.probeInBackground(
     probeOrNull(file)?.let { return it }
     delay(PROBE_RETRY_DELAY)
     probeOrNull(file)?.let { return it }
-    if (!isFFmpegAvailable(ffmpeg)) throw IOException("ffmpeg or ffprobe can't be started")
+    if (!isFFmpegAvailable(ffmpeg)) throw IOException("Couldn't start ffmpeg or ffprobe")
     return null
 }
 

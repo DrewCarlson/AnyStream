@@ -108,7 +108,7 @@ class PlaybackPreferencesTest :
         test("the options for mobile data have the stored one and tell the original from the same") {
             val stored = MobileQuality(VideoQuality(1080, 12_000_000))
             val options = mobileQualityOptions(stored)
-            options.take(2) shouldBe listOf(null to "Same as on Wi-Fi", MobileQuality(null) to "Original")
+            options.take(2) shouldBe listOf(null to "Same as Wi-Fi", MobileQuality(null) to "Original")
             options.count { it.first == stored } shouldBe 1
         }
 

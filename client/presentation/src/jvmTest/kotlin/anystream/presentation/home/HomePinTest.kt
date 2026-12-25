@@ -86,7 +86,7 @@ class HomePinTest :
             server.openPlaylist { models ->
                 models.awaitModel<PlaylistScreenModel.Loaded> { it.homePin != null }.homePin?.toggle()
                 val refused = models.awaitModel<PlaylistScreenModel.Loaded> { it.message != null }
-                refused.message shouldBe "You can add up to 20 rows to your home screen. Remove another one first."
+                refused.message shouldBe "You can add up to 20 rows to your home screen. Remove one first."
                 refused.homePin?.isPinned shouldBe false
             }
         }

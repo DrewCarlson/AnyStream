@@ -133,7 +133,7 @@ internal fun BookReaderScreen(
             is BookReaderScreenModel.LoadingFailed -> ErrorState(model.message, model.onRetry)
 
             is BookReaderScreenModel.Loaded -> EmptyState(
-                message = "This kind of book opens in another app.",
+                message = "Open this book in another app to read it.",
                 icon = Icons.AutoMirrored.Rounded.MenuBook,
                 actionLabel = "Open",
                 onAction = { runCatching { uriHandler.openUri(model.opened.fileUrl) } },

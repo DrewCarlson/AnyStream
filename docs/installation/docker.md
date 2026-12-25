@@ -1,7 +1,7 @@
 # Docker
 
 
-A complete Ubuntu (jammy) based docker image is provided for both amd64 and arm64
+A complete Docker image based on Ubuntu (jammy) is available for amd64 and arm64
 at [ghcr.io/drewcarlson/anystream](https://github.com/DrewCarlson/AnyStream/pkgs/container/anystream).
 
 This image is based on [azul/zulu-openjdk:21-jre-latest](https://hub.docker.com/r/azul/zulu-openjdk)
@@ -12,15 +12,15 @@ non-root user (UID/GID 1000 by default).
 
 ### Storage Folder
 
-Create the folder for the data of AnyStream before the first start. Docker would create it for root, and the server couldn't
-write to it:
+Create the folder for AnyStream's data before you start the container for the first time. Otherwise, Docker creates it as root and
+the server can't write to it:
 
 ```shell
 mkdir -p /path/to/anystream && sudo chown 1000:1000 /path/to/anystream
 ```
 
-The same user must be able to read your media. To run the server as another user, who owns the folder then, add
-`--user UID:GID` to `docker run` or this to `docker-compose.yml`:
+The same user must be able to read your media. To run the server as another user, make that user the owner of the folder and add
+`--user UID:GID` to `docker run`, or this to `docker-compose.yml`:
 
 ```yaml
 services:
@@ -28,7 +28,7 @@ services:
     user: "UID:GID"
 ```
 
-Setting `PUID` and `PGID` has no effect, they are only arguments for building the image.
+Setting `PUID` and `PGID` has no effect. They're only used to build the image.
 
 ### Docker CLI
 
@@ -124,9 +124,9 @@ The following environment variables can be set on the AnyStream container:
 | `FFMPEG_PATH`    | `/usr/lib/jellyfin-ffmpeg`    | Path to FFmpeg binaries (pre-installed in the image).                     |
 | `BASE_URL`       | (none)                        | Public URL when behind a reverse proxy (e.g. `https://stream.example.com`). |
 | `TRANSCODE_PATH` | `/tmp`                        | Directory for temporary transcode files.                                  |
-| `HARDWARE_ENCODING` | `true`                     | Set it to `false` to convert videos without the [graphics hardware](#graphics-hardware). |
-| `EFFICIENT_CODECS` | `false`                     | Set it to `true` to convert to [HEVC and AV1](../6-streaming.md#hevc-and-av1) where possible. |
-| `TRUSTED_PROXIES` | private addresses            | Reverse proxies whose headers are believed, see [Reverse Proxy](configure-server.md#reverse-proxy). |
+| `HARDWARE_ENCODING` | `true`                     | Set to `false` to turn off [hardware acceleration](#hardware-acceleration). |
+| `EFFICIENT_CODECS` | `false`                     | Set to `true` to transcode to [HEVC and AV1](../6-streaming.md#hevc-and-av1) where possible. |
+| `TRUSTED_PROXIES` | private addresses            | Trusted reverse proxies. See [Reverse Proxy](configure-server.md#reverse-proxy). |
 | `WEB_PATH`       | `/app/client-web`             | Path to web client files (pre-installed in the image).                    |
 | `QBT_URL`        | (none)                        | qBittorrent Web API URL (e.g. `http://qbittorrent:9090`).                |
 | `QBT_USER`       | (none)                        | qBittorrent username.                                                     |
@@ -142,16 +142,16 @@ The following environment variables can be set on the AnyStream container:
 
 ### Health
 
-Docker asks the server every 30 seconds whether it works and shows the answer in `docker ps`. See
-[Backups and Maintenance](../7-maintenance.md#health) for what is checked.
+Docker checks every 30 seconds whether the server works and shows the result in `docker ps`. See
+[Backups and Maintenance](../7-maintenance.md#health) for what's checked.
 
-It asks `127.0.0.1` at the port of the `PORT` environment variable, so a server that works is shown as unhealthy when:
+The check uses `127.0.0.1` and the port in the `PORT` environment variable, so a working server is shown as unhealthy if:
 
-- the config file has another `port`. The file wins over the variable, so remove `port` from it or use the same value.
-  Files that older versions created contain it.
-- `HOST`, or `host` in the config file, is one specific address. Then nothing answers at `127.0.0.1`.
+- the config file sets a different `port`. The config file overrides the variable, so remove `port` from it or use the same
+  value. Config files created by older versions contain it.
+- `HOST`, or `host` in the config file, is a specific address. The server then doesn't respond at `127.0.0.1`.
 
-Use your own health check in these cases, or turn it off with `--no-healthcheck`. With Docker Compose:
+In these cases, use your own health check, or turn it off with `--no-healthcheck`. With Docker Compose:
 
 ```yaml
     healthcheck:
@@ -160,7 +160,7 @@ Use your own health check in these cases, or turn it off with `--no-healthcheck`
 
 ### Backups
 
-The server keeps backups of its database in `/app/storage/backups`. Mount another disk there to keep them apart:
+The server keeps backups of its database in `/app/storage/backups`. To store them on another disk, mount it there:
 
 ```yaml
     volumes:
@@ -168,13 +168,13 @@ The server keeps backups of its database in `/app/storage/backups`. Mount anothe
       - /path/to/backups:/app/storage/backups
 ```
 
-The folder must be writable for the user of the container (UID 1000). Docker creates missing folders for root, so create
-it yourself. The server doesn't start with a new version when it can't save the database there before.
+The container's user (UID 1000) needs write access to the folder. Docker creates missing folders as root, so create it
+yourself. If the server can't back up its database there, new versions don't start.
 
 ### Finding the Server
 
-Apps [find the server](configure-server.md#finding-the-server-in-the-local-network) by an announcement that doesn't leave
-the bridge networks of Docker. On Linux, use the network of the host instead of `ports`:
+Apps [find the server](configure-server.md#finding-the-server-in-the-local-network) through an announcement that doesn't leave
+Docker's bridge networks. On Linux, use the host network instead of `ports`:
 
 ```yaml
 services:
@@ -182,27 +182,27 @@ services:
     network_mode: host
 ```
 
-Set `PORT` when 8888 is already in use. Other containers then reach the server at the address of the host, and it reaches
-them at the ports they publish, for example `QBT_URL: http://127.0.0.1:9090`. Remove `links` too. With Docker Desktop on
-macOS and Windows the server can't be found, type its address in the apps.
+If port 8888 is already in use, set `PORT`. Other containers then reach the server at the host's address, and the server
+reaches them at their published ports, for example `QBT_URL: http://127.0.0.1:9090`. Remove `links` too. With Docker
+Desktop on macOS and Windows, apps can't find the server, so enter its address manually.
 
-### Graphics Hardware
+### Hardware Acceleration
 
-The container needs access to the graphics hardware to [convert videos with it](../6-streaming.md#hardware-encoding). Add the
-part for your hardware to the `anystream` service, then look at **Settings > Conversion** or
-[test everything](hardware.md#test-everything):
+To [transcode videos with hardware acceleration](../6-streaming.md#hardware-acceleration), the container needs access to
+your GPU. Add the section for your hardware to the `anystream` service. Then check **Settings > Transcoding > Hardware
+acceleration**, or [run the full test](hardware.md#run-the-full-test):
 
 ```shell
 docker exec anystream ./entrypoint.sh --check-hardware
 ```
 
-On Linux, the user of the container also has to be in the groups that own the devices, which have other numbers on every
-computer. There are two ways:
+On Linux, the container's user also has to be in the groups that own the devices. Their numbers are different on every
+computer. There are two ways to set this up:
 
-- `user: root` lets the container start as root. It looks up the groups of the devices, and starts the server as the usual user
-  with UID 1000 and these groups. This is used in the examples.
-- `group_add` with the numbers of the groups never uses root. Find them with `stat -c %g /dev/dri/renderD128`. Use this when the
-  container has a `user` of its own, or may not change it because of `cap_drop` or `no-new-privileges`.
+- `user: root` starts the container as root. It looks up the groups of the devices, and then starts the server as the
+  regular user with UID 1000 and these groups. The examples use this.
+- `group_add` with the group numbers never uses root. Find the numbers with `stat -c %g /dev/dri/renderD128`. Use this
+  if the container has its own `user`, or can't change it because of `cap_drop` or `no-new-privileges`.
 
 !!! example "Intel and AMD"
 
@@ -214,9 +214,9 @@ computer. There are two ways:
           - /dev/dri:/dev/dri
     ```
 
-    The drivers are part of the image. Only the one for OpenCL is older than Intel Arc and Core Ultra, so the processor
-    may have to convert some HDR videos there. AMD cards convert HDR and draw subtitles with Vulkan, which needs nothing else.
-    With `group_add` instead:
+    The image includes the drivers. Its OpenCL driver is older than Intel Arc and Core Ultra, so the CPU may have to
+    convert some HDR videos on them. AMD cards convert HDR and burn in subtitles with Vulkan, which doesn't require
+    anything else. To use `group_add` instead:
 
     ```yaml
     services:
@@ -229,9 +229,10 @@ computer. There are two ways:
 
 ??? example "NVIDIA"
 
-    Install the driver and the
-    [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html)
-    on the host. The image already asks for the capabilities `compute`, `video` and `utility`.
+    Install the driver and the [NVIDIA Container
+    Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) on the host.
+    You don't need a special image. The regular image already requests the `compute`, `video`, and `utility`
+    capabilities.
 
     ```yaml
     services:
@@ -246,8 +247,8 @@ computer. There are two ways:
                   capabilities: [gpu]
     ```
 
-    `docker exec anystream nvidia-smi` has to show the card. With `docker run`, use `--runtime=nvidia --gpus all`. If CUDA reports
-    that there is no device, add the devices `/dev/nvidia0`, `/dev/nvidiactl` and `/dev/nvidia-uvm` too.
+    `docker exec anystream nvidia-smi` has to list your card. With `docker run`, use `--runtime=nvidia --gpus all`. If
+    CUDA reports that there's no device, also add the devices `/dev/nvidia0`, `/dev/nvidiactl`, and `/dev/nvidia-uvm`.
 
 ??? example "Rockchip (RK3588 and similar)"
 
@@ -256,7 +257,7 @@ computer. There are two ways:
       anystream:
         user: root
         security_opt:
-          # The library of Rockchip reads the model of the chip from /proc.
+          # The Rockchip library reads the chip model from /proc.
           - systempaths=unconfined
           - apparmor=unconfined
         devices:
@@ -266,8 +267,8 @@ computer. There are two ways:
           - /dev/rga:/dev/rga
     ```
 
-    Needs the kernel of the maker, version 5.10 or 6.1. The processor converts HDR and deinterlaces, as the image doesn't
-    contain the OpenCL driver for the Mali card.
+    This requires the manufacturer's kernel, version 5.10 or 6.1. The CPU converts HDR and deinterlaces, because the
+    image doesn't include the OpenCL driver for the Mali GPU.
 
 ??? example "Other boards"
 
@@ -276,31 +277,32 @@ computer. There are two ways:
       anystream:
         user: root
         devices:
-          - /dev/video11:/dev/video11 # The encoder, the number depends on the board
+          - /dev/video11:/dev/video11 # The encoder. The number depends on the board
     ```
 
-    The encoder is only used when it repeats its headers. The one of the Raspberry Pi 4 doesn't with FFmpeg, and the
-    Raspberry Pi 5 has none.
+    The encoder is only used if it repeats its headers. With FFmpeg, the Raspberry Pi 4 encoder doesn't, and the
+    Raspberry Pi 5 has no encoder.
 
-With several cards, pass all of `/dev/dri`. AnyStream shares the videos between them, or uses the one first that you choose in
-the settings.
+If you have several GPUs, pass all of `/dev/dri`. AnyStream distributes the videos between them, or prefers the one you
+choose in the settings.
 
 #### Unraid
 
-- **Intel and AMD**: edit the container, **Add another Path, Port, Variable, Label or Device**, and add the device `/dev/dri`. Turn on
-  the advanced view and add `--user root` to **Extra Parameters**.
-- **NVIDIA**: install the plugin **Nvidia Driver** from the Apps page, and add `--runtime=nvidia` to **Extra Parameters**.
+- **Intel and AMD**: Edit the container, choose **Add another Path, Port, Variable, Label or Device**, and add the
+  device `/dev/dri`. Turn on the advanced view and add `--user root` to **Extra Parameters**.
+- **NVIDIA**: Install the **Nvidia Driver** plugin from the Apps page, and add `--runtime=nvidia` to **Extra Parameters**.
 
 #### Synology
 
-Only models with Intel graphics have hardware for video, `ls -l /dev/dri` shows a `renderD128` on them. The pages of Container
-Manager can't pass devices, so create a **Project** with the compose file for Intel. If the device belongs to the group `root`,
-the test reports that it can't be used. Remove `user: root` then and set `group_add` to `"0"`.
+Only models with Intel graphics support hardware acceleration. On these, `ls -l /dev/dri` lists a `renderD128`.
+Container Manager can't pass devices in its interface, so create a **Project** with the compose file for Intel. If the
+device belongs to the `root` group, the test reports that it can't be used. In that case, remove `user: root` and set
+`group_add` to `"0"`.
 
-## TVs Without an App
+## DLNA
 
-[TVs without an app](../3-clients-and-mobile.md#tvs-without-an-app) search the network for the server, which doesn't reach
-containers in a Docker network of their own. Use the network of the host instead, on Linux:
+Devices that support [DLNA](../3-clients-and-mobile.md#dlna) search your network for the server, but this doesn't reach
+containers in their own Docker network. On Linux, use the host network instead:
 
 ```yaml
 services:
@@ -308,10 +310,10 @@ services:
     network_mode: host
 ```
 
-Remove `ports` then, the server uses port 8888 of the host itself. Open TCP port 8888 and UDP port 1900 in the firewall for
-your home network.
+Remove `ports`, because the server then uses port 8888 of the host directly. Allow TCP port 8888 and UDP port 1900 in
+the firewall for your home network.
 
 ## Configure Server
 
-Now your server is running and ready to be used!
-See [Installation > Configure Server](configure-server.md) for what to do next.
+Your server is now running and ready to use.
+See [Installation > Configure Server](configure-server.md) for the next steps.

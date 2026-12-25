@@ -20,12 +20,9 @@ package anystream.ui.components
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Snackbar
@@ -53,9 +50,8 @@ import androidx.compose.ui.unit.dp
 import anystream.ui.theme.Space
 import anystream.ui.theme.colors
 import anystream.ui.util.ComposePlatform
-import anystream.ui.util.LocalKeyFocus
-import anystream.ui.util.TV_MARGIN
 import anystream.ui.util.composePlatform
+import anystream.ui.util.navigationBarHeight
 import anystream.ui.util.screenEndMargin
 import anystream.ui.util.screenMargin
 
@@ -141,11 +137,4 @@ internal fun UpdatingBar(
     Box(Modifier.fillMaxWidth().height(2.dp)) {
         if (isUpdating) LinearProgressIndicator(Modifier.fillMaxWidth().semantics { contentDescription = label })
     }
-}
-
-/** What lists leave free at their end, so they can scroll behind the navigation bar. */
-@Composable
-internal fun navigationBarHeight(): Dp {
-    val margin = if (LocalKeyFocus.current.isTelevision) TV_MARGIN else 0.dp
-    return WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding() + margin
 }

@@ -65,7 +65,7 @@ class ScrobblingGroupTest {
         )
         val labels = root.all("button").map { it.getAttribute("aria-label") }
         assertEquals(
-            listOf("Disconnect Trakt", "Connect again Last.fm", "Disconnect Last.fm", "Connect ListenBrainz"),
+            listOf("Disconnect Trakt", "Reconnect Last.fm", "Disconnect Last.fm", "Connect ListenBrainz"),
             labels,
         )
         root.all("button").last().click()

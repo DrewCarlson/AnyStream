@@ -120,7 +120,7 @@ private fun AllRowsHidden() {
     EmptyState(
         icon = "bi-eye-slash",
         title = "Nothing to show here",
-        body = "The rows with something in them are hidden.",
+        body = "All rows with content are hidden.",
         action = EmptyAction("Choose rows") { router.navigate("/settings/home") },
     )
 }
@@ -333,7 +333,7 @@ private fun HomeEmpty() {
         body = if (canConfigure) {
             "Add a folder with movies, shows, music or books to get started."
         } else {
-            "Ask the administrator of your server to add a library."
+            "Ask your server administrator to add a library."
         },
         action = if (canConfigure) {
             EmptyAction("Add a library", icon = "bi-plus-lg") { router.navigate("/settings/library") }

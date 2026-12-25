@@ -154,7 +154,7 @@ class CollectionPresentersTest :
                     .last()
                     .actions
                     .filterIsInstance<MediaCardAction.EditPlaylist>()
-                    .map { it.label } shouldBe listOf("Move up", "Move to the end", "Remove from collection")
+                    .map { it.label } shouldBe listOf("Move up", "Move to bottom", "Remove from collection")
                 loaded.edit("b", PlaylistEdit.MOVE_DOWN)
                 server.sentChanges().shouldBeEmpty()
 
@@ -226,7 +226,7 @@ class CollectionPresentersTest :
                 items = listOf("missing")
                 models.awaitModel<CollectionScreenModel.Loaded>().onPlay()
                 models
-                    .awaitModel<CollectionScreenModel.Loaded> { it.message == "There is nothing to play." }
+                    .awaitModel<CollectionScreenModel.Loaded> { it.message == "There's nothing to play." }
                     .onMessageShown()
                 server.bodies.remove("/api/playlists/best")
                 models.awaitModel<CollectionScreenModel.Loaded> { it.message == null }.onPlay()
@@ -299,7 +299,7 @@ class CollectionPresentersTest :
             server.contentTypes["/api/collections"] = "text/html"
             val presenter = CollectionsScreenPresenter(server.client())
             present({ presenter.model(CollectionsScreenProps(LibraryId("movies"))) }) { models ->
-                models.awaitModel<CollectionsScreenModel.LoadingFailed>().message shouldBe "This server doesn't support collections yet."
+                models.awaitModel<CollectionsScreenModel.LoadingFailed>().message shouldBe "Update your server to use collections."
             }
         }
 

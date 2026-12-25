@@ -71,7 +71,7 @@ internal fun ServerLog() {
         selected = onlyProblems,
         isEnabled = true,
     ) { onlyProblems = it }
-    if (hasFailed) FormMessage("The log couldn't be loaded.", isError = true)
+    if (hasFailed) FormMessage("Couldn't load the log.", isError = true)
     val loaded = entries ?: return
     if (loaded.isEmpty()) {
         P({ classes("as-setting-hint", "mt-3") }) { Text(if (onlyProblems) "No warnings or errors" else "No messages") }
@@ -79,7 +79,7 @@ internal fun ServerLog() {
     }
     Ul({
         classes("list-unstyled", "mt-3", "mb-3", "small")
-        attr("aria-label", "Messages of the server")
+        attr("aria-label", "Server messages")
     }) {
         loaded.asReversed().take(shown).forEach { entry -> key(entry.id.toString()) { LogRow(entry) } }
     }

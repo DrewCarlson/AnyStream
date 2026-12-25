@@ -49,7 +49,6 @@ import anystream.ui.components.EmptyState
 import anystream.ui.components.ErrorState
 import anystream.ui.components.MediaImage
 import anystream.ui.components.ScreenHeader
-import anystream.ui.components.navigationBarHeight
 import anystream.ui.settings.SettingsHeading
 import anystream.ui.settings.SettingsMessage
 import anystream.ui.settings.ToggleRow
@@ -58,6 +57,7 @@ import anystream.ui.theme.Space
 import anystream.ui.util.LocalImageProvider
 import anystream.ui.util.keepsFocus
 import anystream.ui.util.listWidth
+import anystream.ui.util.navigationBarHeight
 import kotlin.time.Clock
 
 @Composable
@@ -103,8 +103,8 @@ private fun EpisodeList(
     ) {
         item(key = "follows") {
             ToggleRow(
-                label = "Follow the shows you watch",
-                description = "You can also follow each show on its page",
+                label = "Follow shows you watch",
+                description = "You can also follow shows from their pages",
                 isChecked = model.followsWatched,
                 isEnabled = true,
                 onCheckedChange = model.onSetFollowsWatched,
@@ -113,7 +113,7 @@ private fun EpisodeList(
         }
         if (episodes.isEmpty()) {
             item(key = "empty") {
-                EmptyState("Episodes of the shows you follow appear here when they arrive.", Icons.Rounded.Notifications)
+                EmptyState("No new episodes yet. New episodes of shows you follow appear here.", Icons.Rounded.Notifications)
             }
         }
         days.forEach { (day, dayEpisodes) ->

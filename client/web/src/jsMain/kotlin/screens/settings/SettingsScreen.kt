@@ -96,11 +96,11 @@ fun RouteBuilder.SettingsScreen(section: String) {
     SettingsPage(activeKey = entryKey, isOverview = false) {
         when {
             entry == null -> {
-                EmptyState("bi-gear", "There is no such page", "Choose another one from the settings.")
+                EmptyState("bi-gear", "Page not found", "Choose another page from the settings.")
             }
 
             !entry.isVisibleTo(permissions.orEmpty()) -> {
-                EmptyState("bi-lock", "You can't change these settings", "Ask an administrator of this server for the permission.")
+                EmptyState("bi-lock", "You can't change these settings", "Ask a server administrator for permission.")
             }
 
             else -> {

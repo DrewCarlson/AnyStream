@@ -18,11 +18,13 @@
 package anystream.routes
 
 import anystream.di.ServerScope
+import anystream.jobs.PreviewStore
 import anystream.models.Permission
 import anystream.service.health.ServerHealth
 import anystream.service.logs.ServerLogs
 import anystream.service.stats.ServerStatsService
 import anystream.service.stream.StreamService
+import anystream.service.stream.getPlaybackSessions
 import anystream.service.tasks.ServerTasks
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
@@ -49,6 +51,7 @@ class AdminRoutes(
     private val serverHealth: ServerHealth,
     private val serverLogs: ServerLogs,
     private val streamService: StreamService,
+    private val previewStore: PreviewStore,
 ) : RoutingController {
     override fun init(parent: Route) {
         parent.apply {
@@ -58,7 +61,7 @@ class AdminRoutes(
                         get("/stats") {
                             call.respond(serverStatsService.snapshot())
                         }
-                        get("/playback-sessions") { call.respond(streamService.getPlaybackSessions()) }
+                        get("/playback-sessions") { call.respond(streamService.getPlaybackSessions(previewStore)) }
                         get("/health") { call.respond(serverHealth.check()) }
                         get("/logs") {
                             val after = call.parameters["after"]?.toLongOrNull() ?: 0

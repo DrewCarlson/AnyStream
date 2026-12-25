@@ -70,7 +70,7 @@ class RandomTitleTest {
             fun button() = root.querySelector("[aria-label='Play a random title']") as? HTMLElement
             waitUntil { button() != null }
             button()!!.click()
-            val message = "There is nothing here that you haven't watched."
+            val message = "You've already watched everything here."
             waitUntil { message in root.textContent.orEmpty() }
             assertTrue(message in root.textContent.orEmpty())
 

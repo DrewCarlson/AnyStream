@@ -69,14 +69,14 @@ internal fun ApiKeyList(model: AccountScreenModel) {
                 key(apiKey.id) {
                     SettingsRow(apiKey.name, listOf(apiKey.details(Clock.System.now()))) {
                         SettingsButton("Revoke", "Revoke ${apiKey.name}", isDangerous = true) {
-                            if (window.confirm("Revoke ${apiKey.name}? Programs that use it stop working.")) model.onRevokeApiKey(apiKey)
+                            if (window.confirm("Revoke ${apiKey.name}? Apps that use it will stop working.")) model.onRevokeApiKey(apiKey)
                         }
                     }
                 }
             }
         }
     }
-    if (model.hasFailedToRevoke) FormMessage("The key couldn't be revoked.", isError = true)
+    if (model.hasFailedToRevoke) FormMessage("Couldn't revoke the key. Try again.", isError = true)
     newKey?.let { SecretField("Your new key", it) }
     if (!isFormOpen) {
         SettingsButton("Create a key") {
@@ -84,7 +84,7 @@ internal fun ApiKeyList(model: AccountScreenModel) {
             isFormOpen = true
         }
         P({ classes("as-setting-hint", "mt-3", "mb-0") }) {
-            A("${client.core.serverUrl.orEmpty()}/api/openapi.json", { target(ATarget.Blank) }) { Text("API description for programs") }
+            A("${client.core.serverUrl.orEmpty()}/api/openapi.json", { target(ATarget.Blank) }) { Text("OpenAPI description") }
         }
         return
     }
@@ -100,7 +100,7 @@ internal fun ApiKeyList(model: AccountScreenModel) {
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Throwable) {
-                toaster.show("The key couldn't be created", ToastLevel.Error)
+                toaster.show("Couldn't create the key", ToastLevel.Error)
             } finally {
                 isCreating = false
             }
@@ -124,7 +124,7 @@ private fun ApiKeyForm(
         }
     }) {
         Label(attrs = { classes("d-block", "mb-3") }) {
-            Text("What is the key for?")
+            Text("What's this key for?")
             Input(InputType.Text) {
                 value(name)
                 maxLength(API_KEY_NAME_LENGTH_MAX)
@@ -134,15 +134,15 @@ private fun ApiKeyForm(
         }
         SelectRow(
             label = "Access",
-            description = "A key never allows more than your account, and can't change your password",
-            options = listOf(true to "Read only", false to "Read and change"),
+            description = "Keys can't do more than your account or change your password",
+            options = listOf(true to "Read-only", false to "Read and write"),
             selected = isReadOnly,
             isEnabled = !isCreating,
         ) { isReadOnly = it }
         SelectRow(
             label = "Expires",
             description = null,
-            options = listOf(null to "Never", 30.days to "In 30 days", 90.days to "In 90 days", 365.days to "In a year"),
+            options = listOf(null to "Never", 30.days to "In 30 days", 90.days to "In 90 days", 365.days to "In 1 year"),
             selected = lifetime,
             isEnabled = !isCreating,
         ) { lifetime = it }
@@ -189,6 +189,6 @@ internal fun SecretField(
                 onFocus { it.target.unsafeCast<HTMLInputElement>().select() }
             }
         }
-        Small({ classes("text-secondary") }) { Text("Copy it now, it can't be shown again.") }
+        Small({ classes("text-secondary") }) { Text("Copy it now. It won't be shown again.") }
     }
 }

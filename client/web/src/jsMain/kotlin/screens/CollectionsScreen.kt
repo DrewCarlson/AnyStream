@@ -80,7 +80,7 @@ private fun CollectionsPage(model: CollectionsScreenModel.Loaded) {
             EmptyState(
                 icon = COLLECTION_ICON,
                 title = "No collections yet",
-                body = "Movies that belong together appear here on their own.",
+                body = "Movies from the same series are grouped here automatically.",
                 action = EmptyAction("New collection", icon = "bi-plus-lg") { isCreating = true }.takeIf { onCreate != null },
             )
         } else {

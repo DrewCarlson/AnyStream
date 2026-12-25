@@ -70,9 +70,9 @@ private const val GROUP_ID_BYTES = 12
 
 private val POSITIONS = ZERO..1000.hours
 
-private const val GROUP_GONE = "The group has ended, or you can't see what it watches"
-private const val TITLE_REFUSED = "This title can't be watched together"
-private const val TITLE_HIDDEN = "The group went on to something that isn't available to you"
+private const val GROUP_GONE = "This group has ended, or its title isn't available to you"
+private const val TITLE_REFUSED = "This title isn't available for watching together"
+private const val TITLE_HIDDEN = "The group is now watching something that isn't available to you"
 
 /** One open app, as long as it is connected. */
 class ConnectedDevice internal constructor(
@@ -231,7 +231,7 @@ class DeviceHub(
             // Only looks among the devices of the same user.
             val target = devices[DeviceKey(device.key.userId, request.device)]
             if (target == null) {
-                device.send(DeviceEvent.Notice("The device isn't connected anymore"))
+                device.send(DeviceEvent.Notice("This device is no longer connected"))
             } else {
                 target.send(DeviceEvent.Command(request.command))
             }
@@ -393,7 +393,7 @@ class DeviceHub(
         lock.withLock {
             if (group[device.key] == null) return
             val invited = devices.values.filter { it.key.userId == userId && it.key !in group.keys }
-            if (!isReachable || invited.isEmpty()) return device.send(DeviceEvent.Notice("The user isn't online anymore"))
+            if (!isReachable || invited.isEmpty()) return device.send(DeviceEvent.Notice("This user is no longer online"))
             val invitation = GroupInvitation(group.id, name, title.title, title.subtitle)
             invited.forEach { it.send(DeviceEvent.Invited(invitation)) }
         }
@@ -419,7 +419,7 @@ class DeviceHub(
                 is PlayerCommand.Seek -> {
                     if (!command.position.isValid()) return
                     group.seek(command.position, time)
-                    "$name jumped to ${command.position.inWholeSeconds.seconds.toClock()}"
+                    "$name skipped to ${command.position.inWholeSeconds.seconds.toClock()}"
                 }
 
                 else -> {
@@ -494,7 +494,7 @@ class DeviceHub(
         members.forEach { (key, session, metadataId) ->
             if (findFile(session, metadataId) == null) {
                 lock.withLock {
-                    if (groupOf(key)?.title?.metadataId == metadataId) leaveGroup(key, "This title isn't available to you anymore")
+                    if (groupOf(key)?.title?.metadataId == metadataId) leaveGroup(key, "This title is no longer available to you")
                 }
             }
         }
@@ -530,7 +530,7 @@ class DeviceHub(
         queries
             .fetchUsersByIds(listOf(userId))
             .firstOrNull()
-            ?.displayName ?: "Somebody"
+            ?.displayName ?: "Someone"
 }
 
 private fun Duration.isValid(): Boolean = this in POSITIONS

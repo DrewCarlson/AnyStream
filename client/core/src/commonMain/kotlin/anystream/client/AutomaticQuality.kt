@@ -25,7 +25,7 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 const val AUTOMATIC_QUALITY = "Automatic"
-const val AUTOMATIC_QUALITY_DESCRIPTION = "Lowers the quality while your connection is slow. The server converts every video for it."
+const val AUTOMATIC_QUALITY_DESCRIPTION = "Adjusts quality to your connection speed. The server transcodes every video."
 
 private val HEIGHTS = listOf(2160, 1440, 1080, 720, 480, 360)
 
@@ -40,7 +40,7 @@ data class AutomaticQuality(
     /** What to show next to [AUTOMATIC_QUALITY]. */
     val detail: String
         get() = listOfNotNull(
-            if (isOn && height != null) "Now ${VideoQuality(height, 0).size}" else "Follows your connection",
+            if (isOn && height != null) "Now ${VideoQuality(height, 0).size}" else "Adapts to your connection",
             ceiling?.let { "up to ${it.label}" },
         ).joinToString(", ")
 

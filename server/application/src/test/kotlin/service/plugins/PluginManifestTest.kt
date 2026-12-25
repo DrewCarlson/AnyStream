@@ -43,9 +43,9 @@ class PluginManifestTest :
             val text = folder.resolve("text.jar").apply { writeText("text") }
             shouldThrow<InvalidPluginException> { readManifest(text) }.message shouldContain "damaged"
             val library = folder.resolve("library.jar").apply { writePlugin(manifest = null) }
-            shouldThrow<InvalidPluginException> { readManifest(library) }.message shouldContain "isn't a plugin"
+            shouldThrow<InvalidPluginException> { readManifest(library) }.message shouldContain "isn't an AnyStream plugin"
             val broken = folder.resolve("broken.jar").apply { writePlugin("""{ "id": "org.example" }""") }
-            shouldThrow<InvalidPluginException> { readManifest(broken) }.message shouldContain "can't be read"
+            shouldThrow<InvalidPluginException> { readManifest(broken) }.message shouldContain "Couldn't read"
         }
 
         test("wrong values are a problem") {

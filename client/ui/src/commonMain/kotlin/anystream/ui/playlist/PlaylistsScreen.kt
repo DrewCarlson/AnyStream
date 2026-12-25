@@ -65,11 +65,11 @@ import anystream.ui.components.SheetTitle
 import anystream.ui.components.Skeleton
 import anystream.ui.components.SkeletonGrid
 import anystream.ui.components.minCoverCardWidth
-import anystream.ui.components.navigationBarHeight
 import anystream.ui.login.OutlineTextField
 import anystream.ui.music.CoverGrid
 import anystream.ui.theme.Space
 import anystream.ui.util.arrowKeys
+import anystream.ui.util.navigationBarHeight
 import anystream.ui.util.takesFocus
 
 @Composable
@@ -79,7 +79,7 @@ fun PlaylistsScreen(
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
     title: String = "Playlists",
-    emptyMessage: String = "Playlists keep movies, shows and episodes together in the order you like.",
+    emptyMessage: String = "No playlists yet. Create one to watch movies, shows and episodes in the order you like.",
 ) {
     var isCreating by rememberSaveable { mutableStateOf(false) }
     val loaded = model as? PlaylistsScreenModel.Loaded

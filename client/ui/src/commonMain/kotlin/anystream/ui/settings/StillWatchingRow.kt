@@ -29,8 +29,8 @@ internal fun StillWatchingRow() {
     val preferences = LocalAppGraph.current.client.playbackPreferences
     var isOn by remember { mutableStateOf(preferences.asksIfStillWatching) }
     ToggleRow(
-        label = "Ask if you are still watching",
-        description = "After several episodes and two hours without any input",
+        label = "Ask if you're still watching",
+        description = "After several episodes and two hours without activity",
         isChecked = isOn,
         isEnabled = true,
         onCheckedChange = {

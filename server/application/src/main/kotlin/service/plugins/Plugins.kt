@@ -139,7 +139,7 @@ class Plugins(
             } catch (e: IOException) {
                 // What runs doesn't need the folder.
                 logger.warn("The plugins folder can't be read", e)
-                folderProblem = "The folder can't be read: $e"
+                folderProblem = "Couldn't read the folder: $e"
                 return@withLock
             }
             val stored = dao.findAll().associateBy { it.id }
@@ -166,7 +166,7 @@ class Plugins(
                 name = plugin.id,
                 isEnabled = true,
                 isUsable = false,
-                problem = "Its file is gone or can't be read. When you turn it off, its settings are forgotten.",
+                problem = "The plugin's file is missing or can't be read. Turning the plugin off deletes its settings.",
             )
         }
         return PluginsResponse(
@@ -190,7 +190,7 @@ class Plugins(
             val manifest = files.firstOrNull { it.manifest?.id == id }?.manifest
             if (manifest == null) {
                 if (stored == null) return null
-                if (change.isEnabled) throw PluginChangeException("The file of the plugin is gone.")
+                if (change.isEnabled) throw PluginChangeException("The plugin's file is missing.")
                 dao.delete(id)
                 return PluginInfo(id = id, fileName = null, name = id, isUsable = false)
             }
@@ -221,7 +221,7 @@ class Plugins(
             for (setting in settings) {
                 val changed = changes[setting.key]?.let { if (setting.knownType == PluginSettingType.SECRET) it else it.trim() }
                 if (changed != null && (changed.length > MAX_SETTING_LENGTH || (changed.isNotEmpty() && !setting.accepts(changed)))) {
-                    throw PluginChangeException("The value of \"${setting.title}\" is not valid.")
+                    throw PluginChangeException("The value for \"${setting.title}\" isn't valid.")
                 }
                 (changed ?: stored[setting.key])?.takeIf { it.isNotEmpty() }?.let { put(setting.key, it) }
             }
@@ -250,7 +250,7 @@ class Plugins(
             startProblems = startProblems + (manifest.id to e.message)
         } catch (e: IOException) {
             logger.warn("The plugin '{}' could not be started", manifest.name, e)
-            startProblems = startProblems + (manifest.id to "It couldn't be started: $e")
+            startProblems = startProblems + (manifest.id to "Couldn't start the plugin: $e")
         }
     }
 
@@ -267,7 +267,7 @@ class Plugins(
         val manifest = manifest ?: return PluginInfo(id = null, fileName = name, name = name, isUsable = false, problem = problem)
         val others = files.filter { it.manifest?.id == manifest.id && it !== this }
         val fileProblem = problem ?: others.ifEmpty { null }?.let { found ->
-            "The same plugin is also in ${found.joinToString { it.name }}. Delete all files but one."
+            "Several files contain this plugin: ${found.joinToString { it.name }}. Delete all but one."
         }
         val runningPlugin = running[manifest.id]?.takeIf { it.file === this }
         val settings = stored?.readSettings().orEmpty()

@@ -97,7 +97,7 @@ internal fun AudiobookLibraryScreen(
 
             is MusicState.LoadingFailed -> LibraryFailure(state.onRetry)
 
-            MusicState.NotFound -> GoneBooks("You can't open this library anymore.", onBackClick)
+            MusicState.NotFound -> GoneBooks("This library isn't available anymore.", onBackClick)
 
             is MusicState.Loaded -> when {
                 model.group != null && group == null -> GoneBooks("These books aren't in your library anymore.", onBackClick)
@@ -149,7 +149,7 @@ private fun AllBooks(
             AudiobookView.SERIES -> {
                 val series = remember(books) { books.bySeries() }
                 if (series.isEmpty()) {
-                    EmptyState("None of these books belongs to a series.", MediaKind.AUDIOBOOK.icon)
+                    EmptyState("None of these books are part of a series.", MediaKind.AUDIOBOOK.icon)
                 } else {
                     CoverGrid { groupItems(series, "Open series", ::openGroup) }
                 }

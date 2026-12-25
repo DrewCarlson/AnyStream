@@ -55,12 +55,12 @@ import anystream.ui.components.PosterCard
 import anystream.ui.components.Skeleton
 import anystream.ui.components.SkeletonBox
 import anystream.ui.components.SkeletonGrid
-import anystream.ui.components.navigationBarHeight
 import anystream.ui.media.SecondaryTextColor
 import anystream.ui.media.contentWidth
 import anystream.ui.theme.Corners
 import anystream.ui.theme.Space
 import anystream.ui.util.WindowSize
+import anystream.ui.util.navigationBarHeight
 import anystream.ui.util.screenEndMargin
 import anystream.ui.util.screenMargin
 import anystream.ui.util.windowSize
@@ -89,7 +89,7 @@ fun PersonScreen(
 
             PersonScreenModel.NotFound -> {
                 EmptyState(
-                    message = "There is nothing about this person on your server.",
+                    message = "There's no information about this person on your server.",
                     icon = Icons.Rounded.PersonOff,
                     actionLabel = "Go back",
                     onAction = onBackClick,

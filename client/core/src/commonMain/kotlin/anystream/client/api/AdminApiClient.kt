@@ -60,13 +60,6 @@ class AdminApiClient(
     private val core: AnyStreamApiCore,
     private val notifications: NotificationsClient,
 ) {
-    val playbackSessions: StateFlow<PlaybackSessions> by lazy {
-        notifications.notifications
-            .filterIsInstance<Notification.PlaybackSessionsUpdate>()
-            .map { it.sessions }
-            .stateIn(core.scope, SharingStarted.WhileSubscribed(), PlaybackSessions())
-    }
-
     val serverStats: StateFlow<ServerStats> by lazy {
         notifications.notifications
             .filterIsInstance<Notification.ServerStatsUpdate>()

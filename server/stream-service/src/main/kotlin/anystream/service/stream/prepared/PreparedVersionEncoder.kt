@@ -143,12 +143,12 @@ class PreparedVersionEncoder(
         file: Path,
         quality: VideoQuality,
     ): Conversion? {
-        val info = probe.probeInBackground(file, ffmpeg) ?: throw PreparedVersionException("The file can't be read")
+        val info = probe.probeInBackground(file, ffmpeg) ?: throw PreparedVersionException("Couldn't read the file")
         val video = info.video ?: throw PreparedVersionException("The file has no video")
         if (info.fits(quality) && !isConvertedForSome(file, info)) return null
         // Players choose the tracks of the original by their position.
         if (info.audioTracks.withIndex().any { (position, track) -> track.index != position }) {
-            throw PreparedVersionException("The file has audio in an unknown format")
+            throw PreparedVersionException("The file's audio format isn't supported")
         }
         val limit = VideoLimit(quality.width, quality.height, MAX_FRAME_RATE)
         return Conversion(
@@ -217,10 +217,10 @@ class PreparedVersionEncoder(
             allowHardware = attempt.avoidFailure(problem) && ++failedAttempts < MAX_HARDWARE_ATTEMPTS
         }
         val converted = probe.probeInBackground(target, ffmpeg)?.takeIf { it.video != null }
-            ?: throw PreparedVersionException("The converted file can't be read")
+            ?: throw PreparedVersionException("Couldn't read the transcoded file")
         if (converted.runtime < conversion.info.runtime * MIN_CONVERTED_SHARE) {
             val (convertedMinutes, minutes) = listOf(converted, conversion.info).map { it.runtime.inWholeMinutes }
-            throw PreparedVersionException("Only $convertedMinutes of $minutes minutes could be converted")
+            throw PreparedVersionException("Transcoding stopped after $convertedMinutes of $minutes minutes")
         }
     }
 
@@ -299,7 +299,7 @@ class PreparedVersionEncoder(
                 }
 
                 withContext(IO) { target.parent.fileStore().usableSpace } < MIN_FREE_SPACE -> {
-                    throw IOException("There isn't enough space in ${target.parent}")
+                    throw IOException("There isn't enough free space in ${target.parent}")
                 }
 
                 else -> {

@@ -87,7 +87,7 @@ fun AuthPairingPane(
     onRestart: () -> Unit = {},
 ) {
     H2({ classes("as-auth-pair-title") }) { Text("Sign in with your phone") }
-    P({ classes("as-auth-pair-body") }) { Text("Scan this code with the AnyStream app on a phone where you are signed in.") }
+    P({ classes("as-auth-pair-body") }) { Text("Scan this code with the AnyStream app on a phone where you're already signed in.") }
 
     Div({ classes("as-auth-qr-card") }) {
         if (code == null) {
@@ -112,10 +112,10 @@ fun AuthPairingPane(
     }) {
         Text(
             when {
-                expired -> "The code has expired"
-                failed -> "The code couldn't be loaded"
+                expired -> "This code has expired"
+                failed -> "Couldn't load the code"
                 code != null -> "Waiting for your phone…"
-                else -> "Loading the code…"
+                else -> "Loading code…"
             },
         )
     }

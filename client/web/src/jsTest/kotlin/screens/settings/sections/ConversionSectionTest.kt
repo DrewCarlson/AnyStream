@@ -105,7 +105,7 @@ class ConversionSectionTest {
                     json.encodeToString(SettingView("prepared.$key", value, "", "", "", "", "", "", null, 0))
             }
             composition = renderComposable(root) { FakeApp(server.client, FakeRouter()) { ConversionSection() } }
-            waitUntil { root.all("ul[aria-label='Prepared versions'] li").size == 3 && "Prepare" in buttons() }
+            waitUntil { root.all("ul[aria-label='Optimized versions'] li").size == 3 && "Optimize" in buttons() }
             block()
         }
 
@@ -118,16 +118,16 @@ class ConversionSectionTest {
     fun theProgressAndSpaceAreShown() =
         check {
             val text = root.textContent.orEmpty()
-            assertContains(text, "Converting, 50%")
+            assertContains(text, "Transcoding, 50%")
             assertContains(text, "2 GB of 100 GB used")
             assertContains(text, "Broken")
-            assertFalse("Convert from" in text)
+            assertFalse("Start at" in text)
         }
 
     @Test
     fun administratorsChooseTheHours() =
         check(Permission.Global) {
-            waitUntil { "Convert from" in root.textContent.orEmpty() }
+            waitUntil { "Start at" in root.textContent.orEmpty() }
             assertContains(root.textContent.orEmpty(), "77")
             assertContains(root.all("select option:checked").map { it.textContent }, "22:00")
         }
@@ -136,7 +136,7 @@ class ConversionSectionTest {
     fun everythingUnwatchedOfALibraryIsOrdered() =
         check {
             server.results[PATH] = json.encodeToString(PrepareVersionsResponse(added = 4))
-            click("Prepare everything unwatched")
+            click("Optimize all unwatched titles")
             waitUntil { "Added 4 versions to the queue." in document.body!!.textContent.orEmpty() }
             assertContains(server.requests, "POST $PATH")
             val body = json.decodeFromString<PrepareVersionsBody>(server.changes.single())

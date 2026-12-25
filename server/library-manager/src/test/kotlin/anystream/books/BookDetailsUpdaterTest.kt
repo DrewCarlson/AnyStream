@@ -65,6 +65,7 @@ import io.mockk.mockk
 import kotlinx.coroutines.future.await
 import java.io.IOException
 import java.nio.file.Path
+import kotlin.io.path.deleteExisting
 import kotlin.io.path.readBytes
 import kotlin.io.path.readText
 
@@ -82,7 +83,7 @@ class BookDetailsUpdaterTest :
         val details by bindForTest({ BookDetailsDao(db) })
         val images by bindForTest({ MetadataImageStore(fs.getPath("/data"), db) })
         val coverReader = mockk<MusicCoverReader> { coEvery { read(any()) } answers { firstArg<Path>().readBytes() } }
-        val authorImages by bindForTest({ BookAuthorImages(fs.getPath("/data"), coverReader) })
+        val authorImages by bindForTest({ BookAuthorImages(fs.getPath("/data"), coverReader, details) })
         val openLibrary = mockk<OpenLibrary>()
         val updater by bindForTest({
             val libraryDao = LibraryDao(db)
@@ -210,6 +211,14 @@ class BookDetailsUpdaterTest :
             nextLookup(id).shouldBeNull()
             update(id)
             coVerify(exactly = 1) { openLibrary.findBook("Other", "Ann Writer", null) }
+        }
+
+        test("the picture of a known author is loaded again after it was deleted") {
+            val id = addBook(info)
+            update(id)
+            authorImages.find("OL1A", 7).shouldNotBeNull().deleteExisting()
+            update(id)
+            authorImages.find("OL1A", 7)?.readText() shouldBe "photo"
         }
 
         test("a description that a user has written stays, also when it is empty") {

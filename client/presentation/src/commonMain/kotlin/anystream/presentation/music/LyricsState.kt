@@ -42,8 +42,8 @@ sealed interface LyricsState {
 
 val LyricsState.message: String?
     get() = when (this) {
-        LyricsState.Loading -> "Loading the lyrics…"
-        LyricsState.Failed -> "The lyrics couldn't be loaded."
+        LyricsState.Loading -> "Loading lyrics…"
+        LyricsState.Failed -> "Couldn't load the lyrics."
         is LyricsState.Loaded -> "This track has no lyrics.".takeIf { lyrics.lines.isEmpty() }
     }
 

@@ -35,29 +35,29 @@ fun IntegrationsSection() {
     val isAdministrator = Permission.Global in permissions.orEmpty()
     val settings = rememberServerSettings()
     SettingsSection("Integrations") {
-        SettingsGroup("Other servers and programs") {
+        SettingsGroup("Other servers and apps") {
             if (isAdministrator) {
                 SettingsLink(
                     label = "Import from Plex or Jellyfin",
                     url = "/settings/import",
-                    hint = "What everybody watched and rated, their watchlists and playlists",
+                    hint = "Watch history, ratings, watchlists and playlists",
                 )
             }
-            SettingsLink("API keys", "/settings/account", "Each key belongs to a user, yours are in your account")
+            SettingsLink("API keys", "/settings/account", "Manage your keys in your account settings")
         }
-        LoadingState(settings.loaded, "The settings couldn't be loaded.")
-        ServerSettingsGroup(settings, "TVs without an app (DLNA)", "dlna.")
+        LoadingState(settings.loaded, "Couldn't load the settings.")
+        ServerSettingsGroup(settings, "DLNA", "dlna.")
         ServerSettingsGroup(settings, "Subtitles from OpenSubtitles.com", "subtitles.")
         ServerSettingsGroup(
             settings,
             "Last.fm and Trakt",
             "scrobbling.",
-            hint = "With these keys, everybody can connect their account there in their own settings. ListenBrainz needs no key.",
+            hint = "Add these keys so users can connect their accounts in their own settings. ListenBrainz doesn't need a key.",
         )
         SettingsGroup(
             title = "Webhooks",
-            hint = "Tell other programs what happens, like a home automation that dims the lights. " +
-                "They get the names of users and of all titles, also of those that others can't see.",
+            hint = "Notify other apps about events, for example to dim the lights when a movie starts. " +
+                "Webhooks include the names of users and of all titles, even ones that some users can't see.",
         ) { WebhookList() }
         if (isAdministrator) SettingsGroup("Plugins") { PluginList() }
     }

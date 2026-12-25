@@ -39,7 +39,7 @@ fun SignupScreen(model: SignupScreenModel) {
 
     AuthLayout(
         headline = "Create an account",
-        subtext = "Choose a name and a password for this server.",
+        subtext = "Choose a username and password for this server.",
         form = {
             AuthForm(isEnabled = !model.isInputLocked, onConfirm = model.onSubmitSignup) {
                 AuthField(
@@ -70,7 +70,7 @@ fun SignupScreen(model: SignupScreenModel) {
                     hint = if (model.isInviteCodeLocked) {
                         "From the link you opened"
                     } else {
-                        "Ask whoever runs this server for one. The first account doesn't need it and becomes the administrator."
+                        "Ask your server administrator for a code. The first account doesn't need one and becomes the administrator."
                     },
                 )
                 model.signupError

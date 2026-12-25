@@ -119,7 +119,7 @@ class ScrobblingTest :
         test("a token of ListenBrainz is checked and stored encrypted") {
             val user = library.addUser("user")
             answer = { respond("""{"code":200,"message":"Token invalid.","valid":false}""") }
-            scrobbling.connect(user, LISTENBRAINZ, "wrong").shouldNotBeNull() shouldContain "doesn't know"
+            scrobbling.connect(user, LISTENBRAINZ, "wrong").shouldNotBeNull() shouldContain "rejected this token"
             answer = { throw IOException("https://api.listenbrainz.org?token=wrong") }
             scrobbling.connect(user, LISTENBRAINZ, "wrong").shouldNotBeNull() shouldNotContain "wrong"
             scrobbling.connect(user, TRAKT, "token").shouldNotBeNull()
@@ -190,7 +190,7 @@ class ScrobblingTest :
             scrobbling.sendWaiting()
             scrobbling.findConnections(user).first().run {
                 waiting shouldBe 1
-                problem.shouldNotBeNull() shouldContain "can't be reached"
+                problem.shouldNotBeNull() shouldContain "Couldn't reach"
                 isRejected shouldBe false
             }
             requests.clear()

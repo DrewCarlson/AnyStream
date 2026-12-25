@@ -73,7 +73,7 @@ fun SideMenu() {
         Div({ classes("as-sidebar-header") }) {
             HomeLink(isExpanded)
             if (!isMobile) {
-                val label = if (isOpen) "Collapse the menu" else "Expand the menu"
+                val label = if (isOpen) "Collapse menu" else "Expand menu"
                 IconButton("bi-layout-sidebar", label, tooltipPlacement = "right") {
                     isOpen = !isOpen
                     localStorage.setItem(MENU_EXPANDED_KEY, isOpen.toString())
@@ -246,7 +246,7 @@ private fun AccountButton(
         Button({
             classes("as-sidenav-item", "as-sidenav-account")
             type(ButtonType.Button)
-            val label = "Account of $name"
+            val label = "Account menu for $name"
             if (isExpanded) attr("aria-label", label) else tooltip(label, "right")
             attr("aria-haspopup", "menu")
             attr("aria-expanded", menu.isOpen.toString())

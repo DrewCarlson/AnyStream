@@ -73,14 +73,14 @@ import org.jetbrains.compose.web.dom.Ul
 
 private const val PAGE_SIZE = 25
 private const val FAILED_HINT =
-    "Their disk may be read-only or disconnected, they changed in the meantime, or another file in the library leads to them."
+    "The disk may be read-only or disconnected, the files may have changed, or another file in the library may link to them."
 
 private enum class StorageView(
     val label: String,
 ) {
     LARGEST("Largest"),
-    VERSIONS("Several versions"),
-    UNWATCHED("Not watched lately"),
+    VERSIONS("Multiple versions"),
+    UNWATCHED("Not watched recently"),
 }
 
 private val UNWATCHED_DAYS = listOf(90 to "3 months", 180 to "6 months", 365 to "1 year", 730 to "2 years")
@@ -150,7 +150,7 @@ internal fun StorageTitleList(onRemoved: () -> Unit) {
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Throwable) {
-                toaster.show("The files could not be loaded.", ToastLevel.Error)
+                toaster.show("Couldn't load the files.", ToastLevel.Error)
             }
         }
     }
@@ -209,17 +209,17 @@ internal fun StorageTitleList(onRemoved: () -> Unit) {
         if (view == StorageView.UNWATCHED) {
             SelectRow(
                 label = "Not watched for",
-                description = "By anybody, and nothing was added to them since then",
+                description = "By any user, with nothing added since",
                 options = UNWATCHED_DAYS,
                 selected = unwatchedDays,
                 isEnabled = !isRemoving,
             ) { show { unwatchedDays = it } }
         }
-        LoadingState(loaded, "The titles could not be loaded.")
+        LoadingState(loaded, "Couldn't load the titles.")
         val shown = loaded.value ?: return@SettingsGroup
         if (shown.total == 0) {
             P({ classes("as-setting-hint", "mt-3") }) {
-                Text(if (view == StorageView.VERSIONS) "Every title has only one file" else "There is nothing here")
+                Text(if (view == StorageView.VERSIONS) "No titles have multiple versions" else "No titles found")
             }
         }
         Ul({
@@ -272,7 +272,7 @@ private fun VersionsRow(
         H4({ classes("as-setting-label") }) { CardLink("/media/${title.id.value}", {}) { Text(title.label) } }
         Ul({
             classes("list-unstyled")
-            attr("aria-label", "Files of ${title.label}")
+            attr("aria-label", "Files for ${title.label}")
         }) {
             title.files.forEach { file ->
                 key(file.mediaLink.id.value) { VersionRow(file, title.isDuplicate(file), selection) }
@@ -352,7 +352,7 @@ private fun RemovalDialog(
     val permissions by remember { client.user.permissions }.collectAsState(client.user.userPermissions())
     var deleteFiles by remember { mutableStateOf(false) }
     Dialog("Remove ${count(files.size, "video")}?", onClose) {
-        P { Text("${files.sumOf { it.sizeBytes }.fileSize()}. Playback positions are lost, unless there is another version.") }
+        P { Text("${files.sumOf { it.sizeBytes }.fileSize()}. Playback positions will be lost unless there's another version.") }
         Ul({
             classes("list-unstyled", "as-setting-hint", "as-storage-paths")
             attr("tabindex", "0")
@@ -364,15 +364,15 @@ private fun RemovalDialog(
                     classes("form-check-input")
                     onChange { deleteFiles = it.value }
                 }
-                Text("Delete the files from the disk")
+                Text("Also delete the files from disk")
             }
         }
         P({ classes("as-setting-hint", "mt-2") }) {
             Text(
                 if (deleteFiles) {
-                    "The videos and the subtitles named after them are deleted for good. This can't be undone."
+                    "The videos and their subtitle files will be permanently deleted. This can't be undone."
                 } else {
-                    "The files stay on the disk and come back with the next scan."
+                    "The files stay on disk and will be added again by the next scan."
                 },
             )
         }

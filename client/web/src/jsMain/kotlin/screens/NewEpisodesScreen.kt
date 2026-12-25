@@ -72,10 +72,10 @@ private fun EpisodesPage(
     var isChoosing by remember { mutableStateOf(false) }
     ListPage(
         title = TITLE,
-        actions = { IconButton("bi-gear", "Choose which shows to follow", tooltipPlacement = "bottom") { isChoosing = true } },
+        actions = { IconButton("bi-gear", "Choose shows to follow", tooltipPlacement = "bottom") { isChoosing = true } },
     ) {
         if (episodes.isEmpty()) {
-            EmptyState("bi-bell", "No new episodes", "Episodes of the shows you follow appear here when they arrive.")
+            EmptyState("bi-bell", "No new episodes", "New episodes of shows you follow appear here.")
         }
         val days = remember(episodes) { episodes.groupByDay(Clock.System.now()) }
         days.forEach { (day, dayEpisodes) ->
@@ -100,12 +100,12 @@ private fun FollowedShowsDialog(
 ) {
     Dialog("Followed shows", onClose) {
         SettingsToggleRow(
-            label = "Follow the shows you watch",
-            description = "You can also follow each show on its page",
+            label = "Follow shows you watch",
+            description = "You can also follow shows from their pages",
             checked = model.followsWatched,
             onCheckedChange = model.onSetFollowsWatched,
         )
-        if (model.hasFailedToChange) FormMessage("Couldn't change this. Check your connection and try again.", isError = true)
+        if (model.hasFailedToChange) FormMessage("Couldn't save your change. Check your connection and try again.", isError = true)
         Div({ classes("as-dialog-actions") }) {
             Button({
                 classes("as-btn-primary")

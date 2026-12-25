@@ -91,11 +91,11 @@ private fun addedFeedback(
     titlesName: String,
 ): CommandFeedback =
     when (added) {
-        0 -> CommandFeedback("Nothing new to add to $name", level = FeedbackLevel.Info)
+        0 -> CommandFeedback("Everything is already in $name", level = FeedbackLevel.Info)
         1 -> CommandFeedback("Added to $name", level = FeedbackLevel.Success)
         else -> CommandFeedback("Added $added $titlesName to $name", level = FeedbackLevel.Success)
     }
 
 /** Older servers answer unknown paths with the web client. */
 internal fun Throwable.playlistFailure(message: String): String =
-    if (this is NoTransformationFoundException) "This server doesn't support playlists yet." else message
+    if (this is NoTransformationFoundException) "Update your server to use playlists." else message

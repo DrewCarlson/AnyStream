@@ -43,7 +43,7 @@ fun MediaScreen(screenModel: MediaScreenModel) {
         }
 
         MediaScreenModel.NotFound -> {
-            MediaPageError("This title isn't available", "It was removed or isn't shared with you.", onRetry = null)
+            MediaPageError("This title isn't available", "It was removed, or you don't have access to it.", onRetry = null)
         }
 
         is MediaScreenModel.LoadingFailed -> {

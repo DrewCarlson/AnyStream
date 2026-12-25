@@ -117,7 +117,7 @@ private fun CollectionPage(model: CollectionScreenModel.Loaded) {
         Div({ classes("as-list-body") }) {
             if (model.cards.isEmpty()) {
                 if (collection.type == CollectionType.SMART) {
-                    EmptyState(COLLECTION_ICON, "Nothing matches right now", "New titles that fit appear here on their own.")
+                    EmptyState(COLLECTION_ICON, "No matching titles yet", "New titles that match are added automatically.")
                 } else {
                     EmptyState(COLLECTION_ICON, "This collection is empty", "Open a movie or show and choose \"Add to collection\".")
                 }
@@ -159,7 +159,7 @@ private fun CollectionPage(model: CollectionScreenModel.Loaded) {
     }
     if (isDeleting) {
         Dialog("Delete ${collection.name}?", onClose = { isDeleting = false }) {
-            P { Text("Nobody will see it anymore. The titles stay in the library.") }
+            P { Text("This deletes the collection for everyone. Its titles stay in your library.") }
             Div({ classes("as-dialog-actions") }) {
                 CancelButton { isDeleting = false }
                 Button({

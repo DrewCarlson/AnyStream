@@ -93,7 +93,7 @@ class PluginListTest {
     @Test
     fun aPluginIsOnlyTurnedOnAfterAWarning() =
         check(plugin()) {
-            assertContains(root.textContent.orEmpty(), "all rights of the server")
+            assertContains(root.textContent.orEmpty(), "full access to your server")
             assertContains(root.textContent.orEmpty(), "/data/plugins")
             var question = ""
             window.asDynamic().confirm = { text: String ->
@@ -101,7 +101,7 @@ class PluginListTest {
                 false
             }
             button("Turn on").click()
-            assertContains(question, "all rights of the server")
+            assertContains(question, "full access to your server")
             window.asDynamic().confirm = { _: String -> true }
             button("Turn on").click()
             waitUntil { server.changes.isNotEmpty() }

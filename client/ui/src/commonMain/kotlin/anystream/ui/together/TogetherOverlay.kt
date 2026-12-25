@@ -120,7 +120,7 @@ internal fun InvitationDialog(together: TogetherClient) {
         title = { Text("Watch together?") },
         text = {
             val title = listOfNotNull(invitation.title, invitation.subtitle).joinToString(" · ")
-            Text(invitation.from?.let { "$it invites you to watch $title." } ?: "The link invites you to a group that watches this title.")
+            Text(invitation.from?.let { "$it invited you to watch $title." } ?: "This link invites you to a group watching this title.")
         },
         confirmButton = {
             TextButton(onClick = { together.joinGroup(invitation.groupId) }, modifier = Modifier.takesFocus()) { Text("Join") }

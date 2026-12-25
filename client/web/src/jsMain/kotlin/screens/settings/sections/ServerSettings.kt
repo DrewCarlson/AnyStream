@@ -26,25 +26,28 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import anystream.LocalAnyStreamClient
-import anystream.client.AnyStreamClientException
 import anystream.components.EmptyState
 import anystream.components.IconButton
 import anystream.components.LocalToaster
 import anystream.components.ToastLevel
 import anystream.components.activity.Disclosure
 import anystream.models.api.SettingView
+import anystream.presentation.server.choices
+import anystream.presentation.server.hint
+import anystream.presentation.server.isSecret
+import anystream.presentation.server.isUsed
+import anystream.presentation.server.label
+import anystream.presentation.server.matching
+import anystream.presentation.server.settingRejection
+import anystream.presentation.server.text
+import anystream.presentation.server.toCategories
+import anystream.presentation.server.toValue
 import anystream.screens.settings.SettingRow
 import anystream.screens.settings.SettingsGroup
 import anystream.screens.settings.SettingsSection
 import anystream.screens.settings.SettingsToggleRow
-import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import org.jetbrains.compose.web.attributes.ButtonType
 import org.jetbrains.compose.web.attributes.InputType
 import org.jetbrains.compose.web.attributes.disabled
@@ -57,90 +60,6 @@ import org.jetbrains.compose.web.dom.Form
 import org.jetbrains.compose.web.dom.Input
 import org.jetbrains.compose.web.dom.Text
 import org.jetbrains.compose.web.dom.TextArea
-
-/** The names of the categories on the server, in the order they are shown. */
-private val CATEGORIES = listOf(
-    "libraries" to "Libraries",
-    "metadata" to "Details of titles",
-    "images" to "Pictures",
-    "subtitles" to "Subtitles",
-    "streaming" to "Streaming",
-    "hardware" to "Graphics hardware",
-    "dlna" to "TVs without an app (DLNA)",
-    "network" to "Network",
-    "scrobbling" to "Last.fm and Trakt",
-    "backups" to "Backups",
-    "performance" to "Performance",
-)
-
-/** They are stored, but nothing on the server uses them yet. */
-private val UNUSED_SETTINGS = setOf(
-    "libraries.scan_on_add",
-    "libraries.show_unmatched",
-    "metadata.preferred_language",
-    "metadata.preferred_country",
-    "metadata.refresh_enabled",
-    "metadata.merge_policy",
-    "images.refetch_enabled",
-    "ui.recently_added_window",
-    "workers.enrich",
-    "rate_limits.wire_rps",
-    "jobs.max_attempts",
-    "parsers.movie",
-    "parsers.tv",
-    "provider_chains.movie",
-    "provider_chains.tv",
-)
-
-private class SettingText(
-    val title: String,
-    val description: String,
-)
-
-/** The oldest settings are described for developers on the server. */
-private val TEXTS = mapOf(
-    "libraries.watch_filesystem" to SettingText("Notice new files", "Changes in your folders appear without a scan."),
-    "watcher.debounce_ms" to SettingText("Wait before a changed file is read", "In milliseconds, so that files are copied completely."),
-    "refresh.airing_lead_window" to SettingText("Before a new episode", "How early details are updated, like \"24h\"."),
-    "refresh.airing_trail_window" to SettingText("After a new episode", "How long details are still updated."),
-    "refresh.unreleased_far_cadence" to SettingText("More than 30 days before the release", "How often details are updated."),
-    "refresh.unreleased_near_cadence" to SettingText("In the last 30 days before the release", "How often details are updated."),
-    "refresh.unreleased_imminent_cadence" to SettingText("On the day before the release", "How often details are updated."),
-    "refresh.released_recent_cadence" to SettingText("In the first 90 days after the release", "How often details are updated."),
-    "refresh.released_old_cadence" to SettingText("Later than 90 days after the release", "How often details are updated."),
-    "refresh.ended_cadence" to SettingText("Shows that have ended", "How often details are updated."),
-    "images.refetch_active_cadence" to SettingText("Shows with new episodes", "How often pictures are updated."),
-    "images.refetch_idle_cadence" to SettingText("Everything else", "How often pictures are updated."),
-    "workers.discover" to SettingText("Folders read at once", ""),
-    "workers.identify" to SettingText("Titles identified at once", ""),
-    "workers.analyze" to SettingText("Files analyzed at once", ""),
-    "workers.images" to SettingText("Pictures downloaded at once", ""),
-    "jobs.retry_backoff" to SettingText("Wait before trying again", "One time for each attempt, separated by commas."),
-    "jobs.scan_inflight_cap" to SettingText("Work of one scan at once", "So that a large scan doesn't hold up everything else."),
-)
-
-private val SettingView.label: String get() = TEXTS[key]?.title ?: title.ifBlank { key }
-
-private val SettingView.hint: String? get() = (TEXTS[key]?.description ?: description).ifBlank { null }
-
-/** Texts and times are stored as JSON with quotes, which nobody has to enter. */
-private val SettingView.text: String get() = value.trim('"')
-
-private fun SettingView.toValue(text: String): String =
-    if (type != "enum" && defaultValue.startsWith('"')) "\"${text.trim()}\"" else text.trim()
-
-private val constraintsJson = Json { ignoreUnknownKeys = true }
-
-private fun SettingView.parseConstraints(): JsonObject? =
-    constraints?.let { runCatching { constraintsJson.parseToJsonElement(it).jsonObject }.getOrNull() }
-
-private val SettingView.isSecret: Boolean get() = parseConstraints()?.get("secret")?.jsonPrimitive?.content == "true"
-
-private val SettingView.choices: List<String>
-    get() {
-        val constraints = parseConstraints() ?: return emptyList()
-        return (constraints["members"] ?: constraints["values"])?.jsonArray?.map { it.jsonPrimitive.content }.orEmpty()
-    }
 
 internal class ServerSettings(
     val loaded: Loaded<List<SettingView>>,
@@ -156,7 +75,7 @@ internal fun rememberServerSettings(): ServerSettings {
     val client = LocalAnyStreamClient.current
     val toaster = LocalToaster.current
     val scope = rememberCoroutineScope()
-    val loaded = rememberLoaded { client.settings.list().filter { it.key !in UNUSED_SETTINGS } }
+    val loaded = rememberLoaded { client.settings.list().filter { it.isUsed } }
     var failures by remember { mutableIntStateOf(0) }
     var isSaving by remember { mutableStateOf(false) }
 
@@ -173,9 +92,7 @@ internal fun rememberServerSettings(): ServerSettings {
                 throw e
             } catch (e: Throwable) {
                 failures += 1
-                // The server tells what is wrong with the value.
-                val isExplained = (e as? AnyStreamClientException)?.response?.status == HttpStatusCode.BadRequest
-                toaster.show("${setting.label} couldn't be changed", ToastLevel.Error, e.message.takeIf { isExplained })
+                toaster.show("Couldn't change ${setting.label}", ToastLevel.Error, e.settingRejection())
             } finally {
                 isSaving = false
             }
@@ -234,7 +151,7 @@ private fun ServerSettingRow(
                 SelectRow(
                     label = setting.label,
                     description = setting.hint,
-                    options = choices.map { it to if (it == "auto") "Automatic" else it.replaceFirstChar(Char::uppercase) },
+                    options = choices,
                     selected = setting.text,
                     isEnabled = !settings.isSaving,
                 ) { settings.onSave(setting, it) }
@@ -293,7 +210,7 @@ private fun TextSettingRow(
             } else if (setting.value != setting.defaultValue) {
                 IconButton(
                     icon = "bi-arrow-counterclockwise",
-                    label = "Restore the default of ${setting.label}",
+                    label = "Restore default for ${setting.label}",
                     isEnabled = !settings.isSaving,
                 ) { settings.onReset(setting) }
             }
@@ -305,9 +222,9 @@ private fun TextSettingRow(
 fun NetworkSection() {
     val settings = rememberServerSettings()
     SettingsSection("Network and access") {
-        LoadingState(settings.loaded, "The settings couldn't be loaded.")
+        LoadingState(settings.loaded, "Couldn't load your settings.")
         ServerSettingsGroup(settings, "At home", "discovery.")
-        ServerSettingsGroup(settings, "Outside the home", "streaming.remote_max_mbps", "streaming.local_networks")
+        ServerSettingsGroup(settings, "Away from home", "streaming.remote_max_mbps", "streaming.local_networks")
     }
 }
 
@@ -316,8 +233,8 @@ fun NetworkSection() {
 fun AllServerSettingsSection() {
     val settings = rememberServerSettings()
     var query by remember { mutableStateOf("") }
-    SettingsSection("All server settings", "They apply to everybody who uses this server.") {
-        LoadingState(settings.loaded, "The settings couldn't be loaded.")
+    SettingsSection("All server settings", "These settings apply to all users.") {
+        LoadingState(settings.loaded, "Couldn't load your settings.")
         val all = settings.loaded.value ?: return@SettingsSection
         Input(InputType.Search) {
             classes("form-control", "as-settings-search")
@@ -327,25 +244,19 @@ fun AllServerSettingsSection() {
             onInput { query = it.value }
         }
         val search = query.trim()
-        val found = all.filter { setting ->
-            listOfNotNull(setting.label, setting.hint, setting.key).any { it.contains(search, ignoreCase = true) }
-        }
-        if (found.isEmpty()) EmptyState("bi-search", "No setting matches \"$search\"")
-        val groups = found.groupBy { it.category }
-        val names = CATEGORIES.toMap()
-        (CATEGORIES.map { it.first } + groups.keys).distinct().forEach { category ->
-            val shown = groups[category] ?: return@forEach
-            key(category) {
-                SettingsGroup(names[category] ?: category.replaceFirstChar(Char::uppercase)) {
-                    val (advanced, basic) = shown.partition { it.tier == "advanced" }
-                    ServerSettingRows(settings, basic)
+        val found = all.matching(search)
+        if (found.isEmpty()) EmptyState("bi-search", "No settings match \"$search\"")
+        found.toCategories().forEach { category ->
+            key(category.id) {
+                SettingsGroup(category.title) {
+                    ServerSettingRows(settings, category.basic)
                     when {
-                        advanced.isEmpty() -> Unit
+                        category.advanced.isEmpty() -> Unit
 
                         // What was searched for must not be hidden.
-                        search.isNotEmpty() -> ServerSettingRows(settings, advanced)
+                        search.isNotEmpty() -> ServerSettingRows(settings, category.advanced)
 
-                        else -> Disclosure("Rarely needed") { Div { ServerSettingRows(settings, advanced) } }
+                        else -> Disclosure("Advanced") { Div { ServerSettingRows(settings, category.advanced) } }
                     }
                 }
             }

@@ -38,13 +38,13 @@ internal class PluginSubtitles(
     override suspend fun findProblem(): String? = null
 
     override suspend fun search(query: SubtitleQuery): List<OnlineSubtitle> =
-        explain("The search for subtitles", "The plugin $name couldn't search for subtitles.") {
+        explain("Subtitle search", "The plugin $name couldn't search for subtitles.") {
             provider.search(query.forPlugin()).map { it.toOnlineSubtitle(query.language) }.distinctBy { it.fileId }
         }
 
     override suspend fun download(fileId: String): ByteArray {
-        val content = explain("The download of a subtitle", "The plugin $name couldn't load the subtitle.") { provider.download(fileId) }
-        if (content.size > MAX_SIZE) throw SubtitleProviderException("The file is too large for a subtitle.")
+        val content = explain("Subtitle download", "The plugin $name couldn't download the subtitles.") { provider.download(fileId) }
+        if (content.size > MAX_SIZE) throw SubtitleProviderException("The file is too large to be a subtitle file.")
         return content
     }
 

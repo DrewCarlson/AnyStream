@@ -102,20 +102,20 @@ class HardwareCheck internal constructor(
     @OptIn(ExperimentalPathApi::class)
     suspend fun run(): Boolean {
         printComputer()
-        report("Testing the hardware, this takes a minute…")
+        report("Testing your hardware. This takes a minute…")
         detector.detectCapabilities()
         val build = detector.build
         if (build == null) {
-            report("$ffmpeg can't be started.")
+            report("Couldn't start $ffmpeg.")
             return false
         }
-        report("ffmpeg ${build.version}")
+        report("FFmpeg ${build.version}")
         val devices = detector.findDevices().filter { it.isWorking || it.device.isFound }
         devices.forEach { printDevice(it) }
         val working = devices.filter { it.isWorking }
         if (working.isEmpty()) {
             report("")
-            report("No hardware can convert videos, the processor does everything.")
+            report("No supported hardware found. The CPU will transcode all videos.")
             if (devices.isEmpty()) printUnfound(build)
             return false
         }
@@ -123,7 +123,7 @@ class HardwareCheck internal constructor(
         var failures = 0
         try {
             report("")
-            report("Creating videos…")
+            report("Creating test videos…")
             val videos = createVideos(build, directory)
             val tests = ConversionTests(runner, directory, SUBTITLE)
             for (video in videos) {
@@ -135,7 +135,7 @@ class HardwareCheck internal constructor(
             if (failures == 0) runCatching { directory.deleteRecursively() }
         }
         report("")
-        report(if (failures == 0) "Everything that was found works." else "$failures conversions failed, their files are in $directory")
+        report(if (failures == 0) "All transcoding tests passed." else "$failures transcoding tests failed. Their files are in $directory")
         return failures == 0
     }
 
@@ -146,7 +146,7 @@ class HardwareCheck internal constructor(
             runCatching { file.listDirectoryEntries() }.getOrDefault(emptyList()).filterNot { it.isDirectory() }
         }
         files.sorted().forEach { file ->
-            val access = if (file.isUsable) "can be used" else "CAN'T BE USED, it belongs to the group ${file.findGroup() ?: "?"}"
+            val access = if (file.isUsable) "is accessible" else "IS NOT ACCESSIBLE, it belongs to the group ${file.findGroup() ?: "?"}"
             report("$file $access")
         }
     }
@@ -156,7 +156,7 @@ class HardwareCheck internal constructor(
         val devices = detector.findDevices()
         if (devices.isEmpty()) {
             val names = VideoEncoder.entries.filter { it.isHardware }.map { it.codec }
-            report("ffmpeg ${build.version} supports none of ${names.joinToString()}")
+            report("FFmpeg ${build.version} doesn't support any of ${names.joinToString()}")
         }
         devices.forEach { device -> report("  ${device.device.name}: ${device.problems.values.joinToString().lines().first()}") }
     }
@@ -170,14 +170,14 @@ class HardwareCheck internal constructor(
         )
         device.findHint()?.let { report("  $it") }
         if (device.isWorking) {
-            report("  Does: ${device.steps.sorted().joinToString()}")
+            report("  Supported steps: ${device.steps.sorted().joinToString()}")
             report("  Decodes: ${device.decoders.joinToString().ifEmpty { "nothing" }}")
-            report("  Converts to SDR: ${device.toneMappedRanges.joinToString().ifEmpty { "nothing" }}")
+            report("  Tone maps to SDR: ${device.toneMappedRanges.joinToString().ifEmpty { "nothing" }}")
             val targets = VideoTarget.entries.filter(device::supports)
             report("  Encodes: ${targets.joinToString()}" + if (device.needsLowPower) " with low power" else "")
         }
         device.problems.forEach { (name, problem) ->
-            report("  $name doesn't work:")
+            report("  $name failed:")
             problem.shorten().forEach { report("    $it") }
         }
     }
@@ -187,7 +187,7 @@ class HardwareCheck internal constructor(
         directory: Path,
     ): List<Video> {
         val samples = runner.createSamples(build, directory, VIDEO)
-        if (samples.isEmpty()) throw IOException("This ffmpeg can't create videos for the test")
+        if (samples.isEmpty()) throw IOException("This version of FFmpeg can't create the test videos")
         val jobs = samples.mapNotNull { (format, file) ->
             val video = probe.probeInBackground(file, ffmpeg)?.video ?: return@mapNotNull null
             format to VideoJob(file, video, VideoTarget.H264, SMALLER, subtitle = null, MAX_BITRATE, directory)
@@ -233,7 +233,7 @@ class HardwareCheck internal constructor(
         report("${video.name} to ${video.job.target}")
         val expected = if (video.job.target == VideoTarget.H264) {
             val attempt = tests.convert(video.job, device = null, expected = null).single()
-            printAttempt("processor", attempt)
+            printAttempt("CPU", attempt)
             attempt.video
         } else {
             // The processor only encodes to H.264. The colors stay as they are in the file, but it has fewer keyframes.
@@ -257,7 +257,7 @@ class HardwareCheck internal constructor(
         val steps = attempt.pipeline.steps
             .sorted()
             .joinToString()
-            .ifEmpty { "nothing on the hardware" }
+            .ifEmpty { "no hardware steps" }
         val speed = "%.1f".format(Locale.ROOT, SECONDS_PER_VIDEO / attempt.duration.toDouble(SECONDS))
         val colors = attempt.video
             ?.colors

@@ -62,7 +62,7 @@ class UpcomingTracksTest :
                 titles() shouldBe listOf("Fourth", "Second")
                 screen.click("Second")
                 queue.current.title shouldBe "Second"
-                screen.names shouldContain "Nothing comes after this track"
+                screen.names shouldContain "This is the last track"
             }
         }
     })

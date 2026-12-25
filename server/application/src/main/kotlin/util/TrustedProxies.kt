@@ -58,7 +58,7 @@ class TrustedProxies(
 ) {
     private val logger = LoggerFactory.getLogger(this::class.java)
     private val networks = config.network.trustedProxies.map { text ->
-        requireNotNull(parseNetwork(text)) { "'$text' in network.trusted_proxies is no address or network like 10.0.0.2 or 10.0.0.0/8" }
+        requireNotNull(parseNetwork(text)) { "'$text' in network.trusted_proxies isn't an address like 10.0.0.2 or range like 10.0.0.0/8" }
     }
     private val privateNetworks = PRIVATE_NETWORKS.mapNotNull(::parseNetwork)
     private val isDefault = config.network.trustedProxies == PRIVATE_NETWORKS

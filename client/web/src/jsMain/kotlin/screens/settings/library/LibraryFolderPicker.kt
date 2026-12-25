@@ -70,7 +70,7 @@ fun LibraryFolderPicker(
 
     LibraryModal(
         title = title,
-        subtitle = "Browse folders on the server, or type a path directly.",
+        subtitle = "Browse folders on the server or enter a path.",
         width = 760,
         onClose = onCancel,
         icon = {
@@ -240,7 +240,7 @@ private fun CurrentFolderList(
         value = try {
             val response = client.library.listFiles(current, showFiles = false)
             if (response == null) {
-                ListState.Error("There is no folder at $current")
+                ListState.Error("No folder found at $current")
             } else {
                 ListState.Ready(response.folders)
             }
@@ -361,7 +361,7 @@ private fun PathInputRow(
         Input(InputType.Text) {
             value(value)
             placeholder("/mnt/media/movies")
-            attr("aria-label", "Path of the folder")
+            attr("aria-label", "Folder path")
             classes("flex-grow-1", "as-path-input")
             onInput { onChange(it.value) }
             onKeyDown { if (it.key == "Enter") onSubmit() }
@@ -446,7 +446,7 @@ private fun SelectionReadout(selected: String?) {
                 opacity(if (selected != null) 1.0 else 0.55)
             }
         }) {
-            Text(selected ?: "No folder selected — pick one from the list.")
+            Text(selected ?: "No folder selected")
         }
     }
 }

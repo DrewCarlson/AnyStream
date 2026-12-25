@@ -110,7 +110,7 @@ internal fun producePreparedVersions(
             change("Couldn't add the version.") { orderedMessage(client.preparedVersions.order(quality, target.id)) }
         },
         onRetry = { version ->
-            change("Couldn't try it again.") {
+            change("Couldn't retry the version.") {
                 client.preparedVersions.retry(version.id)
                 null
             }
@@ -140,7 +140,7 @@ internal fun MediaLookupResponse.preparedTargets(): List<PreparedTarget> =
 
 fun orderedMessage(added: Int): String =
     when (added) {
-        0 -> "Nothing to add, these versions already exist or there is no video."
+        0 -> "Nothing to add. These versions already exist or there's no video."
         1 -> "Added a version to the queue."
         else -> "Added $added versions to the queue."
     }
@@ -148,6 +148,6 @@ fun orderedMessage(added: Int): String =
 /** Older servers answer unknown paths with the web client. */
 private fun Throwable.toFailure(): String =
     when (this) {
-        is NoTransformationFoundException -> "This server can't prepare versions yet."
-        else -> "Couldn't load the prepared versions."
+        is NoTransformationFoundException -> "Update your server to create optimized versions."
+        else -> "Couldn't load the optimized versions."
     }

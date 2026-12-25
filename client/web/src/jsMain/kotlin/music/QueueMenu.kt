@@ -40,11 +40,11 @@ internal fun MusicPlayer.queueItems(
     return listOf(
         ContextMenuItem.action("Play next", icon = "bi-skip-end") {
             playNext(tracks)
-            toaster.show("Plays next")
+            toaster.show("Playing next")
         },
         ContextMenuItem.action("Add to queue", icon = "bi-plus-lg") {
             addToQueue(tracks)
-            toaster.show("Added to the queue")
+            toaster.show("Added to queue")
         },
     )
 }

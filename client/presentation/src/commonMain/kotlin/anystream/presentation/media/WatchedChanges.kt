@@ -92,7 +92,7 @@ class WatchedChanges(
                 client.library.restoreToWatching(change.metadataId)
                 reload()
             } catch (_: Throwable) {
-                message = "Couldn't bring it back."
+                message = "Couldn't undo that."
             }
         }
     }
@@ -219,6 +219,6 @@ private val MediaCardAction.Change.failureMessage: String
         is MediaCardAction.SetWatched -> if (isWatched) "Couldn't mark as watched." else "Couldn't mark as unwatched."
         is MediaCardAction.SetInWatchlist -> "Couldn't ${if (isInWatchlist) "add it to" else "remove it from"} your watchlist."
         is MediaCardAction.SetRating -> "Couldn't save your rating."
-        is MediaCardAction.RemoveFromWatching -> "Couldn't remove it."
+        is MediaCardAction.RemoveFromWatching -> "Couldn't remove it from Continue watching."
         is MediaCardAction.StartOver -> "Couldn't start over."
     }

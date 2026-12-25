@@ -558,8 +558,8 @@ class MusicPlayerTest {
             waitUntil { titles().size == 3 }
             assertEquals(listOf<String?>("Song a", "Song a", "Song c"), titles())
             root.all(".as-music-queue .as-music-row").last().click()
-            waitUntil { "Nothing comes after this track" in root.querySelector(".as-music-queue")?.textContent.orEmpty() }
+            waitUntil { "This is the last track" in root.querySelector(".as-music-queue")?.textContent.orEmpty() }
             assertEquals("Song c", player.queue?.current?.title)
-            assertTrue("Nothing comes after this track" in root.querySelector(".as-music-queue")?.textContent.orEmpty())
+            assertTrue("This is the last track" in root.querySelector(".as-music-queue")?.textContent.orEmpty())
         }
 }

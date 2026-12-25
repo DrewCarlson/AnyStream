@@ -33,8 +33,8 @@ internal fun RefreshRateRow() {
     val preferences = LocalAppGraph.current.client.playbackPreferences
     var mode by remember { mutableStateOf(preferences.refreshRateMode) }
     ChoiceRow(
-        label = "Match the refresh rate",
-        description = "Movies look smoother when the screen follows their frame rate",
+        label = "Match refresh rate",
+        description = "Matches your screen to the video's frame rate for smoother motion",
         options = modes.map { it to it.label },
         // Without another choice nothing happens.
         selected = mode.takeIf(modes::contains) ?: modes.last(),

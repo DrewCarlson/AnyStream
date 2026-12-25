@@ -80,10 +80,10 @@ class SubtitleService(
         language: String,
     ): SubtitleQuery {
         val metadata = mediaLink.metadataId?.let { metadataDao.find(it) }
-            ?: throw SubtitleProviderException("Subtitles can only be found when the title of the file is known.")
+            ?: throw SubtitleProviderException("Match this file to a title to search for subtitles.")
         val isEpisode = metadata.mediaType == MediaType.TV_EPISODE
         val title = (if (isEpisode) metadata.rootId?.let { metadataDao.find(it) } else metadata)
-            ?: throw SubtitleProviderException("Subtitles can only be found when the show of the file is known.")
+            ?: throw SubtitleProviderException("Match this file to a show to search for subtitles.")
         return SubtitleQuery(
             language = language,
             fileName = mediaLink.filename,
@@ -108,7 +108,7 @@ class SubtitleService(
     ): DownloadedSubtitle {
         val downloaded = downloadLock.withLock {
             store.findStored(mediaLinkId, subtitle) ?: store.add(mediaLinkId, subtitle, providers.download(subtitle))
-        } ?: throw SubtitleProviderException("The file contains no subtitles that can be read. Try another one.")
+        } ?: throw SubtitleProviderException("Couldn't read these subtitles. Try different ones.")
         streamService.addSubtitle(mediaLinkId, downloaded.toTrack(), store.findFile(downloaded))
         return downloaded
     }

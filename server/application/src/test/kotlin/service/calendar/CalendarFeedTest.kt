@@ -63,7 +63,7 @@ class CalendarFeedTest :
                 .toCalendar(now)
                 .split("\r\n")
             lines shouldContain "SUMMARY:AB S1 E2"
-            lines shouldContain "DESCRIPTION:One\\, two\\; \\\\three\\nEND:VEVENT\\nLast episode of the season"
+            lines shouldContain "DESCRIPTION:One\\, two\\; \\\\three\\nEND:VEVENT\\nSeason finale"
             lines.count { it == "END:VEVENT" } shouldBe 1
         }
 

@@ -56,13 +56,13 @@ fun PlaybackSection() {
             ThemeMusicRow()
             GoogleCastRow()
         }
-        SettingsGroup("Language", hint = "On all your devices. What you choose for a movie or show while you watch is remembered for it.") {
-            LoadingState(languages.loaded, "Your language couldn't be loaded.")
+        SettingsGroup("Language", hint = "On all your devices. Choices you make in the player are saved for each title.") {
+            LoadingState(languages.loaded, "Couldn't load your language settings.")
             LanguageRows(languages) { preferences ->
                 SelectRow(
                     label = "Audio",
                     description = null,
-                    options = listOf(null to "Default of the file") + KNOWN_LANGUAGES.toList(),
+                    options = listOf(null to "File default") + KNOWN_LANGUAGES.toList(),
                     selected = preferences.audioLanguages.firstOrNull(),
                     isEnabled = !languages.isSaving,
                 ) { languages.onSave(preferences.copy(audioLanguages = listOfNotNull(it))) }
@@ -79,7 +79,7 @@ private fun MaxQualityRow() {
     var maxQuality by remember { mutableStateOf(preferences.maxQuality) }
     SelectRow(
         label = "Maximum quality",
-        description = "A lower one uses less data",
+        description = "Lower quality uses less data",
         options = remember { maxQualityOptions(maxQuality) },
         selected = maxQuality,
         isEnabled = true,
@@ -127,21 +127,21 @@ private fun MusicGroup() {
     val preferences = settings.preferences
     val toaster = LocalToaster.current
     LaunchedEffect(settings.hasFailedToSave) {
-        if (settings.hasFailedToSave) toaster.show("Your music settings couldn't be saved", ToastLevel.Error)
+        if (settings.hasFailedToSave) toaster.show("Couldn't save your music settings", ToastLevel.Error)
     }
-    SettingsGroup("Music", hint = "On all your devices.") {
+    SettingsGroup("Music", hint = "Applies to all your devices.") {
         // The browser keeps showing the choice that couldn't be saved.
         key(settings.hasFailedToSave) {
             SelectRow(
-                label = "Same loudness",
-                description = "Plays louder tracks quieter",
+                label = "Normalize volume",
+                description = "Plays tracks at a similar loudness",
                 options = remember { LoudnessMode.entries.map { it to it.label } },
                 selected = preferences.loudness,
                 isEnabled = !settings.isSaving,
             ) { settings.onPreferencesChanged(preferences.copy(loudness = it)) }
             SelectRow(
                 label = "Crossfade",
-                description = "Tracks of the same album never overlap",
+                description = "Tracks from the same album never overlap",
                 options = remember { CROSSFADE_OPTIONS.map { it to it.crossfadeLabel } },
                 selected = preferences.crossfade,
                 isEnabled = !settings.isSaving,
@@ -157,7 +157,7 @@ private fun ThemeMusicRow() {
     var isOn by remember { mutableStateOf(preferences.playsThemeMusic) }
     SettingsToggleRow(
         label = "Theme music",
-        description = "Plays quietly on the page of a movie or show",
+        description = "Plays quietly on movie and show pages",
         checked = isOn,
         onCheckedChange = {
             preferences.playsThemeMusic = it

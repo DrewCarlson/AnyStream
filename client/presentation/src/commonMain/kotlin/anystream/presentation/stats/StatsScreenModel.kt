@@ -123,7 +123,7 @@ fun PersonalStats.sections(
         StatsSection("Top shows", topShows.toRows({ it.title.ifEmpty { "Unknown title" } }, { it.watched }, { it.metadataId })),
         StatsSection("Top movies", topMovies.toRows({ it.title.ifEmpty { "Unknown title" } }, { it.watched }, { it.metadataId })),
         StatsSection("Top genres", topGenres.toRows({ it.name }, { it.watched })),
-        StatsSection("First and last", listOfNotNull(first, last).distinctBy { it.id }.map { it.toRow(zone) }),
+        StatsSection("First and last watched", listOfNotNull(first, last).distinctBy { it.id }.map { it.toRow(zone) }),
         StatsSection("Months", if (year == null) emptyList() else monthRows.toRows({ it.first }, { it.second })),
         StatsSection(
             "Days of the week",

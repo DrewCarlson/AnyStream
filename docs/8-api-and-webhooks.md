@@ -1,48 +1,49 @@
 # API Keys and Webhooks
 
-Other programs can use the server with an API key, and the server can tell them what happens with webhooks.
+Other programs can use your server with an API key. With webhooks, your server can notify other programs when something happens.
 
 ## API Keys
 
-With a key, a script or a home automation uses the server for you, without your password.
+An API key lets a script or home automation system use the server on your behalf, without your password.
 
-1. In the web client, open **Settings > Account** and click **Create a key** below **API keys**.
-2. Name the program that it is for. Choose whether it can only read, and when it expires.
-3. Copy the key. It can't be shown again, the server only stores a hash of it.
+1. In the web client, open **Settings > Account** and click **Create a key** under **API keys**.
+2. Name the key after the program that will use it. Choose whether it's read-only and when it expires.
+3. Copy the key. You can't see it again, because the server only stores a hash of it.
 
-The list shows when each key was used, and **Revoke** ends it at once. The apps show the list too, in
-**Profile > Account**, once you have a key.
+The list shows when each key was last used. **Revoke** disables a key immediately. The apps also show the list in
+**Profile > Account** once you have a key.
 
-Send the key as a bearer token, or as the header `as-api-key` if something in front of the server uses the token itself.
-This returns what is on your home screen:
+Send the key as a bearer token, or in the `as-api-key` header if a proxy in front of the server uses the bearer token itself.
+This request returns your home screen:
 
 ```shell
 curl -H "Authorization: Bearer ask_0123…" https://media.example.com/api/home
 ```
 
-- A key does what its user can do, and sees the same titles. When you create it, it gets the permissions you have at
-  that moment. If you lose some of them, are disabled or deleted, that applies to the key at once. It never gets more.
-  The key of a profile also stops when the user who manages the profile can't watch anymore.
-- A key that can only read is refused with the status 403 when it would change something, including starting a scan.
-- No key can create or revoke keys, manage users, invites, profiles or devices, switch profiles, download for offline
-  use, change passwords or two-step login, connect Trakt, Last.fm or ListenBrainz, approve a new device, import from another server, change the settings of
-  the server, or manage backups, webhooks and plugins. That needs a signed in device.
-- Keys can't be used for the WebSockets, so not to play something or to get notifications. Use webhooks for those.
-  [Music apps](3-music-apps.md) are the exception, they play and download music with a key.
-- [Reading apps](3-clients-and-mobile.md#reading-apps) use a key as the password of the book catalog.
-- A key in the address of a request is ignored, as addresses end up in logs. Only [music apps](3-music-apps.md) need it there.
-- A key never needs a code of [two-step login](3-clients-and-mobile.md#two-step-login).
-- A new password doesn't end your keys, and neither does two-step login. Revoke them yourself if somebody else could know
-  them.
+- A key has the same access as its user. It gets the permissions you have when you create it, and never gains more. If you lose
+  permissions, or your account is disabled or deleted, the key is affected immediately. The key of a managed profile also stops
+  working if the user who manages the profile can no longer watch.
+- A read-only key gets status 403 for any request that would change something, including starting a scan.
+- API keys can't create or revoke keys, manage users, invites, profiles, or devices, switch profiles, download for offline use,
+  change passwords or two-step login, connect Trakt, Last.fm, or ListenBrainz, approve a new device, import from another
+  server, change server settings, or manage backups, webhooks, and plugins. These actions require a signed-in device.
+- API keys don't work with WebSockets, so they can't be used to play media or receive live notifications. Use webhooks for
+  notifications. [Music apps](3-music-apps.md) are the exception. They can play and download music with a key.
+- [Reading apps](3-clients-and-mobile.md#reading-apps) use a key as the password for the book catalog.
+- A key in the address of a request is ignored, because addresses end up in logs. Only [music apps](3-music-apps.md) can send it
+  that way.
+- A key never needs a [two-step login](3-clients-and-mobile.md#two-step-login) code.
+- Changing your password or turning on two-step login doesn't revoke your keys. Revoke them yourself if someone else might
+  know them.
 
 ### All Requests
 
-The [API reference](10-api-reference.md) lists everything that can be done. Your server describes its own version of the
-API at `/api/openapi.json`, which is also linked below the API keys in the settings.
+The [API reference](10-api-reference.md) lists all requests. Your server describes its own version of the API at
+`/api/openapi.json`, which is also linked under the API keys in the settings.
 
-### Changing Several Titles
+### Changing Multiple Titles
 
-`POST /api/media/bulk` does the same with up to 500 titles:
+`POST /api/media/bulk` applies an action to up to 500 titles:
 
 ```shell
 curl -H "Authorization: Bearer ask_0123…" -H "Content-Type: application/json" \
@@ -51,38 +52,38 @@ curl -H "Authorization: Bearer ask_0123…" -H "Content-Type: application/json" 
 ```
 
 - `action` is `WATCHED`, `UNWATCHED`, `ADD_TO_WATCHLIST`, `REMOVE_FROM_WATCHLIST`, `ADD_TO_PLAYLIST`, `ADD_TO_COLLECTION`
-  or `REFRESH_METADATA`. The last two need the permission to manage libraries.
-- `target` is the ID of the playlist or collection. The status is 404 if there is none.
-- The answer has the number of titles that are `changed`, and the IDs that were `notFound` or have `failed`. Titles are
-  also not found if you can't see them, or if the action doesn't fit to them, like music in a playlist. `failed` doesn't stop
-  the others.
+  or `REFRESH_METADATA`. The last two require the permission to manage libraries.
+- `target` is the ID of the playlist or collection. The status is 404 if it doesn't exist.
+- The response contains the number of `changed` titles, and the IDs that were `notFound` or `failed`. Titles are also not found if
+  you can't see them or if the action doesn't apply to them, like music in a video playlist. The action continues if some titles
+  fail.
 
 !!! note
 
-    The API is the one of the clients, and can change with a new version of the server.
+    The AnyStream apps use the same API. It can change between server versions.
 
 ## Webhooks
 
-A webhook is an address that the server sends a message to when something happens. Those with the permission "Configure
-the server" add them in **Settings > Integrations**.
+A webhook is an address the server sends a message to when something happens. Users with the "Configure the server" permission
+can add webhooks in **Settings > Integrations**.
 
-| Event                            | Sent when                                                                                       |
-|----------------------------------|-------------------------------------------------------------------------------------------------|
-| `playback.started`               | Something was played for a few seconds.                                                         |
-| `playback.paused`                | The user paused it. Apps from before this version don't tell, so it takes 15 seconds with them. |
-| `playback.resumed`               | It continues.                                                                                   |
-| `playback.stopped`               | The player was closed, or went to another title.                                                |
-| `playback.watched`               | The player was closed at the credits or later, so the title is marked as watched.               |
-| `titles.added`                   | Movies or episodes can be played for the first time. All titles of a scan are sent together.    |
-| `user.new_device`                | A user signed in on a device or browser where they weren't signed in.                           |
-| `job.failed`                     | A scan, the backup or other work of the server failed. The same task is sent again once it worked in between. |
+| Event                 | Sent when                                                                                                       |
+|-----------------------|-----------------------------------------------------------------------------------------------------------------|
+| `playback.started`    | A title has been playing for a few seconds.                                                                     |
+| `playback.paused`     | The user pauses. With older apps, this takes 15 seconds.                                                        |
+| `playback.resumed`    | Playback continues.                                                                                             |
+| `playback.stopped`    | The user closes the player or plays another title.                                                              |
+| `playback.watched`    | The user closes the player during the credits or later, so the title is marked as watched.                      |
+| `titles.added`        | Movies or episodes become available for the first time. All titles from a scan are sent together.               |
+| `user.new_device`     | A user signs in on a new device or browser.                                                                     |
+| `job.failed`          | A scan, backup, or other job fails. A repeated failure of the same task is only sent after the task has succeeded in between. |
 
-Music and extras such as trailers are not told.
+Webhooks aren't sent for music or for extras such as trailers.
 
-[Plugins](9-plugins.md) can get the same events without a web address.
+[Plugins](9-plugins.md) can receive the same events without a web address.
 
-Playing and scanning never wait for webhooks. That's why messages arrive some seconds later, and new titles up to a
-minute after the scan. A scan that takes longer than 15 minutes sends several messages.
+Playback and scans never wait for webhooks, so messages arrive a few seconds later. New titles arrive up to a minute after the
+scan. A scan that takes longer than 15 minutes sends several messages.
 
 ### Messages
 
@@ -110,30 +111,30 @@ The server sends a `POST` with JSON like this:
 | Field      | Content                                                                                                      |
 |------------|--------------------------------------------------------------------------------------------------------------|
 | `event`    | One of the events above, or `test`.                                                                          |
-| `version`  | Changes when a field is removed or means something else. Ignore fields that you don't know.                  |
-| `id`       | The same when a message is sent again, for example because your answer got lost.                             |
+| `version`  | Changes when a field is removed or its meaning changes. Ignore unknown fields.                               |
+| `id`       | Stays the same if a message is sent again, for example because your response got lost.                       |
 | `time`     | When the message was created.                                                                                |
-| `user`     | Who plays something or signed in, with the ID and the display name.                                          |
-| `playback` | The position and the length. Its `id` is the same from the start to the end.                                 |
-| `title`    | What is played. `type` is `MOVIE` or `TV_EPISODE`, movies don't have the last three fields.                  |
-| `titles`   | New titles, each like `title`. At most 50, `count` tells how many there are.                                 |
+| `user`     | The ID and display name of the user who played something or signed in.                                       |
+| `playback` | The position and duration. The `id` stays the same from start to finish.                                     |
+| `title`    | The title being played. `type` is `MOVIE` or `TV_EPISODE`. Movies don't have the last three fields.          |
+| `titles`   | New titles, each like `title`. Contains up to 50 titles, and `count` is the total.                           |
 | `device`   | The `name` of the new device and its `client`, such as `Android` or `Web`.                                   |
-| `jobs`     | What failed, with its `kind`, `name`, `library` and `problem`. At most 50, `count` tells how many there are. |
+| `jobs`     | Failed jobs with their `kind`, `name`, `library`, and `problem`. Contains up to 50 jobs, and `count` is the total. |
 
 Fields without a value are left out.
 
 !!! warning
 
-    Webhooks get the names of users and what they play, and the names of all titles. This includes titles that some
-    users aren't allowed to see. The `name` and `problem` of a job can contain paths on the server. Nothing else is
-    sent, in particular no passwords, network addresses or sessions.
+    Webhooks receive the names of users, what they play, and the names of all titles, including titles that some users can't
+    access. The `name` and `problem` of a job can contain paths on the server. Nothing else is sent. Messages never contain
+    passwords, network addresses, or sessions.
 
 ### Check the Signature
 
-When you add a webhook, its secret is shown once. With it, the receiver can check that a message is from your server:
+When you add a webhook, its secret is shown once. The receiver can use it to verify that a message is from your server:
 
-- `AnyStream-Timestamp` is the time of sending in seconds since 1970.
-- `AnyStream-Signature` is `sha256=` and the HMAC-SHA256 of the timestamp, a dot and the body, in hexadecimal.
+- `AnyStream-Timestamp` is the time the message was sent, in seconds since 1970.
+- `AnyStream-Signature` is `sha256=` followed by the HMAC-SHA256 of the timestamp, a dot, and the body, in hexadecimal.
 
 In Python:
 
@@ -143,24 +144,23 @@ import hashlib, hmac, time
 def is_valid(secret: str, headers, body: bytes) -> bool:
     timestamp = headers["AnyStream-Timestamp"]
     expected = hmac.new(secret.encode(), timestamp.encode() + b"." + body, hashlib.sha256).hexdigest()
-    # Old messages could be sent again by somebody else.
+    # Reject old messages that someone else could be replaying.
     is_new = abs(time.time() - int(timestamp)) < 300
     return is_new and hmac.compare_digest("sha256=" + expected, headers["AnyStream-Signature"])
 ```
 
 If you lose the secret, delete the webhook and add it again.
 
-### When a Message Doesn't Arrive
+### If a Message Doesn't Arrive
 
-Every status from 200 to 299 within 10 seconds is a success, and the server never reads or shows the content of the answer.
-Otherwise it tries again after 5 seconds, and once more after 30 seconds. Meanwhile, later messages to the same address
-wait, so they arrive in their order. Redirects are not followed, enter the final address.
+Any status from 200 to 299 within 10 seconds counts as a success. The server never reads or shows the content of the response.
+If delivery fails, the server tries again after 5 seconds and once more after 30 seconds. Later messages to the same address wait,
+so they arrive in order. Redirects aren't followed, so enter the final address.
 
-**Settings > Integrations** shows the last result, and **Test** sends a message at once. A webhook is turned off when 10
-messages in a row didn't arrive. **Turn on** starts it again.
+**Settings > Integrations** shows the last result, and **Test** sends a message right away. The server turns a webhook off after
+10 undelivered messages in a row. **Turn on** starts it again.
 
-What happens while the server doesn't run isn't sent later, and neither are messages that were still waiting when it
-was stopped.
+Events that happen while the server is stopped aren't sent later. Messages that are still waiting when the server stops are lost.
 
-Addresses must start with `http://` or `https://`, and can be in your own network. That is why only those who may
-configure the server can add them.
+Addresses must start with `http://` or `https://`, and can be in your own network. That's why only users who can configure the
+server can add webhooks.

@@ -151,14 +151,14 @@ internal class ConversionTests(
         video: ConvertedVideo?,
         expected: ConvertedVideo?,
     ): String? {
-        if (video == null) return "The converted file can't be read"
+        if (video == null) return "Couldn't read the transcoded file"
         if (expected == null) return null
         val (luma, blue, red) = video.colors.zip(expected.colors) { actual, other -> abs(actual - other) }
         return when {
             // The first or last one can be lost by rounding.
-            abs(video.pictures - expected.pictures) > 1 -> "${video.pictures} instead of ${expected.pictures} pictures"
+            abs(video.pictures - expected.pictures) > 1 -> "${video.pictures} frames instead of ${expected.pictures}"
 
-            video.keyframes < expected.keyframes -> "${video.keyframes} instead of ${expected.keyframes} keyframes"
+            video.keyframes < expected.keyframes -> "${video.keyframes} keyframes instead of ${expected.keyframes}"
 
             luma <= MAX_LUMA_DIFFERENCE && maxOf(blue, red) <= MAX_CHROMA_DIFFERENCE -> null
 

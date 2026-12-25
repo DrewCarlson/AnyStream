@@ -85,7 +85,6 @@ import anystream.ui.components.OverflowMenu
 import anystream.ui.components.PosterCard
 import anystream.ui.components.RoundIconButton
 import anystream.ui.components.ScreenHeader
-import anystream.ui.components.navigationBarHeight
 import anystream.ui.login.OutlineTextField
 import anystream.ui.music.Cover
 import anystream.ui.music.CoverGrid
@@ -98,6 +97,7 @@ import anystream.ui.theme.Space
 import anystream.ui.util.arrowKeys
 import anystream.ui.util.keepsFocus
 import anystream.ui.util.listWidth
+import anystream.ui.util.navigationBarHeight
 import anystream.ui.util.takesFocus
 
 /** @param playingId the episode or book in the player. */
@@ -122,7 +122,7 @@ internal fun PodcastsScreen(
             }
             when (val state = model.state) {
                 MusicState.Loading -> LoadingCovers()
-                MusicState.NotFound -> EmptyState("This server has to be updated before you can use podcasts.", Icons.Rounded.Podcasts)
+                MusicState.NotFound -> EmptyState("Update your server to use podcasts.", Icons.Rounded.Podcasts)
                 is MusicState.LoadingFailed -> ErrorState("Couldn't load your podcasts.", state.onRetry)
                 is MusicState.Loaded -> PodcastGrid(state.content, model.subscribing.onOpen, onPodcastClick, onEpisodeClick, onPlay)
             }
@@ -142,7 +142,7 @@ private fun PodcastGrid(
 ) {
     if (content.podcasts.isEmpty()) {
         EmptyState(
-            message = "Add a podcast with the address of its RSS feed.",
+            message = "No podcasts yet. Add one with its RSS feed address.",
             icon = Icons.Rounded.Podcasts,
             actionLabel = "Add podcast",
             onAction = onSubscribeClick,
@@ -197,7 +197,7 @@ private fun SubscribeDialog(model: SubscribeModel) {
                     textFieldValue = value,
                     onValueChange = { if (it.text.length <= PODCAST_URL_LENGTH_MAX) value = it },
                     leadingIcon = null,
-                    label = "Address of the RSS feed",
+                    label = "RSS feed address",
                     isError = model.problem != null,
                     readOnly = false,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Done),
@@ -274,8 +274,8 @@ private fun PodcastHeader(
             )
         }
         when {
-            content.hasFailed -> "The server couldn't load this podcast lately, so new episodes can be missing."
-            content.episodes.isEmpty() -> "Episodes appear here as soon as the server has loaded the podcast."
+            content.hasFailed -> "The server couldn't update this podcast, so new episodes may be missing."
+            content.episodes.isEmpty() -> "Episodes appear here once the server loads this podcast."
             else -> null
         }?.let { Text(it, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = textAlign) }
         OverflowMenu(listOf(MenuGroup(MenuAction("Unsubscribe", Icons.Rounded.Delete, isDestructive = true) { isLeaving = true })))
@@ -285,7 +285,7 @@ private fun PodcastHeader(
             onDismissRequest = { isLeaving = false },
             modifier = Modifier.arrowKeys(),
             title = { Text("Unsubscribe from ${podcast.title}?") },
-            text = { Text("What you have played is forgotten.") },
+            text = { Text("Your progress in its episodes will be deleted.") },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -353,7 +353,7 @@ private fun EpisodeRow(
         RoundIconButton(Icons.Rounded.PlayArrow, "Play ${episode.title}", onPlay, isFilled = false)
         if (onPlayedChange != null) {
             val played = MenuAction("Mark as played", Icons.Rounded.Check) { onPlayedChange(true) }
-            val notPlayed = MenuAction("Mark as not played", Icons.Rounded.Replay) { onPlayedChange(false) }
+            val notPlayed = MenuAction("Mark as unplayed", Icons.Rounded.Replay) { onPlayedChange(false) }
             val progress = episode.progress
             OverflowMenu(
                 groups = listOf(

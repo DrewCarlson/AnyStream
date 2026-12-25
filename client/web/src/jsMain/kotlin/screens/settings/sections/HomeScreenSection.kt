@@ -58,7 +58,7 @@ fun HomeScreenSection() {
         loaded.onMessageShown()
     }
 
-    SettingsSection("Home screen", "Choose the rows you want to see and their order. All your devices show the same.") {
+    SettingsSection("Home screen", "Choose which rows to show and in what order. Applies to all your devices.") {
         when (model) {
             HomeSettingsScreenModel.Loading -> {
                 Div({
@@ -78,7 +78,7 @@ fun HomeScreenSection() {
                     type(ButtonType.Button)
                     if (model.onReset == null) disabled()
                     onClick { model.onReset?.invoke() }
-                }) { Text("Reset to default") }
+                }) { Text("Restore defaults") }
             }
         }
     }

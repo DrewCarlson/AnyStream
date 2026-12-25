@@ -179,7 +179,7 @@ internal class DeviceTests(
         if (encoderFilters.isNotEmpty()) {
             // The other steps are no use when their pictures can't reach the encoder.
             testEncoder(context, platform.uploadFilters(context, 8) + encoderFilters)?.let { problem ->
-                return detected.copy(problems = detected.problems + ("Encode from the hardware" to problem))
+                return detected.copy(problems = detected.problems + ("Encode hardware frames" to problem))
             }
         }
         val problems = detected.problems.toMutableMap()
@@ -210,10 +210,10 @@ internal class DeviceTests(
         if (test("Scale", filterTest(context, HardwareStep.SCALE, scaling?.bitDepth ?: 8, scaling?.filters))) steps += HardwareStep.SCALE
         val ranges = DynamicRange.entries.minus(DynamicRange.SDR).filterTo(mutableSetOf()) { range ->
             val arguments = toneMapTest(context, range, samples[DecoderFormat("hevc", bitDepth = 10)])
-            test("Convert $range to SDR", arguments, luma = TONE_MAPPED_LUMA.getValue(range))
+            test("Tone map $range to SDR", arguments, luma = TONE_MAPPED_LUMA.getValue(range))
         }
         if (ranges.isNotEmpty()) steps += HardwareStep.TONE_MAP
-        if (test("Draw subtitles", overlayTest(context), luma = OVERLAID_LUMA)) steps += HardwareStep.OVERLAY
+        if (test("Burn in subtitles", overlayTest(context), luma = OVERLAID_LUMA)) steps += HardwareStep.OVERLAY
         return detected.copy(steps = steps, decoders = decoders, toneMappedRanges = ranges, problems = problems)
     }
 
@@ -228,7 +228,7 @@ internal class DeviceTests(
         val values = PICTURE_VALUE.findAll(result.output).associate { it.groupValues[1] to it.groupValues[2].toDouble() }
         val isGrey = values["Y"]?.let { it in luma } == true &&
             listOf("U", "V").all { name -> values[name]?.let { it in NEUTRAL_CHROMA } == true }
-        return if (isGrey) null else "The colors were wrong: $values"
+        return if (isGrey) null else "The colors are wrong: $values"
     }
 
     /** Pictures of the software can't be downloaded, so this fails when it does the work. */

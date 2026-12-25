@@ -92,11 +92,11 @@ private class UserAuthentication(
             context.principal(name, session)
             return
         }
-        val login = apiKeys.authenticate(key) ?: return context.refuse(HttpStatusCode.Unauthorized, "The API key is not valid")
+        val login = apiKeys.authenticate(key) ?: return context.refuse(HttpStatusCode.Unauthorized, "The API key isn't valid")
         val isChange = keyUse == KeyUse.NEVER_READ_ONLY || call.request.httpMethod !in READING_METHODS
         when {
             keyUse == KeyUse.NONE -> context.refuse(HttpStatusCode.Forbidden, "API keys can't be used for this")
-            login.isReadOnly && isChange -> context.refuse(HttpStatusCode.Forbidden, "The API key is read only")
+            login.isReadOnly && isChange -> context.refuse(HttpStatusCode.Forbidden, "This API key is read-only")
             else -> context.principal(name, login.session)
         }
     }

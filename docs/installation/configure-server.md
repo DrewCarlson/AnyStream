@@ -2,27 +2,26 @@
 
 _Is your server running? See [Installation > Getting Started](getting-started.md) first._
 
-When the server has started without errors, the web client will be available
-at [localhost:8888](http://localhost:8888) or whatever port you've specified.
+Once the server has started without errors, the web client is available at [localhost:8888](http://localhost:8888), or at the
+port you've chosen.
 
 ## Create an Admin User
 
-After starting a new AnyStream instance, the first user signup does not require an invitation code and will be granted
-global permissions.
+The first user who signs up on a new server doesn't need an invite and gets all permissions.
 
 !!! danger
 
-    It is important to register an admin user immediately after starting AnyStream for the first time.
-    If left incomplete, unauthorized users may be able to modify system files via AnyStream.
+    Create your administrator account immediately after you start AnyStream for the first time.
+    Until then, anyone who can reach the server can take it over and access its files.
 
 ## Config File
 
-AnyStream supports configuration through a YAML config file in addition to environment variables.
-The config file path is set with the `CONFIG_PATH` environment variable.
+You can configure AnyStream with a YAML file in addition to environment variables.
+Set its path with the `CONFIG_PATH` environment variable.
 
 Supported file extensions: `.yml` or `.yaml`.
 
-If the specified config file does not exist, AnyStream will create one with default values on startup.
+If the file doesn't exist, AnyStream creates one with default values when it starts.
 
 !!! example "Example YAML config (`anystream.yml`)"
 
@@ -72,9 +71,8 @@ If the specified config file does not exist, AnyStream will create one with defa
         client_secret: your-secret
     ```
 
-Values set in the YAML file take precedence over environment variables. Environment variables only act as
-defaults when the matching field is **absent** from the config file. The mapping between environment variables
-and YAML keys is:
+Values in the YAML file override environment variables. An environment variable is only used if its field is **missing** from
+the config file. Environment variables correspond to these YAML keys:
 
 | Environment variable | YAML key             |
 |----------------------|----------------------|
@@ -93,147 +91,142 @@ and YAML keys is:
 | `QBT_USER`           | `qbittorrent.user`   |
 | `QBT_PASSWORD`       | `qbittorrent.password` |
 
-The variables for qBittorrent only count together, when the file has no `qbittorrent` section.
+The qBittorrent variables only work together, and only if the file has no `qbittorrent` section.
 
-The files that older versions created contain `base_url`, `web`, `paths`, `database_url` and `qbittorrent`, some also `port`
-and `host`. Remove what you want to set with environment variables.
+Files created by older versions contain `base_url`, `web`, `paths`, `database_url`, and `qbittorrent`, and some also
+`port` and `host`. Remove anything you want to set with environment variables.
 
 ## Importing Media
 
-Importing your media files starts by adding a directory to a Library.
+To import your media, add a folder to a library.
 
-Before adding a library directory, ensure your media files follow the guidelines in
+Before you start, make sure your files follow the guidelines in
 [File and Directory Naming](../2-library-management.md#file-and-directory-naming).
 
-1. Navigate to Settings > Libraries
-2. Click the folder icon ("Manage folders") of the library
-3. Click "Add folder"
-4. Select or type the folder path and click "Add this folder". With Docker this is the path inside the container, such as
+1. Open **Settings > Libraries**.
+2. Click the folder icon ("Manage folders") of the library.
+3. Click **Add folder**.
+4. Select or enter the folder path and click **Add this folder**. With Docker, this is the path inside the container, such as
    `/app/media/Movies`.
 
-That's it! All the media files will be scanned and metadata will be downloaded.
-You can navigate to the home page to see your library populate in real time.
+AnyStream then scans your files and downloads their metadata. Titles appear on the home screen as they're added.
 
 ### Pre-configuring Library Directories
 
-Library directories can also be set in the config file, which is useful for Docker deployments
-where the media paths are known ahead of time. See the `libraries` section in the config file example above.
+You can also set library folders in the config file, which is useful for Docker deployments where you know the paths in
+advance. See the `libraries` section in the example above.
 
-Directories configured this way are added on startup when their library doesn't contain them yet. One that you remove in
-the web client is added again with the next start, until you remove it from the file too.
+These folders are added when the server starts if their library doesn't contain them yet. If you remove one in the web client,
+it's added again the next time the server starts, unless you also remove it from the file.
 
 ## Inviting Users
 
-Create a link that allows a single person to create an account with the permissions you choose:
+Create a link that lets one person create an account with the permissions you choose:
 
-1. Navigate to Settings > Users and click "Invite someone".
-2. Select the permissions of the new user, then click "Create invite".
-3. Click "Copy link" and send the link to the person. It can be used once and expires after 7 days.
+1. Open **Settings > Users** and click **Invite someone**.
+2. Select the new user's permissions, then click **Create invite**.
+3. Click **Copy link** and send the link to the person. It works once and expires after 7 days.
 
-Invites that were created before they had an expiry stay valid until they are used or deleted. The update deletes those
-for new administrators when AnyStream doesn't have their creator as an administrator any more, or only knew it from the
-groups of an OIDC provider.
+Invites created before expiration was added stay valid until they're used or deleted. The update deletes invites for new
+administrators if their creator is no longer an administrator, or was only one through the groups of an OIDC provider.
 
-The available permissions are:
+These permissions are available:
 
 | Permission           | Description                                                                                   |
 |----------------------|-----------------------------------------------------------------------------------------------|
 | Administrator        | Everything below, manage users, and create and restore backups.                               |
 | Watch                | Browse and stream media from the library.                                                     |
-| Manage libraries     | Add, remove, and scan library directories.                                                    |
-| Manage downloads     | View, add, pause, resume, and remove torrents in qBittorrent, also with their files.          |
-| Configure the server | Access admin settings, view active sessions, statistics of all users, health, tasks and logs. |
+| Manage libraries     | Add, remove, and scan library folders.                                                        |
+| Manage downloads     | View, add, pause, resume, and remove torrents in qBittorrent, including their files.          |
+| Configure the server | Access server settings, active streams, statistics of all users, health, tasks, and logs.     |
 
 ## Managing Users
 
-Administrators find all users with their last login in Settings > Users. Open a user to:
+Administrators can see all users and when they last signed in under **Settings > Users**. Open a user to:
 
-- **Change the permissions.**
-- **Set a new password**, for users who forgot theirs.
-- **Disable** the user, who keeps their history but can't sign in until you enable them again.
-- **Delete** the user with everything they have watched.
+- **Change their permissions.**
+- **Set a new password** if they forgot theirs.
+- **Disable** them. They keep their history, but can't sign in until you enable them again.
+- **Delete** them along with everything they've watched.
 
-Each of these changes signs the user out on all devices and stops what they are playing. The unused invites of an
-administrator are deleted when you disable them or take the administrator permission away.
+Each of these changes signs the user out on all devices and stops playback. If you disable an administrator or remove their
+administrator permission, their unused invites are deleted.
 
-You can also limit what a user [sees](../2-library-management.md#limiting-users) and [streams](../6-streaming.md#limit-users),
-without signing them out.
+You can also limit what a user [has access to](../2-library-management.md#limiting-users) and
+[streams](../6-streaming.md#limit-users) without signing them out.
 
-You can't do this to your own account, so you don't lock yourself out by accident. The last administrator who can sign in
-always stays one: if you are the only administrator and forget your password, nobody can reset it for you. Consider a
-second administrator account.
+You can't make these changes to your own account, so you don't lock yourself out by accident. There's always at least
+one administrator who can sign in. If you're the only administrator and forget your password, other users can't reset it
+for you, so consider creating a second administrator account.
 
 For users who sign in with a provider, see [OIDC Authentication](../5-oidc-authentication.md#managing-users).
 
 ## Protection Against Guessed Passwords
 
-Wrong passwords are counted for the address they come from:
+AnyStream counts wrong passwords for the address they come from:
 
-| Limit for                                                               | Wrong passwords | Then another one every |
+| Limit for                                                               | Wrong passwords | Then one more every    |
 |-------------------------------------------------------------------------|-----------------|------------------------|
 | One user from one address                                               | 10              | minute                 |
 | All users together from one public address                              | 50              | 10 seconds             |
 | One user through one [proxy](#reverse-proxy), without `TRUSTED_PROXIES` | 50              | 20 seconds             |
 
-The right password resets the first limit, but it has to wait too once a limit is reached. IPv6 addresses with the same
-first 64 bits count as one. Private and loopback addresses (`127.0.0.0/8`, `10.0.0.0/8`, `172.16.0.0/12`,
-`192.168.0.0/16`, `::1` and `fc00::/7`) and those of trusted proxies have no limit for all users together, because
-everyone can appear with the same one. Changing your own password has its own limit of 10 wrong passwords, and so have
-the codes of [two-step login](../3-clients-and-mobile.md#two-step-login) for each user. The
-counts start again when the server restarts.
+The correct password resets the first limit, but once a limit is reached, it has to wait too. IPv6 addresses with the same
+first 64 bits count as one. Private and loopback addresses (`127.0.0.0/8`, `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`,
+`::1`, and `fc00::/7`) and those of trusted proxies have no limit for all users together, because all visitors can appear
+with the same one. Changing your own password has a separate limit of 10 wrong passwords, as do the
+[two-step login](../3-clients-and-mobile.md#two-step-login) codes of each user. Restarting the server resets the counts.
 
-Without `TRUSTED_PROXIES` or `network.trusted_proxies`, every computer with a private address is believed to be a proxy
-and can invent the addresses it sends. The last limit is for that. It counts for each computer that sends addresses, by
-its whole IPv6 address, and no longer applies once you list your proxies.
+Without `TRUSTED_PROXIES` or `network.trusted_proxies`, AnyStream trusts every computer with a private address as a
+proxy, so these computers can fake the addresses they send. The last limit protects against that. It applies to each
+computer that sends addresses, by its full IPv6 address, and no longer applies once you list your proxies.
 
 This can't prevent everything:
 
-- Someone who shares your address and knows your username can keep you from signing in, by entering wrong passwords for
-  it. Everyone shares one when your proxy doesn't send `X-Forwarded-For`, or when visitors appear with the address of
-  Docker. Devices that are already signed in aren't affected.
-- Behind a proxy with a public or Tailscale address that you didn't list, all visitors also share the limit for all users
+- Someone who shares your address and knows your username can keep you from signing in by entering wrong passwords for
+  it. Everyone shares an address if your proxy doesn't send `X-Forwarded-For`, or if visitors appear with Docker's
+  address. Devices that are already signed in aren't affected.
+- If your proxy has a public or Tailscale address that you didn't list, all visitors also share the limit for all users
   together.
 - Someone with many addresses gets 10 attempts with each of them.
-- Without `TRUSTED_PROXIES`, someone with five addresses can keep a user from signing in through your proxy, whatever
-  address the user has. A computer at home with a private IPv6 address can change it and guess without a limit.
-- With `TRUSTED_PROXIES`, the computers you list can invent addresses and guess without a limit, so only list your
-  proxies and not the whole network.
-- From a private address, one password can be tried for any number of users.
+- Without `TRUSTED_PROXIES`, someone with five addresses can keep a user from signing in through your proxy, regardless
+  of the user's address. A computer at home with a private IPv6 address can change it and guess without a limit.
+- With `TRUSTED_PROXIES`, the computers you list can fake addresses and guess without a limit, so only list your proxies and not
+  the entire network.
+- From a private address, someone can try one password for any number of users.
 
-So set `TRUSTED_PROXIES` when the server can be reached from the internet, and use long passwords that you don't use
-anywhere else.
+If your server can be reached from the internet, set `TRUSTED_PROXIES`, and use long passwords that you don't use anywhere else.
 
 ## Finding the Server in the Local Network
 
-The server announces itself with mDNS (DNS-SD, the service type is `_anystream._tcp`), so the Android, Android TV, iOS and
-desktop apps [list it](../3-clients-and-mobile.md#finding-your-server) and nobody has to type its address.
+The server announces itself with mDNS (DNS-SD with the service type `_anystream._tcp`), so the Android, Android TV, iOS,
+and desktop apps can [list it](../3-clients-and-mobile.md#finding-your-server) and you don't have to enter its address.
 
-In **Settings > Network and access** of the web client you can change **Name in the local
-network**, or turn **Announce in the local network** off. Both take effect after a few seconds.
+In **Settings > Network and access** in the web client, you can change the **Server name** or turn off **Local network
+discovery**. Changes take effect after a few seconds.
 
-Everyone in the network can read the announcement. It contains the name, the port, the version of the server, a random
-number that changes with every start, and `BASE_URL` if you have set it. The apps try the `BASE_URL` first and then the
-local addresses.
+Everyone on the network can read the announcement. It contains the server's name, port, and version, a random number that changes
+each time the server starts, and `BASE_URL` if you've set it. The apps try `BASE_URL` first and then the local addresses.
 
-When the apps don't find the server:
+If the apps don't find the server:
 
-- The app and the server have to be in the same network. Guest networks, VLANs and some mesh routers separate devices, and
-  a VPN on the phone can hide the local network.
-- A firewall on the computer of the server has to allow UDP port 5353 beside the port of the server.
-- In Docker the server needs the [network of the host](docker.md#finding-the-server).
-- A server with `HOST` set to one address is only announced there, and not at all with `127.0.0.1`.
-- The log of the server says at which addresses it is announced.
+- Make sure the app and the server are on the same network. Guest networks, VLANs, and some mesh routers separate
+  devices, and a VPN on your phone can hide the local network.
+- Allow UDP port 5353 in the server's firewall, in addition to the server's port.
+- With Docker, use the [host network](docker.md#finding-the-server).
+- If `HOST` is set to a specific address, the server is only announced there. With `127.0.0.1`, it isn't announced at all.
+- Check the server log, which lists the addresses where the server is announced.
 
-Typing the address always works.
+You can always enter the address manually.
 
 ## Reverse Proxy
 
-When running AnyStream behind a reverse proxy (e.g. Nginx, Caddy, Traefik), set the `BASE_URL` environment variable
-or config option to your public URL so that redirects and OIDC callbacks work correctly. If it isn't set, AnyStream uses
-the `X-Forwarded-Proto`, `X-Forwarded-Host` and `X-Forwarded-Port` headers of the proxy.
+If you run AnyStream behind a reverse proxy (e.g. Nginx, Caddy, Traefik), set the `BASE_URL` environment variable or
+config option to your public URL so that redirects and OIDC callbacks work correctly. If it isn't set, AnyStream uses
+the proxy's `X-Forwarded-Proto`, `X-Forwarded-Host`, and `X-Forwarded-Port` headers.
 
-Let the proxy send `X-Forwarded-For` too. Otherwise all visitors share the address of the proxy, and anyone who knows
-your username can keep you from signing in by entering wrong passwords for it. Caddy and Traefik do this by default,
+The proxy should also send `X-Forwarded-For`. Otherwise, all visitors share the proxy's address, and anyone who knows
+your username can keep you from signing in by entering wrong passwords for it. Caddy and Traefik do this by default.
 Nginx needs:
 
 ```nginx
@@ -257,31 +250,31 @@ map $http_upgrade $connection_upgrade {
 }
 ```
 
-Every proxy has to forward WebSockets, or nothing can be played and pairing codes don't appear. Caddy and Traefik do. The
-body size allows [your own pictures](../2-library-management.md#editing-titles) with up to 20 MB.
+Every proxy has to forward WebSockets. Otherwise, media doesn't play and pairing codes don't appear. Caddy and Traefik do this by
+default. The body size allows you to upload [your own artwork](../2-library-management.md#editing-titles) up to 20 MB.
 
-`$remote_addr` replaces an address that the visitor sent. Use `$proxy_add_x_forwarded_for` instead only when there is another proxy
-in front of Nginx.
+`$remote_addr` replaces any address sent by the visitor. Only use `$proxy_add_x_forwarded_for` instead if there's
+another proxy in front of Nginx.
 
-These headers are only believed when they come from a trusted proxy. By default these are all private addresses, which
-covers a proxy on the same computer, in a container or in your home network. Earlier versions believed every address.
-When the headers of another address are ignored, the server logs a warning with this address. The standard `Forwarded`
-header is not supported.
+AnyStream only accepts these headers from trusted proxies. By default, these are all private addresses, which covers a
+proxy on the same computer, in a container, or in your home network. Earlier versions trusted every address. If the
+server ignores headers from an address, it logs a warning with that address. The standard `Forwarded` header isn't
+supported.
 
-The address also decides whether somebody is [at home](../6-streaming.md#outside-the-home) and may use more bandwidth.
+The address also determines whether a user is [at home](../6-streaming.md#away-from-home) and can use more bandwidth.
 
-Set `TRUSTED_PROXIES` to a comma separated list of addresses and networks when:
+Set `TRUSTED_PROXIES` to a comma-separated list of addresses and networks if:
 
-- your proxy has a public address,
-- your proxy reaches the server over Tailscale or another network that uses `100.64.0.0/10`, preferably with only the
-  address of the proxy, or
-- you want to trust nobody else in your network, for example `172.18.0.2` or `10.0.0.0/24`.
+- your proxy has a public address.
+- your proxy reaches the server over Tailscale or another network that uses `100.64.0.0/10`. Preferably, only list the proxy's
+  address.
+- you don't want to trust other devices in your network. For example, use `172.18.0.2` or `10.0.0.0/24`.
 
-Set it to `127.0.0.1` when there is no proxy but the server can be reached from the internet. This matters most with
-Docker, where visitors can appear with a private address and could otherwise invent their address. They still
-[share the limit](#protection-against-guessed-passwords) for wrong passwords of each user then.
+If the server can be reached from the internet without a proxy, set it to `127.0.0.1`. This matters most with Docker,
+where visitors can appear with a private address and could otherwise fake their address. They still [share the
+limit](#protection-against-guessed-passwords) for wrong passwords of each user.
 
-In the config file it is a list:
+In the config file, it's a list:
 
 ```yaml
 network:

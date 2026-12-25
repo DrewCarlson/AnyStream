@@ -59,7 +59,7 @@ internal fun rememberLanguageSettings(): LanguageSettings {
                 throw e
             } catch (_: Throwable) {
                 failures += 1
-                toaster.show("Your languages couldn't be saved", ToastLevel.Error)
+                toaster.show("Couldn't save your languages", ToastLevel.Error)
             } finally {
                 isSaving = false
             }

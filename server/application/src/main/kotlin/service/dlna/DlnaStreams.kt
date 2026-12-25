@@ -215,7 +215,10 @@ class DlnaStreams(
                 request = if (key.isConverted) PLAYS_CONVERTED else PLAYS_ORIGINAL,
                 isAtHome = true,
                 startAt = startAt,
-            ).also { stream.session = it }
+            ).also {
+                it.client = "DLNA"
+                stream.session = it
+            }
     }
 
     private suspend fun closeIfIdle(

@@ -72,8 +72,8 @@ internal class CleanUp(
     private val log: PluginLog,
 ) : ScheduledTask {
     override val id = "clean-up"
-    override val name = "Shorten the log"
-    override val description = "Removes old lines of what was watched."
+    override val name = "Clean up the watch log"
+    override val description = "Removes old entries from the watch log."
     override val interval = 24.hours
 
     override suspend fun run() {

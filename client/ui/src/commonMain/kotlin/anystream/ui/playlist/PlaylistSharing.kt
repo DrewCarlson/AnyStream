@@ -50,7 +50,7 @@ internal fun PlaylistPeople(model: PlaylistPeopleModel) {
     var isInviting by rememberSaveable { mutableStateOf(false) }
     val people = model.people
     BottomSheet(model.onDismiss) {
-        SheetTitle("Share playlist", "Everybody only sees the titles that they have access to.")
+        SheetTitle("Share playlist", "People only see titles they have access to.")
         model.message?.let { message ->
             Text(
                 text = message,
@@ -83,7 +83,7 @@ internal fun PlaylistPeople(model: PlaylistPeopleModel) {
                         modifier = Modifier.takesFocus(people.isEmpty()),
                     )
                 } else if (people.isEmpty()) {
-                    Text("There is nobody to share it with.", Modifier.padding(horizontal = Space.l, vertical = Space.s))
+                    Text("There's no one to share it with yet.", Modifier.padding(horizontal = Space.l, vertical = Space.s))
                 }
             }
 

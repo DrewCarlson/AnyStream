@@ -56,17 +56,17 @@ fun MaintenanceSection() {
         if (Permission.Global in permissions.orEmpty()) {
             SettingsGroup(
                 title = "Backups",
-                hint = "They contain users, settings, titles and what was watched, but not your files and pictures. " +
-                    "Copy them to another computer in case a disk breaks, and keep them private, as they also contain protected passwords.",
+                hint = "Backups include users, settings, metadata and watch history, but not your media files or artwork. " +
+                    "Copy them to another computer in case a disk fails, and keep them private because they contain password hashes.",
             ) { BackupList() }
         }
-        SettingsGroup("Tasks", hint = "What the server does regularly.") { TaskList() }
+        SettingsGroup("Scheduled tasks") { TaskList() }
         SettingsGroup("More settings") {
-            SettingsLink("All server settings", "/settings/system", "Also those that are rarely needed")
+            SettingsLink("All server settings", "/settings/system", "Every setting, including advanced ones")
         }
         SettingsGroup(
             title = "Log",
-            hint = "The newest messages since the server started. It never contains passwords, but the names of your files.",
+            hint = "The latest messages since the server started. The log includes file names but never passwords.",
         ) { ServerLog() }
     }
 }
@@ -77,13 +77,13 @@ internal fun HealthOverview(hasDetails: Boolean) {
     val client = LocalAnyStreamClient.current
     val scope = rememberCoroutineScope()
     val checks = rememberLoaded { client.admin.getHealth() }
-    LoadingState(checks, "The state of the server couldn't be loaded.")
+    LoadingState(checks, "Couldn't load the server status.")
     val list = checks.value ?: return
     val problems = list.filter { it.status != HealthStatus.OK }
     if (problems.isEmpty()) {
         P({ classes("as-health-ok") }) {
             BiIcon("bi-check-circle-fill")
-            Text("Everything works")
+            Text("Everything is working")
         }
     } else {
         HealthRows("Problems", problems)
@@ -127,7 +127,7 @@ private fun TaskList() {
     val toaster = LocalToaster.current
     val scope = rememberCoroutineScope()
     val tasks = rememberLoaded(TASK_INTERVAL) { client.admin.getTasks() }
-    LoadingState(tasks, "The tasks couldn't be loaded.")
+    LoadingState(tasks, "Couldn't load the scheduled tasks.")
     Ul({ classes("list-unstyled", "mb-3") }) {
         tasks.value.orEmpty().forEach { task ->
             key(task.id) {
@@ -139,7 +139,7 @@ private fun TaskList() {
                         } catch (e: CancellationException) {
                             throw e
                         } catch (_: Throwable) {
-                            toaster.show("The task couldn't be started", ToastLevel.Error)
+                            toaster.show("Couldn't start the task", ToastLevel.Error)
                         }
                     }
                 }
@@ -163,7 +163,7 @@ private fun TaskRow(
     SettingsRow(
         title = task.name,
         details = listOfNotNull(task.description, task.detail, times.ifEmpty { null }),
-        problem = task.problem?.let { "Failed the last time: $it" },
+        problem = task.problem?.let { "Last run failed: $it" },
         label = { if (task.isRunning) Span({ classes("badge", "text-bg-primary", "ms-2") }) { Text("Running") } },
     ) {
         if (task.canStart) SettingsButton("Run now", "Run now: ${task.name}", isEnabled = !task.isRunning, onClick = onStart)

@@ -103,7 +103,7 @@ fun FolderDrillIn(
             }
 
             state.failed -> {
-                ErrorState("The folder couldn't be loaded") { scope.launch { state.refresh(client) } }
+                ErrorState("Couldn't load this folder") { scope.launch { state.refresh(client) } }
             }
 
             else -> {
@@ -132,12 +132,12 @@ fun FolderDrillIn(
             scope.launch {
                 try {
                     folder.activeOperation?.let { client.activity.cancelOperation(it.rootJobId) }
-                    toaster.show("Cancellation requested", ToastLevel.Info, folder.path)
+                    toaster.show("Canceling…", ToastLevel.Info, folder.path)
                     client.activityStore.invalidate()
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
                 } catch (_: Exception) {
-                    toaster.show("Couldn't request cancellation", ToastLevel.Error, "Check the folder status and try again.")
+                    toaster.show("Couldn't cancel", ToastLevel.Error, "Check the folder status and try again.")
                 }
             }
         },
@@ -159,7 +159,7 @@ private fun ItemsInFolderSection(
     onOpen: (MediaLinkId) -> Unit,
 ) {
     if (items.isEmpty()) {
-        EmptyState("bi-check-circle", "No file needs attention")
+        EmptyState("bi-check-circle", "No files need attention")
         return
     }
     ItemTable(items, onOpen = onOpen)

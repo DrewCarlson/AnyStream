@@ -50,14 +50,14 @@ internal fun StorageScreen() {
     val client = LocalAnyStreamClient.current
     val scope = rememberCoroutineScope()
     val loaded = rememberLoaded { client.storage.overview() }
-    LoadingState(loaded, "The storage could not be loaded.")
+    LoadingState(loaded, "Couldn't load the storage details.")
     loaded.value?.let { overview ->
         SettingsGroup("Disks") { DiskList(overview) }
-        SettingsGroup("Libraries", hint = "Sizes are those of the last scan") { LibrarySizes(overview.libraries) }
+        SettingsGroup("Libraries", hint = "Sizes are from the last scan") { LibrarySizes(overview.libraries) }
     }
     StorageTitleList(onRemoved = { scope.launch { loaded.load() } })
     loaded.value?.let { overview ->
-        SettingsGroup("Made by the server", hint = "Your own files stay when you delete these") {
+        SettingsGroup("Generated files", hint = "Deleting these doesn't affect your media files") {
             ServerFiles(overview) { loaded.load() }
         }
     }
@@ -78,12 +78,12 @@ private fun DiskRow(
     val total = disk.totalBytes
     val free = disk.freeBytes
     val names = libraries.filter { library -> disk.folders.any { it.libraryId == library.id } }.map { it.name }
-    val title = (names + listOfNotNull("Files of the server".takeIf { disk.hasServerFiles })).joinToString()
+    val title = (names + listOfNotNull("Server files".takeIf { disk.hasServerFiles })).joinToString()
     Li({ classes("as-setting-row") }) {
         Div({ classes("as-setting-text") }) {
             Div({ classes("as-setting-label") }) { Text(title) }
             if (total == null || free == null) {
-                Div({ classes("as-setting-problem") }) { Text("Can't be read, check whether the disk is connected") }
+                Div({ classes("as-setting-problem") }) { Text("Can't read this disk. Check that it's connected.") }
             } else {
                 Div({ classes("as-setting-hint") }) { Text("${free.fileSize()} free of ${total.fileSize()}") }
                 SizeBar(total - free, total)
@@ -140,35 +140,35 @@ private fun ServerFiles(
         scope.launch {
             try {
                 request()
-                toaster.show("The files are being deleted", ToastLevel.Success)
+                toaster.show("Deleting the files…", ToastLevel.Success)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Throwable) {
-                toaster.show("The files could not be deleted", ToastLevel.Error)
+                toaster.show("Couldn't delete the files", ToastLevel.Error)
             }
             reload()
         }
     }
     Ul({ classes("list-unstyled") }) {
-        ServerFilesRow("Prepared versions", "Converted before somebody watches them", overview.preparedVersions) {
-            delete("Delete all prepared versions? The originals stay.") {
+        ServerFilesRow("Optimized versions", "Transcoded ahead of time for faster playback", overview.preparedVersions) {
+            delete("Delete all optimized versions? The original files stay.") {
                 client.preparedVersions.deleteAll(PreparedVersionState.READY)
             }
         }
-        ServerFilesRow("Downloads", "Converted for devices, until they have them or for 7 days", overview.downloads) {
-            delete("Delete all converted downloads? Devices that still wait for one get it later.") { client.storage.deleteDownloads() }
+        ServerFilesRow("Downloads", "Transcoded for downloading to devices, kept for up to 7 days", overview.downloads) {
+            delete("Delete all transcoded downloads? Devices still waiting for one will get it later.") { client.storage.deleteDownloads() }
         }
         ServerFilesRow(
-            title = "Pictures for seeking",
+            title = "Preview thumbnails",
             description = if (overview.arePreviewsEnabled) {
-                "Made for every video. To delete them, turn them off in all server settings first."
+                "Shown while seeking. To delete them, turn them off in All server settings first."
             } else {
-                "Turned off, no new ones are made"
+                "Turned off, so no new ones are created"
             },
             files = overview.previews,
             canDelete = !overview.arePreviewsEnabled,
         ) {
-            delete("Delete the pictures for seeking of all videos?") { client.storage.deletePreviews() }
+            delete("Delete the preview thumbnails for all videos?") { client.storage.deletePreviews() }
         }
     }
 }

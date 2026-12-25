@@ -40,7 +40,7 @@ class SignupScreenTest {
             try {
                 waitUntil { root.all(".as-auth-field-hint").isNotEmpty() }
                 assertEquals(
-                    "Ask whoever runs this server for one. The first account doesn't need it and becomes the administrator.",
+                    "Ask your server administrator for a code. The first account doesn't need one and becomes the administrator.",
                     root.all(".as-auth-field-hint").single().textContent,
                 )
             } finally {

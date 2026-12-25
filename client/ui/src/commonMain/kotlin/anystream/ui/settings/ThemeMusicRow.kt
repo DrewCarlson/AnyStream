@@ -30,7 +30,7 @@ internal fun ThemeMusicRow() {
     var isOn by remember { mutableStateOf(preferences.playsThemeMusic) }
     ToggleRow(
         label = "Theme music",
-        description = "Plays quietly on the page of a movie or show",
+        description = "Plays quietly on movie and show pages",
         isChecked = isOn,
         isEnabled = true,
         onCheckedChange = {

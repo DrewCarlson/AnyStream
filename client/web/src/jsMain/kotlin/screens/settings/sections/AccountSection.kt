@@ -51,15 +51,15 @@ fun AccountSection() {
     val model = presenter.model(AccountScreenProps)
     SettingsSection(
         title = "Account",
-        subtitle = client.user.authedUser()?.let { "You are signed in as ${it.displayName}." },
+        subtitle = client.user.authedUser()?.let { "Signed in as ${it.displayName}" },
     ) {
-        SettingsGroup("Signed in devices") { DeviceList(model) }
+        SettingsGroup("Signed-in devices") { DeviceList(model) }
         if (model.hasPassword) SettingsGroup("Change password") { PasswordForm(model) }
         TwoStepGroup(model.twoStep)
         ScrobblingGroup(model.scrobbling)
         // Older servers have none.
         if (model.apiKeys != null) {
-            SettingsGroup("API keys", hint = "Other programs can use this server for you with a key.") { ApiKeyList(model) }
+            SettingsGroup("API keys", hint = "Let other apps use this server with your account.") { ApiKeyList(model) }
         }
     }
 }
@@ -74,9 +74,9 @@ private fun DeviceList(model: AccountScreenModel) {
         }
     }
     if (model.hasFailedToLoad) {
-        ErrorBar("Your devices couldn't be loaded.", model.onRetry)
+        ErrorBar("Couldn't load your devices.", model.onRetry)
     }
-    if (model.hasFailedToSignOut) FormMessage("The device couldn't be signed out.", isError = true)
+    if (model.hasFailedToSignOut) FormMessage("Couldn't sign out the device. Try again.", isError = true)
     if (devices.orEmpty().any { !it.isCurrent }) {
         SettingsButton("Sign out all other devices", onClick = model.onSignOutOthers)
     }

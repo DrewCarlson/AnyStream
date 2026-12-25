@@ -117,7 +117,7 @@ fun produceSubtitleFinder(
                     val response = client.download(mediaLinkId, subtitle, token)
                     val track = response.track
                     if (track == null) {
-                        response.problem ?: "The subtitles couldn't be downloaded."
+                        response.problem ?: "Couldn't download the subtitles."
                     } else {
                         onDownload(track, token)
                         // They are stored, so failing to show them in the list isn't worth a message.
@@ -165,7 +165,7 @@ private val Throwable.status: HttpStatusCode? get() = (this as? AnyStreamClientE
 private fun Throwable.explain(failure: String): String =
     when {
         // Older servers answer unknown paths with the web client.
-        this is NoTransformationFoundException -> "This server doesn't support searching for subtitles yet."
+        this is NoTransformationFoundException -> "Update your server to search for subtitles."
 
         status == HttpStatusCode.NotFound -> "This file was removed or isn't shared with you."
 

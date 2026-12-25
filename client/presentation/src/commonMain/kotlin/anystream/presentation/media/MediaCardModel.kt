@@ -131,7 +131,7 @@ sealed interface MediaCardAction {
         override val metadataId: MetadataId,
         val rating: Int?,
     ) : Change {
-        override val label: String = if (rating == null) "Remove rating" else "Rate $rating of ${PersonalRating.MAX}"
+        override val label: String = if (rating == null) "Remove rating" else "Rate $rating out of ${PersonalRating.MAX}"
     }
 
     /** For episodes [metadataId] is the show. */
@@ -146,8 +146,8 @@ enum class PlaylistEdit(
 ) {
     MOVE_UP("Move up"),
     MOVE_DOWN("Move down"),
-    MOVE_TO_TOP("Move to the top"),
-    MOVE_TO_END("Move to the end"),
+    MOVE_TO_TOP("Move to top"),
+    MOVE_TO_END("Move to bottom"),
     REMOVE("Remove from playlist"),
 }
 

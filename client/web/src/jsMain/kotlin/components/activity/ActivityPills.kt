@@ -37,7 +37,7 @@ fun StatusPill(
         OperationStateView.Running -> "Running" to "running"
         OperationStateView.Completed -> "Completed" to "completed"
         OperationStateView.Failed -> "Failed" to "failed"
-        OperationStateView.Cancelled -> "Cancelled" to "cancelled"
+        OperationStateView.Cancelled -> "Canceled" to "cancelled"
         OperationStateView.Partial -> "Partial" to "partial"
     }
     Span({

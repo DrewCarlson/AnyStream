@@ -81,7 +81,7 @@ class WebhookRoutes(
         val url = body?.url.orEmpty().trim()
         val problem = when {
             body == null -> {
-                "The webhook can't be read"
+                "The webhook isn't valid"
             }
 
             name.length !in 1..WEBHOOK_NAME_LENGTH_MAX -> {

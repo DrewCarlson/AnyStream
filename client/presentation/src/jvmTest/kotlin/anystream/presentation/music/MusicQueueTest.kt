@@ -189,7 +189,7 @@ class MusicQueueTest :
             queue.startingAt(3)?.current?.title shouldBe "c"
             queue.startingAt(5) shouldBe null
             queue.endNote shouldBe null
-            MusicQueue.of(tracks, startIndex = 3).endNote shouldBe "Nothing comes after this track"
+            MusicQueue.of(tracks, startIndex = 3).endNote shouldBe "This is the last track"
         }
 
         test("a queue can be stored, a long one only around the current track") {

@@ -320,7 +320,7 @@ private fun FileCard(
             ) {
                 if (file.video.isEmpty() && file.audio.isEmpty() && file.subtitles.isEmpty()) {
                     Text(
-                        text = "The server hasn't looked at this file yet.",
+                        text = "This file hasn't been analyzed yet.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = SecondaryTextColor,
                     )

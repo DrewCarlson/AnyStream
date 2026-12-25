@@ -94,13 +94,13 @@ val DownloadItem.statusText: String
     get() {
         val size = formatBytes(record.info.size)
         return when (val status = status) {
-            DownloadStatus.Complete -> if (record.isOutdated) "$size · The server has a newer file" else size
+            DownloadStatus.Complete -> if (record.isOutdated) "$size · Newer version available" else size
 
             DownloadStatus.Running -> "Downloading · $percent% of $size"
 
             is DownloadStatus.Preparing -> when {
-                status.isRunning -> "The server converts it · $percent%"
-                else -> record.info.conversion?.problem ?: "Waiting for the server to convert it"
+                status.isRunning -> "Transcoding on the server · $percent%"
+                else -> record.info.conversion?.problem ?: "Waiting for the server to transcode it"
             }
 
             is Waiting -> when (status.reason) {
@@ -111,10 +111,10 @@ val DownloadItem.statusText: String
             }
 
             is Failed -> when (status.reason) {
-                Failed.Reason.REPLACED -> "The server has another file now. Download it again."
-                Failed.Reason.MISSING -> "The server doesn't have this file at the moment."
-                Failed.Reason.SPACE -> "There is not enough free space on this device."
-                Failed.Reason.CONVERSION -> "The server couldn't convert it: ${record.info.conversion?.problem ?: "Unknown problem"}"
+                Failed.Reason.REPLACED -> "The file on the server has changed. Download it again."
+                Failed.Reason.MISSING -> "This file isn't available on the server right now."
+                Failed.Reason.SPACE -> "There isn't enough free space on this device."
+                Failed.Reason.CONVERSION -> "The server couldn't transcode it: ${record.info.conversion?.problem ?: "Unknown error"}"
                 Failed.Reason.OTHER -> "The download was interrupted at $percent%."
             }
         }

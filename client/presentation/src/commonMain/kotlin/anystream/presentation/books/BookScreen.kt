@@ -94,7 +94,7 @@ class BookScreenPresenter(
             state = loadDetails(client, props.bookId, props.lastLoaded, BookResponse::libraryId, revision) {
                 client.books.getBook(props.bookId)
             },
-            onFinishedChange = { launch("Couldn't save this.") { client.books.setFinished(props.bookId, it) } },
+            onFinishedChange = { launch("Couldn't save your change. Try again.") { client.books.setFinished(props.bookId, it) } },
             onOpenFile = { mediaLinkId, open ->
                 launch("Couldn't open the book.") { open(client.books.open(props.bookId, mediaLinkId).fileUrl) }
             },

@@ -1,56 +1,54 @@
 # Moving from Plex or Jellyfin
 
-AnyStream can take over what everybody did on a Plex or Jellyfin server, so that nobody starts from zero:
+AnyStream can import watch history and more from a Plex or Jellyfin server, so your users don't have to start over:
 
-|                                       | Plex: the owner     | Plex: other users | Jellyfin                        |
-|---------------------------------------|---------------------|-------------------|---------------------------------|
-| What was watched, and when            | yes                 | yes               | yes                             |
-| Positions in movies and episodes      | yes                 | no                | yes                             |
-| Ratings of movies                     | yes                 | no                | of movies that were watched     |
-| Watchlist                             | no                  | no                | from favorite movies and shows  |
-| Playlists with movies and episodes    | yes, no smart ones  | no                | yes                             |
+|                               | Plex: owner              | Plex: other users | Jellyfin                       |
+|-------------------------------|--------------------------|-------------------|--------------------------------|
+| Watched titles with dates     | Yes                      | Yes               | Yes                            |
+| Positions in movies and episodes | Yes                   | No                | Yes                            |
+| Movie ratings                 | Yes                      | No                | For watched movies             |
+| Watchlist                     | No                       | No                | From favorite movies and shows |
+| Movie and episode playlists   | Yes, except smart ones   | No                | Yes                            |
 
-A Plex server only tells the owner's positions, ratings and playlists. The Plex watchlist isn't on the server, but on the
-website of Plex.
+A Plex server only shares the owner's positions, ratings, and playlists. The Plex watchlist is stored on the Plex website, not on
+the server.
 
 ## Before You Start
 
-1. Add your files to AnyStream and wait until the libraries are scanned. Only titles that AnyStream knows can be
-   imported. The files of both servers can be the same ones, AnyStream doesn't change them.
+1. Add your files to AnyStream and wait until your libraries are scanned. Only titles in AnyStream can be imported. Both
+   servers can use the same files, because AnyStream doesn't change them.
 2. Create the users, or let them sign up.
-3. Get access to the other server, which has to run during the import:
-    - **Plex**: the token of the owner. Plex explains how to find it in its article about the authentication token.
-    - **Jellyfin**: an API key, created in the dashboard under API Keys.
+3. Get access to the other server. It has to be running during the import.
+    - **Plex**: the owner's token. Plex explains how to find it in its article about the authentication token.
+    - **Jellyfin**: an API key, which you create in the dashboard under API Keys.
 
-The token can do everything on the other server. AnyStream uses it only for the import and doesn't store it. It is sent
-only to the address that you enter. Prefer an address in your own network, or one with `https`.
+The token gives full access to the other server. AnyStream only uses it for the import and doesn't store it. It's only sent to the
+address you enter. Use an address in your own network or one with `https` if you can.
 
 ## Import
 
-Only administrators with all permissions can import, on the website:
+Only administrators with all permissions can import, and only in the web client:
 
-1. Open Settings > Integrations > Import from Plex or Jellyfin, choose the kind of server, and enter its address and the token. Redirects are not followed,
-   so enter the final address.
-2. Assign the users of the other server to users of AnyStream. Those with the same name are assigned already.
-3. Choose **Preview** to see what would be imported and which titles AnyStream doesn't have. Nothing is changed.
-4. Choose **Import**. It continues when you close the page. When you cancel it, what was imported until then stays.
+1. Open **Settings > Integrations > Import from Plex or Jellyfin**, choose the type of server, and enter its address and token.
+   Redirects aren't followed, so enter the final address.
+2. Match the users of the other server to AnyStream users. Users with the same name are already matched.
+3. Choose **Preview** to see what will be imported and which titles are missing from AnyStream. This doesn't change anything.
+4. Choose **Import**. The import continues if you close the page. If you cancel it, everything imported so far stays.
 
-You can import as often as you like, for example after you added more files:
+You can import as often as you like, for example after adding more files:
 
-- Nothing is imported twice. What somebody changed in AnyStream since the last import, like a title that they
-  removed from their watchlist, doesn't come back.
-- When a title was watched in both, the newer one wins.
-- A rating that somebody gave in AnyStream stays. Half stars are rounded.
+- Nothing is imported twice. Changes that users made in AnyStream since the last import are kept. For example, a title they
+  removed from their watchlist doesn't come back.
+- If a title was watched on both servers, the more recent one is used.
+- Ratings made in AnyStream are kept. Half stars are rounded.
 
-## How Titles Are Found
+## How Titles Are Matched
 
-A movie or show is the same one when both servers know it by the same TMDB or IMDb id. Otherwise a file with the same
-name decides, if its name contains the title or if its folders have the same names, too. When both servers know
-different ids for it, only the same folders count, as "Dune.mkv" can be more than one movie. Episodes are found by
-the number of their season and their own number.
+A movie or show matches if both servers have the same TMDB or IMDb ID for it. Otherwise, AnyStream compares file names. The
+file name must contain the title, or the folders must have the same names too. If the servers have different IDs for a title, only
+the folders count, because "Dune.mkv" could be more than one movie. Episodes are matched by season and episode number.
 
-AnyStream never guesses. Everything else is listed as not found, and most of the time it is a title that isn't in
-a library of AnyStream, or one that AnyStream has under another name. Correct it there and import again.
+AnyStream never guesses. Everything else is listed as not found. Usually, these titles aren't in an AnyStream library,
+or AnyStream matched them to a different title. Fix the match and import again.
 
-Everybody still sees only what they may see in AnyStream. What was imported for other titles shows up when they are
-allowed to see them.
+Users still only see titles they have access to in AnyStream. Imported data for other titles appears when they get access.

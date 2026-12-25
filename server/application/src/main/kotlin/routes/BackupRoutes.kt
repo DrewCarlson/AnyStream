@@ -102,7 +102,7 @@ class BackupRoutes(
             // SQLite writes the backups.
             if (e !is IOException && e !is SQLException) throw e
             logger.warn("The backup failed", e)
-            val message = if (e is UnusableDatabaseException) e.message else "The files can't be written: ${e.message}"
+            val message = if (e is UnusableDatabaseException) e.message else "Couldn't write the files: ${e.message}"
             call.respondText(message.orEmpty(), status = UnprocessableEntity)
         }
     }

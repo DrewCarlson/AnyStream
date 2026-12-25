@@ -69,7 +69,7 @@ import anystream.ui.util.takesFocus
 @Composable
 internal fun ScrobblingGroup(model: ScrobblingModel) {
     if (model.connections.isEmpty()) return
-    SettingsGroup("Connected accounts", description = "What you finish or listen to is also added to your accounts there.") {
+    SettingsGroup("Connected accounts", description = "Share what you watch and listen to with these services.") {
         model.connections.forEach { connection ->
             key(connection.service) {
                 ConnectionRow(model, connection)
@@ -99,7 +99,7 @@ private fun ConnectionRow(
     ) {
         Text(
             text = when {
-                connection.isRejected -> "Connect again"
+                connection.isRejected -> "Reconnect"
                 needsLogin -> "Connect"
                 else -> "Disconnect"
             },
@@ -113,7 +113,7 @@ private fun ConnectionRow(
             onDismissRequest = { isAsking = false },
             modifier = Modifier.arrowKeys(),
             title = { Text("Disconnect ${service.label}?") },
-            text = { Text("Nothing more is sent there, also not what is still waiting.") },
+            text = { Text("AnyStream will stop sending your activity, including anything still waiting to sync.") },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -154,7 +154,7 @@ private fun TokenForm(
     var token by remember { mutableStateOf(TextFieldValue()) }
     val submit = { if (token.text.isNotBlank()) model.onEnterToken(token.text.trim()) }
     Column {
-        SettingsMessage("Copy your token from your settings at ${service.label}.")
+        SettingsMessage("Copy the token from your ${service.label} settings.")
         Column(Modifier.padding(horizontal = Space.m, vertical = Space.xs)) {
             PasswordField("Your token", token, ContentType.Password, isVisible = false, isLocked = model.isBusy, onDone = submit) {
                 token = it
@@ -180,10 +180,10 @@ private fun PageLogin(
     Column {
         SettingsMessage(
             when {
-                isTelevision && login.code != null -> "Scan this with your phone, enter the code there and allow the connection."
-                isTelevision -> "Scan this with your phone and allow the connection there."
-                login.code != null -> "Open the page of ${service.label}, enter this code and allow the connection."
-                else -> "Open the page of ${service.label} and allow the connection."
+                isTelevision && login.code != null -> "Scan this with your phone, enter the code and approve the connection."
+                isTelevision -> "Scan this with your phone and approve the connection."
+                login.code != null -> "Open ${service.label}, enter this code and approve the connection."
+                else -> "Open ${service.label} and approve the connection."
             },
         )
         Column(
@@ -192,7 +192,7 @@ private fun PageLogin(
         ) {
             // There is no browser.
             if (isTelevision) {
-                Box(Modifier.clearAndSetSemantics { contentDescription = "QR code for the page of ${service.label}" }) {
+                Box(Modifier.clearAndSetSemantics { contentDescription = "QR code for ${service.label}" }) {
                     QrCodeImage(
                         content = login.url,
                         modifier = Modifier

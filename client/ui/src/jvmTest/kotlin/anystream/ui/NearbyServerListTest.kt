@@ -48,12 +48,12 @@ class NearbyServerListTest :
             val chosen = mutableListOf<DiscoveredServer>()
             val model = LoginScreenModel(nearbyServers = NearbyServers(found, onSelect = { chosen += it }))
             ScreenFixture(hasTabs = false) { LoginScreen(model, {}) }.use { screen ->
-                screen.names shouldNotContain "In your network"
+                screen.names shouldNotContain "On your network"
                 screen.focused shouldBe "Server address"
 
                 found.value = listOf(home, kitchen)
                 screen.advance(100.milliseconds)
-                screen.names shouldContain "In your network"
+                screen.names shouldContain "On your network"
                 screen.focused shouldBe "Server address"
                 screen.press(Key.DirectionDown)
                 screen.focused shouldBe "Home"

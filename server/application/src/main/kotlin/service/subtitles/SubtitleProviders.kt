@@ -63,7 +63,7 @@ class SubtitleProviders(
     /** @throws SubtitleProviderException with a text for users. */
     suspend fun download(subtitle: OnlineSubtitle): ByteArray {
         val provider = (listOf(builtIn) + plugins.subtitleProviders).firstOrNull { it.id == subtitle.provider }
-            ?: throw SubtitleProviderException("This subtitle doesn't exist anymore.")
+            ?: throw SubtitleProviderException("These subtitles are no longer available.")
         return provider.download(subtitle.fileId)
     }
 }

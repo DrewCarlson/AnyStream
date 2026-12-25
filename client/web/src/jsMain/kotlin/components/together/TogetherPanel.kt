@@ -118,7 +118,7 @@ private fun WatchTogether(
     if (group == null) {
         if (offer == null) return
         Title("Watch together")
-        Row("Start a group", "bi-people", "Everybody sees the same moment. Invite others afterwards") {
+        Row("Start a group", "bi-people", "Everyone watches in sync. Invite others after you start") {
             together.createGroup(offer.mediaLinkId, offer.position())
             onClose()
         }
@@ -135,11 +135,11 @@ private fun WatchTogether(
             invited = invited + user.id.value
         }
     }
-    if (users?.isEmpty() == true) Div({ classes("as-together-text") }) { Text("Nobody else is online who can see this.") }
+    if (users?.isEmpty() == true) Div({ classes("as-together-text") }) { Text("No one else who can watch this is online.") }
     together.groupUrl(group)?.let { url ->
-        Row("Share an invitation", "bi-share") { shareLink("Watch ${group.title} together", url, toaster) }
+        Row("Share an invite", "bi-share") { shareLink("Watch ${group.title} together", url, toaster) }
     }
-    Row("Leave the group", "bi-box-arrow-right", "The others go on without you") {
+    Row("Leave group", "bi-box-arrow-right", "The others keep watching") {
         together.leaveGroup()
         onClose()
     }
@@ -173,7 +173,7 @@ private fun DeviceList(
     devices.sessions.forEach { session ->
         var hasFailed by remember(session.id) { mutableStateOf(false) }
         val title = listOfNotNull(session.title, session.subtitle).joinToString(" · ")
-        Row("Stop $title", "bi-stop-fill", if (hasFailed) "It couldn't be stopped" else "Plays on another device") {
+        Row("Stop $title", "bi-stop-fill", if (hasFailed) "Couldn't stop playback" else "Playing on another device") {
             scope.launch {
                 hasFailed = try {
                     !client.stream.stopStreamSession(session.id)
@@ -203,7 +203,7 @@ private fun RemoteControl(
         }
     }
     Title(player.fullTitle)
-    Div({ classes("as-together-text") }) { Text("On ${device.name}") }
+    Div({ classes("as-together-text") }) { Text("Playing on ${device.name}") }
     if (player.duration > ZERO) {
         Slider(
             label = "Position",

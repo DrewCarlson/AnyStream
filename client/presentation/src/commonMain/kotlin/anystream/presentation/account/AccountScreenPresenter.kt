@@ -148,7 +148,7 @@ class AccountScreenPresenter(
             val user = checkNotNull(client.user.authedUser())
             val error = client.user.updateUser(user.id, user.displayName, newPassword, currentPassword)
             when (error) {
-                null -> PasswordResult("Your password was changed. All other devices were signed out.", isChanged = true)
+                null -> PasswordResult("Password changed. Your other devices were signed out.", isChanged = true)
                 else -> PasswordResult(error.passwordError.message)
             }
         } catch (e: CancellationException) {
@@ -160,7 +160,7 @@ class AccountScreenPresenter(
                 if (response?.status == HttpStatusCode.TooManyRequests) {
                     tooManyAttemptsMessage((retryAfter ?: 60).seconds)
                 } else {
-                    "Your password could not be changed."
+                    "Couldn't change your password. Try again."
                 },
             )
         }

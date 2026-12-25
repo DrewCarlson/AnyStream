@@ -52,7 +52,7 @@ class FirstStartTest :
             val data = root.resolve("file").createFile().resolve("data")
             shouldThrow<IOException> { createFolders(config(data, root.resolve("anystream.db"))) }
                 .message
-                .orEmpty() shouldContain "The folder $data can't be created"
+                .orEmpty() shouldContain "Couldn't create the folder $data"
         }
 
         test("a missing config file is created with its folder and then read") {

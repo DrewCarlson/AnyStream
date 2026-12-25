@@ -84,7 +84,7 @@ internal class PluginRunner(
 
     private val job = SupervisorJob()
     private val scope = CoroutineScope(
-        job + executor.asCoroutineDispatcher() + CoroutineExceptionHandler { _, e -> fail("Its background work", e) },
+        job + executor.asCoroutineDispatcher() + CoroutineExceptionHandler { _, e -> fail("Background work", e) },
     )
 
     /** For the plugin, which can cancel it without ending the calls of the server. */
@@ -100,14 +100,14 @@ internal class PluginRunner(
         private set
 
     /**
-     * @param work names it for administrators, like "The search".
+     * @param work names it for administrators, like "Title search".
      * @throws PluginException when the plugin fails, doesn't answer in time, or didn't several times before.
      */
     suspend fun <T> call(
         work: String,
         block: suspend () -> T,
     ): T {
-        if (pause?.hasNotPassedNow() == true) throw PluginException("The plugin $name isn't used for some minutes, as it didn't answer.")
+        if (pause?.hasNotPassedNow() == true) throw PluginException("The plugin $name isn't responding. Try again in a few minutes.")
         val result = callOnce(timeout, block)
         if (result == null) {
             if (timeouts.incrementAndGet() >= TIMEOUT_LIMIT) {

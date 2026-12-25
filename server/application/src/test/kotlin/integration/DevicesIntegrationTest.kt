@@ -222,7 +222,7 @@ class DevicesIntegrationTest :
                 anna.awaitGroup { it.isMoving }
 
                 ben.send(DeviceRequest.ControlGroup(PlayerCommand.Seek(65.minutes)))
-                anna.await<DeviceEvent.Notice>().text shouldBe "bert jumped to 1:05:00"
+                anna.await<DeviceEvent.Notice>().text shouldBe "bert skipped to 1:05:00"
                 val sought = ben.awaitGroup { it.revision == 2 }
                 sought.position shouldBe 65.minutes
                 sought.isMoving shouldBe false

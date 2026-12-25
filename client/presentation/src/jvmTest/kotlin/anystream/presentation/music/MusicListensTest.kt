@@ -115,7 +115,7 @@ class MusicListensTest :
                 models.awaitModel<ListensRemoval> { "Couldn't" in it.status }
                 server.bodies[path] = { "" }
                 models.awaitModel<ListensRemoval>().onRemove()
-                models.awaitModel<ListensRemoval> { "is empty" in it.status }
+                models.awaitModel<ListensRemoval> { it.status == "Listening history cleared" }
             }
             server.requests.count { it.url.encodedPath == path && it.method == HttpMethod.Delete } shouldBe 2
         }

@@ -33,6 +33,7 @@ import anystream.components.ErrorBar
 import anystream.components.LocalToaster
 import anystream.components.ToastLevel
 import anystream.components.activity.BiIcon
+import anystream.components.media.count
 import anystream.models.AuthSource
 import anystream.models.ContentAccess
 import anystream.models.InviteCode
@@ -46,6 +47,8 @@ import anystream.models.api.ChangeUserError
 import anystream.models.api.ManagedUser
 import anystream.models.bitrateLabel
 import anystream.models.canSeeEverything
+import anystream.presentation.profile.label
+import anystream.presentation.profile.maxAgeOptions
 import anystream.screens.settings.sections.LoadingText
 import anystream.screens.settings.sections.PasswordField
 import anystream.screens.settings.sections.SettingsButton
@@ -110,7 +113,7 @@ fun UserManagerScreen(currentUser: UserId) {
             } catch (e: Throwable) {
                 val isLastAdmin = (e as? AnyStreamClientException)?.response?.status == HttpStatusCode.Conflict
                 toaster.show(
-                    if (isLastAdmin) ChangeUserError.Reason.LAST_ADMIN.message else "The change couldn't be saved",
+                    if (isLastAdmin) ChangeUserError.Reason.LAST_ADMIN.message else "Couldn't save the change",
                     ToastLevel.Error,
                 )
                 false
@@ -126,10 +129,10 @@ fun UserManagerScreen(currentUser: UserId) {
 
     SettingsSection(
         title = "Users",
-        subtitle = "Everybody who can use this server, and what they can see and do.",
+        subtitle = "Manage who can use this server and what they can access.",
         actions = { if (users != null) SettingsButton("Invite someone") { isInviting = true } },
     ) {
-        if (hasFailed) ErrorBar("The users couldn't be loaded.") { scope.launch { load() } }
+        if (hasFailed) ErrorBar("Couldn't load the users.") { scope.launch { load() } }
         val loaded = users
         if (loaded == null) {
             if (!hasFailed) LoadingText()
@@ -137,7 +140,7 @@ fun UserManagerScreen(currentUser: UserId) {
         }
         UserList(loaded, libraries, currentUser, isBusy, ::change)
         if (invites.isNotEmpty()) {
-            SettingsGroup("Open invites", hint = "The first person who uses the link creates an account with it.") {
+            SettingsGroup("Open invites", hint = "Each link can be used once to create an account.") {
                 invites.forEach { invite ->
                     key(invite.secret) {
                         InviteRow(
@@ -146,7 +149,7 @@ fun UserManagerScreen(currentUser: UserId) {
                             creator = loaded.firstOrNull { it.user.id == invite.createdByUserId }?.user?.displayName,
                             isBusy = isBusy,
                             onDelete = {
-                                change("The invite was deleted") {
+                                change("Invite deleted") {
                                     client.user.deleteInvite(invite.secret)
                                     null
                                 }
@@ -160,7 +163,7 @@ fun UserManagerScreen(currentUser: UserId) {
     if (isInviting) {
         Dialog("Invite someone", onClose = { isInviting = false }) {
             InviteForm(libraries, isBusy) { permissions, access ->
-                val creation = change("The invite was created, copy its link") {
+                val creation = change("Invite created. Copy the link to share it.") {
                     client.user.createInvite(permissions, access)
                     null
                 }
@@ -189,33 +192,33 @@ private fun UserList(
                 isCurrent = user.user.id == currentUser,
                 isBusy = isBusy,
                 onChangePermissions = {
-                    change("${user.user.displayName} has new permissions") { client.user.changePermissions(user.user.id, it) }
+                    change("Updated permissions for ${user.user.displayName}") { client.user.changePermissions(user.user.id, it) }
                 },
                 onChangeAccess = {
-                    change("${user.user.displayName} has new limits") {
+                    change("Updated limits for ${user.user.displayName}") {
                         client.user.changeAccess(user.user.id, it)
                         null
                     }
                 },
                 onChangeLimits = {
-                    change("${user.user.displayName} has new limits for streaming") {
+                    change("Updated streaming limits for ${user.user.displayName}") {
                         client.user.changeLimits(user.user.id, it)
                         null
                     }
                 },
                 onChangeDisabled = {
-                    change("${user.user.displayName} was ${if (it) "disabled" else "enabled"}") {
+                    change("${if (it) "Disabled" else "Enabled"} ${user.user.displayName}") {
                         client.user.changeDisabled(user.user.id, it)
                     }
                 },
                 onResetPassword = {
-                    change("${user.user.displayName} has a new password") { client.user.resetPassword(user.user.id, it) }
+                    change("Changed the password for ${user.user.displayName}") { client.user.resetPassword(user.user.id, it) }
                 },
                 onRemoveTwoStepLogin = {
-                    change("${user.user.displayName} signs in without a code") { client.user.removeTwoStepLogin(user.user.id) }
+                    change("Turned off two-step login for ${user.user.displayName}") { client.user.removeTwoStepLogin(user.user.id) }
                 },
                 onDelete = {
-                    change("${user.user.displayName} was deleted") {
+                    change("Deleted ${user.user.displayName}") {
                         client.user.deleteUser(user.user.id.value)
                         null
                     }
@@ -256,7 +259,7 @@ private fun UserRow(
                 Div({ classes("as-setting-hint") }) {
                     val lastLogin = user.lastLoginAt?.let { "last sign-in ${relativeTimeAgo(it.toEpochMilliseconds())}" }
                     val permissions =
-                        user.permissions.labels() + if (isProviderDeciding) " with password, or as in the identity provider" else ""
+                        user.permissions.labels() + if (isProviderDeciding) " (may differ with identity provider sign-in)" else ""
                     Text(
                         listOfNotNull(
                             if (owner == null) "@${user.user.username}" else "Profile of $owner",
@@ -277,19 +280,19 @@ private fun UserRow(
                 return@Div
             }
             if (owner != null) {
-                P { Text("$owner manages this profile, which doesn't see more than they do and shares their limits for streaming.") }
+                P { Text("$owner manages this profile. It can't see more than they can and shares their streaming limits.") }
             } else if (user.authSource == AuthSource.OIDC) {
-                P { Text("This user signs in with your identity provider, which decides about the permissions and the password.") }
+                P { Text("This user signs in with your identity provider, which manages their permissions and password.") }
             } else {
                 // Start with what the server has after each change.
                 key(user.permissions, user.arePermissionsManaged) {
                     var permissions by remember { mutableStateOf(user.permissions) }
-                    PermissionChoice("Permissions of $name", permissions) { permissions = it }
+                    PermissionChoice("Permissions for $name", permissions) { permissions = it }
                     if (isProviderDeciding) {
                         P {
                             Text(
-                                "These are for signing in with the password. With the identity provider, the groups there decide. " +
-                                    "Save the permissions to use them for both.",
+                                "These apply when signing in with a password. Otherwise your identity provider's groups decide. " +
+                                    "Save to use these permissions for both.",
                             )
                         }
                     }
@@ -324,9 +327,9 @@ private fun UserRow(
                     isEnabled = !isBusy,
                 ) { onChangeDisabled(!user.isDisabled) }
                 if (user.hasTwoStepLogin) {
-                    SettingsButton("Remove two-step login", "Remove two-step login of $name", isEnabled = !isBusy) {
-                        val question = "Let $name sign in without a code and sign them out everywhere? " +
-                            "Only do this when they lost their device and their recovery codes."
+                    SettingsButton("Turn off two-step login", "Turn off two-step login for $name", isEnabled = !isBusy) {
+                        val question = "Turn off two-step login for $name? This signs them out everywhere. " +
+                            "Only do this if they lost their device and their recovery codes."
                         if (window.confirm(question)) onRemoveTwoStepLogin()
                     }
                 }
@@ -338,8 +341,8 @@ private fun UserRow(
             if (owner == null) {
                 P({ classes("as-setting-hint", "mt-2") }) {
                     Text(
-                        "New permissions or a new password sign $name out everywhere. " +
-                            "Disabled users keep their history, but can't sign in.",
+                        "Changing the permissions or password signs $name out everywhere. " +
+                            "Disabled users keep their history but can't sign in.",
                     )
                 }
             }
@@ -374,8 +377,8 @@ private fun InviteForm(
 ) {
     var permissions by remember { mutableStateOf<Set<Permission>>(setOf(Permission.ViewCollection)) }
     var access by remember { mutableStateOf(ContentAccess.All) }
-    P({ classes("as-setting-hint") }) { Text("You get a link to send to them. They choose their own name and password.") }
-    PermissionChoice("Permissions of the invited user", permissions) { permissions = it }
+    P({ classes("as-setting-hint") }) { Text("You'll get a link to share. They choose their own username and password.") }
+    PermissionChoice("Permissions for the invited user", permissions) { permissions = it }
     AccessChoice("What the invited user can see", access, permissions, libraries) { access = it }
     Div({ classes("as-dialog-actions") }) {
         SettingsButton("Create invite", isEnabled = !isBusy && permissions.isNotEmpty()) { onCreate(permissions, access) }
@@ -395,7 +398,7 @@ private fun InviteRow(
         val hours = (expiresAt - Clock.System.now()).inWholeHours
         when {
             expiresAt <= Clock.System.now() -> "expired"
-            hours < 48 -> "expires in ${hours + 1} hours"
+            hours < 48 -> "expires in ${count(hours.toInt() + 1, "hour")}"
             else -> "expires in ${hours / 24} days"
         }
     } ?: "doesn't expire"
@@ -407,7 +410,7 @@ private fun InviteRow(
                 value(url)
                 readOnly()
                 classes("form-control", "w-auto", "flex-grow-1")
-                attr("aria-label", "Link of the invite")
+                attr("aria-label", "Invite link")
                 ref {
                     field = it
                     onDispose { field = null }
@@ -416,7 +419,7 @@ private fun InviteRow(
             // Servers without HTTPS don't get the newer clipboard API.
             SettingsButton("Copy link") {
                 field?.select()
-                if (document.execCommand("copy")) toaster.show("The link was copied", ToastLevel.Success)
+                if (document.execCommand("copy")) toaster.show("Link copied", ToastLevel.Success)
             }
             SettingsButton("Delete", "Delete the invite", isEnabled = !isBusy, isDangerous = true, onClick = onDelete)
         }
@@ -449,9 +452,6 @@ private fun PermissionChoice(
     }
 }
 
-/** The ages that ratings are for in most countries. */
-private val AGES = listOf(0, 6, 10, 12, 13, 14, 15, 16, 17, 18)
-
 @Composable
 internal fun AccessChoice(
     title: String,
@@ -464,7 +464,7 @@ internal fun AccessChoice(
         Legend({ classes("fs-6") }) { Text(title) }
         if (permissions.canSeeEverything) {
             P({ classes("as-setting-hint") }) {
-                Text("Users who manage libraries or the server see everything. The limits apply once they can't do that.")
+                Text("Users who manage libraries or the server can see everything, so these limits don't apply to them.")
             }
         }
         Label(attrs = { classes("d-flex", "flex-wrap", "align-items-center", "gap-2", "mb-2") }) {
@@ -473,19 +473,18 @@ internal fun AccessChoice(
                 classes("form-select", "w-auto")
                 onChange { onChange(access.copy(maxAge = it.value?.toIntOrNull())) }
             }) {
-                Option("", { if (access.maxAge == null) selected() }) { Text("None") }
-                (AGES + listOfNotNull(access.maxAge)).distinct().sorted().forEach { age ->
-                    Option("$age", { if (access.maxAge == age) selected() }) { Text(ageLabel(age)) }
+                access.maxAgeOptions.forEach { (age, label) ->
+                    Option(age?.toString().orEmpty(), { if (access.maxAge == age) selected() }) { Text(label) }
                 }
             }
         }
         if (access.maxAge != null) {
-            LabeledCheckbox("Show titles without a known rating", access.allowsUnrated) { onChange(access.copy(allowsUnrated = it)) }
+            LabeledCheckbox("Show unrated titles", access.allowsUnrated) { onChange(access.copy(allowsUnrated = it)) }
             P(
                 { classes("small", "text-secondary") },
-            ) { Text("Music, audiobooks and books have no ratings, so they are hidden without this.") }
+            ) { Text("Music, audiobooks and books have no ratings, so they're hidden unless you turn this on.") }
         }
-        LabeledCheckbox("All libraries, also new ones", access.libraryIds == null) { isAll ->
+        LabeledCheckbox("All libraries, including new ones", access.libraryIds == null) { isAll ->
             onChange(access.copy(libraryIds = if (isAll) null else libraries.map(Library::id).toSet()))
         }
         access.libraryIds?.let { ids ->
@@ -509,12 +508,12 @@ private fun LimitsChoice(
 ) {
     Fieldset({ classes("mb-2") }) {
         Legend({ classes("fs-6") }) { Text(title) }
-        LimitSelect("Videos at a time", limits.maxStreams, STREAM_COUNTS, Int::toString) { onChange(limits.copy(maxStreams = it)) }
-        LimitSelect("Bandwidth of each video", limits.maxBitrate, BITRATES, ::bitrateLabel) { onChange(limits.copy(maxBitrate = it)) }
-        LabeledCheckbox("Convert videos, which keeps the server busy", limits.allowsEncoding) { onChange(limits.copy(allowsEncoding = it)) }
+        LimitSelect("Simultaneous videos", limits.maxStreams, STREAM_COUNTS, Int::toString) { onChange(limits.copy(maxStreams = it)) }
+        LimitSelect("Bandwidth per video", limits.maxBitrate, BITRATES, ::bitrateLabel) { onChange(limits.copy(maxBitrate = it)) }
+        LabeledCheckbox("Allow transcoding", limits.allowsEncoding) { onChange(limits.copy(allowsEncoding = it)) }
         P({ classes("as-setting-hint") }) {
             Text(
-                "Without converting, videos only play on devices that support them, and lower qualities can't be chosen. " +
+                "Without transcoding, videos only play on devices that support them, and lower qualities aren't available. " +
                     "New limits apply to the next video.",
             )
         }
@@ -549,7 +548,7 @@ private fun UserStreamLimits.label(): String? =
     listOfNotNull(
         maxStreams?.let { if (it == 1) "1 video at a time" else "$it videos at a time" },
         maxBitrate?.let { "up to ${bitrateLabel(it)}" },
-        "no converting".takeUnless { allowsEncoding },
+        "no transcoding".takeUnless { allowsEncoding },
     ).joinToString(" · ").ifEmpty { null }
 
 @Composable
@@ -565,18 +564,6 @@ private fun LabeledCheckbox(
         }
         Text(text)
     }
-}
-
-private fun ageLabel(age: Int): String = if (age == 0) "For all ages" else "Up to $age years"
-
-/** Null without limits that apply. */
-internal fun ContentAccess.label(
-    permissions: Set<Permission>,
-    libraries: List<Library>,
-): String? {
-    if (!isLimited || permissions.canSeeEverything) return null
-    val visible = libraryIds?.let { ids -> libraries.filter { it.id in ids }.joinToString { it.name }.ifEmpty { "No libraries" } }
-    return listOfNotNull(maxAge?.let(::ageLabel), visible).joinToString(" · ")
 }
 
 private fun Set<Permission>.labels(): String =
@@ -597,8 +584,8 @@ private val Permission.label: String
 
 private val ChangeUserError.Reason.message: String
     get() = when (this) {
-        ChangeUserError.Reason.LAST_ADMIN -> "The last administrator who can sign in must stay one"
-        ChangeUserError.Reason.OWN_ACCOUNT -> "Another administrator has to change your account"
-        ChangeUserError.Reason.MANAGED_BY_PROVIDER -> "The identity provider decides about this user"
-        ChangeUserError.Reason.MANAGED_PROFILE -> "The profile only watches, and has no password"
+        ChangeUserError.Reason.LAST_ADMIN -> "The server needs at least one administrator who can sign in"
+        ChangeUserError.Reason.OWN_ACCOUNT -> "Only another administrator can change your account"
+        ChangeUserError.Reason.MANAGED_BY_PROVIDER -> "Your identity provider manages this user"
+        ChangeUserError.Reason.MANAGED_PROFILE -> "Profiles can only watch and don't have a password"
     }

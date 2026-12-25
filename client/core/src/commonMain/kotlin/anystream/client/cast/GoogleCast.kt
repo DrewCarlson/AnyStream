@@ -30,9 +30,9 @@ import io.ktor.http.Url
 const val CAST_LABEL = "Play on a TV"
 
 const val CAST_UNREACHABLE =
-    "The TV can't reach the server at this address. Connect with its address in your network instead of \"localhost\""
+    "The TV can't reach the server at this address. Connect using its network address instead of \"localhost\"."
 
-const val CAST_CONNECTION_LOST = "The connection to the TV was lost"
+const val CAST_CONNECTION_LOST = "Lost connection to the TV"
 
 /** Of devices that play 4K, HEVC and HDR. All others are treated like the oldest Chromecast. */
 private val LARGE_MODELS = setOf("Chromecast Ultra", "Google TV Streamer")

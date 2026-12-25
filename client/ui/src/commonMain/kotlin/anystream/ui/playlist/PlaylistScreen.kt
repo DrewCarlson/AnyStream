@@ -80,7 +80,6 @@ import anystream.ui.components.ScreenHeader
 import anystream.ui.components.Skeleton
 import anystream.ui.components.SkeletonList
 import anystream.ui.components.WatchedOverlay
-import anystream.ui.components.navigationBarHeight
 import anystream.ui.generated.resources.Res
 import anystream.ui.generated.resources.ic_play
 import anystream.ui.home.menuAction
@@ -93,6 +92,7 @@ import anystream.ui.util.focusHighlight
 import anystream.ui.util.focusInside
 import anystream.ui.util.hasWideDetails
 import anystream.ui.util.keepsFocus
+import anystream.ui.util.navigationBarHeight
 import anystream.ui.util.playsWithKey
 import anystream.ui.util.screenEndMargin
 import anystream.ui.util.screenMargin
@@ -277,7 +277,7 @@ private fun PlaylistRow(
 }
 
 /** In a playlist of somebody else, which can have titles that the user doesn't see. */
-internal const val NOTHING_SHARED = "There is nothing for you in this playlist yet."
+internal const val NOTHING_SHARED = "There's nothing you can watch in this playlist yet."
 
 /** @param isFirst whether the focus starts here. */
 @Composable
@@ -325,7 +325,7 @@ internal fun PlaylistOptions(
     if (isLeaving) {
         DeleteDialog(
             name = name,
-            text = "Only its owner can share it with you again.",
+            text = "You can only rejoin if the owner shares it with you again.",
             onDelete = sharing.onLeave,
             onDismiss = { isLeaving = false },
             verb = "Leave",

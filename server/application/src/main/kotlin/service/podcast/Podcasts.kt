@@ -222,9 +222,9 @@ class Podcasts(
 
 /** Throws when the answer isn't successful or has more than [max] bytes. */
 internal suspend fun HttpResponse.readBytes(max: Long): ByteArray {
-    if (!status.isSuccess()) throw IOException("The answer was ${status.value}")
+    if (!status.isSuccess()) throw IOException("The server returned an error (${status.value})")
     val bytes = bodyAsChannel().readRemaining(max + 1).readByteArray()
-    if (bytes.size > max) throw IOException("The answer is too large")
+    if (bytes.size > max) throw IOException("The response is too large")
     return bytes
 }
 

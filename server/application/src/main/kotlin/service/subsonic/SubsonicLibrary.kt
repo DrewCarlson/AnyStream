@@ -174,7 +174,7 @@ class SubsonicLibrary(
             // Music has neither favorites nor ratings.
             "starred", "highest" -> emptyList()
 
-            else -> throw SubsonicException(SubsonicError.GENERIC, "The list '$type' is not supported")
+            else -> throw SubsonicException(SubsonicError.GENERIC, "The list type '$type' isn't supported")
         }
         val page = ids.drop(request.number("offset") ?: 0).take(request.count("size", default = 10))
         val albums = titles.describeAlbums(musicDao.findAlbumsById(page), folders.access)
@@ -182,7 +182,7 @@ class SubsonicLibrary(
     }
 
     private fun SubsonicRequest.requireYear(name: String): Int =
-        requireText(name).toIntOrNull() ?: throw SubsonicException(SubsonicError.GENERIC, "'$name' is no year")
+        requireText(name).toIntOrNull() ?: throw SubsonicException(SubsonicError.GENERIC, "'$name' must be a year")
 
     private suspend fun Folders.findAlbumTitles(query: LibraryQuery): List<LibraryTitle> {
         ids.singleOrNull()?.let { return metadataDao.findLibraryTitles(MediaType.MUSIC_ALBUM, it, access, query) }

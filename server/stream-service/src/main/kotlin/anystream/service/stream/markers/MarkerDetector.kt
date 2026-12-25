@@ -153,7 +153,7 @@ class MarkerDetector(
     }
 
     private suspend fun probe(file: Path): MediaInfo =
-        probe.probeInBackground(file, ffmpeg) ?: throw MarkerException("The file can't be read")
+        probe.probeInBackground(file, ffmpeg) ?: throw MarkerException("Couldn't read the file")
 
     private suspend fun fingerprint(
         file: Path,

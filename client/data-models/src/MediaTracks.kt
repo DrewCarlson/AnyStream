@@ -119,6 +119,12 @@ private val CODEC_NAMES = mapOf(
     "pcm" to "PCM",
 )
 
+/** Like "Dolby Digital Plus 5.1". */
+fun audioFormatLabel(
+    codec: String,
+    channels: Int?,
+): String = listOfNotNull(CODEC_NAMES[codec] ?: codec.uppercase(), channelLayout(channels)).joinToString(" ")
+
 private fun channelLayout(channels: Int?): String? =
     when (channels) {
         null, 0 -> null

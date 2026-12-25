@@ -108,7 +108,9 @@ internal fun PodcastsScreen(model: PodcastsScreenModel) {
         }
 
         MusicState.NotFound -> {
-            ListPage(TITLE, hasBackButton = true) { EmptyState(PODCAST_ICON, "This server has no podcasts", "It has to be updated first.") }
+            ListPage(TITLE, hasBackButton = true) {
+                EmptyState(PODCAST_ICON, "Podcasts aren't available", "Update your server to use podcasts.")
+            }
         }
 
         is MusicState.LoadingFailed -> {
@@ -143,7 +145,7 @@ private fun PodcastsPage(
             EmptyState(
                 icon = PODCAST_ICON,
                 title = "No podcasts yet",
-                body = "Add a podcast with the address of its RSS feed, or import the list of another app in the menu.",
+                body = "Add a podcast by its RSS feed, or import your list from another app in the menu.",
                 action = EmptyAction("Add podcast", icon = "bi-plus-lg", onClick = model.subscribing.onOpen),
             )
         } else {
@@ -199,15 +201,15 @@ private fun FeedListMenu(
             event.target.value = ""
         }
     }
-    val import = ContextMenuItem.action("Import from OPML file", icon = "bi-upload") { input?.click() }
-    val export = ContextMenuItem.action("Export as OPML file", icon = "bi-download") {
+    val import = ContextMenuItem.action("Import OPML file", icon = "bi-upload") { input?.click() }
+    val export = ContextMenuItem.action("Export OPML file", icon = "bi-download") {
         scope.launch {
             try {
                 saveFile(Blob(arrayOf(client.podcasts.export()), BlobPropertyBag("text/xml")), "podcasts.opml")
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Throwable) {
-                toaster.show("Couldn't export the podcasts", ToastLevel.Error, "Check your connection and try again.")
+                toaster.show("Couldn't export your podcasts", ToastLevel.Error, "Check your connection and try again.")
             }
         }
     }
@@ -225,7 +227,7 @@ private fun SubscribeDialog(model: SubscribeModel) {
             }
         }) {
             Label(null, { classes("as-dialog-field") }) {
-                Text("Address of the RSS feed")
+                Text("RSS feed address")
                 TextInput(url) {
                     classes("form-control")
                     maxLength(PODCAST_URL_LENGTH_MAX)
@@ -260,7 +262,7 @@ internal fun PodcastScreen(model: PodcastScreenModel) {
             val router = Router.current
             EmptyState(
                 icon = PODCAST_ICON,
-                title = "You haven't subscribed to this podcast",
+                title = "You aren't subscribed to this podcast",
                 action = EmptyAction("Show all podcasts") { router.navigate("/${Routes.Podcasts.path}") },
             )
         }
@@ -311,10 +313,10 @@ private fun PodcastPage(
                 P({
                     classes("as-media-muted")
                     attr("role", "status")
-                }) { Text("The server couldn't load this podcast lately, so new episodes can be missing.") }
+                }) { Text("The server couldn't update this podcast, so new episodes may be missing.") }
             }
             if (content.episodes.isEmpty()) {
-                EmptyState(PODCAST_ICON, "No episodes yet", "They appear here as soon as the server has loaded the podcast.")
+                EmptyState(PODCAST_ICON, "No episodes yet", "Episodes appear here once the server loads this podcast.")
             } else {
                 Ul({ classes("list-unstyled") }) {
                     content.episodes.take(shownCount).forEach { episode ->
@@ -333,7 +335,7 @@ private fun PodcastPage(
     }
     if (isLeaving) {
         Dialog("Unsubscribe from ${podcast.title}?", onClose = { isLeaving = false }) {
-            P { Text("What you have played is forgotten.") }
+            P { Text("Your progress in its episodes will be deleted.") }
             Div({ classes("as-dialog-actions") }) {
                 CancelButton { isLeaving = false }
                 Button({
@@ -391,7 +393,7 @@ private fun EpisodeRow(
         Div({ classes("as-list-row-actions") }) {
             // The player would store its own position again.
             if (onPlayedChange != null && player.book?.book?.id != episode.id) {
-                FinishedButton(isPlayed, "Mark as played", "Mark as not played") { onPlayedChange(episode.id, it) }
+                FinishedButton(isPlayed, "Mark as played", "Mark as unplayed") { onPlayedChange(episode.id, it) }
             }
             IconButton("bi-play-fill", "Play ${episode.title}") {
                 player.continueBook(episode.id, onFailure = { router.navigate(url) })

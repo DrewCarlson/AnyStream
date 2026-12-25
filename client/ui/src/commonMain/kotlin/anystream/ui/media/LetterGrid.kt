@@ -52,9 +52,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import anystream.presentation.library.Paging
 import anystream.ui.components.SecondaryLabelColor
-import anystream.ui.components.navigationBarHeight
 import anystream.ui.theme.Corners
 import anystream.ui.theme.Space
+import anystream.ui.util.navigationBarHeight
 import anystream.ui.util.screenEndMargin
 import anystream.ui.util.screenMargin
 

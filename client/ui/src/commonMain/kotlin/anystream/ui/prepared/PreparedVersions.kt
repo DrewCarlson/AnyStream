@@ -62,7 +62,7 @@ internal fun PreparedVersions(model: PreparedVersionsModel) {
         return
     }
     BottomSheet(model.onDismiss) {
-        SheetTitle("Prepare versions", "Convert the video now, so the server doesn't have to do it while somebody watches.")
+        SheetTitle("Create optimized versions", "Transcode videos ahead of time so the server doesn't have to do it during playback.")
         model.message?.let { Line(it, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
         val versions = model.versions
         val failure = model.failure
@@ -94,7 +94,7 @@ private fun Versions(
 ) {
     if (versions.isEmpty()) return
     Text(
-        text = "Prepared versions",
+        text = "Optimized versions",
         style = MaterialTheme.typography.titleLarge,
         modifier = Modifier.padding(horizontal = Space.l).padding(top = Space.m, bottom = Space.xxs).semantics { heading() },
     )
@@ -159,7 +159,7 @@ private fun DeleteDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.arrowKeys(),
         title = { Text("Delete this version?") },
-        text = { Text("${version.name}, ${version.quality}. The original stays, but it is converted again when somebody needs it.") },
+        text = { Text("${version.name}, ${version.quality}. The original file stays and is transcoded during playback when needed.") },
         confirmButton = {
             TextButton(
                 onClick = {

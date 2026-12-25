@@ -241,10 +241,10 @@ private fun MoreMenu(
             model.onStartOver?.let { MenuAction("Start over", Icons.Rounded.Replay, onClick = it) },
             model.onPlayRandomEpisode?.let { MenuAction("Play a random episode", Icons.Rounded.Casino, onClick = it) },
             model.onShuffle?.let { MenuAction("Shuffle episodes", Icons.Rounded.Shuffle, onClick = it) },
-            onShowDevices?.let { MenuAction("Play on a device or together", Icons.Rounded.Devices, onClick = it) },
+            onShowDevices?.let { MenuAction("Play on another device or together", Icons.Rounded.Devices, onClick = it) },
         ),
         MenuGroup(
-            model.onMarkPreviousWatched?.let { MenuAction("Mark all before this as watched", Icons.Rounded.DoneAll, onClick = it) },
+            model.onMarkPreviousWatched?.let { MenuAction("Mark earlier episodes as watched", Icons.Rounded.DoneAll, onClick = it) },
             model.download?.takeUnless { it.isStarted }?.let { MenuAction(it.label, Icons.Rounded.Download, onClick = it.onClick) },
             model.keepEpisodes?.let {
                 MenuAction(

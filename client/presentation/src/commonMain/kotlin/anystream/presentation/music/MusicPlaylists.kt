@@ -115,7 +115,7 @@ class MusicPlaylistScreenPresenter(
     private fun producePlaylist(props: MusicPlaylistScreenProps): MusicPlaylistScreenModel {
         val id = props.playlistId
         val scope = rememberCoroutineScope()
-        val edits = remember { ListEdits<MusicPlaylistResponse>(scope, "Couldn't change the playlist.") }
+        val edits = remember { ListEdits<MusicPlaylistResponse>(scope, "Couldn't update the playlist.") }
         var changes by remember { mutableIntStateOf(0) }
         PlaylistChangesEffect(client, id) { changes += 1 }
         val state = loadDetails(client, id, props.lastLoaded, libraryId = { null }, revision = edits.settled + changes) {

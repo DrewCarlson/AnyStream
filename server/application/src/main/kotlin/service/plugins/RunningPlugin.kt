@@ -103,7 +103,7 @@ internal class RunningPlugin private constructor(
             name = "${task.name} (${manifest.name})",
             description = task.description,
             findWait = { sinceLastStart -> sinceLastStart?.let { task.interval - it } ?: (FIRST_TASK_WAIT - start.elapsedNow()) },
-        ) { runner.callAlways("The task '${task.name}'", TASK_TIMEOUT) { task.task.run() } }
+        ) { runner.callAlways("Task '${task.name}'", TASK_TIMEOUT) { task.task.run() } }
     }
 
     val features: Set<PluginFeature> = setOfNotNull(
@@ -123,7 +123,7 @@ internal class RunningPlugin private constructor(
     private suspend fun deliver(notifier: Notifier) {
         for (event in events) {
             try {
-                runner.call("The notification about ${event.type}") { notifier.send(event) }
+                runner.call("Notification about ${event.type}") { notifier.send(event) }
             } catch (_: PluginException) {
                 // Is already logged, and the next one may arrive.
             }
@@ -140,7 +140,7 @@ internal class RunningPlugin private constructor(
     suspend fun stop() {
         scope.cancel()
         try {
-            runner.callAlways("The end", STOP_TIMEOUT) { parts.plugin.stop() }
+            runner.callAlways("Shutdown", STOP_TIMEOUT) { parts.plugin.stop() }
         } catch (_: PluginException) {
             // Is already logged, and it ends in any case.
         } finally {
@@ -163,7 +163,7 @@ internal class RunningPlugin private constructor(
             val context = Context(settings, dataPath, runner.pluginScope, Log(manifest.id))
             var isStarted = false
             try {
-                val parts = runner.callAlways("The start", START_TIMEOUT) { startPlugin(manifest.main, classLoader, context) }
+                val parts = runner.callAlways("Startup", START_TIMEOUT) { startPlugin(manifest.main, classLoader, context) }
                 return RunningPlugin(file, parts, runner, classLoader, http).also { isStarted = true }
             } finally {
                 if (!isStarted) {
@@ -184,10 +184,10 @@ internal class RunningPlugin private constructor(
             val metadata = plugin.metadataProvider
             val notifier = plugin.notifier
             val tasks = plugin.tasks.map { task ->
-                check(TASK_ID.matches(task.id)) { "The id of the task '${task.id}' is not valid" }
+                check(TASK_ID.matches(task.id)) { "The task ID '${task.id}' isn't valid" }
                 Parts.Task(task.id, task.name, task.description, task.interval.coerceAtLeast(1.minutes), task)
             }
-            check(tasks.distinctBy { it.id }.size == tasks.size) { "Several tasks have the same id" }
+            check(tasks.distinctBy { it.id }.size == tasks.size) { "Several tasks have the same ID" }
             return Parts(
                 plugin = plugin,
                 metadata = metadata,

@@ -85,7 +85,7 @@ internal fun <T> MusicPage(
 
         MusicState.NotFound -> {
             val title = "${name.replaceFirstChar(Char::titlecaseChar)} not found"
-            MediaPageError(title, "This $name isn't in your library anymore.", onRetry = null)
+            MediaPageError(title, "This $name is no longer in your library.", onRetry = null)
         }
 
         is MusicState.LoadingFailed -> {

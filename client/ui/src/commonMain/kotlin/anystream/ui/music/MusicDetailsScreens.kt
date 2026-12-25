@@ -75,7 +75,6 @@ import anystream.ui.components.ErrorState
 import anystream.ui.components.MenuAction
 import anystream.ui.components.ScreenHeader
 import anystream.ui.components.SectionHeader
-import anystream.ui.components.navigationBarHeight
 import anystream.ui.downloads.AudioDownloadState
 import anystream.ui.downloads.menuAction
 import anystream.ui.media.SecondaryTextColor
@@ -83,6 +82,7 @@ import anystream.ui.media.contentWidth
 import anystream.ui.theme.Space
 import anystream.ui.util.focusInside
 import anystream.ui.util.keepsFocus
+import anystream.ui.util.navigationBarHeight
 import anystream.ui.util.playsWithKey
 import anystream.ui.util.screenEndMargin
 import anystream.ui.util.screenMargin
@@ -110,11 +110,11 @@ internal fun AlbumScreen(
     ): List<MenuAction> {
         val playNext = MenuAction("Play next", Icons.AutoMirrored.Rounded.PlaylistPlay) {
             onPlayNext(tracks)
-            message = "Plays next"
+            message = "Playing next"
         }
         val addToQueue = MenuAction("Add to queue", Icons.AutoMirrored.Rounded.QueueMusic) {
             onAddToQueue(tracks)
-            message = "Added to the queue"
+            message = "Added to queue"
         }
         val playMix = MenuAction("Play mix", Icons.Rounded.GraphicEq) { model.mix.onPlay(id) { onPlay(it, 0) } }
         val addToPlaylist = addToPlaylist { model.adding.onAdd(id) }

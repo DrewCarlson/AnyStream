@@ -62,27 +62,27 @@ internal class PluginManifest(
         val wrongSetting = settings.firstOrNull { !it.isValid() }
         return when {
             id.length > MAX_ID_LENGTH || '.' !in id || !ID.matches(id) -> {
-                "Its id is not valid. It has to look like org.example.plugin."
+                "The plugin's ID isn't valid. It must look like org.example.plugin."
             }
 
             name.isBlank() || name.length > MAX_NAME_LENGTH || version.isBlank() -> {
-                "Its name or version is missing or too long."
+                "The plugin's name or version is missing or too long."
             }
 
             apiVersion > PLUGIN_API_VERSION -> {
-                "It needs a newer version of AnyStream."
+                "This plugin requires a newer version of AnyStream."
             }
 
             apiVersion < 1 -> {
-                "Its version of the plugin interface doesn't exist."
+                "The plugin's API version isn't valid."
             }
 
             wrongSetting != null -> {
-                "Its setting ${wrongSetting.key} is not valid."
+                "The plugin's setting ${wrongSetting.key} isn't valid."
             }
 
             settings.distinctBy { it.key }.size != settings.size -> {
-                "Several of its settings have the same key."
+                "Some of the plugin's settings have the same key."
             }
 
             else -> {
@@ -133,13 +133,13 @@ internal fun readManifest(jar: Path): PluginManifest =
         // Not as a JarFile, which also fails because of wrong signatures.
         ZipFile(jar.toFile()).use { file ->
             val entry = file.getEntry(MANIFEST_PATH)
-                ?: throw InvalidPluginException("It isn't a plugin of AnyStream, $MANIFEST_PATH is missing.")
+                ?: throw InvalidPluginException("This isn't an AnyStream plugin. $MANIFEST_PATH is missing.")
             val content = file.getInputStream(entry).use { it.readNBytes(MAX_MANIFEST_SIZE + 1) }
-            if (content.size > MAX_MANIFEST_SIZE) throw InvalidPluginException("Its manifest is too large.")
+            if (content.size > MAX_MANIFEST_SIZE) throw InvalidPluginException("The plugin's manifest is too large.")
             manifestJson.decodeFromString<PluginManifest>(content.decodeToString())
         }
     } catch (e: SerializationException) {
-        throw InvalidPluginException("Its manifest can't be read: ${e.message?.lineSequence()?.first()}", e)
+        throw InvalidPluginException("Couldn't read the plugin's manifest: ${e.message?.lineSequence()?.first()}", e)
     } catch (e: IOException) {
-        throw InvalidPluginException("The file is damaged or not complete.", e)
+        throw InvalidPluginException("The file is damaged or incomplete.", e)
     }

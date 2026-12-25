@@ -71,11 +71,11 @@ class DownloadRemuxer(
         target: Path,
         onProgress: (Float) -> Unit,
     ) {
-        val info = probe.probeFile(file) ?: throw PreparedVersionException("The file can't be read")
+        val info = probe.probeFile(file) ?: throw PreparedVersionException("Couldn't read the file")
         val video = info.video ?: throw PreparedVersionException("The file has no video")
         // Players choose the tracks of the original by their position.
         if (info.audioTracks.withIndex().any { (position, track) -> track.index != position }) {
-            throw PreparedVersionException("The file has audio in an unknown format")
+            throw PreparedVersionException("The file's audio format isn't supported")
         }
         val (exitCode, message) = coroutineScope {
             val watching = launch(IO) { failWhenStalled(target) }
@@ -103,16 +103,16 @@ class DownloadRemuxer(
         if (exitCode != 0) {
             // ffmpeg can't tell a full disk from a broken video.
             if (withContext(IO) { getFreeSpace(target.parent.fileStore()) } < MIN_FREE_SPACE) {
-                throw IOException("There isn't enough space in ${target.parent}")
+                throw IOException("There isn't enough free space in ${target.parent}")
             }
             throw PreparedVersionException(message ?: "ffmpeg failed with exit code $exitCode")
         }
         val converted = probe.probeFile(target)?.takeIf { it.video != null }
-            ?: throw PreparedVersionException("The converted file can't be read")
+            ?: throw PreparedVersionException("Couldn't read the transcoded file")
         // ffmpeg takes a file that can't be read any further for its end.
         if (converted.runtime < info.runtime * MIN_CONVERTED_SHARE) {
             val (convertedSeconds, seconds) = listOf(converted, info).map { it.runtime.inWholeSeconds.seconds }
-            throw PreparedVersionException("Only $convertedSeconds of $seconds could be converted")
+            throw PreparedVersionException("Transcoding stopped after $convertedSeconds of $seconds")
         }
     }
 

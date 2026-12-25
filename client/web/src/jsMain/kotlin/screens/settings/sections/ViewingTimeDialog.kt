@@ -42,17 +42,17 @@ import org.jetbrains.compose.web.dom.Text
 @Composable
 internal fun ViewingTimeDialog(model: ViewingTimeModel) {
     val viewingTime = model.viewingTime
-    Dialog("Viewing time of ${model.name}", model.onClose) {
+    Dialog("Viewing time for ${model.name}", model.onClose) {
         when {
             viewingTime != null -> {
                 TodayRow(model, viewingTime)
                 model.days.forEachIndexed { index, day -> DayRow(WEEKDAYS[index], day) { model.onDayChange(index, it) } }
-                if (model.canCopyMonday) SettingsButton("Use Monday for all days", onClick = model.onCopyMonday)
+                if (model.canCopyMonday) SettingsButton("Copy Monday to all days", onClick = model.onCopyMonday)
                 P({ classes("small", "text-secondary", "mt-3") }) {
-                    Text("The times are those of ${model.timeZone}. Music and audiobooks can always be played.")
+                    Text("Times are in the ${model.timeZone} time zone. Music and audiobooks are always allowed.")
                 }
                 model.pinHint?.let { P({ classes("small", "text-secondary") }) { Text(it) } }
-                model.otherTimeZone?.let { SettingsButton("Use the time zone $it", onClick = model.onUseOtherTimeZone) }
+                model.otherTimeZone?.let { SettingsButton("Use the $it time zone", onClick = model.onUseOtherTimeZone) }
                 model.failure?.let { FormMessage(it, isError = true) }
             }
 

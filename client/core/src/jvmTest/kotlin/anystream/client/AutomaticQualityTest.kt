@@ -45,13 +45,13 @@ class AutomaticQualityTest :
             detail(852, 356) shouldBe "Now 480p"
             detail(3840, 1600) shouldBe "Now 4K"
             detail(1024, 576) shouldBe "Now 576p"
-            detail(0, 0) shouldBe "Follows your connection"
+            detail(0, 0) shouldBe "Adapts to your connection"
         }
 
         test("the maximum of the device is shown") {
-            AutomaticQuality(isOn = false, hd).detail shouldBe "Follows your connection, up to 720p · 3 Mbps"
+            AutomaticQuality(isOn = false, hd).detail shouldBe "Adapts to your connection, up to 720p · 3 Mbps"
             AutomaticQuality(isOn = true, hd).showing(640, 360).detail shouldBe "Now 360p, up to 720p · 3 Mbps"
             // Only what is played counts.
-            AutomaticQuality(isOn = false, height = 720).detail shouldBe "Follows your connection"
+            AutomaticQuality(isOn = false, height = 720).detail shouldBe "Adapts to your connection"
         }
     })

@@ -97,7 +97,7 @@ class WebhookListTest {
                 .single()
                 .textContent
                 .orEmpty()
-            assertContains(row, "Turned off, because too many events")
+            assertContains(row, "Turned off because too many deliveries")
             assertContains(row, "The answer was 404.")
             button("Turn on").click()
             waitUntil { server.changes.isNotEmpty() }

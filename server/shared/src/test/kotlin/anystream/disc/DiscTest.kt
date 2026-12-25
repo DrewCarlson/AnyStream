@@ -247,18 +247,18 @@ class DiscTest :
         test("a DVD that can't be played says why") {
             write("missing/VIDEO_TS/VTS_01_0.IFO", titleSet(TestCell(10, 0, 9)))
             write("missing/VIDEO_TS/VTS_01_1.VOB", sectors(5))
-            failure("missing/VIDEO_TS") shouldBe "Files of the DVD are missing or incomplete"
+            failure("missing/VIDEO_TS") shouldBe "Some of the DVD's files are missing or incomplete"
 
             write("reversed/VIDEO_TS/VTS_01_0.IFO", titleSet(TestCell(10, 9, 0)))
             write("reversed/VIDEO_TS/VTS_01_1.VOB", sectors(10))
-            failure("reversed/VIDEO_TS") shouldBe "Files of the DVD are missing or incomplete"
+            failure("reversed/VIDEO_TS") shouldBe "Some of the DVD's files are missing or incomplete"
 
             write("angles/VIDEO_TS/VTS_01_0.IFO", titleSet(TestCell(10, 0, 9, flags = 0x04)))
             write("angles/VIDEO_TS/VTS_01_1.VOB", sectors(10))
-            failure("angles/VIDEO_TS") shouldBe "DVDs with several angles or versions of a film in the same files are not supported"
+            failure("angles/VIDEO_TS") shouldBe "DVDs with several angles or versions of a movie in the same files aren't supported"
 
             write("damaged/VIDEO_TS/VTS_01_0.IFO", titleSet(TestCell(10, 0, 9)).copyOf(SECTOR + 1))
-            failure("damaged/VIDEO_TS") shouldBe "No film was found on the DVD"
+            failure("damaged/VIDEO_TS") shouldBe "Couldn't find a movie on the DVD"
 
             val scrambled = ByteBuffer.wrap(sectors(10)).putInt(5 * SECTOR + 14, 0x1E0).put(5 * SECTOR + 20, 0x90.toByte())
             write("encrypted/VIDEO_TS/VTS_01_0.IFO", titleSet(TestCell(10, 0, 9)))
@@ -295,7 +295,7 @@ class DiscTest :
         test("a Blu-ray that can't be played says why") {
             val items = listOf(TestItem("00001", 0, 600, listOf(Triple(0x1011, 0x1B, ""))))
             write("missing/BDMV/PLAYLIST/00001.mpls", playlist(items))
-            failure("missing/BDMV") shouldBe "No film was found on the Blu-ray, or its files are incomplete"
+            failure("missing/BDMV") shouldBe "Couldn't find a movie on the Blu-ray, or its files are incomplete"
 
             write("encrypted/BDMV/PLAYLIST/00001.mpls", playlist(items))
             write("encrypted/BDMV/STREAM/00001.m2ts", clip(0x1011 to 0x1B).also { it[192 + 4] = 1 })

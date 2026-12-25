@@ -187,9 +187,9 @@ class ContentAccessIntegrationTest :
                 )
 
                 // Playing is refused before the file is opened, which doesn't exist.
-                startPlayback(restricted, content.hiddenFile) shouldBe "The media is not available"
-                startPlayback(unlimited, content.hiddenFile) shouldBe "The media file is missing or can't be read"
-                startPlayback(restricted, content.visibleFile) shouldBe "The media file is missing or can't be read"
+                startPlayback(restricted, content.hiddenFile) shouldBe "This title isn't available"
+                startPlayback(unlimited, content.hiddenFile) shouldBe "The file is missing or can't be read"
+                startPlayback(restricted, content.visibleFile) shouldBe "The file is missing or can't be read"
 
                 listOf(
                     "media/hidden-by-age/watched" to HttpMethod.Put,

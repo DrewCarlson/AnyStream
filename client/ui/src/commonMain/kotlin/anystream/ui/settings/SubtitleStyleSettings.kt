@@ -76,7 +76,7 @@ internal fun SubtitleStyleSettings(
 
     val isEnabled = usedSystemLook == null
 
-    SettingsGroup("Look", description = "On this device. Subtitles of Blu-rays and DVDs are pictures and can't be changed.") {
+    SettingsGroup("Style", description = "On this device. Image-based subtitles from Blu-rays and DVDs can't be changed.") {
         Box(
             Modifier
                 .padding(Space.m)
@@ -88,8 +88,8 @@ internal fun SubtitleStyleSettings(
         ) { Subtitles(cues = exampleCues, bottomInset = 0.dp, look = look) }
         if (systemLook != null) {
             ToggleRow(
-                label = "Use the captioning settings of the system",
-                description = "For the size, the colors and the font",
+                label = "Use system caption settings",
+                description = "Uses the size, colors and font from your device settings",
                 isChecked = usesSystemStyle,
                 isEnabled = true,
                 onCheckedChange = {

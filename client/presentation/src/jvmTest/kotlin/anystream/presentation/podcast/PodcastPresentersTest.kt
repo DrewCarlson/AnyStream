@@ -84,7 +84,7 @@ class PodcastPresentersTest :
             present({ presenter.model(PodcastsScreenProps()) }) { models ->
                 models.awaitModel<PodcastsScreenModel> { it.state is MusicState.Loaded }.onImport("nothing")
                 models.awaitModel<PodcastsScreenModel> { it.message != null }.run {
-                    message shouldBe "This is not a list of podcasts. Choose an OPML file."
+                    message shouldBe "This file isn't a list of podcasts. Choose an OPML file."
                     onMessageShown()
                 }
                 models.awaitModel<PodcastsScreenModel> { it.message == null }

@@ -61,7 +61,7 @@ internal fun NearbyServerList(
         verticalArrangement = Arrangement.spacedBy(Space.xs),
     ) {
         Text(
-            text = "In your network",
+            text = "On your network",
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

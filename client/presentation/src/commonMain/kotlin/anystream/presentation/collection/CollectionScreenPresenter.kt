@@ -104,7 +104,7 @@ class CollectionScreenPresenter(
         val changes = props.changes
         val scope = rememberCoroutineScope()
         val canEdit = client.canEditCollections()
-        val edits = remember { ListEdits<Content>(scope, "Couldn't change the collection.") }
+        val edits = remember { ListEdits<Content>(scope, "Couldn't update the collection.") }
         val homePin = rememberHomePin(
             library = client.library,
             id = PinnedRowId(PinnedRowType.COLLECTION, id.value),
@@ -167,7 +167,7 @@ class CollectionScreenPresenter(
                 try {
                     val listId = UserListId(id.value)
                     val item = client.playlists.get(listId).findPlay()
-                    if (item == null) edits.message = "There is nothing to play." else props.onPlay(item, listId)
+                    if (item == null) edits.message = "There's nothing to play." else props.onPlay(item, listId)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Throwable) {

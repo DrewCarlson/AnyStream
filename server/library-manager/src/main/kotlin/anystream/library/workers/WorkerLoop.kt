@@ -163,7 +163,7 @@ private fun WorkerOutcome.Failure.toStageProblem(stage: Stage): JobProblem =
         }
 
         is WorkerOutcome.Failure.ProviderFailure -> {
-            JobProblem(ProblemCode.PROVIDER_UNAVAILABLE, cause?.message ?: "Provider $providerId could not be reached")
+            JobProblem(ProblemCode.PROVIDER_UNAVAILABLE, cause?.message ?: "Couldn't reach the metadata provider $providerId")
         }
 
         is WorkerOutcome.Failure.IoFailure -> {

@@ -344,7 +344,7 @@ class BrowseComponentsTest {
     fun theSearchBarOffersToTryAgain() {
         var retries = 0
         render { SearchDropdown(SearchDropdownState.Failed, "alien", {}, onRetry = { retries++ }) }
-        assertTrue("didn't work" in root.querySelector("[role=alert]")!!.textContent!!)
+        assertTrue("Check your connection" in root.querySelector("[role=alert]")!!.textContent!!)
         root.all("button").single().click()
         assertEquals(1, retries)
     }

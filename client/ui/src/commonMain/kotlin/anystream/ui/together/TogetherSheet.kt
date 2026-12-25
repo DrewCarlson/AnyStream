@@ -130,7 +130,7 @@ private fun StartGroup(
         SheetRow(
             label = "Start a group",
             icon = Icons.Default.Group,
-            detail = "Everybody sees the same moment. Invite others afterwards",
+            detail = "Everyone watches in sync. Invite others after you start",
             onClick = {
                 together.createGroup(offer.mediaLinkId, offer.position())
                 onDismiss()
@@ -163,13 +163,13 @@ private fun CurrentGroup(
                 },
             )
         }
-        if (users?.isEmpty() == true) SheetText("Nobody else is online who can see this.")
+        if (users?.isEmpty() == true) SheetText("No one else who can watch this is online.")
         val sharing = rememberLinkSharing()
         val url = together.groupUrl(group)
         if (sharing != null && url != null) {
             var message by remember { mutableStateOf<String?>(null) }
             SheetRow(
-                label = "Share an invitation",
+                label = "Share an invite",
                 icon = Icons.Default.Share,
                 detail = message,
                 onClick = {
@@ -183,9 +183,9 @@ private fun CurrentGroup(
             )
         }
         SheetRow(
-            label = "Leave the group",
+            label = "Leave group",
             icon = Icons.AutoMirrored.Filled.Logout,
-            detail = "The others go on without you",
+            detail = "The others keep watching",
             onClick = {
                 together.leaveGroup()
                 onDismiss()
@@ -247,7 +247,7 @@ private fun StopSession(
     SheetRow(
         label = "Stop ${listOfNotNull(session.title, session.subtitle).joinToString(" · ")}",
         icon = Icons.Default.Stop,
-        detail = if (hasFailed) "It couldn't be stopped" else "Plays on another device",
+        detail = if (hasFailed) "Couldn't stop playback" else "Playing on another device",
         onClick = {
             scope.launch {
                 hasFailed = try {

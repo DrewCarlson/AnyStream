@@ -47,7 +47,7 @@ class DiscException(
 ) : Exception(message, cause)
 
 /** What an encrypted disc is refused with. */
-internal const val ENCRYPTED = "The disc is encrypted, only decrypted copies can be played"
+internal const val ENCRYPTED = "This disc is encrypted. Only decrypted copies can be played."
 
 /**
  * The film of a disc.
@@ -97,20 +97,20 @@ fun Path.isDiscFolder(): Boolean =
  * @throws DiscException when it can't be played.
  */
 fun openDisc(folder: Path): Disc {
-    if ('\n' in folder.toString() || '\r' in folder.toString()) throw DiscException("The name of the folder has a line break")
+    if ('\n' in folder.toString() || '\r' in folder.toString()) throw DiscException("The folder name contains a line break")
     val title = try {
         if (folder.discType == DiscType.DVD) readDvd(folder) else readBluRay(folder)
     } catch (e: IOException) {
-        throw DiscException("The disc can't be read", e)
+        throw DiscException("Couldn't read the disc", e)
     } catch (e: IndexOutOfBoundsException) {
-        throw DiscException("The files of the disc are damaged", e)
+        throw DiscException("The disc's files are damaged", e)
     }
     val seconds = title.duration.toDouble(SECONDS)
-    if (seconds <= 0) throw DiscException("No film was found on the disc")
+    if (seconds <= 0) throw DiscException("Couldn't find a movie on the disc")
     val script = try {
         writeScript(title.script)
     } catch (e: IOException) {
-        throw DiscException("No temporary file could be written for the disc", e)
+        throw DiscException("Couldn't write a temporary file for the disc", e)
     }
     return Disc(script, (title.sizeBytes * 8 / seconds).toLong().takeIf { it > 0 }, title.languages)
 }
@@ -128,9 +128,9 @@ fun JaffreeException.toDiscException(): DiscException {
     val messages = (this as? JaffreeAbnormalExitException)?.processErrorLogMessages.orEmpty().mapNotNull { it.message }
     val isUnsupported = messages.any { message -> UNSUPPORTED.any { message.contains(it, ignoreCase = true) } }
     val reason = if (isUnsupported) {
-        "This FFmpeg can't play discs, it needs version 5 or later with concat and subfile"
+        "Playing discs requires FFmpeg 5 or later with support for concat and subfile"
     } else {
-        "The disc can't be read"
+        "Couldn't read the disc"
     }
     return DiscException(reason, this)
 }

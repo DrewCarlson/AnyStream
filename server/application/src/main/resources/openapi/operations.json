@@ -1,23 +1,23 @@
 {
   "internal": {
-    "/api/ws/**": "WebSockets of the apps, which can't be used with a key",
-    "/api/dlna/**": "DLNA, whose own standard describes it",
-    "/api/users/oidc/**": "The login of the identity provider in a browser",
-    "GET /api/users/session/adopt": "The login of a page that another one has opened",
-    "/api/stream/{mediaLinkId}/hls/**": "Addresses that a started playback has in its answer",
-    "/api/stream/{mediaLinkId}/dash/**": "Addresses that a started playback has in its answer",
-    "/api/stream/{mediaLinkId}/subtitles/**": "Addresses that a started playback has in its answer",
-    "/api/stream/{mediaLinkId}/direct/**": "Addresses that a started playback has in its answer",
-    "GET /api/podcasts/episodes/{episodeId}/{name}": "Addresses that a started playback has in its answer",
-    "/api/books/content/**": "Addresses that an opened book has in its answer",
-    "/rest/**": "The OpenSubsonic API of music apps, whose own documentation describes it",
-    "GET /opds": "The OPDS catalog of reading apps, whose own standard describes it",
-    "/opds/**": "The OPDS catalog of reading apps, whose own standard describes it"
+    "/api/ws/**": "WebSockets for the apps, not available with an API key",
+    "/api/dlna/**": "DLNA, described by its own standard",
+    "/api/users/oidc/**": "Browser sign-in with an identity provider",
+    "GET /api/users/session/adopt": "Sign-in for a page opened by another page",
+    "/api/stream/{mediaLinkId}/hls/**": "Addresses returned when playback starts",
+    "/api/stream/{mediaLinkId}/dash/**": "Addresses returned when playback starts",
+    "/api/stream/{mediaLinkId}/subtitles/**": "Addresses returned when playback starts",
+    "/api/stream/{mediaLinkId}/direct/**": "Addresses returned when playback starts",
+    "GET /api/podcasts/episodes/{episodeId}/{name}": "Addresses returned when playback starts",
+    "/api/books/content/**": "Addresses returned when a book is opened",
+    "/rest/**": "The OpenSubsonic API for music apps, described by its own documentation",
+    "GET /opds": "The OPDS catalog for reading apps, described by its own standard",
+    "/opds/**": "The OPDS catalog for reading apps, described by its own standard"
   },
   "groups": {
     "Server": {
       "GET /api/health": {
-        "summary": "Whether the server and its database work, with the status 200 or 503",
+        "summary": "Check that the server and its database work. Returns 200 or 503",
         "response": "text/plain"
       },
       "GET /api/openapi.json": {
@@ -31,7 +31,7 @@
         "response": "HomeResponse"
       },
       "GET /api/home/watching": {
-        "summary": "What the user currently watches",
+        "summary": "What the user is currently watching",
         "response": "CurrentlyWatching"
       },
       "GET /api/home/popular": {
@@ -39,19 +39,19 @@
         "response": "Popular"
       },
       "GET /api/home/random": {
-        "summary": "A random title that the user hasn't watched, or that fits to the filters",
+        "summary": "A random title that the user hasn't watched, or that matches the filters",
         "query": {
-          "libraryId": "string: Of this library, otherwise of all movies and shows"
+          "libraryId": "string: Limit to this library, all movies and shows by default"
         },
         "queryModel": "LibraryQuery",
         "response": "RandomTitle"
       },
       "GET /api/home/layout": {
-        "summary": "The rows of the home screen in their order",
+        "summary": "The rows of the home screen, in order",
         "response": "HomeLayout"
       },
       "PUT /api/home/layout": {
-        "summary": "Change the order of the rows and which are shown",
+        "summary": "Reorder, show, or hide rows",
         "body": "HomeLayout",
         "response": "HomeLayout"
       },
@@ -70,19 +70,19 @@
       "GET /api/library/{libraryId}": {
         "summary": "The titles of a movie or TV library",
         "query": {
-          "includeLinks": "boolean: Also their files",
-          "limit": "integer: The most to return, 0 for all",
-          "offset": "integer: How many to skip"
+          "includeLinks": "boolean: Include their files",
+          "limit": "integer: Maximum number to return, 0 for all",
+          "offset": "integer: Number to skip"
         },
         "queryModel": "LibraryQuery",
         "response": "MoviesResponse | TvShowsResponse"
       },
       "GET /api/library/{libraryId}/filters": {
-        "summary": "What the titles of the library can be filtered by",
+        "summary": "The filters available for the library",
         "response": "LibraryFilters"
       },
       "GET /api/library/{libraryId}/letters": {
-        "summary": "Where each letter starts among the titles that the same filters list",
+        "summary": "The position of each letter in the filtered list of titles",
         "queryModel": "LibraryQuery",
         "response": "Map<Int>"
       },
@@ -104,15 +104,15 @@
         "response": "CommandAcceptance"
       },
       "DELETE /api/library/directory/{directoryId}": {
-        "summary": "Remove a folder from its library, the files stay on the disk",
+        "summary": "Remove a folder from its library. The files stay on the disk",
         "response": "CommandAcceptance"
       },
       "GET /api/library/{libraryId}/missing": {
-        "summary": "Files that are gone from the disk",
+        "summary": "Files that are missing from the disk",
         "response": "MissingFilesResponse"
       },
       "DELETE /api/library/{libraryId}/missing": {
-        "summary": "Forget the files that are gone from the disk",
+        "summary": "Remove missing files from the library",
         "response": "RemoveMissingFilesResponse"
       },
       "GET /api/library/{libraryId}/nfo": {
@@ -120,7 +120,7 @@
         "response": "LibraryNfoOptions"
       },
       "PUT /api/library/{libraryId}/nfo": {
-        "summary": "Change whether NFO files are written",
+        "summary": "Turn writing NFO files on or off",
         "body": "LibraryNfoOptions"
       }
     },
@@ -129,15 +129,15 @@
         "summary": "Search titles, people and music",
         "query": {
           "query": "string: What to search for",
-          "limit": "integer: The most of each kind, 3 by default and up to 50"
+          "limit": "integer: Maximum number of each kind, 3 by default and up to 50"
         },
         "response": "SearchResponse"
       },
       "GET /api/media/{metadataId}": {
         "summary": "A movie, show, season or episode",
         "query": {
-          "includeLinks": "boolean: Also the files, true by default",
-          "includePlaybackStates": "boolean: Also where the user stopped, true by default"
+          "includeLinks": "boolean: Include the files, true by default",
+          "includePlaybackStates": "boolean: Include the playback position, true by default"
         },
         "response": "MediaLookupResponse"
       },
@@ -145,13 +145,13 @@
         "summary": "Mark a title as watched"
       },
       "DELETE /api/media/{metadataId}/watched": {
-        "summary": "Mark a title as not watched"
+        "summary": "Mark a title as unwatched"
       },
       "DELETE /api/media/{metadataId}/progress": {
-        "summary": "Remove a title from what the user currently watches"
+        "summary": "Remove a title from Continue watching"
       },
       "PUT /api/media/{metadataId}/rating": {
-        "summary": "Rate a title, null removes the rating",
+        "summary": "Rate a title, or remove the rating with null",
         "body": "PersonalRating"
       },
       "POST /api/media/bulk": {
@@ -170,50 +170,50 @@
         "summary": "Remove a title from the watchlist"
       },
       "GET /api/people/{personId}": {
-        "summary": "A person and the titles they took part in",
+        "summary": "A person and the titles they worked on",
         "response": "PersonResponse"
       },
       "GET /api/image/{imageKey}/{imageType}.jpg": {
-        "summary": "A picture of a title, of a person with the type `people`, or of the author of a book with the type `authors`",
+        "summary": "An image of a title, a person (type `people`), or a book author (type `authors`)",
         "query": {
-          "width": "integer: The width that is needed, for a smaller file",
-          "image": "string: The hash of the picture, which may be kept forever then"
+          "width": "integer: The width you need, for a smaller file",
+          "image": "string: The hash of the image. The response can then be cached forever."
         },
         "response": "image/*"
       },
       "GET /api/image/previews/{mediaLinkId}": {
-        "summary": "The small pictures for seeking in a file, in the BIF format",
+        "summary": "The preview thumbnails of a file, in the BIF format",
         "response": "application/octet-stream"
       },
       "GET /api/image/previews/{mediaLinkId}/{position}.jpg": {
-        "summary": "One of the small pictures for seeking, at a position in milliseconds",
+        "summary": "The preview thumbnail at a position in milliseconds",
         "response": "image/jpeg"
       },
       "GET /api/medialink/{mediaLinkId}/scenes": {
-        "summary": "The chapters of a file with pictures, empty without pictures for seeking",
+        "summary": "The chapters of a file with images, empty without preview thumbnails",
         "response": "List<Scene>"
       },
       "PUT /api/media/{metadataId}/previous/watched": {
         "summary": "Mark all episodes before this one as watched"
       },
       "PUT /api/media/{metadataId}/progress": {
-        "summary": "Undo removing a title from what is being watched"
+        "summary": "Undo removing a title from Continue watching"
       },
       "GET /api/media/{metadataId}/shuffle": {
         "summary": "Episodes of a show or season in a random order",
         "query": {
-          "seed": "integer: The same number gives the same order"
+          "seed": "integer: The same seed gives the same order"
         },
         "response": "List<PlaylistItem>"
       }
     },
     "New Episodes": {
       "GET /api/new-episodes": {
-        "summary": "New episodes of the shows that the user follows",
+        "summary": "New episodes of shows the user follows",
         "response": "NewEpisodesResponse"
       },
       "GET /api/new-episodes/count": {
-        "summary": "How many of them the user hasn't seen in the list",
+        "summary": "How many new episodes the user hasn't seen in the list",
         "response": "NewEpisodesCount"
       },
       "PUT /api/new-episodes/seen": {
@@ -221,7 +221,7 @@
         "body": "SeenEpisodesBody"
       },
       "PUT /api/new-episodes/settings": {
-        "summary": "Change whether watched shows are followed",
+        "summary": "Turn automatically following watched shows on or off",
         "body": "NewEpisodesSettings"
       },
       "PUT /api/new-episodes/shows/{showId}": {
@@ -233,23 +233,23 @@
       "GET /api/new-episodes/upcoming": {
         "summary": "Episodes that air soon",
         "query": {
-          "days": "integer: How many days ahead"
+          "days": "integer: Number of days ahead"
         },
         "response": "UpcomingEpisodesResponse"
       },
       "GET /api/new-episodes/calendar": {
-        "summary": "The address of the user's calendar, if there is one",
+        "summary": "The address of the user's calendar, if it exists",
         "response": "CalendarFeedResponse"
       },
       "POST /api/new-episodes/calendar": {
-        "summary": "Create a new address for the calendar, the old one stops working",
+        "summary": "Create a new calendar address. The old one stops working",
         "response": "CalendarFeedResponse"
       },
       "DELETE /api/new-episodes/calendar": {
-        "summary": "Turn off the address of the calendar"
+        "summary": "Turn off the calendar address"
       },
       "GET /api/calendar/{token}.ics": {
-        "summary": "The calendar of upcoming episodes, the token in the address is the login",
+        "summary": "The calendar of upcoming episodes. The token in the address grants access",
         "response": "text/calendar"
       }
     },
@@ -257,16 +257,16 @@
       "GET /api/collections": {
         "summary": "All collections",
         "query": {
-          "type": "string: Only of this CollectionType",
-          "libraryId": "string: Only with titles of this library"
+          "type": "string: Limit to this CollectionType",
+          "libraryId": "string: Limit to collections with titles in this library"
         },
         "response": "List<MediaCollection>"
       },
       "GET /api/collections/{collectionId}": {
         "summary": "A collection with its titles",
         "query": {
-          "limit": "integer: The most to return, 0 for all",
-          "offset": "integer: How many to skip"
+          "limit": "integer: Maximum number to return, 0 for all",
+          "offset": "integer: Number to skip"
         },
         "response": "CollectionResponse"
       },
@@ -280,7 +280,7 @@
         "body": "CollectionBody"
       },
       "DELETE /api/collections/{collectionId}": {
-        "summary": "Delete a collection, its titles stay"
+        "summary": "Delete a collection. Its titles stay in the library"
       },
       "PUT /api/collections/{collectionId}/items/{metadataId}": {
         "summary": "Add a title to a collection"
@@ -332,11 +332,11 @@
         "body": "PlaylistInviteBody"
       },
       "PUT /api/playlists/{playlistId}/people/{userId}": {
-        "summary": "Share a playlist within the household, or change what somebody can do",
+        "summary": "Share a playlist within the household, or change someone's access",
         "body": "PlaylistRightBody"
       },
       "DELETE /api/playlists/{playlistId}/people/{userId}": {
-        "summary": "Stop sharing a playlist with somebody, or leave it"
+        "summary": "Stop sharing a playlist with someone, or leave it"
       }
     },
     "Music": {
@@ -374,8 +374,8 @@
       "GET /api/music/library/{libraryId}/albums": {
         "summary": "The albums of a library",
         "query": {
-          "limit": "integer: The most to return, 0 for all",
-          "offset": "integer: How many to skip"
+          "limit": "integer: Maximum number to return, 0 for all",
+          "offset": "integer: Number to skip"
         },
         "queryModel": "LibraryQuery",
         "response": "MusicAlbumsResponse"
@@ -383,9 +383,9 @@
       "GET /api/music/library/{libraryId}/artists": {
         "summary": "The artists of a library",
         "query": {
-          "descending": "boolean: From Z to A",
-          "limit": "integer: The most to return, 0 for all",
-          "offset": "integer: How many to skip"
+          "descending": "boolean: Sort from Z to A",
+          "limit": "integer: Maximum number to return, 0 for all",
+          "offset": "integer: Number to skip"
         },
         "response": "MusicArtistsResponse"
       },
@@ -394,7 +394,7 @@
         "response": "MusicListensResponse"
       },
       "DELETE /api/music/listens": {
-        "summary": "Forget what the user has listened to"
+        "summary": "Clear the user's listening history"
       },
       "GET /api/music/albums/{albumId}": {
         "summary": "An album with its tracks",
@@ -409,18 +409,18 @@
         "response": "Lyrics"
       },
       "GET /api/music/mix": {
-        "summary": "Tracks that fit to a track, album or artist",
+        "summary": "A mix based on a track, album, or artist",
         "query": {
-          "from": "string: The ID of the track, album or artist"
+          "from": "string: The ID of the track, album, or artist"
         },
         "response": "MusicMixResponse"
       },
       "GET /api/music/preferences": {
-        "summary": "How music is played for the user",
+        "summary": "The user's music playback settings",
         "response": "MusicPreferences"
       },
       "PUT /api/music/preferences": {
-        "summary": "Change how music is played",
+        "summary": "Change the user's music playback settings",
         "body": "MusicPreferences",
         "response": "MusicPreferences"
       }
@@ -429,9 +429,9 @@
       "GET /api/books/library/{libraryId}": {
         "summary": "The books of a library",
         "query": {
-          "series": "string: Only of this series",
-          "limit": "integer: The most to return, 0 for all",
-          "offset": "integer: How many to skip"
+          "series": "string: Limit to this series",
+          "limit": "integer: Maximum number to return, 0 for all",
+          "offset": "integer: Number to skip"
         },
         "queryModel": "LibraryQuery",
         "response": "BooksResponse"
@@ -439,9 +439,9 @@
       "GET /api/books/library/{libraryId}/series": {
         "summary": "The series of a library",
         "query": {
-          "descending": "boolean: From Z to A",
-          "limit": "integer: The most to return, 0 for all",
-          "offset": "integer: How many to skip"
+          "descending": "boolean: Sort from Z to A",
+          "limit": "integer: Maximum number to return, 0 for all",
+          "offset": "integer: Number to skip"
         },
         "response": "BookSeriesResponse"
       },
@@ -450,7 +450,7 @@
         "response": "BookResponse"
       },
       "POST /api/books/{bookId}/open": {
-        "summary": "Open a book, the answer has the addresses of its content",
+        "summary": "Open a book. The response contains the addresses of its content",
         "body": "OpenBookBody",
         "response": "OpenBookResponse"
       },
@@ -460,7 +460,7 @@
         "response": "ReadingProgress"
       },
       "PUT /api/books/{bookId}/finished": {
-        "summary": "Mark a book as read or not read",
+        "summary": "Mark a book as read or unread",
         "body": "MarkBookFinished"
       },
       "GET /api/audiobooks/library/{libraryId}": {
@@ -477,7 +477,7 @@
         "response": "AudiobookResponse"
       },
       "GET /api/podcasts": {
-        "summary": "The podcasts of the user and what is next",
+        "summary": "The user's podcasts and the next episodes",
         "response": "PodcastsResponse"
       },
       "POST /api/podcasts": {
@@ -504,7 +504,7 @@
     },
     "Playback": {
       "GET /api/stream": {
-        "summary": "What is played on the server now",
+        "summary": "What is now playing on the server",
         "response": "PlaybackSessions"
       },
       "GET /api/stream/{mediaLinkId}/state": {
@@ -519,17 +519,17 @@
         "body": "TrackChoice"
       },
       "POST /api/stream/progress": {
-        "summary": "Save what was watched without a connection",
+        "summary": "Save what was watched offline",
         "body": "PlaybackProgressRequest"
       },
       "DELETE /api/stream/stop/{id}": {
-        "summary": "Stop a playback",
+        "summary": "Stop playback",
         "query": {
-          "delete": "boolean: Also delete the converted files, true by default"
+          "delete": "boolean: Also delete the transcoded files, true by default"
         }
       },
       "GET /api/track-preferences": {
-        "summary": "The languages that the user prefers",
+        "summary": "The user's preferred languages",
         "response": "TrackPreferences"
       },
       "PUT /api/track-preferences": {
@@ -538,20 +538,20 @@
         "response": "TrackPreferences"
       },
       "GET /api/history": {
-        "summary": "What the user has watched, the latest first",
+        "summary": "The user's watch history, latest first",
         "query": {
-          "cursor": "string: The cursor of the last answer, to go on after it"
+          "cursor": "string: The cursor from the last response, to load the next page"
         },
         "response": "HistoryResponse"
       },
       "DELETE /api/history": {
-        "summary": "Delete the whole history of the user"
+        "summary": "Clear the user's watch history"
       },
       "DELETE /api/history/{entryId}": {
-        "summary": "Delete one entry of the history"
+        "summary": "Delete one entry from the watch history"
       },
       "GET /api/history/stats": {
-        "summary": "What the user watches and listens to",
+        "summary": "The user's watch and listening statistics",
         "query": {
           "zone": "string: The time zone of the user, such as Europe/Berlin",
           "from": "string: The first day, such as 2026-01-01",
@@ -564,14 +564,14 @@
         "response": "CinemaMode"
       },
       "PUT /api/cinema": {
-        "summary": "Change whether trailers are played before movies",
+        "summary": "Turn trailers before movies on or off",
         "body": "CinemaMode",
         "response": "CinemaMode"
       },
       "GET /api/cinema/program/{mediaLinkId}": {
         "summary": "What is played before a movie",
         "query": {
-          "startsOver": "boolean: Also when the movie would continue"
+          "startsOver": "boolean: True when the movie starts over instead of resuming"
         },
         "response": "CinemaProgram"
       }
@@ -591,14 +591,14 @@
         "response": "NextDownloads"
       },
       "POST /api/downloads/{mediaLinkId}": {
-        "summary": "What is needed to download a file, or to have it converted first",
+        "summary": "Details for downloading a file, or for having it transcoded first",
         "body": "DownloadInfoRequest",
         "response": "DownloadInfo"
       },
       "GET /api/downloads/{mediaLinkId}/file": {
         "summary": "The file itself",
         "query": {
-          "version": "string: The version of the download info"
+          "version": "string: The version from the download info"
         },
         "response": "application/octet-stream"
       },
@@ -607,15 +607,15 @@
         "body": "DownloadTracksRequest"
       },
       "GET /api/downloads/{mediaLinkId}/subtitles/{trackId}": {
-        "summary": "Subtitles of a file, or the status 202 while they are read",
+        "summary": "Subtitles of a file, or status 202 while they are being extracted",
         "response": "SubtitleCues"
       },
       "GET /api/downloads/{mediaLinkId}/orders/{orderId}": {
-        "summary": "How far a conversion for a download is",
+        "summary": "The progress of transcoding a download",
         "response": "DownloadConversion"
       },
       "DELETE /api/downloads/{mediaLinkId}/orders/{orderId}": {
-        "summary": "Cancel or delete a conversion for a download"
+        "summary": "Cancel or delete a transcoded download"
       }
     },
     "Files and Metadata": {
@@ -631,7 +631,7 @@
         "response": "LibraryFolderList"
       },
       "POST /api/medialink/libraries/unmapped": {
-        "summary": "Files in a folder that belong to no title",
+        "summary": "Files in a folder that don't belong to a title",
         "body": "MediaScanRequest",
         "response": "List<String>"
       },
@@ -639,19 +639,19 @@
         "summary": "The folders and files on the server",
         "query": {
           "root": "string: The folder to list",
-          "showFiles": "boolean: Also files, not only folders"
+          "showFiles": "boolean: Include files, not only folders"
         },
         "response": "ListFilesResponse"
       },
       "GET /api/medialink/{mediaLinkId}": {
         "summary": "A file",
         "query": {
-          "includeMetadata": "boolean: Also the title it belongs to"
+          "includeMetadata": "boolean: Include the title it belongs to"
         },
         "response": "MediaLinkResponse"
       },
       "DELETE /api/medialink/{mediaLinkId}": {
-        "summary": "Remove a file from the library, it stays on the disk"
+        "summary": "Remove a file from the library. It stays on the disk"
       },
       "PUT /api/medialink/{mediaLinkId}/matches": {
         "summary": "Choose the title of a file",
@@ -659,22 +659,22 @@
         "response": "CommandAcceptance"
       },
       "POST /api/medialink/{mediaLinkId}/generate-preview": {
-        "summary": "Create the small pictures for seeking"
+        "summary": "Create preview thumbnails"
       },
       "GET /api/medialink/{mediaLinkId}/generate-preview": {
-        "summary": "The same as with POST, for older apps"
+        "summary": "Same as POST, for older apps"
       },
       "POST /api/metadata/{metadataId}/refresh": {
-        "summary": "Load the data of a title again",
+        "summary": "Refresh the metadata of a title",
         "body": "RefreshMetadataRequest",
         "response": "CommandAcceptance"
       },
       "POST /api/metadata/{metadataId}/refetch-images": {
-        "summary": "Load the pictures of a title again",
+        "summary": "Refresh the artwork of a title",
         "response": "CommandAcceptance"
       },
       "GET /api/media/{metadataId}/edit": {
-        "summary": "What can be edited of a title",
+        "summary": "The editable metadata of a title",
         "response": "MediaEditResponse"
       },
       "PATCH /api/media/{metadataId}/edit": {
@@ -682,26 +682,26 @@
         "body": "MediaEditBody"
       },
       "GET /api/media/{metadataId}/images": {
-        "summary": "The pictures that can be chosen for a title",
+        "summary": "The artwork available for a title",
         "response": "ImageOptionsResponse"
       },
       "PUT /api/media/{metadataId}/images/{imageType}": {
-        "summary": "Choose a picture",
+        "summary": "Choose artwork",
         "body": "ChooseImageBody"
       },
       "POST /api/media/{metadataId}/images/{imageType}": {
-        "summary": "Upload a picture",
+        "summary": "Upload artwork",
         "body": "image/*"
       },
       "DELETE /api/media/{metadataId}/images/{imageType}": {
-        "summary": "Use the usual picture again"
+        "summary": "Restore the default artwork"
       },
       "GET /api/subtitles/{mediaLinkId}": {
-        "summary": "The subtitles that were downloaded for a file",
+        "summary": "The downloaded subtitles of a file",
         "response": "SubtitleDownloads"
       },
       "GET /api/subtitles/{mediaLinkId}/search": {
-        "summary": "Search subtitles for a file",
+        "summary": "Search for subtitles for a file",
         "query": {
           "language": "string: The language, such as en"
         },
@@ -716,77 +716,77 @@
         "summary": "Delete downloaded subtitles"
       },
       "GET /api/prepared-versions": {
-        "summary": "Versions that are converted in advance",
+        "summary": "Optimized versions",
         "query": {
-          "metadataId": "string: Only of this title",
-          "state": "string: Only in this PreparedVersionState",
-          "offset": "integer: How many to skip",
-          "limit": "integer: The most to return"
+          "metadataId": "string: Limit to this title",
+          "state": "string: Limit to this PreparedVersionState",
+          "offset": "integer: Number to skip",
+          "limit": "integer: Maximum number to return"
         },
         "response": "PreparedVersionsResponse"
       },
       "POST /api/prepared-versions": {
-        "summary": "Convert titles in advance",
+        "summary": "Create optimized versions of titles",
         "body": "PrepareVersionsBody",
         "response": "PrepareVersionsResponse"
       },
       "DELETE /api/prepared-versions": {
-        "summary": "Delete all versions in a state",
+        "summary": "Delete all optimized versions in a state",
         "query": {
           "state": "string: The PreparedVersionState"
         }
       },
       "DELETE /api/prepared-versions/{id}": {
-        "summary": "Delete a version"
+        "summary": "Delete an optimized version"
       },
       "POST /api/prepared-versions/{id}/retry": {
-        "summary": "Try to convert a version again"
+        "summary": "Try creating an optimized version again"
       },
       "GET /api/storage": {
-        "summary": "What takes space, by library and disk",
+        "summary": "Storage use by library and disk",
         "response": "StorageOverview"
       },
       "GET /api/storage/titles": {
         "summary": "The largest titles",
         "query": {
-          "libraryId": "string: Only of this library",
-          "unwatchedDays": "integer: Only what nobody watched for so long",
-          "offset": "integer: How many to skip",
-          "limit": "integer: The most to return"
+          "libraryId": "string: Limit to this library",
+          "unwatchedDays": "integer: Limit to titles that haven't been watched for this many days",
+          "offset": "integer: Number to skip",
+          "limit": "integer: Maximum number to return"
         },
         "response": "StorageTitles"
       },
       "GET /api/storage/versions": {
-        "summary": "Titles with several files",
+        "summary": "Titles with multiple files",
         "query": {
-          "libraryId": "string: Only of this library",
-          "offset": "integer: How many to skip",
-          "limit": "integer: The most to return"
+          "libraryId": "string: Limit to this library",
+          "offset": "integer: Number to skip",
+          "limit": "integer: Maximum number to return"
         },
         "response": "StorageVersionsResponse"
       },
       "POST /api/storage/files": {
-        "summary": "The videos that belong to titles",
+        "summary": "The videos of titles",
         "body": "StorageFilesBody",
         "response": "StorageFilesResponse"
       },
       "POST /api/storage/remove": {
-        "summary": "Remove videos from the library. Their files stay on the disk unless `deleteFiles` is true, which only administrators can do",
+        "summary": "Remove videos from the library. Their files stay on the disk unless `deleteFiles` is true, which requires an administrator",
         "body": "StorageRemovalBody",
         "response": "StorageRemovalResponse"
       },
       "DELETE /api/storage/downloads": {
-        "summary": "Delete the converted downloads"
+        "summary": "Delete transcoded downloads"
       },
       "DELETE /api/storage/previews": {
-        "summary": "Delete the pictures for seeking"
+        "summary": "Delete preview thumbnails"
       }
     },
     "Problem Reports": {
       "GET /api/problems": {
         "summary": "The problems that the user has reported",
         "query": {
-          "cursor": "string: The cursor of the last answer, to go on after it"
+          "cursor": "string: The cursor from the last response, to load the next page"
         },
         "response": "ProblemReportsResponse"
       },
@@ -797,9 +797,9 @@
       "GET /api/problems/all": {
         "summary": "The reports of all users",
         "query": {
-          "cursor": "string: The cursor of the last answer, to go on after it",
-          "closed": "boolean: Only closed or only open ones",
-          "type": "string: Only of this ProblemType"
+          "cursor": "string: The cursor from the last response, to load the next page",
+          "closed": "boolean: True for closed reports, false for open ones",
+          "type": "string: Limit to this ProblemType"
         },
         "response": "ProblemReportsResponse"
       },
@@ -808,13 +808,13 @@
         "response": "ProblemReportsCount"
       },
       "PUT /api/problems/{reportId}": {
-        "summary": "Answer, close or open a report",
+        "summary": "Answer, close, or reopen a report",
         "body": "ProblemAnswerBody"
       }
     },
     "Activity": {
       "GET /api/activity/active": {
-        "summary": "What the server works on now",
+        "summary": "What the server is working on",
         "response": "ActiveActivityView"
       },
       "GET /api/activity/folders": {
@@ -822,57 +822,57 @@
         "response": "FolderListView"
       },
       "GET /api/activity/operations": {
-        "summary": "Scans and other work, the latest first",
+        "summary": "Scans and other jobs, latest first",
         "query": {
-          "state": "string: Only in this state",
-          "libraryId": "string: Only of this library",
-          "directoryId": "string: Only of this folder",
-          "kind": "string: Only of this kind",
-          "limit": "integer: The most to return, 50 by default",
-          "before": "integer: Only work before this ID"
+          "state": "string: Limit to this state",
+          "libraryId": "string: Limit to this library",
+          "directoryId": "string: Limit to this folder",
+          "kind": "string: Limit to this kind",
+          "limit": "integer: Maximum number to return, 50 by default",
+          "before": "integer: Limit to jobs before this ID"
         },
         "response": "OperationListView"
       },
       "GET /api/activity/operations/{rootJobId}": {
-        "summary": "A scan or other work",
+        "summary": "A scan or other job",
         "response": "OperationDetailView"
       },
       "GET /api/activity/operations/{rootJobId}/tasks": {
-        "summary": "The single tasks of a scan or other work",
+        "summary": "The individual tasks of a scan or other job",
         "query": {
-          "limit": "integer: The most to return, 50 by default",
-          "before": "integer: Only tasks before this ID"
+          "limit": "integer: Maximum number to return, 50 by default",
+          "before": "integer: Limit to tasks before this ID"
         },
         "response": "OperationTasksPageView"
       },
       "POST /api/activity/operations/{rootJobId}/cancel": {
-        "summary": "Cancel a scan or other work",
+        "summary": "Cancel a scan or other job",
         "response": "anystream.routes.CancelOperationResponse"
       },
       "GET /api/activity/items": {
-        "summary": "Files with what was done for them",
+        "summary": "Files and their processing state",
         "query": {
-          "libraryId": "string: Only of this library",
-          "directoryId": "string: Only of this folder",
-          "state": "string: Only in this state",
-          "verbState": "string: Only with a step in this state",
-          "problem": "string: Only with this ProblemCode",
-          "limit": "integer: The most to return, 100 by default",
-          "before": "integer: The first part of the last answer's cursor",
-          "beforeId": "string: The second part of the last answer's cursor"
+          "libraryId": "string: Limit to this library",
+          "directoryId": "string: Limit to this folder",
+          "state": "string: Limit to this state",
+          "verbState": "string: Limit to files with a step in this state",
+          "problem": "string: Limit to this ProblemCode",
+          "limit": "integer: Maximum number to return, 100 by default",
+          "before": "integer: The first part of the cursor from the last response",
+          "beforeId": "string: The second part of the cursor from the last response"
         },
         "response": "ItemListView"
       },
       "GET /api/activity/items/{mediaLinkId}": {
-        "summary": "A file with what was done for it",
+        "summary": "A file and its processing state",
         "response": "ItemDetailView"
       },
       "POST /api/activity/items/{mediaLinkId}/retry": {
-        "summary": "Try to find the title of a file again",
+        "summary": "Try matching a file again",
         "response": "CommandAcceptance"
       },
       "GET /api/activity/items/{mediaLinkId}/matches": {
-        "summary": "Search titles for a file",
+        "summary": "Search for titles that match a file",
         "query": {
           "query": "string: The name to search for"
         },
@@ -884,15 +884,15 @@
         "response": "CommandAcceptance"
       },
       "GET /api/activity/problems": {
-        "summary": "How many files have which problem",
+        "summary": "The number of files with each problem",
         "query": {
-          "libraryId": "string: Only of this library",
-          "directoryId": "string: Only of this folder"
+          "libraryId": "string: Limit to this library",
+          "directoryId": "string: Limit to this folder"
         },
         "response": "ProblemCountsView"
       },
       "POST /api/activity/problems/{problemId}/retry": {
-        "summary": "Try again what failed",
+        "summary": "Retry a failed job",
         "response": "CommandAcceptance"
       },
       "POST /api/activity/problems/{problemId}/dismiss": {
@@ -901,24 +901,24 @@
     },
     "Account": {
       "GET /api/users/session": {
-        "summary": "The signed in user",
+        "summary": "The signed-in user",
         "response": "CreateSessionResponse$Success"
       },
       "POST /api/users/session": {
-        "summary": "Sign in, the token is in the header `as-user-session` of the answer",
+        "summary": "Sign in. The token is in the `as-user-session` response header",
         "body": "CreateSessionBody",
         "response": "CreateSessionResponse"
       },
       "POST /api/users/session/oidc": {
-        "summary": "Sign in with the code of the identity provider",
+        "summary": "Sign in with a code from the identity provider",
         "body": "CreateOidcSessionBody",
         "response": "CreateSessionResponse"
       },
       "POST /api/users/session/paired": {
-        "summary": "Sign in with a code that another device has approved",
+        "summary": "Sign in with a code approved on another device",
         "query": {
           "pairingCode": "string: The code that was approved",
-          "secret": "string: The secret of the device that signs in"
+          "secret": "string: The secret of the device that is signing in"
         },
         "response": "CreateSessionResponse"
       },
@@ -926,7 +926,7 @@
         "summary": "Sign out"
       },
       "GET /api/users/session/list": {
-        "summary": "Where the user is signed in",
+        "summary": "The devices where the user is signed in",
         "response": "List<UserDevice>"
       },
       "DELETE /api/users/session/list/{id}": {
@@ -936,7 +936,7 @@
         "summary": "Sign out all other devices"
       },
       "GET /api/users/auth-types": {
-        "summary": "The ways to sign in",
+        "summary": "The available sign-in methods",
         "response": "List<AuthProviderType>"
       },
       "POST /api/users": {
@@ -948,7 +948,7 @@
         "response": "CreateUserResponse"
       },
       "PUT /api/users/{user_id}": {
-        "summary": "Change the own name or password",
+        "summary": "Change your name or password",
         "body": "UpdateUserBody"
       },
       "GET /api/api-keys": {
@@ -964,11 +964,11 @@
         "summary": "Revoke an API key"
       },
       "GET /api/two-step": {
-        "summary": "Whether two-step login is on",
+        "summary": "Whether two-step login is turned on",
         "response": "TwoStepStatus"
       },
       "POST /api/two-step/setup": {
-        "summary": "Begin to set up two-step login",
+        "summary": "Start setting up two-step login",
         "body": "TwoStepPasswordBody",
         "response": "TwoStepSetup"
       },
@@ -1012,35 +1012,35 @@
         "response": "SwitchProfileResponse"
       },
       "GET /api/scrobbling": {
-        "summary": "The services that the user can connect, like Trakt and Last.fm",
+        "summary": "The services the user can connect, like Trakt and Last.fm",
         "response": "List<ScrobbleConnection>"
       },
       "PUT /api/scrobbling/{service}": {
-        "summary": "Connect a service with a token from there",
+        "summary": "Connect a service with one of its tokens",
         "body": "ScrobbleTokenBody"
       },
       "DELETE /api/scrobbling/{service}": {
-        "summary": "Disconnect a service, and forget what wasn't sent yet"
+        "summary": "Disconnect a service and discard unsent plays"
       },
       "POST /api/scrobbling/{service}/login": {
-        "summary": "Begin to connect a service on one of its own pages",
+        "summary": "Start connecting a service on its website",
         "response": "ScrobbleLogin"
       },
       "POST /api/scrobbling/{service}/login/{id}": {
-        "summary": "Whether the user has allowed the connection",
+        "summary": "Whether the user approved the connection",
         "response": "ScrobbleLoginResult"
       },
       "GET /api/household/profiles/{userId}/viewing-time": {
-        "summary": "How long a profile can watch",
+        "summary": "The watch time limits of a profile",
         "response": "ViewingTime"
       },
       "PUT /api/household/profiles/{userId}/viewing-time": {
-        "summary": "Change how long and when a profile can watch",
+        "summary": "Change the watch time limits of a profile",
         "body": "ViewingLimits",
         "response": "ViewingTime"
       },
       "POST /api/household/profiles/{userId}/viewing-time/extra": {
-        "summary": "Give a profile more time today",
+        "summary": "Give a profile extra time today",
         "body": "ExtraViewingTimeBody",
         "response": "ViewingTime"
       }
@@ -1051,7 +1051,7 @@
         "response": "List<UserPublic>"
       },
       "GET /api/users/admin": {
-        "summary": "All users with what they may do",
+        "summary": "All users with their permissions",
         "response": "List<ManagedUser>"
       },
       "GET /api/users/{user_id}": {
@@ -1070,15 +1070,15 @@
         "body": "Boolean"
       },
       "PUT /api/users/{user_id}/limits": {
-        "summary": "Change how much a user can stream",
+        "summary": "Change the streaming limits of a user",
         "body": "UserStreamLimits"
       },
       "GET /api/users/{user_id}/access": {
-        "summary": "What a user can see",
+        "summary": "The content a user can access",
         "response": "ContentAccess"
       },
       "PUT /api/users/{user_id}/access": {
-        "summary": "Change what a user can see",
+        "summary": "Change the content a user can access",
         "body": "ContentAccess"
       },
       "POST /api/users/{user_id}/password": {
@@ -1105,7 +1105,7 @@
       "GET /api/settings": {
         "summary": "The settings of the server",
         "query": {
-          "tier": "string: Only of this tier"
+          "tier": "string: Limit to this tier"
         },
         "response": "List<SettingView>"
       },
@@ -1119,7 +1119,7 @@
         "response": "SettingView"
       },
       "POST /api/settings/{key}/reset": {
-        "summary": "Reset a setting",
+        "summary": "Restore the default of a setting",
         "response": "SettingView"
       },
       "GET /api/admin/stats": {
@@ -1127,41 +1127,41 @@
         "response": "ServerStats"
       },
       "GET /api/admin/playback-sessions": {
-        "summary": "What is being played and by whom",
+        "summary": "What is now playing, and who is watching",
         "response": "PlaybackSessions"
       },
       "GET /api/admin/playback-stats": {
-        "summary": "What all users watch",
+        "summary": "Playback statistics of all users",
         "query": {
-          "days": "integer: The last days"
+          "days": "integer: The number of days to include"
         },
         "response": "PlaybackStats"
       },
       "GET /api/admin/health": {
-        "summary": "Checks of the server with advice",
+        "summary": "Server health checks with advice",
         "response": "List<HealthCheck>"
       },
       "GET /api/admin/logs": {
-        "summary": "The last messages of the server",
+        "summary": "The latest log messages of the server",
         "query": {
-          "after": "integer: Only messages after this ID",
+          "after": "integer: Limit to messages after this ID",
           "onlyProblems": "boolean: Only warnings and errors"
         },
         "response": "List<ServerLogEntry>"
       },
       "GET /api/admin/tasks": {
-        "summary": "The regular tasks of the server",
+        "summary": "The scheduled tasks of the server",
         "response": "List<ServerTask>"
       },
       "POST /api/admin/tasks/{id}/start": {
         "summary": "Start a task now"
       },
       "GET /api/admin/hardware": {
-        "summary": "The graphics hardware for converting videos",
+        "summary": "The hardware available for transcoding",
         "response": "HardwareStatus"
       },
       "POST /api/admin/hardware/detect": {
-        "summary": "Look for graphics hardware again",
+        "summary": "Detect transcoding hardware again",
         "response": "HardwareStatus"
       },
       "GET /api/admin/backups": {
@@ -1180,10 +1180,10 @@
         "summary": "Delete a backup"
       },
       "POST /api/admin/backups/{name}/restore": {
-        "summary": "Restore a backup at the next start"
+        "summary": "Restore a backup when the server restarts"
       },
       "DELETE /api/admin/backups/restore": {
-        "summary": "Don't restore a backup at the next start"
+        "summary": "Cancel restoring a backup"
       },
       "GET /api/admin/webhooks": {
         "summary": "The webhooks",
@@ -1219,18 +1219,18 @@
         "response": "PluginInfo"
       },
       "GET /api/admin/import": {
-        "summary": "How far the import from another server is, or the status 204 without one",
+        "summary": "The progress of the import from another server, or status 204 without one",
         "response": "ImportStatus"
       },
       "POST /api/admin/import": {
-        "summary": "Import users and what they have watched from another server",
+        "summary": "Import users and their watch history from another server",
         "body": "ImportRequest"
       },
       "DELETE /api/admin/import": {
         "summary": "Cancel the import"
       },
       "POST /api/admin/import/connect": {
-        "summary": "Read what can be imported from another server",
+        "summary": "List what can be imported from another server",
         "body": "ImportSource",
         "response": "ImportServer"
       }
@@ -1241,7 +1241,7 @@
         "response": "List<qbittorrent.models.Torrent>"
       },
       "POST /api/torrents": {
-        "summary": "Add a torrent with a magnet link, it is saved in the default folder of qBittorrent",
+        "summary": "Add a torrent with a magnet link. It's saved in qBittorrent's default folder",
         "body": "AddTorrentBody"
       },
       "GET /api/torrents/global": {

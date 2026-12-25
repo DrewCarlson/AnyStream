@@ -47,7 +47,7 @@ private const val TOKEN_PAGE = "https://listenbrainz.org/settings/"
 @Composable
 internal fun ScrobblingGroup(model: ScrobblingModel) {
     if (model.connections.isEmpty()) return
-    SettingsGroup("Connected accounts", hint = "What you finish or listen to is also added to your accounts there.") {
+    SettingsGroup("Connected accounts", hint = "Share what you watch and listen to with these services.") {
         Ul({
             classes("list-unstyled", "mb-3")
             attr("aria-label", "Connected accounts")
@@ -76,14 +76,14 @@ private fun ConnectionRow(
     val service = connection.service
     SettingsRow(service.label, listOf(connection.details), problem = connection.warning) {
         if (connection.accountName == null || connection.isRejected) {
-            val text = if (connection.isRejected) "Connect again" else "Connect"
+            val text = if (connection.isRejected) "Reconnect" else "Connect"
             SettingsButton(text, "$text ${service.label}", isEnabled = !model.isBusy && model.connecting != service) {
                 model.onConnect(service)
             }
         }
         if (connection.accountName != null) {
             SettingsButton("Disconnect", "Disconnect ${service.label}", isEnabled = !model.isBusy, isDangerous = true) {
-                val lost = if (connection.waiting > 0) " What is still waiting won't be sent." else ""
+                val lost = if (connection.waiting > 0) " Activity that hasn't been sent yet will be lost." else ""
                 if (window.confirm("Disconnect ${service.label}?$lost")) model.onDisconnect(service)
             }
         }
@@ -106,7 +106,7 @@ private fun TokenForm(
     }) {
         P {
             Text("Copy your token from ")
-            PageLink(TOKEN_PAGE, "your settings at ${service.label}")
+            PageLink(TOKEN_PAGE, "your ${service.label} settings")
             Text(".")
         }
         Label(attrs = { classes("d-block", "mb-3") }) {
@@ -143,8 +143,8 @@ private fun PageLogin(
         val code = login.code
         P {
             Text(if (code == null) "Open " else "Enter this code on ")
-            PageLink(login.url, "the page of ${service.label}")
-            Text(if (code == null) " and allow the connection. This page notices it." else ". This page notices when you have allowed it.")
+            PageLink(login.url, "the ${service.label} website")
+            Text(" and allow access. This page updates automatically.")
         }
         if (code != null) P { Code({ classes("fs-4") }) { Text(code) } }
         Actions { SettingsButton("Cancel", onClick = model.onCancel) }

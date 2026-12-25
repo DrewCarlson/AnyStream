@@ -280,7 +280,7 @@ private fun ComicReader(model: BookReaderScreenModel.Loaded) {
     ReaderBar(model) {
         IconButton(
             icon = if (fitsWidth) "bi-arrows-vertical" else "bi-arrows",
-            label = if (fitsWidth) "Show the whole page" else "Fit to the width",
+            label = if (fitsWidth) "Fit to page" else "Fit to width",
             tooltipPlacement = "bottom",
         ) { fitsWidth = !fitsWidth }
         IconButton(

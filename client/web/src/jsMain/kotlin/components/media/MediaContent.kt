@@ -259,7 +259,7 @@ private fun MediaFiles(
                         }
                     }
                     P({ classes("as-media-file-path") }) { Text(link.filePath ?: link.filename) }
-                    if (streams.isEmpty()) P { Text("The details of this file aren't known yet.") }
+                    if (streams.isEmpty()) P { Text("File details aren't available yet.") }
                     streams.forEach { stream ->
                         val label = stream.trackLabel()
                         Div({ classes("as-media-stream") }) {

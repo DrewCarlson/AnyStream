@@ -36,7 +36,7 @@ internal fun MusicSettingsGroup(
     SettingsGroup("Music", description = "On all your devices") {
         if (settings.hasFailedToSave) SettingsMessage("Couldn't save your music settings. Try again.", isError = true)
         ChoiceRow(
-            label = "Same loudness",
+            label = "Normalize volume",
             description = null,
             options = loudnessModes,
             selected = preferences.loudness,

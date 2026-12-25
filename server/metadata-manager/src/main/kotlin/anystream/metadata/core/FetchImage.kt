@@ -41,14 +41,14 @@ fun isWebAddress(address: String): Boolean = WEB_ADDRESS.matches(address)
 /** Loads a picture from its web address. */
 suspend fun HttpClient.fetchImage(source: ProviderImageSource): WorkerOutcome<ProviderImageBytes> {
     // Ktor would look for others on this computer. Plugins have them, also after they were turned off.
-    if (!isWebAddress(source.remoteUrl)) return WorkerOutcome.Failure.ParserFailure("${source.remoteUrl} is no web address")
+    if (!isWebAddress(source.remoteUrl)) return WorkerOutcome.Failure.ParserFailure("${source.remoteUrl} isn't a web address")
     return try {
         prepareGet(source.remoteUrl).execute { response ->
             if (response.status.isSuccess()) {
                 val mime = response.contentType()?.toString() ?: "application/octet-stream"
                 val bytes = response.bodyAsChannel().readRemaining(MAX_IMAGE_BYTES + 1L).readByteArray()
                 if (bytes.size > MAX_IMAGE_BYTES) {
-                    WorkerOutcome.Failure.ParserFailure("${source.remoteUrl} is too large for a picture")
+                    WorkerOutcome.Failure.ParserFailure("The image at ${source.remoteUrl} is too large")
                 } else {
                     WorkerOutcome.Success(ProviderImageBytes(bytes = bytes, mimeType = mime))
                 }

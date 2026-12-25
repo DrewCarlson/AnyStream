@@ -49,7 +49,7 @@ import org.w3c.dom.HTMLElement
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
-internal const val TOGETHER_LABEL = "Devices and watching together"
+internal const val TOGETHER_LABEL = "Devices and watch together"
 
 private val NOTICE_TIME = 4.seconds
 
@@ -111,7 +111,7 @@ private fun Invitation(together: TogetherClient) {
         H5({ id("invitation-title") }) { Text("Watch together?") }
         Div({ id("invitation-text") }) {
             val title = listOfNotNull(invitation.title, invitation.subtitle).joinToString(" · ")
-            Text(invitation.from?.let { "$it invites you to watch $title." } ?: "The link invites you to a group that watches this title.")
+            Text(invitation.from?.let { "$it invited you to watch $title." } ?: "This link invites you to a group watching this title.")
         }
         Div({ classes("d-flex", "justify-content-end", "gap-2", "mt-3") }) {
             Button({

@@ -32,7 +32,7 @@ internal fun GoogleCastRow() {
     var isOn by remember { mutableStateOf(preferences.usesGoogleCast) }
     SettingsToggleRow(
         label = "Google Cast",
-        description = "Plays on TVs from Chrome. Loads a script from Google when you watch something",
+        description = "Cast to TVs from Chrome. Loads a script from Google when you play something",
         checked = isOn,
         onCheckedChange = {
             preferences.usesGoogleCast = it

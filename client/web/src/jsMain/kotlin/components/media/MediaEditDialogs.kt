@@ -126,7 +126,7 @@ internal fun EditDetailsDialog(
                 throw e
             } catch (e: Exception) {
                 failure = if (e.status == HttpStatusCode.UnprocessableEntity) {
-                    "The server can't use one of these values."
+                    "One of these values isn't valid. Check them and try again."
                 } else {
                     "Couldn't save the changes. Check your connection and try again."
                 }
@@ -211,11 +211,11 @@ private fun EditField(
         }
         if (isLocked) {
             Div({ classes("as-edit-note") }) {
-                Span({ id(noteId) }) { Text("Changed by you, updates keep it") }
+                Span({ id(noteId) }) { Text("Edited by you. Metadata updates won't change it.") }
                 Button({
                     classes("as-btn-secondary")
                     type(ButtonType.Button)
-                    attr("aria-label", "Undo the edit of ${field.label}")
+                    attr("aria-label", "Undo edit of ${field.label}")
                     onClick {
                         onUnlock()
                         // The button goes away.
@@ -246,7 +246,7 @@ internal fun ArtworkDialog(
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
-            message = "Couldn't load the pictures. Check your connection and try again."
+            message = "Couldn't load the artwork. Check your connection and try again."
         }
     }
     LaunchedEffect(Unit) { load() }
@@ -267,10 +267,10 @@ internal fun ArtworkDialog(
                 throw e
             } catch (e: Exception) {
                 when (e.status) {
-                    HttpStatusCode.UnsupportedMediaType -> "This file can't be used. Choose a JPEG, PNG or WebP picture."
+                    HttpStatusCode.UnsupportedMediaType -> "This file type isn't supported. Choose a JPEG, PNG or WebP image."
                     HttpStatusCode.PayloadTooLarge -> TOO_LARGE
-                    HttpStatusCode.UnprocessableEntity -> "This picture can't be loaded. Choose another one."
-                    else -> "Couldn't change the picture. Check your connection and try again."
+                    HttpStatusCode.UnprocessableEntity -> "Couldn't read this image. Choose another one."
+                    else -> "Couldn't change the artwork. Check your connection and try again."
                 }
             }
             if (message == null) load()
@@ -280,7 +280,7 @@ internal fun ArtworkDialog(
 
     Dialog("Change artwork", onClose) {
         val loaded = images
-        if (loaded == null && message == null) MediaLoading("Loading pictures")
+        if (loaded == null && message == null) MediaLoading("Loading artwork")
         loaded?.types?.forEach { type ->
             ArtworkSection(
                 id = id,
@@ -299,7 +299,7 @@ internal fun ArtworkDialog(
             )
         }
         if (loaded?.isComplete == false) {
-            P({ classes("as-media-muted") }) { Text("More pictures are missing, because their provider didn't answer.") }
+            P({ classes("as-media-muted") }) { Text("Some artwork is missing because a provider didn't respond.") }
         }
         P({
             classes("as-artwork-status")
@@ -314,7 +314,7 @@ internal fun ArtworkDialog(
     }
 }
 
-private const val TOO_LARGE = "This file is too large. Choose a picture of up to 20 MB."
+private const val TOO_LARGE = "This file is too large. Choose an image up to 20 MB."
 
 @Composable
 private fun ArtworkSection(
@@ -336,12 +336,12 @@ private fun ArtworkSection(
         attr("aria-busy", isBusy.toString())
     }) {
         H3 { Text(name) }
-        if (options.isEmpty()) P({ classes("as-media-muted") }) { Text("There is no picture yet.") }
+        if (options.isEmpty()) P({ classes("as-media-muted") }) { Text("No artwork yet") }
         Div({ classes("as-artwork-options", "is-${type.name.lowercase()}") }) {
             options.forEachIndexed { index, option ->
                 val origin = when (option.origin) {
                     ImageOrigin.PROVIDER -> "Provider"
-                    ImageOrigin.LOCAL -> "Next to the files"
+                    ImageOrigin.LOCAL -> "Local file"
                     ImageOrigin.UPLOAD -> "Uploaded"
                 }
                 Button({
@@ -380,7 +380,7 @@ private fun ArtworkSection(
             }
             Button({
                 classes("as-btn-secondary")
-                attr("aria-label", "Upload a picture as $name")
+                attr("aria-label", "Upload an image as $name")
                 onClick { input?.click() }
             }) { Text("Upload") }
             Button({

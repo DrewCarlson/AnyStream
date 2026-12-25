@@ -230,14 +230,14 @@ class ServerImportIntegrationTest :
                     }
                 connect { setBody(source) }.run {
                     status shouldBe HttpStatusCode.UnprocessableEntity
-                    bodyAsText() shouldContain "refuses the token"
+                    bodyAsText() shouldContain "rejected the token"
                 }
                 connect { setBody(mapOf("token" to TOKEN)) }.run {
                     status shouldBe HttpStatusCode.UnprocessableEntity
                     bodyAsText() shouldNotContain TOKEN
                 }
                 start(admin, UserId("nobody")) shouldBe HttpStatusCode.UnprocessableEntity
-                importAll(admin, ann).problem.shouldNotBeNull() shouldContain "refuses the token"
+                importAll(admin, ann).problem.shouldNotBeNull() shouldContain "rejected the token"
             }
         }
 

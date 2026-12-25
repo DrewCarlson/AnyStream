@@ -53,11 +53,11 @@ import anystream.presentation.stats.sections
 import anystream.presentation.stats.toSentence
 import anystream.ui.components.ScreenHeader
 import anystream.ui.components.StatusScreen
-import anystream.ui.components.navigationBarHeight
 import anystream.ui.settings.ChoiceRow
 import anystream.ui.settings.SettingsHeading
 import anystream.ui.util.keepsFocus
 import anystream.ui.util.listWidth
+import anystream.ui.util.navigationBarHeight
 import anystream.ui.util.scrollsWithKeys
 import kotlin.time.Duration
 
@@ -91,7 +91,7 @@ internal fun StatsScreen(
             }
 
             stats.watched == Duration.ZERO -> {
-                StatusScreen(message = "You watched nothing in this time.")
+                StatusScreen(message = "You didn't watch anything during this period.")
             }
 
             else -> {

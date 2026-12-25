@@ -122,7 +122,7 @@ class NewEpisodesScreenPresenter(
         } catch (e: Throwable) {
             // Older servers answer unknown paths with the web client.
             val isUnsupported = e is NoTransformationFoundException
-            onFailure(if (isUnsupported) "This server doesn't know new episodes yet." else "Couldn't load the new episodes.")
+            onFailure(if (isUnsupported) "Update your server to see new episodes." else "Couldn't load the new episodes.")
             null
         }
 

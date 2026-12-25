@@ -231,7 +231,7 @@ class PreparedVersionScheduler(
     private suspend fun awaitTurn(neededBytes: Long) {
         val maxBytes = fetchMaxBytes()
         if (maxBytes != null && neededBytes > maxBytes) {
-            throw PreparedVersionException("It needs up to ${neededBytes.toGb()} GB, more than all versions may use")
+            throw PreparedVersionException("This version needs up to ${neededBytes.toGb()} GB, over the storage limit")
         }
         while (true) {
             val reason = findObstacle() ?: findMissingSpace(neededBytes)
@@ -246,9 +246,9 @@ class PreparedVersionScheduler(
         val start = settings.getInt("prepared.start_hour", 0)
         val end = settings.getInt("prepared.end_hour", 0)
         return when {
-            work.isProcessorNeeded -> "Waits while somebody watches a video that is converted."
-            work.isConvertingDownload -> "Waits while a download is converted."
-            !isWithinHours(currentHour(), start, end) -> "Waits until $start:00."
+            work.isProcessorNeeded -> "Waiting for a stream to finish transcoding."
+            work.isConvertingDownload -> "Waiting for a download to finish transcoding."
+            !isWithinHours(currentHour(), start, end) -> "Waiting until $start:00."
             else -> null
         }
     }
@@ -257,11 +257,11 @@ class PreparedVersionScheduler(
         val maxBytes = fetchMaxBytes()
         return when {
             maxBytes != null && dao.fetchUsedBytes() + neededBytes > maxBytes -> {
-                "The space for prepared versions is used up. The next one needs up to ${neededBytes.toGb()} GB."
+                "The storage limit for optimized versions is reached. The next one needs up to ${neededBytes.toGb()} GB."
             }
 
             files.fetchFreeSpace() < neededBytes + MIN_FREE_SPACE -> {
-                "There isn't enough space on the disk. The next version needs up to ${neededBytes.toGb()} GB."
+                "The disk is almost full. The next version needs up to ${neededBytes.toGb()} GB."
             }
 
             else -> {

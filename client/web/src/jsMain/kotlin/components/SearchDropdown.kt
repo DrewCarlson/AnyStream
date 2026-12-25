@@ -104,7 +104,7 @@ private fun FailedState(onRetry: () -> Unit) {
         classes("as-search-empty")
         attr("role", "alert")
     }) {
-        Div({ classes("as-search-empty-title") }) { Text("The search didn't work") }
+        Div({ classes("as-search-empty-title") }) { Text("Search failed") }
         Div({ classes("as-search-empty-body") }) { Text("Check your connection and try again.") }
         Button({
             classes("as-btn-secondary")

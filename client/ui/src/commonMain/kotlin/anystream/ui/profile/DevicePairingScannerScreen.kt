@@ -57,7 +57,7 @@ fun DevicePairingScannerScreen(
             )
         } else {
             Text(
-                text = "Scan the code that the other device shows",
+                text = "Scan the code on the other device",
                 style = MaterialTheme.typography.titleSmall,
                 color = Color.White,
                 textAlign = TextAlign.Center,

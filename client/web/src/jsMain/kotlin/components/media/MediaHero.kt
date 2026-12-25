@@ -108,7 +108,7 @@ internal fun MediaHero(
                 if (details.ratings.isNotEmpty() || personalRating?.value != null) MediaRatings(details, personalRating?.value)
                 MediaSummary(details)
                 play?.let { ResumeLine(it) }
-                if (play == null) P({ classes("as-media-availability") }) { Text("There is no file to play in your library.") }
+                if (play == null) P({ classes("as-media-availability") }) { Text("Nothing to play in your library") }
                 Div({ classes("as-media-actions") }) {
                     val linked = moment?.takeIf { isVideo }
                     if (play != null) {
@@ -278,11 +278,11 @@ private fun MoreMenu(
         },
         model.onPlayRandomEpisode?.let { ContextMenuItem.action("Play a random episode", icon = "bi-dice-5", onClick = it) },
         model.onShuffle?.let { ContextMenuItem.action("Shuffle episodes", icon = "bi-shuffle", onClick = it) },
-        onPlayTogether?.let { ContextMenuItem.action("Play on a device or together", icon = "bi-display", onClick = it) },
+        onPlayTogether?.let { ContextMenuItem.action("Play on another device or together", icon = "bi-display", onClick = it) },
     )
     val lists = listOfNotNull(
         model.onMarkPreviousWatched?.let {
-            ContextMenuItem.action("Mark all before this as watched", icon = "bi-check-all", onClick = it)
+            ContextMenuItem.action("Mark earlier episodes as watched", icon = "bi-check-all", onClick = it)
         },
         ContextMenuItem.action("Add to playlist", icon = PLAYLIST_ICON, onClick = model.onAddToPlaylist),
         model.onAddToCollection?.let { ContextMenuItem.action("Add to collection", icon = COLLECTION_ICON, onClick = it) },

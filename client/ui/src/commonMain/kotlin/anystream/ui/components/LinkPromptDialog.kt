@@ -39,11 +39,11 @@ internal fun LinkPromptDialog(prompt: LinkPrompt) {
         text = {
             Text(
                 buildString {
-                    append("The link leads to ${prompt.server}")
+                    append("This link opens ${prompt.server}")
                     if (currentServer != null) {
-                        append(", but you are signed in to $currentServer. If both are the same server, open it here")
+                        append(", but you're signed in to $currentServer. If they're the same server, open it here")
                     }
-                    append(".\n\nOnly sign in to servers that you know.")
+                    append(".\n\nOnly sign in to servers you trust.")
                     if (prompt.downloadCount > 0) append(" Signing out deletes your downloads from this device.")
                 },
             )

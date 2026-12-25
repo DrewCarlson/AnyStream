@@ -100,7 +100,7 @@ class DownloadRemuxerTest :
                 .probeFile(file)
                 .shouldNotBeNull()
                 .runtime.inWholeSeconds shouldBeInRange 19L..21L
-            shouldThrow<PreparedVersionException> { remuxer.remux(file, dir.resolve("3.mp4")) {} }.message shouldContain "Only"
+            shouldThrow<PreparedVersionException> { remuxer.remux(file, dir.resolve("3.mp4")) {} }.message shouldContain "stopped after"
         }
 
         test("problems of the disk are none of the file") {

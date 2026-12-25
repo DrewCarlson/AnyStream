@@ -48,7 +48,7 @@ internal fun LeaveActionRow() {
 
 private val LeaveAction.label: String
     get() = when (this) {
-        LeaveAction.PICTURE_IN_PICTURE -> "Continue in a small window"
-        LeaveAction.SOUND -> "Continue with sound only"
+        LeaveAction.PICTURE_IN_PICTURE -> "Picture-in-picture"
+        LeaveAction.SOUND -> "Keep playing audio"
         LeaveAction.PAUSE -> "Pause"
     }

@@ -81,15 +81,16 @@ class ServerHealth(
                 async {
                     check("FFmpeg", "ffmpeg") {
                         if (previewGenerator.isAvailable()) {
-                            HealthStatus.OK to "Works"
+                            HealthStatus.OK to "Working"
                         } else {
                             HealthStatus.ERROR to
-                                "ffmpeg or ffprobe can't be started from ${config.paths.ffmpeg}. Videos can't be analyzed or converted."
+                                "FFmpeg doesn't start, so videos can't be analyzed or transcoded. " +
+                                "Check ffmpeg and ffprobe in ${config.paths.ffmpeg}."
                         }
                     }
                 },
                 async { checkStorage("Data folder", "data", config.paths.data) },
-                async { checkStorage("Folder for conversions", "transcode", config.paths.transcode) },
+                async { checkStorage("Transcoding folder", "transcode", config.paths.transcode) },
                 async { check("Backups", "backups") { checkBackups() } },
             )
             val folders = if (database.await().status == HealthStatus.OK) checkLibraries() else emptyList()
@@ -99,7 +100,7 @@ class ServerHealth(
     private suspend fun checkDatabase(): HealthCheck =
         check("Database", "database") {
             db.selectOne().awaitFirstOrNull()
-            HealthStatus.OK to "Works"
+            HealthStatus.OK to "Working"
         }
 
     private suspend fun checkStorage(
@@ -113,7 +114,7 @@ class ServerHealth(
             val space = existing.fileStore().usableSpace
             val free = "%.1f GB free in %s".format(Locale.ROOT, space.toDouble() / GIGABYTE, path)
             when {
-                !existing.isWritable() -> HealthStatus.ERROR to "The server can't write to $path"
+                !existing.isWritable() -> HealthStatus.ERROR to "The server can't write to $path. Check the folder's permissions."
                 space < TOO_LITTLE_SPACE -> HealthStatus.ERROR to free
                 space < LITTLE_SPACE -> HealthStatus.WARNING to free
                 else -> HealthStatus.OK to free
@@ -130,16 +131,16 @@ class ServerHealth(
                             val path = fs.getPath(root.filePath)
                             when {
                                 !path.isDirectory() -> {
-                                    HealthStatus.ERROR to "$path is missing. Is its disk connected?"
+                                    HealthStatus.ERROR to "$path is missing. Check that its disk is connected."
                                 }
 
                                 !path.isReadable() -> {
-                                    HealthStatus.ERROR to "The server can't read $path"
+                                    HealthStatus.ERROR to "The server can't read $path. Check the folder's permissions."
                                 }
 
                                 Files.newDirectoryStream(path).use { it.none() } -> {
                                     HealthStatus.WARNING to
-                                        "$path is empty. Is its disk connected?"
+                                        "$path is empty. Check that its disk is connected."
                                 }
 
                                 else -> {
@@ -160,11 +161,11 @@ class ServerHealth(
         val last = state.backups.firstOrNull { it.reason != null && it.createdAt <= now }?.createdAt
         return when {
             state.lastRestore?.problem != null -> {
-                HealthStatus.ERROR to "The database was not restored. ${state.lastRestore?.problem}"
+                HealthStatus.ERROR to "Couldn't restore the database. ${state.lastRestore?.problem}"
             }
 
             !interval.isPositive() -> {
-                HealthStatus.WARNING to "Automatic backups are turned off"
+                HealthStatus.WARNING to "Automatic backups are off"
             }
 
             problem != null -> {
@@ -173,11 +174,11 @@ class ServerHealth(
 
             // The first one is made soon after the server started.
             last == null -> {
-                HealthStatus.OK to "There is no backup yet"
+                HealthStatus.OK to "No backups yet"
             }
 
             now - last > interval * 2 + 1.hours -> {
-                HealthStatus.WARNING to "The newest backup is older than it should be"
+                HealthStatus.WARNING to "The latest backup is out of date"
             }
 
             else -> {

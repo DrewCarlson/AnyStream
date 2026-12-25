@@ -247,8 +247,8 @@ private fun PairingPanel(
         ) {
             Text(
                 text = when {
-                    hasExpired -> "The code has expired"
-                    hasFailed -> "Couldn't load a code"
+                    hasExpired -> "This code has expired"
+                    hasFailed -> "Couldn't get a code"
                     else -> "Scan to sign in"
                 },
                 style = MaterialTheme.typography.titleMedium,
@@ -257,10 +257,10 @@ private fun PairingPanel(
             )
             Text(
                 text = when {
-                    needsServer -> "Enter the address of your server to get a code."
-                    hasExpired -> "Codes are only valid for a short time."
-                    hasFailed -> "Check the connection to the server."
-                    else -> "Open AnyStream on a phone where you are signed in and choose Profile, then Pair a device."
+                    needsServer -> "Enter your server address to get a code."
+                    hasExpired -> "Codes only work for a short time."
+                    hasFailed -> "Check your connection to the server."
+                    else -> "Open AnyStream on a phone where you're signed in, then go to Profile and choose Pair a device."
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

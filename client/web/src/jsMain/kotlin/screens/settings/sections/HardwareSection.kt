@@ -33,6 +33,8 @@ import anystream.models.Permission
 import anystream.models.api.HardwareDeviceStatus
 import anystream.models.api.HardwareFailure
 import anystream.models.api.HardwareStatus
+import anystream.presentation.server.hardwareStepsLabel
+import anystream.presentation.server.videoCodecLabel
 import anystream.screens.settings.SettingsGroup
 import anystream.screens.settings.SettingsSection
 import anystream.screens.settings.SettingsSubheading
@@ -72,25 +74,16 @@ private val SETTINGS = listOf(ENABLED, PREFERRED_DEVICE, MAX_CONVERSIONS, TONE_M
 private const val ALL_CODECS = "all"
 
 /** By the name that ffmpeg has for them, the most common first. */
-private val CODEC_NAMES = mapOf(
-    "h264" to "H.264",
-    "hevc" to "HEVC",
-    "av1" to "AV1",
-    "vp9" to "VP9",
-    "mpeg2video" to "MPEG-2",
-    "vc1" to "VC-1",
-)
-
 private val CODEC_DESCRIPTIONS = mapOf(
     "h264" to "Most videos",
-    "hevc" to "Also called H.265, most videos in 4K",
-    "av1" to "Newer videos from the internet",
-    "vp9" to "Videos from the internet",
-    "mpeg2video" to "DVDs and television",
-    "vc1" to "Some older Blu-rays",
+    "hevc" to "H.265, most 4K videos",
+    "av1" to "Newer web videos",
+    "vp9" to "Web videos",
+    "mpeg2video" to "DVDs and TV recordings",
+    "vc1" to "Some older Blu-ray discs",
 )
 
-/** The hardware that converts videos, for those who configure the server. */
+/** The hardware that transcodes videos, for those who configure the server. */
 @Composable
 fun HardwareSection() {
     val client = LocalAnyStreamClient.current
@@ -98,11 +91,11 @@ fun HardwareSection() {
     val scope = rememberCoroutineScope()
     val permissions by remember { client.user.permissions }.collectAsState(client.user.userPermissions())
     SettingsSection(
-        title = "Graphics hardware",
-        subtitle = "Converts videos much faster than the processor, for devices that can't play the original.",
+        title = "Hardware acceleration",
+        subtitle = "Your graphics card transcodes videos much faster than the CPU.",
     ) {
         if (!Permission.check(Permission.ConfigureSystem, permissions.orEmpty())) {
-            P { Text("You need the permission to configure the server.") }
+            P { Text("You need permission to configure the server.") }
             return@SettingsSection
         }
         val status = rememberLoaded(REFRESH_INTERVAL) { client.admin.getHardware() }
@@ -137,20 +130,20 @@ fun HardwareSection() {
             }
         }
 
-        LoadingState(status, "The state of the hardware couldn't be loaded.")
+        LoadingState(status, "Couldn't load your hardware.")
         status.value?.let { hardware ->
             hardware.summary(isTurnedOn = settings.value?.get(ENABLED) != "false")?.let { P({ attr("role", "status") }) { Text(it) } }
             hardware.devices.forEach { device -> key(device.id) { DeviceCard(device) } }
             SettingsButton(
                 text = if (hardware.isDetecting) "Checking…" else "Check again",
                 isEnabled = hardware.isEnabled && !hardware.isDetecting && !isChanging,
-            ) { change("The hardware couldn't be checked") { client.admin.detectHardware() } }
+            ) { change("Couldn't check your hardware. Try again.") { client.admin.detectHardware() } }
         }
         SettingsGroup("Settings") {
-            LoadingState(settings, "The settings couldn't be loaded.")
+            LoadingState(settings, "Couldn't load your settings.")
             settings.value?.let { values ->
                 HardwareSettings(values, status.value?.devices.orEmpty(), isEnabled = !isChanging) { key, value ->
-                    change("The setting couldn't be saved") { client.settings.update(key, value) }
+                    change("Couldn't save the setting. Try again.") { client.settings.update(key, value) }
                 }
             }
         }
@@ -161,11 +154,11 @@ fun HardwareSection() {
 /** Null when the devices tell everything. */
 internal fun HardwareStatus.summary(isTurnedOn: Boolean): String? =
     when {
-        !isEnabled && isTurnedOn -> "The processor converts all videos, as the configuration of the server turns off the hardware."
-        !isEnabled -> "The processor converts all videos, as the hardware is turned off below."
-        isDetecting -> "Finding out what the hardware can do. This takes up to a minute, videos can be played meanwhile."
-        ffmpegVersion == null -> "FFmpeg can't be started, so nothing can be converted."
-        devices.none { it.isWorking } -> "The processor converts all videos, as no hardware was found that can do it."
+        !isEnabled && isTurnedOn -> "Hardware acceleration is off in the server configuration. Your CPU transcodes all videos."
+        !isEnabled -> "Hardware acceleration is off. Your CPU transcodes all videos."
+        isDetecting -> "Checking your hardware. This can take a minute, and you can keep watching."
+        ffmpegVersion == null -> "FFmpeg didn't start, so videos can't be transcoded. Check the path to FFmpeg."
+        devices.none { it.isWorking } -> "No supported graphics hardware found. Your CPU transcodes all videos."
         else -> null
     }
 
@@ -182,7 +175,7 @@ private fun DeviceCard(device: HardwareDeviceStatus) {
             style { gap(8.px) }
         }) {
             Span({ style { fontWeight(600) } }) { Text(device.name) }
-            if (!device.isWorking) Span({ classes("badge", "text-bg-warning") }) { Text("Doesn't work") }
+            if (!device.isWorking) Span({ classes("badge", "text-bg-warning") }) { Text("Not working") }
         }
         val state = listOfNotNull(
             device.conversionsLabel().takeIf { device.isWorking },
@@ -194,13 +187,13 @@ private fun DeviceCard(device: HardwareDeviceStatus) {
         if (device.isWorking) {
             CodecTable(device.codecRows())
             val (hardware, processor) = OTHER_STEPS.partition { it in device.steps }
-            if (hardware.isNotEmpty()) StepLine("Also does", hardware)
-            if (processor.isNotEmpty()) StepLine("Left to the processor", processor)
+            if (hardware.isNotEmpty()) StepLine("Also handles", hardware)
+            if (processor.isNotEmpty()) StepLine("Handled by the CPU", processor)
         }
         if (device.problems.isNotEmpty()) {
             Div({ classes("mt-3") }) {
                 SettingsButton(
-                    text = if (showsProblems) "Hide what doesn't work" else "What doesn't work (${device.problems.size})",
+                    text = if (showsProblems) "Hide unsupported features" else "Unsupported features (${device.problems.size})",
                 ) { showsProblems = !showsProblems }
             }
             if (showsProblems) ProblemList(device.problems)
@@ -217,7 +210,7 @@ private fun StepLine(
 ) {
     Div({ classes("small") }) {
         Span({ classes("text-secondary") }) { Text("$label: ") }
-        Text(steps.joinToString { it.label })
+        Text(hardwareStepsLabel(steps.toSet()).orEmpty())
     }
 }
 
@@ -245,7 +238,7 @@ private fun CodecTable(rows: List<CodecRow>) {
     Table({ classes("table", "table-sm", "as-codec-table", "mt-3") }) {
         Thead {
             Tr {
-                listOf("Format", "Decodes", "Converts to").forEach { title ->
+                listOf("Codec", "Decoding", "Encoding").forEach { title ->
                     Th({
                         classes("as-setting-hint")
                         attr("scope", "col")
@@ -275,8 +268,8 @@ internal data class CodecRow(
 internal fun HardwareDeviceStatus.codecRows(): List<CodecRow> {
     val decoded = decoders.groupBy({ it.substringBefore(' ') }, { it.substringAfter(' ', missingDelimiterValue = "") })
     val encoded = encoders.map { it.substringBefore('_') }.toSet()
-    return (CODEC_NAMES.keys + decoded.keys).filter { it in decoded || it in encoded }.map { codec ->
-        CodecRow(CODEC_NAMES[codec] ?: codec, decoded[codec]?.let(::decodedLabel), codec in encoded)
+    return (CODEC_DESCRIPTIONS.keys + decoded.keys).filter { it in decoded || it in encoded }.map { codec ->
+        CodecRow(videoCodecLabel(codec), decoded[codec]?.let(::decodedLabel), codec in encoded)
     }
 }
 
@@ -290,30 +283,13 @@ private fun decodedLabel(variants: List<String>): String {
 }
 
 private fun HardwareDeviceStatus.conversionsLabel(): String {
-    val limit = maxConversions?.let { " of at most $it" }.orEmpty()
+    val limit = maxConversions?.let { " of $it max" }.orEmpty()
     return when (running) {
-        0 -> "Converts nothing now"
-        1 -> "Converts 1 video$limit"
-        else -> "Converts $running videos$limit"
+        0 -> "Ready"
+        1 -> "Transcoding 1 video$limit"
+        else -> "Transcoding $running videos$limit"
     }
 }
-
-/** Null when the processor does everything. */
-internal fun hardwareStepsLabel(steps: Set<HardwareStep>): String? =
-    steps
-        .sorted()
-        .joinToString { it.label }
-        .ifEmpty { null }
-
-private val HardwareStep.label: String
-    get() = when (this) {
-        HardwareStep.DECODE -> "decoding"
-        HardwareStep.DEINTERLACE -> "deinterlacing"
-        HardwareStep.SCALE -> "scaling"
-        HardwareStep.TONE_MAP -> "HDR to SDR"
-        HardwareStep.OVERLAY -> "drawing subtitles"
-        HardwareStep.ENCODE -> "encoding"
-    }
 
 @Composable
 private fun HardwareSettings(
@@ -324,8 +300,8 @@ private fun HardwareSettings(
 ) {
     val isOn = values[ENABLED] != "false"
     SettingsToggleRow(
-        label = "Use the graphics hardware",
-        description = "Changes apply to the next video",
+        label = "Use hardware acceleration",
+        description = "Changes apply the next time you play a video",
         checked = isOn,
         isEnabled = isEnabled,
     ) { onChange(ENABLED, "$it") }
@@ -334,44 +310,45 @@ private fun HardwareSettings(
     if (working.size > 1) {
         val preferred = values.getValue(PREFERRED_DEVICE)
         SelectRow(
-            label = "Use first",
-            description = "The others take over when it has too much to do",
-            options = withCurrent(listOf("" to "The one with the least to do") + working.map { it.id to it.name }, preferred),
+            label = "Preferred graphics card",
+            description = "Other cards help when it's busy",
+            options = withCurrent(listOf("" to "Least busy") + working.map { it.id to it.name }, preferred),
             selected = preferred,
             isEnabled = isEnabled,
         ) { onChange(PREFERRED_DEVICE, it) }
     }
     val limit = values.getValue(MAX_CONVERSIONS)
     SelectRow(
-        label = "Videos at once on each graphics card",
-        description = "The processor converts what is more than that",
+        label = "Simultaneous transcodes per graphics card",
+        description = "The CPU transcodes any extra videos",
         options = withCurrent(listOf("0" to "No limit") + listOf(1, 2, 3, 4, 6, 8, 12).map { "$it" to "$it" }, limit),
         selected = limit,
         isEnabled = isEnabled,
     ) { onChange(MAX_CONVERSIONS, it) }
     SettingsToggleRow(
-        label = "Convert HDR with the hardware",
-        description = "Turn it off when colors look wrong, the processor takes longer but is more exact",
+        label = "Hardware tone mapping",
+        description = "Converts HDR to SDR faster than the CPU. Turn this off if colors look wrong.",
         checked = values[TONE_MAPPING] != "false",
         isEnabled = isEnabled,
     ) { onChange(TONE_MAPPING, "$it") }
     if (working.any { device -> device.encoders.any { it.endsWith("_qsv") || it.endsWith("_vaapi") } }) {
         SelectRow(
-            label = "Low power mode of Intel",
-            description = "Another part of the chip, some models only have this one",
-            options = listOf("auto" to "Where it is needed", "on" to "Always", "off" to "Never"),
+            label = "Intel low-power encoding",
+            description = "Some models only support this mode",
+            options = listOf("auto" to "When needed", "on" to "Always", "off" to "Never"),
             selected = values.getValue(LOW_POWER),
             isEnabled = isEnabled,
         ) { onChange(LOW_POWER, it) }
     }
-    val decodable = CODEC_NAMES.keys.filter { codec -> working.any { device -> device.decoders.any { it.substringBefore(' ') == codec } } }
+    val decoded = working.flatMap { device -> device.decoders.map { it.substringBefore(' ') } }
+    val decodable = CODEC_DESCRIPTIONS.keys.filter { it in decoded }
     if (decodable.isEmpty()) return
-    SettingsSubheading("Formats that the hardware decodes")
-    P({ classes("as-setting-hint") }) { Text("Turn off a format that causes errors or a broken picture.") }
+    SettingsSubheading("Hardware decoding")
+    P({ classes("as-setting-hint") }) { Text("Turn off a codec that causes errors or a distorted picture.") }
     val chosen = parseCodecs(values.getValue(DECODED_CODECS))
     decodable.forEach { codec ->
         SettingsToggleRow(
-            label = CODEC_NAMES.getValue(codec),
+            label = videoCodecLabel(codec),
             description = CODEC_DESCRIPTIONS.getValue(codec),
             checked = codec in chosen,
             isEnabled = isEnabled,
@@ -381,7 +358,7 @@ private fun HardwareSettings(
 
 internal fun parseCodecs(value: String): Set<String> =
     if (value.equals(ALL_CODECS, ignoreCase = true)) {
-        CODEC_NAMES.keys
+        CODEC_DESCRIPTIONS.keys
     } else {
         value
             .lowercase()
@@ -391,13 +368,13 @@ internal fun parseCodecs(value: String): Set<String> =
     }
 
 internal fun formatCodecs(codecs: Set<String>): String =
-    CODEC_NAMES.keys.filter { it in codecs }.let { if (it.size == CODEC_NAMES.size) ALL_CODECS else it.joinToString(",") }
+    CODEC_DESCRIPTIONS.keys.filter { it in codecs }.let { if (it.size == CODEC_DESCRIPTIONS.size) ALL_CODECS else it.joinToString(",") }
 
 @Composable
 private fun FailureList(status: HardwareStatus) {
     SettingsSubheading("Recent failures")
     P({ classes("as-setting-hint") }) {
-        Text("These videos went on with less help of the hardware. It is tried again within an hour, or when you check the hardware.")
+        Text("Playback continued with less hardware acceleration. The server tries again within an hour, or when you check your hardware.")
     }
     Ul({
         classes("list-unstyled", "mb-3")
@@ -415,6 +392,6 @@ private fun FailureList(status: HardwareStatus) {
 }
 
 internal fun HardwareFailure.consequence(): String {
-    val steps = hardwareStepsLabel(avoidedSteps) ?: return "The hardware had too many videos at once"
-    return "Not done by this hardware for now: $steps"
+    val steps = hardwareStepsLabel(avoidedSteps) ?: return "The hardware was transcoding too many videos"
+    return "Turned off for now: $steps"
 }

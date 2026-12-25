@@ -77,10 +77,10 @@ internal object PdfFile {
         return try {
             result.get(TIMEOUT_SECONDS, SECONDS)
         } catch (e: TimeoutException) {
-            throw BookException("Reading the PDF took too long", e)
+            throw BookException("The PDF took too long to open", e)
         } catch (e: ExecutionException) {
             throw BookException(
-                if (e.cause is InvalidPasswordException) "The PDF needs a password" else "The PDF is damaged",
+                if (e.cause is InvalidPasswordException) "The PDF is password-protected" else "The PDF is damaged",
                 e.cause,
             )
         } finally {

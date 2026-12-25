@@ -135,8 +135,8 @@ class NewEpisodesTest :
 
         test("an upcoming episode tells where the season starts and ends") {
             upcoming(10).details shouldBe "S1 · E2 · Pilot"
-            upcoming(10).copy(episode = 1, isSeasonStart = true).details shouldBe "S1 · E1 · Pilot · First of the season"
-            upcoming(10).copy(title = "", isSeasonEnd = true).details shouldBe "S1 · E2 · Last of the season"
+            upcoming(10).copy(episode = 1, isSeasonStart = true).details shouldBe "S1 · E1 · Pilot · Season premiere"
+            upcoming(10).copy(title = "", isSeasonEnd = true).details shouldBe "S1 · E2 · Season finale"
         }
 
         test("nothing is marked when nothing is new") {
@@ -173,7 +173,7 @@ class NewEpisodesTest :
                 models
                     .awaitModel<NewEpisodesScreenModel> { it.failure != null }
                     .failure
-                    .shouldNotBeNull() shouldContain "doesn't know"
+                    .shouldNotBeNull() shouldContain "Update your server"
             }
         }
 

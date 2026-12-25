@@ -95,8 +95,8 @@ fun produceProblemForm(
                 try {
                     when (client.problems.report(report)) {
                         ReportProblemResult.SENT -> null
-                        ReportProblemResult.TOO_MANY -> "You have reported a lot today. Try again tomorrow."
-                        ReportProblemResult.NOT_FOUND -> "The server doesn't take reports about this title. It may be too old."
+                        ReportProblemResult.TOO_MANY -> "You've reached today's limit for reports. Try again tomorrow."
+                        ReportProblemResult.NOT_FOUND -> "You can't report this title. Your server may need an update."
                     }
                 } catch (_: Throwable) {
                     "Couldn't send the report. Check your connection and try again."

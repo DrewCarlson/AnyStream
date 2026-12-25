@@ -103,6 +103,6 @@ internal fun CoroutineScope.launchDownloadTask(
         onError(e.message)
     } catch (e: Exception) {
         println("[downloads] failed: $e")
-        onError("Something went wrong on this device.")
+        onError("Something went wrong on this device. Try again.")
     }
 }

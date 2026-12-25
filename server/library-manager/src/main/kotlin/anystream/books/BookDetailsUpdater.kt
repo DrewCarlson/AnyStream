@@ -112,7 +112,9 @@ class BookDetailsUpdater(
     private suspend fun updateAuthor(authorId: String): Boolean {
         val now = Clock.System.now()
         val known = dao.findAuthor(authorId)
-        if (known != null && known.loadedAt > now - AUTHOR_AGAIN_AFTER) return true
+        // The picture is deleted while the author has no book.
+        val isComplete = known?.pictureId?.let { authorImages.find(authorId, it) != null } ?: true
+        if (known != null && isComplete && known.loadedAt > now - AUTHOR_AGAIN_AFTER) return true
         val author = openLibrary.getAuthor(authorId) ?: return known != null
         val pictureId = author.pictureId?.takeIf { id ->
             authorImages.find(authorId, id) != null ||

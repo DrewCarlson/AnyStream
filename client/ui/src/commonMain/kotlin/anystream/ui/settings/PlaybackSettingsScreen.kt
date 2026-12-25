@@ -32,9 +32,10 @@ import anystream.presentation.player.CinemaSettings
 import anystream.presentation.settings.PlaybackSettingsScreenModel
 import anystream.ui.components.ScreenHeader
 import anystream.ui.theme.Space
+import anystream.ui.util.bottomInset
 import anystream.ui.util.listWidth
 
-private val audioLanguages = listOf(null to "Default of the file") + KNOWN_LANGUAGES.toList()
+private val audioLanguages = listOf(null to "File default") + KNOWN_LANGUAGES.toList()
 
 /**
  * [deviceSettings] are stored on this device, so they don't depend on the server like the language. There are no
@@ -52,7 +53,7 @@ internal fun PlaybackSettingsScreen(
 ) {
     SettingsScreen("Playback", onBackClick, modifier) {
         if (deviceSettings != null) SettingsGroup("On this device", content = deviceSettings)
-        SettingsGroup("Audio", description = "On all your devices. What you choose in the player is remembered for each title.") {
+        SettingsGroup("Audio", description = "On all your devices. Choices you make in the player are saved for each title.") {
             TrackRows(model, count = 1) { loaded ->
                 ChoiceRow(
                     label = "Language",
@@ -73,7 +74,7 @@ internal fun PlaybackSettingsScreen(
 @Composable
 internal fun SettingsScreen(
     title: String,
-    onBackClick: () -> Unit,
+    onBackClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -84,6 +85,7 @@ internal fun SettingsScreen(
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
                 .listWidth()
+                .bottomInset()
                 .padding(bottom = Space.l),
             content = content,
         )

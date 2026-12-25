@@ -110,9 +110,9 @@ class OpenApiIntegrationTest :
                 operation("/api/home", "get").logins() shouldBe listOf("bearerKey", "apiKey", "device")
                 val stats = operation("/api/admin/stats", "get").text("description").orEmpty()
                 stats shouldContain "ConfigureSystem"
-                stats.contains("only read") shouldBe false
-                operation("/api/library/{libraryId}/scan", "get").text("description").orEmpty() shouldContain "only read"
-                operation("/api/watchlist/{metadataId}", "put").text("description").orEmpty() shouldContain "only read"
+                stats.contains("read-only") shouldBe false
+                operation("/api/library/{libraryId}/scan", "get").text("description").orEmpty() shouldContain "read-only"
+                operation("/api/watchlist/{metadataId}", "put").text("description").orEmpty() shouldContain "read-only"
                 operation("/api/library/{libraryId}", "get").parameters() shouldContainAll listOf("libraryId", "offset", "genre")
                 operation("/api/image/{imageKey}/{imageType}.jpg", "get").parameters() shouldContain "imageType"
 

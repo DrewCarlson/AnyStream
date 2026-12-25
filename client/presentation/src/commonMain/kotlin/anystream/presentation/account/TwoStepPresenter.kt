@@ -88,7 +88,7 @@ internal fun twoStepModel(client: TwoStepApiClient): TwoStepModel {
         } catch (e: CancellationException) {
             throw e
         } catch (_: Throwable) {
-            error = "Two-step login could not be changed."
+            error = "Couldn't update two-step login. Try again."
         }
     }
 

@@ -232,12 +232,12 @@ class TelevisionTest :
                 }
 
                 screen.press(Key.DirectionUp)
-                screen.focused shouldBe "Reset to default"
+                screen.focused shouldBe "Restore defaults"
                 // It keeps the focus when there is nothing left to reset.
                 repeat(2) {
                     screen.press(Key.DirectionCenter)
                     rows shouldBe usualRows
-                    screen.focused shouldBe "Reset to default"
+                    screen.focused shouldBe "Restore defaults"
                 }
             }
         }
@@ -368,7 +368,7 @@ class TelevisionTest :
                 onStartOver = { restarts++ },
                 keepEpisodes = KeepEpisodesModel(count = 0, onSelect = { kept += it }),
                 download = DownloadActionModel("Download", isStarted = false, isComplete = false, onClick = {}),
-                menuOptions = listOf(MenuOptionModel("Prepare versions", MenuOptionIcon.VERSIONS) { prepared += "versions" }),
+                menuOptions = listOf(MenuOptionModel("Create optimized versions", MenuOptionIcon.VERSIONS) { prepared += "versions" }),
             )
             ScreenFixture { MediaScreen(model, {}, {}, {}, {}) }.use { screen ->
                 screen.names shouldNotContain "Start over"
@@ -384,7 +384,7 @@ class TelevisionTest :
                 screen.focused shouldBe "More"
 
                 screen.press(Key.DirectionCenter)
-                screen.moveTo("Prepare versions", Key.DirectionDown)
+                screen.moveTo("Create optimized versions", Key.DirectionDown)
                 screen.press(Key.DirectionCenter)
                 prepared shouldBe listOf("versions")
 
@@ -745,7 +745,7 @@ class TelevisionTest :
             var model by mutableStateOf(LoginScreenModel(supportsPairing = true))
             login { model }.use { screen ->
                 screen.focused shouldBe "Server address"
-                screen.names shouldContain "Enter the address of your server to get a code."
+                screen.names shouldContain "Enter your server address to get a code."
 
                 model = loginModel.copy(pairingCode = "code")
                 // It is created in the background.
@@ -765,7 +765,7 @@ class TelevisionTest :
         test("an expired code can be replaced with the remote") {
             var restarts = 0
             login { loginModel.copy(pairingExpired = true, onRestartPairing = { restarts++ }) }.use { screen ->
-                screen.names shouldContain "The code has expired"
+                screen.names shouldContain "This code has expired"
                 screen.press(Key.DirectionLeft)
                 screen.focused shouldBe "New code"
                 screen.press(Key.DirectionCenter)
@@ -856,8 +856,8 @@ class TelevisionTest :
         test("login tells when no code could be loaded") {
             var restarts = 0
             login { loginModel.copy(pairingFailed = true, onRestartPairing = { restarts++ }) }.use { screen ->
-                screen.names shouldContain "Couldn't load a code"
-                screen.names shouldNotContain "The code has expired"
+                screen.names shouldContain "Couldn't get a code"
+                screen.names shouldNotContain "This code has expired"
                 screen.press(Key.DirectionLeft)
                 screen.focused shouldBe "Try again"
                 screen.press(Key.DirectionCenter)
@@ -966,7 +966,7 @@ class TelevisionTest :
                     screen.advance(1.seconds)
                     screen.names shouldContain "AAAA-BBBB\nCCCC-DDDD"
                     screen.press(Key.DirectionDown)
-                    screen.focused shouldBe "I have saved them"
+                    screen.focused shouldBe "I've saved them"
                     screen.press(Key.DirectionCenter)
                     isSaved shouldBe true
                 }
@@ -1110,7 +1110,7 @@ class TelevisionTest :
                 screen.press(Key.DirectionCenter)
                 model.problemForm?.type shouldBe ProblemType.SOUND
                 screen.press(Key.DirectionDown, times = ProblemType.entries.size - 1)
-                screen.focused shouldBe "What is wrong?"
+                screen.focused shouldBe "What's wrong?"
                 screen.press(Key.DirectionDown)
                 if (screen.focused == "Cancel") screen.press(Key.DirectionRight)
                 screen.focused shouldBe "Send"

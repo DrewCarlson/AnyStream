@@ -22,6 +22,7 @@ import anystream.components.MediaShelf
 import anystream.components.PosterImage
 import anystream.components.WatchedOverlay
 import anystream.components.activity.BiIcon
+import anystream.components.media.count
 import anystream.components.wideImages
 import anystream.presentation.media.MediaCardModel
 import anystream.presentation.player.NEXT_EPISODE_COUNTDOWN
@@ -67,11 +68,11 @@ internal fun UpNextScreen(
                         classes("as-up-next-time")
                         // Screen readers would read every second.
                         attr("aria-hidden", "true")
-                    }) { Text(if (secondsLeft == null) "Starts at the end" else "Starts in $secondsLeft seconds") }
+                    }) { Text(if (secondsLeft == null) "Starts when this ends" else "Starts in ${count(secondsLeft, "second")}") }
                     Div({
                         classes("visually-hidden")
                         attr("role", "status")
-                    }) { Text("$title starts ${if (secondsLeft == null) "at the end" else "in $NEXT_EPISODE_COUNTDOWN seconds"}") }
+                    }) { Text("$title starts ${if (secondsLeft == null) "when this ends" else "in $NEXT_EPISODE_COUNTDOWN seconds"}") }
                 }
                 Button({
                     classes("as-btn-primary")

@@ -46,13 +46,13 @@ import anystream.ui.components.EmptyState
 import anystream.ui.components.ErrorState
 import anystream.ui.components.ScreenHeader
 import anystream.ui.components.StatusScreen
-import anystream.ui.components.navigationBarHeight
 import anystream.ui.settings.RetryMessage
 import anystream.ui.settings.SettingsMessage
 import anystream.ui.theme.Corners
 import anystream.ui.theme.Space
 import anystream.ui.util.keepsFocus
 import anystream.ui.util.listWidth
+import anystream.ui.util.navigationBarHeight
 import anystream.ui.util.scrollsWithKeys
 
 @Composable
@@ -69,7 +69,7 @@ internal fun ProblemReportsScreen(
         when {
             reports == null && failure != null -> ErrorState(failure, model.onRetry)
             reports == null -> StatusScreen()
-            reports.isEmpty() -> EmptyState("Report a problem on the page of a title or in the player.", Icons.Rounded.Flag)
+            reports.isEmpty() -> EmptyState("No reports yet. Report a problem from a title's page or the player.", Icons.Rounded.Flag)
             else -> ReportList(model, reports, onMediaClick)
         }
     }

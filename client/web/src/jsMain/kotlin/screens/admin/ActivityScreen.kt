@@ -124,7 +124,7 @@ private fun ActivityHome(
             if (canManage) {
                 StorageScreen()
             } else {
-                EmptyState("bi-lock", "You can't see the storage", "Ask an administrator for the permission to manage libraries.")
+                EmptyState("bi-lock", "You don't have access to storage", "Ask an administrator for permission to manage libraries.")
             }
         }
     }
