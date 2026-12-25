@@ -20,6 +20,7 @@ package anystream.ui.video
 import anystream.models.PlaybackMethod
 import anystream.models.PlaybackSource
 import anystream.models.SubtitleTrack
+import kotlinx.cinterop.readValue
 import platform.AVFAudio.AVAudioSessionInterruptionOptionShouldResume
 import platform.AVFAudio.AVAudioSessionInterruptionTypeBegan
 import platform.AVFAudio.AVAudioSessionInterruptionTypeEnded
@@ -29,6 +30,7 @@ import platform.AVFoundation.AVFoundationErrorDomain
 import platform.AVFoundation.AVMediaTypeAudio
 import platform.AVFoundation.AVMediaTypeVideo
 import platform.CoreMedia.CMTimeGetSeconds
+import platform.CoreMedia.kCMTimeInvalid
 import platform.Foundation.NSError
 import platform.Foundation.NSOSStatusErrorDomain
 import platform.Foundation.NSURLErrorDomain
@@ -106,6 +108,16 @@ class AvPlayerSupportTest {
         assertFalse(playerError(AVErrorUnknown).isUnplayable())
         assertFalse(playerError(AVErrorFileFailedToParse, connectionLost).isUnplayable())
         assertFalse(connectionLost.isUnplayable())
+    }
+
+    @Test
+    fun knowsWhetherItIsAtTheStart() {
+        assertTrue(isNear(10.seconds, 10.seconds.toCMTime()))
+        assertTrue(isNear(10.seconds, 9_700.milliseconds.toCMTime()))
+        assertFalse(isNear(10.seconds, 10_600.milliseconds.toCMTime()))
+        assertFalse(isNear(10.seconds, ZERO.toCMTime()))
+        // The player doesn't know its position yet.
+        assertFalse(isNear(10.seconds, kCMTimeInvalid.readValue()))
     }
 
     @Test

@@ -408,7 +408,7 @@ internal class MusicPlayer(
         player.pause()
         element.setSpeed(speed)
         sessionJob = scope.launch {
-            val newSession = openSession(track, attempts, replaces = replaces)
+            val newSession = openSession(track, attempts, replaces = replaces, startPosition = startAt)
             session = newSession
             launch {
                 val failure = newSession.failure.filterNotNull().first()
@@ -437,6 +437,7 @@ internal class MusicPlayer(
         attempts: PlaybackAttempts,
         replaces: String? = null,
         follows: String? = null,
+        startPosition: Duration? = null,
     ): PlaybackSessionHandle =
         client.stream.playbackSession(
             scope = this,
@@ -447,6 +448,7 @@ internal class MusicPlayer(
             quality = client.playbackPreferences.maxQuality,
             audioMode = AudioMode.NIGHT.takeIf { client.playbackPreferences.isNightModeOn },
             follows = follows,
+            startPosition = startPosition,
         )
 
     /** Has to be called regularly, loads the next track shortly before the end of the current one. */

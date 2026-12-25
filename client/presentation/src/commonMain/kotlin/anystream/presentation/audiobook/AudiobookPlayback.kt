@@ -21,10 +21,10 @@ import anystream.models.api.AudiobookResponse
 import anystream.models.api.MAX_AUDIOBOOK_SPEED
 import anystream.models.api.MIN_AUDIOBOOK_SPEED
 import anystream.models.api.MusicTrack
+import anystream.models.rewindAfterBreak
 import anystream.presentation.music.MusicQueue
 import anystream.presentation.player.SleepTime
 import anystream.presentation.player.SleepTimer
-import anystream.presentation.player.rewindAfterBreak
 import kotlin.math.roundToInt
 import kotlin.time.Clock
 import kotlin.time.Duration

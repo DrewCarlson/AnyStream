@@ -18,6 +18,7 @@
 package anystream.models
 
 import kotlinx.serialization.Serializable
+import kotlin.time.Duration
 
 /** The first message of a player after it is authorized. */
 @Serializable
@@ -60,4 +61,9 @@ data class PlaybackRequest(
      */
     @Serializable(with = StreamFormatSerializer::class)
     val streamFormat: StreamFormat? = null,
+    /**
+     * Where the player starts when it doesn't continue at the stored position. Only tells what to convert first,
+     * older servers ignore it.
+     */
+    val startPosition: Duration? = null,
 )

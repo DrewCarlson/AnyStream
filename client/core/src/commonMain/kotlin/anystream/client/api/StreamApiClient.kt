@@ -126,6 +126,7 @@ class StreamApiClient(
      * @param bandwidth see [PlaybackRequest.bandwidth].
      * @param follows see [PlaybackRequest.follows].
      * @param streamFormat see [PlaybackRequest.streamFormat].
+     * @param startPosition see [PlaybackRequest.startPosition].
      */
     fun playbackSession(
         scope: CoroutineScope,
@@ -141,6 +142,7 @@ class StreamApiClient(
         bandwidth: Int? = null,
         follows: String? = null,
         streamFormat: StreamFormat? = null,
+        startPosition: Duration? = null,
     ): PlaybackSessionHandle {
         val initialState = CompletableDeferred<PlaybackState>()
         val source = CompletableDeferred<PlaybackSource>()
@@ -159,7 +161,13 @@ class StreamApiClient(
             }
             try {
                 val request = createRequest(capabilities(), replaces, failedMethod, tracks, quality, audioMode, streamsSubtitles)
-                    .copy(adaptsQuality = adaptsQuality, bandwidth = bandwidth, follows = follows, streamFormat = streamFormat)
+                    .copy(
+                        adaptsQuality = adaptsQuality,
+                        bandwidth = bandwidth,
+                        follows = follows,
+                        streamFormat = streamFormat,
+                        startPosition = startPosition,
+                    )
                 core.http.wss(path = "/api/ws/stream/${mediaLinkId.value}/state") {
                     send(core.sessionManager.fetchToken()!!)
                     sendSerialized(request)

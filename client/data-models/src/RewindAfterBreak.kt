@@ -15,7 +15,7 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
-package anystream.presentation.player
+package anystream.models
 
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.ZERO
@@ -26,6 +26,7 @@ import kotlin.time.Instant
 
 /**
  * Where to continue what was stopped at [position], a little earlier after a break to get back into it.
+ * The server starts to convert at the same place.
  *
  * @param updatedAt when it was stopped.
  */

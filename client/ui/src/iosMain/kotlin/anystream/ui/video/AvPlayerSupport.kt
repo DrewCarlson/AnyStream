@@ -24,6 +24,7 @@ import platform.AVFAudio.AVAudioSessionInterruptionOptionShouldResume
 import platform.AVFAudio.AVAudioSessionInterruptionTypeBegan
 import platform.AVFoundation.*
 import platform.CoreMedia.CMTime
+import platform.CoreMedia.CMTimeGetSeconds
 import platform.CoreMedia.CMTimeMakeWithSeconds
 import platform.Foundation.NSError
 import platform.Foundation.NSOSStatusErrorDomain
@@ -33,6 +34,7 @@ import platform.VideoToolbox.kVTCouldNotFindVideoDecoderErr
 import platform.VideoToolbox.kVTVideoDecoderBadDataErr
 import platform.VideoToolbox.kVTVideoDecoderMalfunctionErr
 import platform.VideoToolbox.kVTVideoDecoderUnsupportedDataFormatErr
+import kotlin.math.abs
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.ZERO
 import kotlin.time.Duration.Companion.seconds
@@ -98,6 +100,14 @@ internal fun NSError.isUnplayable(): Boolean {
 private const val TIMESCALE = 600
 
 internal fun Duration.toCMTime(): CValue<CMTime> = CMTimeMakeWithSeconds(toDouble(SECONDS), TIMESCALE)
+
+private const val START_TOLERANCE_SECONDS = 0.5
+
+/** Whether a player at [time] is at [position] already, or close enough to it. */
+internal fun isNear(
+    position: Duration,
+    time: CValue<CMTime>,
+): Boolean = abs(CMTimeGetSeconds(time) - position.toDouble(SECONDS)) <= START_TOLERANCE_SECONDS
 
 /** The position isn't enough to know the end, the player can be paused shortly before it, too. */
 internal class EndDetector {

@@ -218,6 +218,25 @@ class PlayerScreenTest {
         }
 
     @Test
+    fun thePicturesForSeekingWaitForTheVideo() =
+        runTest {
+            source = source.copy(previewsUrl = "/api/image/previews/link")
+            connectPlayer()
+            composition = renderComposable(root) {
+                FakeApp(server.client, FakeRouter()) { PlayerScreen(MediaLinkId("link")) }
+            }
+            // There is no file, which would end the attempt.
+            root.addEventListener("error", { it.stopImmediatePropagation() }, true)
+            waitUntil { plays > 0 }
+            settle()
+            val request = "GET /api/image/previews/link"
+            assertTrue(request !in server.requests)
+            root.querySelector("video")!!.dispatchEvent(Event("canplay"))
+            waitUntil { request in server.requests }
+            assertTrue(request in server.requests)
+        }
+
+    @Test
     fun keysMoveTheSubtitlesOfThisFile() =
         runTest {
             source = source.copy(subtitleTracks = listOf(SubtitleTrack("text", "subrip")), subtitleTrack = "text")

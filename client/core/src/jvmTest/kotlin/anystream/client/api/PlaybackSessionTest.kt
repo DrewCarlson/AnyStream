@@ -71,6 +71,7 @@ import java.util.Base64
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import io.ktor.client.plugins.websocket.WebSockets as ClientWebSockets
 import io.ktor.server.websocket.WebSockets as ServerWebSockets
@@ -234,6 +235,7 @@ class PlaybackSessionTest :
                 audioMode = AudioMode.NIGHT,
                 streamsSubtitles = true,
                 streamFormat = StreamFormat.HLS,
+                startPosition = 7.minutes,
             ) { handle, _ ->
                 requests.receive() shouldBe
                     PlaybackRequest(
@@ -247,6 +249,7 @@ class PlaybackSessionTest :
                         burnsSubtitles = true,
                         streamsSubtitles = true,
                         streamFormat = StreamFormat.HLS,
+                        startPosition = 7.minutes,
                     )
                 handle.initialPlaybackState.await()
                 handle.token shouldBe "token"
@@ -368,6 +371,7 @@ private suspend fun withSession(
     audioMode: AudioMode? = null,
     streamsSubtitles: Boolean = false,
     streamFormat: StreamFormat? = null,
+    startPosition: Duration? = null,
     block: suspend (PlaybackSessionHandle, CoroutineScope) -> Unit,
 ) = testApplication {
     application {
@@ -395,6 +399,7 @@ private suspend fun withSession(
                 audioMode = audioMode,
                 streamsSubtitles = streamsSubtitles,
                 streamFormat = streamFormat,
+                startPosition = startPosition,
             )
             block(handle, scope)
         }

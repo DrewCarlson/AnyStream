@@ -52,6 +52,9 @@ import kotlin.time.Duration.Companion.seconds
 /** Leaves some room, as the measured bandwidth changes. */
 private const val BANDWIDTH_SHARE = 0.7
 
+/** In milliseconds, short because the start waits for it. */
+private const val STATUS_INTERVAL = 50L
+
 /** How long the position may advance without picture or sound. */
 private val CONFIRMATION_TIMEOUT = 5.seconds
 
@@ -196,10 +199,10 @@ class AvPlayerHandle(
     ) {
         pendingSeek = null
         end.reset()
-        var item = openItem(source.masterUrl ?: source.url, source)
+        var item = openItem(source.masterUrl ?: source.url, source, startPosition)
         if (source.masterUrl != null && item.status == AVPlayerItemStatusFailed) {
             println("[player] the stream can't be played with subtitles: ${item.error}")
-            item = openItem(source.url, source)
+            item = openItem(source.url, source, startPosition)
         }
         if (item.status == AVPlayerItemStatusReadyToPlay) {
             if (source.method == PlaybackMethod.DIRECT && !source.canPlay(item.playerTracks())) {
@@ -208,7 +211,8 @@ class AvPlayerHandle(
             }
             item.disableExtraAudio(source)
             if (source.method == PlaybackMethod.DIRECT) item.hideEmbeddedSubtitles()
-            if (startPosition > ZERO) item.seekToStart(startPosition)
+            // Another exact seek could load everything again.
+            if (startPosition > ZERO && !isNear(startPosition, item.currentTime())) item.seekToStart(startPosition)
         }
         startItem(source, item)
     }
@@ -264,8 +268,14 @@ class AvPlayerHandle(
     private suspend fun openItem(
         url: String,
         source: PlaybackSource,
+        startPosition: Duration,
     ): AVPlayerItem {
         val item = createItem(url)
+        // Otherwise streams are loaded from their beginning first. It can't tell when it is done before the item is ready.
+        if (startPosition > ZERO) {
+            val zero = kCMTimeZero.readValue()
+            item.seekToTime(startPosition.toCMTime(), zero, zero, completionHandler = null)
+        }
         // The server lists the quality first that it has prepared.
         if (source.adaptsQuality) item.startsOnFirstEligibleVariant = true
         player.replaceCurrentItemWithPlayerItem(item)
@@ -277,7 +287,7 @@ class AvPlayerHandle(
 
     private suspend fun AVPlayerItem.awaitStatus() {
         while (status == AVPlayerItemStatusUnknown) {
-            delay(PLAYER_STATE_UPDATE_INTERVAL)
+            delay(STATUS_INTERVAL)
         }
     }
 

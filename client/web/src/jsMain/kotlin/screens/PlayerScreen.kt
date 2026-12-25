@@ -41,6 +41,7 @@ import anystream.models.PlaybackSource
 import anystream.models.UserListId
 import anystream.models.api.toPlayedItem
 import anystream.models.findCreditsStart
+import anystream.models.rewindAfterBreak
 import anystream.playFromPlaylist
 import anystream.playerMediaLinkId
 import anystream.playerPlaylist
@@ -57,7 +58,6 @@ import anystream.presentation.player.delayLabel
 import anystream.presentation.player.findAdjacentEpisodes
 import anystream.presentation.player.findAdjacentTitles
 import anystream.presentation.player.findContinueWatching
-import anystream.presentation.player.rewindAfterBreak
 import anystream.presentation.player.skipTarget
 import anystream.presentation.player.upNextCards
 import anystream.presentation.problem.ProblemTarget
@@ -73,8 +73,10 @@ import anystream.util.SEEK_STEP
 import anystream.util.adaptiveStreamOptions
 import anystream.util.copyText
 import anystream.util.findStreamBandwidth
+import anystream.util.loadFrom
 import anystream.util.measureBandwidth
 import anystream.util.momentLink
+import anystream.util.moveTo
 import anystream.util.playerShortcut
 import anystream.util.rememberBandwidth
 import anystream.util.toKeyTarget
@@ -446,6 +448,8 @@ private fun Player(
     var hasEnded by remember { mutableStateOf(false) }
     // For more of the video.
     var isLoading by remember { mutableStateOf(true) }
+    // Stays true once enough was there to start.
+    var isLoaded by remember { mutableStateOf(false) }
     val mediaItem by produceState<MediaItem?>(null, playlistId) {
         val response = try {
             client.library.findMediaLink(mediaLinkId)
@@ -479,7 +483,8 @@ private fun Player(
     }
     var hasStarted by remember { mutableStateOf(false) }
     var check by remember { mutableStateOf<PlaybackCheck?>(null) }
-    var startPosition by remember { mutableStateOf(ZERO) }
+    // Null until the server has answered.
+    var startPosition by remember { mutableStateOf<Duration?>(null) }
     var source by remember { mutableStateOf<PlaybackSource?>(null) }
     var lastPosition by remember { mutableStateOf<Duration?>(null) }
     var pictureSize by remember { mutableStateOf(0 to 0) }
@@ -570,6 +575,7 @@ private fun Player(
             audioMode = AudioMode.NIGHT.takeIf { client.playbackPreferences.isNightModeOn },
             adaptsQuality = client.playbackPreferences.isQualityAutomatic,
             bandwidth = findStreamBandwidth(),
+            startPosition = resumePosition,
         )
         sessionHandle = session
         launch {
@@ -583,7 +589,7 @@ private fun Player(
         try {
             val state = session.initialPlaybackState.await()
             val newSource = session.source.await()
-            startPosition = when {
+            val start = when {
                 resumePosition != null -> resumePosition
 
                 // The others are at the same position.
@@ -591,8 +597,9 @@ private fun Player(
 
                 else -> rewindAfterBreak(state.position, state.updatedAt, Clock.System.now())
             }
-            if (attempts.begin(newSource, startPosition)) {
-                tracks.begin(mediaLinkId, session.token, newSource) { lastPosition ?: startPosition }
+            startPosition = start
+            if (attempts.begin(newSource, start)) {
+                tracks.begin(mediaLinkId, session.token, newSource) { lastPosition ?: start }
                 onQualityChange(QualityState(newSource))
                 onNightModeChange(newSource.isNightModeOn)
                 check = PlaybackCheck(newSource)
@@ -651,7 +658,10 @@ private fun Player(
         onReportProblem(lastPosition)
     }
     val previews by produceState<SeekPreviews?>(null, source?.previewsUrl) {
-        value = source?.previewsUrl?.let { client.stream.getPreviews(it) }
+        val url = source?.previewsUrl ?: return@produceState
+        // Until then the video needs the connection for itself.
+        snapshotFlow { isLoaded || seeker.target != null }.first { it }
+        value = client.stream.getPreviews(url)
     }
     val chapters = remember(source) { source?.markers.orEmpty().filter { it.type == MediaMarkerType.CHAPTER } }
     val seekBar = @Composable {
@@ -754,10 +764,21 @@ private fun Player(
                     true
                 }
                 var hasPicture = false
+                // Some browsers could forget it with the new source.
+                element.onloadstart = {
+                    startPosition?.let(element::loadFrom)
+                    true
+                }
                 element.onloadedmetadata = {
                     element.awaitFrame { hasPicture = true }
-                    element.currentTime = startPosition.toDouble(SECONDS)
-                    lastPosition = startPosition
+                    val start = startPosition ?: ZERO
+                    element.moveTo(start)
+                    lastPosition = start
+                    true
+                }
+                element.onloadeddata = {
+                    // Not all browsers load more than the first picture then.
+                    if (element.paused) isLoaded = true
                     true
                 }
                 element.onresize = {
@@ -808,6 +829,7 @@ private fun Player(
                 }
                 element.oncanplay = {
                     isLoading = false
+                    isLoaded = true
                     true
                 }
                 element.onplaying = {
@@ -830,7 +852,9 @@ private fun Player(
                     player = null
                     videoElement = null
                     element.ontimeupdate = null
+                    element.onloadstart = null
                     element.onloadedmetadata = null
+                    element.onloadeddata = null
                     element.ondurationchange = null
                     element.onresize = null
                     element.onwaiting = null
@@ -848,6 +872,8 @@ private fun Player(
             LaunchedEffect(source, player) {
                 source?.also { source ->
                     player?.src(source.toVjsSource())
+                    // video.js would keep it until the start of the stream has loaded.
+                    startPosition?.let { videoElement?.loadFrom(it) }
                     if (playWhenReady) player?.play()
                 }
             }
@@ -858,7 +884,7 @@ private fun Player(
         sessionHandle?.close()
         // Nothing was paused by the user when it didn't start or has failed.
         val isPlaying = errorMessage != null || if (source == null) playWhenReady else player?.paused() == false
-        onChoiceChange(newAttempts, seeker.target ?: lastPosition, sessionHandle?.token, isPlaying)
+        onChoiceChange(newAttempts, seeker.target ?: lastPosition ?: startPosition, sessionHandle?.token, isPlaying)
     }
     LaunchedEffect(Unit) {
         snapshotFlow { GoogleCast.isConnected }.first { it }
@@ -1134,7 +1160,7 @@ private fun Player(
             onOpenSettings = { openMenu = PlayerMenu.SETTINGS }
                 .takeIf { (trackState.hasChoice || quality.hasChoice || isNightModeOn != null) && !isInMiniMode },
             onReportProblem = reportProblem.takeUnless { isInMiniMode },
-            onRetry = { onRetry(lastPosition, sessionHandle?.token) },
+            onRetry = { onRetry(lastPosition ?: startPosition, sessionHandle?.token) },
             onClose = { playerMediaLinkId.value = null },
         )
     }

@@ -193,6 +193,7 @@ internal fun CastPlayer(
             audioMode = AudioMode.NIGHT.takeIf { client.playbackPreferences.isNightModeOn },
             streamsSubtitles = true,
             adaptsQuality = client.playbackPreferences.isQualityAutomatic,
+            startPosition = resumePosition,
         )
         sessionHandle = session
         launch {

@@ -36,8 +36,8 @@ import anystream.models.SubtitleCue
 import anystream.models.SubtitleTrack
 import anystream.models.TrackChoice
 import anystream.models.VideoQuality
+import anystream.models.rewindAfterBreak
 import anystream.presentation.music.NEXT_TRACK_LEAD
-import anystream.presentation.player.rewindAfterBreak
 import anystream.ui.util.MobileData
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.BufferOverflow
@@ -494,6 +494,7 @@ abstract class BasePlayerHandle(
             replaces = lastToken,
             streamsSubtitles = streamsSubtitles,
             skipsDownload = skipsDownload,
+            startPosition = resumeAt,
         )
         session = newSession
         sessionJob = scope.launch {
@@ -539,6 +540,7 @@ abstract class BasePlayerHandle(
         follows: String? = null,
         streamsSubtitles: Boolean = false,
         skipsDownload: Boolean = false,
+        startPosition: Duration? = null,
     ): PlaybackSessionHandle {
         // The server can convert a file that couldn't be played.
         val offlineSession = downloads
@@ -558,6 +560,7 @@ abstract class BasePlayerHandle(
             adaptsQuality = client.playbackPreferences.isQualityAutomatic,
             bandwidth = findBandwidth(),
             follows = follows,
+            startPosition = startPosition,
         )
     }
 
@@ -631,7 +634,11 @@ abstract class BasePlayerHandle(
     private fun showPreviews(url: String) {
         if (_previewsFlow.value != null) return
         previewsJob?.cancel()
-        previewsJob = scope.launch { _previewsFlow.value = client.stream.getPreviews(url) }
+        previewsJob = scope.launch {
+            // Until then the video needs the connection for itself.
+            merge<Any>(stateFlow.filter { it == PlayerHandle.State.READY }, _userSeeks).first()
+            _previewsFlow.value = client.stream.getPreviews(url)
+        }
     }
 
     private fun endSession() {

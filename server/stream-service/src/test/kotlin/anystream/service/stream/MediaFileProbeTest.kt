@@ -186,6 +186,42 @@ class MediaFileProbeTest :
                 ?.run { index to position } shouldBe (1 to 0)
         }
 
+        test("a file is only analyzed again after it was replaced") {
+            var runs = 0
+            val mediaFileProbe = MediaFileProbe {
+                runs += 1
+                FFprobe.atPath(FFMPEG_DIR)
+            }
+            val file = dir.resolve("remembered.mkv")
+
+            suspend fun analyze(): Triple<String?, Int?, Int?> {
+                // Everybody can choose another track.
+                val first = mediaFileProbe.probeFile(file) { it.first() }.shouldNotBeNull()
+                val last = mediaFileProbe.probeFile(file) { it.last() }.shouldNotBeNull()
+                mediaFileProbe.findKeyframes(file, first, 6.seconds).shouldNotBeNull()
+                return Triple(first.video?.codec, first.audio?.position, last.audio?.position)
+            }
+
+            val tracks = arrayOf("-map", "0:v", "-map", "1:a", "-map", "1:a", "-c:a", "aac")
+            probe("remembered.mkv", *tracks, *h264)
+            analyze() shouldBe Triple("h264", 0, 1)
+            val firstRuns = runs
+            analyze() shouldBe Triple("h264", 0, 1)
+            runs shouldBe firstRuns
+
+            probe("remembered.mkv", *tracks, "-c:v", "mpeg4")
+            analyze() shouldBe Triple("mpeg4", 0, 1)
+            (runs > firstRuns) shouldBe true
+        }
+
+        test("a file that can't be read is tried again") {
+            val mediaFileProbe = MediaFileProbe { FFprobe.atPath(FFMPEG_DIR) }
+            val file = dir.resolve("late.mkv")
+            mediaFileProbe.probeFile(file) shouldBe null
+            probe("late.mkv", *h264, "-c:a", "aac")
+            mediaFileProbe.probeFile(file).shouldNotBeNull()
+        }
+
         test("chapters start with the file") {
             val source = dir.resolve("no-chapters.mkv")
             probe("no-chapters.mkv", *h264, "-c:a", "aac").chapters shouldBe emptyList()

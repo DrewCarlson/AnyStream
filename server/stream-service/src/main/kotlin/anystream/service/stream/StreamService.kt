@@ -307,6 +307,7 @@ class StreamService(
         logger.debug("Playing {} as {}, reasons: {}", playedFile, method, reasons)
         if (limits.maxStreams != null) awaitFreeStream(userId, request, limits, isMusic)
         val previousSessions: List<PlayerSession>
+        val conversionStart: Duration
         val session = stateLock.withLock {
             previousSessions = findPreviousSessions(userId, request)
             // It can have been stopped or replaced until now, which counts for this one too.
@@ -358,6 +359,15 @@ class StreamService(
                 state.isComplete -> state.copy(position = ZERO)
 
                 else -> state
+            }
+            val requestedStart = startAt ?: request.startPosition?.coerceAtMost(info.runtime)?.coerceAtLeast(ZERO)
+            conversionStart = when {
+                requestedStart != null -> requestedStart
+
+                // Like the players do, which would otherwise ask for what comes before it.
+                replaced == null && isRemembered -> rewindAfterBreak(initialState.position, initialState.updatedAt, Clock.System.now())
+
+                else -> initialState.position
             }
             PlayerSession(
                 id = PlaybackSessionId(ObjectId.next()),
@@ -414,7 +424,7 @@ class StreamService(
                     ).isDirect
                 try {
                     withTimeoutOrNull(if (canPlayOriginal) subtitlesStartTimeout else Duration.INFINITE) {
-                        startConversion(session, plan, sizePlans.ifEmpty { listOf(plan) }, startAt ?: session.state.position) {
+                        startConversion(session, plan, sizePlans.ifEmpty { listOf(plan) }, conversionStart) {
                             createPlan(file, info, request, qualities, subtitle, encoders = emptyList())
                         }
                     } ?: throw StreamStartException("The stream took too long to start. Try again.")

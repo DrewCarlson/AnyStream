@@ -95,6 +95,8 @@ import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.io.path.writeText
 import kotlin.time.Clock
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -1699,6 +1701,58 @@ class StreamServiceTest :
             service.getPlan(session).shouldBeNull()
             rows.single().position shouldBe savedState.position
             queries.completed.shouldBeEmpty()
+        }
+
+        test("converting starts where the player does, without changing what is stored") {
+            val encoder = FakeEncoder()
+            val service = serviceFor(encoder)
+
+            suspend fun startAfter(
+                pause: Duration,
+                request: PlaybackRequest = client,
+            ): Duration {
+                rows.clear()
+                rows += savedState.copy(updatedAt = Clock.System.now() - pause)
+                val session = service.start(request)
+                session.state.position shouldBe savedState.position
+                val plan = service.getPlan(session).shouldNotBeNull()
+                service.closeSession(session)
+                rows.single().position shouldBe savedState.position
+                return plan.segmentStarts[
+                    encoder.runs
+                        .last()
+                        .job.startSegment,
+                ]
+            }
+            startAfter(1.minutes) shouldBe 5.minutes
+            startAfter(1.hours) shouldBe 5.minutes - 6.seconds
+            startAfter(2.days) shouldBe 5.minutes - 12.seconds
+            startAfter(2.days, PlaybackRequest(startPosition = 30.minutes)) shouldBe 30.minutes
+            startAfter(2.days, PlaybackRequest(startPosition = -(1.minutes))) shouldBe Duration.ZERO
+            startAfter(1.minutes, PlaybackRequest(startPosition = 200.minutes)) shouldBe 100.minutes - 6.seconds
+
+            // It goes on where the previous stream of the same player was.
+            rows.clear()
+            rows += savedState.copy(updatedAt = Clock.System.now() - 2.days)
+            val previous = service.start()
+            val session = service.start(PlaybackRequest(replaces = previous.token))
+            encoder.runs
+                .last()
+                .job.startSegment shouldBe service.getPlan(session)?.segmentAt(5.minutes)
+            service.stopAll()
+        }
+
+        test("converting an audiobook starts at its position") {
+            currentKind = MediaKind.AUDIOBOOK
+            queries.bookPosition = 50.minutes
+            val encoder = FakeEncoder()
+            val service = serviceFor(encoder)
+            val session = service.start()
+            encoder.runs
+                .single()
+                .job.startSegment shouldBe service.getPlan(session)?.segmentAt(50.minutes)
+            service.stopAll()
+            queries.bookPosition = null
         }
 
         test("players without a choice get the best subtitle file") {

@@ -412,6 +412,7 @@ class BasePlayerHandleTest :
                         requests.receive().run {
                             failedMethod shouldBe null
                             quality shouldBe maxQuality
+                            this.startPosition shouldBe null
                         }
                         val method = if (limits == null) PlaybackMethod.DIRECT else PlaybackMethod.HLS_FULL
                         player.opened.receive() shouldBe (method to startPosition)
@@ -621,6 +622,7 @@ class BasePlayerHandleTest :
                     tracks shouldBe TrackChoice(audioTrack = 1)
                     failedMethod shouldBe null
                     replaces shouldBe "token-DIRECT"
+                    startPosition shouldBe 6.minutes
                 }
                 player.opened.receive() shouldBe (PlaybackMethod.DIRECT to 6.minutes)
                 player.playWhenReadyFlow.value shouldBe false
@@ -649,6 +651,14 @@ class BasePlayerHandleTest :
                 requests.receive().replaces shouldBe null
                 player.opened.receive() shouldBe (PlaybackMethod.DIRECT to SAVED_POSITION)
                 player.playWhenReadyFlow.value shouldBe true
+            }
+        }
+
+        test("the server knows where a chosen start position is") {
+            withPlayer {
+                player.loadMediaLink(MediaLinkId("next"), startAt = 12.minutes)
+                requests.receive().startPosition shouldBe 12.minutes
+                player.opened.receive() shouldBe (PlaybackMethod.DIRECT to 12.minutes)
             }
         }
 
@@ -732,16 +742,32 @@ class BasePlayerHandleTest :
         test("the pictures for seeking are loaded once for everything that is played") {
             val previewRequests = Channel<String>(Channel.UNLIMITED)
             withPlayer(previewRequests = previewRequests, previews = { createBif(it) }) {
+                player.start()
                 val previews = player.previewsFlow.filterNotNull().first()
                 previews.frameAt(ZERO)?.decodeToString() shouldBe "link"
                 player.selectAudioTrack(1)
                 player.opened.receive()
                 player.previewsFlow.value shouldBe previews
                 player.loadMediaLink(MediaLinkId("next"))
+                player.opened.receive()
+                player.start()
                 player.previewsFlow.first { it?.frameAt(ZERO)?.decodeToString() == "next" }
                 previewRequests.receive() shouldBe "link"
                 previewRequests.receive() shouldBe "next"
                 previewRequests.tryReceive().isFailure shouldBe true
+            }
+        }
+
+        test("the pictures for seeking wait until the video is ready or the user seeks") {
+            listOf<FakePlayerHandle.() -> Unit>({ start() }, { seekByUser(10.minutes) }).forEach { begin ->
+                val previewRequests = Channel<String>(Channel.UNLIMITED)
+                withPlayer(previewRequests = previewRequests, previews = { createBif(it) }) {
+                    delay(300.milliseconds)
+                    previewRequests.tryReceive().isFailure shouldBe true
+                    player.begin()
+                    player.previewsFlow.filterNotNull().first()
+                    previewRequests.receive() shouldBe "link"
+                }
             }
         }
 
@@ -757,9 +783,11 @@ class BasePlayerHandleTest :
                 }
             }
             withPlayer(previewRequests = requests, previews = previews) {
+                player.start()
                 requests.receive() shouldBe "link"
                 player.loadMediaLink(MediaLinkId("next"))
                 player.opened.receive()
+                player.start()
                 requests.receive() shouldBe "next"
                 canContinue.complete(Unit)
                 delay(500.milliseconds)
