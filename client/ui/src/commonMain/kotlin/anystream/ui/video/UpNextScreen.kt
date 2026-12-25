@@ -43,6 +43,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -83,6 +84,7 @@ import anystream.presentation.player.PlayNext
 import anystream.presentation.player.STILL_WATCHING
 import anystream.ui.components.WatchingCard
 import anystream.ui.theme.Corners
+import anystream.ui.theme.Space
 import anystream.ui.util.FocusRings
 import anystream.ui.util.FocusedInPlace
 import kotlin.math.roundToInt
@@ -135,7 +137,7 @@ internal fun UpNextScreen(
                     // Large text needs more than a low window has.
                     .verticalScroll(rememberScrollState())
                     .padding(vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(if (isLow) 12.dp else 24.dp),
+                verticalArrangement = Arrangement.spacedBy(if (isLow) Space.s else Space.m),
             ) {
                 Row(
                     modifier = Modifier.padding(start = 16.dp, end = 8.dp),
@@ -157,16 +159,25 @@ internal fun UpNextScreen(
                             imageVector = Icons.Rounded.Fullscreen,
                             contentDescription = null,
                             modifier = Modifier
-                                .padding(8.dp)
+                                .padding(Space.s)
                                 .background(Color.Black.copy(alpha = 0.6f), CircleShape)
-                                .padding(4.dp)
+                                .padding(6.dp)
                                 .size(20.dp),
                         )
                     }
                     if (isNarrow) {
                         Spacer(Modifier.weight(1f))
                     } else {
-                        UpNextDetails(next, secondsLeft, startsNext, isAsking, firstFocus, onPlayNext, Modifier.weight(1f))
+                        UpNextDetails(
+                            next = next,
+                            secondsLeft = secondsLeft,
+                            startsNext = startsNext,
+                            isAsking = isAsking,
+                            isSmall = isLow,
+                            playFocus = firstFocus,
+                            onPlayNext = onPlayNext,
+                            modifier = Modifier.weight(1f).padding(start = if (isLow) 0.dp else Space.m),
+                        )
                     }
                     PlayerButton(
                         icon = Icons.Rounded.Close,
@@ -175,7 +186,23 @@ internal fun UpNextScreen(
                     )
                 }
                 if (isNarrow) {
-                    UpNextDetails(next, secondsLeft, startsNext, isAsking, firstFocus, onPlayNext, Modifier.padding(horizontal = 16.dp))
+                    UpNextDetails(
+                        next = next,
+                        secondsLeft = secondsLeft,
+                        startsNext = startsNext,
+                        isAsking = isAsking,
+                        isSmall = true,
+                        playFocus = firstFocus,
+                        onPlayNext = onPlayNext,
+                        modifier = Modifier.padding(horizontal = Space.m),
+                    )
+                }
+                if (!isLow && cards.isNotEmpty()) {
+                    Text(
+                        text = "Continue watching",
+                        style = MaterialTheme.typography.headlineSmall,
+                        modifier = Modifier.padding(horizontal = Space.m).semantics { heading() },
+                    )
                 }
                 FocusRings(isShown = takesFocus) {
                     FocusedInPlace {
@@ -206,6 +233,7 @@ private fun UpNextDetails(
     secondsLeft: Int?,
     startsNext: Boolean,
     isAsking: Boolean,
+    isSmall: Boolean,
     playFocus: FocusRequester,
     onPlayNext: () -> Unit,
     modifier: Modifier = Modifier,
@@ -213,7 +241,8 @@ private fun UpNextDetails(
     Column(modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(
             text = if (isAsking) STILL_WATCHING else "Up next",
-            style = MaterialTheme.typography.headlineSmall,
+            style = MaterialTheme.typography.labelLarge,
+            color = SECONDARY_TEXT,
             modifier = Modifier.semantics {
                 heading()
                 liveRegion = LiveRegionMode.Polite
@@ -222,18 +251,18 @@ private fun UpNextDetails(
         if (next == null) return@Column
         Text(
             text = listOfNotNull(next.card?.title.takeIf { next.kind == "episode" }, next.title).joinToString(" · "),
-            style = MaterialTheme.typography.titleSmall,
+            style = if (isSmall) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.headlineMedium,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
         )
         if (startsNext && !isAsking) {
             // Screen readers would read every second.
-            val announcement = if (secondsLeft == null) "Starts at the end" else "Starts in $NEXT_EPISODE_COUNTDOWN seconds"
+            val announcement = if (secondsLeft == null) "Starts when this ends" else "Starts in $NEXT_EPISODE_COUNTDOWN seconds"
             Text(
-                text = if (secondsLeft == null) announcement else "Starts in $secondsLeft s",
-                style = MaterialTheme.typography.bodySmall,
-                color = Color.White.copy(alpha = 0.7f),
+                text = if (secondsLeft == null) announcement else "Starts in $secondsLeft ${if (secondsLeft == 1) "second" else "seconds"}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = SECONDARY_TEXT,
                 modifier = Modifier.clearAndSetSemantics {
                     contentDescription = announcement
                     liveRegion = LiveRegionMode.Polite
@@ -241,6 +270,12 @@ private fun UpNextDetails(
             )
         }
         Button(onClick = onPlayNext, modifier = Modifier.focusRequester(playFocus).focusBorder(ButtonDefaults.shape)) {
+            Icon(
+                imageVector = Icons.Rounded.PlayArrow,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.padding(end = Space.xs).size(20.dp),
+            )
             Text(if (isAsking) "Continue" else "Play now", color = Color.White)
         }
     }

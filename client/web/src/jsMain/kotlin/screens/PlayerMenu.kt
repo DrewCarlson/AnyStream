@@ -279,7 +279,7 @@ private fun TracksPage(
     onSubtitleDelayChange: (Duration) -> Unit,
 ) {
     if (!tracks.isKnown) {
-        P({ classes("as-player-menu-note") }) { Text("This video has no audio or subtitles to choose from.") }
+        P({ classes("as-player-menu-note") }) { Text("This video has no audio or subtitle options.") }
         return
     }
     if (tracks.hasChoice) P({ classes("as-player-menu-note") }) { Text(REMEMBERED_TRACKS_NOTE) }
@@ -303,7 +303,7 @@ private fun TracksPage(
                         !tracks.canShow(track) -> tracks.missingSubtitlesNote
                         !isSelected -> null
                         tracks.subtitleStatus == SubtitleStatus.LOADING -> "Loading…"
-                        tracks.subtitleStatus == SubtitleStatus.FAILED -> "Couldn't be loaded, select it to try again"
+                        tracks.subtitleStatus == SubtitleStatus.FAILED -> "Couldn't load. Select to try again."
                         else -> null
                     },
                     isEnabled = tracks.canShow(track),

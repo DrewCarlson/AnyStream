@@ -81,7 +81,7 @@ import kotlin.time.Duration.Companion.ZERO
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
-private const val CAST_FAILED = "The TV couldn't play this video"
+private const val CAST_FAILED = "Couldn't play this video on your TV"
 
 private val STATUS_INTERVAL = 500.milliseconds
 
@@ -127,9 +127,10 @@ internal fun CastPlayer(
     var duration by remember { mutableStateOf(ZERO) }
     var subtitles by remember { mutableStateOf(emptyList<CastSubtitle>()) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
-    val deviceName = remember { GoogleCast.deviceName ?: "the TV" }
+    val deviceName = remember { GoogleCast.deviceName ?: "your TV" }
     val trackState by tracks.state.collectAsState()
     var episodes by remember { mutableStateOf(AdjacentEpisodes()) }
+    var areEpisodesKnown by remember { mutableStateOf(false) }
     val loadedItem = remember { CompletableDeferred<MediaItem?>() }
     val mediaItem by produceState<MediaItem?>(null) {
         val response = try {
@@ -146,6 +147,7 @@ internal fun CastPlayer(
         } else {
             client.playlists.findAdjacentTitles(playlistId, mediaLinkId, item?.mediaId)
         }
+        areEpisodesKnown = true
     }
 
     fun fail(message: String) {
@@ -274,6 +276,12 @@ internal fun CastPlayer(
         sleepTimer.onEnded()
         if (stillWatching.isUnsure) upNextOffer.ask()
     }
+    CloseAtEndEffect(
+        offer = upNextOffer,
+        hasEnded = { playback == CastPlayback.ENDED && errorMessage == null },
+        isNextKnown = { areEpisodesKnown },
+        hasNext = { episodes.next != null },
+    )
     episodes.next?.takeIf { hasEnded && errorMessage == null }?.let { next ->
         CountDownEffect(
             offer = upNextOffer,

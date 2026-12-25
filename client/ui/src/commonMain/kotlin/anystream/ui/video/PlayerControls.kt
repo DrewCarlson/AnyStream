@@ -24,6 +24,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.Cast
 import androidx.compose.material.icons.rounded.CastConnected
 import androidx.compose.material.icons.rounded.Close
@@ -36,20 +37,29 @@ import androidx.compose.material.icons.rounded.FullscreenExit
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Replay10
-import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import anystream.client.cast.CAST_LABEL
 import anystream.models.MediaLinkId
@@ -69,7 +79,26 @@ internal const val REPORT_PROBLEM = "Report a problem"
 
 internal const val CLOSE_PLAYER = "Close player"
 
-private val SCRIM = Color.Black.copy(alpha = 0.8f)
+internal const val LOADING = "Loading"
+
+private val TOP_SCRIM = Color.Black.copy(alpha = 0.75f)
+
+private val BOTTOM_SCRIM = Color.Black.copy(alpha = 0.8f)
+
+/** Behind buttons on the picture itself, which can be bright. */
+private val BUTTON_SCRIM = Color.Black.copy(alpha = 0.55f)
+
+internal val SECONDARY_TEXT = Color.White.copy(alpha = 0.65f)
+
+private val CENTER_PLAY_SIZE = 72.dp
+
+/** Goes around the button in the middle. */
+private val CENTER_SPINNER_SIZE = 80.dp
+
+/** Below it the options are in a row of their own. */
+private val WIDE_CONTROLS_WIDTH = 600.dp
+
+private val DIGIT = Regex("\\d")
 
 private val fade = tween<Float>(durationMillis = 200)
 
@@ -78,33 +107,38 @@ private val fade = tween<Float>(durationMillis = 200)
 internal fun Modifier.playerPadding(
     sides: WindowInsetsSides,
     isTelevision: Boolean,
+    insets: WindowInsets = WindowInsets.safeDrawing,
 ): Modifier {
     // The controls keep 16 dp to the sides by themselves.
     val side = if (isTelevision) TV_SIDE_MARGIN - 16.dp else 0.dp
     val margin = if (isTelevision) TV_MARGIN else 0.dp
-    val insets = WindowInsets.safeDrawing.add(WindowInsets(side, margin, side, margin))
-    return padding(insets.only(sides).asPaddingValues())
+    return padding(insets.add(WindowInsets(side, margin, side, margin)).only(sides).asPaddingValues())
+}
+
+/** Leaves the same room on both sides, so the middle of the content stays the middle of the window next to a camera cutout. */
+@Composable
+private fun Modifier.symmetricPadding(insets: WindowInsets): Modifier {
+    val padding = insets.asPaddingValues()
+    val direction = LocalLayoutDirection.current
+    return padding(horizontal = maxOf(padding.calculateLeftPadding(direction), padding.calculateRightPadding(direction)))
 }
 
 /**
  * @param subtitle which episode it is.
  * @param onShowCast null when there is no TV.
- * @param onToggleFullscreen null where the picture always fills the screen.
  */
 @Composable
 internal fun PlayerTopBar(
     title: String?,
     isVisible: Boolean,
     isTelevision: Boolean,
-    onShowOptions: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
     onShowDevices: (() -> Unit)? = null,
     onShowCast: (() -> Unit)? = null,
     isCasting: Boolean = false,
-    isFullscreen: Boolean = false,
-    onToggleFullscreen: (() -> Unit)? = null,
+    insets: WindowInsets = WindowInsets.safeDrawing,
 ) {
     AnimatedVisibility(
         visible = isVisible,
@@ -115,16 +149,14 @@ internal fun PlayerTopBar(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(SCRIM, Color.Transparent)))
-                .playerPadding(WindowInsetsSides.Horizontal + WindowInsetsSides.Top, isTelevision)
+                .background(Brush.verticalGradient(listOf(TOP_SCRIM, Color.Transparent)))
+                .playerPadding(WindowInsetsSides.Horizontal + WindowInsetsSides.Top, isTelevision, insets)
                 .padding(horizontal = Space.m)
                 .padding(top = Space.xs, bottom = Space.xl),
             horizontalArrangement = Arrangement.spacedBy(Space.xxs),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            PlayerButton(Icons.Rounded.Close, CLOSE_PLAYER, onClick = onClose)
-
-            Column(Modifier.weight(1f).padding(horizontal = Space.xs)) {
+            Column(Modifier.weight(1f).padding(end = Space.xs)) {
                 Text(
                     text = title.orEmpty(),
                     style = MaterialTheme.typography.titleLarge,
@@ -135,8 +167,8 @@ internal fun PlayerTopBar(
                 if (subtitle != null) {
                     Text(
                         text = subtitle,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = 0.8f),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = SECONDARY_TEXT,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -145,45 +177,47 @@ internal fun PlayerTopBar(
 
             AirPlayButton()
             onShowCast?.let { PlayerButton(if (isCasting) Icons.Rounded.CastConnected else Icons.Rounded.Cast, CAST_LABEL, onClick = it) }
-            onShowDevices?.let { PlayerButton(Icons.Rounded.Devices, "Devices and watching together", onClick = it) }
-            PlayerButton(Icons.Rounded.Settings, PLAYBACK_OPTIONS, onClick = onShowOptions)
-            onToggleFullscreen?.let {
-                PlayerButton(
-                    icon = if (isFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
-                    name = if (isFullscreen) "Leave full screen" else "Full screen",
-                    onClick = it,
-                )
-            }
+            onShowDevices?.let { PlayerButton(Icons.Rounded.Devices, "Devices and watch together", onClick = it) }
+            PlayerButton(Icons.Rounded.Close, CLOSE_PLAYER, onClick = onClose)
         }
     }
 }
 
-/** In the middle of the picture, where thumbs reach the buttons. Otherwise they are in the [PlayerBottomBar]. */
+/**
+ * What is in the middle of the window: that it is loading and, for fingers, the buttons around it. The [PlayerBottomBar] has them
+ * otherwise.
+ *
+ * @param areButtonsVisible only matters with [hasButtons].
+ */
 @Composable
-internal fun PlayerCenterButtons(
+internal fun PlayerCenter(
     playerHandle: PlayerHandle,
     episodes: AdjacentEpisodes,
-    isVisible: Boolean,
+    hasButtons: Boolean,
+    areButtonsVisible: Boolean,
+    isLoading: Boolean,
     playFocus: FocusRequester,
     onSkip: (isForward: Boolean) -> Unit,
     onPlayEpisode: (MediaLinkId) -> Unit,
     modifier: Modifier = Modifier,
+    insets: WindowInsets = WindowInsets.safeDrawing,
 ) {
-    AnimatedVisibility(
-        visible = isVisible,
-        modifier = modifier,
-        enter = fadeIn(fade),
-        exit = fadeOut(fade),
-    ) {
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.3f))
-                .playerPadding(WindowInsetsSides.Horizontal, isTelevision = false)
-                .padding(horizontal = Space.m),
+    Box(contentAlignment = Alignment.Center, modifier = modifier.fillMaxSize()) {
+        AnimatedVisibility(
+            visible = hasButtons && areButtonsVisible,
+            enter = fadeIn(fade),
+            exit = fadeOut(fade),
         ) {
-            PlaybackButtons(playerHandle, episodes, playFocus, onSkip, onPlayEpisode, isLarge = true)
+            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize().symmetricPadding(insets)) {
+                PlaybackButtons(playerHandle, episodes, playFocus, onSkip, onPlayEpisode, isOnPicture = true)
+            }
+        }
+        if (isLoading) {
+            CircularProgressIndicator(
+                modifier = Modifier.semantics { contentDescription = LOADING }.size(if (hasButtons) CENTER_SPINNER_SIZE else 48.dp),
+                color = Color.White,
+                strokeWidth = 3.dp,
+            )
         }
     }
 }
@@ -193,6 +227,7 @@ internal fun PlayerCenterButtons(
 internal fun SeekHint(
     seek: TapSeek,
     modifier: Modifier = Modifier,
+    insets: WindowInsets = WindowInsets.safeDrawing,
 ) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -200,10 +235,10 @@ internal fun SeekHint(
         modifier = modifier
             // Screen readers use the buttons instead.
             .clearAndSetSemantics {}
-            .playerPadding(WindowInsetsSides.Horizontal, isTelevision = false)
+            .playerPadding(WindowInsetsSides.Horizontal, isTelevision = false, insets)
             .padding(horizontal = Space.xl)
             .size(112.dp)
-            .background(Color.Black.copy(alpha = 0.6f), Corners.full),
+            .background(BUTTON_SCRIM, Corners.full),
     ) {
         Icon(
             imageVector = if (seek.isForward) Icons.Rounded.FastForward else Icons.Rounded.FastRewind,
@@ -221,9 +256,11 @@ internal fun SeekHint(
 
 /**
  * @param areButtonsVisible without them only the position is shown.
+ * @param hasCenteredButtons whether the [PlayerCenter] has those for playback.
  * @param scrubbed where the user moves the position to, from 0 to 1.
  * @param onSkip for 10 seconds.
  * @param playFocus is on the button that starts and stops.
+ * @param onToggleFullscreen null where the picture always fills the screen.
  */
 @Composable
 internal fun PlayerBottomBar(
@@ -231,6 +268,7 @@ internal fun PlayerBottomBar(
     episodes: AdjacentEpisodes,
     isVisible: Boolean,
     areButtonsVisible: Boolean,
+    hasCenteredButtons: Boolean,
     isTelevision: Boolean,
     scrubbed: Float?,
     focus: PlayerFocusState,
@@ -239,7 +277,11 @@ internal fun PlayerBottomBar(
     onSeek: (Float) -> Unit,
     onSkip: (isForward: Boolean) -> Unit,
     onPlayEpisode: (MediaLinkId) -> Unit,
+    onShowOptions: () -> Unit,
     modifier: Modifier = Modifier,
+    isFullscreen: Boolean = false,
+    onToggleFullscreen: (() -> Unit)? = null,
+    insets: WindowInsets = WindowInsets.safeDrawing,
 ) {
     AnimatedVisibility(
         visible = isVisible,
@@ -251,63 +293,124 @@ internal fun PlayerBottomBar(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Brush.verticalGradient(listOf(Color.Transparent, SCRIM)))
-                .playerPadding(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom, isTelevision)
+                .background(Brush.verticalGradient(listOf(Color.Transparent, BOTTOM_SCRIM)))
+                .playerPadding(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom, isTelevision, insets)
                 .padding(horizontal = Space.m)
-                .padding(top = Space.l, bottom = Space.s),
+                .padding(top = Space.m, bottom = Space.xs),
         ) {
             val progress by playerHandle.progressFlow.collectAsState()
-            val progressPercent by playerHandle.progressPercentFlow.collectAsState()
-            val bufferProgressPercent by playerHandle.bufferProgressPercentFlow.collectAsState()
             val duration by playerHandle.durationFlow.collectAsState()
-            val markers by playerHandle.markersFlow.collectAsState()
-            val previews by playerHandle.previewsFlow.collectAsState()
-            SeekBar(
-                progress = progressPercent,
-                buffered = bufferProgressPercent,
+            val speed by playerHandle.speedFlow.collectAsState()
+            val position = scrubbed?.let(duration::at) ?: progress
+            val endTime = playingTimeLeft(position, duration, speed.toDouble())?.let { endTimeLabel(it) }
+            val isWide = LocalWindowInfo.current.containerDpSize.width >= WIDE_CONTROLS_WIDTH
+            Timeline(
+                playerHandle = playerHandle,
+                position = position,
+                duration = duration,
                 scrubbed = scrubbed,
                 onScrub = onScrub,
                 onSeek = onSeek,
-                modifier = Modifier.onFocusChanged { focus.onPartFocusChanged(PlayerFocus.SEEK_BAR, it.hasFocus) },
-                duration = duration,
-                markers = markers,
-                frameAt = remember(previews) { previews?.let { it::frameAt } },
+                endTime = endTime.takeIf { isWide && !hasCenteredButtons },
+                modifier = Modifier
+                    .onFocusChanged { focus.onPartFocusChanged(PlayerFocus.SEEK_BAR, it.hasFocus) }
+                    .focusProperties {
+                        // The times next to the bar move its middle away from the button.
+                        up = if (areButtonsVisible && hasCenteredButtons) playFocus else FocusRequester.Default
+                        down = if (areButtonsVisible && !hasCenteredButtons) playFocus else FocusRequester.Default
+                    },
             )
 
-            val position = scrubbed?.let(duration::at) ?: progress
-            val speed by playerHandle.speedFlow.collectAsState()
-            Row(Modifier.fillMaxWidth().padding(bottom = Space.xxs), verticalAlignment = Alignment.CenterVertically) {
-                TimeLabel(position)
-                Spacer(Modifier.weight(1f))
-                playingTimeLeft(position, duration, speed.toDouble())?.let { timeLeft ->
-                    Text(
-                        text = endTimeLabel(timeLeft),
-                        color = Color.White.copy(alpha = 0.7f),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                    Spacer(Modifier.weight(1f))
-                }
-                TimeLabel(duration)
-            }
-
             if (areButtonsVisible) {
-                PlaybackButtons(
-                    playerHandle = playerHandle,
-                    episodes = episodes,
-                    playFocus = playFocus,
-                    onSkip = onSkip,
-                    onPlayEpisode = onPlayEpisode,
-                )
+                val playback = @Composable { PlaybackButtons(playerHandle, episodes, playFocus, onSkip, onPlayEpisode) }
+                val options = @Composable { OptionButtons(onShowOptions, isFullscreen, onToggleFullscreen) }
+                if (isWide && !hasCenteredButtons) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Spacer(Modifier.weight(1f))
+                        playback()
+                        Row(Modifier.weight(1f), horizontalArrangement = Arrangement.End) { options() }
+                    }
+                } else {
+                    if (!hasCenteredButtons) playback()
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f)) { endTime?.let { EndTime(it) } }
+                        options()
+                    }
+                }
             }
         }
     }
 }
 
 @Composable
-private fun TimeLabel(time: Duration) {
-    Text(time.formatted(), color = Color.White, style = MaterialTheme.typography.labelLarge)
+private fun Timeline(
+    playerHandle: PlayerHandle,
+    position: Duration,
+    duration: Duration,
+    scrubbed: Float?,
+    onScrub: (Float?) -> Unit,
+    onSeek: (Float) -> Unit,
+    endTime: String?,
+    modifier: Modifier = Modifier,
+) {
+    val progressPercent by playerHandle.progressPercentFlow.collectAsState()
+    val bufferProgressPercent by playerHandle.bufferProgressPercentFlow.collectAsState()
+    val markers by playerHandle.markersFlow.collectAsState()
+    val previews by playerHandle.previewsFlow.collectAsState()
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(Space.s), verticalAlignment = Alignment.CenterVertically) {
+        Box {
+            // The digits have different widths, the bar would move with every second.
+            val widest = maxOf(position, duration).formatted().replace(DIGIT, "0")
+            TimeLabel(widest, Modifier.alpha(0f).clearAndSetSemantics {})
+            TimeLabel(position.formatted())
+        }
+        SeekBar(
+            progress = progressPercent,
+            buffered = bufferProgressPercent,
+            scrubbed = scrubbed,
+            onScrub = onScrub,
+            onSeek = onSeek,
+            modifier = Modifier.weight(1f),
+            duration = duration,
+            markers = markers,
+            frameAt = remember(previews) { previews?.let { it::frameAt } },
+        )
+        TimeLabel(duration.formatted())
+        endTime?.let { EndTime(it) }
+    }
 }
 
+@Composable
+private fun TimeLabel(
+    text: String,
+    modifier: Modifier = Modifier,
+) {
+    Text(text, color = Color.White, style = MaterialTheme.typography.bodySmall, maxLines = 1, modifier = modifier)
+}
+
+@Composable
+private fun EndTime(text: String) {
+    Text(text, color = SECONDARY_TEXT, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+}
+
+@Composable
+private fun OptionButtons(
+    onShowOptions: () -> Unit,
+    isFullscreen: Boolean,
+    onToggleFullscreen: (() -> Unit)?,
+) {
+    PlayerButton(Icons.Outlined.Settings, PLAYBACK_OPTIONS, onClick = onShowOptions)
+    onToggleFullscreen?.let {
+        PlayerButton(
+            icon = if (isFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+            name = if (isFullscreen) "Exit full screen" else "Full screen",
+            onClick = it,
+            iconSize = 28.dp,
+        )
+    }
+}
+
+/** @param isOnPicture then they are larger and darken what is behind them. */
 @Composable
 private fun PlaybackButtons(
     playerHandle: PlayerHandle,
@@ -316,48 +419,81 @@ private fun PlaybackButtons(
     onSkip: (isForward: Boolean) -> Unit,
     onPlayEpisode: (MediaLinkId) -> Unit,
     modifier: Modifier = Modifier,
-    isLarge: Boolean = false,
+    isOnPicture: Boolean = false,
 ) {
-    Row(
-        modifier = modifier.widthIn(max = 420.dp).fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        val canSkipForward by playerHandle.canSkipForward.collectAsState()
-        val canSkipBackward by playerHandle.canSkipBackward.collectAsState()
-        val playWhenReady by playerHandle.playWhenReadyFlow.collectAsState()
-        val playerState by playerHandle.stateFlow.collectAsState()
-        val isPlaying = playWhenReady && playerState != PlayerHandle.State.ENDED
-        val hasOtherEpisodes = episodes != AdjacentEpisodes()
-        val skipSize = if (isLarge) 56.dp else PLAYER_BUTTON_SIZE
-        val skipIconSize = if (isLarge) 40.dp else 32.dp
+    val canSkipForward by playerHandle.canSkipForward.collectAsState()
+    val canSkipBackward by playerHandle.canSkipBackward.collectAsState()
+    val playWhenReady by playerHandle.playWhenReadyFlow.collectAsState()
+    val playerState by playerHandle.stateFlow.collectAsState()
+    val isPlaying = playWhenReady && playerState != PlayerHandle.State.ENDED
+    val hasOtherEpisodes = episodes != AdjacentEpisodes()
+    val skipSize = if (isOnPicture) 56.dp else PLAYER_BUTTON_SIZE
+    val background = if (isOnPicture) BUTTON_SCRIM else Color.Transparent
 
-        if (hasOtherEpisodes) EpisodeSkipButton(episodes.previous, isNext = false) { onPlayEpisode(it.mediaLinkId) }
+    CenteredRow(maxGap = if (isOnPicture) Space.xl else Space.xs, modifier = modifier) {
+        if (hasOtherEpisodes) {
+            EpisodeSkipButton(episodes.previous, isNext = false, background) { onPlayEpisode(it.mediaLinkId) }
+        }
         PlayerButton(
             icon = Icons.Rounded.Replay10,
             name = "Go back 10 seconds",
             onClick = { onSkip(false) },
             size = skipSize,
-            iconSize = skipIconSize,
+            iconSize = 32.dp,
             isEnabled = canSkipBackward,
+            background = background,
         )
         PlayerButton(
             icon = if (isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
             name = if (isPlaying) "Pause" else "Play",
             onClick = playerHandle::togglePlayingOrReplay,
             modifier = Modifier.focusRequester(playFocus),
-            size = if (isLarge) 72.dp else 60.dp,
-            iconSize = if (isLarge) 56.dp else 44.dp,
+            size = if (isOnPicture) CENTER_PLAY_SIZE else 56.dp,
+            iconSize = if (isOnPicture) 52.dp else 44.dp,
+            background = background,
         )
         PlayerButton(
             icon = Icons.Rounded.Forward10,
             name = "Go forward 10 seconds",
             onClick = { onSkip(true) },
             size = skipSize,
-            iconSize = skipIconSize,
+            iconSize = 32.dp,
             isEnabled = canSkipForward,
+            background = background,
         )
-        if (hasOtherEpisodes) EpisodeSkipButton(episodes.next, isNext = true) { onPlayEpisode(it.mediaLinkId) }
+        if (hasOtherEpisodes) {
+            EpisodeSkipButton(episodes.next, isNext = true, background) { onPlayEpisode(it.mediaLinkId) }
+        }
+    }
+}
+
+/**
+ * Keeps the middle one of its children in the middle, also when there isn't enough space for all of them. Those at the same distance
+ * from it need the same width.
+ */
+@Composable
+private fun CenteredRow(
+    maxGap: Dp,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    Layout(content = content, modifier = modifier) { measurables, constraints ->
+        val placeables = measurables.map { it.measure(Constraints()) }
+        val contentWidth = placeables.sumOf { it.width }
+        val gaps = (placeables.size - 1).coerceAtLeast(1)
+        val gap = if (constraints.hasBoundedWidth) {
+            ((constraints.maxWidth - contentWidth) / gaps).coerceIn(0, maxGap.roundToPx())
+        } else {
+            maxGap.roundToPx()
+        }
+        val height = placeables.maxOfOrNull { it.height } ?: 0
+        layout(contentWidth + gap * gaps, height) {
+            var x = 0
+            placeables.forEach {
+                it.placeRelative(x, (height - it.height) / 2)
+                x += it.width + gap
+            }
+        }
     }
 }
 

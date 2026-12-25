@@ -47,10 +47,13 @@ import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.coerceIn
 import androidx.compose.ui.unit.dp
 import anystream.models.MediaMarker
 import anystream.models.MediaMarkerType
 import anystream.ui.theme.Corners
+import anystream.ui.theme.Space
 import anystream.ui.theme.colors
 import anystream.util.formatted
 import kotlinx.coroutines.CancellationException
@@ -65,9 +68,10 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 
 /** High enough for a finger, the visible bar is much thinner. */
-internal val SEEK_BAR_HEIGHT = 32.dp
+internal val SEEK_BAR_HEIGHT = 48.dp
 
-private val PREVIEW_WIDTH = 176.dp
+private val MIN_PREVIEW_WIDTH = 160.dp
+private val MAX_PREVIEW_WIDTH = 240.dp
 
 /**
  * Shows [progress] and [buffered], both from 0 to 1. While the user moves the position it is
@@ -133,43 +137,52 @@ internal fun SeekBar(
             },
     ) {
         val isActive = isFocused || scrubbed != null
-        val bar = Modifier.height(if (isActive) 8.dp else 4.dp)
-        Spacer(bar.fillMaxWidth().background(Color.White.copy(alpha = 0.3f), Corners.full))
-        Spacer(bar.fillMaxWidth(buffered.coerceIn(0f, 1f)).background(Color.White.copy(alpha = 0.4f), Corners.full))
-        Spacer(bar.fillMaxWidth(shown).background(colors.primary, Corners.full))
-        if (duration.isPositive()) {
-            chapters.forEach { chapter ->
-                val start = (chapter.start / duration).toFloat()
-                if (start > 0f && start < 1f) {
-                    Spacer(bar.offset(x = maxWidth * start - 1.dp).width(2.dp).background(Color.Black))
+        val barWidth = maxWidth
+        val bar = Modifier.height(if (isActive) 6.dp else 4.dp)
+        Box(Modifier.clip(Corners.full)) {
+            Spacer(bar.fillMaxWidth().background(Color.White.copy(alpha = 0.25f)))
+            Spacer(bar.fillMaxWidth(buffered.coerceIn(0f, 1f)).background(Color.White.copy(alpha = 0.35f)))
+            Spacer(bar.fillMaxWidth(shown).background(colors.primary))
+            if (duration.isPositive()) {
+                chapters.forEach { chapter ->
+                    val start = (chapter.start / duration).toFloat()
+                    if (start > 0f && start < 1f) {
+                        Spacer(bar.offset(x = barWidth * start - 1.dp).width(3.dp).background(colors.background))
+                    }
                 }
             }
         }
-        val handleSize = if (isActive) 18.dp else 12.dp
-        Spacer(
-            Modifier
-                .offset(x = (maxWidth - handleSize) * shown)
-                .size(handleSize)
-                .background(colors.primary, CircleShape)
-                .then(if (isFocused) Modifier.border(3.dp, Color.White, CircleShape) else Modifier),
-        )
+        val handleSize = if (isActive) 18.dp else 14.dp
+        if (isFocused) Handle(barWidth * shown, 32.dp, Color.White.copy(alpha = 0.35f))
+        Handle(barWidth * shown, handleSize, Color.White)
         if (scrubbed != null && duration.isPositive()) {
             val position = duration.at(shown)
-            val barWidth = constraints.maxWidth
+            val barPixels = constraints.maxWidth
             SeekPreview(
                 position = position,
                 title = chapters.lastOrNull { it.start <= position && position < it.end }?.title,
                 frameAt = frameAt,
+                width = barWidth.coerceIn(MIN_PREVIEW_WIDTH, MAX_PREVIEW_WIDTH),
                 // It takes no space, so the bar stays where it is.
                 modifier = Modifier.align(Alignment.TopStart).layout { measurable, _ ->
                     val placeable = measurable.measure(Constraints())
                     layout(0, 0) {
-                        placeable.place(previewStart(shown, barWidth, placeable.width), -placeable.height - 4.dp.roundToPx())
+                        placeable.place(previewStart(shown, barPixels, placeable.width), 4.dp.roundToPx() - placeable.height)
                     }
                 },
             )
         }
     }
+}
+
+/** @param center the distance of its middle from the start of the bar. */
+@Composable
+private fun Handle(
+    center: Dp,
+    size: Dp,
+    color: Color,
+) {
+    Spacer(Modifier.offset(x = center - size / 2).size(size).background(color, CircleShape))
 }
 
 /** Rounded, because fractions are often just below the second that was chosen. */
@@ -189,42 +202,43 @@ private fun SeekPreview(
     position: Duration,
     title: String?,
     frameAt: ((Duration) -> ByteArray?)?,
+    width: Dp,
     modifier: Modifier = Modifier,
 ) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = modifier
-            // Screen readers read the position of the bar.
-            .clearAndSetSemantics {}
-            .clip(Corners.small)
-            .background(colors.background)
-            .widthIn(max = PREVIEW_WIDTH),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        // Screen readers read the position of the bar.
+        modifier = modifier.clearAndSetSemantics {}.widthIn(max = width),
     ) {
         frameAt?.let { rememberPicture(position, it) }?.let { picture ->
             Image(
                 bitmap = picture,
                 contentDescription = null,
                 contentScale = ContentScale.FillWidth,
-                modifier = Modifier.width(PREVIEW_WIDTH),
+                modifier = Modifier
+                    .width(width)
+                    .clip(Corners.small)
+                    .border(2.dp, Color.White.copy(alpha = 0.9f), Corners.small),
             )
         }
-        val textModifier = Modifier.padding(horizontal = 10.dp)
-        title?.let {
-            Text(
-                text = it,
-                color = Color.White.copy(alpha = 0.8f),
-                style = MaterialTheme.typography.labelMedium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = textModifier.padding(top = 4.dp),
-            )
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .background(colors.background.copy(alpha = 0.9f), Corners.small)
+                .padding(horizontal = Space.xs, vertical = 2.dp),
+        ) {
+            title?.let {
+                Text(
+                    text = it,
+                    color = Color.White,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Text(position.formatted(), color = Color.White, style = MaterialTheme.typography.bodySmall)
         }
-        Text(
-            text = position.formatted(),
-            color = Color.White,
-            style = MaterialTheme.typography.labelLarge,
-            modifier = textModifier.padding(vertical = 4.dp),
-        )
     }
 }
 

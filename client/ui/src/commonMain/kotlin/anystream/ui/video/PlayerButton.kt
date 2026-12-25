@@ -49,7 +49,10 @@ import androidx.compose.ui.unit.dp
 /** Enough for a finger. */
 internal val PLAYER_BUTTON_SIZE = 48.dp
 
-/** @param isEnabled the button stays focusable without it, a remote control would lose its place. */
+/**
+ * @param isEnabled the button stays focusable without it, a remote control would lose its place.
+ * @param background for buttons that are directly on the picture.
+ */
 @Composable
 internal fun PlayerButton(
     icon: ImageVector,
@@ -57,8 +60,9 @@ internal fun PlayerButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     size: Dp = PLAYER_BUTTON_SIZE,
-    iconSize: Dp = 28.dp,
+    iconSize: Dp = 26.dp,
     isEnabled: Boolean = true,
+    background: Color = Color.Transparent,
 ) {
     Box(
         contentAlignment = Alignment.Center,
@@ -66,6 +70,7 @@ internal fun PlayerButton(
             .size(size)
             .focusBorder(CircleShape)
             .clip(CircleShape)
+            .background(background)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics {
                 contentDescription = name

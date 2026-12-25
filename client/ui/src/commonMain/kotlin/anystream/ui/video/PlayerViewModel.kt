@@ -99,8 +99,15 @@ internal class PlayerViewModel(
     private var reloadJob: Job? = null
     private var continueWatchingJob: Job? = null
 
+    /** Whether it is known what follows, as far as it can be. */
+    private var isLoaded = false
+
     /** Whether the episodes were loaded again since the end. */
     private var isReloadedAtEnd = false
+
+    /** Not when the user moved a paused video there. */
+    private var hasPlayedToEnd = false
+    private var isClosed = false
 
     init {
         combine(
@@ -110,7 +117,7 @@ internal class PlayerViewModel(
             playerHandle.isInPictureInPicture,
             sleepTimer.state,
         ) { _, _, _, _, _ -> }
-            .onEach { if (hasEnded()) onEnded() }
+            .onEach { if (hasEnded()) onEnded() else hasPlayedToEnd = false }
             .launchIn(viewModelScope)
         playerHandle.playWhenReadyFlow
             .drop(1)
@@ -129,6 +136,10 @@ internal class PlayerViewModel(
         snapshotFlow { nextOffer.isVisible }
             .onEach { if (it) loadContinueWatching() }
             .launchIn(viewModelScope)
+        // At the end nothing is left to watch instead of the next episode.
+        snapshotFlow { nextOffer.isDismissed }
+            .onEach { if (it && hasEnded()) onEnded() }
+            .launchIn(viewModelScope)
         viewModelScope.launch { connect(this@PlayerViewModel) }
     }
 
@@ -142,7 +153,9 @@ internal class PlayerViewModel(
         playerHandle.stateFlow.value == PlayerHandle.State.ENDED && playerHandle.mediaLinkIdFlow.value == mediaLinkId
 
     private fun onEnded() {
+        if (playerHandle.playWhenReadyFlow.value) hasPlayedToEnd = true
         sleepTimer.onEnded()
+        if (hasPlayedToEnd && nextOffer.closesAtEnd(hasNext = media.episodes.next != null)) return closeAtEnd()
         if (!playerHandle.playWhenReadyFlow.value || nextOffer.isDismissed) return
         if (stillWatching.isUnsure) nextOffer.ask()
         val isInBackground = playerHandle.isInBackground.value
@@ -155,6 +168,24 @@ internal class PlayerViewModel(
         if (!isInBackground) return
         if (reloadEpisodes != null && !isReloadedAtEnd) return reload()
         media.episodes.next?.let { startNextEpisode(it.mediaLinkId) }
+    }
+
+    private fun closeAtEnd() {
+        val isDecided = nextOffer.isDismissed || nextOffer.isBonusFile
+        when {
+            isClosed || (!isLoaded && !isDecided) -> {
+                Unit
+            }
+
+            reloadEpisodes != null && !isReloadedAtEnd && !isDecided -> {
+                reload()
+            }
+
+            else -> {
+                isClosed = true
+                onClose()
+            }
+        }
     }
 
     private fun sleep() {
@@ -194,7 +225,10 @@ internal class PlayerViewModel(
         reloadJob?.cancel()
         continueWatchingJob?.cancel()
         continueWatching = emptyList()
+        isLoaded = false
         isReloadedAtEnd = false
+        hasPlayedToEnd = false
+        isClosed = false
         show(PlayedMedia())
         intro.start(mediaLinkId, startAt = handover?.position ?: startAt)
         if (handover?.isPlaying == false) {
@@ -204,7 +238,11 @@ internal class PlayerViewModel(
             }
         }
         mediaJob?.cancel()
-        mediaJob = viewModelScope.launch { loadMedia(mediaLinkId).collect(::show) }
+        mediaJob = viewModelScope.launch {
+            loadMedia(mediaLinkId).collect(::show)
+            isLoaded = true
+            if (hasEnded()) onEnded()
+        }
     }
 
     /** Doesn't wait for the navigation, which only changes what is played while the app is visible. */

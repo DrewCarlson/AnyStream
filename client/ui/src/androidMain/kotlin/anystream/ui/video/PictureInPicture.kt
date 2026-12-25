@@ -83,6 +83,8 @@ internal fun PictureInPicture(
             activity.removeOnUserLeaveHintListener(onLeave)
             playerHandle.isInPictureInPicture.value = false
             activity.disableAutoEnter()
+            // Otherwise the small window would show the rest of the app.
+            if (activity.isInPictureInPictureMode && !activity.isChangingConfigurations) activity.moveTaskToBack(false)
         }
     }
 }

@@ -26,7 +26,7 @@ import kotlin.time.Duration.Companion.seconds
 class MediaDelayTest :
     FunSpec({
         test("delays are told in tenths of a second") {
-            ZERO.delayLabel shouldBe "As in the file"
+            ZERO.delayLabel shouldBe "No delay"
             300.milliseconds.delayLabel shouldBe "0.3 s later"
             (-100).milliseconds.delayLabel shouldBe "0.1 s earlier"
             (-12.5).seconds.delayLabel shouldBe "12.5 s earlier"

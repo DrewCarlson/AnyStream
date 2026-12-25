@@ -57,10 +57,10 @@ internal fun DelayControls(
     Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(title, color = Color.White, style = MaterialTheme.typography.titleMedium)
+                Text(title, color = Color.White, style = MaterialTheme.typography.bodyMedium)
                 Text(
                     text = delay.delayLabel,
-                    color = Color.White.copy(alpha = 0.7f),
+                    color = SECONDARY_TEXT,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
                 )
@@ -94,7 +94,7 @@ private fun DelayButton(
         modifier = modifier
             .focusBorder(shape)
             .clip(shape)
-            .background(Color.White.copy(alpha = 0.1f))
+            .background(Color.White.copy(alpha = 0.08f))
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { contentDescription = description }
             .heightIn(min = 48.dp)

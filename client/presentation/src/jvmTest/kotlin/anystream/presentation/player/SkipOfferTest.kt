@@ -178,6 +178,11 @@ class SkipOfferTest :
             intro.findCreditsStart(160.seconds) shouldBe null
         }
 
+        test("nothing of the few seconds behind the credits is shown") {
+            marker(CREDITS, 900, 995).skipTarget(1000.seconds) shouldBe 1000.seconds
+            marker(CREDITS, 900, 960).skipTarget(1000.seconds) shouldBe 960.seconds
+        }
+
         test("the end of the video limits what can be skipped") {
             val credits = listOf(marker(CREDITS, 900, 2000))
             SkipOffer().updateAt(995.0, credits, areControlsVisible = true) shouldBe CREDITS

@@ -64,8 +64,6 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import anystream.models.MediaMarker
@@ -103,8 +101,8 @@ internal fun ChaptersPanel(
     // The row can come back while scrolling, and mustn't take the focus from another one then.
     var isFocusGiven by remember { mutableStateOf(!takesFocus) }
     Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)),
+        contentAlignment = Alignment.BottomEnd,
+        modifier = Modifier.fillMaxSize().background(MENU_SCRIM),
     ) {
         Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures { onClose() } })
         Column(
@@ -112,24 +110,19 @@ internal fun ChaptersPanel(
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .padding(Space.m)
                 .widthIn(max = 480.dp)
-                .clip(Corners.large)
+                .clip(MENU_SHAPE)
                 .background(colors.surfaceContainer)
                 .pointerInput(Unit) { detectTapGestures {} }
-                .padding(Space.s),
+                .padding(Space.xs),
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth().heightIn(min = PLAYER_BUTTON_SIZE),
             ) {
                 if (!takesFocus) {
-                    PlayerButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back to the options", onClick = onClose, iconSize = 24.dp)
+                    PlayerButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back to playback options", onClick = onClose, iconSize = 24.dp)
                 }
-                Text(
-                    text = CHAPTERS,
-                    color = Color.White,
-                    style = MaterialTheme.typography.headlineSmall,
-                    modifier = Modifier.padding(horizontal = Space.s).semantics { heading() },
-                )
+                MenuTitle(CHAPTERS)
             }
             LazyColumn(state = list, modifier = Modifier.selectableGroup()) {
                 itemsIndexed(chapters) { index, chapter ->
@@ -182,7 +175,7 @@ private fun ChapterRow(
             val picture by produceState<ImageBitmap?>(null, pictureAt, start) { value = pictureAt(start)?.let { decodePicture(it) } }
             Box(
                 Modifier
-                    .width(112.dp)
+                    .width(96.dp)
                     .aspectRatio(16f / 9f)
                     .clip(Corners.small)
                     .background(colors.surfaceContainerHighest),
@@ -194,11 +187,11 @@ private fun ChapterRow(
             Text(
                 text = name,
                 color = Color.White,
-                style = MaterialTheme.typography.bodyLarge,
+                style = MaterialTheme.typography.bodyMedium,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            Text(start.formatted(), color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.bodySmall)
+            Text(start.formatted(), color = SECONDARY_TEXT, style = MaterialTheme.typography.bodySmall)
         }
     }
 }

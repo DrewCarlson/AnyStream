@@ -33,7 +33,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 const val CINEMA_MODE = "Cinema mode"
-const val CINEMA_MODE_DESCRIPTION = "Plays up to three trailers of movies you haven't watched before a movie"
+const val CINEMA_MODE_DESCRIPTION = "Plays up to three trailers for unwatched movies before your movie"
 
 val CinemaVideo.title: String get() = movieTitle ?: "Your movie starts soon"
 val CinemaVideo.subtitle: String? get() = if (movieTitle != null) "Trailer" else null

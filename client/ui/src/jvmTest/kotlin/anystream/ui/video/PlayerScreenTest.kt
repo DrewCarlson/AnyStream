@@ -18,6 +18,7 @@
 package anystream.ui.video
 
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -75,6 +76,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
+import kotlin.math.abs
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.ZERO
 import kotlin.time.Duration.Companion.milliseconds
@@ -106,6 +108,7 @@ internal class PlayerScreenFixture(
     onShowDevices: (() -> Unit)? = null,
     onReportProblem: (() -> Unit)? = null,
     hasCenteredButtons: Boolean = false,
+    insets: WindowInsets = WindowInsets(0, 0, 0, 0),
 ) : AutoCloseable {
     var closes = 0
     val playedOthers = mutableListOf<MediaLinkId>()
@@ -146,6 +149,7 @@ internal class PlayerScreenFixture(
                     onShowDevices = onShowDevices,
                     onReportProblem = onReportProblem,
                     hasCenteredButtons = hasCenteredButtons,
+                    insets = insets,
                     isTelevision = isTelevision,
                     isScreenReaderOn = isScreenReaderOn,
                     subtitleFinder = { onDone -> subtitleFinder.copy(onDownload = { onDone() }) },
@@ -213,6 +217,13 @@ internal class PlayerScreenFixture(
     val focused: String?
         get() = nodes.find { it.config.getOrNull(SemanticsProperties.Focused) == true }?.name
 
+    /** The options are in the same row as the play button, which gets the focus first. */
+    fun focusOptions() {
+        press(Key.DirectionDown)
+        repeat(4) { if (focused != PLAYBACK_OPTIONS) press(Key.DirectionRight) }
+        focused shouldBe PLAYBACK_OPTIONS
+    }
+
     val areControlsVisible: Boolean get() = "Go back 10 seconds" in names
 
     fun boundsOf(name: String): Rect = nodes.first { it.name == name }.boundsInRoot
@@ -261,23 +272,23 @@ class PlayerScreenTest :
                 screen.focused shouldBe "Play"
                 screen.press(Key.DirectionUp)
                 screen.focused shouldBe "Position"
-                val reached = mutableSetOf<String?>()
                 screen.press(Key.DirectionUp)
-                reached += screen.focused
+                screen.focused shouldBe CLOSE_PLAYER
+                screen.press(Key.DirectionDown)
+                screen.focused shouldBe "Position"
+                screen.press(Key.DirectionDown)
+                screen.focused shouldBe "Play"
+                val reached = mutableSetOf<String?>()
                 repeat(3) {
                     screen.press(Key.DirectionRight)
                     reached += screen.focused
                 }
-                repeat(3) {
-                    screen.press(Key.DirectionLeft)
-                    reached += screen.focused
-                }
-                reached.shouldContainAll(CLOSE_PLAYER, PLAYBACK_OPTIONS)
+                reached.shouldContainAll("Go forward 10 seconds", PLAYBACK_OPTIONS)
             }
         }
 
         test("other devices are only offered when the server knows them") {
-            val name = "Devices and watching together"
+            val name = "Devices and watch together"
             PlayerScreenFixture().use { it.names shouldNotContain name }
             var requests = 0
             PlayerScreenFixture(onShowDevices = { requests++ }).use { screen ->
@@ -369,6 +380,51 @@ class PlayerScreenTest :
             }
         }
 
+        test("the play button and the spinner around it are in the middle of the window, whatever is at its edges") {
+            val cutouts = listOf(
+                WindowInsets(0, 0, 0, 0),
+                WindowInsets(left = 60, top = 0, right = 0, bottom = 21),
+                WindowInsets(left = 0, top = 24, right = 48, bottom = 0),
+            )
+            val sizes = listOf(640 to 360, 891 to 411, 360 to 780, 320 to 568, 260 to 400)
+            val allEpisodes = listOf(AdjacentEpisodes(), AdjacentEpisodes(next = episode(3)), AdjacentEpisodes(episode(1), episode(3)))
+            cutouts.forEach { insets ->
+                sizes.forEach { (width, height) ->
+                    allEpisodes.forEach { episodes ->
+                        val fixture = PlayerScreenFixture(width, height, episodes = episodes, hasCenteredButtons = true, insets = insets)
+                        fixture.use { screen ->
+                            withClue("$width x $height, $insets, $episodes") {
+                                screen.player.stateFlow.value = PlayerHandle.State.BUFFERING
+                                screen.advance(300.milliseconds)
+                                val middle = Offset(width / 2f, height / 2f)
+                                val play = screen.boundsOf("Pause").center
+                                val spinner = screen.boundsOf(LOADING)
+                                ((play - middle).getDistance() <= 1f) shouldBe true
+                                ((spinner.center - play).getDistance() <= 1f) shouldBe true
+                                (spinner.width > screen.boundsOf("Pause").width) shouldBe true
+                                val back = screen.boundsOf("Go back 10 seconds").center
+                                val forward = screen.boundsOf("Go forward 10 seconds").center
+                                (abs((back + forward).x / 2 - play.x) <= 1f) shouldBe true
+                                back.y shouldBe forward.y
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        test("the buttons for fingers avoid a camera cutout, and the spinner stays without them") {
+            val insets = WindowInsets(left = 60, top = 0, right = 0, bottom = 0)
+            PlayerScreenFixture(hasCenteredButtons = true, insets = insets).use { screen ->
+                (screen.boundsOf("Previous episode, S1 E1 · Episode 1").left >= 60f) shouldBe true
+                (screen.boundsOf("Position").left >= 60f) shouldBe true
+                screen.player.stateFlow.value = PlayerHandle.State.BUFFERING
+                screen.advance(7.seconds)
+                screen.areControlsVisible shouldBe false
+                screen.boundsOf(LOADING).center shouldBe Offset(320f, 180f)
+            }
+        }
+
         test("left and right show only the position and seek once") {
             PlayerScreenFixture(isTelevision = true).use { screen ->
                 screen.advance(6.seconds)
@@ -418,8 +474,7 @@ class PlayerScreenTest :
             PlayerScreenFixture(isTelevision = true).use { screen ->
                 screen.player.tracksFlow.value =
                     PlayerTracks.State(audio = listOf(AudioTrack(0, "aac"), AudioTrack(1, "ac3")), audioTrack = 1)
-                screen.press(Key.DirectionUp, Key.DirectionUp, Key.DirectionUp)
-                repeat(3) { if (screen.focused != PLAYBACK_OPTIONS) screen.press(Key.DirectionRight) }
+                screen.focusOptions()
                 screen.press(Key.DirectionCenter)
                 screen.advance(1.seconds)
                 screen.names shouldContain "Audio"
@@ -456,8 +511,7 @@ class PlayerScreenTest :
                     subtitles = listOf(SubtitleTrack("one", "subrip", "eng")),
                     canFindSubtitles = true,
                 )
-                screen.press(Key.DirectionUp, Key.DirectionUp, Key.DirectionUp)
-                repeat(3) { if (screen.focused != PLAYBACK_OPTIONS) screen.press(Key.DirectionRight) }
+                screen.focusOptions()
 
                 fun openFinder() {
                     screen.press(Key.DirectionDown, Key.DirectionDown, Key.DirectionDown)
@@ -506,8 +560,7 @@ class PlayerScreenTest :
         test("night mode can be turned off with a remote control before the tracks are known") {
             PlayerScreenFixture(isTelevision = true, width = 960, height = 540).use { screen ->
                 screen.player.nightModeFlow.value = true
-                screen.press(Key.DirectionUp, Key.DirectionUp, Key.DirectionUp)
-                repeat(3) { if (screen.focused != PLAYBACK_OPTIONS) screen.press(Key.DirectionRight) }
+                screen.focusOptions()
                 screen.press(Key.DirectionCenter)
                 screen.advance(500.milliseconds)
                 // The options start at the speed.
@@ -522,12 +575,11 @@ class PlayerScreenTest :
             PlayerScreenFixture(isTelevision = true, width = 960, height = 540).use { screen ->
                 screen.player.tracksFlow.value =
                     PlayerTracks.State(subtitles = listOf(SubtitleTrack("text", "subrip", url = "/subtitles")), subtitleTrack = "text")
-                screen.press(Key.DirectionUp, Key.DirectionUp, Key.DirectionUp)
-                repeat(3) { if (screen.focused != PLAYBACK_OPTIONS) screen.press(Key.DirectionRight) }
+                screen.focusOptions()
                 screen.press(Key.DirectionCenter)
                 screen.advance(500.milliseconds)
-                screen.names shouldContain "As in the file"
-                screen.names shouldNotContain "Sound timing"
+                screen.names shouldContain "No delay"
+                screen.names shouldNotContain "Audio timing"
 
                 // From the audio over the subtitles to the buttons below them.
                 val later = "Subtitle timing: 0.1 s later"
@@ -558,20 +610,19 @@ class PlayerScreenTest :
                 screen.advance(1.seconds)
                 screen.names shouldContain BURNED_SUBTITLES
                 screen.names shouldNotContain "Subtitle timing"
-                val button = screen.boundsOf("Sound timing: 1 s earlier")
+                val button = screen.boundsOf("Audio timing: 1 s earlier")
                 (button.width >= 48f && button.height >= 48f) shouldBe true
                 screen.click(button.center)
                 screen.player.audioDelayFlow.value shouldBe (-1).seconds
                 screen.advance(100.milliseconds)
-                screen.click(screen.boundsOf("Sound timing: Reset").center)
+                screen.click(screen.boundsOf("Audio timing: Reset").center)
                 screen.player.audioDelayFlow.value shouldBe ZERO
             }
         }
 
         test("the options keep the focus when the tracks arrive or change with the episode") {
             PlayerScreenFixture(isTelevision = true, width = 960, height = 540).use { screen ->
-                screen.press(Key.DirectionUp, Key.DirectionUp, Key.DirectionUp)
-                repeat(3) { if (screen.focused != PLAYBACK_OPTIONS) screen.press(Key.DirectionRight) }
+                screen.focusOptions()
                 screen.press(Key.DirectionCenter)
                 screen.advance(500.milliseconds)
                 screen.focused shouldBe "Normal"
@@ -885,8 +936,7 @@ class PlayerScreenTest :
             PlayerScreenFixture(isTelevision = true).use { screen ->
                 screen.player.tracksFlow.value = PlayerTracks.State(audio = listOf(AudioTrack(0, "aac")), audioTrack = 0)
                 screen.player.qualitiesFlow.value = PlayerHandle.Qualities(listOf(VideoQuality(720, 4_000_000)))
-                screen.press(Key.DirectionUp, Key.DirectionUp, Key.DirectionUp)
-                repeat(3) { if (screen.focused != PLAYBACK_OPTIONS) screen.press(Key.DirectionRight) }
+                screen.focusOptions()
                 screen.press(Key.DirectionCenter)
                 screen.advance(500.milliseconds)
                 screen.press(Key.DirectionDown, Key.DirectionDown)
@@ -904,18 +954,17 @@ class PlayerScreenTest :
                 val limits = PlaybackLimits(maxBitrate = 4_000_000, isRemote = true)
                 screen.player.tracksFlow.value = PlayerTracks.State(audio = listOf(AudioTrack(0, "aac")), audioTrack = 0)
                 screen.player.qualitiesFlow.value = PlayerHandle.Qualities(listOf(best), selected = best, limits = limits)
-                screen.press(Key.DirectionUp, Key.DirectionUp, Key.DirectionUp)
-                repeat(3) { if (screen.focused != PLAYBACK_OPTIONS) screen.press(Key.DirectionRight) }
+                screen.focusOptions()
                 screen.press(Key.DirectionCenter)
                 screen.advance(500.milliseconds)
-                screen.names shouldContain "Outside the home at most 4 Mbps are allowed, so the original can't be chosen."
+                screen.names shouldContain limits.qualityNote
                 screen.names shouldNotContain "Original"
                 screen.press(Key.DirectionDown, Key.DirectionDown)
                 screen.focused shouldBe best.label
 
                 screen.player.qualitiesFlow.value = PlayerHandle.Qualities(limits = PlaybackLimits(allowsEncoding = false))
                 screen.advance(500.milliseconds)
-                screen.names shouldContain "Your account can only play the original quality."
+                screen.names shouldContain "Your account can only play original quality."
                 screen.names shouldContain "Original"
             }
         }
@@ -925,8 +974,7 @@ class PlayerScreenTest :
                 screen.player.tracksFlow.value = PlayerTracks.State(audio = listOf(AudioTrack(0, "aac")), audioTrack = 0)
                 screen.player.qualitiesFlow.value =
                     PlayerHandle.Qualities(listOf(VideoQuality(720, 4_000_000)), automatic = AutomaticQuality(isOn = false))
-                screen.press(Key.DirectionUp, Key.DirectionUp, Key.DirectionUp)
-                repeat(3) { if (screen.focused != PLAYBACK_OPTIONS) screen.press(Key.DirectionRight) }
+                screen.focusOptions()
                 screen.press(Key.DirectionCenter)
                 screen.advance(500.milliseconds)
                 repeat(5) { if (screen.focused?.startsWith("Automatic") != true) screen.press(Key.DirectionDown) }
@@ -1010,8 +1058,7 @@ class PlayerScreenTest :
 
         test("the speed and the sleep timer can be chosen before the tracks are known") {
             PlayerScreenFixture(isTelevision = true, width = 960, height = 540).use { screen ->
-                screen.press(Key.DirectionUp, Key.DirectionUp, Key.DirectionUp)
-                repeat(3) { if (screen.focused != PLAYBACK_OPTIONS) screen.press(Key.DirectionRight) }
+                screen.focusOptions()
                 screen.press(Key.DirectionCenter)
                 screen.advance(500.milliseconds)
                 screen.names shouldNotContain "Audio"

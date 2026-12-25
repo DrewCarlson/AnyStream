@@ -22,9 +22,11 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -86,7 +88,6 @@ import anystream.ui.LocalAppGraph
 import anystream.ui.problem.ProblemDialog
 import anystream.ui.theme.Corners
 import anystream.ui.theme.Space
-import anystream.ui.theme.colors
 import anystream.ui.together.PlayOffer
 import anystream.ui.together.TogetherSheet
 import anystream.ui.util.ComposePlatform
@@ -291,6 +292,7 @@ private fun VideoPlayerContent(
  * @param isCasting whether a TV shows the picture, so this screen can turn off.
  * @param hasCenteredButtons for fingers, otherwise the buttons are below the position.
  * @param intro while something plays before the movie.
+ * @param insets what the controls keep away from, like a camera cutout.
  * @param picture draws what [playerHandle] plays.
  */
 @Composable
@@ -320,6 +322,7 @@ internal fun PlayerScreen(
     isTelevision: Boolean = isTelevision(),
     isScreenReaderOn: Boolean = isScreenReaderOn(),
     hasCenteredButtons: Boolean = !isTelevision && composePlatform != ComposePlatform.DESKTOP,
+    insets: WindowInsets = WindowInsets.safeDrawing,
     picture: @Composable () -> Unit,
 ) {
     var requestedControls by remember { mutableStateOf(Controls.ALL) }
@@ -643,11 +646,6 @@ internal fun PlayerScreen(
             Subtitles(cues = cues, bottomInset = if (controls == Controls.NONE) 0.dp else controlsHeight, look = subtitleLook)
         }
 
-        if (playerState == PlayerHandle.State.BUFFERING && !isInPictureInPicture && !isUpNext) {
-            // Around the button in the middle.
-            CircularProgressIndicator(Modifier.size(if (hasCenteredButtons) 88.dp else 48.dp), color = Color.White, strokeWidth = 3.dp)
-        }
-
         errorMessage?.takeUnless { isChoosingTracks || isInPictureInPicture }?.let { message ->
             val retryFocus = remember { FocusRequester() }
             PlayerPanel(message, Modifier.initialFocus(retryFocus, isWanted = usesKeys)) {
@@ -732,17 +730,23 @@ internal fun PlayerScreen(
             )
         }
 
-        PlayerCenterButtons(
+        PlayerCenter(
             playerHandle = playerHandle,
             episodes = episodes,
-            isVisible = hasCenteredButtons && controls == Controls.ALL,
+            hasButtons = hasCenteredButtons,
+            areButtonsVisible = controls == Controls.ALL,
+            isLoading = playerState == PlayerHandle.State.BUFFERING && !isInPictureInPicture && !isUpNext && !hasPanel,
             playFocus = playFocus,
             onSkip = { skip(it) },
             onPlayEpisode = onPlayEpisode,
+            insets = insets,
         )
 
         if (controls != Controls.NONE) {
-            tapSeek?.let { SeekHint(it, Modifier.align(if (it.isForward) AbsoluteAlignment.CenterRight else AbsoluteAlignment.CenterLeft)) }
+            tapSeek?.let {
+                val side = if (it.isForward) AbsoluteAlignment.CenterRight else AbsoluteAlignment.CenterLeft
+                SeekHint(it, Modifier.align(side), insets)
+            }
         }
 
         PlayerTopBar(
@@ -750,13 +754,11 @@ internal fun PlayerScreen(
             subtitle = subtitle,
             isVisible = controls == Controls.ALL,
             isTelevision = isTelevision,
-            onShowOptions = { isChoosingTracks = true },
             onShowDevices = onShowDevices,
             onShowCast = onShowCast,
             isCasting = isCasting,
             onClose = onClose,
-            isFullscreen = isFullscreen,
-            onToggleFullscreen = { isFullscreen = !isFullscreen }.takeIf { !isTelevision && composePlatform == ComposePlatform.DESKTOP },
+            insets = insets,
             modifier = Modifier.align(Alignment.TopCenter),
         )
 
@@ -771,7 +773,8 @@ internal fun PlayerScreen(
             playerHandle = playerHandle,
             episodes = episodes,
             isVisible = controls != Controls.NONE,
-            areButtonsVisible = areButtonsVisible && !hasCenteredButtons,
+            areButtonsVisible = areButtonsVisible,
+            hasCenteredButtons = hasCenteredButtons,
             isTelevision = isTelevision,
             scrubbed = scrubbed,
             focus = focus,
@@ -786,6 +789,10 @@ internal fun PlayerScreen(
             },
             onSkip = { skip(it) },
             onPlayEpisode = onPlayEpisode,
+            onShowOptions = { isChoosingTracks = true },
+            isFullscreen = isFullscreen,
+            onToggleFullscreen = { isFullscreen = !isFullscreen }.takeIf { !isTelevision && composePlatform == ComposePlatform.DESKTOP },
+            insets = insets,
             modifier = Modifier.align(Alignment.BottomCenter).onSizeChanged {
                 // Without the buttons it is lower for a moment, nothing has to move for that.
                 if (controls == Controls.ALL && it.height > 0) controlsHeight = with(density) { it.height.toDp() }
@@ -902,19 +909,21 @@ private fun PlayerPanel(
 ) {
     Column(
         modifier = modifier
-            .padding(Space.l)
-            .background(colors.surfaceContainer, Corners.large)
+            .padding(Space.m)
+            .widthIn(max = 520.dp)
+            .background(Color.Black.copy(alpha = 0.85f), Corners.large)
             .verticalScroll(rememberScrollState())
             .padding(Space.l),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(Space.l),
+        verticalArrangement = Arrangement.spacedBy(Space.m),
     ) {
+        Icon(Icons.Rounded.ErrorOutline, contentDescription = null, tint = SECONDARY_TEXT, modifier = Modifier.size(40.dp))
         Text(
             text = message,
             color = Color.White,
             style = MaterialTheme.typography.titleMedium,
             textAlign = TextAlign.Center,
         )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally)) { buttons() }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.xs, Alignment.CenterHorizontally)) { buttons() }
     }
 }

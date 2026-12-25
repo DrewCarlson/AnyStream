@@ -22,15 +22,20 @@ import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -50,6 +55,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -61,7 +67,9 @@ import anystream.models.findCreditsStart
 import anystream.presentation.player.PlayNext
 import anystream.presentation.player.SkipOffer
 import anystream.presentation.player.UpNextOffer
+import anystream.presentation.player.skipTarget
 import anystream.ui.theme.Corners
+import anystream.ui.theme.Space
 import anystream.ui.theme.colors
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
@@ -146,18 +154,15 @@ internal fun PlayerPrompt(
     val takesFocus = isTelevision && !areControlsVisible
     val focusRequester = remember { FocusRequester() }
     // They leave at once, a button that fades out could still be pressed.
-    Box(modifier.playerPadding(WindowInsetsSides.Horizontal, isTelevision).padding(horizontal = 16.dp)) {
+    Box(modifier.playerPadding(WindowInsetsSides.Horizontal, isTelevision).padding(Space.m)) {
         AnimatedVisibility(visible = skipped != null && !isInPictureInPicture, enter = fadeIn(), exit = ExitTransition.None) {
             if (skipped == null) return@AnimatedVisibility
-            Button(
-                onClick = { onSkip(skipped.end) },
-                colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
-                modifier = Modifier
-                    .focusRequester(focusRequester)
-                    .onFocusChanged { focus.onPartFocusChanged(PlayerFocus.SKIP_BUTTON, it.hasFocus) }
-                    .focusBorder(ButtonDefaults.shape)
-                    .semantics { liveRegion = LiveRegionMode.Polite },
-            ) { Text("Skip ${skipped.type.partName}") }
+            SkipButton(
+                label = "Skip ${skipped.type.partName}",
+                onClick = { onSkip(skipped.skipTarget(playerHandle.durationFlow.value)) },
+                focus = focus,
+                modifier = Modifier.focusRequester(focusRequester).semantics { liveRegion = LiveRegionMode.Polite },
+            )
             if (takesFocus) LaunchedEffect(skipped) { focusRequester.requestFocus() }
         }
         val notice = skipOffer.skipped?.takeIf { !isUpNextShown && skipped == null && !isBlocked && !isInPictureInPicture }
@@ -177,11 +182,36 @@ internal fun PlayerPrompt(
 
 private val MediaMarkerType.partName: String get() = name.lowercase()
 
+/** Goes on somewhere else in the video, or behind it. */
+@Composable
+internal fun SkipButton(
+    label: String,
+    onClick: () -> Unit,
+    focus: PlayerFocusState,
+    modifier: Modifier = Modifier,
+) {
+    Button(
+        onClick = onClick,
+        colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
+        contentPadding = PaddingValues(horizontal = Space.l),
+        modifier = modifier
+            .onFocusChanged { focus.onPartFocusChanged(PlayerFocus.SKIP_BUTTON, it.hasFocus) }
+            .focusBorder(CircleShape)
+            // A border right at the white button couldn't be seen.
+            .padding(4.dp)
+            .heightIn(min = 44.dp),
+    ) {
+        Icon(Icons.Rounded.FastForward, contentDescription = null, modifier = Modifier.padding(end = Space.xs).size(20.dp))
+        Text(label, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
+    }
+}
+
 /** Keeps its place without an [episode], so the other controls stay in the center. */
 @Composable
 internal fun EpisodeSkipButton(
     episode: PlayNext?,
     isNext: Boolean,
+    background: Color,
     onPlay: (PlayNext) -> Unit,
 ) {
     if (episode == null) return Spacer(Modifier.size(PLAYER_BUTTON_SIZE))
@@ -189,5 +219,7 @@ internal fun EpisodeSkipButton(
         icon = if (isNext) Icons.Rounded.SkipNext else Icons.Rounded.SkipPrevious,
         name = "${if (isNext) "Next" else "Previous"} ${episode.kind}, ${episode.title}",
         onClick = { onPlay(episode) },
+        iconSize = 32.dp,
+        background = background,
     )
 }

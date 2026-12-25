@@ -91,8 +91,8 @@ internal fun CastSheet(
                         },
                     )
                 }
-                if (targets.isEmpty()) SheetText("No TV was found in your network.")
-                if (hasTried && status.hasFailed) SheetText("The TV didn't answer. Try again.")
+                if (targets.isEmpty()) SheetText("No TVs found on your network")
+                if (hasTried && status.hasFailed) SheetText("Couldn't connect to the TV. Try again.")
             }
         }
     }

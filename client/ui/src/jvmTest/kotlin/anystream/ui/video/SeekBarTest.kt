@@ -58,7 +58,7 @@ class SeekBarTest :
             var backgroundTaps = 0
             private var time = 0L
 
-            // The bar is at the bottom, from 168 to 200.
+            // The bar is at the bottom, from 152 to 200.
             val scene = ImageComposeScene(width = 400, height = 200) {
                 Box(
                     contentAlignment = Alignment.BottomStart,

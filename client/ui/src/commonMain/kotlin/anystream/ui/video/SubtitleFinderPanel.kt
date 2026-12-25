@@ -33,12 +33,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
 import anystream.presentation.subtitles.SubtitleFinderModel
 import anystream.ui.subtitles.SubtitleFinder
-import anystream.ui.theme.Corners
+import anystream.ui.theme.Space
 import anystream.ui.theme.colors
 
 /** Replaces the [TracksPanel] until the user goes back to it. */
@@ -51,11 +50,11 @@ internal fun SubtitleFinderPanel(
     @Suppress("DEPRECATION")
     BackHandler(onBack = onClose)
     Box(
-        contentAlignment = Alignment.Center,
+        contentAlignment = Alignment.BottomEnd,
         // Taps don't reach the controls below it.
         modifier = Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.6f))
+            .background(MENU_SCRIM)
             .pointerInput(Unit) { detectTapGestures {} },
     ) {
         SubtitleFinder(
@@ -65,12 +64,12 @@ internal fun SubtitleFinderPanel(
             onClose = onClose,
             modifier = Modifier
                 .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(24.dp)
+                .padding(Space.m)
                 .widthIn(max = 640.dp)
-                .clip(Corners.large)
+                .clip(MENU_SHAPE)
                 .background(colors.surfaceContainer)
                 .verticalScroll(rememberScrollState())
-                .padding(12.dp),
+                .padding(Space.xs),
         )
     }
 }

@@ -21,9 +21,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
@@ -34,9 +31,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.dp
 import anystream.models.MediaLinkId
 import anystream.models.api.CinemaVideo
 import anystream.ui.theme.Space
@@ -119,26 +113,10 @@ internal fun CinemaSkipButtons(
     val focusRequester = remember { FocusRequester() }
     Row(
         horizontalArrangement = Arrangement.spacedBy(Space.s),
-        modifier = modifier.playerPadding(WindowInsetsSides.Horizontal, isTelevision).padding(horizontal = 16.dp),
+        modifier = modifier.playerPadding(WindowInsetsSides.Horizontal, isTelevision).padding(Space.m),
     ) {
         SkipButton("Skip", intro::skip, focus, Modifier.focusRequester(focusRequester))
         if (intro.hasMore) SkipButton("Skip all", intro::skipAll, focus)
     }
     if (takesFocus) LaunchedEffect(Unit) { focusRequester.requestFocus() }
-}
-
-@Composable
-private fun SkipButton(
-    label: String,
-    onClick: () -> Unit,
-    focus: PlayerFocusState,
-    modifier: Modifier = Modifier,
-) {
-    Button(
-        onClick = onClick,
-        colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
-        modifier = modifier
-            .onFocusChanged { focus.onPartFocusChanged(PlayerFocus.SKIP_BUTTON, it.hasFocus) }
-            .focusBorder(ButtonDefaults.shape),
-    ) { Text(label) }
 }

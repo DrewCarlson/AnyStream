@@ -125,11 +125,11 @@ class PlayerMenuTest {
         val limited = render(PlayerMenu.QUALITY, source.copy(quality = fullHd, limits = limits))
         assertEquals(listOf("1080p · 8 Mbps", "720p · 3 Mbps"), limited.qualities().map { it.textContent })
         assertEquals("1080p · 8 Mbps", limited.qualities("[aria-checked=true]").single().textContent)
-        assertEquals("Your account can use at most 8 Mbps, so the original can't be chosen.", limited.note())
+        assertEquals("Your account is limited to 8 Mbps, so original quality isn't available.", limited.note())
 
         val unconverted = render(PlayerMenu.QUALITY, source.copy(qualities = emptyList(), limits = PlaybackLimits(allowsEncoding = false)))
         assertEquals(listOf("Original4K · 60 Mbps"), unconverted.qualities().map { it.textContent })
-        assertEquals("Your account can only play the original quality.", unconverted.note())
+        assertEquals("Your account can only play original quality.", unconverted.note())
         assertEquals(null, render(PlayerMenu.QUALITY, source).note())
     }
 
@@ -151,7 +151,7 @@ class PlayerMenuTest {
     fun offersAutomaticQualityUpToTheMaximum() {
         val adaptive = source.copy(canAdaptQuality = true, quality = hd)
         val radios = render(PlayerMenu.QUALITY, adaptive).qualities()
-        assertEquals("AutomaticFollows your connection, up to 720p · 3 Mbps", radios.first().textContent)
+        assertEquals("AutomaticAdapts to your connection, up to 720p · 3 Mbps", radios.first().textContent)
         assertEquals(listOf("false", "false", "false", "true"), radios.map { it.getAttribute("aria-checked") })
         radios.first().click()
         assertEquals(1, automaticChoices)
@@ -170,7 +170,7 @@ class PlayerMenuTest {
         val unsupported = imageButton(tracks)
         unsupported.click()
         assertEquals(true, unsupported.disabled)
-        assertEquals("EnglishImage subtitles are not supported yet", unsupported.textContent)
+        assertEquals("EnglishImage-based subtitles aren't supported yet", unsupported.textContent)
 
         val supported = imageButton(tracks.copy(canBurnSubtitles = true))
         supported.click()

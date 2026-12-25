@@ -58,6 +58,7 @@ import anystream.presentation.player.findAdjacentEpisodes
 import anystream.presentation.player.findAdjacentTitles
 import anystream.presentation.player.findContinueWatching
 import anystream.presentation.player.rewindAfterBreak
+import anystream.presentation.player.skipTarget
 import anystream.presentation.player.upNextCards
 import anystream.presentation.problem.ProblemTarget
 import anystream.presentation.problem.produceProblemForm
@@ -108,7 +109,7 @@ import kotlin.time.DurationUnit.SECONDS
 
 private const val CONTROL_HIDE_DELAY = 2_750L
 
-private const val PLAYBACK_FAILED = "This video couldn't be played"
+private const val PLAYBACK_FAILED = "Couldn't play this video"
 
 private const val LARGE_PLAYER = "Large player"
 
@@ -440,6 +441,8 @@ private fun Player(
     }
     var sessionHandle by remember { mutableStateOf<PlaybackSessionHandle?>(null) }
     var episodes by remember { mutableStateOf(AdjacentEpisodes()) }
+    var areEpisodesKnown by remember { mutableStateOf(false) }
+    var areEpisodesReloaded by remember { mutableStateOf(false) }
     var hasEnded by remember { mutableStateOf(false) }
     // For more of the video.
     var isLoading by remember { mutableStateOf(true) }
@@ -457,12 +460,14 @@ private fun Player(
         } else {
             client.playlists.findAdjacentTitles(playlistId, mediaLinkId, item?.mediaId)
         }
+        areEpisodesKnown = true
     }
     LaunchedEffect(playlistId) {
         if (playlistId == null) return@LaunchedEffect
         // The user can change it while the player is small. Again at the end, as there can be more by then.
-        snapshotFlow { upNextOffer.isVisible to hasEnded }.collectLatest { (isOffered) ->
+        snapshotFlow { upNextOffer.isVisible to hasEnded }.collectLatest { (isOffered, isAtEnd) ->
             if (isOffered) episodes = client.playlists.findAdjacentTitles(playlistId, mediaLinkId, mediaItem?.mediaId, episodes)
+            areEpisodesReloaded = isAtEnd
         }
     }
     // Browsers neither load nor draw everything in the background.
@@ -516,6 +521,12 @@ private fun Player(
             if (stillWatching.isUnsure) upNextOffer.ask()
         }
     }
+    CloseAtEndEffect(
+        offer = upNextOffer,
+        hasEnded = { hasEnded && errorMessage == null },
+        isNextKnown = { areEpisodesKnown && (playlistId == null || areEpisodesReloaded) },
+        hasNext = { episodes.next != null },
+    )
     val cues by remember {
         tracks.visibleCues(snapshotFlow { lastPosition ?: ZERO }, snapshotFlow { playerIsPlaying }, snapshotFlow { currentSpeed })
     }.collectAsState(emptyList())
@@ -915,7 +926,7 @@ private fun Player(
             PlayerShortcut.ToggleSound -> {
                 player?.also {
                     it.muted(!it.muted())
-                    hint = PlayerHint(if (it.muted()) "Sound off" else "Sound on")
+                    hint = PlayerHint(if (it.muted()) "Muted" else "Unmuted")
                 }
             }
 
@@ -951,7 +962,7 @@ private fun Player(
                     }
 
                     shown.isImage -> {
-                        "These subtitles can't be moved"
+                        "You can't adjust the timing of these subtitles"
                     }
 
                     else -> {
@@ -1062,7 +1073,7 @@ private fun Player(
                 onCopyLink = mediaItem?.mediaId?.takeUnless { upNextOffer.isBonusFile }?.let { id ->
                     {
                         val isCopied = copyText(momentLink(id, lastPosition ?: ZERO))
-                        hint = PlayerHint(if (isCopied) "The link was copied" else "Couldn't copy the link")
+                        hint = PlayerHint(if (isCopied) "Link copied" else "Couldn't copy the link")
                         openMenu = null
                     }
                 },
@@ -1163,7 +1174,7 @@ private fun Player(
             errorMessage == null && !isMenuOpen && !isUpNext && (episodes.next == null || !upNextOffer.isVisible)
         },
         isInMiniMode = isInMiniMode,
-        onSkip = { skipTo(it.end) },
+        onSkip = { skipTo(it.skipTarget(duration)) },
     )
 
     player?.takeIf { errorMessage == null && !isUpNext }?.also { currentPlayer ->

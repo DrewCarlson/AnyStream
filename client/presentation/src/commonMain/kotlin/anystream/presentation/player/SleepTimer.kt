@@ -35,7 +35,7 @@ enum class SleepTime(
     MINUTES_30(30, "30 minutes"),
     MINUTES_45(45, "45 minutes"),
     MINUTES_60(60, "60 minutes"),
-    END(null, "At the end of the video"),
+    END(null, "End of video"),
 }
 
 /** Pauses playback for users who fall asleep. It is kept while one episode follows the other. */

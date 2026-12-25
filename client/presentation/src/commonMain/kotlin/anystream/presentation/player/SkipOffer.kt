@@ -40,10 +40,13 @@ private val END_TOLERANCE = 10.seconds
 
 private fun MediaMarker.isAtEnd(duration: Duration): Boolean = duration.isPositive() && end >= duration - END_TOLERANCE
 
+/** Where to continue instead of this part. Nobody wants to see the few seconds that are left behind the credits. */
+fun MediaMarker.skipTarget(duration: Duration): Duration = if (isAtEnd(duration)) duration else end
+
 /** Decides when to offer skipping an intro, recap or credits, create one for every video that is played. */
 @Stable
 class SkipOffer {
-    /** What can be skipped now, continue at its [MediaMarker.end]. */
+    /** What can be skipped now, continue at its [skipTarget]. */
     var marker: MediaMarker? by mutableStateOf(null)
         private set
 

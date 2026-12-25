@@ -47,6 +47,7 @@ class PlayerViewModelTest :
     FunSpec({
         class Fixture(
             reloadEpisodes: (suspend (MediaLinkId, PlayedMedia) -> AdjacentEpisodes)?,
+            private val lastEpisode: Int,
         ) {
             val player = StubPlayerHandle()
 
@@ -55,6 +56,8 @@ class PlayerViewModelTest :
 
             val time = TestTimeSource()
             var sleeps = 0
+            var closes = 0
+            var isBonusFile = false
 
             /** For the episodes of what is played. */
             var canLoad = CompletableDeferred(Unit)
@@ -65,7 +68,8 @@ class PlayerViewModelTest :
                     flow {
                         canLoad.await()
                         val number = id.value.toInt()
-                        emit(PlayedMedia(episodes = AdjacentEpisodes(episode(number - 1), episode(number + 1))))
+                        val next = if (number < lastEpisode) episode(number + 1) else null
+                        emit(PlayedMedia(episodes = AdjacentEpisodes(episode(number - 1), next), isBonusFile = isBonusFile))
                     }
                 },
                 findArtworkUrl = { null },
@@ -76,6 +80,7 @@ class PlayerViewModelTest :
             ).also {
                 store.put("player", it)
                 it.onPlayEpisode = { id -> opened += id.value }
+                it.onClose = { closes++ }
             }
 
             suspend fun start(isInBackground: Boolean) {
@@ -105,8 +110,9 @@ class PlayerViewModelTest :
         suspend fun withModel(
             isInBackground: Boolean = true,
             reloadEpisodes: (suspend (MediaLinkId, PlayedMedia) -> AdjacentEpisodes)? = null,
+            lastEpisode: Int = 100,
             block: suspend Fixture.() -> Unit,
-        ) = Fixture(reloadEpisodes).run {
+        ) = Fixture(reloadEpisodes, lastEpisode).run {
             try {
                 start(isInBackground)
                 withTimeout(10.seconds) { block() }
@@ -189,6 +195,88 @@ class PlayerViewModelTest :
             }
         }
 
+        test("the player closes once at the end when nothing follows") {
+            listOf(false, true).forEach { isInBackground ->
+                withModel(isInBackground, lastEpisode = 2) {
+                    end()
+                    delay(200.milliseconds)
+                    closes shouldBe 0
+                    model.playEpisode(MediaLinkId("2"))
+                    awaitEpisodes()
+                    player.stateFlow.value = PlayerHandle.State.READY
+                    delay(100.milliseconds)
+                    end()
+                    waitUntil { closes == 1 }
+                    player.isInPictureInPicture.value = true
+                    delay(200.milliseconds)
+                    closes shouldBe 1
+                }
+            }
+        }
+
+        test("the player closes at the end of a trailer, and when the user didn't want what follows") {
+            withModel(isInBackground = false) {
+                model.nextOffer.dismiss()
+                end()
+                waitUntil { closes == 1 }
+            }
+            withModel(isInBackground = false) {
+                end()
+                delay(200.milliseconds)
+                closes shouldBe 0
+                model.nextOffer.dismiss()
+                Snapshot.sendApplyNotifications()
+                waitUntil { closes == 1 }
+            }
+            withModel(isInBackground = false) {
+                isBonusFile = true
+                model.playEpisode(MediaLinkId("2"))
+                awaitEpisodes()
+                end()
+                waitUntil { closes == 1 }
+            }
+        }
+
+        test("the player stays open while it isn't known what follows, and when a paused video is moved to its end") {
+            withModel(isInBackground = false, lastEpisode = 5) {
+                canLoad = CompletableDeferred()
+                model.playEpisode(MediaLinkId("5"))
+                end()
+                delay(200.milliseconds)
+                closes shouldBe 0
+                canLoad.complete(Unit)
+                waitUntil { closes == 1 }
+            }
+            withModel(isInBackground = false, lastEpisode = 1) {
+                player.pause()
+                end()
+                delay(200.milliseconds)
+                closes shouldBe 0
+            }
+        }
+
+        test("the player closes when the sleep timer ends with the last episode") {
+            withModel(isInBackground = false, lastEpisode = 1) {
+                model.sleepTimer.choose(SleepTime.END)
+                end()
+                waitUntil { closes == 1 }
+                sleeps shouldBe 1
+            }
+        }
+
+        test("a playlist that got another title goes on, one that ends closes the player") {
+            withModel(isInBackground = false, lastEpisode = 1, reloadEpisodes = { _, _ -> AdjacentEpisodes(next = episode(7)) }) {
+                end()
+                waitUntil { model.media.episodes.next == episode(7) }
+                delay(200.milliseconds)
+                closes shouldBe 0
+            }
+            withModel(isInBackground = false, lastEpisode = 1, reloadEpisodes = { _, _ -> AdjacentEpisodes() }) {
+                end()
+                waitUntil { closes == 1 }
+            }
+        }
+
         test("a playlist that was changed in the background goes on as it is now") {
             withModel(reloadEpisodes = { id, _ -> AdjacentEpisodes(next = episode(id.value.toInt() + 5)) }) {
                 end()
@@ -250,8 +338,6 @@ class PlayerViewModelTest :
         test("another device does what the user could do here") {
             withModel {
                 val remote = model.asConnectedPlayer()
-                var closes = 0
-                model.onClose = { closes++ }
                 remote.pause()
                 remote.seekByUser(20.minutes)
                 player.seeks shouldBe listOf(20.minutes)

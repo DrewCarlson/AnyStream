@@ -21,11 +21,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import anystream.components.activity.BiIcon
+import anystream.components.media.count
+import anystream.playerMediaLinkId
 import anystream.presentation.player.NEXT_EPISODE_COUNTDOWN
 import anystream.presentation.player.PlayNext
 import anystream.presentation.player.STILL_WATCHING
 import anystream.presentation.player.UpNextOffer
+import kotlinx.coroutines.flow.first
 import org.jetbrains.compose.web.attributes.disabled
 import org.jetbrains.compose.web.dom.Button
 import org.jetbrains.compose.web.dom.Div
@@ -48,6 +52,21 @@ fun CountDownEffect(
     }
 }
 
+/** Closes the player when it is at the end and nothing follows, also in the background. */
+@Composable
+fun CloseAtEndEffect(
+    offer: UpNextOffer,
+    hasEnded: () -> Boolean,
+    isNextKnown: () -> Boolean,
+    hasNext: () -> Boolean,
+) {
+    val isDone by rememberUpdatedState { hasEnded() && isNextKnown() && offer.closesAtEnd(hasNext()) }
+    LaunchedEffect(offer) {
+        snapshotFlow { isDone() }.first { it }
+        playerMediaLinkId.value = null
+    }
+}
+
 /** Shows [offer] above the small player, the large one has the [UpNextScreen]. */
 @Composable
 fun NextEpisodePrompt(
@@ -65,7 +84,7 @@ fun NextEpisodePrompt(
         val heading = when {
             offer.isAsking -> STILL_WATCHING
             secondsLeft == null -> "Next ${next.kind}"
-            else -> "Next ${next.kind} in $secondsLeft seconds"
+            else -> "Next ${next.kind} in ${count(secondsLeft, "second")}"
         }
         Div({
             classes("as-player-next-label")

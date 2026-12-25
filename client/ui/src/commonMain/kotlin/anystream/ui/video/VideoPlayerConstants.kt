@@ -18,4 +18,4 @@
 package anystream.ui.video
 
 internal const val PLAYER_STATE_UPDATE_INTERVAL = 250L
-internal const val PLAYBACK_FAILED = "This video could not be played"
+internal const val PLAYBACK_FAILED = "Couldn't play this video"

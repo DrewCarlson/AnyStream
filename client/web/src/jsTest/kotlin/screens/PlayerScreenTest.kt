@@ -156,11 +156,29 @@ class PlayerScreenTest {
             waitUntil { plays > 0 && root.all("[aria-label*='title']").isNotEmpty() }
             settle()
             playlistIs("A", "C")
-            val video = root.querySelector("video") as HTMLMediaElement
-            js("Object").defineProperty(video, "ended", js("({ value: true })"))
-            video.dispatchEvent(Event("pause"))
+            reachEnd()
             waitUntil { root.all(".as-up-next-title").singleOrNull()?.textContent == "C" }
             assertEquals("C", root.all(".as-up-next-title").single().textContent)
+        }
+
+    private fun reachEnd() {
+        val video = root.querySelector("video") as HTMLMediaElement
+        js("Object").defineProperty(video, "ended", js("({ value: true })"))
+        video.dispatchEvent(Event("pause"))
+    }
+
+    @Test
+    fun thePlayerClosesAfterTheLastTitle() =
+        runTest {
+            connectPlayer()
+            playlistIs("A", "B")
+            playFrom(UserListId("list"))
+            waitUntil { plays > 0 && root.all("[aria-label*='title']").isNotEmpty() }
+            settle()
+            playlistIs("A")
+            reachEnd()
+            waitUntil { playerMediaLinkId.value == null }
+            assertEquals(null, playerMediaLinkId.value)
         }
 
     @Test
@@ -246,16 +264,14 @@ class PlayerScreenTest {
                     incoming.close()
                 }
             }
-            composition = renderComposable(root) {
-                FakeApp(server.client, FakeRouter()) { PlayerScreen(MediaLinkId("link")) }
-            }
-            waitUntil { plays > 0 }
+            // Otherwise the player closes at the end.
+            playlistIs("A", "B")
+            playFrom(UserListId("list"))
+            waitUntil { plays > 0 && root.all("[aria-label*='title']").isNotEmpty() }
             openOptions()
             click("Sleep timer")
-            click("At the end of the video")
-            val video = root.querySelector("video") as HTMLMediaElement
-            js("Object").defineProperty(video, "ended", js("({ value: true })"))
-            video.dispatchEvent(Event("pause"))
+            click("End of video")
+            reachEnd()
             // The timer is off again.
             waitUntil { root.all("[aria-label='Sleep timer'] [aria-checked=true]").singleOrNull()?.textContent == "Off" }
             openOptions()

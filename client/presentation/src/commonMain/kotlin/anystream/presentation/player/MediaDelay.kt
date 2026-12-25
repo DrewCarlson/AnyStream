@@ -24,7 +24,7 @@ import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 /** Told where the delay and the look would be changed otherwise. */
-const val BURNED_SUBTITLES = "These subtitles are part of the picture, so their look and timing can't be changed."
+const val BURNED_SUBTITLES = "These subtitles are part of the video, so you can't change their style or timing."
 
 val DELAY_STEP = 100.milliseconds
 
@@ -37,7 +37,7 @@ val Duration.delayStepLabel: String get() = (if (isNegative()) "−" else "+") +
 /** Like "0.3 s later". */
 val Duration.delayLabel: String
     get() = when {
-        this == ZERO -> "As in the file"
+        this == ZERO -> "No delay"
         isNegative() -> "$secondsLabel earlier"
         else -> "$secondsLabel later"
     }

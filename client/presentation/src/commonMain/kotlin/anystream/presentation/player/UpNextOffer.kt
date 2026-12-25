@@ -78,6 +78,9 @@ class UpNextOffer {
         isAsking = false
     }
 
+    /** Whether the player has to close at the end, as nothing follows or the user didn't want it. */
+    fun closesAtEnd(hasNext: Boolean): Boolean = !hasNext || isDismissed || isBonusFile
+
     /** Has to be called at the end when nobody seems to be watching, see [StillWatching]. */
     fun ask() {
         if (!isDismissed && !isBonusFile) isAsking = true

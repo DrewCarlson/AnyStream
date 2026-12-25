@@ -44,10 +44,16 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.ZeroCornerSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.VolumeDown
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -65,10 +71,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import anystream.client.AUTOMATIC_QUALITY
 import anystream.client.PlayerTracks
@@ -134,19 +139,28 @@ internal fun TracksPanel(
         modifier = Modifier
             .fillMaxSize()
             .onFocusChanged { hasFocus = it.hasFocus }
-            .background(Color.Black.copy(alpha = 0.6f)),
+            .background(MENU_SCRIM),
     ) {
         // Behind the panel, because screen readers would see a button around it as one element. They use the one in the panel.
         Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures { currentOnClose() } })
         // Unknown while it loads and for older servers.
         val hasTracks = tracks.audio.isNotEmpty() || tracks.subtitles.isNotEmpty()
         val nightMode = @Composable { if (isNightModeOn != null) NightMode(isNightModeOn, onNightModeChange) }
-        val audioTiming = @Composable { if (audioDelay != null) DelayControls("Sound timing", audioDelay, onAudioDelayChange) }
+        val audioTiming = @Composable { if (audioDelay != null) DelayControls("Audio timing", audioDelay, onAudioDelayChange) }
         val subtitleTiming = @Composable { SubtitleTiming(tracks, onSubtitleDelayChange) }
         val otherOptions = @Composable {
             if (!hasTracks) nightMode()
             if (onShowChapters != null) {
-                OptionRow(CHAPTERS, currentChapter, isSelected = false, Modifier.clickable(role = Role.Button, onClick = onShowChapters))
+                OptionRow(
+                    label = CHAPTERS,
+                    detail = currentChapter,
+                    isSelected = false,
+                    modifier = Modifier.clickable(role = Role.Button, onClick = onShowChapters),
+                    icon = Icons.AutoMirrored.Rounded.FormatListBulleted,
+                    end = {
+                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = SECONDARY_TEXT)
+                    },
+                )
             }
             if (qualities.options.isNotEmpty() || qualities.limits != null || qualities.automatic != null) {
                 Qualities(qualities, onSelectQuality, onSelectAutomaticQuality)
@@ -159,6 +173,7 @@ internal fun TracksPanel(
                     detail = null,
                     isSelected = false,
                     modifier = Modifier.clickable(role = Role.Button, onClick = onReportProblem),
+                    icon = Icons.Rounded.Flag,
                 )
             }
         }
@@ -167,26 +182,27 @@ internal fun TracksPanel(
                 .align(Alignment.BottomCenter)
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top))
                 .padding(top = Space.xxl)
-                .clip(Corners.large.copy(bottomStart = ZeroCornerSize, bottomEnd = ZeroCornerSize))
+                .clip(MENU_SHAPE.copy(bottomStart = ZeroCornerSize, bottomEnd = ZeroCornerSize))
                 .background(colors.surfaceContainer)
                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))
         } else {
             Modifier
+                .align(Alignment.BottomEnd)
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .padding(Space.m)
                 .widthIn(max = if (hasTracks) 960.dp else 480.dp)
-                .clip(Corners.large)
+                .clip(MENU_SHAPE)
                 .background(colors.surfaceContainer)
         }
         Column(
             // Taps between the tracks don't close it.
-            modifier = panel.pointerInput(Unit) { detectTapGestures {} }.padding(Space.s),
+            modifier = panel.pointerInput(Unit) { detectTapGestures {} }.padding(Space.xs),
         ) {
             PanelHeader(onClose.takeUnless { takesFocus })
             if (tracks.audio.size > 1 || tracks.subtitles.isNotEmpty()) {
                 Text(
                     text = REMEMBERED_TRACKS_NOTE,
-                    color = Color.White.copy(alpha = 0.7f),
+                    color = SECONDARY_TEXT,
                     style = MaterialTheme.typography.bodySmall,
                     modifier = Modifier.padding(horizontal = Space.s),
                 )
@@ -233,12 +249,7 @@ private fun PanelHeader(onClose: (() -> Unit)?) {
         modifier = Modifier.fillMaxWidth().heightIn(min = PLAYER_BUTTON_SIZE),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = PLAYBACK_OPTIONS,
-            color = Color.White,
-            style = MaterialTheme.typography.headlineSmall,
-            modifier = Modifier.weight(1f).padding(horizontal = Space.s).semantics { heading() },
-        )
+        MenuTitle(PLAYBACK_OPTIONS, Modifier.weight(1f))
         if (onClose != null) PlayerButton(Icons.Rounded.Close, "Close", onClick = onClose, iconSize = 24.dp)
     }
 }
@@ -250,7 +261,7 @@ private fun AudioTracks(
     onSelect: (index: Int) -> Unit,
 ) {
     Column(Modifier.fillMaxWidth().selectableGroup()) {
-        TracksTitle("Audio")
+        MenuGroupTitle("Audio")
         if (tracks.audio.isEmpty()) {
             TrackRow(
                 "No audio",
@@ -277,12 +288,14 @@ private fun NightMode(
     onChange: (Boolean) -> Unit,
 ) {
     Column(Modifier.fillMaxWidth()) {
-        TracksTitle("Sound")
+        MenuGroupTitle("Sound")
         OptionRow(
             label = "Night mode",
             detail = "Louder speech, quieter effects",
             isSelected = isOn,
             modifier = Modifier.toggleable(value = isOn, role = Role.Checkbox, onValueChange = onChange),
+            icon = Icons.AutoMirrored.Rounded.VolumeDown,
+            end = { Switch(checked = isOn, onCheckedChange = null) },
         )
     }
 }
@@ -294,7 +307,7 @@ private fun SubtitleTracks(
     onFind: () -> Unit,
 ) {
     Column(Modifier.fillMaxWidth().selectableGroup()) {
-        TracksTitle("Subtitles")
+        MenuGroupTitle("Subtitles")
         TrackRow("Off", isSelected = tracks.subtitleTrack == null, onClick = { onSelect(null) })
         tracks.subtitles.forEach { track ->
             val isSelected = track.id == tracks.subtitleTrack
@@ -304,7 +317,7 @@ private fun SubtitleTracks(
                     !tracks.canShow(track) -> tracks.missingSubtitlesNote
                     !isSelected -> null
                     tracks.subtitleStatus == SubtitleStatus.LOADING -> "Loading…"
-                    tracks.subtitleStatus == SubtitleStatus.FAILED -> "Could not be loaded, select it to try again"
+                    tracks.subtitleStatus == SubtitleStatus.FAILED -> "Couldn't load. Select to try again."
                     else -> null
                 },
                 isSelected = isSelected,
@@ -313,7 +326,13 @@ private fun SubtitleTracks(
             )
         }
         if (tracks.canFindSubtitles) {
-            OptionRow("Find subtitles…", detail = null, isSelected = false, Modifier.clickable(role = Role.Button, onClick = onFind))
+            OptionRow(
+                label = "Find subtitles…",
+                detail = null,
+                isSelected = false,
+                modifier = Modifier.clickable(role = Role.Button, onClick = onFind),
+                icon = Icons.Rounded.Search,
+            )
         }
     }
 }
@@ -327,7 +346,7 @@ private fun SubtitleTiming(
     if (shown.isImage) {
         Text(
             text = BURNED_SUBTITLES,
-            color = Color.White.copy(alpha = 0.7f),
+            color = SECONDARY_TEXT,
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(horizontal = 12.dp),
         )
@@ -344,11 +363,11 @@ private fun Qualities(
 ) {
     val isAutomatic = qualities.automatic?.isOn == true
     Column(Modifier.fillMaxWidth().selectableGroup()) {
-        TracksTitle("Quality")
+        MenuGroupTitle("Quality")
         qualities.limits?.let { limits ->
             Text(
                 text = limits.qualityNote,
-                color = Color.White.copy(alpha = 0.7f),
+                color = SECONDARY_TEXT,
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 12.dp),
             )
@@ -376,7 +395,7 @@ private fun Speeds(
     onSelect: (Float) -> Unit,
 ) {
     Column(Modifier.fillMaxWidth().selectableGroup()) {
-        TracksTitle("Speed")
+        MenuGroupTitle("Speed")
         OptionChips {
             PLAYBACK_SPEEDS.forEach { (value, label) ->
                 OptionChip(
@@ -396,7 +415,7 @@ private fun SleepTimes(
     onSelect: (SleepTime?) -> Unit,
 ) {
     Column(Modifier.fillMaxWidth().selectableGroup()) {
-        TracksTitle("Sleep timer")
+        MenuGroupTitle("Sleep timer")
         OptionChips {
             OptionChip("Off", isSelected = sleep == null, onClick = { onSelect(null) })
             SleepTime.entries.forEach { time ->
@@ -406,7 +425,7 @@ private fun SleepTimes(
         sleep?.detail?.let {
             Text(
                 text = it,
-                color = Color.White.copy(alpha = 0.7f),
+                color = SECONDARY_TEXT,
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(horizontal = Space.s, vertical = Space.xs),
             )
@@ -431,29 +450,21 @@ private fun OptionChip(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Box(
-        contentAlignment = Alignment.Center,
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(Space.xxs),
+        verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .focusBorder(Corners.full)
             .clip(Corners.full)
-            .background(if (isSelected) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.1f))
+            .background(Color.White.copy(alpha = if (isSelected) 0.2f else 0.08f))
             .then(modifier)
             .selectable(selected = isSelected, role = Role.RadioButton, onClick = onClick)
             .heightIn(min = 40.dp)
             .padding(horizontal = Space.m),
     ) {
+        if (isSelected) Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
         Text(label, color = Color.White, style = MaterialTheme.typography.bodyMedium)
     }
-}
-
-@Composable
-private fun TracksTitle(text: String) {
-    Text(
-        text = text,
-        color = Color.White,
-        style = MaterialTheme.typography.titleMedium,
-        modifier = Modifier.padding(Space.s).semantics { heading() },
-    )
 }
 
 @Composable
@@ -472,7 +483,11 @@ private fun TrackRow(
     modifier = modifier.selectable(selected = isSelected, enabled = isEnabled, role = Role.RadioButton, onClick = onClick),
 )
 
-/** @param modifier makes the row react to clicks. */
+/**
+ * @param modifier makes the row react to clicks.
+ * @param icon in the place of the check mark.
+ * @param end shows a state or where the row leads.
+ */
 @Composable
 private fun OptionRow(
     label: String,
@@ -480,6 +495,8 @@ private fun OptionRow(
     isSelected: Boolean,
     modifier: Modifier = Modifier,
     isEnabled: Boolean = true,
+    icon: ImageVector? = null,
+    end: @Composable () -> Unit = {},
 ) {
     Row(
         modifier = Modifier
@@ -494,11 +511,15 @@ private fun OptionRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(20.dp)) {
-            if (isSelected) Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.White)
+            when {
+                icon != null -> Icon(icon, contentDescription = null, tint = SECONDARY_TEXT)
+                isSelected -> Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.White)
+            }
         }
-        Column {
-            Text(label, color = Color.White, style = MaterialTheme.typography.bodyLarge)
-            detail?.let { Text(it, color = Color.White.copy(alpha = 0.7f), style = MaterialTheme.typography.bodySmall) }
+        Column(Modifier.weight(1f)) {
+            Text(label, color = Color.White, style = MaterialTheme.typography.bodyMedium)
+            detail?.let { Text(it, color = SECONDARY_TEXT, style = MaterialTheme.typography.bodySmall) }
         }
+        end()
     }
 }
