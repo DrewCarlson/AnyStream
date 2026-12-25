@@ -138,7 +138,8 @@ internal class ScreenFixture(
         while (scheduler.currentTime < end) {
             scheduler.advanceTimeBy(20)
             scheduler.runCurrent()
-            scene.render(scheduler.currentTime * 1_000_000)
+            // Each picture is megabytes outside of the heap, which don't make the garbage collector run.
+            scene.render(scheduler.currentTime * 1_000_000).close()
         }
     }
 

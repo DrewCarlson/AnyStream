@@ -115,7 +115,7 @@ class PlayerPromptTest :
 
                 suspend fun renderUntil(time: Duration) {
                     while (start.elapsedNow() < time) {
-                        all.forEach { it.scene.render(start.elapsedNow().inWholeNanoseconds) }
+                        all.forEach { it.scene.render(start.elapsedNow().inWholeNanoseconds).close() }
                         delay(50.milliseconds)
                     }
                 }

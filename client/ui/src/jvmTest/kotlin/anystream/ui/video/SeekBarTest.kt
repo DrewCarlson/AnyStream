@@ -80,9 +80,9 @@ class SeekBarTest :
                 y: Float,
             ) {
                 time += 16
-                scene.render(time * 1_000_000)
+                scene.render(time * 1_000_000).close()
                 scene.sendPointerEvent(type, Offset(x, y), timeMillis = time, type = PointerType.Touch)
-                scene.render(time * 1_000_000)
+                scene.render(time * 1_000_000).close()
             }
         }
 
@@ -165,8 +165,7 @@ class SeekBarTest :
                 while (!isExpected(
                         scene
                             .render()
-                            .toComposeImageBitmap()
-                            .toPixelMap()[x, 100]
+                            .use { it.toComposeImageBitmap().toPixelMap()[x, 100] }
                             .toArgb(),
                     )
                 ) {
@@ -179,7 +178,7 @@ class SeekBarTest :
                 awaitColor(x = 200) { Color(it).red < 50 && Color(it).blue < 50 }
                 repeat(20) {
                     fraction = it / 20f
-                    scene.render()
+                    scene.render().close()
                 }
                 fraction = 1f
                 awaitColor(x = 380) { Color(it).blue > 200 && Color(it).red < 50 }

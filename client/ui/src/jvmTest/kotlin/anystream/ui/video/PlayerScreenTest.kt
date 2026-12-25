@@ -166,7 +166,7 @@ internal class PlayerScreenFixture(
         while (scheduler.currentTime < end) {
             scheduler.advanceTimeBy(20)
             scheduler.runCurrent()
-            scene.render(scheduler.currentTime * 1_000_000)
+            scene.render(scheduler.currentTime * 1_000_000).close()
         }
     }
 
