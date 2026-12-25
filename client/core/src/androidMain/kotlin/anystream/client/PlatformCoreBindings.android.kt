@@ -18,9 +18,11 @@
 package anystream.client
 
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import anystream.AndroidSessionDataStore
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.BindingContainer
+import dev.zacsweers.metro.Named
 import dev.zacsweers.metro.Provides
 import dev.zacsweers.metro.SingleIn
 import io.ktor.client.engine.HttpClientEngine
@@ -51,4 +53,8 @@ actual object PlatformCoreBindings {
     @SingleIn(AppScope::class)
     @Provides
     fun provideServerDiscovery(context: Context): ServerDiscovery = AndroidServerDiscovery(context)
+
+    @Named(IS_DEBUG_BUILD)
+    @Provides
+    fun provideIsDebugBuild(context: Context): Boolean = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
 }

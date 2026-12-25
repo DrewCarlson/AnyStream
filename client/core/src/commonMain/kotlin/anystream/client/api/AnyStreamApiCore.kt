@@ -87,6 +87,8 @@ class AnyStreamApiCore(
     httpClient: HttpClient,
     internal val sessionManager: SessionManager,
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    /** Also logs what the user searches for, so only builds for developers do it. */
+    isLoggingRequests: Boolean = false,
 ) {
     companion object {
         const val SESSION_KEY = "as-user-session"
@@ -113,9 +115,11 @@ class AnyStreamApiCore(
         install(ContentNegotiation) {
             json(json)
         }
-        install(Logging) {
-            logger = Logger.SIMPLE
-            level = LogLevel.INFO
+        if (isLoggingRequests) {
+            install(Logging) {
+                logger = Logger.SIMPLE
+                level = LogLevel.INFO
+            }
         }
         WebSockets {
             contentConverter = KotlinxWebsocketSerializationConverter(json)

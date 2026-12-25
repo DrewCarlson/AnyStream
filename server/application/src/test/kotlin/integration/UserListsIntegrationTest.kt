@@ -29,7 +29,9 @@ import anystream.models.PlaybackStateId
 import anystream.models.UserMediaState
 import anystream.models.api.AddToPlaylistResponse
 import anystream.models.api.CreateSessionResponse
+import anystream.models.api.HomeLayout
 import anystream.models.api.HomeResponse
+import anystream.models.api.HomeRowType
 import anystream.models.api.MediaLookupResponse
 import anystream.models.api.MovieResponse
 import anystream.models.api.Playlist
@@ -37,6 +39,7 @@ import anystream.models.api.PlaylistPeople
 import anystream.models.api.PlaylistResponse
 import anystream.models.api.PlaylistRight
 import anystream.models.api.TvShowResponse
+import anystream.models.api.WatchlistResponse
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.nulls.shouldBeNull
@@ -73,8 +76,12 @@ class UserListsIntegrationTest :
 
                 suspend fun home() = client.get("/api/home") { withSession(session) }.body<HomeResponse>()
 
+                suspend fun watchlist() = client.get("/api/watchlist") { withSession(session) }.body<WatchlistResponse>()
+
                 suspend fun details(id: String) = client.get("/api/media/$id") { withSession(session) }.body<MediaLookupResponse>()
 
+                client.get("/api/watchlist").status shouldBe HttpStatusCode.Unauthorized
+                watchlist() shouldBe WatchlistResponse(emptyList())
                 home().watchlist.shouldBeEmpty()
                 (details("movie") as MovieResponse).inWatchlist shouldBe false
                 client.put("/api/watchlist/movie").status shouldBe HttpStatusCode.Unauthorized
@@ -91,11 +98,20 @@ class UserListsIntegrationTest :
                     "missing" to UserMediaState(),
                     "show" to UserMediaState(unwatchedCount = 2),
                 )
+                watchlist() shouldBe WatchlistResponse(home.watchlist, home.userStates)
+                client
+                    .put("/api/home/layout") {
+                        withSession(session)
+                        contentType(ContentType.Application.Json)
+                        setBody(HomeLayout(home.layout.map { it.copy(isHidden = it.id == HomeRowType.WATCHLIST.id) }))
+                    }.status shouldBe HttpStatusCode.OK
+                home().watchlist.shouldBeEmpty()
+                watchlist() shouldBe WatchlistResponse(home.watchlist, home.userStates)
                 (details("movie") as MovieResponse).inWatchlist shouldBe true
                 (details("show") as TvShowResponse).inWatchlist shouldBe true
 
                 client.delete("/api/watchlist/show") { withSession(session) }.status shouldBe HttpStatusCode.NoContent
-                home().watchlist.map { it.metadataId?.value } shouldBe listOf("missing", "movie")
+                watchlist().items.map { it.metadataId?.value } shouldBe listOf("missing", "movie")
             }
         }
 

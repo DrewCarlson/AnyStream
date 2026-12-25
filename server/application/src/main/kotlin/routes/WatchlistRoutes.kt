@@ -17,6 +17,8 @@
  */
 package anystream.routes
 
+import anystream.data.MetadataDbQueries
+import anystream.data.UserMediaStateQueries
 import anystream.db.UserAccessDao
 import anystream.db.WatchlistDao
 import anystream.di.ServerScope
@@ -24,6 +26,7 @@ import anystream.models.ContentAccess
 import anystream.models.MetadataId
 import anystream.models.Permission
 import anystream.models.UserId
+import anystream.models.api.WatchlistResponse
 import anystream.util.contentAccess
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
@@ -43,18 +46,36 @@ import org.drewcarlson.ktor.permissions.withAnyPermission
 )
 @Inject
 class WatchlistRoutes(
+    private val queries: MetadataDbQueries,
+    private val userMediaStateQueries: UserMediaStateQueries,
     private val watchlistDao: WatchlistDao,
     private val userAccessDao: UserAccessDao,
 ) : RoutingController {
     override fun init(parent: Route) {
-        parent.route("/watchlist/{metadataId}") {
+        parent.route("/watchlist") {
             authenticate {
                 withAnyPermission(Permission.ViewCollection) {
-                    put { change(watchlistDao::add) }
-                    delete { change(watchlistDao::remove) }
+                    get { getWatchlist() }
+                    route("/{metadataId}") {
+                        put { change(watchlistDao::add) }
+                        delete { change(watchlistDao::remove) }
+                    }
                 }
             }
         }
+    }
+
+    private suspend fun RoutingContext.getWatchlist() {
+        val userId = checkNotNull(currentUserId())
+        val access = contentAccess(userAccessDao)
+        val items = queries.findWatchlist(userId, access)
+        val userStates = userMediaStateQueries.findStates(
+            userId = userId,
+            access = access,
+            titles = items.mapNotNull { it.movie?.id },
+            shows = items.mapNotNull { it.tvShow?.id },
+        )
+        call.respond(WatchlistResponse(items, userStates))
     }
 
     private suspend fun RoutingContext.change(change: suspend (UserId, MetadataId, ContentAccess) -> Boolean) {

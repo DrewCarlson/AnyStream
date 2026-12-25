@@ -81,6 +81,16 @@ class NextUp(
     val watchedAt: Instant? = null,
 )
 
+/** What the user wants to watch, also when its row on the home screen is hidden. */
+@Poko
+@Serializable
+class WatchlistResponse(
+    /** Last added first. */
+    val items: List<WatchlistItem>,
+    /** Of the user who asked, for all [items]. */
+    val userStates: Map<MetadataId, UserMediaState> = emptyMap(),
+)
+
 /** Either a movie or a show. */
 @Poko
 @Serializable

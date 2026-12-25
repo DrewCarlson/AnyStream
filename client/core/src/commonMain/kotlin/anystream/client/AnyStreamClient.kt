@@ -74,12 +74,14 @@ class AnyStreamClient(
     private val dataStore: SessionDataStore,
     /** For what the client loads by itself. */
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
+    isLoggingRequests: Boolean = false,
 ) {
     val core = AnyStreamApiCore(
         serverUrl = serverUrl,
         httpClient = httpClient,
         sessionManager = sessionManager,
         dispatcher = dispatcher,
+        isLoggingRequests = isLoggingRequests,
     )
 
     val user = UserApiClient(core = core)

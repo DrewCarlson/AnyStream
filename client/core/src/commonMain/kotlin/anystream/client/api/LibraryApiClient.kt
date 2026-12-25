@@ -54,6 +54,7 @@ import anystream.models.api.RefreshMetadataRequest
 import anystream.models.api.RemoveMissingFilesResponse
 import anystream.models.api.SearchResponse
 import anystream.models.api.TvShowsResponse
+import anystream.models.api.WatchlistResponse
 import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.delete
 import io.ktor.client.request.get
@@ -62,6 +63,7 @@ import io.ktor.client.request.post
 import io.ktor.client.request.put
 import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
+import io.ktor.http.HttpStatusCode.Companion.MethodNotAllowed
 import io.ktor.http.HttpStatusCode.Companion.NotFound
 import io.ktor.http.HttpStatusCode.Companion.OK
 import io.ktor.http.contentType
@@ -274,6 +276,15 @@ class LibraryApiClient(
                 contentType(ContentType.Application.Json)
                 setBody(PersonalRating(rating))
             }.orThrow()
+    }
+
+    /** Null for older servers, where it is only a part of [getHomeData]. */
+    suspend fun getWatchlist(): WatchlistResponse? {
+        val response = core.http.get("/api/watchlist")
+        // They can also answer unknown paths with the web client.
+        val isUnknown = response.status == NotFound || response.status == MethodNotAllowed ||
+            response.contentType()?.match(ContentType.Text.Html) == true
+        return if (isUnknown) null else response.bodyOrThrow<WatchlistResponse>()
     }
 
     /** Add a movie or show to what the user wants to watch, or remove it. */

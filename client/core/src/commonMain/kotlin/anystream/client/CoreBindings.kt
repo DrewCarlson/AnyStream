@@ -28,6 +28,9 @@ import io.ktor.client.engine.HttpClientEngine
 
 internal const val INITIAL_SERVER_URL = "initial_server_url"
 
+/** Whether this is a build for developers. */
+internal const val IS_DEBUG_BUILD = "is_debug_build"
+
 @BindingContainer
 expect object PlatformCoreBindings {
     fun provideHttpClientEngine(): HttpClientEngine
@@ -55,12 +58,14 @@ object CoreBindings {
         httpClient: HttpClient,
         sessionManager: SessionManager,
         dataStore: SessionDataStore,
+        @Named(IS_DEBUG_BUILD) isDebugBuild: Boolean = false,
     ): AnyStreamClient {
         return AnyStreamClient(
             serverUrl = serverUrl,
             httpClient = httpClient,
             sessionManager = sessionManager,
             dataStore = dataStore,
+            isLoggingRequests = isDebugBuild,
         )
     }
 }

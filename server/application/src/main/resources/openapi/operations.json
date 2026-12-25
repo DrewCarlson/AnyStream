@@ -163,6 +163,10 @@
         "summary": "The theme music of a title",
         "response": "audio/*"
       },
+      "GET /api/watchlist": {
+        "summary": "What the user wants to watch, last added first",
+        "response": "WatchlistResponse"
+      },
       "PUT /api/watchlist/{metadataId}": {
         "summary": "Add a title to the watchlist"
       },

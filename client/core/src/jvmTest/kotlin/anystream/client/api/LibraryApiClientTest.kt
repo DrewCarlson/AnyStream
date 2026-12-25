@@ -17,6 +17,7 @@
  */
 package anystream.client.api
 
+import anystream.client.AnyStreamClientException
 import anystream.client.SessionDataStore
 import anystream.client.SessionManager
 import anystream.client.json
@@ -34,15 +35,19 @@ import anystream.models.api.LibraryNfoOptions
 import anystream.models.api.MissingFile
 import anystream.models.api.MissingFilesResponse
 import anystream.models.api.RemoveMissingFilesResponse
+import anystream.models.api.WatchlistResponse
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.mock.MockEngine
+import io.ktor.client.engine.mock.MockRequestHandleScope
 import io.ktor.client.engine.mock.respond
 import io.ktor.client.engine.mock.toByteArray
 import io.ktor.client.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.client.plugins.websocket.WebSockets
+import io.ktor.client.request.HttpResponseData
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.fullPath
@@ -154,6 +159,19 @@ class LibraryApiClientTest :
             listOf(true, false).forEach { library.setInWatchlist(MetadataId("movie"), it) }
             engine.requestHistory.map { "${it.method.value} ${it.url.fullPath}" } shouldBe
                 listOf("PUT /api/watchlist/movie", "DELETE /api/watchlist/movie")
+        }
+
+        test("an older server has no watchlist of its own") {
+            suspend fun read(respond: MockRequestHandleScope.() -> HttpResponseData): WatchlistResponse? {
+                val (core, _) = fakeCore { respond() }
+                return LibraryApiClient(core, sessionDataStoreOf()).getWatchlist()
+            }
+            read { respondJson("""{"items":[]}""") } shouldBe WatchlistResponse(emptyList())
+            read { respondJson("", HttpStatusCode.NotFound) } shouldBe null
+            read { respondJson("", HttpStatusCode.MethodNotAllowed) } shouldBe null
+            // Unknown paths can lead to the web client.
+            read { respond("<html></html>", headers = headersOf("Content-Type", "text/html; charset=UTF-8")) } shouldBe null
+            shouldThrow<AnyStreamClientException> { read { respondJson("", HttpStatusCode.InternalServerError) } }
         }
 
         test("the stored library list is replaced by the server list") {

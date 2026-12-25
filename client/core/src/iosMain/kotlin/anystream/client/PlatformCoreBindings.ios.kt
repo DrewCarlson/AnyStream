@@ -20,11 +20,13 @@ package anystream.client
 import anystream.IosSessionDataStore
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.BindingContainer
+import dev.zacsweers.metro.Named
 import dev.zacsweers.metro.Provides
 import dev.zacsweers.metro.SingleIn
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.engine.darwin.*
 import platform.Foundation.NSUserDefaults
+import kotlin.experimental.ExperimentalNativeApi
 
 @BindingContainer
 actual object PlatformCoreBindings {
@@ -39,4 +41,9 @@ actual object PlatformCoreBindings {
     @SingleIn(AppScope::class)
     @Provides
     fun provideServerDiscovery(): ServerDiscovery = IosServerDiscovery
+
+    @OptIn(ExperimentalNativeApi::class)
+    @Named(IS_DEBUG_BUILD)
+    @Provides
+    fun provideIsDebugBuild(): Boolean = Platform.isDebugBinary
 }
