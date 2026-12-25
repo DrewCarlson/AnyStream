@@ -118,7 +118,7 @@ class ProfilesSectionTest {
                     .last()
                     .textContent
                     .orEmpty(),
-                "Needs a PIN · Up to 12 years",
+                "Needs a PIN · Up to age 12",
             )
             press("Switch to Child")
             waitUntil { root.all("dialog").isNotEmpty() }
@@ -145,7 +145,7 @@ class ProfilesSectionTest {
             val today = ViewingTime(ViewingLimits(timeZone = "Europe/Berlin"), "Europe/Berlin", watchedMinutes = 60, minutesLeft = 0)
             server.bodies[path] = json.encodeToString(today)
             server.results["$path/extra"] = json.encodeToString(today.copy(minutesLeft = 15))
-            press("Viewing time of Child")
+            press("Viewing time for Child")
             waitUntil { root.all("dialog [role=group]").size == 7 }
             assertContains(
                 root
@@ -153,7 +153,7 @@ class ProfilesSectionTest {
                     .single()
                     .textContent
                     .orEmpty(),
-                "can't watch now",
+                "can't watch right now",
             )
             press("15 minutes more today")
             waitUntil {
@@ -190,7 +190,7 @@ class ProfilesSectionTest {
             server.refused = setOf("$PROFILES/child")
             press("Save")
             waitUntil { root.all("dialog [role=alert]").isNotEmpty() }
-            assertEquals("The change couldn't be saved.", root.all("dialog [role=alert]").single().textContent)
+            assertEquals("Couldn't save your change. Try again.", root.all("dialog [role=alert]").single().textContent)
             server.refused = emptySet()
             press("Save")
             waitUntil { root.all("dialog").isEmpty() }
@@ -218,7 +218,7 @@ class ProfilesSectionTest {
                 "16",
             )
             assertContains(root.querySelector("dialog")?.textContent.orEmpty(), "Music, audiobooks and books have no ratings")
-            root.all("dialog label").first { it.textContent == "Show titles without a known rating" }.click()
+            root.all("dialog label").first { it.textContent == "Show unrated titles" }.click()
             press("Save")
             waitUntil { root.all("dialog").isEmpty() }
             assertEquals(

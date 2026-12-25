@@ -22,6 +22,7 @@ import anystream.db.PlaybackHistoryDao
 import anystream.db.TitleTracks
 import anystream.models.AudioFormat
 import anystream.models.AudioMode
+import anystream.models.AudioTitle
 import anystream.models.AudioTrack
 import anystream.models.ClientCapabilities
 import anystream.models.ContentAccess
@@ -41,6 +42,7 @@ import anystream.models.PlaybackReason
 import anystream.models.PlaybackRequest
 import anystream.models.PlaybackState
 import anystream.models.PlaybackStateId
+import anystream.models.StreamDetails
 import anystream.models.StreamFormat
 import anystream.models.SubtitleTrack
 import anystream.models.TrackChoice
@@ -138,6 +140,8 @@ private class FakeQueries(
     ) = preparedFiles[fileVersion].orEmpty()
 
     override suspend fun fetchMaxVideoEncodings() = maxVideoEncodings
+
+    override suspend fun fetchAudioTitle(id: MetadataId) = AudioTitle("Song", "Artist")
 
     override suspend fun fetchRelatedFiles(
         mediaLink: MediaLink,
@@ -385,6 +389,36 @@ class StreamServiceTest :
                 }
                 service.getPlaybackSessions().sessions.shouldBeEmpty()
             }
+        }
+
+        test("administrators see what is played and how, but not where the files are") {
+            val service = serviceFor()
+            val session = service.start()
+            session.device = "Living room"
+            session.client = "Android"
+            service.getPlaybackSessions().sessions.single().run {
+                device shouldBe "Living room"
+                this.client shouldBe "Android"
+                audioTitle.shouldBeNull()
+                source.shouldNotBeNull()
+                output.shouldNotBeNull().container shouldBe "hls"
+                isOptimized shouldBe false
+                transcode.shouldNotBeNull().run { mediaPath + outputPath + ffmpegCommand } shouldBe ""
+            }
+            service.stopAll()
+        }
+
+        test("what is delivered is described") {
+            val info = MediaInfo(
+                formats = setOf("matroska"),
+                runtime = 1.minutes,
+                video = null,
+                audio = MediaInfo.AudioTrack(0, "flac", channels = 6),
+                container = "mkv",
+                bitrate = 5_000_000,
+            )
+            info.describe() shouldBe
+                StreamDetails(container = "mkv", audioCodec = "flac", audioChannels = 6, bitrate = 5_000_000)
         }
 
         test("a stream that is stopped while it is starting does not stay active") {
@@ -901,6 +935,7 @@ class StreamServiceTest :
             session.state.position shouldBe 30.minutes
             service.getPlaybackSessions().run {
                 sessions.map { it.id } shouldBe listOf(session.id)
+                sessions.single().audioTitle shouldBe AudioTitle("Song", "Artist")
                 mediaLookups.keys.shouldBeEmpty()
             }
             service.findSessions(userId).shouldBeEmpty()
@@ -1310,7 +1345,7 @@ class StreamServiceTest :
             val started = withContext(Dispatchers.Default) { List(8) { async { runCatching { service.start() } } }.awaitAll() }
             started.count { it.isSuccess } shouldBe 2
             started.mapNotNull { it.exceptionOrNull()?.message }.distinct() shouldBe
-                listOf("Your account can only play 2 videos at a time. Stop another one first.")
+                listOf("You can only play 2 videos at a time. Stop another one first.")
             service.getPlaybackSessions().sessions.size shouldBe 2
 
             service.start(user = UserId("other"))
@@ -1494,7 +1529,7 @@ class StreamServiceTest :
             val noVideo = ClientCapabilities(hls = listOf(PlayableFormat(setOf("ts"), audio = listOf(AudioFormat("aac")))))
             listOf(request.copy(capabilities = noVideo), request.copy(failedMethod = PlaybackMethod.HLS_PARTIAL)).forEach {
                 shouldThrow<StreamStartException> { service.start(it) }.message shouldBe
-                    "This device can't play the original video, and your account can't convert it."
+                    "This device can't play this video directly, and your account doesn't allow transcoding."
             }
 
             // Without the other tracks it fits.
@@ -1507,7 +1542,7 @@ class StreamServiceTest :
             }
             storage.limits = storage.limits.copy(maxBitrate = 6_000_000)
             shouldThrow<StreamStartException> { service.start(request) }.message shouldBe
-                "The video needs more than the 6 Mbps allowed for you, and your account can't convert it."
+                "This video exceeds the 6 Mbps limit for your account, and your account doesn't allow transcoding."
             encoder.runs.none { it.job.plan.encodesVideo } shouldBe true
             service.stopAll()
         }

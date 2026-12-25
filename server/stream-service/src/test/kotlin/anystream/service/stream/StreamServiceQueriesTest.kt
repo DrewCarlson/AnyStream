@@ -17,15 +17,19 @@
  */
 package anystream.service.stream
 
+import anystream.db.AudiobookDao
 import anystream.db.MediaLinkDao
+import anystream.db.MetadataDao
 import anystream.db.PlaybackStatesDao
 import anystream.db.SettingsDao
+import anystream.db.TagsDao
 import anystream.db.TestLibrary
 import anystream.db.UserLimitsDao
 import anystream.db.ViewingTimeDao
 import anystream.db.WatchedMediaDao
 import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
+import anystream.models.AudioTitle
 import anystream.models.MetadataId
 import anystream.models.PlaybackStateId
 import anystream.models.UserStreamLimits
@@ -33,6 +37,7 @@ import anystream.service.stream.viewing.ViewingTimes
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
 import io.mockk.mockk
 import org.jooq.DSLContext
@@ -54,7 +59,7 @@ class StreamServiceQueriesTest :
                 mockk(),
                 playbackStatesDao,
                 watchedMediaDao,
-                mockk(),
+                MetadataDao(db),
                 MediaLinkDao(db),
                 mockk(),
                 mockk(),
@@ -64,7 +69,7 @@ class StreamServiceQueriesTest :
                 mockk(),
                 mockk(),
                 mockk(),
-                mockk(),
+                AudiobookDao(db, TagsDao(db), MediaLinkDao(db)),
                 ViewingTimes(ViewingTimeDao(db)),
                 PreRollVideos(SettingsDao(db), FileSystems.getDefault()),
             )
@@ -89,6 +94,14 @@ class StreamServiceQueriesTest :
             limits(isAtHome = false) shouldBe (3_000_000 to false)
             setRemoteLimit("many")
             limits(isAtHome = false) shouldBe (3_000_000 to false)
+        }
+
+        test("music and audiobooks have a title, an artist and a cover") {
+            library.addAlbum("album", artist = "Artist")
+            queries.fetchAudioTitle(MetadataId("album-1")) shouldBe AudioTitle("album-1", "Artist", MetadataId("album"))
+            val book = library.addAudiobook("book")
+            queries.fetchAudioTitle(book) shouldBe AudioTitle("book", "book-author", book)
+            queries.fetchAudioTitle(MetadataId("other")).shouldBeNull()
         }
 
         test("a position that can't be stored isn't taken for one that doesn't exist") {

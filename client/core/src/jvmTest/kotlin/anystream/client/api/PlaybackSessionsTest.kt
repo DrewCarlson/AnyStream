@@ -18,6 +18,8 @@
 package anystream.client.api
 
 import anystream.client.json
+import anystream.models.AudioTitle
+import anystream.models.DynamicRange
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.PlaybackMethod
@@ -26,6 +28,7 @@ import anystream.models.PlaybackSession
 import anystream.models.PlaybackSessionId
 import anystream.models.PlaybackState
 import anystream.models.PlaybackStateId
+import anystream.models.StreamDetails
 import anystream.models.UserId
 import anystream.models.api.PlaybackSessions
 import io.kotest.core.spec.style.FunSpec
@@ -61,6 +64,30 @@ class PlaybackSessionsTest :
             val newer = encoded.replace("HLS_PARTIAL", "TELEPATHY").replace("KEYFRAMES", "MOON_PHASE")
             json.decodeFromString<PlaybackSessions>(newer).sessions shouldBe
                 listOf(session.copy(method = null, reasons = setOf(PlaybackReason.AUDIO_CODEC)))
+        }
+
+        test("the details of a stream are optional") {
+            val details = StreamDetails("mkv", "hevc", 3840, 2160, DynamicRange.HDR10, "eac3", 6, 24_000_000)
+            val detailed = session.copy(
+                isPaused = true,
+                device = "Living room",
+                client = "Android TV",
+                audioTitle = AudioTitle("Song", "Artist", MetadataId("album")),
+                source = details,
+                output = details.copy(container = "hls", videoCodec = "h264"),
+                previewsUrl = "/api/image/previews/link",
+            )
+            val text = json.encodeToString(PlaybackSessions(listOf(detailed)))
+            json.decodeFromString<PlaybackSessions>(text).sessions shouldBe listOf(detailed)
+            json
+                .decodeFromString<PlaybackSessions>(text.replace("HDR10", "HDR_NEXT"))
+                .sessions
+                .single()
+                .source shouldBe details.copy(dynamicRange = null)
+
+            val added = "isPaused|device|client|audioTitle|source|output|isOptimized|previewsUrl"
+            val older = json.encodeToString(session).replace(Regex(",\"($added)\":(null|false)"), "")
+            json.decodeFromString<PlaybackSession>(older) shouldBe session
         }
 
         test("the sessions of older servers are not known") {

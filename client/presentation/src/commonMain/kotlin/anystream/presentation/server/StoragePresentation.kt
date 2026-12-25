@@ -191,7 +191,7 @@ internal fun storage(
                 .distinctBy { it.id }
             if (files.isEmpty()) {
                 refreshes += 1
-                "The files are already gone"
+                "These files are already gone"
             } else {
                 if (content.list === list) asked = files
                 null
@@ -252,7 +252,7 @@ internal fun storage(
                         ServerFilesKind.DOWNLOADS -> client.storage.deleteDownloads()
                         ServerFilesKind.PREVIEWS -> client.storage.deletePreviews()
                     }
-                    "The files are being deleted"
+                    "Deleting files"
                 } finally {
                     scope.launch { content.overview.load() }
                 }

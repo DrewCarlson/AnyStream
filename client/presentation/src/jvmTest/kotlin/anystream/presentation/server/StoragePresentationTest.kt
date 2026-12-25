@@ -113,12 +113,12 @@ class StoragePresentationTest :
         test("the summary shows the disks, the libraries and what the server made") {
             val summary = overview().toSummary()
             summary.disks shouldBe listOf(
-                StorageDiskRow("Movies, Files of the server", listOf("1.0 TB free of 4.0 TB", "/movies · 2.0 TB"), usedShare = .75f),
+                StorageDiskRow("Movies, Server files", listOf("1.0 TB free of 4.0 TB", "/movies · 2.0 TB"), usedShare = .75f),
                 StorageDiskRow(
                     title = "Movies",
                     details = listOf("/gone · 0 KB"),
                     usedShare = null,
-                    problem = "Can't be read, check whether the disk is connected",
+                    problem = "Can't read this disk. Check that it's connected.",
                 ),
             )
             summary.libraries shouldBe listOf(StorageLibraryRow(movies, "Movies", "2.0 TB · 1 file", share = 1f))
@@ -214,7 +214,7 @@ class StoragePresentationTest :
                 loaded.list.onToggleTitle(MetadataId("a"))
                 loaded.list.onRemoveTitle(MetadataId("b"))
                 val gone = models.awaitModel<ServerScreenModel.Storage> { it.feedback.message != null && !it.isBusy }
-                gone.feedback.message shouldBe "The files are already gone"
+                gone.feedback.message shouldBe "These files are already gone"
                 gone.removal.shouldBeNull()
                 gone.feedback.onShown()
                 server.bodies[FILES] = { json.encodeToString(StorageFilesResponse(listOf(StorageFile(MediaLinkId("1"), "/b.mkv", 1)))) }
@@ -315,7 +315,7 @@ class StoragePresentationTest :
                 failed.feedback.onShown()
                 server.bodies["/api/storage/downloads"] = { "" }
                 failed.onDeleteServerFiles(ServerFilesKind.DOWNLOADS)
-                models.awaitModel<ServerScreenModel.Storage> { it.feedback.message == "The files are being deleted" }
+                models.awaitModel<ServerScreenModel.Storage> { it.feedback.message == "Deleting files" }
             }
             val deletions = server.requests.filter { it.method == HttpMethod.Delete }
             deletions.map { it.url.encodedPath } shouldBe listOf("/api/prepared-versions", "/api/storage/downloads")

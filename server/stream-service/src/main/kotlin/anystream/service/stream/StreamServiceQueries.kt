@@ -34,6 +34,9 @@ interface StreamServiceQueries {
 
     suspend fun fetchShowById(id: MetadataId): TvShow?
 
+    /** Of a track or audiobook. */
+    suspend fun fetchAudioTitle(id: MetadataId): AudioTitle?
+
     /** What applies to a user who signed in with [permissions]. */
     suspend fun fetchAccess(
         userId: UserId,

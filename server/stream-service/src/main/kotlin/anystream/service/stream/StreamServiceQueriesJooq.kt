@@ -93,6 +93,17 @@ class StreamServiceQueriesJooq(
         return metadataDao.findByIdAndType(id, MediaType.TV_SHOW)?.toTvShowModel()
     }
 
+    override suspend fun fetchAudioTitle(id: MetadataId): AudioTitle? {
+        val title = metadataDao.find(id) ?: return null
+        if (title.mediaType == MediaType.AUDIOBOOK) {
+            val book = audiobookDao.findByIds(listOf(id), ContentAccess.All, userId = null).firstOrNull()
+            return AudioTitle(title.title.orEmpty(), book?.authors?.joinToString()?.ifEmpty { null }, id)
+        }
+        val album = title.parentId?.let { metadataDao.find(it) }
+        val artist = title.originalTitle ?: album?.parentId?.let { metadataDao.find(it) }?.title
+        return AudioTitle(title.title.orEmpty(), artist, album?.id)
+    }
+
     override suspend fun fetchEpisodeById(id: MetadataId): Pair<Episode, TvShow>? {
         return try {
             val episodeAlias = METADATA.`as`("episode")

@@ -79,6 +79,7 @@ class PlayerSession internal constructor(
     internal val isRemembered: Boolean = true,
     /** The file that was converted in advance and is played instead of [mediaFile]. */
     internal val preparedFile: Path? = null,
+    internal val preparedInfo: MediaInfo? = null,
     /** Only its position is stored, for the whole book. */
     internal val isAudiobook: Boolean = false,
     /** Only for music. */
@@ -109,6 +110,13 @@ class PlayerSession internal constructor(
 
     @Volatile
     override var isPaused: Boolean? = null
+
+    /** The name of the device or browser and the kind of app, null when they aren't known. */
+    @Volatile
+    var device: String? = null
+
+    @Volatile
+    var client: String? = null
 
     @Volatile
     override var isWatched = false

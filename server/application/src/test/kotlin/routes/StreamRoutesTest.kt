@@ -50,6 +50,7 @@ import anystream.models.UserId
 import anystream.models.UserStreamLimits
 import anystream.models.VideoFormat
 import anystream.models.VideoQuality
+import anystream.models.api.DEVICE_HEADER
 import anystream.models.api.PlaybackSessions
 import anystream.service.stream.MediaFileProbe
 import anystream.service.stream.MediaInfo
@@ -85,6 +86,7 @@ import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.delete
 import io.ktor.client.request.get
+import io.ktor.client.request.header
 import io.ktor.client.request.put
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsBytes
@@ -326,7 +328,7 @@ class StreamRoutesTest :
                 val client = createClient { install(ClientWebSockets) }
 
                 withTimeout(20.seconds) {
-                    val socket = client.webSocketSession("/ws/stream/link/state")
+                    val socket = client.webSocketSession("/ws/stream/link/state") { header(DEVICE_HEADER, "Living room") }
                     socket.send("owner")
                     socket.send(startMessage)
                     block(client, socket)
@@ -357,7 +359,7 @@ class StreamRoutesTest :
                     .shouldBeNull()
                 val reason = socket.closeReason.await().shouldNotBeNull()
                 reason.knownReason shouldBe CloseReason.Codes.INTERNAL_ERROR
-                reason.message shouldBe "The file could not be converted"
+                reason.message shouldBe "Couldn't transcode this file"
             }
         }
 
@@ -451,6 +453,25 @@ class StreamRoutesTest :
                     )
                 source.url shouldBe "/api/stream/link/hls/playlist.m3u8?token=${reply.getValue("id").jsonPrimitive.content}"
                 client.get(source.url.removePrefix("/api")).status shouldBe HttpStatusCode.OK
+            }
+        }
+
+        test("administrators see the device and pictures of what is played") {
+            val fs = Jimfs.newFileSystem(Configuration.unix())
+            withSocket(fs = fs) { client, socket ->
+                (socket.incoming.receive() as Frame.Text).readText()
+
+                suspend fun session() =
+                    json
+                        .decodeFromString<PlaybackSessions>(client.get("/stream") { bearerAuth("admin") }.bodyAsText())
+                        .sessions
+                        .single()
+                session().run {
+                    device shouldBe "Living room"
+                    previewsUrl.shouldBeNull()
+                }
+                PreviewStore(fs.getPath("/data")).prepare(link).writeText("pictures")
+                session().previewsUrl shouldBe "/api/image/previews/link"
             }
         }
 
@@ -548,7 +569,7 @@ class StreamRoutesTest :
                     second.closeReason
                         .await()
                         .shouldNotBeNull()
-                        .message shouldBe "Your account can only play one video at a time. Stop the other one first."
+                        .message shouldBe "You can only play one video at a time. Stop the other one first."
 
                     // Another quality or track is the same stream.
                     val changed = client.webSocketSession("/ws/stream/link/state")

@@ -19,6 +19,7 @@ package anystream.presentation.profile
 
 import anystream.client.api.SwitchProfileResult
 import anystream.models.UserId
+import anystream.models.api.MANAGED_PROFILES_MAX
 import anystream.models.api.Profile
 import anystream.presentation.account.tooManyAttemptsMessage
 import anystream.presentation.core.ScreenModel
@@ -46,9 +47,17 @@ sealed interface ProfilesScreenModel : ScreenModel {
         val viewingTime: ViewingTimeModel? = null,
         /** Null for users who manage no profiles. */
         val onShowViewingTime: ((Profile) -> Unit)? = null,
+        /** Why the user should set a PIN for themself. */
+        val ownPinHint: String? = null,
+        /** The profile that is added or changed. */
+        val editor: ProfileEditorModel? = null,
+        /** Only for users with [canManage], like [onAdd]. */
+        val onEdit: (Profile) -> Unit = {},
+        val onAdd: () -> Unit = {},
     ) : ProfilesScreenModel {
         /** Managed profiles can't change others. */
         val canManage: Boolean = profiles.any { it.user.id == currentUserId && !it.user.isManaged }
+        val canAdd: Boolean = canManage && profiles.size <= MANAGED_PROFILES_MAX
     }
 }
 
@@ -68,15 +77,15 @@ fun SwitchProfileResult.failure(profile: Profile): String? {
         }
 
         SwitchProfileResult.WrongPin -> {
-            "The PIN is wrong."
+            "Incorrect PIN."
         }
 
         SwitchProfileResult.PinRequired -> {
-            "$name can manage the server, so a PIN is needed to switch to them. They can set one in the settings of the web app."
+            "$name can manage the server, so you can only switch to this profile with a PIN. They need to set one first."
         }
 
         SwitchProfileResult.NotFound -> {
-            "$name can't be used anymore."
+            "$name is no longer available."
         }
 
         is SwitchProfileResult.TooManyAttempts -> {

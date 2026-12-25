@@ -31,7 +31,9 @@ import anystream.service.stream.PlayerSession
 import anystream.service.stream.StreamService
 import anystream.service.stream.StreamStartException
 import anystream.service.stream.fileVersion
+import anystream.service.stream.getPlaybackSessions
 import anystream.util.HomeNetwork
+import anystream.util.clientDevice
 import anystream.util.withUserSession
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
@@ -193,7 +195,7 @@ class StreamRoutes(
     }
 
     suspend fun RoutingContext.getPlaybackSessions() {
-        call.respond(streamService.getPlaybackSessions())
+        call.respond(streamService.getPlaybackSessions(previewStore))
     }
 
     suspend fun RoutingContext.getPlaybackState() {
@@ -426,7 +428,12 @@ class StreamRoutes(
                 start.join()
                 disconnect.cancel()
             }
-            startedSession?.let { serveSession(it) }
+            startedSession?.let { session ->
+                val device = call.clientDevice()
+                session.device = device?.name
+                session.client = device?.client
+                serveSession(session)
+            }
         } catch (e: StreamStartException) {
             close(CloseReason(CloseReason.Codes.INTERNAL_ERROR, e.message.orEmpty()))
         } finally {

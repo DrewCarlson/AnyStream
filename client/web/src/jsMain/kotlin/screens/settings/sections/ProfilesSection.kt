@@ -35,20 +35,20 @@ import anystream.models.AvatarColor
 import anystream.models.ContentAccess
 import anystream.models.Library
 import anystream.models.Permission
-import anystream.models.api.MANAGED_PROFILES_MAX
 import anystream.models.api.PIN_LENGTH_MAX
 import anystream.models.api.PIN_LENGTH_MIN
 import anystream.models.api.PROFILE_NAME_LENGTH_MAX
 import anystream.models.api.Profile
-import anystream.models.api.ProfileBody
 import anystream.models.api.isValidPin
 import anystream.presentation.profile.PinPrompt
+import anystream.presentation.profile.ProfileDraft
 import anystream.presentation.profile.ProfilesScreenModel
 import anystream.presentation.profile.ProfilesScreenPresenter
 import anystream.presentation.profile.ProfilesScreenProps
+import anystream.presentation.profile.label
+import anystream.presentation.profile.saveProfile
 import anystream.screens.settings.AccessChoice
 import anystream.screens.settings.SettingsSection
-import anystream.screens.settings.label
 import kotlinx.browser.window
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
@@ -104,14 +104,7 @@ private fun Profiles(model: ProfilesScreenModel.Loaded) {
     var edited by remember { mutableStateOf<Profile?>(null) }
     var isCreating by remember { mutableStateOf(false) }
     model.message?.let { FormMessage(it, isError = true) }
-    val canOnlyWatch = client.user.userPermissions().all { it == Permission.ViewCollection }
-    val owner = model.profiles.firstOrNull { !it.user.isManaged }
-    if (model.canManage && !canOnlyWatch && owner?.hasPin == false && model.profiles.size > 1) {
-        FormMessage(
-            "Set a PIN for yourself. As you can manage the server, nobody can switch back to you without one.",
-            isError = false,
-        )
-    }
+    model.ownPinHint?.let { FormMessage(it, isError = false) }
     Ul({ classes("list-unstyled", "mb-3") }) {
         model.profiles.forEach { profile ->
             key(profile.user.id) {
@@ -127,7 +120,7 @@ private fun Profiles(model: ProfilesScreenModel.Loaded) {
             }
         }
     }
-    if (model.canManage && model.profiles.size <= MANAGED_PROFILES_MAX) SettingsButton("Add profile") { isCreating = true }
+    if (model.canAdd) SettingsButton("Add profile") { isCreating = true }
     if (isCreating) ProfileDialog(profile = null, libraries, onChanged = model.onReload, onClose = { isCreating = false })
     edited?.let { ProfileDialog(it, libraries, onChanged = model.onReload, onClose = { edited = null }) }
 }
@@ -153,7 +146,7 @@ private fun ProfileRow(
             )
             if (details.isNotEmpty()) Div({ classes("as-setting-hint") }) { Text(details.joinToString(" · ")) }
         }
-        if (onViewingTime != null) SettingsButton("Viewing time", "Viewing time of $name", onClick = onViewingTime)
+        if (onViewingTime != null) SettingsButton("Viewing time", "Viewing time for $name", onClick = onViewingTime)
         if (onEdit != null) SettingsButton("Edit", "Edit $name", onClick = onEdit)
         if (!isCurrent) SettingsButton("Switch", "Switch to $name", isEnabled = !isSwitching, onClick = onSwitch)
     }
@@ -167,7 +160,7 @@ private fun PinDialog(
     var pin by remember { mutableStateOf("") }
     LaunchedEffect(prompt.error) { if (prompt.error != null) pin = "" }
     val canConfirm = isValidPin(pin) && !isSwitching
-    Dialog("PIN of ${prompt.profile.user.displayName}", prompt.onDismiss) {
+    Dialog("PIN for ${prompt.profile.user.displayName}", prompt.onDismiss) {
         Form(attrs = {
             onSubmit {
                 it.preventDefault()
@@ -213,28 +206,19 @@ private fun ProfileDialog(
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Throwable) {
-                error = "The change couldn't be saved."
+                error = "Couldn't save your change. Try again."
             } finally {
                 isBusy = false
             }
         }
     }
 
-    suspend fun save(): String? {
-        if (profile == null) {
-            val created = client.household.createProfile(ProfileBody(name.trim(), color, limits))
-            return if (created == null) "You can't have more than $MANAGED_PROFILES_MAX profiles." else null
-        }
-        val body = ProfileBody(name.trim(), color, limits.takeIf { it != profile.limits && profile.user.isManaged })
-        client.household.updateProfile(profile.user.id, body)
-        return null
-    }
     val canSave = name.isNotBlank() && !isBusy
     Dialog(if (profile == null) "New profile" else "Edit ${profile.user.displayName}", onClose) {
         Form(attrs = {
             onSubmit {
                 it.preventDefault()
-                if (canSave) change(::save)
+                if (canSave) change { client.household.saveProfile(profile, ProfileDraft(name, color, limits)) }
             }
         }) {
             Label(attrs = { classes("d-block", "mb-3") }) {
@@ -250,7 +234,7 @@ private fun ProfileDialog(
             ColorChoice(color) { color = it }
             if (profile == null || profile.user.isManaged) {
                 AccessChoice("What the profile can see", limits, PROFILE_PERMISSIONS, libraries) { limits = it }
-                P({ classes("small", "text-secondary") }) { Text("It never sees more than you do yourself.") }
+                P({ classes("small", "text-secondary") }) { Text("A profile never sees more than you do.") }
             }
             error?.let { FormMessage(it, isError = true) }
             DialogButtons {
@@ -348,7 +332,7 @@ private fun ColorChoice(
                             property("background", color?.css ?: "var(--bs-primary)")
                         }
                     })
-                    Text(color?.label ?: "Standard")
+                    Text(color?.label ?: "Default")
                 }
             }
         }

@@ -29,7 +29,8 @@ import kotlinx.serialization.Serializable
 internal val HARDWARE_PLATFORMS: List<HardwarePlatform> = listOf(
     NvidiaPlatform(),
     createQuickSyncPlatform(),
-    AmdVaapiPlatform(others = VaapiPlatform { findRenderNodes().filter { it.maker != AMD } }),
+    // Cards of NVIDIA use NVENC, their driver can't encode with VAAPI.
+    AmdVaapiPlatform(others = VaapiPlatform { findRenderNodes().filter { it.maker != AMD && it.maker != NVIDIA } }),
     AmfPlatform(),
     VideoToolboxPlatform(),
     RockchipPlatform(),

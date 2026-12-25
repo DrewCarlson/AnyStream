@@ -40,7 +40,5 @@ data class ProfileScreenModel(
     val onPlaybackSettingsClicked: () -> Unit = {},
     val onSubtitleSettingsClicked: () -> Unit = {},
     val onPairDeviceClicked: () -> Unit = {},
-    /** Null for users who can't manage anything. */
-    val onServerClicked: (() -> Unit)? = null,
     val onLogoutClicked: () -> Unit = {},
 ) : ScreenModel

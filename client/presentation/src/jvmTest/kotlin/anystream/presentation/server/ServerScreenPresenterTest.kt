@@ -68,7 +68,6 @@ import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
-import io.kotest.matchers.string.shouldStartWith
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.TextContent
@@ -125,7 +124,8 @@ class ServerScreenPresenterTest :
             ServerPage.allowed(setOf(Permission.ViewCollection)).shouldBeEmpty()
             ServerPage.allowed(setOf(Permission.ManageCollection)) shouldContainExactly
                 listOf(ServerPage.LIBRARIES, ServerPage.STORAGE, ServerPage.PROBLEMS)
-            ServerPage.allowed(setOf(Permission.ConfigureSystem)) shouldContainExactly listOf(ServerPage.CONVERSION, ServerPage.TASKS)
+            ServerPage.allowed(setOf(Permission.ConfigureSystem)) shouldContainExactly
+                listOf(ServerPage.CONVERSION, ServerPage.TASKS, ServerPage.SETTINGS)
             ServerPage.allowed(setOf(Permission.Global)) shouldContainExactly ServerPage.entries
         }
 
@@ -143,14 +143,15 @@ class ServerScreenPresenterTest :
                     .sessions
                     .shouldNotBeNull()
                 episode.title shouldBe "Show"
-                episode.details shouldStartWith "Lea · S1 · E2"
-                episode.method shouldBe "Converted"
+                episode.subtitle shouldBe "S1 E2 · Episode 2"
+                episode.user shouldBe lea
+                episode.method shouldBe "Transcoding"
                 track.title shouldBe "Music or audiobook"
                 track.isConverted shouldBe false
 
                 loaded.playing.onStop(episode)
                 val refused = models.awaitModel<ServerScreenModel.Overview> { it.feedback.message != null }
-                refused.feedback.message shouldBe "Couldn't stop it. Try again."
+                refused.feedback.message shouldBe "Couldn't stop playback. Try again."
                 refused.feedback.onShown()
                 server.bodies["/api/stream/stop/video"] = { "" }
                 server.bodies[SESSIONS] = { sessions(music) }
@@ -208,7 +209,7 @@ class ServerScreenPresenterTest :
                     .map { it.id.value } shouldBe listOf("video")
                 loaded.hardware.shouldNotBeNull().run {
                     summary.shouldBeNull()
-                    devices.single().summary shouldBe "Converts 1 video of at most 3 · 40% busy"
+                    devices.single().summary shouldBe "Transcoding 1 video of 3 max · 40% busy"
                 }
                 loaded.onCheckAgain()
                 models.awaitModel<ServerScreenModel.Conversion> { it.hardware?.isDetecting == true }
@@ -289,7 +290,7 @@ class ServerScreenPresenterTest :
                 val library = loaded.libraries.shouldNotBeNull().single()
                 library shouldBe ServerLibrary(LibraryId("movies"), "Movies", "Scanned 2 hours ago", isScanning = false, problemCount = 3)
                 loaded.scans shouldBe listOf(
-                    RecentScan(2, "Movies", "3 added · 2 hours ago", "1 file with problems"),
+                    RecentScan(2, "Movies", "3 added · 2 hours ago", "1 file failed"),
                     RecentScan(1, "Movies", "Failed · 2 hours ago", "The folder is missing"),
                 )
 
@@ -329,7 +330,7 @@ class ServerScreenPresenterTest :
                 refused.feedback.onShown()
                 refused.onAnswer(reports[0], "Later", false)
                 val answered = models.awaitModel<ServerScreenModel.Problems> { it.reports?.first()?.answer == "Later" }
-                models.awaitModel<ServerScreenModel.Problems> { it.feedback.message == "The answer was saved" }
+                models.awaitModel<ServerScreenModel.Problems> { it.feedback.message == "Answer saved" }
                 answered.onAnswer(reports[0], null, true)
                 val closed = models.awaitModel<ServerScreenModel.Problems> { it.reports?.map(ProblemReport::id) == listOf(2) }
                 server.bodies[REPORTS] = { json.encodeToString(ProblemReportsResponse(emptyList())) }
@@ -352,7 +353,7 @@ class ServerScreenPresenterTest :
             present(presenter, ServerScreenProps(ServerPage.TASKS)) { models ->
                 val loaded = models.awaitModel<ServerScreenModel.Tasks> { it.tasks != null }
                 val task = loaded.tasks.shouldNotBeNull().single()
-                task.status(Clock.System.now()) shouldBe "Hasn't run since the server started"
+                task.status(Clock.System.now()) shouldBe "Not run since the server started"
                 loaded.onStart(task)
                 models
                     .awaitModel<ServerScreenModel.Tasks> { it.feedback.message != null }

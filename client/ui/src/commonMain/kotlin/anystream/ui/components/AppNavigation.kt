@@ -27,9 +27,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Dns
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Search
@@ -65,6 +67,9 @@ private val TABS = listOf(
     NavigationTab(Routes.Search, "Search", Icons.Outlined.Search, Icons.Rounded.Search),
     NavigationTab(Routes.Profile, "Profile", Icons.Outlined.Person, Icons.Rounded.Person),
 )
+private val ADMIN_TABS = TABS + NavigationTab(Routes.Server(), "Server", Icons.Outlined.Dns, Icons.Rounded.Dns)
+
+private fun tabs(hasServer: Boolean) = if (hasServer) ADMIN_TABS else TABS
 
 private val selectedColor = colors.primary
 
@@ -78,6 +83,7 @@ internal fun BottomNavigation(
     onRouteChange: (Routes) -> Unit,
     modifier: Modifier = Modifier,
     newEpisodesCount: Int? = null,
+    hasServer: Boolean = false,
 ) {
     NavigationBar(
         containerColor = Color.Transparent,
@@ -87,7 +93,7 @@ internal fun BottomNavigation(
             // Only the ring of the focus is needed.
             LocalRippleConfiguration provides LocalRippleConfiguration.current.takeIf { LocalKeyFocus.current.isShown },
         ) {
-            TABS.forEach { tab ->
+            tabs(hasServer).forEach { tab ->
                 val badge = badgeOf(tab.route, newEpisodesCount)
                 NavigationBarItem(
                     selected = selectedRoute == tab.route,
@@ -115,6 +121,7 @@ internal fun SideNavigation(
     onRouteChange: (Routes) -> Unit,
     modifier: Modifier = Modifier,
     newEpisodesCount: Int? = null,
+    hasServer: Boolean = false,
 ) {
     val keyFocus = LocalKeyFocus.current
     val isTelevision = keyFocus.isTelevision
@@ -132,7 +139,7 @@ internal fun SideNavigation(
                     if (requestedFocusDirection.isVertical) {
                         // The tabs are next to the screen, not below or above anything on it.
                         cancelFocusChange()
-                    } else if (TABS.any { it.route == selectedRoute }) {
+                    } else if (tabs(hasServer).any { it.route == selectedRoute }) {
                         selectedTab.requestFocus()
                     }
                 }
@@ -146,7 +153,7 @@ internal fun SideNavigation(
                 }
             }.focusGroup(),
     ) {
-        TABS.forEach { tab ->
+        tabs(hasServer).forEach { tab ->
             val badge = badgeOf(tab.route, newEpisodesCount)
             NavigationRailItem(
                 selected = selectedRoute == tab.route,

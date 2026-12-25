@@ -31,22 +31,16 @@ import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.VideoLibrary
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -55,14 +49,11 @@ import anystream.models.api.HardwareDeviceStatus
 import anystream.models.api.HardwareFailure
 import anystream.models.api.ServerTask
 import anystream.presentation.newepisodes.toBadge
-import anystream.presentation.server.PlayingModel
-import anystream.presentation.server.PlayingSession
 import anystream.presentation.server.ServerFeedback
 import anystream.presentation.server.ServerScreenModel
 import anystream.presentation.server.status
 import anystream.presentation.server.summary
 import anystream.routing.ServerPage
-import anystream.ui.components.Avatar
 import anystream.ui.components.MessageBar
 import anystream.ui.settings.ActionRow
 import anystream.ui.settings.LoadingRows
@@ -72,9 +63,8 @@ import anystream.ui.settings.SettingsGroup
 import anystream.ui.settings.SettingsMessage
 import anystream.ui.settings.SettingsScreen
 import anystream.ui.theme.Space
-import anystream.ui.util.arrowKeys
+import anystream.ui.util.bottomInset
 import anystream.ui.util.scrollsWithKeys
-import anystream.ui.util.takesFocus
 import kotlin.time.Clock
 
 private const val SHOWN_FAILURES = 5
@@ -88,7 +78,7 @@ internal fun ServerScreen(
     modifier: Modifier = Modifier,
 ) {
     when (model) {
-        is ServerScreenModel.Overview -> ServerSettings("Server", model.feedback, onBackClick, modifier) { OverviewRows(model) }
+        is ServerScreenModel.Overview -> ServerSettings("Server", model.feedback, onBackClick = null, modifier) { OverviewRows(model) }
 
         is ServerScreenModel.Conversion -> ServerSettings(ServerPage.CONVERSION.title, model.feedback, onBackClick, modifier) {
             ConversionRows(model)
@@ -105,6 +95,10 @@ internal fun ServerScreen(
         is ServerScreenModel.Tasks -> ServerSettings(ServerPage.TASKS.title, model.feedback, onBackClick, modifier) { TaskRows(model) }
 
         is ServerScreenModel.Users -> ServerSettings(ServerPage.USERS.title, model.feedback, onBackClick, modifier) { UserRows(model) }
+
+        is ServerScreenModel.Settings -> ServerSettings(ServerPage.SETTINGS.title, model.feedback, onBackClick, modifier) {
+            SettingRows(model)
+        }
     }
 }
 
@@ -116,7 +110,7 @@ private fun ServerPageBox(
 ) {
     Box(modifier.fillMaxSize()) {
         content()
-        MessageBar(feedback.message, feedback.onShown, Modifier.align(Alignment.BottomCenter))
+        MessageBar(feedback.message, feedback.onShown, Modifier.align(Alignment.BottomCenter).bottomInset())
     }
 }
 
@@ -124,7 +118,7 @@ private fun ServerPageBox(
 private fun ServerSettings(
     title: String,
     feedback: ServerFeedback,
-    onBackClick: () -> Unit,
+    onBackClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -139,12 +133,13 @@ private val ServerPage.icon: ImageVector
         ServerPage.PROBLEMS -> Icons.Rounded.Flag
         ServerPage.TASKS -> Icons.Rounded.Schedule
         ServerPage.USERS -> Icons.Rounded.Person
+        ServerPage.SETTINGS -> Icons.Rounded.Settings
     }
 
 @Composable
 private fun OverviewRows(model: ServerScreenModel.Overview) {
     model.playing?.let { playing ->
-        SettingsGroup("Playing now") { PlayingRows(playing, emptyMessage = "Nothing is playing.") }
+        SettingsGroup("Now playing") { NowPlayingCards(playing, emptyMessage = "Nothing is playing") }
     }
     SettingsGroup(title = null) {
         model.pages.forEachIndexed { index, page ->
@@ -160,72 +155,10 @@ private fun OverviewRows(model: ServerScreenModel.Overview) {
 }
 
 @Composable
-private fun PlayingRows(
-    model: PlayingModel,
-    emptyMessage: String,
-) {
-    var stopped by remember { mutableStateOf<PlayingSession?>(null) }
-    val sessions = model.sessions
-    when {
-        sessions == null && model.hasFailed -> RetryMessage("Couldn't load what is playing.", model.onRetry)
-        sessions == null -> LoadingRows(count = 1)
-        sessions.isEmpty() -> SettingsMessage(emptyMessage, Modifier.padding(vertical = Space.xs))
-        else -> sessions.forEach { session -> PlayingRow(session, onStop = { stopped = session }) }
-    }
-    stopped?.let { session ->
-        AlertDialog(
-            onDismissRequest = { stopped = null },
-            modifier = Modifier.arrowKeys(),
-            title = { Text("Stop ${session.title}?") },
-            text = { Text("It ends for ${session.user?.displayName ?: "the user"}, who can start it again.") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        stopped = null
-                        model.onStop(session)
-                    },
-                ) { Text("Stop") }
-            },
-            dismissButton = { TextButton(onClick = { stopped = null }, modifier = Modifier.takesFocus()) { Text("Cancel") } },
-        )
-    }
-}
-
-@Composable
-private fun PlayingRow(
-    session: PlayingSession,
-    onStop: () -> Unit,
-) {
-    Column {
-        ServerRow(
-            title = session.title,
-            details = listOfNotNull(session.details, session.method),
-            leading = { Avatar(session.user, size = 40.dp) },
-        ) {
-            TextButton(
-                onClick = onStop,
-                modifier = Modifier.semantics { contentDescription = "Stop ${session.title} for ${session.user?.displayName}" },
-            ) { Text("Stop") }
-        }
-        session.progress?.let { progress ->
-            LinearProgressIndicator(
-                progress = { progress },
-                drawStopIndicator = {},
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = Space.m)
-                    .padding(bottom = Space.xs)
-                    .clearAndSetSemantics {},
-            )
-        }
-    }
-}
-
-@Composable
 private fun ConversionRows(model: ServerScreenModel.Conversion) {
-    SettingsGroup("Converting now") { PlayingRows(model.playing, emptyMessage = "Nothing is converted, all players get the original.") }
+    SettingsGroup("Now transcoding") { NowPlayingCards(model.playing, emptyMessage = "Nothing is transcoding") }
     val hardware = model.hardware
-    SettingsGroup("Graphics hardware") {
+    SettingsGroup("Hardware acceleration") {
         when {
             hardware != null -> {
                 hardware.summary?.let { SettingsMessage(it, Modifier.padding(vertical = Space.xs)) }
@@ -237,11 +170,11 @@ private fun ConversionRows(model: ServerScreenModel.Conversion) {
                 LoadingRows(count = 1)
             }
         }
-        if (model.hasFailed) RetryMessage("Couldn't load the hardware.", model.onRetry)
+        if (model.hasFailed) RetryMessage("Couldn't load your hardware.", model.onRetry)
     }
     val failures = hardware?.failures.orEmpty().take(SHOWN_FAILURES)
     if (failures.isNotEmpty()) {
-        SettingsGroup("Recent failures", description = "The processor took over what the hardware couldn't convert.") {
+        SettingsGroup("Recent failures", description = "Your CPU transcoded these videos instead.") {
             failures.forEach { FailureRow(it) }
         }
     }
@@ -263,7 +196,7 @@ private fun FailureRow(failure: HardwareFailure) {
 
 @Composable
 private fun TaskRows(model: ServerScreenModel.Tasks) {
-    SettingsGroup(title = null, description = "What the server does by itself.") {
+    SettingsGroup(title = null, description = "The server runs these automatically.") {
         val tasks = model.tasks
         if (tasks == null && !model.hasFailed) LoadingRows(count = 4)
         tasks.orEmpty().forEachIndexed { index, task -> TaskRow(task, onStart = { model.onStart(task) }, isFirst = index == 0) }
@@ -280,7 +213,7 @@ private fun TaskRow(
     ServerRow(
         title = task.name,
         details = listOf(task.description, task.status(Clock.System.now())),
-        problem = task.problem?.let { "Failed the last time: $it" },
+        problem = task.problem?.let { "Last run failed: $it" },
         isFirst = isFirst,
     ) {
         if (task.canStart && !task.isRunning) {

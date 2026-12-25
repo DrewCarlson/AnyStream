@@ -53,9 +53,9 @@ enum class ServerFilesKind(
     /** What happens when all of them are deleted. */
     val consequence: String,
 ) {
-    PREPARED_VERSIONS("Prepared versions", "The originals stay."),
-    DOWNLOADS("Downloads", "Devices that still wait for one get it later."),
-    PREVIEWS("Pictures for seeking", "They are made again when you turn them on."),
+    PREPARED_VERSIONS("Optimized versions", "Your original files stay."),
+    DOWNLOADS("Downloads", "Devices still waiting for a download get it later."),
+    PREVIEWS("Preview thumbnails", "They're created again when you turn them back on."),
 }
 
 data class ServerFilesRow(
@@ -68,8 +68,8 @@ enum class StorageView(
     val label: String,
 ) {
     LARGEST("Largest"),
-    VERSIONS("Several versions"),
-    UNWATCHED("Not watched lately"),
+    VERSIONS("Multiple versions"),
+    UNWATCHED("Not watched recently"),
 }
 
 data class StorageFilter(

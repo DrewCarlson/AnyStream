@@ -38,12 +38,12 @@ internal fun LibraryRows(model: ServerScreenModel.Libraries) {
         libraries.orEmpty().forEachIndexed { index, library ->
             LibraryRow(library, onScan = { model.onScan(library.id) }, isFirst = index == 0)
         }
-        if (model.hasFailed) RetryMessage("Couldn't load the libraries.", model.onRetry, isFirst = libraries == null)
+        if (model.hasFailed) RetryMessage("Couldn't load your libraries.", model.onRetry, isFirst = libraries == null)
     }
     model.scans?.let { scans ->
         SettingsGroup("Recent scans") {
             scans.forEach { scan -> ServerRow(scan.title, listOf(scan.result), problem = scan.problem) }
-            if (scans.isEmpty()) SettingsMessage("No library was scanned yet.")
+            if (scans.isEmpty()) SettingsMessage("No recent scans")
         }
     }
 }

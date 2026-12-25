@@ -75,6 +75,7 @@ import anystream.ui.theme.Space
 import anystream.ui.util.keepsFocus
 import anystream.ui.util.keepsFocusInside
 import anystream.ui.util.listWidth
+import anystream.ui.util.navigationBarHeight
 
 private val UNWATCHED_DAYS = listOf(90 to "3 months", 180 to "6 months", 365 to "1 year", 730 to "2 years")
 private const val REMOVE = "Remove from library"
@@ -98,7 +99,7 @@ internal fun StorageList(
             subtitle = if (selectedCount > 0) "$selectedCount selected" else null,
         ) {
             if (selectedCount > 0) {
-                RoundIconButton(Icons.Rounded.Close, "End selection", list.onClearSelection, isFilled = false)
+                RoundIconButton(Icons.Rounded.Close, "Clear selection", list.onClearSelection, isFilled = false)
                 RoundIconButton(Icons.Rounded.SelectAll, "Select all shown", list.onSelectAll, isFilled = false)
                 RoundIconButton(Icons.Rounded.Delete, REMOVE, list.onRemoveSelected, isFilled = false, isEnabled = !model.isBusy)
             }
@@ -106,7 +107,7 @@ internal fun StorageList(
         UpdatingBar(model.isBusy, "Working")
         LazyColumn(
             modifier = Modifier.keepsFocusInside().fillMaxSize(),
-            contentPadding = PaddingValues(bottom = Space.l),
+            contentPadding = PaddingValues(bottom = Space.l + navigationBarHeight()),
         ) {
             item(key = "summary") { StorageSummaryRows(model, Modifier.listWidth()) }
             item(key = "filters") { StorageFilters(list, Modifier.listWidth()) }
@@ -146,7 +147,7 @@ private fun StorageFilters(
             if (filter.view == StorageView.UNWATCHED) {
                 ChoiceRow(
                     label = "Not watched for",
-                    description = "By anybody, and nothing was added to them since then",
+                    description = "By any user, with nothing added since",
                     options = UNWATCHED_DAYS,
                     selected = filter.unwatchedDays,
                     isEnabled = true,
@@ -186,7 +187,7 @@ private fun LazyListScope.titles(
 
         items.isEmpty() -> {
             item(key = "empty") {
-                val message = if (list.filter.view == StorageView.VERSIONS) "Every title has only one file." else "There is nothing here."
+                val message = if (list.filter.view == StorageView.VERSIONS) "No titles have multiple versions" else "No titles found"
                 SettingsMessage(message, Modifier.listWidth())
             }
         }

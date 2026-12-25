@@ -141,6 +141,7 @@ import anystream.ui.together.TogetherMessages
 import anystream.ui.together.TogetherSheet
 import anystream.ui.util.FocusRings
 import anystream.ui.util.KeyNavigation
+import anystream.ui.util.LocalBottomSpace
 import anystream.ui.util.LocalImageProvider
 import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.RememberFocus
@@ -152,6 +153,7 @@ import anystream.ui.util.asImageProvider
 import anystream.ui.util.hasSideTabs
 import anystream.ui.util.isTelevision
 import anystream.ui.util.pausesWithKey
+import anystream.ui.util.systemBarHeight
 import anystream.ui.video.VideoPlayer
 import coil3.ImageLoader
 import coil3.compose.setSingletonImageLoaderFactory
@@ -238,6 +240,7 @@ fun App(
                         selectedRoute = appUiModel.selectedRoute,
                         onRouteChange = onTabClick,
                         newEpisodesCount = appUiModel.newEpisodesCount,
+                        hasServer = appUiModel.hasServerTab,
                     )
                 }
                 Scaffold(
@@ -319,6 +322,7 @@ fun App(
                                     selectedRoute = appUiModel.selectedRoute,
                                     onRouteChange = onTabClick,
                                     newEpisodesCount = appUiModel.newEpisodesCount,
+                                    hasServer = appUiModel.hasServerTab,
                                 )
                             }
                         }
@@ -326,10 +330,12 @@ fun App(
                 ) { insets ->
                     // Nothing can be seen behind the music.
                     val coveredHeight = if (shownMusic == null) 0.dp else insets.calculateBottomPadding()
+                    // Without anything in it, the bottom bar has no height, although the one of the system is there.
+                    val visibleBarHeight = if (shownMusic == null) maxOf(insets.calculateBottomPadding(), systemBarHeight()) else 0.dp
                     // Only images may be where a TV cuts off the picture.
                     val padding = PaddingValues(
                         top = insets.calculateTopPadding() + if (isTelevision) TV_MARGIN else 0.dp,
-                        bottom = insets.calculateBottomPadding() - coveredHeight + if (isTelevision) TV_MARGIN else 0.dp,
+                        bottom = visibleBarHeight + if (isTelevision) TV_MARGIN else 0.dp,
                     )
                     val hasEndMargin = appUiModel.screen is HomeScreenModel || appUiModel.screen is MediaScreenModel
                     Box(
@@ -354,12 +360,14 @@ fun App(
                         key(appUiModel.userId) {
                             KeepScreenStates(appUiModel) {
                                 RememberFocus {
-                                    DisplayScreenModel(
-                                        appUiModel = appUiModel,
-                                        padding = padding,
-                                        scrollToTopRequests = scrollToTopRequests,
-                                        onShowDevices = showDevices.takeIf { isConnected },
-                                    )
+                                    CompositionLocalProvider(LocalBottomSpace provides padding.calculateBottomPadding()) {
+                                        DisplayScreenModel(
+                                            appUiModel = appUiModel,
+                                            padding = padding,
+                                            scrollToTopRequests = scrollToTopRequests,
+                                            onShowDevices = showDevices.takeIf { isConnected },
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -423,7 +431,7 @@ private fun DisplayScreenModel(
 ) {
     val screen = appUiModel.screen
     val musicPlayer = LocalAppGraph.current.musicPlayer
-    // For lists that scroll behind the navigation bar.
+    // For screens that scroll behind the bars at the bottom.
     val topPadding = PaddingValues(top = padding.calculateTopPadding())
     val codeScreen = (screen as? LoginScreenModel)?.takeIf { it.needsCode }
     @Suppress("DEPRECATION")
@@ -447,29 +455,31 @@ private fun DisplayScreenModel(
             val bottomOnlyPadding = PaddingValues(
                 bottom = padding.calculateBottomPadding(),
             )
-            HomeScreen(
-                model = screenModel,
-                modifier = Modifier
-                    .padding(bottomOnlyPadding)
-                    .consumeWindowInsets(bottomOnlyPadding),
-                onMetadataClick = { metadataId ->
-                    appUiModel.navigate(Routes.Details(metadataId))
-                },
-                onPlayClick = { mediaLinkId ->
-                    appUiModel.navigate(Routes.Player(mediaLinkId))
-                },
-                onViewLibraryClick = { libraryId ->
-                    appUiModel.navigate(Routes.Library(libraryId))
-                },
-                onAlbumClick = { appUiModel.navigate(Routes.Album(it)) },
-                onAudiobookClick = { bookId ->
-                    // Its page tells what is wrong.
-                    musicPlayer.continueBook(bookId, onFailure = { appUiModel.navigate(Routes.Audiobook(bookId)) })
-                },
-                onBookClick = { appUiModel.navigate(Routes.Book(it)) },
-                onSettingsClick = { appUiModel.navigate(Routes.HomeSettings) },
-                scrollToTopRequests = scrollToTopRequests,
-            )
+            CompositionLocalProvider(LocalBottomSpace provides 0.dp) {
+                HomeScreen(
+                    model = screenModel,
+                    modifier = Modifier
+                        .padding(bottomOnlyPadding)
+                        .consumeWindowInsets(bottomOnlyPadding),
+                    onMetadataClick = { metadataId ->
+                        appUiModel.navigate(Routes.Details(metadataId))
+                    },
+                    onPlayClick = { mediaLinkId ->
+                        appUiModel.navigate(Routes.Player(mediaLinkId))
+                    },
+                    onViewLibraryClick = { libraryId ->
+                        appUiModel.navigate(Routes.Library(libraryId))
+                    },
+                    onAlbumClick = { appUiModel.navigate(Routes.Album(it)) },
+                    onAudiobookClick = { bookId ->
+                        // Its page tells what is wrong.
+                        musicPlayer.continueBook(bookId, onFailure = { appUiModel.navigate(Routes.Audiobook(bookId)) })
+                    },
+                    onBookClick = { appUiModel.navigate(Routes.Book(it)) },
+                    onSettingsClick = { appUiModel.navigate(Routes.HomeSettings) },
+                    scrollToTopRequests = scrollToTopRequests,
+                )
+            }
         }
 
         is LoginScreenModel -> {
@@ -504,8 +514,8 @@ private fun DisplayScreenModel(
             ProfilesScreen(
                 model = screenModel,
                 modifier = Modifier
-                    .padding(padding)
-                    .consumeWindowInsets(padding),
+                    .padding(topPadding)
+                    .consumeWindowInsets(topPadding),
                 onBackClick = { appUiModel.goBack() },
             )
         }
@@ -514,8 +524,8 @@ private fun DisplayScreenModel(
             AccountScreen(
                 model = screenModel,
                 modifier = Modifier
-                    .padding(padding)
-                    .consumeWindowInsets(padding),
+                    .padding(topPadding)
+                    .consumeWindowInsets(topPadding),
                 onBackClick = { appUiModel.goBack() },
             )
         }
@@ -587,8 +597,8 @@ private fun DisplayScreenModel(
             ServerScreen(
                 model = screenModel,
                 modifier = Modifier
-                    .padding(padding)
-                    .consumeWindowInsets(padding),
+                    .padding(topPadding)
+                    .consumeWindowInsets(topPadding),
                 onMediaClick = { metadataId ->
                     appUiModel.navigate(Routes.Details(metadataId))
                 },
@@ -600,8 +610,8 @@ private fun DisplayScreenModel(
             HomeSettingsScreen(
                 model = screenModel,
                 modifier = Modifier
-                    .padding(padding)
-                    .consumeWindowInsets(padding),
+                    .padding(topPadding)
+                    .consumeWindowInsets(topPadding),
                 onBackClick = { appUiModel.goBack() },
             )
         }
@@ -610,8 +620,8 @@ private fun DisplayScreenModel(
             PlaybackSettingsScreen(
                 model = screenModel,
                 modifier = Modifier
-                    .padding(padding)
-                    .consumeWindowInsets(padding),
+                    .padding(topPadding)
+                    .consumeWindowInsets(topPadding),
                 onBackClick = { appUiModel.goBack() },
                 musicSettings = rememberMusicSettings(LocalAppGraph.current.client.music),
                 listensRemoval = rememberListensRemoval(LocalAppGraph.current.client.musicListens),
@@ -634,8 +644,8 @@ private fun DisplayScreenModel(
                 model = screenModel,
                 preferences = LocalAppGraph.current.client.playbackPreferences.subtitles,
                 modifier = Modifier
-                    .padding(padding)
-                    .consumeWindowInsets(padding),
+                    .padding(topPadding)
+                    .consumeWindowInsets(topPadding),
                 onBackClick = { appUiModel.goBack() },
             )
         }
@@ -762,7 +772,7 @@ private fun DisplayScreenModel(
                     .padding(topPadding)
                     .consumeWindowInsets(topPadding),
                 title = "Music playlists",
-                emptyMessage = "Playlists keep tracks together in the order you like.",
+                emptyMessage = "No playlists yet. Create one to play tracks in the order you like.",
                 onPlaylistClick = { appUiModel.navigate(Routes.MusicPlaylist(it)) },
                 onBackClick = { appUiModel.goBack() },
             )
@@ -923,28 +933,31 @@ private fun DisplayScreenModel(
         }
 
         is SearchScreenModel -> {
-            SearchScreen(
-                model = screenModel,
-                modifier = Modifier
-                    .padding(padding)
-                    .consumeWindowInsets(padding)
-                    .imePadding(),
-                onMediaClick = { metadataId ->
-                    appUiModel.navigate(Routes.Details(metadataId))
-                },
-                onPlayMediaClick = { mediaLinkId ->
-                    appUiModel.navigate(Routes.Player(mediaLinkId))
-                },
-                onPersonClick = { personId -> appUiModel.navigate(Routes.Person(personId)) },
-                onCollectionClick = { appUiModel.navigate(Routes.Collection(it)) },
-                onAlbumClick = { appUiModel.navigate(Routes.Album(it)) },
-                onArtistClick = { appUiModel.navigate(Routes.Artist(it)) },
-                onAudiobookClick = { appUiModel.navigate(Routes.Audiobook(it)) },
-                onPlayTrackClick = { musicPlayer.play(listOf(it)) },
-                onBookClick = { appUiModel.navigate(Routes.Book(it)) },
-                onLibraryClick = { appUiModel.navigate(Routes.Library(it)) },
-                scrollToTopRequests = scrollToTopRequests,
-            )
+            // It ends above the tabs.
+            CompositionLocalProvider(LocalBottomSpace provides 0.dp) {
+                SearchScreen(
+                    model = screenModel,
+                    modifier = Modifier
+                        .padding(padding)
+                        .consumeWindowInsets(padding)
+                        .imePadding(),
+                    onMediaClick = { metadataId ->
+                        appUiModel.navigate(Routes.Details(metadataId))
+                    },
+                    onPlayMediaClick = { mediaLinkId ->
+                        appUiModel.navigate(Routes.Player(mediaLinkId))
+                    },
+                    onPersonClick = { personId -> appUiModel.navigate(Routes.Person(personId)) },
+                    onCollectionClick = { appUiModel.navigate(Routes.Collection(it)) },
+                    onAlbumClick = { appUiModel.navigate(Routes.Album(it)) },
+                    onArtistClick = { appUiModel.navigate(Routes.Artist(it)) },
+                    onAudiobookClick = { appUiModel.navigate(Routes.Audiobook(it)) },
+                    onPlayTrackClick = { musicPlayer.play(listOf(it)) },
+                    onBookClick = { appUiModel.navigate(Routes.Book(it)) },
+                    onLibraryClick = { appUiModel.navigate(Routes.Library(it)) },
+                    scrollToTopRequests = scrollToTopRequests,
+                )
+            }
         }
 
         is VideoPlayerModel -> {

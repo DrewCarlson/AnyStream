@@ -20,6 +20,7 @@ package anystream.presentation.profile
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -27,6 +28,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
 import anystream.client.api.SwitchProfileResult
+import anystream.models.Permission
 import anystream.models.api.Profile
 import anystream.presentation.core.Presenter
 import dev.zacsweers.metro.AppScope
@@ -45,6 +47,11 @@ data class ProfilesScreenProps(
     val zoneId: String = TimeZoneContext.System.currentTimeZone().id,
 )
 
+/** @property profile null for a new one. */
+private class Editing(
+    val profile: Profile?,
+)
+
 @SingleIn(AppScope::class)
 @Inject
 class ProfilesScreenPresenter(
@@ -61,13 +68,14 @@ class ProfilesScreenPresenter(
         var isSwitching by remember { mutableStateOf(false) }
         var pinFor by remember { mutableStateOf<Profile?>(null) }
         var viewingTimeFor by remember { mutableStateOf<Profile?>(null) }
+        var editing by remember { mutableStateOf<Editing?>(null) }
         var pinError by remember { mutableStateOf<String?>(null) }
 
         LaunchedEffect(loads) {
             failure = null
             try {
                 profiles = client.household.getProfiles()
-                if (profiles == null) failure = "This server has no profiles yet. Update it to use them."
+                if (profiles == null) failure = "Update your server to use profiles."
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Throwable) {
@@ -124,6 +132,20 @@ class ProfilesScreenPresenter(
         val viewingTime = viewingTimeFor?.let {
             produceViewingTime(client, it, hasOwnerPin = owner?.hasPin != false, onClose = { viewingTimeFor = null }, props.zoneId)
         }
+        val editor = editing?.let { current ->
+            key(current) {
+                val id = current.profile?.user?.id
+                produceProfileEditor(
+                    client = client,
+                    profile = loaded?.find { it.user.id == id } ?: current.profile,
+                    onChange = { loads += 1 },
+                    onFailure = { message = it },
+                    // Another one can be open when a change is finished.
+                    onClose = { if (editing === current) editing = null },
+                )
+            }
+        }
+        val canOnlyWatch = remember { client.user.userPermissions().all { it == Permission.ViewCollection } }
         val currentFailure = failure
         return when {
             loaded != null -> ProfilesScreenModel.Loaded(
@@ -162,6 +184,11 @@ class ProfilesScreenPresenter(
                 viewingTime = viewingTime,
                 onShowViewingTime = { profile: Profile -> viewingTimeFor = profile }
                     .takeIf { owner != null && loaded.any { it.user.isManaged } },
+                ownPinHint = "Set a PIN for yourself. You can manage the server, so you need one to switch back to your profile."
+                    .takeIf { owner?.hasPin == false && !canOnlyWatch && loaded.size > 1 },
+                editor = editor,
+                onEdit = { editing = Editing(it) },
+                onAdd = { editing = Editing(profile = null) },
             )
 
             currentFailure != null -> ProfilesScreenModel.LoadingFailed(currentFailure, onRetry = { loads += 1 })

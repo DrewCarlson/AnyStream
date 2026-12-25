@@ -18,6 +18,7 @@
 package anystream.service.stream
 
 import anystream.di.ServerScope
+import anystream.jobs.PreviewStore
 import anystream.library.observability.NotificationBus
 import anystream.models.api.Notification
 import dev.zacsweers.metro.Inject
@@ -39,6 +40,7 @@ import kotlin.time.Duration.Companion.seconds
 @Inject
 class PlaybackSessionsNotifier(
     private val streamService: StreamService,
+    private val previewStore: PreviewStore,
     private val bus: NotificationBus,
 ) {
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -50,7 +52,7 @@ class PlaybackSessionsNotifier(
     private suspend fun run() {
         var last: anystream.models.api.PlaybackSessions? = null
         while (true) {
-            val current = runCatching { streamService.getPlaybackSessions() }.getOrNull()
+            val current = runCatching { streamService.getPlaybackSessions(previewStore) }.getOrNull()
             if (current != null && current != last) {
                 bus.emit(Notification.PlaybackSessionsUpdate(current))
                 last = current

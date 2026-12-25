@@ -137,7 +137,7 @@ class DetectionTest :
                 )
                 pixelRates.keys.shouldBeEmpty()
                 problems shouldContainKey "HEVC"
-                problems["Convert HDR10 to SDR"] shouldBe "It is broken"
+                problems["Tone map HDR10 to SDR"] shouldBe "It is broken"
             }
         }
 

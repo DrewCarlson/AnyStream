@@ -20,19 +20,13 @@ package anystream.presentation.server
 import anystream.models.InviteCode
 import anystream.models.Library
 import anystream.models.Permission
-import anystream.models.PlaybackMethod
-import anystream.models.PlaybackSession
-import anystream.models.TranscodeDecision
-import anystream.models.api.EpisodeResponse
 import anystream.models.api.HardwareDeviceStatus
 import anystream.models.api.HardwareStatus
 import anystream.models.api.LibraryFoldersView
 import anystream.models.api.ManagedUser
 import anystream.models.api.OperationStateView
 import anystream.models.api.OperationSummaryView
-import anystream.models.api.PlaybackSessions
 import anystream.models.api.ServerTask
-import anystream.models.completedPercent
 import anystream.presentation.account.count
 import anystream.presentation.account.timeAgo
 import kotlin.math.roundToInt
@@ -40,67 +34,24 @@ import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Instant
 
-internal fun PlaybackSessions.toPlaying(): List<PlayingSession> =
-    sessions.map { session ->
-        val user = users[session.state.userId]
-        val lookup = mediaLookups[session.state.metadataId]
-        val episode = lookup as? EpisodeResponse
-        PlayingSession(
-            id = session.id,
-            user = user,
-            // The server only knows the titles of videos.
-            title = if (lookup == null) "Music or audiobook" else episode?.show?.name ?: lookup.title ?: "Unknown title",
-            details = listOfNotNull(
-                user?.displayName ?: "Unknown user",
-                episode?.run { "S${this.episode.seasonNumber} · E${this.episode.number} · $title" },
-            ).joinToString(" · "),
-            method = session.methodLabel,
-            isConverted = session.method == PlaybackMethod.HLS_PARTIAL || session.method == PlaybackMethod.HLS_FULL,
-            progress = session.state.takeIf { it.runtime.isPositive() }?.completedPercent,
-        )
-    }
-
-private val PlaybackSession.methodLabel: String?
-    get() = when (method) {
-        PlaybackMethod.DIRECT -> "Original"
-        PlaybackMethod.HLS_COPY -> "Original, repackaged"
-        PlaybackMethod.HLS_PARTIAL, PlaybackMethod.HLS_FULL -> conversionLabel
-        null -> null
-    }
-
-private val PlaybackSession.conversionLabel: String
-    get() {
-        val decision = transcode?.transcodeDecision
-        val what = when {
-            method == PlaybackMethod.HLS_FULL || decision == TranscodeDecision.FULL -> "Converted"
-            decision?.shouldTranscodeVideo == true -> "Video converted"
-            else -> "Audio converted"
-        }
-        return when {
-            transcode?.videoEncoder == null -> what
-            transcode?.isHardwareEncoded == true -> "$what by the graphics hardware"
-            else -> "$what by the processor"
-        }
-    }
-
 /** Why there is no list of devices to look at, or null. */
 val HardwareStatus.summary: String?
     get() = when {
-        !isEnabled -> "Turned off, the processor converts all videos."
-        isDetecting -> "Checking what the graphics hardware can do…"
-        ffmpegVersion == null -> "FFmpeg can't be started, so videos can't be converted."
-        devices.isEmpty() -> "None was found, the processor converts all videos."
+        !isEnabled -> "Hardware acceleration is off. Your CPU transcodes all videos."
+        isDetecting -> "Checking your graphics hardware…"
+        ffmpegVersion == null -> "FFmpeg didn't start, so videos can't be transcoded. Check the path to FFmpeg."
+        devices.isEmpty() -> "No graphics hardware found. Your CPU transcodes all videos."
         else -> null
     }
 
 val HardwareDeviceStatus.summary: String
     get() {
-        if (!isWorking) return hint ?: "Doesn't work"
-        val limit = maxConversions?.let { " of at most $it" }.orEmpty()
+        if (!isWorking) return hint ?: "Not working"
+        val limit = maxConversions?.let { " of $it max" }.orEmpty()
         val conversions = when (running) {
-            0 -> "Converts nothing now"
-            1 -> "Converts 1 video$limit"
-            else -> "Converts $running videos$limit"
+            0 -> "Ready"
+            1 -> "Transcoding 1 video$limit"
+            else -> "Transcoding $running videos$limit"
         }
         return listOfNotNull(conversions, load?.let { "${(it * 100).roundToInt()}% busy" }).joinToString(" · ")
     }
@@ -117,7 +68,7 @@ internal fun Library.toServerLibrary(
         name = name,
         status = when {
             folders == null -> null
-            folders.folders.isEmpty() -> "No folder yet"
+            folders.folders.isEmpty() -> "No folders"
             active != null -> active.progressLabel
             lastScan == null -> "Not scanned yet"
             else -> "Scanned ${lastScan.toTimeAgo(now)}"
@@ -135,11 +86,11 @@ internal fun OperationSummaryView.toRecentScan(now: Instant): RecentScan {
         "$itemsAdded added".takeIf { itemsAdded > 0 },
         "$itemsUpdated updated".takeIf { itemsUpdated > 0 },
         "$itemsRemoved removed".takeIf { itemsRemoved > 0 },
-    ).ifEmpty { listOf("Nothing new") }
+    ).ifEmpty { listOf("No changes") }
     val result = when (state) {
         OperationStateView.Running -> listOf(progressLabel)
         OperationStateView.Failed -> listOf("Failed")
-        OperationStateView.Cancelled -> listOf("Cancelled") + changes
+        OperationStateView.Cancelled -> listOf("Canceled") + changes
         OperationStateView.Completed, OperationStateView.Partial -> changes
     }
     return RecentScan(
@@ -148,7 +99,7 @@ internal fun OperationSummaryView.toRecentScan(now: Instant): RecentScan {
         result = (result + (completedAt ?: startedAt).toTimeAgo(now).replaceFirstChar(Char::uppercase)).joinToString(" · "),
         problem = when {
             state == OperationStateView.Failed -> lastError
-            itemsFailed > 0 -> "${count(itemsFailed.toLong(), "file")} with problems"
+            itemsFailed > 0 -> "${count(itemsFailed.toLong(), "file")} failed"
             else -> null
         },
     )
@@ -166,7 +117,7 @@ fun ServerTask.status(now: Instant): String {
             else -> "Next run in ${count(left.inWholeDays, "day")}"
         }
     }
-    return listOfNotNull(last, next).joinToString(" · ").ifEmpty { "Hasn't run since the server started" }
+    return listOfNotNull(last, next).joinToString(" · ").ifEmpty { "Not run since the server started" }
 }
 
 internal fun ManagedUser.toServerUser(

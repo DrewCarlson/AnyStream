@@ -26,6 +26,7 @@ import anystream.models.UserPublic
 import anystream.models.api.HardwareStatus
 import anystream.models.api.ProblemReport
 import anystream.models.api.ServerTask
+import anystream.models.api.SettingView
 import anystream.presentation.core.ScreenModel
 import anystream.routing.ServerPage
 
@@ -109,7 +110,29 @@ sealed interface ServerScreenModel : ScreenModel {
         val onDeleteInvite: (ServerInvite) -> Unit = {},
         val onRetry: () -> Unit = {},
     ) : ServerScreenModel
+
+    data class Settings(
+        val settings: List<SettingView>? = null,
+        val hasFailed: Boolean = false,
+        val isBusy: Boolean = false,
+        /** What is entered in a dialog, or null. */
+        val edit: SettingEdit? = null,
+        override val feedback: ServerFeedback = ServerFeedback(),
+        val onChange: (setting: SettingView, text: String) -> Unit = { _, _ -> },
+        val onEdit: (SettingView) -> Unit = {},
+        val onRetry: () -> Unit = {},
+    ) : ServerScreenModel
 }
+
+data class SettingEdit(
+    val setting: SettingView,
+    /** Why the last value wasn't saved. */
+    val error: String? = null,
+    val onSave: (text: String) -> Unit = {},
+    /** Null when it has the default. */
+    val onReset: (() -> Unit)? = null,
+    val onDismiss: () -> Unit = {},
+)
 
 /** How the last action went. */
 data class ServerFeedback(
@@ -128,13 +151,35 @@ data class PlayingSession(
     val id: PlaybackSessionId,
     val user: UserPublic?,
     val title: String,
-    /** The user, and the episode. */
-    val details: String,
+    /** The episode or artist. */
+    val subtitle: String?,
     /** How it reaches the player. */
     val method: String?,
     val isConverted: Boolean,
-    /** Null when the length isn't known. */
+    /** Null when the length isn't known, like [timeLeft]. */
     val progress: Float? = null,
+    /** Its name and the app. */
+    val device: String? = null,
+    /** Like "12:34 of 45:00". */
+    val time: String? = null,
+    val timeLeft: String? = null,
+    /** False when the player doesn't tell. */
+    val isPaused: Boolean = false,
+    val details: List<PlayingDetail> = emptyList(),
+    /** Why the original file isn't played. */
+    val reason: String? = null,
+    /** What is on the screen, which only changes every few seconds. */
+    val frameUrl: String? = null,
+    /** To show without [frameUrl], the best comes first. */
+    val artworkUrls: List<String> = emptyList(),
+    /** Whether the artwork is square. */
+    val isCover: Boolean = false,
+)
+
+/** What the file contains and what it is transcoded to. */
+data class PlayingDetail(
+    val label: String,
+    val text: String,
 )
 
 data class ServerLibrary(

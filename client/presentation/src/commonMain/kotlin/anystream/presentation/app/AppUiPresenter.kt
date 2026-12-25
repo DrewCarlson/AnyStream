@@ -113,6 +113,7 @@ import anystream.presentation.welcome.WelcomeScreenProps
 import anystream.routing.CommonRouter
 import anystream.routing.DeepLinks
 import anystream.routing.Routes
+import anystream.routing.ServerPage
 import anystream.routing.toServerAddress
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
@@ -129,7 +130,7 @@ data class AppUiProps(
     val savedScreens: String? = null,
 )
 
-private val TABS = listOf(Routes.Home, Routes.Search, Routes.Profile)
+private val TABS = listOf(Routes.Home, Routes.Search, Routes.Profile, Routes.Server())
 
 @SingleIn(AppScope::class)
 @Inject
@@ -292,6 +293,7 @@ class AppUiPresenter(
             deepLinks.finish(opened)
         }
 
+        val permissions by remember { client.user.permissions }.collectAsState(client.user.userPermissions())
         return AppUiModel(
             screen = screen,
             userId = screenUserId,
@@ -308,6 +310,7 @@ class AppUiPresenter(
             goBack = router::popCurrentRoute,
             linkPrompt = linkPrompt,
             newEpisodesCount = newEpisodesCount,
+            hasServerTab = ServerPage.allowed(permissions.orEmpty()).isNotEmpty(),
             saveScreens = { SavedScreens.of(userId, routes)?.encode() },
         )
     }
@@ -620,7 +623,6 @@ class AppUiPresenter(
                         onPlaybackSettingsClicked = { router.pushRoute(Routes.PlaybackSettings) },
                         onSubtitleSettingsClicked = { router.pushRoute(Routes.SubtitleSettings) },
                         onPairDeviceClicked = { router.pushRoute(Routes.PairingScanner) },
-                        onServerClicked = { router.pushRoute(Routes.Server()) },
                     ),
                 )
             }

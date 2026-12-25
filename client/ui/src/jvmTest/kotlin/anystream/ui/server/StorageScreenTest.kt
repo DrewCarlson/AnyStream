@@ -100,13 +100,13 @@ class StorageScreenTest :
                 screen.names shouldContain "/movies/a.mkv"
                 screen.focused shouldBe "Cancel"
                 screen.click("Remove")
-                screen.click("Delete the files from the disk")
+                screen.click("Also delete the files from disk")
                 screen.names shouldNotContain "Remove"
                 screen.click("Delete files")
                 answers shouldBe listOf(false, true)
             }
             ScreenFixture { ServerScreen(model(canDeleteFiles = false), {}, {}) }.use {
-                it.names shouldNotContain "Delete the files from the disk"
+                it.names shouldNotContain "Also delete the files from disk"
             }
         }
 

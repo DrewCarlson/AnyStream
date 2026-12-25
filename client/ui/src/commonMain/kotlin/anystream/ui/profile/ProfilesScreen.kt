@@ -17,33 +17,45 @@
  */
 package anystream.ui.profile
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -56,7 +68,9 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import anystream.models.UserId
 import anystream.models.api.PIN_LENGTH_MAX
+import anystream.models.api.PIN_LENGTH_MIN
 import anystream.models.api.Profile
 import anystream.models.api.isValidPin
 import anystream.presentation.profile.PinPrompt
@@ -67,13 +81,12 @@ import anystream.ui.components.MessageBar
 import anystream.ui.components.ScreenHeader
 import anystream.ui.components.StatusScreen
 import anystream.ui.login.OutlineTextField
-import anystream.ui.settings.NavigationRow
-import anystream.ui.settings.SettingsGroup
 import anystream.ui.settings.SettingsMessage
 import anystream.ui.theme.Corners
 import anystream.ui.theme.Space
 import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.arrowKeys
+import anystream.ui.util.bottomInset
 import anystream.ui.util.keepsFocus
 import anystream.ui.util.listWidth
 import anystream.ui.util.takesFocus
@@ -84,60 +97,92 @@ fun ProfilesScreen(
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val loaded = model as? ProfilesScreenModel.Loaded
+    val editor = loaded?.editor
+    val onShowViewingTime = loaded?.onShowViewingTime
+    var wantsToEdit by rememberSaveable { mutableStateOf(false) }
+    val isEditing = wantsToEdit && loaded?.canManage == true
+    // The focus returns to it.
+    var lastEdited by remember { mutableStateOf<UserId?>(null) }
+    @Suppress("DEPRECATION")
+    BackHandler(
+        enabled = editor != null || isEditing,
+        onBack = { if (editor != null) editor.onClose() else wantsToEdit = false },
+    )
     Box(modifier.fillMaxSize()) {
-        Column {
-            ScreenHeader("Who's watching?", onBackClick, Modifier.listWidth())
-            when (model) {
-                ProfilesScreenModel.Loading -> StatusScreen()
-                is ProfilesScreenModel.LoadingFailed -> ErrorState(model.message, model.onRetry)
-                is ProfilesScreenModel.Loaded -> ProfileList(model)
+        if (editor != null) {
+            LaunchedEffect(editor.profile?.user?.id) { lastEdited = editor.profile?.user?.id }
+            ProfileEditor(editor, onShowViewingTime)
+        } else {
+            Column {
+                ScreenHeader(
+                    title = if (isEditing) "Edit profiles" else "Who's watching?",
+                    onBackClick = { if (isEditing) wantsToEdit = false else onBackClick() },
+                    modifier = Modifier.listWidth(),
+                )
+                when (model) {
+                    ProfilesScreenModel.Loading -> StatusScreen()
+                    is ProfilesScreenModel.LoadingFailed -> ErrorState(model.message, model.onRetry)
+                    is ProfilesScreenModel.Loaded -> ProfileList(model, isEditing, lastEdited, onEditingChange = { wantsToEdit = it })
+                }
             }
         }
-        if (model is ProfilesScreenModel.Loaded) {
-            MessageBar(model.message, model.onMessageShown, Modifier.align(Alignment.BottomCenter))
-            model.pinPrompt?.let { PinDialog(it, isLocked = model.isSwitching) }
-            model.viewingTime?.let { ViewingTimeDialog(it) }
+        if (loaded != null) {
+            MessageBar(loaded.message, loaded.onMessageShown, Modifier.align(Alignment.BottomCenter).bottomInset())
+            loaded.pinPrompt?.let {
+                PinDialog(it, isLocked = loaded.isSwitching, title = "PIN for ${it.profile.user.displayName}", action = "Switch")
+            }
+            loaded.viewingTime?.let { ViewingTimeDialog(it) }
         }
     }
 }
 
 @Composable
-private fun ProfileList(model: ProfilesScreenModel.Loaded) {
-    val hasCurrent = model.profiles.any { it.user.id == model.currentUserId }
+private fun ProfileList(
+    model: ProfilesScreenModel.Loaded,
+    isEditing: Boolean,
+    lastEdited: UserId?,
+    onEditingChange: (Boolean) -> Unit,
+) {
+    val firstId = listOf(lastEdited.takeIf { isEditing }, model.currentUserId)
+        .firstOrNull { id -> id != null && model.profiles.any { it.user.id == id } }
+        ?: model.profiles
+            .firstOrNull()
+            ?.user
+            ?.id
     Column(
-        modifier = Modifier.verticalScroll(rememberScrollState()).listWidth().padding(horizontal = Space.m, vertical = Space.l),
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .listWidth()
+            .padding(horizontal = Space.m, vertical = Space.l)
+            .bottomInset(),
         verticalArrangement = Arrangement.spacedBy(Space.l),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         FlowRow(
-            modifier = Modifier.fillMaxWidth().selectableGroup(),
+            modifier = Modifier.fillMaxWidth().then(if (isEditing) Modifier else Modifier.selectableGroup()),
             horizontalArrangement = Arrangement.spacedBy(Space.xs, Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(Space.xs),
         ) {
-            model.profiles.forEachIndexed { index, profile ->
-                val isCurrent = profile.user.id == model.currentUserId
-                ProfileTile(
-                    profile = profile,
-                    isCurrent = isCurrent,
-                    onClick = { model.onSelect(profile) },
-                    modifier = Modifier.keepsFocus(isFirst = isCurrent || (!hasCurrent && index == 0)),
-                )
-            }
-        }
-        model.onShowViewingTime?.let { onShow ->
-            SettingsGroup("Viewing time", description = "How long and when the profiles can watch, and more time for today.") {
-                model.profiles.filter { it.user.isManaged }.forEach { profile ->
-                    NavigationRow(profile.user.displayName, onClick = { onShow(profile) })
+            model.profiles.forEach { profile ->
+                key(profile.user.id.value) {
+                    ProfileTile(
+                        profile = profile,
+                        isCurrent = profile.user.id == model.currentUserId,
+                        isEditing = isEditing,
+                        onClick = { if (isEditing) model.onEdit(profile) else model.onSelect(profile) },
+                        modifier = Modifier.keepsFocus(isFirst = profile.user.id == firstId),
+                    )
                 }
             }
+            if (model.canAdd && (isEditing || model.profiles.size == 1)) AddTile(model.onAdd)
         }
+        if (isEditing) model.ownPinHint?.let { SettingsMessage(it) }
         if (model.canManage) {
-            Text(
-                text = "Add and change profiles in the settings of the web app.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            TextButton(onClick = { onEditingChange(!isEditing) }, modifier = Modifier.keepsFocus()) {
+                Text(if (isEditing) "Done" else "Edit profiles")
+            }
         }
     }
 }
@@ -146,44 +191,96 @@ private fun ProfileList(model: ProfilesScreenModel.Loaded) {
 private fun ProfileTile(
     profile: Profile,
     isCurrent: Boolean,
+    isEditing: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(
-        modifier = modifier
-            .width(112.dp)
-            .clip(Corners.medium)
-            .selectable(selected = isCurrent, role = Role.RadioButton, onClick = onClick)
-            .padding(Space.xs),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(Space.xxs),
+    val shape = modifier.tileShape()
+    Tile(
+        name = profile.user.displayName,
+        details = if (profile.hasPin) "Needs a PIN" else null,
+        modifier = if (isEditing) {
+            shape.clickable(onClickLabel = "Edit", role = Role.Button, onClick = onClick)
+        } else {
+            shape.selectable(selected = isCurrent, role = Role.RadioButton, onClick = onClick)
+        },
     ) {
-        val ringColor = if (isCurrent) MaterialTheme.colorScheme.onBackground else Color.Transparent
+        val ringColor = if (isCurrent && !isEditing) MaterialTheme.colorScheme.onBackground else Color.Transparent
         Avatar(profile.user, size = 80.dp, modifier = Modifier.border(2.dp, ringColor, Corners.full).padding(Space.xxs))
-        Text(
-            text = profile.user.displayName,
-            style = MaterialTheme.typography.titleMedium,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-        )
-        if (profile.hasPin) {
-            Text("Needs a PIN", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (isEditing) {
+            Icon(
+                imageVector = Icons.Rounded.Edit,
+                contentDescription = null,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHighest, CircleShape)
+                    .padding(6.dp)
+                    .size(16.dp),
+            )
         }
     }
 }
 
 @Composable
-private fun PinDialog(
+private fun AddTile(onClick: () -> Unit) {
+    Tile(
+        name = "Add profile",
+        details = null,
+        modifier = Modifier.keepsFocus().tileShape().clickable(role = Role.Button, onClick = onClick),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(80.dp)
+                .padding(Space.xxs)
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest, CircleShape),
+            contentAlignment = Alignment.Center,
+        ) { Icon(Icons.Rounded.Add, contentDescription = null) }
+    }
+}
+
+private fun Modifier.tileShape(): Modifier = width(112.dp).clip(Corners.medium)
+
+@Composable
+private fun Tile(
+    name: String,
+    details: String?,
+    modifier: Modifier = Modifier,
+    picture: @Composable BoxScope.() -> Unit,
+) {
+    Column(
+        modifier = modifier.padding(Space.xs),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(Space.xxs),
+    ) {
+        Box(content = picture)
+        Text(
+            text = name,
+            style = MaterialTheme.typography.titleMedium,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+        if (details != null) {
+            Text(details, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/** @param isNew keeps the PIN after an error, which isn't about the PIN then. */
+@Composable
+internal fun PinDialog(
     prompt: PinPrompt,
     isLocked: Boolean,
+    title: String,
+    action: String,
+    isNew: Boolean = false,
 ) {
     var pin by remember { mutableStateOf(TextFieldValue()) }
     val field = remember { FocusRequester() }
     val keyFocus = LocalKeyFocus.current
     LaunchedEffect(prompt.error, isLocked) {
         if (prompt.error == null || isLocked) return@LaunchedEffect
-        pin = TextFieldValue()
+        if (!isNew) pin = TextFieldValue()
         // The button that had the focus is disabled now.
         if (keyFocus.isShown) field.requestFocus()
     }
@@ -195,14 +292,14 @@ private fun PinDialog(
     AlertDialog(
         onDismissRequest = prompt.onDismiss,
         modifier = Modifier.arrowKeys(),
-        title = { Text("PIN of ${prompt.profile.user.displayName}") },
+        title = { Text(title) },
         text = {
             Column {
                 OutlineTextField(
                     textFieldValue = pin,
                     onValueChange = { value -> if (value.text.length <= PIN_LENGTH_MAX && value.text.all { it in '0'..'9' }) pin = value },
                     leadingIcon = null,
-                    label = "PIN",
+                    label = if (isNew) "$PIN_LENGTH_MIN to $PIN_LENGTH_MAX digits" else "PIN",
                     isError = prompt.error != null,
                     readOnly = isLocked,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
@@ -213,7 +310,7 @@ private fun PinDialog(
                 prompt.error?.let { SettingsMessage(it, isError = true) }
             }
         },
-        confirmButton = { TextButton(onClick = ::confirm, enabled = canConfirm) { Text("Switch") } },
+        confirmButton = { TextButton(onClick = ::confirm, enabled = canConfirm) { Text(action) } },
         dismissButton = { TextButton(onClick = prompt.onDismiss) { Text("Cancel") } },
     )
 }

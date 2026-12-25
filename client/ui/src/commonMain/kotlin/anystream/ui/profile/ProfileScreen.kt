@@ -28,7 +28,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
-import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.History
@@ -115,7 +114,6 @@ fun ProfileScreen(
                 NavigationRow("Pair a device", model.onPairDeviceClicked, icon = Icons.Rounded.QrCodeScanner)
             }
             NavigationRow("Problem reports", model.onProblemReportsClicked, icon = Icons.Rounded.Flag)
-            model.onServerClicked?.let { NavigationRow("Server", it, icon = Icons.Rounded.Dns) }
             ActionRow(
                 label = if (model.isLoggingOut) "Signing out…" else "Sign out",
                 onClick = { if (model.downloadCount > 0 && !model.isLoggingOut) isSigningOut = true else model.onLogoutClicked() },
@@ -128,7 +126,7 @@ fun ProfileScreen(
             onDismissRequest = { isSigningOut = false },
             modifier = Modifier.arrowKeys(),
             title = { Text("Sign out?") },
-            text = { Text("Your downloads are deleted from this device.") },
+            text = { Text("Your downloads will be deleted from this device.") },
             confirmButton = {
                 TextButton(
                     onClick = {

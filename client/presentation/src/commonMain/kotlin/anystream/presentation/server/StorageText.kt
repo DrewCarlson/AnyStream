@@ -57,14 +57,14 @@ internal fun StorageOverview.toSummary(): StorageSummary {
             )
         },
         serverFiles = listOf(
-            preparedVersions.toRow(ServerFilesKind.PREPARED_VERSIONS, "Converted before somebody watches them"),
-            downloads.toRow(ServerFilesKind.DOWNLOADS, "Converted for devices, until they have them or for 7 days"),
+            preparedVersions.toRow(ServerFilesKind.PREPARED_VERSIONS, "Transcoded ahead of time for faster playback"),
+            downloads.toRow(ServerFilesKind.DOWNLOADS, "Transcoded for downloading to devices, kept for up to 7 days"),
             previews.toRow(
                 kind = ServerFilesKind.PREVIEWS,
                 description = if (arePreviewsEnabled) {
-                    "Made for every video. To delete them, turn them off in the web client first."
+                    "Shown while seeking. To delete them, turn them off in Settings first."
                 } else {
-                    "Turned off, no new ones are made"
+                    "Turned off, so no new ones are created"
                 },
                 canDelete = !arePreviewsEnabled,
             ),
@@ -78,10 +78,10 @@ private fun StorageDisk.toRow(libraries: List<StorageLibrary>): StorageDiskRow {
     val free = freeBytes
     val space = if (total == null || free == null) null else "${formatStorage(free)} free of ${formatStorage(total)}"
     return StorageDiskRow(
-        title = (names + listOfNotNull("Files of the server".takeIf { hasServerFiles })).joinToString(),
+        title = (names + listOfNotNull("Server files".takeIf { hasServerFiles })).joinToString(),
         details = listOfNotNull(space) + folders.map { "${it.path} · ${formatStorage(it.sizeBytes)}" },
         usedShare = if (total == null || free == null) null else shareOf(total - free, total),
-        problem = "Can't be read, check whether the disk is connected".takeIf { space == null },
+        problem = "Can't read this disk. Check that it's connected.".takeIf { space == null },
     )
 }
 
@@ -153,16 +153,8 @@ private fun MediaLink.describe(streams: List<StreamEncoding>): String {
     ).joinToString(" · ").ifEmpty { filename }
 }
 
-/** The bars of wide movies are often cut off, so the height alone doesn't tell. */
 private fun StreamEncoding.quality(): String? {
-    val height = height ?: return null
-    val width = width ?: 0
-    val resolution = when {
-        width >= 3200 || height >= 1800 -> "4K"
-        width >= 1600 || height >= 900 -> "1080p"
-        width >= 1100 || height >= 650 -> "720p"
-        else -> "${height}p"
-    }
+    val resolution = resolutionLabel(width ?: 0, height ?: return null)
     return if (colorTransfer in HDR_TRANSFERS) "$resolution HDR" else resolution
 }
 

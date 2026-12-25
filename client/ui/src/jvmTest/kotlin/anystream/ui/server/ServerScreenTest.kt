@@ -17,11 +17,22 @@
  */
 package anystream.ui.server
 
+import androidx.compose.ui.semantics.SemanticsProperties
 import anystream.models.ContentAccess
 import anystream.models.Library
 import anystream.models.LibraryId
 import anystream.models.MediaKind
+import anystream.models.PlaybackSessionId
+import anystream.models.UserId
+import anystream.models.UserPublic
+import anystream.presentation.server.PlayingDetail
+import anystream.presentation.server.PlayingModel
+import anystream.presentation.server.PlayingSession
+import anystream.presentation.server.ServerScreenModel
+import anystream.ui.ScreenFixture
 import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.shouldBe
 
 class ServerScreenTest :
@@ -33,5 +44,47 @@ class ServerScreenTest :
             contentAccess(libraries, hidden = emptySet(), maxAge = null, allowsUnrated = true) shouldBe ContentAccess.All
             contentAccess(libraries, hidden = setOf(shows.id), maxAge = 12, allowsUnrated = true) shouldBe
                 ContentAccess(setOf(movies.id), maxAge = 12, allowsUnrated = true)
+        }
+
+        test("what is playing is shown in detail and stopped with the remote control") {
+            val session = PlayingSession(
+                id = PlaybackSessionId("a"),
+                user = UserPublic(UserId("lea"), "lea", "Lea"),
+                title = "Show",
+                subtitle = "S1 E3 · Pilot",
+                method = "Transcoding · Hardware (NVENC)",
+                isConverted = true,
+                progress = .25f,
+                device = "Living room · Android TV",
+                time = "10:00 of 40:00",
+                timeLeft = "30 min left",
+                isPaused = true,
+                details = listOf(PlayingDetail("Video", "HEVC 4K HDR10 → H.264 1080p")),
+                reason = "The player doesn't support this video codec",
+                frameUrl = "file:///missing/1.jpg",
+                artworkUrls = listOf("file:///missing/2.jpg"),
+            )
+            val cover = session.copy(id = PlaybackSessionId("b"), title = "Song", frameUrl = null, isCover = true)
+            val stopped = mutableListOf<PlaybackSessionId>()
+            ScreenFixture {
+                val playing = PlayingModel(listOf(session, cover), onStop = { stopped += it.id })
+                ServerScreen(ServerScreenModel.Overview(playing, pages = emptyList()), {}, {})
+            }.use { screen ->
+                val texts = screen.node("Show").config[SemanticsProperties.Text].map { it.text }
+                listOf(
+                    "S1 E3 · Pilot",
+                    "Lea · Living room · Android TV",
+                    "Paused · 10:00 of 40:00",
+                    "30 min left",
+                    "Transcoding · Hardware (NVENC)",
+                    "HEVC 4K HDR10 → H.264 1080p",
+                ).forEach { texts shouldContain it }
+                screen.click("Stop Show for Lea")
+                screen.names shouldContain "Stop Show?"
+                screen.focused shouldBe "Cancel"
+                stopped.shouldBeEmpty()
+                screen.click("Stop")
+                stopped shouldBe listOf(session.id)
+            }
         }
     })

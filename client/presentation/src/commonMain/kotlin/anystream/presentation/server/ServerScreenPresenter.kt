@@ -81,6 +81,7 @@ class ServerScreenPresenter(
             ServerPage.PROBLEMS -> problems(props.lastLoaded, actions)
             ServerPage.TASKS -> tasks(props.lastLoaded, actions)
             ServerPage.USERS -> users(props.lastLoaded, actions)
+            ServerPage.SETTINGS -> settings(client, props.lastLoaded, actions)
         }
     }
 
@@ -128,15 +129,15 @@ class ServerScreenPresenter(
             }
         }
         return PlayingModel(
-            sessions = content.value?.toPlaying(),
+            sessions = content.value?.toPlaying(client),
             hasFailed = content.hasFailed,
             onStop = { session ->
-                actions.run("Couldn't stop it. Try again.") {
+                actions.run("Couldn't stop playback. Try again.") {
                     val isStopped = client.stream.stopStreamSession(session.id)
                     content.load()
                     // It can also have ended by itself.
                     val isGone = isStopped || content.value?.sessions?.none { it.id == session.id } == true
-                    if (isGone) null else "Couldn't stop it. Try again."
+                    if (isGone) null else "Couldn't stop playback. Try again."
                 }
             },
             onRetry = { scope.launch { content.load() } },
@@ -165,7 +166,7 @@ class ServerScreenPresenter(
             hasFailed = hardware.hasFailed,
             feedback = actions.feedback,
             onCheckAgain = {
-                actions.run("Couldn't check the hardware. Try again.") {
+                actions.run("Couldn't check your hardware. Try again.") {
                     hardware.replace(client.admin.detectHardware())
                     null
                 }
@@ -281,9 +282,9 @@ class ServerScreenPresenter(
                         pager.update { if (it.id == report.id) it.copy(answer = answer.ifEmpty { null }) else it }
                     }
                     when {
-                        isClosed == report.isClosed -> "The answer was saved"
-                        isClosed -> "The report was closed"
-                        else -> "The report was opened again"
+                        isClosed == report.isClosed -> "Answer saved"
+                        isClosed -> "Report closed"
+                        else -> "Report reopened"
                     }
                 }
             },
@@ -350,14 +351,14 @@ class ServerScreenPresenter(
                 actions.run("Couldn't create the invite. Try again.") {
                     client.user.createInvite(setOf(Permission.ViewCollection), access)
                     content.load()
-                    "The invite was created"
+                    "Invite created"
                 }
             },
             onDeleteInvite = { invite ->
                 actions.run("Couldn't delete the invite. Try again.") {
                     client.user.deleteInvite(invite.code)
                     content.load()
-                    "The invite was deleted"
+                    "Invite deleted"
                 }
             },
             onRetry = { scope.launch { content.load() } },

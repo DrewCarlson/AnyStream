@@ -153,7 +153,69 @@ a.as-setting-row {
   font-size: var(--as-text-detail);
 }
 
-.as-stream-method { text-align: right; font-size: var(--as-text-detail); }
+// ── Now playing ─────────────────────────────────────────────────
+.as-playing { display: grid; gap: var(--as-space-12); margin: var(--as-space-8) 0 var(--as-space-16); }
+
+.as-playing-card {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--as-space-16);
+  padding: var(--as-space-16);
+  border-radius: var(--as-radius-medium);
+  background: var(--as-surface);
+}
+
+.as-playing-image {
+  position: relative;
+  display: flex;
+  flex: 0 0 min(280px, 40%);
+  align-items: center;
+  justify-content: center;
+  aspect-ratio: 16 / 9;
+  border-radius: var(--as-radius-small);
+  background: var(--as-surface-hover);
+  color: var(--as-color-text-secondary);
+  font-size: 28px;
+  overflow: hidden;
+  img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+  img.is-loading { opacity: 0; }
+  &.is-cover img { object-fit: contain; }
+}
+
+.as-playing-paused {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, .45);
+  color: #fff;
+}
+
+.as-playing-text { display: grid; flex: 1 1 0; gap: var(--as-space-8); min-width: 0; overflow-wrap: anywhere; }
+.as-playing-header { display: flex; align-items: flex-start; gap: var(--as-space-12); .as-setting-text { flex-basis: 0; } }
+.as-playing-title { font-weight: 600; }
+.as-playing-user { display: flex; align-items: center; gap: var(--as-space-8); font-size: var(--as-text-detail); }
+
+.as-playing-time {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--as-space-12);
+  margin-top: var(--as-space-4);
+  color: var(--as-color-text-secondary);
+  font-size: var(--as-text-detail);
+  font-variant-numeric: tabular-nums;
+}
+
+.as-playing-details {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: var(--as-space-4) var(--as-space-12);
+  margin: 0;
+  font-size: var(--as-text-detail);
+  dt { color: var(--as-color-text-secondary); font-weight: 400; }
+  dd { margin: 0; }
+}
 
 // ── Storage ─────────────────────────────────────────────────────
 .as-setting-text > .as-storage-bar { max-width: 360px; margin: var(--as-space-8) 0; }
@@ -224,5 +286,7 @@ a.as-setting-row {
 
 @media (max-width: 575px) {
   .as-user-details { padding-left: 0; }
-  .as-stream-method { flex-basis: 100%; padding-left: 52px; text-align: left; }
+  .as-playing-card { flex-direction: column; }
+  .as-playing-image { flex: none; width: 100%; }
+  .as-playing-text { width: 100%; }
 }

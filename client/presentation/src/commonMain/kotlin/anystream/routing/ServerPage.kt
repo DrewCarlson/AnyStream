@@ -25,12 +25,13 @@ enum class ServerPage(
     /** Without it the server refuses what the page needs. */
     val permission: Permission,
 ) {
-    CONVERSION("Conversion", Permission.ConfigureSystem),
+    CONVERSION("Transcoding", Permission.ConfigureSystem),
     LIBRARIES("Libraries", Permission.ManageCollection),
     STORAGE("Storage", Permission.ManageCollection),
-    PROBLEMS("Reported problems", Permission.ManageCollection),
-    TASKS("Background tasks", Permission.ConfigureSystem),
+    PROBLEMS("Problem reports", Permission.ManageCollection),
+    TASKS("Scheduled tasks", Permission.ConfigureSystem),
     USERS("Users", Permission.Global),
+    SETTINGS("Settings", Permission.ConfigureSystem),
     ;
 
     companion object {

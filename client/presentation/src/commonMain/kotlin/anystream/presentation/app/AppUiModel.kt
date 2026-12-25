@@ -39,6 +39,8 @@ data class AppUiModel(
     val linkPrompt: LinkPrompt? = null,
     /** How many episodes of followed shows the user hasn't seen, null when it isn't known. */
     val newEpisodesCount: Int? = null,
+    /** For those who manage something on it. */
+    val hasServerTab: Boolean = false,
     /** For [AppProps.savedScreens], null when there is nothing to return to. */
     val saveScreens: () -> String? = { null },
 ) {

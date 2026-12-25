@@ -26,9 +26,10 @@ import kotlin.io.path.readText
 private val RENDER_NODES = Path.of("/dev/dri")
 internal const val INTEL = "0x8086"
 internal const val AMD = "0x1002"
+internal const val NVIDIA = "0x10de"
 
 /** The cards of other makers have their own platform. */
-private val MAKERS = mapOf(INTEL to "Intel", AMD to "AMD", "0x10de" to "NVIDIA")
+private val MAKERS = mapOf(INTEL to "Intel", AMD to "AMD", NVIDIA to "NVIDIA")
 
 /**
  * @param maker the number that the PCI standard gave them, null when it isn't known.

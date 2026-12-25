@@ -48,8 +48,8 @@ data class PlaybackLimits(
     /** What to tell next to the qualities. */
     val qualityNote: String
         get() = when {
-            maxBitrate == null -> "Your account can only play the original quality."
-            isRemote -> "Outside the home at most ${bitrateLabel(maxBitrate)} are allowed, so the original can't be chosen."
-            else -> "Your account can use at most ${bitrateLabel(maxBitrate)}, so the original can't be chosen."
+            maxBitrate == null -> "Your account can only play original quality."
+            isRemote -> "Your account is limited to ${bitrateLabel(maxBitrate)} away from home, so original quality isn't available."
+            else -> "Your account is limited to ${bitrateLabel(maxBitrate)}, so original quality isn't available."
         }
 }

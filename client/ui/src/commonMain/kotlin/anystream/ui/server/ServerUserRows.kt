@@ -52,13 +52,13 @@ import anystream.ui.util.keepsFocus
 import anystream.ui.util.rememberLinkSharing
 
 private val AGE_LIMITS = listOf<Pair<Int?, String>>(null to "None", 0 to "For all ages") +
-    listOf(6, 10, 12, 14, 16, 18).map { it to "Up to $it years" }
+    listOf(6, 10, 12, 14, 16, 18).map { it to "Up to age $it" }
 
 @Composable
 internal fun UserRows(model: ServerScreenModel.Users) {
     val users = model.users
     if (users != null) {
-        SettingsGroup("Invites", description = "Whoever uses the code first creates an account with it.") {
+        SettingsGroup("Invites", description = "Each code creates one account.") {
             model.invites.forEach { invite -> InviteRow(invite, onDelete = { model.onDeleteInvite(invite) }) }
             InviteForm(model)
         }
@@ -80,12 +80,12 @@ private fun InviteForm(model: ServerScreenModel.Users) {
     var maxAge by remember { mutableStateOf<Int?>(null) }
     var allowsUnrated by remember { mutableStateOf(false) }
     var hiddenLibraries by remember { mutableStateOf(emptySet<LibraryId>()) }
-    SettingsMessage("They can watch, but not change anything. More permissions are given in the web app.")
+    SettingsMessage("They can watch but not change anything. You can add permissions in the web app.")
     ChoiceRow("Age limit", null, AGE_LIMITS, maxAge, isEnabled = true, onSelect = { maxAge = it })
     if (maxAge != null) {
         ToggleRow(
-            label = "Titles without a rating",
-            description = "Music, audiobooks and books have none.",
+            label = "Show unrated titles",
+            description = "Includes all music, audiobooks and books.",
             isChecked = allowsUnrated,
             isEnabled = true,
             onCheckedChange = { allowsUnrated = it },
@@ -143,21 +143,21 @@ private fun InviteRow(
                                 it.share("Join my AnyStream server", invite.url)
                                 it.confirmation
                             } catch (_: Exception) {
-                                "Couldn't share the invite"
+                                "Couldn't share the invite. Try again."
                             }
                         }
                     },
                 ),
                 MenuGroup(MenuAction("Delete invite", Icons.Rounded.Delete, isDestructive = true) { isDeleting = true }),
             ),
-            label = "Options of the invite",
+            label = "More options for this invite",
             isFilled = false,
         )
     }
     if (isDeleting) {
         DeleteDialog(
             name = "invite",
-            text = "Nobody can create an account with it any more.",
+            text = "This code will stop working.",
             onDelete = onDelete,
             onDismiss = { isDeleting = false },
         )

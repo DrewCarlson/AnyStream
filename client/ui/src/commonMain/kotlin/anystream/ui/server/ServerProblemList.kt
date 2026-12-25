@@ -68,6 +68,7 @@ import anystream.ui.theme.Space
 import anystream.ui.util.arrowKeys
 import anystream.ui.util.keepsFocus
 import anystream.ui.util.listWidth
+import anystream.ui.util.navigationBarHeight
 import anystream.ui.util.takesFocus
 import anystream.util.formatted
 
@@ -92,7 +93,7 @@ internal fun ProblemList(
             reports == null -> StatusScreen()
 
             reports.isEmpty() && !model.hasMore -> EmptyState(
-                message = if (model.showsClosed) "No report was closed yet." else "Nobody has a problem.",
+                message = if (model.showsClosed) "No closed reports" else "No open reports",
                 icon = Icons.Rounded.Flag,
             )
 
@@ -115,7 +116,10 @@ private fun ReportRows(
     reports: List<ProblemReport>,
     onClick: (ProblemReport) -> Unit,
 ) {
-    LazyColumn(modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = Space.xs)) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(top = Space.xs, bottom = Space.xs + navigationBarHeight()),
+    ) {
         items(reports, key = { it.id }, contentType = { "report" }) { report -> ReportRow(report, onClick = { onClick(report) }) }
         if (model.hasFailed) {
             item(key = "failed") { RetryMessage("Couldn't load more reports.", model.onRetry, Modifier.listWidth()) }
@@ -139,7 +143,7 @@ private fun ReportRow(
             .padding(horizontal = Space.xs)
             .keepsFocus()
             .clip(Corners.small)
-            .clickable(onClickLabel = "Open the report", role = Role.Button, onClick = onClick)
+            .clickable(onClickLabel = "Open report", role = Role.Button, onClick = onClick)
             .padding(Space.xs),
         verticalArrangement = Arrangement.spacedBy(Space.xxs),
     ) {
@@ -201,7 +205,7 @@ private fun ReportDialog(
                     onAnswer(newAnswer, !report.isClosed)
                 },
                 modifier = Modifier.takesFocus(),
-            ) { Text(if (report.isClosed) "Open again" else "Close report") }
+            ) { Text(if (report.isClosed) "Reopen" else "Close report") }
         },
         dismissButton = {
             if (newAnswer == null) {
@@ -212,7 +216,7 @@ private fun ReportDialog(
                         onDismiss()
                         onAnswer(newAnswer, report.isClosed)
                     },
-                ) { Text("Only answer") }
+                ) { Text("Save answer") }
             }
         },
     )

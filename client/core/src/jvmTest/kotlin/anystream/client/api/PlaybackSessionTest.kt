@@ -132,7 +132,7 @@ class PlaybackSessionTest :
                     handle.failure
                         .filterNotNull()
                         .first()
-                        .message shouldBe "The connection to the server was lost"
+                        .message shouldBe "Lost connection to the server"
                 }
                 connection.join()
                 core.http.close()

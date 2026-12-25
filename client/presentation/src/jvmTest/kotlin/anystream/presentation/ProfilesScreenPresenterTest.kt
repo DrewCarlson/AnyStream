@@ -120,10 +120,10 @@ class ProfilesScreenPresenterTest :
                 models.awaitModel<ProfilesScreenModel.Loaded>().onSelect(locked)
                 awaitPrompt { it.error == null }.onConfirm("0000")
                 val prompt = awaitPrompt { it.error != null }
-                prompt.error shouldBe "The PIN is wrong."
+                prompt.error shouldBe "Incorrect PIN."
                 server.statuses["/api/household/switch"] = HttpStatusCode.TooManyRequests
                 prompt.onConfirm("1111")
-                awaitPrompt { it.error.orEmpty().startsWith("Too many wrong PINs.") }.onDismiss()
+                awaitPrompt { it.error.orEmpty().startsWith("Too many incorrect PINs.") }.onDismiss()
                 models.awaitModel<ProfilesScreenModel.Loaded> { it.pinPrompt == null }.onSelect(locked)
                 server.statuses.remove("/api/household/switch")
                 awaitPrompt { it.error == null }.onConfirm("1234")
@@ -138,8 +138,8 @@ class ProfilesScreenPresenterTest :
             val presenter = ProfilesScreenPresenter(server.client())
             present({ presenter.model(ProfilesScreenProps(onSwitched = { error("not switched") })) }) { models ->
                 mapOf(
-                    HttpStatusCode.Conflict to "a PIN is needed",
-                    HttpStatusCode.NotFound to "can't be used anymore",
+                    HttpStatusCode.Conflict to "with a PIN",
+                    HttpStatusCode.NotFound to "is no longer available",
                     HttpStatusCode.InternalServerError to "Couldn't switch to Child.",
                 ).forEach { (status, message) ->
                     server.statuses["/api/household/switch"] = status
@@ -189,7 +189,7 @@ class ProfilesScreenPresenterTest :
             val presenter = ProfilesScreenPresenter(server.client())
             present({ presenter.model(ProfilesScreenProps(onSwitched = {})) }) { models ->
                 val old = models.awaitModel<ProfilesScreenModel.LoadingFailed>()
-                old.message shouldContain "Update it"
+                old.message shouldContain "Update your server"
                 server.missing.clear()
                 old.onRetry()
                 models.awaitModel<ProfilesScreenModel.Loaded>().profiles.map { it.user.id } shouldBe

@@ -78,7 +78,7 @@ class ProfilesScreenTest :
                     screen.node("Switch").config[SemanticsActions.OnClick].action!!()
                     screen.advance(100.milliseconds)
                 }
-                screen.names shouldContain "PIN of Tom"
+                screen.names shouldContain "PIN for Tom"
                 // The keyboard of a TV opens then.
                 screen.press(Key.DirectionCenter)
                 enter("12x4")
@@ -87,13 +87,13 @@ class ProfilesScreenTest :
                 switch()
                 entered shouldBe listOf("1234")
 
-                prompt = PinPrompt(profiles.last(), error = "The PIN is wrong.", onConfirm = { entered += it })
+                prompt = PinPrompt(profiles.last(), error = "Incorrect PIN.", onConfirm = { entered += it })
                 screen.advance(100.milliseconds)
                 screen.fields
                     .single()
                     .config[SemanticsProperties.EditableText]
                     .text shouldBe ""
-                screen.node("The PIN is wrong.").config.getOrNull(SemanticsProperties.LiveRegion) shouldNotBe null
+                screen.node("Incorrect PIN.").config.getOrNull(SemanticsProperties.LiveRegion) shouldNotBe null
             }
         }
     })

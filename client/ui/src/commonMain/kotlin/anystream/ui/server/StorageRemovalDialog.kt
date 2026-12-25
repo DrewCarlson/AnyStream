@@ -61,7 +61,7 @@ internal fun StorageRemovalDialog(removal: StorageRemoval) {
         text = {
             LazyColumn {
                 item(key = "size") {
-                    Text("${removal.size}. Playback positions are lost, unless there is another version.")
+                    Text("${removal.size}. Watch progress is lost unless you have another version.")
                 }
                 if (removal.canDeleteFiles) {
                     item(key = "switch") { DeleteFilesRow(deleteFiles, onChange = { deleteFiles = it }) }
@@ -69,9 +69,9 @@ internal fun StorageRemovalDialog(removal: StorageRemoval) {
                 item(key = "consequence") {
                     Text(
                         text = if (deleteFiles) {
-                            "The videos and the subtitles named after them are deleted for good. This can't be undone."
+                            "This permanently deletes the videos and their subtitles. You can't undo this."
                         } else {
-                            "The files stay on the disk and come back with the next scan."
+                            "The files stay on your disk and come back with the next scan."
                         },
                         color = if (deleteFiles) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.padding(vertical = Space.xs).semantics { liveRegion = LiveRegionMode.Polite },
@@ -109,7 +109,7 @@ private fun DeleteFilesRow(
         horizontalArrangement = Arrangement.spacedBy(Space.m),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("Delete the files from the disk", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
+        Text("Also delete the files from disk", Modifier.weight(1f), style = MaterialTheme.typography.bodyLarge)
         Switch(checked = isChecked, onCheckedChange = null)
     }
 }

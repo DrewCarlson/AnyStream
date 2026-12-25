@@ -279,16 +279,17 @@ class AppUiPresenterTest :
             val server = FakeServer()
             val presenter = appUiPresenter(server)
             present({ presenter.model(AppUiProps(authState = authed)) }) { models ->
-                models.awaitModel<AppUiModel>().onNavigateToRoot(Routes.Profile)
-                val profile = models.awaitModel<AppUiModel> { it.screen is ProfileScreenModel }
-                (profile.screen as ProfileScreenModel).onServerClicked shouldBe null
+                models.awaitModel<AppUiModel>().hasServerTab shouldBe false
                 server.session.writePermissions(setOf(Permission.ViewCollection, Permission.ManageCollection))
-                val manager = models.awaitModel<AppUiModel> { (it.screen as? ProfileScreenModel)?.onServerClicked != null }
-                (manager.screen as ProfileScreenModel).onServerClicked.shouldNotBeNull()()
+                models.awaitModel<AppUiModel> { it.hasServerTab }.onNavigateToRoot(Routes.Server())
                 val overview = models.awaitModel<AppUiModel> { it.screen is ServerScreenModel.Overview }
-                overview.selectedRoute shouldBe Routes.Profile
+                overview.selectedRoute shouldBe Routes.Server()
+                overview.showBottomNavigation shouldBe true
                 (overview.screen as ServerScreenModel.Overview).onPageClicked(ServerPage.LIBRARIES)
-                models.awaitModel<AppUiModel> { it.screen is ServerScreenModel.Libraries }.goBack()
+                val libraries = models.awaitModel<AppUiModel> { it.screen is ServerScreenModel.Libraries }
+                libraries.selectedRoute shouldBe Routes.Server()
+                libraries.showBottomNavigation shouldBe false
+                libraries.goBack()
                 models.awaitModel<AppUiModel> { it.screen is ServerScreenModel.Overview }
             }
         }

@@ -126,11 +126,19 @@ class StreamService(
                 state = session.state,
                 method = session.method,
                 reasons = session.reasons,
-                transcode = transcodeSessionManager.getSession(session.id),
+                // Nobody has to know where the files are.
+                transcode = transcodeSessionManager.getSession(session.id)?.copy(mediaPath = "", outputPath = "", ffmpegCommand = ""),
+                isPaused = session.isPaused,
+                device = session.device,
+                client = session.client,
+                audioTitle = if (session.isRemembered) null else queries.fetchAudioTitle(session.state.metadataId),
+                source = session.mediaFile.info.describe(),
+                output = transcodeSessionManager.getPlan(session.id)?.describeOutput() ?: session.preparedInfo?.describe(),
+                isOptimized = session.preparedFile != null,
             )
         }
         val users = queries.fetchUsersByIds(activeSessions.map { it.state.userId }.distinct())
-        // There is no model for music and audiobooks that all clients know.
+        // Older clients don't know the models for music and audiobooks.
         val mediaIds = players.filter(PlayerSession::isRemembered).map { it.state.metadataId }.distinct()
         val mediaLookups = mediaIds.associateWith { id ->
             queries.fetchMovieById(id)?.run(::MovieResponse)
@@ -220,7 +228,7 @@ class StreamService(
         val file = mediaLink?.filePath?.run(fs::getPath)
         val isExtra = mediaLink?.extraType != null
         val metadataId = if (isExtra) mediaLink.rootMetadataId else mediaLink?.metadataId
-        if (file == null || metadataId == null) throw StreamStartException("The media is not available")
+        if (file == null || metadataId == null) throw StreamStartException("This title isn't available")
 
         val titleId = mediaLink.rootMetadataId ?: metadataId
         val isAudiobook = mediaLink.mediaKind == MediaKind.AUDIOBOOK
@@ -236,7 +244,7 @@ class StreamService(
             mediaFileProbe.probeFile(file, wishes::chooseAudio)
         } catch (e: DiscException) {
             throw StreamStartException(e.message.orEmpty())
-        } ?: throw StreamStartException("The media file is missing or can't be read")
+        } ?: throw StreamStartException("The file is missing or can't be read")
         val limits = queries.fetchLimits(userId, isAtHome)
         if (isRemembered) limits.viewingMessage?.let { throw StreamStartException(it) }
         val qualities = SessionQualities(info, request.quality, limits.maxBitrate, limits.allowsEncoding)
@@ -304,7 +312,7 @@ class StreamService(
             // It can have been stopped or replaced until now, which counts for this one too.
             if (failed != null && failed !in previousSessions) throw StreamStartException("The stream was stopped")
             // Preparing this one can have taken longer than a later request of the same player.
-            if (previousSessions.any { it.startNumber > startNumber }) throw StreamStartException("The player started another stream")
+            if (previousSessions.any { it.startNumber > startNumber }) throw StreamStartException("Playback was restarted")
             // Another device can have started in the meantime.
             val followed = if (isMusic) findFollowedSession(userId, request) else null
             if (!hasFreeStream(limits, previousSessions, followed)) throw StreamStartException(limits.streamsMessage)
@@ -380,6 +388,7 @@ class StreamService(
                 original = original,
                 isRemembered = isRemembered,
                 preparedFile = prepared?.file,
+                preparedInfo = prepared?.info,
                 isAudiobook = isAudiobook,
                 listening = if (isMusic) replaced?.listening ?: listenRecorder.start(initialState.position) else null,
                 tellsPosition = startAt == null,
@@ -408,7 +417,7 @@ class StreamService(
                         startConversion(session, plan, sizePlans.ifEmpty { listOf(plan) }, startAt ?: session.state.position) {
                             createPlan(file, info, request, qualities, subtitle, encoders = emptyList())
                         }
-                    } ?: throw StreamStartException("The stream took too long to start")
+                    } ?: throw StreamStartException("The stream took too long to start. Try again.")
                 } catch (e: StreamStartException) {
                     if (!canPlayOriginal || !isSessionActive(session)) throw e
                     logger.debug("Playing {} without streamed subtitles: {}", playedFile, e.message)
@@ -417,7 +426,7 @@ class StreamService(
                 }
             }
             // A change of the access only ends the sessions that it finds.
-            if (!canPlay(session.state, permissions)) throw StreamStartException("The media is not available")
+            if (!canPlay(session.state, permissions)) throw StreamStartException("This title isn't available")
             if (!isSessionActive(session)) throw StreamStartException("The stream was stopped")
             request.tracks?.let { rememberTracks(session, it) }
         } catch (e: Throwable) {
@@ -785,7 +794,7 @@ class StreamService(
         try {
             withContext(IO) { OriginalFile(file, container) }
         } catch (_: IOException) {
-            throw StreamStartException("The media file is missing or can't be read")
+            throw StreamStartException("The file is missing or can't be read")
         }
 
     /** Null when the user has to start the file from its beginning. */
