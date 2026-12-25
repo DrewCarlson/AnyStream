@@ -19,6 +19,7 @@ package anystream.presentation
 
 import anystream.client.SessionDataStore
 import anystream.client.api.codeChallengeOf
+import anystream.models.api.OidcLoginError
 import anystream.presentation.auth.BaseOidcLauncher
 import anystream.presentation.auth.OidcLaunchResult
 import io.kotest.core.spec.style.FunSpec
@@ -53,9 +54,11 @@ class OidcLauncherTest :
             store: SessionDataStore,
         ) : BaseOidcLauncher(store) {
             var codeChallenge: String? = null
+            var hasBrowser = true
 
-            override fun openLogin(codeChallenge: String) {
+            override fun openLogin(codeChallenge: String): Boolean {
                 this.codeChallenge = codeChallenge
+                return hasBrowser
             }
         }
 
@@ -87,5 +90,44 @@ class OidcLauncherTest :
             val launcher = Launcher(Store())
             launcher.launchOidcLogin()
             launcher.onAuthResult("anystream://auth/callback?code=%zz&isNewUser=false") shouldBe false
+        }
+
+        test("an error ends the login that was started, and only its code is used") {
+            suspend fun errorOf(code: String): OidcLoginError {
+                val launcher = Launcher(Store())
+                launcher.launchOidcLogin()
+                launcher.onAuthResult("anystream://auth/callback?error=$code") shouldBe true
+                launcher.onAuthResult(RESULT) shouldBe false
+                return launcher
+                    .observeOidcResult()
+                    .first()
+                    .shouldBeInstanceOf<OidcLaunchResult.LoginFailed>()
+                    .error
+            }
+            OidcLoginError.entries.mapNotNull { it.code }.forEach { errorOf(it).code shouldBe it }
+            errorOf("Call+this+number") shouldBe OidcLoginError.FAILED
+        }
+
+        test("a link can't show an error when no login was started") {
+            Launcher(Store()).onAuthResult("anystream://auth/callback?error=expired") shouldBe false
+        }
+
+        test("without a browser, the login ends and can be tried again") {
+            val store = Store()
+            val launcher = Launcher(store)
+            launcher.hasBrowser = false
+            launcher.launchOidcLogin()
+            launcher.observeOidcResult().first() shouldBe OidcLaunchResult.LoginFailed(OidcLoginError.NO_BROWSER)
+            store.data.isEmpty() shouldBe true
+
+            launcher.hasBrowser = true
+            launcher.launchOidcLogin()
+            launcher.onAuthResult(RESULT) shouldBe true
+        }
+
+        test("the result is removed from the address") {
+            val launcher = Launcher(Store())
+            launcher.clearAuthResult("https://test.local/login?error=expired&a=b") shouldBe "https://test.local/login?a=b"
+            launcher.clearAuthResult("https://test.local/login?code=a&isNewUser=true&a=b") shouldBe "https://test.local/login?a=b"
         }
     })

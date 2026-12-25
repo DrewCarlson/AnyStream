@@ -19,6 +19,7 @@ package anystream.presentation.auth.login
 
 import anystream.models.ServerValidation
 import anystream.models.api.CreateSessionResponse
+import anystream.models.api.OidcLoginError
 import anystream.presentation.auth.AuthScreenModel
 import anystream.presentation.auth.NearbyServers
 
@@ -42,6 +43,7 @@ data class LoginScreenModel(
     val loginError: CreateSessionResponse.Error? = null,
     val hasInternalAuth: Boolean = false,
     val oidcProviderName: String? = null,
+    val oidcError: OidcLoginError? = null,
     // events
     val onServerUrlChanged: (String) -> Unit = {},
     val onUsernameChanged: (String) -> Unit = {},

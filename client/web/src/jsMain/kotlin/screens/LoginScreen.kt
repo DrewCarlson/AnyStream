@@ -29,6 +29,7 @@ import anystream.screens.auth.AuthForm
 import anystream.screens.auth.AuthLayout
 import anystream.screens.auth.AuthLink
 import anystream.screens.auth.AuthOidcButton
+import anystream.screens.auth.AuthOidcError
 import anystream.screens.auth.AuthPairingPane
 import anystream.screens.auth.AuthPrimaryButton
 import anystream.util.findAppLink
@@ -98,6 +99,7 @@ fun LoginScreen(model: LoginScreenModel) {
                     if (model.state == State.IDLE) onOidcLogin()
                 }
             }
+            model.oidcError?.let { AuthOidcError(it) }
 
             Div({ classes("as-auth-footer") }) {
                 Text("New here? ")

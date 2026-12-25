@@ -41,6 +41,7 @@ import anystream.models.User
 import anystream.models.api.ChangeUserError
 import anystream.models.api.CreateUserBody
 import anystream.models.api.CreateUserResponse
+import anystream.models.api.OidcLoginError
 import anystream.util.SqlSessionStorage
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.nulls.shouldNotBeNull
@@ -116,6 +117,25 @@ class UserServiceOidcTest :
             dao.countUsers() shouldBe 1
             dao.insertUserWithIdentity(createUserObject().copy(username = "owner"), emptySet(), "https://idp", "other") shouldBe null
             dao.fetchUserByIdentity("https://idp", "other") shouldBe null
+        }
+
+        test("a denied login tells why") {
+            suspend fun errorOf(identity: OidcIdentity) =
+                service().loginWithOidc(identity).shouldBeInstanceOf<OidcLoginResult.Denied>().error
+
+            errorOf(identity("subject", "viewer", VIEWERS)) shouldBe OidcLoginError.ADMINISTRATOR_REQUIRED
+            val owner = insertUser("owner", AuthSource.INTERNAL)
+            errorOf(identity("subject", "viewer")) shouldBe OidcLoginError.NOT_ALLOWED
+            errorOf(identity("subject", "owner", ADMINS)) shouldBe OidcLoginError.USERNAME_TAKEN
+            errorOf(identity("subject", "abc", ADMINS)) shouldBe OidcLoginError.USERNAME_INVALID
+            errorOf(identity("subject", null, ADMINS)) shouldBe OidcLoginError.USERNAME_INVALID
+
+            val former = service()
+                .loginWithOidc(identity("former", "former", ADMINS))
+                .shouldBeInstanceOf<OidcLoginResult.Success>()
+                .login.user
+            service().changeDisabled(former.id, true, owner.id) shouldBe ManageUserResult.Changed
+            errorOf(identity("former", "former", ADMINS)) shouldBe OidcLoginError.ACCOUNT_DISABLED
         }
 
         test("a password account is linked by username when enabled") {

@@ -326,8 +326,8 @@ fun Application.module(serverGraph: ServerGraph) {
             oauth(config.oidc.provider.name) {
                 client = serverGraph.http
                 urlProvider = { serverGraph.oidcProviderService.urlProvider(this) }
-                providerLookup = { serverGraph.oidcProviderService.providerLookup() }
-                fallback = { serverGraph.oidcProviderService.onLoginFailed(this) }
+                providerLookup = { serverGraph.oidcProviderService.providerLookup(this) }
+                fallback = { cause -> serverGraph.oidcProviderService.onLoginFailed(this, cause) }
             }
         }
     }

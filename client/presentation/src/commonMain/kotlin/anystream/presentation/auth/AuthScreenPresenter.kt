@@ -27,10 +27,12 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
+import anystream.client.AnyStreamClientException
 import anystream.client.DiscoveredServer
 import anystream.client.ServerDiscovery
 import anystream.models.ServerValidation
 import anystream.models.api.AuthProviderType
+import anystream.models.api.OidcLoginError
 import anystream.presentation.auth.login.LoginScreenPresenter
 import anystream.presentation.auth.login.LoginScreenProps
 import anystream.presentation.auth.signup.SignupScreenPresenter
@@ -41,12 +43,8 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.filter
-import kotlinx.coroutines.flow.filterIsInstance
-import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlin.collections.filterIsInstance
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
@@ -54,6 +52,8 @@ private val SERVER_URL_DEBOUNCE = 500.milliseconds
 
 /** For an address of a chosen server, when there is another one to try. */
 private val SERVER_URL_TIMEOUT = 4.seconds
+
+private val COMPLETION_TIMEOUT = 30.seconds
 
 data class AuthScreenProps(
     val serverUrl: String,
@@ -67,6 +67,11 @@ data class AuthSubProps(
     val hasInternalAuth: Boolean,
     val oidcProvider: AuthProviderType.Oidc?,
     val onStartOidcAuth: (() -> Unit)?,
+    val oidcError: OidcLoginError? = null,
+    /** The provider confirmed the user, and the server is asked for a session. */
+    val isCompletingOidc: Boolean = false,
+    /** For when the user signs in another way. */
+    val onClearOidcError: () -> Unit = {},
 )
 
 @SingleIn(AppScope::class)
@@ -115,7 +120,11 @@ class AuthScreenPresenter(
         val isOutdated = lastValidation == ServerValidation.VALID &&
             !serverUrl.trim().trimEnd('/').equals(client.core.serverUrl, ignoreCase = true)
         val serverValidation = if (isOutdated) ServerValidation.VALIDATING else lastValidation
+        var oidcError by remember { mutableStateOf<OidcLoginError?>(null) }
+        var isCompletingOidc by remember { mutableStateOf(false) }
+        LaunchedEffect(props.authType, props.linkedServer) { oidcError = null }
         val onServerUrlChange = { url: String ->
+            oidcError = null
             chosenServer = null
             serverUrl = url
         }
@@ -123,6 +132,7 @@ class AuthScreenPresenter(
             servers = remember { serverDiscovery.servers() },
             replacements = replacements,
             onSelect = { server ->
+                oidcError = null
                 chosenServer = server
                 serverUrl = server.urls.first()
                 replacements++
@@ -164,6 +174,7 @@ class AuthScreenPresenter(
         val onStartOidcAuth by produceState<(() -> Unit)?>(null, authProviders) {
             if (oidcProvider == null) return@produceState
             value = {
+                oidcError = null
                 oidcServer = client.core.serverUrl
                 oidcLauncher.launchOidcLogin()
             }
@@ -171,31 +182,47 @@ class AuthScreenPresenter(
         LaunchedEffect(Unit) {
             oidcLauncher
                 .observeOidcResult()
-                .filterIsInstance<OidcLaunchResult.LoginComplete>() // TODO: Handle oidc error type
                 .filter { oidcServer == null || oidcServer == client.core.serverUrl }
-                .onEach { result ->
-                    if (client.user.completeOidcAuth(result.code, result.codeVerifier)) {
-                        props.onAuthComplete(result.isNewUser)
+                .collect { result ->
+                    when (result) {
+                        is OidcLaunchResult.LoginFailed -> {
+                            oidcError = result.error
+                        }
+
+                        is OidcLaunchResult.LoginComplete -> {
+                            oidcError = null
+                            isCompletingOidc = true
+                            try {
+                                oidcError = completeOidcLogin(result)
+                                if (oidcError == null) props.onAuthComplete(result.isNewUser)
+                            } finally {
+                                isCompletingOidc = false
+                            }
+                        }
                     }
-                }.collect()
+                }
         }
+        val authSubProps = AuthSubProps(
+            hasInternalAuth = hasInternalAuth,
+            oidcProvider = oidcProvider,
+            onStartOidcAuth = onStartOidcAuth,
+            oidcError = oidcError,
+            isCompletingOidc = isCompletingOidc,
+            onClearOidcError = { oidcError = null },
+        )
 
         return when (props.authType) {
             AuthScreenType.LOGIN -> {
                 loginPresenter.model(
                     LoginScreenProps(
-                        supportsPairing = true, // TODO:
+                        supportsPairing = true,
                         serverUrl = serverUrl,
                         linkedServer = props.linkedServer,
                         nearbyServers = nearbyServers,
                         onServerUrlChange = onServerUrlChange,
                         onLoginComplete = { props.onAuthComplete(false) },
                         serverValidation = serverValidation,
-                        authSubProps = AuthSubProps(
-                            hasInternalAuth = hasInternalAuth,
-                            oidcProvider = oidcProvider,
-                            onStartOidcAuth = onStartOidcAuth,
-                        ),
+                        authSubProps = authSubProps,
                     ),
                 )
             }
@@ -209,14 +236,26 @@ class AuthScreenPresenter(
                         onServerUrlChange = onServerUrlChange,
                         onSignupComplete = { props.onAuthComplete(true) },
                         serverValidation = serverValidation,
-                        authSubProps = AuthSubProps(
-                            hasInternalAuth = hasInternalAuth,
-                            oidcProvider = oidcProvider,
-                            onStartOidcAuth = onStartOidcAuth,
-                        ),
+                        authSubProps = authSubProps,
                     ),
                 )
             }
         }
     }
+
+    /** Null when it worked. */
+    private suspend fun completeOidcLogin(result: OidcLaunchResult.LoginComplete): OidcLoginError? =
+        try {
+            when (withTimeoutOrNull(COMPLETION_TIMEOUT) { client.user.completeOidcAuth(result.code, result.codeVerifier) }) {
+                true -> null
+                false -> OidcLoginError.EXPIRED
+                null -> OidcLoginError.SERVER_UNREACHABLE
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            e.printStackTrace()
+            val hasAnswered = e !is AnyStreamClientException || e.response != null
+            if (hasAnswered) OidcLoginError.FAILED else OidcLoginError.SERVER_UNREACHABLE
+        }
 }

@@ -34,7 +34,6 @@ import io.ktor.server.routing.routing
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.onEach
 import java.awt.Desktop
-import java.io.IOException
 import java.net.ServerSocket
 import java.net.URI
 import java.util.concurrent.atomic.AtomicReference
@@ -51,25 +50,28 @@ class DesktopOidcLauncher(
 ) : BaseOidcLauncher(dataStore) {
     private val serverReference = AtomicReference<EmbeddedServer<*, *>?>(null)
 
-    override fun openLogin(codeChallenge: String) {
+    override fun openLogin(codeChallenge: String): Boolean {
         if (!Desktop.isDesktopSupported() || !Desktop
                 .getDesktop()
                 .isSupported(Desktop.Action.BROWSE)
         ) {
-            // TODO: Provide user feedback if not supported
-            return
+            return false
         }
 
+        // The user can have closed the browser of a login before.
+        stopServer(gracePeriodMillis = 0, timeoutMillis = 0)
         val port = findAvailablePort()
         val redirectUrl = "http://127.0.0.1:$port/callback"
         val oidcUrl = client.user.getOidcLoginUrl(redirectUrl, codeChallenge)
 
         startServer(port)
 
-        try {
+        return try {
             Desktop.getDesktop().browse(URI(oidcUrl))
-        } catch (_: IOException) {
-            stopServer()
+            true
+        } catch (_: Exception) {
+            stopServer(gracePeriodMillis = 0, timeoutMillis = 0)
+            false
         }
     }
 
@@ -88,7 +90,10 @@ class DesktopOidcLauncher(
             routing {
                 get("/callback") {
                     val uri = call.request.uri
-                    call.respondText(CALLBACK_HTML, ContentType.Text.Html)
+                    // The app shows why it failed.
+                    val hasFailed = call.request.queryParameters["code"] == null
+                    val title = if (hasFailed) "You aren't signed in" else "You can return to AnyStream"
+                    call.respondText(callbackPage(title), ContentType.Text.Html)
                     onAuthResult(uri)
                 }
             }
@@ -98,10 +103,14 @@ class DesktopOidcLauncher(
         server.start(wait = false)
     }
 
-    private fun stopServer() {
+    /** The browser can still be loading the page that ends the login. */
+    private fun stopServer(
+        gracePeriodMillis: Long = 1000,
+        timeoutMillis: Long = 2000,
+    ) {
         serverReference
             .getAndSet(null)
-            ?.stop(1000, 2000)
+            ?.stop(gracePeriodMillis, timeoutMillis)
     }
 
     private fun findAvailablePort(): Int {
@@ -109,18 +118,19 @@ class DesktopOidcLauncher(
     }
 }
 
-private const val CALLBACK_HTML = """
+private fun callbackPage(title: String): String =
+    """
 <!DOCTYPE html>
 <html>
     <head>
-        <title>Authentication Successful</title>
+        <title>AnyStream</title>
         <style>
             body { font-family: sans-serif; text-align: center; padding-top: 50px; line-height: 1.6; }
         </style>
     </head>
     <body>
-        <h1>Successfully Authenticated!</h1>
-        <p>You close this page and return to AnyStream.</p>
+        <h1>$title</h1>
+        <p>Close this page and continue in the app.</p>
     </body>
 </html>
 """

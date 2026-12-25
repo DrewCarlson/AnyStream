@@ -17,11 +17,13 @@
  */
 package anystream.client.api
 
+import anystream.client.AnyStreamClientException
 import anystream.client.json
 import anystream.models.Permission
 import anystream.models.UserId
 import anystream.models.UserPublic
 import anystream.models.api.CreateSessionResponse
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
@@ -63,6 +65,15 @@ class OidcSessionTest :
             engine.close()
         }
 
+        test("a problem of the server isn't reported as an expired code") {
+            val (core, engine) = fakeCore { respondError(HttpStatusCode.InternalServerError) }
+            shouldThrow<AnyStreamClientException> { UserApiClient(core).completeOidcAuth("login-code", "secret") }
+                .response
+                ?.status shouldBe HttpStatusCode.InternalServerError
+            core.scope.cancel()
+            engine.close()
+        }
+
         test("a login starts with the challenge of a random secret") {
             codeChallengeOf("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk") shouldBe "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM"
             createCodeVerifier() shouldMatch "[0-9a-f]{64}"
@@ -73,6 +84,7 @@ class OidcSessionTest :
             url.encodedPath shouldBe "/api/users/oidc/login"
             url.parameters["redirect_url"] shouldBe "anystream://auth/callback"
             url.parameters["code_challenge"] shouldBe "challenge"
+            url.parameters["error_redirect"] shouldBe "true"
             core.scope.cancel()
             engine.close()
         }

@@ -26,6 +26,7 @@ import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
 import anystream.models.ServerValidation
 import anystream.models.api.CreateUserResponse
+import anystream.models.api.OidcLoginError
 import anystream.presentation.auth.AuthSubProps
 import anystream.presentation.auth.NearbyServers
 import anystream.presentation.auth.signup.SignupScreenModel.State
@@ -60,11 +61,14 @@ class SignupScreenPresenter(
         var signupError by remember { mutableStateOf<CreateUserResponse.Error?>(null) }
         var state by remember { mutableStateOf(State.IDLE) }
 
+        val isCompletingOidc = props.authSubProps.isCompletingOidc
+
         val signupTrigger = scope.rememberEventTrigger(props) {
-            if (state != State.IDLE || props.serverValidation != ServerValidation.VALID) {
+            if (state != State.IDLE || isCompletingOidc || props.serverValidation != ServerValidation.VALID) {
                 return@rememberEventTrigger
             }
             signupError = null
+            props.authSubProps.onClearOidcError()
             if (username.isBlank() || password.isBlank()) {
                 signupError = CreateUserResponse.Error(
                     usernameError = CreateUserResponse.UsernameError.BLANK.takeIf { username.isBlank() },
@@ -100,9 +104,10 @@ class SignupScreenPresenter(
             username = username,
             password = password,
             inviteCode = inviteCode.orEmpty(),
-            state = state,
+            state = if (isCompletingOidc && state == State.IDLE) State.AUTHENTICATING else state,
             serverValidation = props.serverValidation,
             signupError = signupError,
+            oidcError = props.authSubProps.oidcError?.takeUnless { it == OidcLoginError.CANCELLED },
             isInviteCodeLocked = !props.inviteCode.isNullOrBlank(),
             onServerUrlChanged = props.onServerUrlChange,
             onUsernameChanged = { username = it },

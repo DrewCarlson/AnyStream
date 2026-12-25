@@ -76,6 +76,7 @@ fun SignupScreen(model: SignupScreenModel) {
                 model.signupError
                     ?.run { usernameError?.message ?: passwordError?.message ?: generalMessage }
                     ?.let { AuthErrorBanner(it) }
+                model.oidcError?.let { AuthErrorBanner(it.message) }
                 AuthPrimaryButton("Create account", disabled = model.isInputLocked)
             }
 

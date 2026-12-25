@@ -18,6 +18,7 @@
 package anystream.service.user
 
 import anystream.data.UserLogin
+import anystream.models.api.OidcLoginError
 import anystream.util.secureRandom
 import java.net.URI
 import java.security.MessageDigest
@@ -46,7 +47,7 @@ sealed class OidcLoginResult {
     ) : OidcLoginResult()
 
     data class Denied(
-        val message: String,
+        val error: OidcLoginError,
     ) : OidcLoginResult()
 }
 
@@ -56,6 +57,8 @@ class PendingOidcLogin(
     val codeChallenge: String?,
     /** What this server proves to the provider. */
     val codeVerifier: String,
+    /** Apps from before errors were sent to [redirectUrl] would ignore them there. */
+    val redirectsErrors: Boolean = false,
 )
 
 private class CompletedOidcLogin(

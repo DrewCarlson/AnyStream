@@ -71,6 +71,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import anystream.models.api.CreateSessionResponse
+import anystream.models.api.OidcLoginError
 import anystream.presentation.auth.login.LoginScreenModel
 import anystream.presentation.auth.login.message
 import anystream.ui.components.PrimaryButton
@@ -328,9 +329,17 @@ private fun FormBody(
         if (oidcProviderName != null && onOidcLogin != null) {
             OidcAuthForm(
                 oidcProviderName = oidcProviderName,
-                onOidcLogin = onOidcLogin,
+                onOidcLogin = { if (!model.isInputLocked) onOidcLogin() },
             )
         }
+        ErrorText(
+            message = model.oidcError?.message,
+            color = if (model.oidcError == OidcLoginError.CANCELLED) {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            } else {
+                MaterialTheme.colorScheme.error
+            },
+        )
 
         if (onCodeClick != null) {
             TextButton(
@@ -514,6 +523,7 @@ private fun ColumnScope.CodeForm(model: LoginScreenModel) {
 private fun ColumnScope.ErrorText(
     message: String?,
     alignment: Alignment.Horizontal = Alignment.Start,
+    color: Color = MaterialTheme.colorScheme.error,
 ) {
     AnimatedVisibility(
         visible = message != null,
@@ -525,7 +535,7 @@ private fun ColumnScope.ErrorText(
             modifier = Modifier
                 .padding(top = 4.dp)
                 .semantics { liveRegion = LiveRegionMode.Polite },
-            color = MaterialTheme.colorScheme.error,
+            color = color,
         )
     }
 }

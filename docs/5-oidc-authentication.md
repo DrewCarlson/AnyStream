@@ -98,6 +98,24 @@ newer apps: the server remembers how each login started, and never accepts a cod
 AnyStream also uses PKCE with the method `S256` for its own requests to the provider. There is nothing to configure in
 AnyStream, and you can require PKCE for the client in your provider.
 
+## Troubleshooting
+
+When a login fails, the app shows why. The log of the server in **Settings > Maintenance** has the details that aren't shown to users.
+
+| Message | What to check |
+|---------|---------------|
+| Your identity provider isn't available | The server couldn't reach `endpoint`, or the provider refused the login. Check `endpoint`, `client_id`, `client_secret`, `scopes` and the redirect URI. |
+| Your account can't use this server | The user is in neither `admin_group` nor `viewer_group`, or the provider doesn't send the groups in `groups_field`. |
+| An administrator has to sign in to this server first | The first user of a new server must be in `admin_group`. |
+| This server already has another account with your username | An account with a password has this username, see `link_by_username`. |
+| Your username must have 4 to 64 characters | None of the `username_fields` has a name that can be used. |
+| Your account is disabled | Enable it in **Settings > Users**. |
+| The sign-in has expired | A login has to be finished within ten minutes, in the browser where it started. Check that `BASE_URL` is the address in the browser. |
+| The sign-in was cancelled | The user cancelled at the provider, or the provider doesn't allow them to use AnyStream. |
+| Couldn't open a browser to sign in | The device has no browser. Sign in with a QR code instead. |
+
+Apps from before these messages, and logins that the server doesn't know any more, show a page in the browser instead.
+
 ## Managing Users
 
 Accounts that only sign in with the provider get their permissions and password there, so AnyStream doesn't let you

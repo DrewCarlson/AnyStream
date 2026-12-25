@@ -42,8 +42,8 @@ class AndroidOidcLauncher(
     private val client: AnyStreamClient,
     dataStore: SessionDataStore,
 ) : BaseOidcLauncher(dataStore) {
-    override fun openLogin(codeChallenge: String) {
-        val activity = activityProvider.activity ?: return
+    override fun openLogin(codeChallenge: String): Boolean {
+        val activity = activityProvider.activity ?: return false
         val url = client.user.getOidcLoginUrl(MOBILE_CALLBACK_URI, codeChallenge)
         CustomTabsIntent
             .Builder()
@@ -51,5 +51,6 @@ class AndroidOidcLauncher(
             .setUrlBarHidingEnabled(true)
             .build()
             .launchUrl(activity, url.toUri())
+        return true
     }
 }

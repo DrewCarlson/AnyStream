@@ -20,6 +20,7 @@ package anystream.presentation.auth
 import anystream.client.SessionDataStore
 import anystream.client.api.codeChallengeOf
 import anystream.client.api.createCodeVerifier
+import anystream.models.api.OidcLoginError
 import io.ktor.http.URLBuilder
 import io.ktor.http.Url
 import kotlinx.coroutines.flow.Flow
@@ -56,13 +57,33 @@ abstract class BaseOidcLauncher(
 ) : OidcLauncher {
     private val oidcResult = MutableSharedFlow<OidcLaunchResult>(replay = 1)
 
-    protected abstract fun openLogin(codeChallenge: String)
+    /** False when there is no browser for it. */
+    protected abstract fun openLogin(codeChallenge: String): Boolean
 
     final override fun launchOidcLogin() {
+        // The result of a login before must not end this one.
+        oidcResult.resetReplayCache()
         dataStore.write(STARTED_KEY, "${Clock.System.now().epochSeconds}")
         val codeVerifier = createCodeVerifier()
         dataStore.write(CODE_VERIFIER_KEY, codeVerifier)
-        openLogin(codeChallengeOf(codeVerifier))
+        val isOpen = try {
+            openLogin(codeChallengeOf(codeVerifier))
+        } catch (e: Exception) {
+            e.printStackTrace()
+            false
+        }
+        if (!isOpen) onLoginFailed(OidcLoginError.NO_BROWSER)
+    }
+
+    protected fun onLoginFailed(error: OidcLoginError) {
+        endLogin()
+        oidcResult.tryEmit(OidcLaunchResult.LoginFailed(error))
+    }
+
+    /** Also when the user closed the browser, which needs no message. */
+    protected fun endLogin() {
+        dataStore.remove(STARTED_KEY)
+        dataStore.remove(CODE_VERIFIER_KEY)
     }
 
     /** Any page can open the address with a code, which would sign the user in as somebody else. */
@@ -82,9 +103,14 @@ abstract class BaseOidcLauncher(
         }
         val code = parameters["code"]
         val isNewUser = parameters["isNewUser"]?.toBoolean()
+        val error = parameters["error"]
         return when {
             code != null && isNewUser != null -> {
                 OidcLaunchResult.LoginComplete(code, codeVerifier, isNewUser)
+            }
+
+            error != null -> {
+                OidcLaunchResult.LoginFailed(OidcLoginError.fromCode(error))
             }
 
             else -> {
@@ -98,14 +124,14 @@ abstract class BaseOidcLauncher(
             .apply {
                 parameters.remove("code")
                 parameters.remove("isNewUser")
+                parameters.remove("error")
             }.buildString()
     }
 
     override fun onAuthResult(urlString: String): Boolean {
         val codeVerifier = dataStore.read(CODE_VERIFIER_KEY)?.takeIf { isExpectingResult() } ?: return false
         val result = extractAuthResult(urlString, codeVerifier) ?: return false
-        dataStore.remove(STARTED_KEY)
-        dataStore.remove(CODE_VERIFIER_KEY)
+        endLogin()
         oidcResult.tryEmit(result)
         return true
     }
@@ -123,6 +149,6 @@ sealed class OidcLaunchResult {
     ) : OidcLaunchResult()
 
     data class LoginFailed(
-        val error: String,
+        val error: OidcLoginError,
     ) : OidcLaunchResult()
 }

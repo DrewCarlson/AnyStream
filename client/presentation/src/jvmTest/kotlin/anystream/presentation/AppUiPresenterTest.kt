@@ -528,6 +528,7 @@ internal fun appUiPresenter(
     deepLinks: DeepLinks = DeepLinks(),
     downloads: Downloads? = null,
     serverDiscovery: ServerDiscovery = ServerDiscovery { emptyFlow() },
+    oidcLauncher: OidcLauncher = NoOidcLauncher,
 ): AppUiPresenter {
     val signOut = SignOut(client, downloads)
     return AppUiPresenter(
@@ -553,7 +554,7 @@ internal fun appUiPresenter(
             client = client,
             signupPresenter = SignupScreenPresenter(client),
             loginPresenter = LoginScreenPresenter(client),
-            oidcLauncher = NoOidcLauncher,
+            oidcLauncher = oidcLauncher,
             serverDiscovery = serverDiscovery,
         ),
         mediaScreenPresenter = MediaScreenPresenter(client),

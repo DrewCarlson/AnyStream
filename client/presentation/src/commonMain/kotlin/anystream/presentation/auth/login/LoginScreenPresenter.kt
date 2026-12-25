@@ -72,12 +72,14 @@ class LoginScreenPresenter(
         var loginError by remember { mutableStateOf<CreateSessionResponse.Error?>(null) }
         var state by remember { mutableStateOf(State.IDLE) }
 
+        val isCompletingOidc = props.authSubProps.isCompletingOidc
+
         val loginTrigger = scope.rememberEventTrigger(props) {
             // A code only works once, so it must not be sent twice.
-            if (state != State.IDLE || props.serverValidation != ServerValidation.VALID || (needsCode && code.isBlank())) {
-                return@rememberEventTrigger
-            }
+            if (state != State.IDLE || isCompletingOidc) return@rememberEventTrigger
+            if (props.serverValidation != ServerValidation.VALID || (needsCode && code.isBlank())) return@rememberEventTrigger
             state = State.AUTHENTICATING
+            props.authSubProps.onClearOidcError()
             loginError = null
             try {
                 when (val result = client.user.login(username, password, code = code.takeIf { needsCode })) {
@@ -132,6 +134,7 @@ class LoginScreenPresenter(
                             isPairing = true
                             state = State.AUTHENTICATING
                             loginError = null
+                            props.authSubProps.onClearOidcError()
                             val result = client.user
                                 .createPairedSession(
                                     pairingCode = message.pairingCode,
@@ -180,10 +183,11 @@ class LoginScreenPresenter(
             pairingExpired = pairingExpired,
             pairingFailed = pairingFailed,
             loginError = loginError,
-            state = state,
+            state = if (isCompletingOidc && state == State.IDLE) State.AUTHENTICATING else state,
             serverValidation = props.serverValidation,
             hasInternalAuth = props.authSubProps.hasInternalAuth,
             oidcProviderName = props.authSubProps.oidcProvider?.providerName,
+            oidcError = props.authSubProps.oidcError,
             supportsPairing = props.supportsPairing,
             onUsernameChanged = { username = it },
             onPasswordChanged = { password = it },

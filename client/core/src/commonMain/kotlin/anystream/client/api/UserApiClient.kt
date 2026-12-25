@@ -58,8 +58,8 @@ import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode.Companion.Conflict
+import io.ktor.http.HttpStatusCode.Companion.Forbidden
 import io.ktor.http.HttpStatusCode.Companion.NotFound
-import io.ktor.http.HttpStatusCode.Companion.OK
 import io.ktor.http.HttpStatusCode.Companion.UnprocessableEntity
 import io.ktor.http.buildUrl
 import io.ktor.http.contentType
@@ -313,6 +313,7 @@ class UserApiClient(
             }
     }
 
+    /** False when the [code] has expired or was used before. */
     suspend fun completeOidcAuth(
         code: String,
         codeVerifier: String,
@@ -321,8 +322,9 @@ class UserApiClient(
             contentType(ContentType.Application.Json)
             setBody(CreateOidcSessionBody(code, codeVerifier))
         }
+        if (response.status == Forbidden) return false
         // The session token is stored from the response header.
-        val body = if (response.status == OK) response.body<CreateSessionResponse>() else null
+        val body = response.bodyOrThrow<CreateSessionResponse>()
         return if (body is CreateSessionResponse.Success) {
             core.sessionManager.writeUser(body.user)
             core.sessionManager.writePermissions(body.permissions)
@@ -438,6 +440,7 @@ class UserApiClient(
             path("/api/users/oidc/login")
             parameters["redirect_url"] = redirectUrl
             parameters["code_challenge"] = codeChallenge
+            parameters["error_redirect"] = "true"
         }.toString()
     }
 }

@@ -45,7 +45,6 @@ import kotlin.time.Duration.Companion.days
 private const val SALT_BYTES = 16
 private const val BCRYPT_COST = 10
 private const val INVITE_CODE_SIZE = 32
-private const val ACCOUNT_DISABLED = "Your account is disabled."
 private val INVITE_DURATION = 7.days
 
 /** Checked when there is no password to compare, so the time doesn't tell that a user doesn't exist. */
@@ -322,7 +321,7 @@ class UserService(
         val provider = checkNotNull(config.oidc.provider)
         val username = identity.username?.lowercase()
         val linkedUser = queries.fetchUserByIdentity(identity.issuer, identity.subject)
-        if (linkedUser?.disabled == true) return OidcLoginResult.Denied(ACCOUNT_DISABLED)
+        if (linkedUser?.disabled == true) return OidcLoginResult.Denied(OidcLoginError.ACCOUNT_DISABLED)
         val permissions = when {
             provider.adminGroup in identity.groups -> {
                 setOf(Permission.Global)
@@ -337,16 +336,20 @@ class UserService(
                     ?.let { queries.fetchUserByUsername(it) }
                     ?.takeIf { it.authSource in setOf(AuthSource.OIDC, AuthSource.BOTH) && !queries.hasIdentity(it.id) }
                 if (user != null) applyOidcPermissions(user, emptySet())
-                return OidcLoginResult.Denied("You are not a member of a group that can access AnyStream.")
+                logger.info(
+                    "Denied OIDC login: `{}` has neither '{}' nor '{}'.",
+                    provider.groupsField,
+                    provider.adminGroup,
+                    provider.viewerGroup,
+                )
+                return OidcLoginResult.Denied(OidcLoginError.NOT_ALLOWED)
             }
         }
 
         if (linkedUser != null) return completeOidcLogin(linkedUser, permissions)
 
         if (username == null || username.length !in USERNAME_LENGTH_MIN..USERNAME_LENGTH_MAX) {
-            return OidcLoginResult.Denied(
-                "Your username must have $USERNAME_LENGTH_MIN to $USERNAME_LENGTH_MAX characters.",
-            )
+            return OidcLoginResult.Denied(OidcLoginError.USERNAME_INVALID)
         }
 
         val existingUser = queries.fetchUserByUsername(username)
@@ -355,9 +358,9 @@ class UserService(
                 (existingUser.authSource != AuthSource.INTERNAL || provider.linkByUsername)
             if (!canLink) {
                 logger.warn("Denied OIDC login: username belongs to user {}, which is not linked to it.", existingUser.id)
-                return OidcLoginResult.Denied("An AnyStream account with your username already exists.")
+                return OidcLoginResult.Denied(OidcLoginError.USERNAME_TAKEN)
             }
-            if (existingUser.disabled == true) return OidcLoginResult.Denied(ACCOUNT_DISABLED)
+            if (existingUser.disabled == true) return OidcLoginResult.Denied(OidcLoginError.ACCOUNT_DISABLED)
             logger.info("Linking user {} to their OIDC identity.", existingUser.id)
             queries.insertIdentity(existingUser.id, identity.issuer, identity.subject)
             val user = if (existingUser.authSource == AuthSource.INTERNAL) {
@@ -369,7 +372,8 @@ class UserService(
         }
 
         if (queries.countUsers() == 0 && Permission.Global !in permissions) {
-            return OidcLoginResult.Denied("The first user must be a member of the '${provider.adminGroup}' group.")
+            logger.info("Denied OIDC login: the first user must be a member of the group '{}'.", provider.adminGroup)
+            return OidcLoginResult.Denied(OidcLoginError.ADMINISTRATOR_REQUIRED)
         }
 
         val now = Clock.System.now()
@@ -396,7 +400,7 @@ class UserService(
     ): OidcLoginResult {
         applyOidcPermissions(user, permissions)
         // New permissions refuse all logins from before, also this one.
-        val current = queries.fetchUser(user.id) ?: return OidcLoginResult.Denied(ACCOUNT_DISABLED)
+        val current = queries.fetchUser(user.id) ?: return OidcLoginResult.Denied(OidcLoginError.ACCOUNT_DISABLED)
         val currentPermissions = if (current.permissionsManaged == true) queries.fetchPermissions(user.id) else permissions
         return OidcLoginResult.Success(UserLogin(current, currentPermissions), isNewUser = false)
     }

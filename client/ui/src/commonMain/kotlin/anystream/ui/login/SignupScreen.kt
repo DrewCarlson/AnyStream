@@ -181,6 +181,7 @@ private fun SignupForm(
         if (error?.reason != CreateUserResponse.ErrorReason.SignupDisabled) {
             FieldError(generalError)
         }
+        FieldError(model.oidcError?.message)
 
         PrimaryButton(
             text = "Create account",

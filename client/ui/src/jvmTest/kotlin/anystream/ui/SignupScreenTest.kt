@@ -17,9 +17,13 @@
  */
 package anystream.ui
 
+import anystream.models.api.OidcLoginError
+import anystream.presentation.auth.login.LoginScreenModel
 import anystream.presentation.auth.signup.SignupScreenModel
+import anystream.ui.login.LoginScreen
 import anystream.ui.login.SignupScreen
 import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.shouldBe
 
 class SignupScreenTest :
@@ -30,6 +34,17 @@ class SignupScreenTest :
                 ScreenFixture(isTelevision = false, hasTabs = false) { SignupScreen(model, {}) }.use { screen ->
                     screen.names.any { it.startsWith("Not needed for the first account") } shouldBe !isInvited
                 }
+            }
+        }
+
+        test("both screens tell why a login with the provider failed") {
+            val error = OidcLoginError.NOT_ALLOWED
+            val login = LoginScreenModel(oidcProviderName = "Provider", onOidcLogin = {}, oidcError = error)
+            ScreenFixture(isTelevision = false, hasTabs = false) { LoginScreen(login, {}) }.use { screen ->
+                screen.names shouldContain error.message
+            }
+            ScreenFixture(isTelevision = false, hasTabs = false) { SignupScreen(SignupScreenModel(oidcError = error), {}) }.use { screen ->
+                screen.names shouldContain error.message
             }
         }
     })

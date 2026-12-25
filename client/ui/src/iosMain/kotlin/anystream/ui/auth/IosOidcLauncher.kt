@@ -19,6 +19,7 @@ package anystream.ui.auth
 
 import anystream.client.AnyStreamClient
 import anystream.client.SessionDataStore
+import anystream.models.api.OidcLoginError
 import anystream.presentation.auth.BaseOidcLauncher
 import anystream.presentation.auth.OidcLauncher
 import anystream.presentation.auth.OidcLauncher.Companion.MOBILE_CALLBACK_URI
@@ -41,20 +42,30 @@ class IosOidcLauncher(
     /** The session doesn't keep it. */
     private val contextProvider = PresentationContextProvider()
 
-    override fun openLogin(codeChallenge: String) {
+    override fun openLogin(codeChallenge: String): Boolean {
         val urlString = client.user.getOidcLoginUrl(MOBILE_CALLBACK_URI, codeChallenge)
-        val url = NSURL.URLWithString(urlString) ?: return
+        val url = NSURL.URLWithString(urlString) ?: return false
         val session = ASWebAuthenticationSession(
             uRL = url,
             callbackURLScheme = "anystream",
-        ) { callbackUrl, _ ->
-            if (callbackUrl != null) {
-                onAuthResult(callbackUrl.toString())
+        ) { callbackUrl, error ->
+            when {
+                callbackUrl != null -> {
+                    if (!onAuthResult(callbackUrl.absoluteString.orEmpty())) onLoginFailed(OidcLoginError.FAILED)
+                }
+
+                error?.code == ASWebAuthenticationSessionErrorCodeCanceledLogin -> {
+                    endLogin()
+                }
+
+                else -> {
+                    onLoginFailed(OidcLoginError.NO_BROWSER)
+                }
             }
         }
         session.presentationContextProvider = contextProvider
 
-        session.start()
+        return session.start()
     }
 }
 

@@ -21,6 +21,7 @@ import anystream.config.AnyStreamConfig
 import anystream.integration.IntegrationTestScope.Companion.SESSION_HEADER
 import anystream.models.api.CreateOidcSessionBody
 import anystream.models.api.CreateSessionResponse
+import anystream.models.api.OidcLoginError
 import anystream.service.user.codeChallengeOf
 import anystream.service.user.createCodeVerifier
 import io.kotest.core.spec.style.FunSpec
@@ -29,6 +30,7 @@ import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
 import io.kotest.matchers.types.shouldBeInstanceOf
 import io.ktor.client.HttpClient
 import io.ktor.client.call.body
@@ -40,6 +42,7 @@ import io.ktor.client.request.parameter
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.HttpResponse
+import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
@@ -83,6 +86,20 @@ private val PROVIDER: ExternalHttpHandler = { request ->
     }
 }
 
+/** [PROVIDER] with another answer for [path]. */
+private fun providerWith(
+    path: String,
+    body: String,
+    status: HttpStatusCode = HttpStatusCode.OK,
+): ExternalHttpHandler =
+    { request ->
+        if (request.url.encodedPath == path) {
+            respond(body, status, headersOf(HttpHeaders.ContentType, "application/json"))
+        } else {
+            PROVIDER(request)
+        }
+    }
+
 class OidcIntegrationTest :
     FunSpec({
         fun IntegrationTestScope.newBrowser(): HttpClient =
@@ -96,10 +113,12 @@ class OidcIntegrationTest :
             browser: HttpClient,
             redirectUrl: String?,
             codeChallenge: String? = null,
+            redirectsErrors: Boolean = false,
         ): Url {
             val toStart = browser.get("/api/users/oidc/login") {
                 parameter("redirect_url", redirectUrl)
                 parameter("code_challenge", codeChallenge)
+                if (redirectsErrors) parameter("error_redirect", true)
             }
             val toProvider = browser.get(toStart.headers[HttpHeaders.Location].shouldNotBeNull())
             return Url(toProvider.headers[HttpHeaders.Location].shouldNotBeNull())
@@ -127,6 +146,19 @@ class OidcIntegrationTest :
             redirectUrl: String?,
             codeChallenge: String? = null,
         ): HttpResponse = finish(browser, start(browser, redirectUrl, codeChallenge))
+
+        /** What an app gets for a login that the provider ended with [callback]. */
+        suspend fun IntegrationTestScope.failedLogin(callback: String): String {
+            val browser = newBrowser()
+            val state = startAtProvider(browser, "anystream://auth/callback", redirectsErrors = true).parameters["state"]
+            val response = browser.get("/api/users/oidc/callback?state=$state&$callback")
+            response.status shouldBe HttpStatusCode.Found
+            // It can't be used again.
+            browser.get("/api/users/oidc/callback?state=$state&$callback").status shouldBe HttpStatusCode.BadRequest
+            return response.headers[HttpHeaders.Location].shouldNotBeNull()
+        }
+
+        fun callbackOf(error: OidcLoginError) = "anystream://auth/callback?error=${error.code}"
 
         test("the redirect carries a single-use code instead of the session token") {
             integrationTest(oidc = OIDC, httpHandler = PROVIDER) {
@@ -210,10 +242,59 @@ class OidcIntegrationTest :
             }
             integrationTest(oidc = OIDC, httpHandler = lateProvider) {
                 val browser = newBrowser()
-                // The test server throws what users see as an error.
-                runCatching { browser.get("/api/users/oidc/start") }.getOrNull()?.status shouldNotBe HttpStatusCode.Found
+                val refused = browser.get("/api/users/oidc/start")
+                refused.status shouldBe HttpStatusCode.BadGateway
+                refused.bodyAsText() shouldContain OidcLoginError.PROVIDER_UNAVAILABLE.message
+                browser
+                    .get("/api/users/oidc/start?redirect_url=anystream://auth/callback&error_redirect=true")
+                    .headers[HttpHeaders.Location] shouldBe callbackOf(OidcLoginError.PROVIDER_UNAVAILABLE)
+                browser
+                    .get("/api/users/oidc/start?redirect_url=https://evil.example/&error_redirect=true")
+                    .headers[HttpHeaders.Location]
+                    .shouldBeNull()
                 isUp = true
                 login(browser, null).status shouldBe HttpStatusCode.Found
+            }
+        }
+
+        test("an app is told that the provider ended a login, without the text of the provider") {
+            integrationTest(oidc = OIDC, httpHandler = PROVIDER) {
+                failedLogin("error=access_denied&error_description=Call+this+number") shouldBe callbackOf(OidcLoginError.CANCELLED)
+                failedLogin("error=invalid_scope&error_description=details") shouldBe callbackOf(OidcLoginError.PROVIDER_UNAVAILABLE)
+            }
+        }
+
+        listOf(
+            "refuses this server" to providerWith("/token", """{"error":"invalid_client"}""", HttpStatusCode.Unauthorized),
+            "refuses the code" to providerWith("/token", """{"error":"invalid_grant"}""", HttpStatusCode.BadRequest),
+            "doesn't tell who the user is" to providerWith("/userinfo", "{}"),
+            "refuses to tell who the user is" to providerWith("/userinfo", "{}", HttpStatusCode.Forbidden),
+        ).forEach { (problem, provider) ->
+            test("an app is told when the provider $problem") {
+                integrationTest(oidc = OIDC, httpHandler = provider) {
+                    failedLogin("code=provider-code") shouldBe callbackOf(OidcLoginError.PROVIDER_UNAVAILABLE)
+                }
+            }
+        }
+
+        test("an app is told that the user has no access, older ones show a page") {
+            val provider = providerWith("/userinfo", """{"sub":"subject","preferred_username":"user","groups":["other"]}""")
+            integrationTest(oidc = OIDC, httpHandler = provider) {
+                failedLogin("code=provider-code") shouldBe callbackOf(OidcLoginError.NOT_ALLOWED)
+
+                val page = login(newBrowser(), "anystream://auth/callback")
+                page.status shouldBe HttpStatusCode.Forbidden
+                page.bodyAsText() shouldContain OidcLoginError.NOT_ALLOWED.message
+            }
+        }
+
+        test("a page for an unknown login doesn't show the text of its address") {
+            integrationTest(oidc = OIDC, httpHandler = PROVIDER) {
+                val response = client.get("/api/users/oidc/callback?state=unknown&error=details&error_description=details")
+                response.status shouldBe HttpStatusCode.BadRequest
+                val page = response.bodyAsText()
+                page shouldContain OidcLoginError.EXPIRED.message
+                page shouldNotContain "details"
             }
         }
 

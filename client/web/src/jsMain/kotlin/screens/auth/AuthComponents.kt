@@ -18,6 +18,7 @@
 package anystream.screens.auth
 
 import androidx.compose.runtime.Composable
+import anystream.models.api.OidcLoginError
 import org.jetbrains.compose.web.attributes.AttrsScope
 import org.jetbrains.compose.web.attributes.ButtonType
 import org.jetbrains.compose.web.attributes.InputType
@@ -108,6 +109,21 @@ fun AuthOidcButton(
     }) {
         I({ classes("bi", "bi-shield-lock") })
         Span({ classes("ms-2") }) { Text("Continue with $providerName") }
+    }
+}
+
+/** Under the [AuthOidcButton]. */
+@Composable
+fun AuthOidcError(error: OidcLoginError) {
+    Div({ classes("as-auth-oidc-error") }) {
+        if (error == OidcLoginError.CANCELLED) {
+            Div({
+                classes("as-auth-field-hint")
+                attr("role", "status")
+            }) { Text(error.message) }
+        } else {
+            AuthErrorBanner(error.message)
+        }
     }
 }
 

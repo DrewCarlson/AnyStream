@@ -50,8 +50,10 @@ class JsOidcLauncher(
             }
     }
 
-    override fun openLogin(codeChallenge: String) {
-        val redirectUrl = window.location.href
+    override fun openLogin(codeChallenge: String): Boolean {
+        // What is left of another login must not be taken for the result of this one.
+        val redirectUrl = clearAuthResult(window.location.href)
         window.location.href = client.user.getOidcLoginUrl(redirectUrl, codeChallenge)
+        return true
     }
 }

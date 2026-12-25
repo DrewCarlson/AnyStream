@@ -264,10 +264,16 @@ class UserRoutes(
         val login = principal.state?.let { oidcProviderService.finishLogin(call, it) }
             ?: return oidcProviderService.respondUnknownLogin(call)
 
-        val identity = oidcProviderService.getIdentity(principal.accessToken)
-        when (val result = userService.loginWithOidc(identity)) {
+        val identity = oidcProviderService.findIdentity(principal.accessToken)
+            ?: return oidcProviderService.respondError(call, login, OidcLoginError.PROVIDER_UNAVAILABLE)
+        val result = oidcProviderService.attempt("A login with OIDC failed") { userService.loginWithOidc(identity) }
+        when (result) {
+            null -> {
+                oidcProviderService.respondError(call, login, OidcLoginError.FAILED)
+            }
+
             is OidcLoginResult.Denied -> {
-                call.respond(Forbidden, result.message)
+                oidcProviderService.respondError(call, login, result.error)
             }
 
             is OidcLoginResult.Success -> {

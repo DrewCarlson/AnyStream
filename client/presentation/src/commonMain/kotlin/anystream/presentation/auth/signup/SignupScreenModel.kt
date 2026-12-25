@@ -19,6 +19,7 @@ package anystream.presentation.auth.signup
 
 import anystream.models.ServerValidation
 import anystream.models.api.CreateUserResponse
+import anystream.models.api.OidcLoginError
 import anystream.presentation.auth.AuthScreenModel
 import anystream.presentation.auth.NearbyServers
 
@@ -31,6 +32,8 @@ data class SignupScreenModel(
     val state: State = State.IDLE,
     val serverValidation: ServerValidation = ServerValidation.VALIDATING,
     val signupError: CreateUserResponse.Error? = null,
+    /** Of a login that was started before the user came here. */
+    val oidcError: OidcLoginError? = null,
     val isInviteCodeLocked: Boolean = false,
     // events
     val onServerUrlChanged: (String) -> Unit = {},
