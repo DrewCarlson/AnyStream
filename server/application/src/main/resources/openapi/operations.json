@@ -1241,8 +1241,8 @@
         "response": "List<qbittorrent.models.Torrent>"
       },
       "POST /api/torrents": {
-        "summary": "Add a torrent",
-        "body": "anystream.torrent.search.TorrentDescription2"
+        "summary": "Add a torrent with a magnet link, it is saved in the default folder of qBittorrent",
+        "body": "AddTorrentBody"
       },
       "GET /api/torrents/global": {
         "summary": "The speed of qBittorrent",
@@ -1252,16 +1252,16 @@
         "summary": "The files of a torrent",
         "response": "List<qbittorrent.models.TorrentFile>"
       },
-      "GET /api/torrents/{hash}/pause": {
+      "POST /api/torrents/{hash}/pause": {
         "summary": "Pause a torrent"
       },
-      "GET /api/torrents/{hash}/resume": {
+      "POST /api/torrents/{hash}/resume": {
         "summary": "Resume a torrent"
       },
       "DELETE /api/torrents/{hash}": {
         "summary": "Delete a torrent",
         "query": {
-          "deleteFiles": "boolean: Also delete its files, required"
+          "deleteFiles": "boolean: Also delete its files, false by default"
         }
       }
     }

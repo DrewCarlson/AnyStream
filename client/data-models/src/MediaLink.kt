@@ -149,25 +149,3 @@ class LocalMediaLink(
     override val descriptor: Descriptor,
     override val filePath: String,
 ) : MediaLinkTyped()
-
-/**
- * A [MediaLink] that refers to a [fileIndex] within a
- * torrent, identified by the [infoHash].
- */
-@Poko
-@Serializable
-class DownloadMediaLink(
-    override val id: MediaLinkId,
-    override val metadataId: MetadataId?,
-    override val rootMetadataId: MetadataId? = null,
-    override val directoryId: DirectoryId,
-    override val type: MediaLinkType,
-    override val createdAt: Instant,
-    override val updatedAt: Instant,
-    // override val addedByUserId: Int,
-    override val mediaKind: MediaKind,
-    override val descriptor: Descriptor,
-    val infoHash: String,
-    val fileIndex: Int?,
-    override val filePath: String?,
-) : MediaLinkTyped()

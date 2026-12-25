@@ -119,7 +119,6 @@ dependencies {
     implementation(libsCommon.jmdns)
 
     implementation(libsServer.qbittorrent.client)
-    implementation(libsServer.torrentSearch)
     implementation(libsCommon.ktor.client.apache)
     testImplementation(libsCommon.coroutines.test)
     testImplementation(libsCommon.ktor.server.tests)

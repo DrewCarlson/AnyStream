@@ -63,6 +63,7 @@ import anystream.service.stream.readHardwareOptions
 import anystream.service.stream.subtitle.SubtitleExtractor
 import anystream.service.stream.viewing.ViewingTimeMonitor
 import anystream.service.tasks.ServerTasks
+import anystream.service.torrent.createQBittorrentClient
 import anystream.service.user.ApiKeys
 import anystream.service.user.OidcProviderService
 import anystream.service.webhook.WebhookEvents
@@ -283,16 +284,10 @@ interface ServerGraph {
         }
 
     @Provides
-    fun provideQBittorrentClient(config: AnyStreamConfig): QBittorrentClient? {
-        if (config.qbittorrent == null) {
-            return null
-        }
-        return QBittorrentClient(
-            baseUrl = config.qbittorrent.url,
-            username = config.qbittorrent.user,
-            password = config.qbittorrent.password,
-        )
-    }
+    fun provideQBittorrentClient(
+        config: AnyStreamConfig,
+        http: HttpClient,
+    ): QBittorrentClient? = config.qbittorrent?.let { createQBittorrentClient(it, http.engine) }
 
     @DependencyGraph.Factory
     fun interface Factory {

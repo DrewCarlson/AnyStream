@@ -1,6 +1,6 @@
 /*
  * AnyStream
- * Copyright (C) 2021 AnyStream Maintainers
+ * Copyright (C) 2024 AnyStream Maintainers
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Affero General Public License as published by
@@ -15,24 +15,32 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
-package anystream.torrent.search
+package anystream.models.api
 
-import dev.drewhamilton.poko.Poko
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.Transient
 
-@Poko
 @Serializable
-class TorrentDescription2(
-    val provider: String,
+data class AddTorrentBody(
     val magnetUrl: String,
-    val title: String,
-    val size: Long,
-    val seeds: Int,
-    val peers: Int,
-) {
-    @Transient
-    val hash: String = magnetUrl
-        .substringAfter("xt=urn:btih:")
-        .substringBefore("&")
+)
+
+enum class TorrentProblem {
+    /** The server has no address of a qBittorrent. */
+    NOT_CONFIGURED,
+    UNREACHABLE,
+
+    /** The name or password is wrong, or qBittorrent blocks the server after too many failed logins. */
+    LOGIN_REFUSED,
+
+    /** Something else has that address, or the version isn't supported. */
+    UNEXPECTED_ANSWER,
+    INVALID_MAGNET_LINK,
+    ALREADY_ADDED,
+    NOT_FOUND,
 }
+
+/** The answer of all requests for torrents that failed. */
+@Serializable
+data class TorrentError(
+    val problem: TorrentProblem,
+)

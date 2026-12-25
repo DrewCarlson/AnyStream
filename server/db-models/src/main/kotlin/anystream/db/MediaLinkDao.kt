@@ -802,13 +802,6 @@ class MediaLinkDao(
         return if (deleted) ids else emptyList()
     }
 
-    suspend fun deleteDownloadByHash(hash: String): Boolean {
-        return db
-            .deleteFrom(MEDIA_LINK)
-            .where(MEDIA_LINK.HASH.eq(hash))
-            .awaitFirstOrNull() == 1
-    }
-
     suspend fun deleteById(id: MediaLinkId): Boolean {
         return db
             .deleteFrom(MEDIA_LINK)

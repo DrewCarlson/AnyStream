@@ -17,36 +17,33 @@
  */
 package anystream.routes
 
-import anystream.data.UserSession
-import anystream.db.MediaLinkDao
 import anystream.di.ServerScope
-import anystream.json
 import anystream.models.Permission
-import anystream.torrent.search.TorrentDescription2
-import anystream.util.authenticateChange
-import anystream.util.withUserSession
+import anystream.models.api.AddTorrentBody
+import anystream.models.api.TorrentError
+import anystream.models.api.TorrentProblem
+import anystream.service.torrent.TorrentException
+import anystream.service.torrent.Torrents
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
-import io.ktor.client.plugins.*
-import io.ktor.client.utils.*
+import io.ktor.http.HttpStatusCode
 import io.ktor.http.HttpStatusCode.Companion.Conflict
+import io.ktor.http.HttpStatusCode.Companion.NoContent
 import io.ktor.http.HttpStatusCode.Companion.NotFound
-import io.ktor.http.HttpStatusCode.Companion.OK
+import io.ktor.http.HttpStatusCode.Companion.ServiceUnavailable
 import io.ktor.http.HttpStatusCode.Companion.UnprocessableEntity
-import io.ktor.server.auth.*
-import io.ktor.server.request.*
-import io.ktor.server.response.*
-import io.ktor.server.routing.*
-import io.ktor.server.websocket.*
-import io.ktor.websocket.*
-import kotlinx.coroutines.DelicateCoroutinesApi
-import kotlinx.coroutines.flow.*
+import io.ktor.server.auth.authenticate
+import io.ktor.server.request.receive
+import io.ktor.server.response.respond
+import io.ktor.server.routing.Route
+import io.ktor.server.routing.RoutingContext
+import io.ktor.server.routing.delete
+import io.ktor.server.routing.get
+import io.ktor.server.routing.post
+import io.ktor.server.routing.route
 import org.drewcarlson.ktor.permissions.withAnyPermission
-import qbittorrent.QBittorrentClient
-import qbittorrent.QBittorrentException
-import qbittorrent.models.TorrentFile
 
 @SingleIn(ServerScope::class)
 @ContributesIntoSet(
@@ -55,206 +52,71 @@ import qbittorrent.models.TorrentFile
 )
 @Inject
 class TorrentRoutes(
-    private val maybeQbtClient: QBittorrentClient?,
-    private val mediaLinkDao: MediaLinkDao,
+    private val torrents: Torrents,
 ) : RoutingController {
-    private val qbtClient: QBittorrentClient
-        get() = maybeQbtClient!!
-
     override fun init(parent: Route) {
-        if (maybeQbtClient == null) {
-            return
-        }
         parent.apply {
             authenticate {
                 withAnyPermission(Permission.ManageTorrents) {
                     route("/torrents") {
-                        get { getTorrents() }
-
+                        get { answer { torrents.getAll() } }
                         post { addTorrent() }
-
-                        route("/global") {
-                            get { getGlobal() }
-                        }
-
+                        get("/global") { answer { torrents.getTransferInfo() } }
                         route("/{hash}") {
-                            get("/files") { getTorrentFiles() }
-
-                            authenticateChange { get("/pause") { getPauseTorrent() } }
-
-                            authenticateChange { get("/resume") { getResumeTorrent() } }
-
+                            get("/files") { answer { torrents.getFiles(hash()) } }
+                            post("/pause") { change { torrents.pause(hash()) } }
+                            post("/resume") { change { torrents.resume(hash()) } }
                             delete { deleteTorrent() }
                         }
-
-                        /*route("/quickstart") {
-                            get("/tmdb/{tmdb_id}") {
-                                val tmdbId = call.parameters["tmdb_id"]!!.toInt()
-                                val movie = tmdb.movies.getMovie(tmdbId, null)
-                                val results = torrentSearch.search(movie.title, Category.MOVIES)
-                                // TODO: Better quickstart behavior, consider file size and transcoding reqs
-                                val selection = results.maxByOrNull { it.seeds }!!
-
-                                if (qbClient.getTorrents().any { it.hash == selection.hash }) {
-                                    call.respond(selection.hash)
-                                } else {
-                                    qbClient.addTorrent {
-                                        urls.add(selection.magnetUrl)
-                                        savePath = "/downloads"
-                                        category = "movies"
-                                        rootFolder = true
-                                        sequentialDownload = true
-                                        firstLastPiecePriority = true
-                                    }
-                                    call.respond(selection.hash)
-                                }
-                            }
-                        }*/
                     }
                 }
             }
-
-            webSocket("/ws/torrents/observe") { observeTorrents() }
-            webSocket("/ws/torrents/global") { observeGlobal() }
         }
-    }
-
-    private suspend fun RoutingContext.getTorrents() {
-        val response = try {
-            qbtClient.getTorrents()
-        } catch (_: Exception) {
-            emptyList()
-        }
-        call.respond(response)
     }
 
     private suspend fun RoutingContext.addTorrent() {
-        val session = checkNotNull(call.principal<UserSession>())
-        val description = runCatching { call.receive<TorrentDescription2?>() }
-            .getOrNull() ?: return call.respond(UnprocessableEntity)
-        try {
-            qbtClient.getTorrentProperties(description.hash)
-        } catch (e: ResponseException) {
-            if (e.response.status == NotFound) {
-                return call.respond(Conflict)
-            } else {
-                throw e
-            }
-        }
-        qbtClient.addTorrent {
-            urls.add(description.magnetUrl)
-            savepath = "/downloads"
-            sequentialDownload = true
-            firstLastPiecePriority = true
-        }
-        call.respond(OK)
-
-        /*val movieId = call.parameters["movieId"] ?: return@post
-        val downloadId = ObjectId.get().toString()
-        mediaLinkDao.insertLink(
-            MediaReferenceDb.fromRefModel(
-                DownloadMediaReference(
-                    id = downloadId,
-                    metadataId = movieId,
-                    hash = description.hash,
-                    added = Instant.now().toEpochMilli(),
-                    fileIndex = null,
-                    filePath = null,
-                    mediaKind = MediaKind.MOVIE,
-                )
-            )
-        )
-        qbClient.torrentFlow(description.hash)
-            .dropWhile { it.state == Torrent.State.META_DL }
-            .mapNotNull { torrent ->
-                qbClient.getTorrentFiles(torrent.hash)
-                    .filter(videoFile)
-                    .maxByOrNull(TorrentFile::size)
-                    ?.run { this to torrent }
-            }
-            .take(1)
-            .onEach { // (file, torrent) ->
-                // TODO: Update download reference details
-                /*val download = mediaLinks.findOneById(downloadId) as DownloadMediaReference
-                mediaLinks.updateOneById(
-                    downloadId,
-                    download.copy(
-                        fileIndex = file.id,
-                        filePath = "${torrent.savePath}/${file.name}"
-                    )
-                )*/
-            }
-            .launchIn(application)*/
-    }
-
-    private suspend fun RoutingContext.getGlobal() {
-        try {
-            call.respond(qbtClient.getGlobalTransferInfo())
-        } catch (_: QBittorrentException) {
-            call.respond(EmptyContent)
-        }
-    }
-
-    private suspend fun RoutingContext.getTorrentFiles() {
-        val hash = call.parameters["hash"]!!
-        call.respond(qbtClient.getTorrentFiles(hash))
-    }
-
-    private suspend fun RoutingContext.getPauseTorrent() {
-        val hash = call.parameters["hash"]!!
-        qbtClient.pauseTorrents(listOf(hash))
-        call.respond(OK)
-    }
-
-    private suspend fun RoutingContext.getResumeTorrent() {
-        val hash = call.parameters["hash"]!!
-        qbtClient.resumeTorrents(listOf(hash))
-        call.respond(OK)
+        val body = runCatching { call.receive<AddTorrentBody>() }.getOrNull() ?: return call.respond(UnprocessableEntity)
+        change { torrents.add(body.magnetUrl) }
     }
 
     private suspend fun RoutingContext.deleteTorrent() {
-        val hash = call.parameters["hash"]!!
-        val deleteFiles = call.request.queryParameters["deleteFiles"]!!.toBoolean()
-        qbtClient.deleteTorrents(listOf(hash), deleteFiles = deleteFiles)
-        mediaLinkDao.deleteDownloadByHash(hash)
-        call.respond(OK)
+        val deleteFiles = when (val value = call.request.queryParameters["deleteFiles"]) {
+            null -> false
+            else -> value.toBooleanStrictOrNull() ?: return call.respond(UnprocessableEntity)
+        }
+        change { torrents.delete(hash(), deleteFiles) }
     }
 
-    @OptIn(DelicateCoroutinesApi::class)
-    private suspend fun DefaultWebSocketServerSession.observeTorrents() =
-        withUserSession { session ->
-            check(Permission.check(Permission.ManageTorrents, session.permissions))
-            qbtClient
-                .observeMainData()
-                .takeWhile { !outgoing.isClosedForSend }
-                .collect { data ->
-                    val changed = data.torrents.keys
-                    val removed = data.torrentsRemoved
-                    if (changed.isNotEmpty() || removed.isNotEmpty()) {
-                        val listText = (changed + removed)
-                            .distinct()
-                            .joinToString(",")
-                        send(Frame.Text(listText))
-                    }
-                }
-        }
+    private fun RoutingContext.hash(): String = call.parameters["hash"]!!
 
-    @OptIn(DelicateCoroutinesApi::class)
-    private suspend fun DefaultWebSocketServerSession.observeGlobal() =
-        withUserSession { session ->
-            check(Permission.check(Permission.ManageTorrents, session.permissions))
-            qbtClient
-                .observeMainData()
-                .takeWhile { !outgoing.isClosedForSend }
-                .collect { data ->
-                    outgoing.send(Frame.Text(json.encodeToString(data.serverState)))
-                }
-        }
-
-    private val videoExtensions = listOf(".mp4", ".avi", ".mkv")
-    private val videoFile = { torrentFile: TorrentFile ->
-        torrentFile.name.run {
-            videoExtensions.any { endsWith(it) } && !contains("sample", true)
+    private suspend fun RoutingContext.change(request: suspend () -> Unit) {
+        answer {
+            request()
+            NoContent
         }
     }
+
+    private suspend inline fun <reified T : Any> RoutingContext.answer(request: () -> T) {
+        val result = try {
+            request()
+        } catch (e: TorrentException) {
+            return call.respond(e.problem.status, TorrentError(e.problem))
+        }
+        call.respond(result)
+    }
+
+    private val TorrentProblem.status: HttpStatusCode
+        get() = when (this) {
+            TorrentProblem.NOT_CONFIGURED,
+            TorrentProblem.UNREACHABLE,
+            TorrentProblem.LOGIN_REFUSED,
+            TorrentProblem.UNEXPECTED_ANSWER,
+            -> ServiceUnavailable
+
+            TorrentProblem.INVALID_MAGNET_LINK -> UnprocessableEntity
+
+            TorrentProblem.ALREADY_ADDED -> Conflict
+
+            TorrentProblem.NOT_FOUND -> NotFound
+        }
 }

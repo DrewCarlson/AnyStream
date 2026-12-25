@@ -2,7 +2,7 @@
 
 *[qBittorrent](https://www.qbittorrent.org/) is a free and reliable P2P BitTorrent client.*
 
-AnyStream can communicate with qBittorrent to manage importing and organizing new media into your library.
+AnyStream can show and manage the downloads of qBittorrent, version 5.0 or newer.
 
 ???+ warning
 
@@ -30,8 +30,14 @@ qbittorrent:
   password: adminadmin
 ```
 
-If qBittorrent credentials are not configured, the torrent management features are disabled,
-and the page **Downloads** of the web client only tells that no torrent client is set up.
+Restart AnyStream after changing them. The page **Downloads** of the web client tells when:
+
+- **No torrent client is set up**, as there is no URL in the configuration.
+- **qBittorrent can't be reached**. AnyStream has to be able to open the URL, which is `http://qbittorrent:9090` rather
+  than `http://localhost:9090` when both run in Docker.
+- **qBittorrent refused the login**. The username or password is wrong. After several failed logins qBittorrent blocks
+  the server for a while, restart qBittorrent to end that. Select **Try again** once the login is right.
+- **qBittorrent didn't answer as expected**. It is older than 5.0, or something else uses the URL.
 
 ## Setting Up qBittorrent
 
@@ -57,8 +63,26 @@ built-in VPN support.
 
 Once connected, users with the permission **Manage downloads** can:
 
-- View all torrents with their progress and speed
+- View all torrents with their progress and speed, and the files of each one
+- Add torrents with a magnet link
 - Pause and resume torrents
-- Remove torrents, their downloaded files stay on the server
+- Remove torrents. Their downloaded files stay on the server, unless you select **Delete the files from the disk**
 
 Torrent management is available under **Downloads** in the menu of the web client.
+
+## Adding Downloads to Your Library
+
+AnyStream doesn't choose a folder, so new torrents are saved in the default folder of qBittorrent and follow its other
+settings. Finished downloads appear in your library when they are in one of
+[its folders](2-library-management.md), which AnyStream watches and scans.
+
+1. Give AnyStream and qBittorrent access to the same media folder. With Docker, mount it into both containers, as
+   in the [example](installation/docker.md) where it is `/app/media` for AnyStream and `/content` for qBittorrent.
+2. In qBittorrent, open Tools > Preferences > Downloads and set the **Default Save Path** to a folder outside of your
+   libraries, or enable **Keep incomplete torrents in** with such a folder. AnyStream could add unfinished files otherwise.
+3. Let finished downloads end up in the folder of a library. Create a category for each library, with the folder of the
+   library as its save path, and set **Default Torrent Management Mode** to **Automatic**. Then choose the category of a
+   download in qBittorrent. You can also move the files yourself.
+
+Files have to be named as described in [Library Management](2-library-management.md) to be recognized. When a file is
+moved out of the folder of qBittorrent without telling it, the torrent can't be shared any more.

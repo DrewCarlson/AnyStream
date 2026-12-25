@@ -19,8 +19,6 @@ dependencies {
     implementation(libsServer.jaffree)
 
     implementation(libsServer.pdfbox)
-    implementation(libsServer.qbittorrent.client)
-    implementation(libsServer.torrentSearch)
     testImplementation(projects.server.dbModels.testing)
     testImplementation(libsCommon.ktor.server.tests)
     testImplementation(libsServer.jdbc.sqlite)

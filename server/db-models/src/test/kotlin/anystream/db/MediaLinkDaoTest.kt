@@ -55,7 +55,6 @@ class MediaLinkDaoTest :
             mediaKind: MediaKind = MediaKind.MOVIE,
             metadataId: MetadataId? = null,
             rootMetadataId: MetadataId? = null,
-            hash: String? = null,
         ): MediaLink {
             val now = Clock.System.now()
             return MediaLink(
@@ -69,7 +68,7 @@ class MediaLinkDaoTest :
                 updatedAt = now,
                 metadataId = metadataId,
                 rootMetadataId = rootMetadataId,
-                hash = hash,
+                hash = null,
             )
         }
 
@@ -454,17 +453,6 @@ class MediaLinkDaoTest :
 
             mediaLinkDao.deleteByRootMetadataId(metadata.id)
             mediaLinkDao.all().shouldBeEmpty()
-        }
-
-        test("deleteDownloadByHash") {
-            val dirId = setupLibraryAndDirectory()
-            val link = createMediaLink(dirId, hash = "abc123")
-            mediaLinkDao.insertLink(link)
-
-            mediaLinkDao.deleteDownloadByHash("abc123").shouldBeTrue()
-            mediaLinkDao.findById(link.id).shouldBeNull()
-
-            mediaLinkDao.deleteDownloadByHash("nonexistent").shouldBeFalse()
         }
 
         fun createStreamEncoding(
