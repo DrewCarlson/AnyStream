@@ -345,7 +345,7 @@ class StreamServiceTest :
 
         suspend fun StreamService.firstSegment(session: PlayerSession) = getFilePathForSegment(linkId, session.token, "link-50.ts")
 
-        fun FakeEncoder.running() = runs.count { !it.isKilled }
+        fun FakeEncoder.running() = runs.count { !it.isKilled && !it.isDone }
 
         test("closing the previous player does not stop a stream that is starting") {
             val encoder = FakeEncoder(autoFinish = false)
