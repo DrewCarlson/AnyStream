@@ -18,12 +18,16 @@
 package anystream.metadata.core
 
 import anystream.db.TagsDao
+import anystream.db.TestLibrary
 import anystream.db.bindFileSystem
 import anystream.db.bindTestDatabase
+import anystream.db.tables.references.METADATA_CREDIT
 import anystream.db.tables.references.TAG
+import anystream.models.CreditType
 import anystream.models.TagId
 import anystream.models.TagType
 import anystream.models.api.MAX_IMAGE_BYTES
+import anystream.util.RemovedFiles
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.nulls.shouldBeNull
@@ -38,16 +42,24 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import java.io.IOException
+import java.nio.file.attribute.FileTime
+import kotlin.io.path.exists
 import kotlin.io.path.listDirectoryEntries
 import kotlin.io.path.readBytes
+import kotlin.io.path.setLastModifiedTime
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.days
 
 class PersonImageStoreTest :
     FunSpec({
         val db by bindTestDatabase()
         val fs by bindFileSystem()
 
-        suspend fun person(url: String?): TagId {
-            val id = TagsDao(db).insertTag("Actor", TagType.PERSON, 42)
+        suspend fun person(
+            url: String?,
+            tmdbId: Int = 42,
+        ): TagId {
+            val id = TagsDao(db).insertTag("Actor", TagType.PERSON, tmdbId)
             db
                 .update(TAG)
                 .set(TAG.PROFILE_IMAGE_URL, url)
@@ -133,6 +145,43 @@ class PersonImageStoreTest :
                 val store = PersonImageStore(fs.getPath("/data"), db, client)
                 repeat(2) { store.get(id).shouldBeNull() }
                 requests shouldBe 2
+            } finally {
+                client.close()
+            }
+        }
+
+        test("portraits of people without titles are deleted, and loaded again when they are needed") {
+            val client = HttpClient(MockEngine { respond("portrait", headers = headersOf("Content-Type", "image/jpeg")) })
+            try {
+                val store = PersonImageStore(fs.getPath("/data"), db, client)
+                val movie = TestLibrary(db).addMovie("movie")
+                val credited = person("https://images/one.jpg")
+                val changed = person("https://images/two.jpg", tmdbId = 43)
+                val uncredited = person("https://images/three.jpg", tmdbId = 44)
+                listOf(credited, changed).forEach { person ->
+                    db
+                        .insertInto(METADATA_CREDIT)
+                        .set(METADATA_CREDIT.PERSON_ID, person)
+                        .set(METADATA_CREDIT.METADATA_ID, movie)
+                        .set(METADATA_CREDIT.TYPE, CreditType.CAST)
+                        .execute()
+                }
+                val pictures = listOf(credited, changed, uncredited).map { id ->
+                    store.get(id).shouldNotBeNull().apply {
+                        setLastModifiedTime(FileTime.fromMillis((Clock.System.now() - 2.days).toEpochMilliseconds()))
+                    }
+                }
+                db
+                    .update(TAG)
+                    .set(TAG.PROFILE_IMAGE_URL, "https://images/new.jpg")
+                    .where(TAG.ID.eq(changed))
+                    .execute()
+
+                store.removeUnused(Clock.System.now() - 3.days, allowsMany = false) shouldBe RemovedFiles()
+                store.removeUnused(Clock.System.now() - 1.days, allowsMany = false) shouldBe RemovedFiles(2, 16)
+                pictures.map { it.exists() } shouldBe listOf(true, false, false)
+                pictures.last().parent.exists() shouldBe false
+                store.get(uncredited) shouldBe pictures.last()
             } finally {
                 client.close()
             }

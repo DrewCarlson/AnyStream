@@ -19,11 +19,17 @@ package anystream.jobs
 
 import anystream.di.DATA_PATH
 import anystream.di.ServerScope
+import anystream.metadata.core.findBucketedFolders
 import anystream.metadata.core.pathBucketFor
 import anystream.models.MediaLinkId
+import anystream.util.RemovedFiles
+import anystream.util.StoredFiles
+import anystream.util.listFiles
+import anystream.util.removeUnusedFiles
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.Named
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.sync.Mutex
 import java.nio.file.Path
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.io.path.createDirectories
@@ -36,6 +42,14 @@ import kotlin.io.path.listDirectoryEntries
 import kotlin.io.path.name
 import kotlin.io.path.readText
 import kotlin.io.path.writeText
+import kotlin.time.Instant
+
+private const val PICTURES_NAME = "index-sd.bif"
+private const val VERSION_NAME = "version"
+
+/** What a crash leaves behind while the pictures are created. */
+private const val UNFINISHED_NAME = "$PICTURES_NAME.frames"
+private val UNFINISHED_FILE_NAME = Regex("\\d{6}\\.jpg|[a-z0-9_]+\\.cube")
 
 /** Keeps the pictures for seeking, and which version of a video they were made from. */
 @SingleIn(ServerScope::class)
@@ -54,9 +68,9 @@ class PreviewStore(
             .resolve(id.value)
 
     /** The BIF file, which doesn't have to exist. */
-    fun file(id: MediaLinkId): Path = directory(id).resolve("index-sd.bif")
+    fun file(id: MediaLinkId): Path = directory(id).resolve(PICTURES_NAME)
 
-    private fun versionFile(id: MediaLinkId): Path = directory(id).resolve("version")
+    private fun versionFile(id: MediaLinkId): Path = directory(id).resolve(VERSION_NAME)
 
     /** Whether there are pictures of this [version] of the video. */
     fun hasPreviews(
@@ -111,5 +125,25 @@ class PreviewStore(
         if (directory.parent?.parent != dataPath.resolve("previews").normalize()) return
         versions.remove(id)
         directory.deleteRecursively()
+    }
+
+    /**
+     * Deletes the files of videos that [findExisting] doesn't return.
+     *
+     * @see removeUnusedFiles
+     */
+    suspend fun removeUnused(
+        olderThan: Instant,
+        allowsMany: Boolean,
+        findExisting: suspend (List<MediaLinkId>) -> Set<MediaLinkId>,
+    ): RemovedFiles {
+        // Nothing is written for videos that are gone.
+        val mutex = Mutex()
+        val stored = dataPath.resolve("previews").findBucketedFolders().mapNotNull { folder ->
+            val files = folder.listFiles().filter { it.name == PICTURES_NAME || it.name == VERSION_NAME } +
+                folder.resolve(UNFINISHED_NAME).listFiles().filter { UNFINISHED_FILE_NAME.matches(it.name) }
+            if (files.isEmpty()) null else StoredFiles(MediaLinkId(folder.name), folder, files)
+        }
+        return removeUnusedFiles(stored, olderThan, allowsMany, mutex = { mutex }, findUsed = findExisting)
     }
 }

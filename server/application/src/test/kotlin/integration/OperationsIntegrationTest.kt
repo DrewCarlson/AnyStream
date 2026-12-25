@@ -211,14 +211,14 @@ class OperationsIntegrationTest :
                 // The clock was wrong once.
                 folder.resolve("anystream_9000-02-03_04-05-06_scheduled.db").writeText("")
                 folder.resolve("copied.db").writeText("")
-                health().message shouldBe "There is no backup yet"
+                health().message shouldBe "No backups yet"
 
                 val permissions = folder.getPosixFilePermissions()
                 folder.setPosixFilePermissions(PosixFilePermissions.fromString("r-xr-xr-x"))
                 try {
                     client.post(BACKUPS) { withSession(admin) }.run {
                         status shouldBe HttpStatusCode.UnprocessableEntity
-                        bodyAsText() shouldContain "can't be written"
+                        bodyAsText() shouldContain "Couldn't write"
                     }
                     client.delete("$BACKUPS/copied.db") { withSession(admin) }.status shouldBe HttpStatusCode.UnprocessableEntity
                     runTask()
@@ -239,7 +239,8 @@ class OperationsIntegrationTest :
                 val admin = signupAdmin()
 
                 suspend fun tasks() = client.get("/api/admin/tasks") { withSession(admin) }.body<List<ServerTask>>().associateBy { it.id }
-                tasks().keys shouldBe setOf("backup", "libraries", "metadata", "subtitles", "markers", "previews", "loudness", "podcasts")
+                tasks().keys shouldBe
+                    setOf("backup", "libraries", "metadata", "subtitles", "markers", "previews", "loudness", "podcasts", "unused-files")
                 tasks().getValue("backup").run {
                     lastStartedAt.shouldBeNull()
                     nextStartAt.shouldNotBeNull()

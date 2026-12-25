@@ -27,6 +27,9 @@ import anystream.metadata.core.api.ProviderId
 import anystream.metadata.core.api.ProviderImageBytes
 import anystream.models.ImageType
 import anystream.models.MetadataId
+import anystream.util.RemovedFiles
+import anystream.util.StoredFiles
+import anystream.util.removeUnusedFiles
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.Named
 import dev.zacsweers.metro.SingleIn
@@ -46,7 +49,11 @@ import kotlin.io.path.createParentDirectories
 import kotlin.io.path.deleteIfExists
 import kotlin.io.path.exists
 import kotlin.io.path.fileSize
+import kotlin.io.path.name
 import kotlin.io.path.writeBytes
+import kotlin.time.Instant
+
+private val IMAGE_FOLDERS = ImageType.entries.map { it.name.lowercase() }
 
 /** Pictures that a user uploaded, or chose from those of a provider. They are only shown while they are chosen. */
 val USER_IMAGE = ProviderId("user")
@@ -81,6 +88,12 @@ class MetadataImageStore(
     private val dataPath: Path,
     private val db: DSLContext,
 ) {
+    private data class PictureKey(
+        val metadataId: String,
+        val folder: String,
+        val hash: String,
+    )
+
     private val logger = LoggerFactory.getLogger(this::class.java)
 
     /** A picture must not be deleted while the same one is saved or chosen. */
@@ -269,6 +282,35 @@ class MetadataImageStore(
                     .where(isImage)
                     .executeAsync()
                     .await()
+            }
+        }
+
+    /**
+     * Deletes the files of pictures that aren't in the database, also those of titles that still exist.
+     *
+     * @see removeUnusedFiles
+     */
+    suspend fun removeUnused(
+        olderThan: Instant,
+        allowsMany: Boolean,
+    ): RemovedFiles =
+        removeUnusedFiles(findStoredFiles(), olderThan, allowsMany, mutex = { fileMutex }) { keys ->
+            db
+                .select(METADATA_IMAGE.METADATA_ID, METADATA_IMAGE.IMAGE_TYPE, METADATA_IMAGE.CONTENT_HASH)
+                .from(METADATA_IMAGE)
+                .where(METADATA_IMAGE.METADATA_ID.`in`(keys.map { MetadataId(it.metadataId) }.distinct()))
+                .fetchAsync()
+                .await()
+                .map { PictureKey(it.value1()!!.value, it.value2()!!.lowercase(), it.value3()!!) }
+                .toSet()
+        }
+
+    private fun findStoredFiles(): Sequence<StoredFiles<PictureKey>> =
+        dataPath.resolve("metadata").findBucketedFolders().flatMap { folder ->
+            IMAGE_FOLDERS.flatMap { type ->
+                folder.resolve(type).findPicturesByHash().map { (hash, files) ->
+                    StoredFiles(PictureKey(folder.name, type, hash), folder, files)
+                }
             }
         }
 

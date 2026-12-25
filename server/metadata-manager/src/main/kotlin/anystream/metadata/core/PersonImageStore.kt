@@ -18,6 +18,7 @@
 package anystream.metadata.core
 
 import anystream.commands.WorkerOutcome
+import anystream.db.tables.references.METADATA_CREDIT
 import anystream.db.tables.references.TAG
 import anystream.di.DATA_PATH
 import anystream.di.ServerScope
@@ -25,6 +26,9 @@ import anystream.metadata.core.api.ProviderImageSource
 import anystream.models.ImageType
 import anystream.models.TagId
 import anystream.models.TagType
+import anystream.util.RemovedFiles
+import anystream.util.StoredFiles
+import anystream.util.removeUnusedFiles
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.Named
 import dev.zacsweers.metro.SingleIn
@@ -35,11 +39,13 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.jooq.DSLContext
+import org.jooq.impl.DSL
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import kotlin.io.path.*
+import kotlin.time.Instant
 
 @SingleIn(ServerScope::class)
 @Inject
@@ -48,10 +54,17 @@ class PersonImageStore(
     private val db: DSLContext,
     private val httpClient: HttpClient,
 ) {
+    private data class PictureKey(
+        val personId: String,
+        val hash: String,
+    )
+
     private val locks = Array(32) { Mutex() }
 
+    private fun lockFor(personId: TagId): Mutex = locks[(personId.hashCode() ushr 1) % locks.size]
+
     suspend fun get(personId: TagId): Path? =
-        locks[(personId.hashCode() ushr 1) % locks.size].withLock {
+        lockFor(personId).withLock {
             val url = db
                 .select(TAG.PROFILE_IMAGE_URL)
                 .from(TAG)
@@ -85,5 +98,35 @@ class PersonImageStore(
                     temporary.deleteIfExists()
                 }
             }
+        }
+
+    /**
+     * Deletes the pictures of people that no title has, and of old addresses. They are loaded again when somebody
+     * wants to see them.
+     *
+     * @see removeUnusedFiles
+     */
+    suspend fun removeUnused(
+        olderThan: Instant,
+        allowsMany: Boolean,
+    ): RemovedFiles =
+        removeUnusedFiles(findStoredFiles(), olderThan, allowsMany, mutex = { lockFor(TagId(it.personId)) }) { keys ->
+            db
+                .select(TAG.ID, TAG.PROFILE_IMAGE_URL)
+                .from(TAG)
+                .where(
+                    TAG.ID.`in`(keys.map { TagId(it.personId) }.distinct()),
+                    TAG.TYPE.eq(TagType.PERSON),
+                    TAG.PROFILE_IMAGE_URL.isNotNull,
+                    DSL.exists(DSL.selectOne().from(METADATA_CREDIT).where(METADATA_CREDIT.PERSON_ID.eq(TAG.ID))),
+                ).fetchAsync()
+                .await()
+                .map { PictureKey(it.value1()!!.value, MetadataImageStore.sha256Hex(it.value2()!!.toByteArray())) }
+                .toSet()
+        }
+
+    private fun findStoredFiles(): Sequence<StoredFiles<PictureKey>> =
+        dataPath.resolve("people").findBucketedFolders().flatMap { folder ->
+            folder.findPicturesByHash().map { (hash, files) -> StoredFiles(PictureKey(folder.name, hash), folder, files) }
         }
 }

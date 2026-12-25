@@ -161,7 +161,7 @@ class DownloadConversions(
             order.problem != null -> DownloadConversion(State.FAILED, problem = order.problem)
             order.sizeBytes != null -> DownloadConversion(State.READY, progress = 1f, size = order.sizeBytes)
             running != null -> DownloadConversion(State.RUNNING, progress = running.progress, problem = running.obstacle)
-            else -> DownloadConversion(State.QUEUED, problem = "Waits for space on the server".takeIf { order.id in lackingSpace })
+            else -> DownloadConversion(State.QUEUED, problem = "Waiting for free space on the server".takeIf { order.id in lackingSpace })
         }
     }
 
@@ -248,7 +248,7 @@ class DownloadConversions(
     ) {
         // A disconnected disk can come back.
         val fileVersion = file.readVersion() ?: return
-        if (fileVersion != order.fileVersion) return dao.markFailed(order.id, "The original was replaced")
+        if (fileVersion != order.fileVersion) return dao.markFailed(order.id, "The original file was replaced")
         try {
             val conversion = encoder.plan(file, order.quality)
             val prepared = conversion?.let { findPrepared(order, it.maxBytes) }
@@ -326,7 +326,7 @@ class DownloadConversions(
     ): Boolean {
         val maxBytes = fetchMaxBytes()
         if (maxBytes != null && neededBytes > maxBytes) {
-            throw PreparedVersionException("It needs up to ${neededBytes.toGb()} GB, more than all downloads may use on the server")
+            throw PreparedVersionException("This download needs up to ${neededBytes.toGb()} GB, over the server's limit")
         }
         while (true) {
             val obstacle = findObstacle()
@@ -339,7 +339,7 @@ class DownloadConversions(
         return hasSpace
     }
 
-    private fun findObstacle(): String? = if (work.isProcessorNeeded) "Waits while somebody watches a video that is converted" else null
+    private fun findObstacle(): String? = if (work.isProcessorNeeded) "Waiting for a stream to finish transcoding" else null
 
     private suspend fun hasSpace(
         neededBytes: Long,

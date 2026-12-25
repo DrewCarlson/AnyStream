@@ -29,6 +29,7 @@ import anystream.models.ImageType
 import anystream.models.MediaKind
 import anystream.models.MediaType
 import anystream.models.MetadataId
+import anystream.util.RemovedFiles
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
@@ -36,10 +37,17 @@ import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.types.shouldBeInstanceOf
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.future.await
+import java.nio.file.Path
+import java.nio.file.attribute.FileTime
+import kotlin.io.path.createDirectories
 import kotlin.io.path.deleteExisting
 import kotlin.io.path.exists
+import kotlin.io.path.nameWithoutExtension
 import kotlin.io.path.readBytes
+import kotlin.io.path.setLastModifiedTime
+import kotlin.io.path.writeText
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.days
 
 class MetadataImageStoreTest :
     FunSpec({
@@ -239,5 +247,58 @@ class MetadataImageStoreTest :
             store.removeLocal(image)
             store.get(id, ImageType.POSTER).shouldNotBeNull().source shouldBe USER_IMAGE
             store.findLocal("/movies/a") shouldBe emptyList()
+        }
+
+        test("files of deleted titles and pictures are removed, others stay") {
+            val kept = MetadataId("000000000000000000000001")
+            val deleted = MetadataId("000000000000000000000002")
+            listOf(kept, deleted).forEach { seedMetadata(it) }
+
+            fun Path.makeOld() = setLastModifiedTime(FileTime.fromMillis((Clock.System.now() - 2.days).toEpochMilliseconds()))
+
+            suspend fun save(
+                id: MetadataId,
+                content: String,
+                source: ProviderId = ProviderId("wire"),
+            ): Path =
+                store
+                    .save(id, ImageType.POSTER, ProviderImageBytes(content.toByteArray(), "image/jpeg"), source, null)
+                    .shouldBeInstanceOf<WorkerOutcome.Success<Path>>()
+                    .value
+                    .apply { makeOld() }
+
+            fun Path.addSibling(name: String): Path =
+                resolveSibling(name).apply {
+                    writeText("12")
+                    makeOld()
+                }
+
+            suspend fun removeUnused() = store.removeUnused(Clock.System.now() - 1.days, allowsMany = false)
+
+            val shown = save(kept, "shown")
+            val scaled = shown.addSibling("${shown.nameWithoutExtension}-300.jpg")
+            val uploaded = save(kept, "uploaded", USER_IMAGE)
+            val forgotten = save(kept, "forgotten")
+            val unfinished = shown.addSibling("${shown.nameWithoutExtension}123.tmp")
+            val unknown = shown.addSibling("notes.jpg")
+            val old = save(deleted, "old")
+            val oldScaled = old.addSibling("${old.nameWithoutExtension}-180.png")
+            db
+                .deleteFrom(METADATA_IMAGE)
+                .where(METADATA_IMAGE.CONTENT_HASH.eq(forgotten.nameWithoutExtension))
+                .execute()
+            db.deleteFrom(METADATA).where(METADATA.ID.eq(deleted)).execute()
+            val recent = forgotten.resolveSibling("${"a".repeat(64)}.jpg").apply { writeText("recent") }
+            // Not in the folder where the server would look for it.
+            val misplaced = fs.getPath("/data/metadata/zz/$deleted/poster/${old.fileName}").apply {
+                parent.createDirectories()
+                writeText("misplaced")
+                makeOld()
+            }
+
+            removeUnused() shouldBe RemovedFiles(4, "forgotten".length + 2L + "old".length + 2L)
+            listOf(forgotten, unfinished, old, oldScaled, old.parent.parent).filter { it.exists() } shouldBe emptyList()
+            listOf(shown, scaled, uploaded, unknown, recent, misplaced).filterNot { it.exists() } shouldBe emptyList()
+            removeUnused() shouldBe RemovedFiles()
         }
     })

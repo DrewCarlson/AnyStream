@@ -69,6 +69,7 @@ class ServerTasks(
     private val subtitleDownloader: SubtitleDownloader,
     private val plugins: Plugins,
     private val podcasts: Podcasts,
+    private val unusedFiles: UnusedFiles,
 ) {
     private val start = TimeSource.Monotonic.markNow()
 
@@ -76,7 +77,7 @@ class ServerTasks(
         ScheduledTask(
             id = "backup",
             name = "Back up the database",
-            description = "Saves users, settings, titles and what was watched. The oldest automatic backups are deleted.",
+            description = "Backs up users, settings, metadata, and watch history. Deletes the oldest automatic backups.",
             findWait = { sinceLastStart ->
                 val interval = settings.getDuration("backups.interval", DEFAULT_BACKUP_INTERVAL)
                 val sinceLastBackup = backups.findLastScheduled()?.let { Clock.System.now() - it }
@@ -88,21 +89,20 @@ class ServerTasks(
         backup,
         ScheduledTask(
             id = "libraries",
-            name = "Check the libraries",
-            description = "Scans libraries that are due or whose disk is back, and removes files that are missing for a long time. " +
-                "Scans all libraries when you start it.",
+            name = "Scan libraries",
+            description = "Finds new and changed files, and removes files that have been missing for a long time.",
             findWait = { sinceLastStart -> sinceLastStart?.let { 1.hours - it } ?: ZERO },
         ) { isRequested -> libraryMaintenance.tick(scansAll = isRequested) },
         ScheduledTask(
             id = "metadata",
             name = "Refresh metadata",
-            description = "Looks for titles whose descriptions, ratings and pictures are old.",
+            description = "Updates outdated descriptions, ratings, and artwork.",
             findWait = { sinceLastStart -> sinceLastStart?.let { 1.minutes - it } ?: ZERO },
         ) { refreshScheduler.tick() },
         ScheduledTask(
             id = "subtitles",
             name = "Download subtitles",
-            description = "Finds missing subtitles for new videos in the languages that are chosen in Settings > Integrations.",
+            description = "Finds missing subtitles for new videos in the languages chosen in Settings > Integrations.",
             findWait = { sinceLastStart ->
                 // Files of removed videos are always cleaned up.
                 val interval = if (subtitleDownloader.isEnabled()) 1.hours else 24.hours
@@ -112,10 +112,15 @@ class ServerTasks(
         ScheduledTask(
             id = "podcasts",
             name = "Check for new podcast episodes",
-            description = "Reads the feeds that users have subscribed to. Those that don't answer are asked less often, " +
-                "unless you start it.",
+            description = "Looks for new episodes of the podcasts that users subscribe to.",
             findWait = { sinceLastStart -> sinceLastStart?.let { 1.hours - it } ?: (2.minutes - start.elapsedNow()) },
         ) { isRequested -> podcasts.refresh(all = isRequested) },
+        ScheduledTask(
+            id = "unused-files",
+            name = "Delete unused files",
+            description = "Deletes stored artwork, preview thumbnails, and subtitles of removed titles. Your media files aren't affected.",
+            findWait = { sinceLastStart -> sinceLastStart?.let { 24.hours - it } ?: (30.minutes - start.elapsedNow()) },
+        ) { isRequested -> unusedFiles.remove(isRequested) },
     )
 
     /** Why the last automatic backup failed. */
@@ -134,8 +139,8 @@ class ServerTasks(
         val file = markerScheduler.currentFile
         return ServerTask(
             id = "markers",
-            name = "Find intros and credits",
-            description = "Works on one video after the other when no stream needs the processor.",
+            name = "Detect intros and credits",
+            description = "Finds what can be skipped. Runs when no stream is transcoding.",
             isRunning = file != null,
             canStart = false,
             detail = file?.let { File(it).name },
@@ -147,8 +152,8 @@ class ServerTasks(
         val current = previewActivity.snapshot()
         return ServerTask(
             id = "previews",
-            name = "Create pictures for seeking",
-            description = "Works on one video after the other when no stream needs the processor.",
+            name = "Create preview thumbnails",
+            description = "Creates the images shown when you seek. Runs when no stream is transcoding.",
             isRunning = current.isNotEmpty(),
             canStart = false,
             detail = current.firstOrNull()?.fileName,
@@ -160,8 +165,8 @@ class ServerTasks(
         val file = loudnessScheduler.currentFile
         return ServerTask(
             id = "loudness",
-            name = "Measure the loudness of music",
-            description = "Works on one track after the other when no stream needs the processor.",
+            name = "Analyze music loudness",
+            description = "Keeps the volume even between tracks. Runs when no stream is transcoding.",
             isRunning = file != null,
             canStart = false,
             detail = file?.let { File(it).name },

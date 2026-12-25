@@ -259,7 +259,9 @@ class DownloadConversionsTest :
                 conversions.order(user, "first", video, versionOf(video), quality)
                 conversions.awaitState("first", State.READY)
                 conversions.order(user, "second", video, versionOf(video), quality)
-                eventually(5.seconds) { conversions.awaitState("second", State.QUEUED).problem shouldBe "Waits for space on the server" }
+                eventually(5.seconds) {
+                    conversions.awaitState("second", State.QUEUED).problem shouldBe "Waiting for free space on the server"
+                }
                 // Another one that fits doesn't have to wait for it.
                 conversions.order(user, "small", video, versionOf(video), smallQuality)
                 conversions.awaitState("small", State.READY)

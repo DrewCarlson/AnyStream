@@ -223,8 +223,8 @@ class DatabaseBackups(
             save(BackupReason.BEFORE_UPDATE)
         } catch (e: Exception) {
             throw IOException(
-                "The database must be updated, but it can't be saved in $folder before. Nothing was changed, " +
-                    "so the previous version of AnyStream still works. The reason is: $e",
+                "The database needs an update, but it couldn't be backed up to $folder first. Nothing was changed, " +
+                    "so the previous version of AnyStream still works. Cause: $e",
                 e,
             )
         }
@@ -245,7 +245,7 @@ class DatabaseBackups(
         val isMerged = database.exists() && try {
             val backup = save(BackupReason.BEFORE_RESTORE)
             prune(BackupReason.BEFORE_RESTORE, KEPT_AUTOMATIC, except = backup.name)
-            if (!mergeDatabaseLog(database)) throw IOException("The database is used by another program.")
+            if (!mergeDatabaseLog(database)) throw IOException("Another program is using the database.")
             true
         } catch (e: UnusableDatabaseException) {
             logger.warn("The database can't be saved before it is replaced", e)
@@ -273,7 +273,7 @@ class DatabaseBackups(
             .map { folder.resolve(backupName(it, reason)) }
             .first { !it.exists() }
         file.moveTo(target, ATOMIC_MOVE)
-        return target.toBackup() ?: throw IOException("The backup $target is gone.")
+        return target.toBackup() ?: throw IOException("The backup $target no longer exists.")
     }
 
     /** @param except the one that was just made. With a wrong clock it can seem to be the oldest. */
@@ -294,7 +294,7 @@ class DatabaseBackups(
         folder: Path,
         size: Long,
     ) {
-        if (folder.fileStore().usableSpace < size * 5 / 4) throw IOException("There is not enough space in $folder.")
+        if (folder.fileStore().usableSpace < size * 5 / 4) throw IOException("There isn't enough free space in $folder.")
     }
 
     private fun list(): List<DatabaseBackup> =

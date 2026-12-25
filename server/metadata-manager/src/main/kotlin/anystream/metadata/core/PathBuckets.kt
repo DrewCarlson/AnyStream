@@ -17,6 +17,10 @@
  */
 package anystream.metadata.core
 
+import anystream.util.listFolders
+import java.nio.file.Path
+import kotlin.io.path.name
+
 /**
  * Compute a 2-hex-char bucket for the given id, used as a directory shard
  * to keep large `metadata/` and `previews/` parent directories from
@@ -40,6 +44,10 @@ fun pathBucketFor(id: String): String {
     val cleaned = id.lowercase()
     return if (cleaned.length >= 2) cleaned.takeLast(2) else FALLBACK_BUCKET
 }
+
+/** The folders of ids in this one, without those that aren't in their bucket. */
+fun Path.findBucketedFolders(): Sequence<Path> =
+    listFolders().asSequence().flatMap { bucket -> bucket.listFolders().filter { pathBucketFor(it.name) == bucket.name } }
 
 /** Two hex chars; matches the shape of a real ObjectId-derived bucket. */
 private const val FALLBACK_BUCKET = "00"

@@ -17,14 +17,23 @@
  */
 package anystream.books
 
+import anystream.db.BookDetailsDao
 import anystream.di.DATA_PATH
 import anystream.di.ServerScope
+import anystream.metadata.core.findPictureName
 import anystream.music.MusicCoverReader
 import anystream.music.convert
+import anystream.util.RemovedFiles
+import anystream.util.StoredFiles
+import anystream.util.listFiles
+import anystream.util.listFolders
+import anystream.util.removeUnusedFiles
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.Named
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.Dispatchers.IO
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.nio.file.Files
 import java.nio.file.Path
@@ -34,7 +43,12 @@ import kotlin.io.path.createDirectories
 import kotlin.io.path.deleteIfExists
 import kotlin.io.path.exists
 import kotlin.io.path.listDirectoryEntries
+import kotlin.io.path.name
 import kotlin.io.path.writeBytes
+import kotlin.time.Instant
+
+private val AUTHOR_ID = Regex("OL\\d+A")
+private val TEMPORARY_NAME = Regex("(author)?\\d+\\.tmp")
 
 /** The pictures of authors, which have their number at Open Library as their name. */
 @SingleIn(ServerScope::class)
@@ -42,7 +56,17 @@ import kotlin.io.path.writeBytes
 class BookAuthorImages(
     @param:Named(DATA_PATH) private val dataPath: Path,
     private val coverReader: MusicCoverReader,
+    private val dao: BookDetailsDao,
 ) {
+    private data class PictureKey(
+        val authorId: String,
+        /** Null for one that wasn't finished. */
+        val pictureId: Int?,
+    )
+
+    /** A folder must not be deleted while a picture is saved in it. */
+    private val fileMutex = Mutex()
+
     suspend fun find(
         authorId: String,
         pictureId: Int,
@@ -55,23 +79,58 @@ class BookAuthorImages(
         picture: ByteArray,
     ): Boolean {
         val image = coverReader.convert(picture) ?: return false
-        withContext(IO) {
-            val file = file(authorId, pictureId)
-            file.parent.createDirectories()
-            val temporary = Files.createTempFile(file.parent, "author", ".tmp")
-            try {
-                temporary.writeBytes(image)
-                Files.move(temporary, file, ATOMIC_MOVE, REPLACE_EXISTING)
-                file.parent
-                    .listDirectoryEntries()
-                    .filter { it != file }
-                    .forEach { it.deleteIfExists() }
-            } finally {
-                temporary.deleteIfExists()
+        fileMutex.withLock {
+            withContext(IO) {
+                val file = file(authorId, pictureId)
+                file.parent.createDirectories()
+                val temporary = Files.createTempFile(file.parent, "author", ".tmp")
+                try {
+                    temporary.writeBytes(image)
+                    Files.move(temporary, file, ATOMIC_MOVE, REPLACE_EXISTING)
+                    file.parent
+                        .listDirectoryEntries()
+                        .filter { it != file }
+                        .forEach { it.deleteIfExists() }
+                } finally {
+                    temporary.deleteIfExists()
+                }
             }
         }
         return true
     }
+
+    /**
+     * Deletes the pictures of authors without a book.
+     *
+     * @see removeUnusedFiles
+     */
+    suspend fun removeUnused(
+        olderThan: Instant,
+        allowsMany: Boolean,
+    ): RemovedFiles =
+        removeUnusedFiles(findStoredFiles(), olderThan, allowsMany, mutex = { fileMutex }) { keys ->
+            dao
+                .findUsedPictures(keys.map { it.authorId }.distinct())
+                .map { (authorId, pictureId) -> PictureKey(authorId, pictureId) }
+                .toSet()
+        }
+
+    private fun findStoredFiles(): Sequence<StoredFiles<PictureKey>> =
+        dataPath
+            .resolve("authors")
+            .listFolders()
+            .asSequence()
+            .filter { AUTHOR_ID.matches(it.name) }
+            .flatMap { folder ->
+                folder
+                    .listFiles()
+                    .groupBy { file -> findPictureName(file.name).toIntOrNull().takeIf { file.name.isPictureName() } }
+                    .mapValues { (id, files) -> if (id == null) files.filter { TEMPORARY_NAME.matches(it.name) } else files }
+                    .filterValues { it.isNotEmpty() }
+                    .map { (id, files) -> StoredFiles(PictureKey(folder.name, id), folder, files) }
+            }
+
+    private fun String.isPictureName(): Boolean = endsWith(".jpg") || endsWith(".png")
 
     /** Only for ids that are in the database. */
     private fun file(

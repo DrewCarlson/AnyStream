@@ -159,6 +159,18 @@ class BookDetailsDao(
             .firstOrNull()
             ?.value1()
 
+    /** The pictures of those of the authors who have a book, by the id of the author. */
+    suspend fun findUsedPictures(authorIds: Collection<String>): Map<String, Int> =
+        db
+            .selectDistinct(BOOK_AUTHOR.ID, BOOK_AUTHOR.PICTURE_ID)
+            .from(BOOK_AUTHOR)
+            .join(BOOK_DETAILS_AUTHOR)
+            .on(BOOK_DETAILS_AUTHOR.AUTHOR_ID.eq(BOOK_AUTHOR.ID))
+            .where(BOOK_AUTHOR.ID.`in`(authorIds), BOOK_AUTHOR.PICTURE_ID.isNotNull)
+            .fetchAsync()
+            .await()
+            .associate { it.value1()!! to it.value2()!! }
+
     suspend fun setNextLookup(
         bookId: MetadataId,
         time: Instant,

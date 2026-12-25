@@ -20,6 +20,11 @@ package anystream.service.stream.subtitle
 import anystream.models.SubtitleCue
 import anystream.models.SubtitleTrack
 import anystream.service.stream.KillableFFmpeg
+import anystream.util.RemovedFiles
+import anystream.util.StoredFiles
+import anystream.util.listFiles
+import anystream.util.listFolders
+import anystream.util.removeUnusedFiles
 import com.github.kokorin.jaffree.LogLevel
 import com.github.kokorin.jaffree.StreamType
 import com.github.kokorin.jaffree.ffmpeg.UrlInput
@@ -36,6 +41,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.nio.file.Files
@@ -50,6 +56,7 @@ import kotlin.io.path.extension
 import kotlin.io.path.fileSize
 import kotlin.io.path.getLastModifiedTime
 import kotlin.io.path.listDirectoryEntries
+import kotlin.io.path.name
 import kotlin.io.path.readBytes
 import kotlin.io.path.writeText
 import kotlin.time.Duration
@@ -57,10 +64,18 @@ import kotlin.time.Duration.Companion.ZERO
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.DurationUnit.SECONDS
+import kotlin.time.Instant
 
 private val COPIED_CODECS = setOf("subrip", "ass", "webvtt")
 private val MICRO_DVD_LINE = Regex("""^\{\d+}\{\d*}""", RegexOption.MULTILINE)
 private const val CONVERTED_NAME = "converted.srt"
+
+private const val SOURCE_NAME = "source.sub"
+
+/** What [SubtitleExtractor] creates in its cache. */
+private val CACHE_NAME = Regex("[0-9a-f]{32}")
+private val VERSION_NAME = Regex("\\d+--?\\d+|partial\\d+")
+private val OUTPUT_NAME = Regex("\\d+\\.(ass|vtt|srt)")
 
 /** What is read before the rest of the file, starting a bit earlier for cues that are already shown. */
 private val WINDOW = 15.minutes
@@ -178,6 +193,34 @@ class SubtitleExtractor(
         }
     }
 
+    /**
+     * Deletes what was extracted from other files than [mediaFiles]. That includes what was made of files with
+     * subtitles only, which is quickly made again.
+     *
+     * @see removeUnusedFiles
+     */
+    suspend fun removeUnused(
+        mediaFiles: Collection<Path>,
+        olderThan: Instant,
+        allowsMany: Boolean,
+    ): RemovedFiles {
+        val used = withContext(IO) { mediaFiles.mapTo(HashSet()) { cacheName(it) } }
+        val mutex = Mutex()
+        val stored = cachePath
+            .listFolders()
+            .asSequence()
+            .filter { CACHE_NAME.matches(it.name) }
+            .mapNotNull { folder ->
+                val files = folder
+                    .listFolders()
+                    .filter { VERSION_NAME.matches(it.name) }
+                    .flatMap { it.listFiles() }
+                    .filter { it.name == CONVERTED_NAME || it.name == SOURCE_NAME || OUTPUT_NAME.matches(it.name) }
+                if (files.isEmpty()) null else StoredFiles(folder.name, folder, files)
+            }
+        return removeUnusedFiles(stored, olderThan, allowsMany, mutex = { mutex }) { names -> names.filterTo(HashSet()) { it in used } }
+    }
+
     /** Returns once ffmpeg has stopped, as it would outlive the server. */
     suspend fun close() = scope.coroutineContext.job.cancelAndJoin()
 
@@ -222,7 +265,7 @@ class SubtitleExtractor(
     ) {
         // ffmpeg expects UTF-8.
         val content = readSubtitle(file, language)
-        val source = directory.resolve("source.sub")
+        val source = directory.resolve(SOURCE_NAME)
         source.writeText(content)
         val input = UrlInput.fromPath(source)
         // Other formats with this extension reject the option.
@@ -278,14 +321,19 @@ class SubtitleExtractor(
         file: Path,
         options: String = "",
     ): Path {
-        val name = MessageDigest
+        return cachePath
+            .resolve(cacheName(file, options))
+            .resolve("${file.fileSize()}-${file.getLastModifiedTime().toMillis()}")
+    }
+
+    private fun cacheName(
+        file: Path,
+        options: String = "",
+    ): String =
+        MessageDigest
             .getInstance("SHA-256")
             .digest("${file.toAbsolutePath()}$options".toByteArray())
             .toHexString(0, 16)
-        return cachePath
-            .resolve(name)
-            .resolve("${file.fileSize()}-${file.getLastModifiedTime().toMillis()}")
-    }
 }
 
 private fun SubtitleTrack.isEmbeddedText(): Boolean = !isImage && streamIndex() != null

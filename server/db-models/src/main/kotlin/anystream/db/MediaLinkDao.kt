@@ -769,6 +769,14 @@ class MediaLinkDao(
             .awaitInto()
     }
 
+    /** Also those of missing files. */
+    suspend fun findKnownFilePaths(): List<String> =
+        db
+            .select(MEDIA_LINK.FILE_PATH)
+            .from(MEDIA_LINK)
+            .where(length(MEDIA_LINK.FILE_PATH).greaterThan(0))
+            .awaitInto()
+
     suspend fun deleteByMetadataId(metadataId: MetadataId) {
         db
             .deleteFrom(MEDIA_LINK)
