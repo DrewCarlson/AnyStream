@@ -17,6 +17,8 @@
  */
 package anystream.ui.components
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -35,8 +37,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -44,10 +49,14 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import anystream.ui.theme.Motion
 import anystream.ui.theme.Space
 import anystream.ui.util.keepsFocus
 
 private const val RETRY_LABEL = "Try again"
+
+/** In milliseconds. */
+private const val SPINNER_DELAY = 300
 
 /** Shows a spinner, or [message] with an optional button. Where the content is known better, see [EmptyState] and [ErrorState]. */
 @Composable
@@ -59,10 +68,20 @@ internal fun StatusScreen(
     onDownloadsClick: (() -> Unit)? = null,
 ) {
     if (message == null) {
-        StateColumn(modifier) { CircularProgressIndicator(Modifier.semantics { contentDescription = "Loading" }) }
+        StateColumn(modifier) { Spinner() }
     } else {
         MessageState(message, icon = null, actionLabel, onRetry, modifier, onDownloadsClick)
     }
+}
+
+/** It stays invisible for a moment, because most screens are loaded before anybody has to wait. */
+@Composable
+private fun Spinner() {
+    val alpha = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { alpha.animateTo(1f, tween(Motion.STANDARD, delayMillis = SPINNER_DELAY)) }
+    CircularProgressIndicator(
+        Modifier.graphicsLayer { this.alpha = alpha.value }.semantics { contentDescription = "Loading" },
+    )
 }
 
 /** Nothing is here yet, or nothing fits. [message] is one sentence, and the action leads on. */

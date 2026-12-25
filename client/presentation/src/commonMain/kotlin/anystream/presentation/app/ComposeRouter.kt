@@ -23,28 +23,91 @@ import androidx.compose.runtime.setValue
 import anystream.routing.CommonRouter
 import anystream.routing.Routes
 
+/**
+ * What is open in all tabs.
+ *
+ * @param tab the selected one. The pages of the login also have one, which is their first page.
+ * @param stacks each begins with its tab. Tabs that were never opened are missing.
+ */
+internal data class OpenScreens(
+    val tab: Routes,
+    val stacks: Map<Routes, List<Routes>>,
+) {
+    /** The screens of the selected tab, the last one is shown. */
+    val stack: List<Routes> get() = stacks.getValue(tab)
+
+    val canGoBack: Boolean get() = stack.size > 1 || (tab in Routes.TABS && tab != Routes.Home)
+
+    /** Identifies every page that is open, see [keyOf]. */
+    fun keys(): Set<String> = stacks.flatMapTo(mutableSetOf<String>()) { (tab, routes) -> routes.map { keyOf(tab, it) } }
+
+    companion object {
+        fun of(stack: List<Routes>) = OpenScreens(stack.first(), mapOf(stack.first() to stack))
+
+        /** A page can be open in several tabs, but only once in each of them. */
+        fun keyOf(
+            tab: Routes,
+            route: Routes,
+        ): String = "${tab.path}/${route.path}"
+    }
+}
+
 internal class ComposeRouter(
-    initialStack: List<Routes>,
+    initialScreens: OpenScreens,
 ) : CommonRouter {
-    var stack by mutableStateOf(initialStack)
+    var screens by mutableStateOf(initialScreens)
         private set
 
+    private fun setStack(stack: List<Routes>) {
+        screens = screens.copy(stacks = screens.stacks + (screens.tab to stack))
+    }
+
+    /** Never replaces the first page of a tab. */
     override fun replaceTop(route: Routes) {
-        stack = stack.dropLast(1) + route
+        val stack = screens.stack
+        setStack((if (stack.size > 1) stack.dropLast(1) else stack).openOnTop(route))
     }
 
     /** Returns to [route] when it is already open, so repeated taps and links between titles don't pile up. */
     override fun pushRoute(route: Routes) {
-        stack = stack.takeWhile { it != route } + route
+        if (route in Routes.TABS) openTab(listOf(route)) else setStack(screens.stack.openOnTop(route))
     }
 
+    /** Closes everything else, also in the other tabs. */
     override fun replaceStack(routes: List<Routes>) {
-        stack = routes
+        screens = OpenScreens.of(routes)
     }
 
+    /** From the first page of a tab back leads to Home, and from there out of the app. */
     override fun popCurrentRoute(): Boolean {
-        if (stack.size == 1) return false
-        stack = stack.dropLast(1)
+        when {
+            screens.stack.size > 1 -> setStack(screens.stack.dropLast(1))
+            screens.canGoBack -> selectTab(Routes.Home)
+            else -> return false
+        }
         return true
     }
+
+    override fun closeDeleted(
+        route: Routes,
+        list: Routes?,
+    ) {
+        screens = screens.copy(stacks = screens.stacks.mapValues { (_, stack) -> stack - route })
+    }
+
+    /** Returns to where the user left [tab], or to its first page when it is already selected. */
+    fun selectTab(tab: Routes) {
+        openTab(screens.stacks[tab].takeIf { tab != screens.tab } ?: listOf(tab))
+    }
+
+    /** Shows [stack], which begins with its tab, instead of what was open in that tab. */
+    fun openTab(stack: List<Routes>) {
+        val others = screens.stacks
+            .filterKeys { it in Routes.TABS }
+            // They would start again as soon as the user returns.
+            .mapValues { (_, routes) -> routes.dropLastWhile { it is Routes.Player || it == Routes.PairingScanner } }
+        screens = OpenScreens(stack.first(), others + (stack.first() to stack))
+    }
+
+    private fun List<Routes>.openOnTop(route: Routes): List<Routes> = takeWhile { it != route } + route
 }

@@ -27,10 +27,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
-import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
-import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Flag
-import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Person
@@ -63,6 +61,7 @@ import anystream.ui.settings.SettingsGroup
 import anystream.ui.theme.Space
 import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.arrowKeys
+import anystream.ui.util.bottomInset
 import anystream.ui.util.listWidth
 import anystream.ui.util.takesFocus
 
@@ -77,13 +76,12 @@ fun ProfileScreen(
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .listWidth()
+            .bottomInset()
             .padding(bottom = Space.l),
     ) {
+        UserHeader(model)
         SettingsGroup(title = null) {
-            UserHeader(model)
             NavigationRow("Switch profile", model.onSwitchProfileClicked, icon = Icons.Rounded.SwitchAccount, isFirst = true)
-        }
-        SettingsGroup("Your library") {
             if (model.newEpisodesCount != null) {
                 NavigationRow(
                     label = "New episodes",
@@ -92,22 +90,15 @@ fun ProfileScreen(
                     badge = model.newEpisodesCount.toBadge(),
                 )
             }
-            NavigationRow("Playlists", model.onPlaylistsClicked, icon = Icons.AutoMirrored.Rounded.PlaylistPlay)
-            NavigationRow("History", model.onHistoryClicked, icon = Icons.Rounded.History)
-            model.onDownloadsClicked?.let { onClick ->
-                NavigationRow(
-                    label = "Downloads",
-                    onClick = onClick,
-                    icon = Icons.Rounded.Download,
-                    value = model.downloadCount.takeIf { it > 0 }?.toString(),
-                )
+            model.onServerClicked?.let { onClick ->
+                NavigationRow("Server", onClick, icon = Icons.Rounded.Dns, badge = model.openProblemCount.toBadge())
             }
         }
-        SettingsGroup("You") {
-            NavigationRow("Account", model.onAccountClicked, icon = Icons.Rounded.Person)
-            NavigationRow("Home screen", model.onHomeSettingsClicked, icon = Icons.Rounded.Home)
+        SettingsGroup("Settings") {
+            NavigationRow("Account and devices", model.onAccountClicked, icon = Icons.Rounded.Person)
             NavigationRow("Playback", model.onPlaybackSettingsClicked, icon = Icons.Rounded.PlayCircle)
             NavigationRow("Subtitles", model.onSubtitleSettingsClicked, icon = Icons.Rounded.Subtitles)
+            NavigationRow("Home screen", model.onHomeSettingsClicked, icon = Icons.Rounded.Home)
         }
         SettingsGroup(title = null) {
             if (isQrScannerSupported() && !LocalKeyFocus.current.isTelevision) {
@@ -145,16 +136,16 @@ fun ProfileScreen(
 @Composable
 private fun UserHeader(model: ProfileScreenModel) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(Space.m),
+        modifier = Modifier.fillMaxWidth().padding(start = Space.m, top = Space.l, end = Space.m, bottom = Space.xs),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(Space.m),
     ) {
-        Avatar(model.user, size = 56.dp)
-        Column {
+        Avatar(model.user, size = 72.dp)
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
                 text = model.user?.displayName.orEmpty(),
-                style = MaterialTheme.typography.headlineSmall,
-                maxLines = 1,
+                style = MaterialTheme.typography.headlineMedium,
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.semantics { heading() },
             )

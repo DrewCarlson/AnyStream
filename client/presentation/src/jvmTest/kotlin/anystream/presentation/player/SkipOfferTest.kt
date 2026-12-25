@@ -41,40 +41,46 @@ class SkipOfferTest :
         fun SkipOffer.updateAt(
             position: Double,
             markers: List<MediaMarker>,
-            areControlsVisible: Boolean = false,
             hasUpNext: Boolean = false,
             duration: Int = 1000,
         ): MediaMarkerType? {
-            update(markers, position.seconds, duration.seconds, areControlsVisible, hasUpNext)
+            update(markers, position.seconds, duration.seconds, hasUpNext)
             return marker?.type
         }
 
         val intro = listOf(marker(CHAPTER, 100, 160), marker(INTRO, 100, 160), marker(CHAPTER, 160, 1000))
 
-        test("an intro is offered for 10 seconds, and as long as the controls are visible") {
+        test("an intro can be skipped until shortly before its end") {
             val offer = SkipOffer()
-            mapOf(99.9 to null, 100.0 to INTRO, 109.9 to INTRO, 110.0 to null, 150.0 to null, 160.0 to null).forEach { (position, type) ->
+            mapOf(99.9 to null, 100.0 to INTRO, 110.0 to INTRO, 155.0 to INTRO, 155.1 to null, 160.0 to null).forEach { (position, type) ->
                 withClue(position) { offer.updateAt(position, intro) shouldBe type }
             }
-            val visible = SkipOffer()
-            mapOf(99.9 to null, 100.0 to INTRO, 110.0 to INTRO, 155.0 to INTRO, 155.1 to null, 160.0 to null).forEach { (position, type) ->
-                withClue(position) { visible.updateAt(position, intro, areControlsVisible = true) shouldBe type }
-            }
-            visible.marker shouldBe null
         }
 
-        test("only the controls bring it back after going back") {
+        test("the button shows itself once, when the intro starts") {
             // Skipped, watched and only its first seconds repeated.
             listOf(160.0, 170.0, 111.0).forEach { next ->
                 val offer = SkipOffer()
-                offer.updateAt(100.0, intro) shouldBe INTRO
-                offer.updateAt(105.0, intro) shouldBe INTRO
-                offer.updateAt(next, intro) shouldBe null
-                offer.updateAt(101.0, intro) shouldBe null
-                offer.updateAt(102.0, intro) shouldBe null
-                offer.updateAt(102.0, intro, areControlsVisible = true) shouldBe INTRO
-                offer.updateAt(103.0, intro) shouldBe null
+                offer.updateAt(99.0, intro)
+                offer.reveal.isActive shouldBe false
+                offer.updateAt(100.0, intro)
+                offer.reveal.isActive shouldBe true
+                offer.reveal.advance(REVEAL_TIME)
+                offer.updateAt(next, intro)
+                offer.updateAt(101.0, intro) shouldBe INTRO
+                offer.reveal.isActive shouldBe false
             }
+        }
+
+        test("the button doesn't show itself for a position in the middle, and leaves with the intro") {
+            val middle = SkipOffer()
+            middle.updateAt(130.0, intro) shouldBe INTRO
+            middle.reveal.isActive shouldBe false
+
+            val offer = SkipOffer()
+            offer.updateAt(100.0, intro)
+            offer.updateAt(170.0, intro) shouldBe null
+            offer.reveal.isActive shouldBe false
         }
 
         test("loading another track doesn't count as leaving it") {
@@ -82,32 +88,32 @@ class SkipOfferTest :
             offer.updateAt(101.0, intro) shouldBe INTRO
             offer.updateAt(0.0, emptyList(), duration = 0) shouldBe null
             offer.updateAt(102.0, intro) shouldBe INTRO
+            offer.reveal.isActive shouldBe true
         }
 
         test("every part has its own offer, the later one wins when they overlap") {
             val markers = listOf(marker(RECAP, 0, 60), marker(INTRO, 50, 120))
             val offer = SkipOffer()
             offer.updateAt(0.0, markers) shouldBe RECAP
-            offer.updateAt(20.0, markers) shouldBe null
+            offer.reveal.advance(REVEAL_TIME)
+            offer.updateAt(20.0, markers) shouldBe RECAP
+            offer.reveal.isActive shouldBe false
             offer.updateAt(50.0, markers) shouldBe INTRO
-            offer.updateAt(70.0, markers) shouldBe null
+            offer.reveal.isActive shouldBe true
         }
 
         test("intros and recaps are skipped once by themselves when the user wants that") {
             val markers = listOf(marker(RECAP, 0, 40), marker(INTRO, 40, 100), marker(CREDITS, 900, 960))
             val offer = SkipOffer()
 
-            fun skipAt(
-                position: Int,
-                areControlsVisible: Boolean = false,
-            ) = offer.update(markers, position.seconds, 1000.seconds, areControlsVisible, false, SkipMode.AUTOMATIC)
+            fun skipAt(position: Int) = offer.update(markers, position.seconds, 1000.seconds, false, SkipMode.AUTOMATIC)
             skipAt(0) shouldBe markers[0]
             offer.marker shouldBe null
             // The player needs a moment to get there.
             skipAt(1) shouldBe null
             offer.marker shouldBe null
             offer.skipped shouldBe null
-            skipAt(40, areControlsVisible = true) shouldBe markers[1]
+            skipAt(40) shouldBe markers[1]
             offer.marker shouldBe null
             offer.skipped shouldBe markers[0]
             skipAt(100) shouldBe null
@@ -116,23 +122,23 @@ class SkipOfferTest :
             offer.skipped shouldBe null
             // The user wants to see it.
             skipAt(42) shouldBe null
-            offer.marker shouldBe null
-            skipAt(43, areControlsVisible = true) shouldBe null
             offer.marker shouldBe markers[1]
+            offer.reveal.isActive shouldBe false
             skipAt(900) shouldBe null
             offer.marker shouldBe markers[2]
+            offer.reveal.isActive shouldBe true
         }
 
         test("a position in the middle of an intro was chosen by the user") {
             val offer = SkipOffer()
-            offer.update(intro, 130.seconds, 1000.seconds, false, false, SkipMode.AUTOMATIC) shouldBe null
+            offer.update(intro, 130.seconds, 1000.seconds, false, SkipMode.AUTOMATIC) shouldBe null
         }
 
         test("it only tells about an intro that was really skipped") {
             val offer = SkipOffer()
 
             fun skippedAt(position: Int): MediaMarker? {
-                offer.update(intro, position.seconds, 1000.seconds, false, false, SkipMode.AUTOMATIC)
+                offer.update(intro, position.seconds, 1000.seconds, false, SkipMode.AUTOMATIC)
                 return offer.skipped
             }
             // The player still reports the old position.
@@ -146,24 +152,24 @@ class SkipOfferTest :
         test("nothing is skipped by itself up to the end of the video, as the next one would start") {
             val markers = listOf(marker(RECAP, 100, 1000))
             val offer = SkipOffer()
-            offer.update(markers, 101.seconds, 1000.seconds, false, false, SkipMode.AUTOMATIC) shouldBe null
+            offer.update(markers, 101.seconds, 1000.seconds, false, SkipMode.AUTOMATIC) shouldBe null
             offer.marker shouldBe markers.single()
         }
 
         test("nothing is offered when it is turned off") {
             val offer = SkipOffer()
-            offer.update(intro, 101.seconds, 1000.seconds, true, false, SkipMode.OFF) shouldBe null
+            offer.update(intro, 101.seconds, 1000.seconds, false, SkipMode.OFF) shouldBe null
             offer.marker shouldBe null
         }
 
         test("chapters can't be skipped") {
-            SkipOffer().updateAt(100.0, listOf(marker(CHAPTER, 100, 200)), areControlsVisible = true) shouldBe null
+            SkipOffer().updateAt(100.0, listOf(marker(CHAPTER, 100, 200))) shouldBe null
         }
 
         test("the next episode takes the place of final credits") {
             val final = listOf(marker(CREDITS, 900, 1000))
             SkipOffer().updateAt(901.0, final) shouldBe CREDITS
-            SkipOffer().updateAt(901.0, final, areControlsVisible = true, hasUpNext = true) shouldBe null
+            SkipOffer().updateAt(901.0, final, hasUpNext = true) shouldBe null
 
             val followed = listOf(marker(CREDITS, 900, 960))
             SkipOffer().updateAt(901.0, followed, hasUpNext = true) shouldBe CREDITS
@@ -185,7 +191,7 @@ class SkipOfferTest :
 
         test("the end of the video limits what can be skipped") {
             val credits = listOf(marker(CREDITS, 900, 2000))
-            SkipOffer().updateAt(995.0, credits, areControlsVisible = true) shouldBe CREDITS
-            SkipOffer().updateAt(995.1, credits, areControlsVisible = true) shouldBe null
+            SkipOffer().updateAt(995.0, credits) shouldBe CREDITS
+            SkipOffer().updateAt(995.1, credits) shouldBe null
         }
     })

@@ -17,6 +17,8 @@
  */
 package anystream.ui.settings
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -38,7 +40,6 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.KeyboardArrowUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Icon
@@ -57,6 +58,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.disabled
@@ -68,10 +70,12 @@ import androidx.compose.ui.unit.dp
 import anystream.ui.components.Skeleton
 import anystream.ui.components.SkeletonBox
 import anystream.ui.theme.Corners
+import anystream.ui.theme.Motion
 import anystream.ui.theme.Space
 import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.arrowKeys
 import anystream.ui.util.keepsFocus
+import anystream.ui.util.prefersReducedMotion
 import anystream.ui.util.takesFocus
 
 @Composable
@@ -83,10 +87,13 @@ internal fun SettingsHeading(
         text = text,
         style = MaterialTheme.typography.titleLarge,
         modifier = modifier
-            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .padding(horizontal = Space.m, vertical = Space.xs)
             .semantics { heading() },
     )
 }
+
+/** Of every row with one line, longer ones grow. */
+internal val ROW_HEIGHT = 56.dp
 
 /**
  * Rows that belong together.
@@ -193,10 +200,12 @@ internal fun ExpandableRow(
             .semantics { stateDescription = if (isExpanded) "Expanded" else "Collapsed" },
     ) {
         value?.let { RowValue(it) }
+        val turn = animateFloatAsState(if (isExpanded) 180f else 0f, if (prefersReducedMotion()) snap() else Motion.enter())
         Icon(
-            imageVector = if (isExpanded) Icons.Rounded.KeyboardArrowUp else Icons.Rounded.KeyboardArrowDown,
+            imageVector = Icons.Rounded.KeyboardArrowDown,
             contentDescription = null,
             tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.graphicsLayer { rotationZ = turn.value },
         )
     }
 }
@@ -208,7 +217,7 @@ internal fun LoadingRows(count: Int) {
         Column {
             repeat(count) {
                 Row(
-                    modifier = Modifier.fillMaxWidth().height(56.dp).padding(horizontal = Space.m),
+                    modifier = Modifier.fillMaxWidth().height(ROW_HEIGHT).padding(horizontal = Space.m),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -272,7 +281,7 @@ internal fun <T> ChoiceRow(
                                     isChoosing = false
                                     onSelect(value)
                                 }.heightIn(min = 48.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(Space.s),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             RadioButton(selected = value == selected, onClick = null)
@@ -339,7 +348,7 @@ internal fun SettingsRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 56.dp)
+            .heightIn(min = ROW_HEIGHT)
             .padding(horizontal = Space.m, vertical = Space.s)
             .alpha(if (isEnabled) 1f else 0.5f),
         horizontalArrangement = Arrangement.spacedBy(Space.m),

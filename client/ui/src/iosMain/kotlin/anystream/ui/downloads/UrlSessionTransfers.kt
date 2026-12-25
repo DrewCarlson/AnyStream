@@ -42,6 +42,9 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import platform.Foundation.*
 import platform.darwin.NSObject
 import kotlin.coroutines.resume
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 private const val WIFI_SESSION = "dev.anystream.downloads.wifi"
 private const val ANY_NETWORK_SESSION = "dev.anystream.downloads.any"
@@ -50,6 +53,9 @@ private const val RESUME_EXTENSION = "resume"
 
 /** Like `ENOSPC`. */
 private const val NO_SPACE_ERROR = 28L
+
+/** The system tells the progress many times per second. */
+private val PROGRESS_INTERVAL = 500.milliseconds
 
 /**
  * Downloads in the background with the system, which goes on while the app is suspended and starts it again when all is
@@ -77,6 +83,8 @@ class UrlSessionTransfers(
 
     /** Paused or removed here. Their tasks still report that they were cancelled. */
     private val stopped = mutableSetOf<DownloadKey>()
+
+    private val progressTimes = mutableMapOf<DownloadKey, TimeMark>()
 
     /** What the system waits for after it has started the app, by the session. */
     private val completionHandlers = mutableMapOf<String, () -> Unit>()
@@ -170,6 +178,7 @@ class UrlSessionTransfers(
         deleteFile(resumePath)
         task.taskDescription = key.toString()
         stopped -= key
+        progressTimes -= key
         tasks[key] = task
         task.resume()
     }
@@ -302,6 +311,8 @@ class UrlSessionTransfers(
             totalBytesExpectedToWrite: Long,
         ) {
             val key = downloadTask.key?.takeIf { isCurrent(it, downloadTask) } ?: return
+            if (progressTimes[key]?.let { it.elapsedNow() < PROGRESS_INTERVAL } == true) return
+            progressTimes[key] = TimeSource.Monotonic.markNow()
             _states.update { states -> states?.let { if (key in it) it + (key to downloadTask.describe()) else it } }
         }
 

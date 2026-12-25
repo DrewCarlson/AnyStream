@@ -32,10 +32,10 @@ import anystream.models.Person
 import anystream.models.api.BookAuthor
 import anystream.ui.components.PersonImage
 import anystream.ui.components.SectionHeader
+import anystream.ui.media.ExpandableText
 import anystream.ui.media.SecondaryTextColor
 import anystream.ui.theme.Space
 import anystream.ui.util.screenMargin
-import anystream.ui.util.scrollsWithKeys
 
 /** What the internet tells about those who wrote a book. */
 internal fun LazyListScope.aboutAuthors(
@@ -49,14 +49,13 @@ internal fun LazyListScope.aboutAuthors(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .scrollsWithKeys()
                     .padding(horizontal = screenMargin, vertical = Space.xs),
                 horizontalArrangement = Arrangement.spacedBy(Space.m),
             ) {
                 if (author.hasPicture) PersonImage(Person(author.id, author.name, tmdbId = null), size = 72.dp, imageType = "authors")
                 Column(verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                     Text(author.name, style = MaterialTheme.typography.titleMedium)
-                    if (author.biography.isNotEmpty()) Text(author.biography)
+                    if (author.biography.isNotEmpty()) ExpandableText(author.biography, isAlwaysReachable = true)
                 }
             }
         }

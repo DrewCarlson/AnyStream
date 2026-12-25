@@ -17,22 +17,47 @@
  */
 package anystream.ui.video
 
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import anystream.ui.theme.Corners
+import anystream.ui.theme.Motion
 import anystream.ui.theme.Space
+import anystream.ui.util.prefersReducedMotion
 
 /** Around what opens over the picture, like the playback options. */
 internal val MENU_SCRIM = Color.Black.copy(alpha = 0.4f)
 
 internal val MENU_SHAPE = Corners.medium
+
+@Composable
+internal fun playerFadeIn(): EnterTransition = if (prefersReducedMotion()) EnterTransition.None else fadeIn(Motion.enter())
+
+@Composable
+internal fun playerFadeOut(): ExitTransition = if (prefersReducedMotion()) ExitTransition.None else fadeOut(Motion.exit())
+
+/** For what opens over the picture and closes at once. */
+@Composable
+internal fun Modifier.fadesIn(): Modifier {
+    if (prefersReducedMotion()) return this
+    val alpha = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { alpha.animateTo(1f, Motion.enter()) }
+    return graphicsLayer { this.alpha = alpha.value }
+}
 
 @Composable
 internal fun MenuTitle(

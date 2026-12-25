@@ -113,16 +113,19 @@ class CollectionScreensTest :
                 collections = listOf(collection("Best")),
             )
             ScreenFixture { MediaScreen(model, {}, {}, {}, {}) }.use { screen ->
-                screen.moveTo("Rated 7", Key.DirectionRight)
+                screen.moveTo("More", Key.DirectionRight)
+                screen.press(Key.DirectionCenter)
+                screen.moveTo("Your rating: 7", Key.DirectionDown)
                 screen.press(Key.DirectionCenter)
                 screen.focused shouldBe "7 of 10"
                 screen.press(Key.DirectionRight, times = 2)
                 screen.focused shouldBe "9 of 10"
                 screen.press(Key.DirectionCenter)
                 ratings shouldBe listOf(9)
-                screen.focused shouldBe "Rated 7"
+                screen.focused shouldBe "More"
             }
             ScreenFixture { MediaScreen(model.copy(personalRating = null, collections = emptyList()), {}, {}, {}, {}) }.use {
+                it.click("More")
                 it.names shouldNotContain "Rate"
                 it.names shouldNotContain "Collections"
             }
@@ -182,7 +185,7 @@ class CollectionScreensTest :
                 listOf("Score of 70% or better", "4K", "Added last month").forEach { screen.names shouldContain "Remove filter $it" }
                 screen.names shouldContain "Save as collection"
                 screen.press(Key.DirectionUp, times = 2)
-                screen.moveTo("Collections", Key.DirectionRight)
+                screen.moveTo("Collections", Key.DirectionLeft)
                 screen.press(Key.DirectionCenter)
                 opened shouldBe libraryModel.library.id
             }

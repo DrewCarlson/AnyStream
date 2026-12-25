@@ -1,0 +1,207 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.ui
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.SaveableStateHolder
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
+import anystream.presentation.app.AppUiModel
+import anystream.presentation.player.VideoPlayerModel
+import anystream.routing.Routes
+import anystream.ui.theme.Motion
+import anystream.ui.util.prefersReducedMotion
+
+private const val PLAYER_KEY = "player"
+
+/** How far a page moves when it opens or closes. */
+private val DISTANCE = 32.dp
+
+/** How long the next tab waits until most of the last one is gone. */
+private const val TAB_DELAY = 60
+
+/** An open screen. It stays the same one while its content changes. */
+@Immutable
+internal class OpenScreen(
+    val key: String,
+    /** All that are open in [tab] together with it. */
+    val keys: List<String>,
+    val tab: Routes,
+) {
+    val isPlayer: Boolean get() = key == PLAYER_KEY
+
+    override fun equals(other: Any?): Boolean = other is OpenScreen && other.key == key
+
+    override fun hashCode(): Int = key.hashCode()
+}
+
+/** The next episode is a new screen, but has to continue in the same player. */
+internal fun AppUiModel.openScreen(): OpenScreen =
+    OpenScreen(
+        key = if (screen is VideoPlayerModel) PLAYER_KEY else screenKeys.last(),
+        keys = screenKeys,
+        tab = selectedTab,
+    )
+
+internal enum class ScreenChange {
+    OPEN,
+    CLOSE,
+
+    /** Neither is above the other, like tabs. */
+    SWITCH,
+    START_PLAYER,
+    END_PLAYER,
+    ;
+
+    companion object {
+        fun of(
+            from: OpenScreen,
+            to: OpenScreen,
+        ): ScreenChange =
+            when {
+                to.isPlayer -> START_PLAYER
+                from.isPlayer -> END_PLAYER
+                from.tab != to.tab -> SWITCH
+                from.key in to.keys -> OPEN
+                to.key in from.keys -> CLOSE
+                else -> SWITCH
+            }
+    }
+}
+
+private fun ScreenChange.toTransform(distance: Int): ContentTransform {
+    val enter = fadeIn(Motion.enter(Motion.SCREEN))
+    val exit = fadeOut(Motion.exit())
+
+    fun slide(direction: Int) =
+        ContentTransform(
+            targetContentEnter = enter + slideInHorizontally(Motion.enter(Motion.SCREEN)) { distance * direction },
+            initialContentExit = exit + slideOutHorizontally(Motion.exit()) { -distance * direction / 2 },
+            sizeTransform = null,
+        )
+    return when (this) {
+        ScreenChange.OPEN -> {
+            slide(1)
+        }
+
+        ScreenChange.CLOSE -> {
+            slide(-1)
+        }
+
+        ScreenChange.SWITCH -> {
+            val spec = tween<Float>(Motion.STANDARD, delayMillis = TAB_DELAY, easing = Motion.Enter)
+            ContentTransform(fadeIn(spec) + scaleIn(spec, initialScale = 0.985f), exit, sizeTransform = null)
+        }
+
+        // Not every system can draw a video that is partly transparent, so only the other screen changes.
+        ScreenChange.START_PLAYER -> {
+            ContentTransform(EnterTransition.None, fadeOut(Motion.exit(Motion.STANDARD)), targetContentZIndex = -1f, sizeTransform = null)
+        }
+
+        ScreenChange.END_PLAYER -> {
+            ContentTransform(enter, ExitTransition.None, sizeTransform = null)
+        }
+    }
+}
+
+/**
+ * Shows [page] of [screen], and what was there before while it leaves. That one keeps the last page it had and can't be used anymore.
+ *
+ * @param states keeps what was scrolled and entered, see [rememberScreenStates].
+ */
+@Suppress("ktlint:compose:content-slot-reused")
+@Composable
+internal fun <T : Any> ScreenTransitions(
+    screen: OpenScreen,
+    page: T,
+    states: SaveableStateHolder,
+    modifier: Modifier = Modifier,
+    content: @Composable (page: T, isOpen: Boolean) -> Unit,
+) {
+    val currentScreen by rememberUpdatedState(screen)
+    val currentPage by rememberUpdatedState(page)
+    val isReduced = prefersReducedMotion()
+    val distance = with(LocalDensity.current) { DISTANCE.roundToPx() }
+    AnimatedContent(
+        targetState = screen,
+        contentKey = OpenScreen::key,
+        transitionSpec = {
+            if (isReduced) {
+                ContentTransform(EnterTransition.None, ExitTransition.None, sizeTransform = null)
+            } else {
+                ScreenChange.of(initialState, targetState).toTransform(distance)
+            }
+        },
+        label = "screen",
+        modifier = modifier,
+    ) { shown ->
+        val isOpen = shown == currentScreen
+        val last = remember { Last(currentPage) }
+        if (isOpen) last.page = currentPage
+        Box(if (isOpen) Modifier.fillMaxSize() else Modifier.fillMaxSize().ignoresTouches()) {
+            // An open screen never changes between the player and others.
+            if (shown.isPlayer) {
+                content(last.page, isOpen)
+            } else {
+                states.SaveableStateProvider(shown.key) { content(last.page, isOpen) }
+            }
+        }
+    }
+}
+
+private class Last<T>(
+    var page: T,
+)
+
+private fun Modifier.ignoresTouches(): Modifier =
+    pointerInput(Unit) {
+        awaitPointerEventScope {
+            while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+        }
+    }
+
+/** Open screens are where the user left them, like their scroll position, when going back. Closed ones forget it. */
+@Composable
+internal fun rememberScreenStates(openKeys: Set<String>): SaveableStateHolder {
+    val states = rememberSaveableStateHolder()
+    SideEffect {
+        (states.keys - openKeys).forEach(states::removeState)
+    }
+    return states
+}

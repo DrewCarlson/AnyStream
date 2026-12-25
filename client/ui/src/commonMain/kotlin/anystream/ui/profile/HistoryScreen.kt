@@ -28,7 +28,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -49,7 +51,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -63,7 +64,9 @@ import anystream.presentation.history.label
 import anystream.ui.components.EmptyState
 import anystream.ui.components.ErrorState
 import anystream.ui.components.MediaImage
+import anystream.ui.components.RoundIconButton
 import anystream.ui.components.ScreenHeader
+import anystream.ui.music.rowMotion
 import anystream.ui.settings.RetryMessage
 import anystream.ui.settings.SettingsHeading
 import anystream.ui.settings.SettingsMessage
@@ -91,11 +94,8 @@ internal fun HistoryScreen(
     Column(modifier.fillMaxSize()) {
         ScreenHeader(title = "History", onBackClick = onBackClick, modifier = Modifier.listWidth()) {
             if (!entries.isNullOrEmpty()) {
-                TextButton(onClick = model.onStatsClicked, modifier = Modifier.keepsFocus()) { Text("Statistics") }
-                TextButton(
-                    onClick = { isClearing = true },
-                    modifier = Modifier.keepsFocus().semantics { contentDescription = "Clear history" },
-                ) { Text("Clear") }
+                RoundIconButton(Icons.Rounded.BarChart, "Statistics", model.onStatsClicked, isFilled = false)
+                RoundIconButton(Icons.Rounded.DeleteSweep, "Clear history", onClick = { isClearing = true }, isFilled = false)
             }
         }
         if (model.hasFailedToDelete) SettingsMessage("Couldn't update your history. Try again.", Modifier.listWidth(), isError = true)
@@ -157,6 +157,7 @@ private fun EntryList(
                     onClick = entry.metadataId?.let { { onMediaClick(it) } },
                     onDelete = { model.onDelete(entry) },
                     isFirst = entry === entries.first(),
+                    modifier = rowMotion(),
                 )
             }
         }
@@ -180,11 +181,12 @@ private fun EntryRow(
     onClick: (() -> Unit)?,
     onDelete: () -> Unit,
     isFirst: Boolean,
+    modifier: Modifier = Modifier,
 ) {
     val focusManager = LocalFocusManager.current
     val keyFocus = LocalKeyFocus.current
     Row(
-        modifier = Modifier.listWidth().padding(horizontal = Space.xs),
+        modifier = modifier.listWidth().padding(horizontal = Space.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(

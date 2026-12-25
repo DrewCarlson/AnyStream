@@ -19,6 +19,7 @@ package anystream.ui.media
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,142 +28,295 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
-import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
+import androidx.compose.material.icons.rounded.Downloading
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
-import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.key
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import anystream.models.Episode
 import anystream.models.MediaLinkId
+import anystream.models.MetadataId
+import anystream.models.TvSeason
+import anystream.models.UserMediaState
 import anystream.models.asFriendlyString
-import anystream.presentation.media.EpisodeDownloadModel
 import anystream.presentation.media.EpisodeModel
+import anystream.presentation.media.SeasonEpisodesModel
+import anystream.presentation.media.description
+import anystream.presentation.media.timeLabel
 import anystream.presentation.media.toDateString
+import anystream.ui.components.ActionMenu
+import anystream.ui.components.BottomSheet
+import anystream.ui.components.MENU_LABEL
+import anystream.ui.components.MenuAction
+import anystream.ui.components.MenuGroup
+import anystream.ui.components.MenuRow
+import anystream.ui.components.SheetTitle
+import anystream.ui.components.Skeleton
+import anystream.ui.components.SkeletonBox
+import anystream.ui.components.SkeletonText
 import anystream.ui.components.WatchedProgress
+import anystream.ui.components.opensMenu
 import anystream.ui.components.scrimColor
 import anystream.ui.theme.Corners
 import anystream.ui.theme.Space
 import anystream.ui.util.LocalImageProvider
+import anystream.ui.util.WindowSize
+import anystream.ui.util.focusHighlight
 import anystream.ui.util.focusInside
 import anystream.ui.util.keepsFocus
 import anystream.ui.util.playsWithKey
 import anystream.ui.util.screenEndMargin
 import anystream.ui.util.screenMargin
+import anystream.ui.util.takesFocus
+import anystream.ui.util.windowSize
 import coil3.compose.AsyncImage
 
-/** Opens the episode, the button on its image plays it right away. */
+/** What can be done with the episodes of a list. */
+@Immutable
+internal class EpisodeActions(
+    val onOpen: (MetadataId) -> Unit,
+    val onPlay: (MediaLinkId) -> Unit,
+    /** Null when the server can't. */
+    val onSetWatched: ((mediaId: MetadataId, isWatched: Boolean) -> Unit)?,
+)
+
+/** Opens the episode, the button on its picture plays it right away. The rest is in a menu, like for the cards of other titles. */
 @Composable
 internal fun EpisodeRow(
     item: EpisodeModel,
     isWide: Boolean,
-    onClick: () -> Unit,
-    onPlayClick: (mediaLinkId: MediaLinkId) -> Unit,
-    onWatchedChange: ((isWatched: Boolean) -> Unit)?,
+    actions: EpisodeActions,
     modifier: Modifier = Modifier,
 ) {
     val episode = item.episode
-    // Without a file there is nothing to watch, but an old mark can be removed.
-    val onToggleWatched = onWatchedChange?.takeIf { item.mediaLinkId != null || item.isWatched }
-    Column(
+    var isMenuOpen by remember { mutableStateOf(false) }
+    val onMenu = remember { { isMenuOpen = true } }
+    Row(
         modifier = modifier
             .keepsFocus()
             .focusInside()
-            .playsWithKey(item.mediaLinkId?.let { { onPlayClick(it) } })
-            .clickable(onClickLabel = "Open details", onClick = onClick)
-            .padding(start = screenMargin, top = Space.xxs, end = screenEndMargin, bottom = Space.xxs),
-        verticalArrangement = Arrangement.spacedBy(Space.xs),
-    ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(if (isWide) Space.l else Space.s)) {
-            EpisodeImage(
+            .pressable(
                 item = item,
-                onPlayClick = onPlayClick,
-                modifier = Modifier.width(if (isWide) 240.dp else 128.dp),
-            )
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(Space.xxs),
-            ) {
-                Text(
-                    text = "${episode.number}. ${episode.name}",
-                    style = MaterialTheme.typography.titleMedium,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                val facts = remember(item, onToggleWatched == null) { item.facts(showWatched = onToggleWatched == null) }
-                if (facts.isNotEmpty()) {
-                    Text(
-                        text = facts.joinToString(" · "),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = SecondaryTextColor,
-                    )
-                }
-                item.download?.let { DownloadLabel(it) }
-                if (isWide) EpisodeOverview(episode, maxLines = 3)
-            }
-            if (onToggleWatched != null) {
-                IconToggleButton(checked = item.isWatched, onCheckedChange = onToggleWatched) {
-                    Icon(
-                        imageVector = if (item.isWatched) Icons.Rounded.CheckCircle else Icons.Outlined.CheckCircle,
-                        contentDescription = "Episode ${episode.number} watched",
-                        tint = if (item.isWatched) MaterialTheme.colorScheme.onSurface else SecondaryTextColor,
-                    )
+                actions = actions,
+                onClickLabel = "Open details",
+                onClick = { actions.onOpen(episode.id) },
+                onMenu = onMenu,
+            ).padding(start = screenMargin, top = Space.xxs, end = screenEndMargin, bottom = Space.xxs)
+            .alpha(if (item.mediaLinkId == null) MISSING_ALPHA else 1f),
+        horizontalArrangement = Arrangement.spacedBy(if (isWide) Space.m else Space.s),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        EpisodeImage(item, Modifier.width(if (isWide) 200.dp else 128.dp)) {
+            item.mediaLinkId?.let { mediaLinkId ->
+                IconButton(
+                    onClick = { actions.onPlay(mediaLinkId) },
+                    colors = IconButtonDefaults.iconButtonColors(containerColor = scrimColor, contentColor = Color.White),
+                ) {
+                    Icon(Icons.Rounded.PlayArrow, contentDescription = "Play episode ${episode.number}: ${episode.name}")
                 }
             }
         }
-        if (!isWide) EpisodeOverview(episode, maxLines = 2)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = item.title,
+                style = MaterialTheme.typography.titleMedium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            EpisodeFacts(item)
+            if (episode.overview.isNotBlank()) {
+                Text(
+                    text = episode.overview,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = SecondaryTextColor,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
     }
+    if (isMenuOpen) EpisodeMenu(item, actions, onDismiss = { isMenuOpen = false })
 }
 
+/** For TVs, where one press plays the episode and a list would be too long for a remote control. */
 @Composable
-private fun DownloadLabel(download: EpisodeDownloadModel) {
-    Row(horizontalArrangement = Arrangement.spacedBy(Space.xxs), verticalAlignment = Alignment.CenterVertically) {
-        Icon(
-            imageVector = if (download.isComplete) Icons.Rounded.DownloadDone else Icons.Rounded.Download,
-            contentDescription = null,
-            tint = SecondaryTextColor,
-            modifier = Modifier.size(16.dp),
-        )
-        Text(download.label, style = MaterialTheme.typography.bodySmall, color = SecondaryTextColor)
-    }
-}
-
-@Composable
-private fun EpisodeOverview(
-    episode: Episode,
-    maxLines: Int,
+internal fun EpisodeCard(
+    item: EpisodeModel,
+    actions: EpisodeActions,
+    modifier: Modifier = Modifier,
 ) {
-    if (episode.overview.isBlank()) return
-    Text(
-        text = episode.overview,
-        style = MaterialTheme.typography.bodySmall,
-        color = SecondaryTextColor,
-        maxLines = maxLines,
-        overflow = TextOverflow.Ellipsis,
-    )
+    var isMenuOpen by remember { mutableStateOf(false) }
+    val onMenu = remember { { isMenuOpen = true } }
+    val mediaLinkId = item.mediaLinkId
+    val description = remember(item) {
+        listOfNotNull(item.title, item.facts().ifEmpty { null }, item.download?.label).joinToString()
+    }
+    Column(
+        modifier = modifier.width(windowSize.stillWidth).alpha(if (mediaLinkId == null) MISSING_ALPHA else 1f),
+        verticalArrangement = Arrangement.spacedBy(Space.xs),
+    ) {
+        EpisodeImage(
+            item = item,
+            modifier = Modifier
+                .fillMaxWidth()
+                .focusHighlight()
+                .clip(Corners.small)
+                .pressable(
+                    item = item,
+                    actions = actions,
+                    onClickLabel = if (mediaLinkId == null) "Open details" else "Play",
+                    onClick = { if (mediaLinkId == null) actions.onOpen(item.episode.id) else actions.onPlay(mediaLinkId) },
+                    onMenu = onMenu,
+                ).semantics { contentDescription = description },
+        )
+        Column(Modifier.clearAndSetSemantics {}, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = item.title,
+                style = MaterialTheme.typography.titleSmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            EpisodeFacts(item)
+        }
+    }
+    if (isMenuOpen) EpisodeMenu(item, actions, onDismiss = { isMenuOpen = false })
 }
 
-private fun EpisodeModel.facts(showWatched: Boolean): List<String> {
+/** Episodes without a file are only listed. */
+private const val MISSING_ALPHA = 0.5f
+
+private val EpisodeModel.title: String get() = "${episode.number}. ${episode.name}"
+
+/** A long press, a right click and the menu key open the menu. */
+@Composable
+private fun Modifier.pressable(
+    item: EpisodeModel,
+    actions: EpisodeActions,
+    onClickLabel: String,
+    onClick: () -> Unit,
+    onMenu: () -> Unit,
+): Modifier =
+    this
+        .playsWithKey(item.mediaLinkId?.let { { actions.onPlay(it) } })
+        .opensMenu(onMenu)
+        .combinedClickable(
+            interactionSource = null,
+            indication = ripple(focusRingShape = Corners.small),
+            onClickLabel = onClickLabel,
+            role = Role.Button,
+            onLongClickLabel = MENU_LABEL,
+            onLongClick = onMenu,
+            onClick = onClick,
+        ).semantics { if (item.isWatched) stateDescription = "Watched" }
+
+@Composable
+private fun EpisodeMenu(
+    item: EpisodeModel,
+    actions: EpisodeActions,
+    onDismiss: () -> Unit,
+) {
+    val id = item.episode.id
+    val mediaLinkId = item.mediaLinkId
+    // Without a file there is nothing to watch, but an old mark can be removed.
+    val onSetWatched = actions.onSetWatched?.takeIf { mediaLinkId != null || item.isWatched }
+
+    @Composable
+    fun Action(
+        label: String,
+        icon: ImageVector,
+        isFirst: Boolean,
+        onClick: () -> Unit,
+    ) = MenuRow(
+        label = label,
+        icon = icon,
+        onClick = {
+            onDismiss()
+            onClick()
+        },
+        modifier = Modifier.takesFocus(isFirst),
+    )
+    BottomSheet(onDismiss) {
+        SheetTitle(item.title)
+        if (mediaLinkId != null) {
+            Action(if (item.progress == null) "Play" else "Resume", Icons.Rounded.PlayArrow, isFirst = true) { actions.onPlay(mediaLinkId) }
+        }
+        if (onSetWatched != null) {
+            val icon = if (item.isWatched) Icons.Rounded.VisibilityOff else Icons.Outlined.CheckCircle
+            Action(watchedLabel(item.isWatched), icon, isFirst = mediaLinkId == null) { onSetWatched(id, !item.isWatched) }
+        }
+        Action("Open details", Icons.AutoMirrored.Rounded.ArrowForward, isFirst = mediaLinkId == null && onSetWatched == null) {
+            actions.onOpen(id)
+        }
+    }
+}
+
+/** How long it is and whether it is on this device. */
+@Composable
+private fun EpisodeFacts(item: EpisodeModel) {
+    val facts = remember(item) { item.facts() }
+    val download = item.download
+    if (facts.isEmpty() && download == null) return
+    Row(horizontalArrangement = Arrangement.spacedBy(Space.xxs), verticalAlignment = Alignment.CenterVertically) {
+        if (download != null) {
+            Icon(
+                imageVector = if (download.isComplete) Icons.Rounded.DownloadDone else Icons.Rounded.Downloading,
+                contentDescription = download.label,
+                tint = SecondaryTextColor,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+        Text(
+            text = facts,
+            style = MaterialTheme.typography.bodySmall,
+            color = SecondaryTextColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+private fun EpisodeModel.facts(): String {
     val runtime = runtime
     val progress = progress
     val time = if (runtime != null && progress != null) {
@@ -170,19 +324,15 @@ private fun EpisodeModel.facts(showWatched: Boolean): List<String> {
     } else {
         runtime?.asFriendlyString()
     }
-    return listOfNotNull(
-        time,
-        episode.airDate?.toDateString(),
-        "Watched".takeIf { showWatched && isWatched },
-        "Not in your library".takeIf { mediaLinkId == null },
-    ).filter(String::isNotBlank)
+    if (mediaLinkId != null) return time.orEmpty()
+    return listOfNotNull(episode.airDate?.toDateString(), "Not in your library").joinToString(" · ")
 }
 
 @Composable
 private fun EpisodeImage(
     item: EpisodeModel,
-    onPlayClick: (mediaLinkId: MediaLinkId) -> Unit,
     modifier: Modifier = Modifier,
+    content: @Composable () -> Unit = {},
 ) {
     Box(
         modifier = modifier
@@ -197,23 +347,134 @@ private fun EpisodeImage(
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize(),
         )
-        item.mediaLinkId?.let { mediaLinkId ->
-            IconButton(
-                onClick = { onPlayClick(mediaLinkId) },
-                colors = IconButtonDefaults.iconButtonColors(
-                    containerColor = scrimColor,
-                    contentColor = Color.White,
-                ),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.PlayArrow,
-                    contentDescription = "Play episode ${item.episode.number}: ${item.episode.name}",
-                )
-            }
+        content()
+        if (item.isWatched) {
+            Icon(
+                imageVector = Icons.Rounded.Check,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(6.dp)
+                    .background(scrimColor, CircleShape)
+                    .padding(Space.xxs)
+                    .size(12.dp),
+            )
         }
-        item.progress?.let { WatchedProgress(it, Modifier.align(Alignment.BottomCenter)) }
+        item.progress?.let { WatchedProgress(it, Modifier.align(Alignment.BottomCenter).clearAndSetSemantics {}) }
     }
 }
+
+private val TvSeason.label: String get() = name.ifBlank { "Season $seasonNumber" }
+
+/** The name of the season, whose menu has the others and leads to its page. */
+@Composable
+internal fun SeasonHeader(
+    model: SeasonEpisodesModel,
+    seasons: List<TvSeason>,
+    userStates: Map<MetadataId, UserMediaState>,
+    onWatchedChange: ((mediaId: MetadataId, isWatched: Boolean) -> Unit)?,
+    onOpen: (seasonId: MetadataId) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth().padding(start = screenMargin - Space.xs, end = screenEndMargin),
+        horizontalArrangement = Arrangement.spacedBy(Space.s),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.weight(1f)) { SeasonPicker(model, seasons, userStates, onWatchedChange, onOpen) }
+        val episodes = model.episodes.orEmpty()
+        if (episodes.isNotEmpty()) {
+            Text(
+                text = if (windowSize == WindowSize.COMPACT) countLabel(episodes) else episodesLabel(episodes),
+                style = MaterialTheme.typography.bodySmall,
+                color = SecondaryTextColor,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+private fun countLabel(episodes: List<EpisodeModel>): String = if (episodes.size == 1) "1 episode" else "${episodes.size} episodes"
+
+/** Also how long they take. */
+internal fun episodesLabel(episodes: List<EpisodeModel>): String =
+    listOfNotNull(countLabel(episodes), episodes.timeLabel).joinToString(" · ")
+
+@Composable
+private fun SeasonPicker(
+    model: SeasonEpisodesModel,
+    seasons: List<TvSeason>,
+    userStates: Map<MetadataId, UserMediaState>,
+    onWatchedChange: ((mediaId: MetadataId, isWatched: Boolean) -> Unit)?,
+    onOpen: (seasonId: MetadataId) -> Unit,
+) {
+    val season = model.season
+    val hasChoice = seasons.size > 1
+    var isOpen by rememberSaveable { mutableStateOf(false) }
+    Row(
+        modifier = Modifier
+            .clip(Corners.small)
+            .keepsFocus()
+            .clickable(
+                interactionSource = null,
+                indication = ripple(focusRingShape = Corners.small),
+                onClickLabel = if (hasChoice) "Choose a season" else MENU_LABEL,
+                role = if (hasChoice) Role.DropdownList else Role.Button,
+                onClick = { isOpen = true },
+            ).heightIn(min = 48.dp)
+            .padding(horizontal = Space.xs),
+        horizontalArrangement = Arrangement.spacedBy(Space.xxs),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = season.label,
+            style = MaterialTheme.typography.headlineSmall,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f, fill = false).semantics { heading() },
+        )
+        Icon(Icons.Rounded.ExpandMore, contentDescription = null, tint = SecondaryTextColor)
+    }
+    if (!isOpen) return
+    val choices = if (!hasChoice) {
+        emptyList()
+    } else {
+        seasons.map {
+            MenuAction(it.label, isSelected = it.id == season.id, detail = userStates[it.id]?.description) { model.onSelect(it.id) }
+        }
+    }
+    // A season without files can't be watched.
+    val isWatched = userStates[season.id]?.takeIf { it.unwatchedCount != null }?.isWatched
+    val mark = if (isWatched == null || onWatchedChange == null) {
+        null
+    } else {
+        val icon = if (isWatched) Icons.Rounded.VisibilityOff else Icons.Outlined.CheckCircle
+        MenuAction("Mark season as ${if (isWatched) "unwatched" else "watched"}", icon) { onWatchedChange(season.id, !isWatched) }
+    }
+    val open = MenuAction("Open season", Icons.AutoMirrored.Rounded.ArrowForward) { onOpen(season.id) }
+    ActionMenu(listOf(MenuGroup(choices), MenuGroup(mark, open)), onDismiss = { isOpen = false }, title = "Season")
+}
+
+/** The shape of the episodes while they are loading. */
+@Composable
+internal fun EpisodesSkeleton(
+    isWide: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    Skeleton(modifier) {
+        Column(Modifier.padding(horizontal = screenMargin, vertical = Space.xs), verticalArrangement = Arrangement.spacedBy(Space.m)) {
+            repeat(SKELETON_EPISODES) {
+                Row(horizontalArrangement = Arrangement.spacedBy(Space.m), verticalAlignment = Alignment.CenterVertically) {
+                    SkeletonBox(Modifier.width(if (isWide) 200.dp else 128.dp).aspectRatio(16f / 9f))
+                    SkeletonText(Modifier.weight(1f), lines = 2)
+                }
+            }
+        }
+    }
+}
+
+private const val SKELETON_EPISODES = 3
 
 @Composable
 internal fun EpisodeNeighbors(

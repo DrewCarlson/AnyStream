@@ -60,7 +60,7 @@ import kotlin.test.assertNull
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
-private const val RECENT = "Recently added shows"
+private const val RECENT = "Recently added"
 private const val BECAUSE = "Because you watched something"
 
 class HomeScreenTest {
@@ -127,8 +127,8 @@ class HomeScreenTest {
     fun anOlderServerHasTheUsualRows() =
         runTest {
             openHome(rows = emptyList())
-            // It doesn't send suggestions either, but their row has a usual place.
-            assertEquals(listOf<String?>(RECENT, BECAUSE), shelves())
+            // This suggestion has to be turned on.
+            assertEquals(listOf<String?>(RECENT), shelves())
         }
 
     @Test
@@ -148,12 +148,12 @@ class HomeScreenTest {
             assertEquals(listOf("/settings/home"), router.opened)
         }
 
-    @Test
-    fun whatIsContinuedIsAlsoAtTheTop() =
-        runTest {
-            val movie = Movie(
-                id = MetadataId("movie"),
-                title = "Movie",
+    /** The first one was watched last. */
+    private fun watching(vararg titles: String): CurrentlyWatching {
+        val movies = titles.map { title ->
+            Movie(
+                id = MetadataId(title.lowercase()),
+                title = title,
                 overview = "",
                 tmdbId = 1,
                 imdbId = null,
@@ -162,10 +162,27 @@ class HomeScreenTest {
                 createdAt = epoch,
                 contentRating = null,
             )
-            val file = MediaLinkId("file")
-            val id = PlaybackStateId("state")
-            val state = PlaybackState(id, file, movie.id, UserId("user"), 76.minutes, 100.minutes, epoch, epoch)
-            openHome(currentlyWatching = CurrentlyWatching(listOf(state), mapOf(id to movie), emptyMap(), emptyList()))
+        }
+        val states = movies.mapIndexed { index, movie ->
+            val updatedAt = epoch - index.minutes
+            val file = MediaLinkId("file-${movie.id}")
+            PlaybackState(PlaybackStateId(movie.id.value), file, movie.id, UserId("user"), 76.minutes, 100.minutes, epoch, updatedAt)
+        }
+        return CurrentlyWatching(states, movies.associateBy { PlaybackStateId(it.id.value) }, emptyMap(), emptyList())
+    }
+
+    @Test
+    fun theOnlyTitleToContinueIsJustAtTheTop() =
+        runTest {
+            openHome(currentlyWatching = watching("Movie"))
+            assertEquals("Movie", root.querySelector(".as-home-hero h2")?.textContent)
+            assertEquals(listOf<String?>(RECENT), shelves())
+        }
+
+    @Test
+    fun whatIsContinuedIsAlsoAtTheTop() =
+        runTest {
+            openHome(currentlyWatching = watching("Movie", "Other"))
             val hero = root.all(".as-home-hero").single()
             assertEquals("Movie", hero.querySelector("h2")?.textContent)
             assertEquals("Continue watching", hero.querySelector(".as-home-hero-reason")?.textContent)
@@ -175,7 +192,7 @@ class HomeScreenTest {
             hero.all("a").single().click()
             assertEquals(listOf("/media/movie"), router.opened)
             hero.all("button").single { it.textContent == "Resume" }.click()
-            assertEquals(file, playerMediaLinkId.value)
+            assertEquals(MediaLinkId("file-movie"), playerMediaLinkId.value)
         }
 
     @Test

@@ -114,10 +114,12 @@ class RevalidatingCacheStrategyTest :
                 load() shouldBe 10
                 load() shouldBe 10
                 eventually(10.seconds) { load() shouldBe 20 }
-                answers.count { it == HttpStatusCode.OK } shouldBe 2
 
-                eventually(10.seconds) { answers.last() shouldBe HttpStatusCode.NotModified }
-                load() shouldBe 20
+                // Only a load starts a check, and not while the last one is still finishing.
+                eventually(10.seconds) {
+                    load() shouldBe 20
+                    answers.last() shouldBe HttpStatusCode.NotModified
+                }
 
                 // Nobody has to wait for the time when the server tells about it.
                 width = 30

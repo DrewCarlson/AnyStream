@@ -25,4 +25,16 @@ interface CommonRouter {
     fun replaceStack(routes: List<Routes>)
 
     fun popCurrentRoute(): Boolean
+
+    /**
+     * Leaves [route], whose content is gone.
+     *
+     * @param list where the others are, null to go back.
+     */
+    fun closeDeleted(
+        route: Routes,
+        list: Routes? = null,
+    ) {
+        if (list == null) popCurrentRoute() else replaceStack(listOf(list))
+    }
 }

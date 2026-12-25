@@ -120,7 +120,8 @@ internal fun playerAction(
         Key.MediaStop -> PlayerAction.CLOSE
         Key.Captions, Key.MediaAudioTrack, Key.Menu, Key.Settings -> PlayerAction.SHOW_OPTIONS.takeIf { focus != PlayerFocus.PANEL }
         Key.F -> PlayerAction.TOGGLE_FULLSCREEN
-        Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.Spacebar -> PlayerAction.TOGGLE_PLAYING.takeIf { focus.isPicture }
+        Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> PlayerAction.TOGGLE_PLAYING.takeIf { focus.isPicture }
+        Key.Spacebar -> PlayerAction.TOGGLE_PLAYING.takeIf { focus.pausesWithSpace }
         Key.DirectionLeft -> PlayerAction.BACKWARD.takeIf { focus.isPicture || focus == PlayerFocus.SKIP_BUTTON }
         Key.DirectionRight -> PlayerAction.FORWARD.takeIf { focus.isPicture || focus == PlayerFocus.SKIP_BUTTON }
         Key.DirectionUp, Key.DirectionDown -> PlayerAction.SHOW_CONTROLS.takeIf { focus.isOutsideControls }
@@ -136,7 +137,12 @@ internal val Key.isNavigation: Boolean
         else -> false
     }
 
+internal val Key.isSideways: Boolean get() = this == Key.DirectionLeft || this == Key.DirectionRight
+
 private val PlayerFocus.isPicture: Boolean get() = this == PlayerFocus.PLAYER || this == PlayerFocus.SEEK_BAR
+
+/** A button that has just appeared must not take the space bar. */
+private val PlayerFocus.pausesWithSpace: Boolean get() = isPicture || this == PlayerFocus.SKIP_BUTTON
 
 private val PlayerFocus.isOutsideControls: Boolean
     get() = this == PlayerFocus.PLAYER || this == PlayerFocus.SKIP_BUTTON

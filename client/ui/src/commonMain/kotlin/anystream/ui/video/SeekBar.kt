@@ -17,6 +17,8 @@
  */
 package anystream.ui.video
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -25,14 +27,17 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
@@ -47,14 +52,15 @@ import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.coerceIn
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.lerp
 import anystream.models.MediaMarker
 import anystream.models.MediaMarkerType
 import anystream.ui.theme.Corners
+import anystream.ui.theme.Motion
 import anystream.ui.theme.Space
 import anystream.ui.theme.colors
+import anystream.ui.util.prefersReducedMotion
 import anystream.util.formatted
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -77,15 +83,17 @@ private val MAX_PREVIEW_WIDTH = 240.dp
  * Shows [progress] and [buffered], both from 0 to 1. While the user moves the position it is
  * passed to [onScrub], which has to provide it as [scrubbed]. Only the last one is passed to [onSeek].
  *
+ * They are functions, because they change all the time and only matter for drawing.
+ *
  * @param duration zero while it is unknown.
  * @param markers the chapters are marked on the bar.
  * @param frameAt the encoded picture to show above the bar for a position, null without pictures.
  */
 @Composable
 internal fun SeekBar(
-    progress: Float,
-    buffered: Float,
-    scrubbed: Float?,
+    progress: () -> Float,
+    buffered: () -> Float,
+    scrubbed: () -> Float?,
     onScrub: (Float?) -> Unit,
     onSeek: (Float) -> Unit,
     modifier: Modifier = Modifier,
@@ -95,11 +103,21 @@ internal fun SeekBar(
 ) {
     val currentOnScrub by rememberUpdatedState(onScrub)
     val currentOnSeek by rememberUpdatedState(onSeek)
+    val currentScrubbed by rememberUpdatedState(scrubbed)
     var isFocused by remember { mutableStateOf(false) }
-    val shown = (scrubbed ?: progress).coerceIn(0f, 1f)
+    val isScrubbing by remember { derivedStateOf { currentScrubbed() != null } }
+    val shown = { (scrubbed() ?: progress()).coerceIn(0f, 1f) }
     val chapters = remember(markers) { markers.filter { it.type == MediaMarkerType.CHAPTER } }
-    BoxWithConstraints(
-        contentAlignment = Alignment.CenterStart,
+    val chapterStarts = remember(chapters, duration) {
+        if (duration.isPositive()) chapters.map { (it.start / duration).toFloat() }.filter { it > 0f && it < 1f } else emptyList()
+    }
+    val activity = animateFloatAsState(
+        targetValue = if (isFocused || isScrubbing) 1f else 0f,
+        animationSpec = if (prefersReducedMotion()) snap() else Motion.enter(Motion.QUICK),
+    )
+    val played = colors.primary
+    val chapterColor = colors.background
+    Box(
         modifier = modifier
             .fillMaxWidth()
             .height(SEEK_BAR_HEIGHT)
@@ -107,9 +125,9 @@ internal fun SeekBar(
             .focusable()
             .semantics {
                 contentDescription = "Position"
-                progressBarRangeInfo = ProgressBarRangeInfo(shown, 0f..1f)
+                progressBarRangeInfo = ProgressBarRangeInfo(shown(), 0f..1f)
                 if (duration.isPositive()) {
-                    stateDescription = "${duration.at(shown).inWholeMinutes} of ${duration.inWholeMinutes} minutes"
+                    stateDescription = "${duration.at(shown()).inWholeMinutes} of ${duration.inWholeMinutes} minutes"
                 }
                 setProgress { target ->
                     onSeek(target.coerceIn(0f, 1f))
@@ -134,55 +152,63 @@ internal fun SeekBar(
                         currentOnScrub(null)
                     }
                 }
+            }.drawBehind {
+                val barHeight = lerp(4.dp, 6.dp, activity.value).toPx()
+                val top = (size.height - barHeight) / 2
+                val radius = CornerRadius(barHeight / 2)
+
+                fun drawBar(
+                    share: Float,
+                    color: Color,
+                ) = drawRoundRect(color, Offset(0f, top), Size(size.width * share, barHeight), radius)
+                drawBar(1f, Color.White.copy(alpha = 0.25f))
+                drawBar(buffered().coerceIn(0f, 1f), Color.White.copy(alpha = 0.35f))
+                val position = shown()
+                drawBar(position, played)
+                chapterStarts.forEach { start ->
+                    drawRect(chapterColor, Offset(size.width * start - 1.dp.toPx(), top), Size(3.dp.toPx(), barHeight))
+                }
+                val handle = Offset(size.width * position, center.y)
+                if (isFocused) drawCircle(Color.White.copy(alpha = 0.35f), 16.dp.toPx(), handle)
+                drawCircle(Color.White, lerp(7.dp, 9.dp, activity.value).toPx(), handle)
             },
     ) {
-        val isActive = isFocused || scrubbed != null
-        val barWidth = maxWidth
-        val bar = Modifier.height(if (isActive) 6.dp else 4.dp)
-        Box(Modifier.clip(Corners.full)) {
-            Spacer(bar.fillMaxWidth().background(Color.White.copy(alpha = 0.25f)))
-            Spacer(bar.fillMaxWidth(buffered.coerceIn(0f, 1f)).background(Color.White.copy(alpha = 0.35f)))
-            Spacer(bar.fillMaxWidth(shown).background(colors.primary))
-            if (duration.isPositive()) {
-                chapters.forEach { chapter ->
-                    val start = (chapter.start / duration).toFloat()
-                    if (start > 0f && start < 1f) {
-                        Spacer(bar.offset(x = barWidth * start - 1.dp).width(3.dp).background(colors.background))
-                    }
-                }
-            }
-        }
-        val handleSize = if (isActive) 18.dp else 14.dp
-        if (isFocused) Handle(barWidth * shown, 32.dp, Color.White.copy(alpha = 0.35f))
-        Handle(barWidth * shown, handleSize, Color.White)
-        if (scrubbed != null && duration.isPositive()) {
-            val position = duration.at(shown)
-            val barPixels = constraints.maxWidth
-            SeekPreview(
-                position = position,
-                title = chapters.lastOrNull { it.start <= position && position < it.end }?.title,
+        if (isScrubbing && duration.isPositive()) {
+            ScrubPreview(
+                scrubbed = scrubbed,
+                duration = duration,
+                chapters = chapters,
                 frameAt = frameAt,
-                width = barWidth.coerceIn(MIN_PREVIEW_WIDTH, MAX_PREVIEW_WIDTH),
-                // It takes no space, so the bar stays where it is.
-                modifier = Modifier.align(Alignment.TopStart).layout { measurable, _ ->
-                    val placeable = measurable.measure(Constraints())
-                    layout(0, 0) {
-                        placeable.place(previewStart(shown, barPixels, placeable.width), 4.dp.roundToPx() - placeable.height)
-                    }
-                },
+                modifier = Modifier.align(Alignment.TopStart),
             )
         }
     }
 }
 
-/** @param center the distance of its middle from the start of the bar. */
+/** It takes no space, so the bar stays where it is. */
 @Composable
-private fun Handle(
-    center: Dp,
-    size: Dp,
-    color: Color,
+private fun ScrubPreview(
+    scrubbed: () -> Float?,
+    duration: Duration,
+    chapters: List<MediaMarker>,
+    frameAt: ((Duration) -> ByteArray?)?,
+    modifier: Modifier = Modifier,
 ) {
-    Spacer(Modifier.offset(x = center - size / 2).size(size).background(color, CircleShape))
+    val fraction = (scrubbed() ?: return).coerceIn(0f, 1f)
+    val position = duration.at(fraction)
+    SeekPreview(
+        position = position,
+        title = chapters.lastOrNull { it.start <= position && position < it.end }?.title,
+        frameAt = frameAt,
+        modifier = modifier.layout { measurable, constraints ->
+            val barWidth = constraints.maxWidth
+            val width = barWidth.coerceIn(MIN_PREVIEW_WIDTH.roundToPx(), MAX_PREVIEW_WIDTH.roundToPx())
+            val placeable = measurable.measure(Constraints(maxWidth = width))
+            layout(0, 0) {
+                placeable.place(previewStart(fraction, barWidth, placeable.width), 4.dp.roundToPx() - placeable.height)
+            }
+        },
+    )
 }
 
 /** Rounded, because fractions are often just below the second that was chosen. */
@@ -202,14 +228,13 @@ private fun SeekPreview(
     position: Duration,
     title: String?,
     frameAt: ((Duration) -> ByteArray?)?,
-    width: Dp,
     modifier: Modifier = Modifier,
 ) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
         // Screen readers read the position of the bar.
-        modifier = modifier.clearAndSetSemantics {}.widthIn(max = width),
+        modifier = modifier.clearAndSetSemantics {},
     ) {
         frameAt?.let { rememberPicture(position, it) }?.let { picture ->
             Image(
@@ -217,7 +242,7 @@ private fun SeekPreview(
                 contentDescription = null,
                 contentScale = ContentScale.FillWidth,
                 modifier = Modifier
-                    .width(width)
+                    .fillMaxWidth()
                     .clip(Corners.small)
                     .border(2.dp, Color.White.copy(alpha = 0.9f), Corners.small),
             )

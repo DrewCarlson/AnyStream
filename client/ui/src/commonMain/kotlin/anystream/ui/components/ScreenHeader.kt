@@ -41,7 +41,7 @@ import anystream.ui.util.screenEndMargin
 import anystream.ui.util.screenMargin
 
 /** Between the edge of an icon button and its icon, which is what has to be at the margin. */
-private val ICON_INSET = 12.dp
+private val ICON_INSET = Space.s
 
 /**
  * The title of a page. A long one gets smaller before it is cut off.

@@ -47,11 +47,11 @@ import anystream.ui.components.ErrorState
 import anystream.ui.components.MessageBar
 import anystream.ui.components.RoundIconButton
 import anystream.ui.components.ScreenHeader
-import anystream.ui.components.Skeleton
-import anystream.ui.components.SkeletonGrid
 import anystream.ui.components.TextFieldKeys
 import anystream.ui.components.minCoverCardWidth
 import anystream.ui.music.CoverGrid
+import anystream.ui.music.LoadingCovers
+import anystream.ui.music.cardMotion
 import anystream.ui.playlist.ListPicker
 import anystream.ui.theme.Space
 import anystream.ui.util.arrowKeys
@@ -77,7 +77,7 @@ fun CollectionsScreen(
                 }
             }
             when (model) {
-                CollectionsScreenModel.Loading -> Skeleton { SkeletonGrid(aspectRatio = 16f / 9f, minCardWidth = minCoverCardWidth) }
+                CollectionsScreenModel.Loading -> LoadingCovers(aspectRatio = 16f / 9f, minCardWidth = minCoverCardWidth)
                 is CollectionsScreenModel.LoadingFailed -> ErrorState(model.message, model.onRetry)
                 is CollectionsScreenModel.Loaded -> CollectionGrid(model.collections, onCollectionClick, startCreating)
             }
@@ -107,8 +107,8 @@ private fun CollectionGrid(
         return
     }
     CoverGrid(minCardWidth = minCoverCardWidth) {
-        itemsIndexed(collections, key = { _, collection -> collection.id.value }) { index, collection ->
-            CollectionCard(collection, { onCollectionClick(collection.id) }, Modifier.animateItem(), isFirst = index == 0)
+        itemsIndexed(collections, key = { _, collection -> collection.id.value }, contentType = { _, _ -> "card" }) { index, collection ->
+            CollectionCard(collection, { onCollectionClick(collection.id) }, cardMotion(), isFirst = index == 0)
         }
     }
 }

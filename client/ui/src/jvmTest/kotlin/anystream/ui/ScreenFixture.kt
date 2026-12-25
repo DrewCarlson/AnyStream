@@ -110,10 +110,14 @@ internal class ScreenFixture(
                 Surface {
                     KeyNavigation(isEnabled = true, modifier = Modifier.fillMaxSize(), isTelevision = isTelevision) {
                         keyFocus = LocalKeyFocus.current
-                        if (hasTabs) SideNavigation(Routes.Home, onRouteChange = { tabs += it })
+                        if (hasTabs) SideNavigation(Routes.Home, onTabClick = { tabs += it })
                         Box(Modifier.weight(1f).focusGroup().background(MaterialTheme.colorScheme.background)) {
-                            val states = rememberSaveableStateHolder()
-                            states.SaveableStateProvider(current) { RememberFocus { screens.getValue(current)() } }
+                            val open = screens.keys.toList().let { it.take(it.indexOf(current) + 1) }
+                            ScreenTransitions(
+                                screen = OpenScreen(current, open, Routes.Home),
+                                page = current,
+                                states = rememberSaveableStateHolder(),
+                            ) { shown, isOpen -> RememberFocus(isOpen) { screens.getValue(shown)() } }
                         }
                     }
                 }

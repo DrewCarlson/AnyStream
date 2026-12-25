@@ -56,6 +56,17 @@ sealed class Routes {
         override val path: String = "search"
     }
 
+    /** All libraries and the lists of the user. */
+    @Serializable
+    data object Libraries : Routes() {
+        override val path: String = "libraries"
+    }
+
+    @Serializable
+    data object Watchlist : Routes() {
+        override val path: String = "watchlist"
+    }
+
     @Serializable
     data object PairingScanner : Routes() {
         override val path: String = "pairing-scanner"
@@ -65,8 +76,10 @@ sealed class Routes {
     @Poko
     class Library(
         val libraryId: LibraryId,
+        /** Opened with this filter, which the library doesn't have when it is opened the next time. */
+        val genre: TagId? = null,
     ) : Routes() {
-        override val path: String = "library/${libraryId.value}"
+        override val path: String = "library/${libraryId.value}" + genre?.let { "/genre/${it.value}" }.orEmpty()
     }
 
     @Serializable
@@ -90,10 +103,12 @@ sealed class Routes {
         override val path: String = "audiobook/${bookId.value}"
     }
 
+    @Serializable
     data object Podcasts : Routes() {
         override val path: String = "podcasts"
     }
 
+    @Serializable
     data class Podcast(
         val podcastId: MetadataId,
     ) : Routes() {
@@ -262,7 +277,11 @@ sealed class Routes {
     }
 
     companion object {
-        val LOGIN_STACK: List<Routes> = listOf(Welcome, Login)
+        // Neither is made with this class, the routes don't exist before it.
+        val LOGIN_STACK: List<Routes> by lazy { listOf(Welcome, Login) }
+
+        /** The first page of each tab in the apps. */
+        val TABS: List<Routes> by lazy { listOf(Home, Libraries, Search, Profile) }
 
         fun isOnboardingRoute(route: Routes): Boolean {
             return when (route) {
@@ -285,6 +304,7 @@ sealed class Routes {
                 History,
                 Home,
                 HomeSettings,
+                Libraries,
                 is Library,
                 is MusicPlaylist,
                 MusicPlaylists,
@@ -305,6 +325,7 @@ sealed class Routes {
                 is Server,
                 SubtitleSettings,
                 Stats,
+                Watchlist,
                 -> false
             }
         }

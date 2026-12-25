@@ -18,9 +18,6 @@
 package anystream.ui.video
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -100,7 +97,8 @@ private val WIDE_CONTROLS_WIDTH = 600.dp
 
 private val DIGIT = Regex("\\d")
 
-private val fade = tween<Float>(durationMillis = 200)
+/** Above the position, the buttons on the picture are closer to it. */
+internal val CONTROLS_TOP_PADDING = Space.m
 
 /** Leaves room for a notch, rounded corners, the bars of the system and the margin of a TV. */
 @Composable
@@ -143,8 +141,8 @@ internal fun PlayerTopBar(
     AnimatedVisibility(
         visible = isVisible,
         modifier = modifier,
-        enter = fadeIn(fade),
-        exit = fadeOut(fade),
+        enter = playerFadeIn(),
+        exit = playerFadeOut(),
     ) {
         Row(
             modifier = Modifier
@@ -205,8 +203,8 @@ internal fun PlayerCenter(
     Box(contentAlignment = Alignment.Center, modifier = modifier.fillMaxSize()) {
         AnimatedVisibility(
             visible = hasButtons && areButtonsVisible,
-            enter = fadeIn(fade),
-            exit = fadeOut(fade),
+            enter = playerFadeIn(),
+            exit = playerFadeOut(),
         ) {
             Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize().symmetricPadding(insets)) {
                 PlaybackButtons(playerHandle, episodes, playFocus, onSkip, onPlayEpisode, isOnPicture = true)
@@ -257,7 +255,7 @@ internal fun SeekHint(
 /**
  * @param areButtonsVisible without them only the position is shown.
  * @param hasCenteredButtons whether the [PlayerCenter] has those for playback.
- * @param scrubbed where the user moves the position to, from 0 to 1.
+ * @param scrubbed where the user moves the position to, from 0 to 1. Only read where it is shown.
  * @param onSkip for 10 seconds.
  * @param playFocus is on the button that starts and stops.
  * @param onToggleFullscreen null where the picture always fills the screen.
@@ -270,8 +268,9 @@ internal fun PlayerBottomBar(
     areButtonsVisible: Boolean,
     hasCenteredButtons: Boolean,
     isTelevision: Boolean,
-    scrubbed: Float?,
+    scrubbed: () -> Float?,
     focus: PlayerFocusState,
+    prompt: PromptState,
     playFocus: FocusRequester,
     onScrub: (Float?) -> Unit,
     onSeek: (Float) -> Unit,
@@ -286,8 +285,8 @@ internal fun PlayerBottomBar(
     AnimatedVisibility(
         visible = isVisible,
         modifier = modifier,
-        enter = fadeIn(fade),
-        exit = fadeOut(fade),
+        enter = playerFadeIn(),
+        exit = playerFadeOut(),
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -296,27 +295,25 @@ internal fun PlayerBottomBar(
                 .background(Brush.verticalGradient(listOf(Color.Transparent, BOTTOM_SCRIM)))
                 .playerPadding(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom, isTelevision, insets)
                 .padding(horizontal = Space.m)
-                .padding(top = Space.m, bottom = Space.xs),
+                .padding(top = CONTROLS_TOP_PADDING, bottom = Space.xs),
         ) {
-            val progress by playerHandle.progressFlow.collectAsState()
-            val duration by playerHandle.durationFlow.collectAsState()
-            val speed by playerHandle.speedFlow.collectAsState()
-            val position = scrubbed?.let(duration::at) ?: progress
-            val endTime = playingTimeLeft(position, duration, speed.toDouble())?.let { endTimeLabel(it) }
             val isWide = LocalWindowInfo.current.containerDpSize.width >= WIDE_CONTROLS_WIDTH
             Timeline(
                 playerHandle = playerHandle,
-                position = position,
-                duration = duration,
                 scrubbed = scrubbed,
                 onScrub = onScrub,
                 onSeek = onSeek,
-                endTime = endTime.takeIf { isWide && !hasCenteredButtons },
+                hasEndTime = isWide && !hasCenteredButtons,
                 modifier = Modifier
+                    .focusRequester(prompt.seekBar)
                     .onFocusChanged { focus.onPartFocusChanged(PlayerFocus.SEEK_BAR, it.hasFocus) }
                     .focusProperties {
                         // The times next to the bar move its middle away from the button.
-                        up = if (areButtonsVisible && hasCenteredButtons) playFocus else FocusRequester.Default
+                        up = when {
+                            prompt.isShown -> prompt.focusRequester
+                            areButtonsVisible && hasCenteredButtons -> playFocus
+                            else -> FocusRequester.Default
+                        }
                         down = if (areButtonsVisible && !hasCenteredButtons) playFocus else FocusRequester.Default
                     },
             )
@@ -333,7 +330,7 @@ internal fun PlayerBottomBar(
                 } else {
                     if (!hasCenteredButtons) playback()
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.weight(1f)) { endTime?.let { EndTime(it) } }
+                        Box(Modifier.weight(1f)) { EndTime(playerHandle, scrubbed) }
                         options()
                     }
                 }
@@ -345,28 +342,22 @@ internal fun PlayerBottomBar(
 @Composable
 private fun Timeline(
     playerHandle: PlayerHandle,
-    position: Duration,
-    duration: Duration,
-    scrubbed: Float?,
+    scrubbed: () -> Float?,
     onScrub: (Float?) -> Unit,
     onSeek: (Float) -> Unit,
-    endTime: String?,
+    hasEndTime: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val progressPercent by playerHandle.progressPercentFlow.collectAsState()
-    val bufferProgressPercent by playerHandle.bufferProgressPercentFlow.collectAsState()
+    val duration by playerHandle.durationFlow.collectAsState()
+    val progress = playerHandle.progressPercentFlow.collectAsState()
+    val buffered = playerHandle.bufferProgressPercentFlow.collectAsState()
     val markers by playerHandle.markersFlow.collectAsState()
     val previews by playerHandle.previewsFlow.collectAsState()
     Row(modifier, horizontalArrangement = Arrangement.spacedBy(Space.s), verticalAlignment = Alignment.CenterVertically) {
-        Box {
-            // The digits have different widths, the bar would move with every second.
-            val widest = maxOf(position, duration).formatted().replace(DIGIT, "0")
-            TimeLabel(widest, Modifier.alpha(0f).clearAndSetSemantics {})
-            TimeLabel(position.formatted())
-        }
+        PositionLabel(playerHandle, scrubbed)
         SeekBar(
-            progress = progressPercent,
-            buffered = bufferProgressPercent,
+            progress = { progress.value },
+            buffered = { buffered.value },
             scrubbed = scrubbed,
             onScrub = onScrub,
             onSeek = onSeek,
@@ -376,7 +367,30 @@ private fun Timeline(
             frameAt = remember(previews) { previews?.let { it::frameAt } },
         )
         TimeLabel(duration.formatted())
-        endTime?.let { EndTime(it) }
+        if (hasEndTime) EndTime(playerHandle, scrubbed)
+    }
+}
+
+@Composable
+private fun PlayerHandle.shownPosition(scrubbed: () -> Float?): Duration {
+    val progress by progressFlow.collectAsState()
+    val duration by durationFlow.collectAsState()
+    return scrubbed()?.let(duration::at) ?: progress
+}
+
+/** On its own, because it changes all the time. */
+@Composable
+private fun PositionLabel(
+    playerHandle: PlayerHandle,
+    scrubbed: () -> Float?,
+) {
+    val position = playerHandle.shownPosition(scrubbed)
+    val duration by playerHandle.durationFlow.collectAsState()
+    Box {
+        // The digits have different widths, the bar would move with every second.
+        val widest = maxOf(position, duration).formatted().replace(DIGIT, "0")
+        TimeLabel(widest, Modifier.alpha(0f).clearAndSetSemantics {})
+        TimeLabel(position.formatted())
     }
 }
 
@@ -389,7 +403,14 @@ private fun TimeLabel(
 }
 
 @Composable
-private fun EndTime(text: String) {
+private fun EndTime(
+    playerHandle: PlayerHandle,
+    scrubbed: () -> Float?,
+) {
+    val position = playerHandle.shownPosition(scrubbed)
+    val duration by playerHandle.durationFlow.collectAsState()
+    val speed by playerHandle.speedFlow.collectAsState()
+    val text = playingTimeLeft(position, duration, speed.toDouble())?.let { endTimeLabel(it) } ?: return
     Text(text, color = SECONDARY_TEXT, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
@@ -405,7 +426,6 @@ private fun OptionButtons(
             icon = if (isFullscreen) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
             name = if (isFullscreen) "Exit full screen" else "Full screen",
             onClick = it,
-            iconSize = 28.dp,
         )
     }
 }
@@ -439,7 +459,7 @@ private fun PlaybackButtons(
             name = "Go back 10 seconds",
             onClick = { onSkip(false) },
             size = skipSize,
-            iconSize = 32.dp,
+            iconSize = PLAYBACK_ICON_SIZE,
             isEnabled = canSkipBackward,
             background = background,
         )
@@ -457,7 +477,7 @@ private fun PlaybackButtons(
             name = "Go forward 10 seconds",
             onClick = { onSkip(true) },
             size = skipSize,
-            iconSize = 32.dp,
+            iconSize = PLAYBACK_ICON_SIZE,
             isEnabled = canSkipForward,
             background = background,
         )

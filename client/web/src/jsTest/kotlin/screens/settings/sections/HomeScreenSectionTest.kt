@@ -26,7 +26,13 @@ import anystream.client.json
 import anystream.models.api.HomeLayout
 import anystream.models.api.HomeRow
 import anystream.models.api.HomeRowType
+import anystream.presentation.home.HomeRowChoice
+import anystream.presentation.home.RECENTLY_ADDED_ROW
+import anystream.presentation.home.kindLabel
 import anystream.presentation.home.move
+import anystream.presentation.home.toChoices
+import anystream.presentation.home.toRows
+import anystream.presentation.home.withDefaults
 import anystream.settle
 import anystream.waitUntil
 import kotlinx.browser.document
@@ -46,6 +52,7 @@ class HomeScreenSectionTest {
     private val root = document.createElement("div").also { document.body!!.appendChild(it) }
     private val server = FakeServer()
     private val usualRows = HomeRowType.entries.map { HomeRow(it.id, it.title) }
+    private val shownRows = usualRows.withDefaults().toChoices()
     private var composition: Composition? = null
 
     @AfterTest
@@ -71,34 +78,48 @@ class HomeScreenSectionTest {
     fun aRowIsMovedAndKeepsTheFocus() =
         runTest {
             open(usualRows)
-            assertEquals(usualRows.map(HomeRow::title), titles())
+            assertEquals(shownRows.map(HomeRowChoice::title), titles())
             assertTrue(reset().disabled)
-            val label = "Move ${usualRows[1].title} up"
+            val label = "Move ${shownRows[1].title} up"
             root.all("[aria-label='$label']").single().click()
             settle()
-            val moved = usualRows.move(1, -1)
-            assertEquals(moved.map(HomeRow::title), titles())
+            val moved = shownRows.move(1, -1)
+            assertEquals(moved.map(HomeRowChoice::title), titles())
             assertEquals(label, document.activeElement?.getAttribute("aria-label"))
-            assertEquals(listOf(moved), changes())
+            assertEquals(listOf(moved.toRows()), changes())
 
             // It can't go any further.
             root.all("[aria-label='$label']").single().click()
             settle()
-            assertEquals(listOf(moved), changes())
+            assertEquals(listOf(moved.toRows()), changes())
         }
 
     @Test
     fun rowsAreHiddenUntilTheUsualOnesAreRestored() =
         runTest {
-            open(usualRows.move(1, -1))
+            val rows = shownRows.move(1, -1)
+            open(rows.toRows())
             root.all("input[role=switch]").first().click()
             settle()
-            val hidden = usualRows.move(1, -1).mapIndexed { index, row -> row.copy(isHidden = index == 0) }
-            assertEquals(hidden, changes().single())
+            val hidden = rows.mapIndexed { index, row -> if (index == 0) row.withShown(false) else row }
+            assertEquals(hidden.toRows(), changes().single())
             reset().click()
             settle()
             assertEquals(usualRows, changes().last())
-            assertEquals(usualRows.map(HomeRow::title), titles())
+            assertEquals(shownRows.map(HomeRowChoice::title), titles())
+        }
+
+    @Test
+    fun theKindsOfNewTitlesAreChosenBelowTheirRow() =
+        runTest {
+            open(usualRows)
+            val recent = shownRows.single { it.id == RECENTLY_ADDED_ROW }
+            assertEquals(recent.rows.map { it.kindLabel }, root.all(".as-chip").map { it.textContent.orEmpty() })
+            root.all(".as-chip").first().click()
+            settle()
+            val changed = shownRows.map { if (it == recent) it.withToggled(it.rows.first()) else it }
+            assertEquals(changed.toRows(), changes().single())
+            assertEquals("false", root.all(".as-chip").first().getAttribute("aria-pressed"))
         }
 
     @Test
@@ -106,11 +127,12 @@ class HomeScreenSectionTest {
         runTest {
             val added = HomeRow("collection:kids", "Kids")
             open(listOf(added) + usualRows)
+            val others = titles() - added.title
             root.all("[aria-label^='Remove ']").single().click()
-            waitUntil { titles() == usualRows.map(HomeRow::title) }
+            waitUntil { titles() == others }
             settle()
-            assertEquals(usualRows.map(HomeRow::title), titles())
-            assertEquals("Move ${usualRows.first().title} up", document.activeElement?.getAttribute("aria-label"))
+            assertEquals(others, titles())
+            assertEquals("Move ${others.first()} up", document.activeElement?.getAttribute("aria-label"))
             assertEquals(
                 listOf("DELETE /api/home/rows/collection:kids", "PUT $LAYOUT"),
                 server.requests.filterNot { it.startsWith("GET") },
@@ -122,10 +144,10 @@ class HomeScreenSectionTest {
         runTest {
             open(usualRows)
             server.refused = setOf(LAYOUT)
-            root.all("[aria-label='Move ${usualRows[1].title} up']").single().click()
+            root.all("[aria-label='Move ${shownRows[1].title} up']").single().click()
             waitUntil { "Couldn't save your home screen" in root.textContent.orEmpty() }
             assertTrue("Couldn't save your home screen" in root.textContent.orEmpty())
-            assertEquals(usualRows.map(HomeRow::title), titles())
+            assertEquals(shownRows.map(HomeRowChoice::title), titles())
         }
 
     @Test
@@ -135,6 +157,6 @@ class HomeScreenSectionTest {
             server.bodies[LAYOUT] = json.encodeToString(HomeLayout(usualRows))
             root.all("[role=alert] button").single().click()
             waitUntil { titles().isNotEmpty() }
-            assertEquals(usualRows.map(HomeRow::title), titles())
+            assertEquals(shownRows.map(HomeRowChoice::title), titles())
         }
 }

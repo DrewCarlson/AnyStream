@@ -21,9 +21,11 @@ import anystream.client.json
 import anystream.models.CollectionId
 import anystream.models.CollectionType
 import anystream.models.Genre
+import anystream.models.Library
 import anystream.models.LibraryFilters
 import anystream.models.LibraryId
 import anystream.models.MediaCollection
+import anystream.models.MediaKind
 import anystream.models.MetadataId
 import anystream.models.Person
 import anystream.models.TagId
@@ -31,6 +33,7 @@ import anystream.models.UserMediaState
 import anystream.models.api.SearchResponse
 import anystream.presentation.media.MediaCardAction.SetWatched
 import anystream.presentation.search.BrowsedLibrary
+import anystream.presentation.search.SearchResult
 import anystream.presentation.search.SearchResultType
 import anystream.presentation.search.SearchScreenModel
 import anystream.presentation.search.SearchScreenModel.State
@@ -120,11 +123,9 @@ class SearchScreenPresenterTest :
 
             fun SearchScreenModel.unwatchedCount() =
                 (state as? State.Loaded)
-                    ?.cards
-                    ?.getValue(SearchResultType.SHOWS)
-                    ?.single()
-                    ?.state
-                    ?.unwatchedCount
+                    ?.groups
+                    ?.flatMap { it.results }
+                    ?.firstNotNullOfOrNull { (it as? SearchResult.Title)?.card?.state?.unwatchedCount }
 
             val server = FakeServer()
             server.bodies["/api/search"] = { json.encodeToString(response(3)) }
@@ -147,19 +148,23 @@ class SearchScreenPresenterTest :
         }
 
         test("the kind with the best match is listed first") {
-            fun typesFor(query: String) =
-                State
-                    .Loaded(
-                        SearchResponse(
-                            tvShows = listOf(SearchResponse.TvShowResult(show("The Aliens"), 1)),
-                            people = listOf(Person(TagId("person"), "Alien Smith", null)),
-                            collections = listOf(MediaCollection(CollectionId("a"), "Alien", CollectionType.CUSTOM)),
-                        ),
-                        query,
-                    ).types
+            fun search(query: String) =
+                State.Loaded(
+                    SearchResponse(
+                        tvShows = listOf(SearchResponse.TvShowResult(show("The Aliens"), 1)),
+                        people = listOf(Person(TagId("person"), "Alien Smith", null)),
+                        collections = listOf(MediaCollection(CollectionId("a"), "Alien", CollectionType.CUSTOM)),
+                    ),
+                    query,
+                )
+
+            fun typesFor(query: String) = search(query).groups.map { it.type }
 
             typesFor("alien") shouldContainExactly listOf(SearchResultType.COLLECTIONS, SearchResultType.PEOPLE, SearchResultType.SHOWS)
             typesFor("the") shouldContainExactly listOf(SearchResultType.SHOWS, SearchResultType.COLLECTIONS, SearchResultType.PEOPLE)
+            search("alien").bestMatch?.name shouldBe "Alien"
+            search("aliens").bestMatch?.name shouldBe "The Aliens"
+            search("something else").bestMatch shouldBe null
         }
 
         test("only a search that was used is offered again") {
@@ -175,10 +180,11 @@ class SearchScreenPresenterTest :
             }
         }
 
-        test("libraries can be browsed by genre before something is typed") {
+        test("some genres of movies and shows are offered before something is typed") {
             val genre = Genre(TagId("drama"), "Drama", null)
             val server = FakeServer()
             val library = server.libraries.single()
+            server.libraries += Library(LibraryId("music"), MediaKind.MUSIC, "Music")
             server.bodies["/api/library/${library.id.value}/filters"] = { json.encodeToString(LibraryFilters(listOf(genre))) }
             val client = server.client()
             client.library.getLibraries()

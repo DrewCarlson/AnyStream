@@ -23,9 +23,7 @@ import anystream.models.LibraryId
 import anystream.models.TagId
 import anystream.models.api.SearchResponse
 import anystream.presentation.core.ScreenModel
-import anystream.presentation.media.CardFactory
 import anystream.presentation.media.MediaCardAction
-import anystream.presentation.media.MediaCardModel
 
 data class SearchScreenModel(
     val query: String = "",
@@ -38,7 +36,7 @@ data class SearchScreenModel(
     /** Remembers the [query], when a result is opened or the user finished typing. */
     val onSearchUsed: () -> Unit = {},
     val onClearRecentSearches: () -> Unit = {},
-    /** To look around before something is typed. */
+    /** Of movies and shows, whose genres are offered before something is typed. */
     val libraries: List<BrowsedLibrary> = emptyList(),
     val onGenreClicked: (LibraryId, genre: TagId) -> Unit = { _, _ -> },
     val onChange: (MediaCardAction.Change) -> Unit = {},
@@ -57,15 +55,19 @@ data class SearchScreenModel(
             /** What was searched for. */
             val query: String = "",
         ) : State {
-            /** Movies, shows and episodes. */
-            val cards: Map<SearchResultType, List<MediaCardModel>> = results.toCards()
+            /** Those with results, the one with the closest name is first. */
+            val groups: List<SearchGroup> = results
+                .toResults()
+                .groupBy(SearchResult::type)
+                .map { (type, found) -> SearchGroup(type, found) }
+                .sortedBy { group -> group.results.minOf { it.name.distanceTo(query) } }
 
-            /** Those with results, the one with the best match is first. */
-            val types: List<SearchResultType> = SearchResultType.entries
-                .map { it to it.names(results) }
-                .filter { (_, names) -> names.isNotEmpty() }
-                .sortedBy { (_, names) -> names.minOf { it.distanceTo(query) } }
-                .map { (type) -> type }
+            /** What was most likely searched for, null when no name begins like the [query]. It is also in its group. */
+            val bestMatch: SearchResult? = groups
+                .firstOrNull()
+                ?.results
+                ?.minBy { it.name.distanceTo(query) }
+                ?.takeIf { it.name.distanceTo(query) < NO_MATCH }
         }
 
         data class NoResults(
@@ -78,47 +80,19 @@ data class SearchScreenModel(
     }
 }
 
-/** @param genres only of movies and shows, empty until they are loaded. */
+/** @param genres only some, empty until they are loaded. */
 data class BrowsedLibrary(
     val library: Library,
     val genres: List<Genre> = emptyList(),
 )
 
-enum class SearchResultType(
-    val title: String,
-    internal val names: (SearchResponse) -> List<String>,
-) {
-    MOVIES("Movies", { results -> results.movies.map { it.title } }),
-    SHOWS("Shows", { results -> results.tvShows.map { it.tvShow.name } }),
-    EPISODES("Episodes", { results -> results.episodes.map { it.episode.name } }),
-    COLLECTIONS("Collections", { results -> results.collections.map { it.name } }),
-    ARTISTS("Artists", { results -> results.music.artists.map { it.name } }),
-    ALBUMS("Albums", { results -> results.music.albums.map { it.title } }),
-    TRACKS("Tracks", { results -> results.music.tracks.map { it.title } }),
-    AUDIOBOOKS("Audiobooks", { results -> results.audiobooks.map { it.title } }),
-    BOOKS("Books", { results -> results.books.map { it.title } }),
-    PEOPLE("People", { results -> results.people.map { it.name } }),
-}
+private const val NO_MATCH = 3
 
+/** 0 for the same name, up to [NO_MATCH]. */
 private fun String.distanceTo(query: String): Int =
     when {
         equals(query, ignoreCase = true) -> 0
         startsWith(query, ignoreCase = true) -> 1
-        else -> 2
+        contains(" $query", ignoreCase = true) -> 2
+        else -> NO_MATCH
     }
-
-private fun SearchResponse.toCards(): Map<SearchResultType, List<MediaCardModel>> {
-    val cards = CardFactory(userStates)
-    return mapOf(
-        SearchResultType.MOVIES to movies.map { movie ->
-            cards.movie(movie, mediaLink[movie.id]?.id, listOfNotNull(movie.releaseYear, movie.contentRating).joinToString(" · "))
-        },
-        SearchResultType.SHOWS to tvShows.map { result ->
-            val show = result.tvShow
-            val seasonCount = result.seasonCount
-            val seasons = if (seasonCount == 1) "1 season" else "$seasonCount seasons"
-            cards.show(show, listOfNotNull(show.releaseYear, seasons).joinToString(" · "))
-        },
-        SearchResultType.EPISODES to episodes.map { cards.episode(it.episode, it.tvShow, mediaLink[it.episode.id]) },
-    )
-}

@@ -59,11 +59,14 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlin.time.Duration.Companion.seconds
 
 data class LibraryScreenProps(
     val libraryId: LibraryId,
@@ -76,6 +79,10 @@ data class LibraryScreenProps(
 private const val REFETCH_DEBOUNCE_MS = 500L
 
 private const val PAGE_SIZE = 120
+
+/** All titles are loaded again at once, which takes long after scrolling through many. A scan would cause it all the time. */
+private const val MANY_ITEMS = 4 * PAGE_SIZE
+private val MANY_ITEMS_REFETCH_PAUSE = 10.seconds
 
 @SingleIn(AppScope::class)
 @Inject
@@ -151,7 +158,11 @@ class LibraryScreenPresenter(
             client.notifications.notifications
                 .filter { (it is Notification.MediaChanged && it.libraryId == library.id) || it is Notification.SessionReady }
                 .debounce(REFETCH_DEBOUNCE_MS)
-                .collect { refetchTick += 1 }
+                .conflate()
+                .collect {
+                    refetchTick += 1
+                    if (session.itemCount > MANY_ITEMS) delay(MANY_ITEMS_REFETCH_PAUSE)
+                }
         }
 
         // One at a time, a page has to continue the items it is added to.

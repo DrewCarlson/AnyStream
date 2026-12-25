@@ -18,28 +18,34 @@
 package anystream.ui.video
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.ExitTransition
-import androidx.compose.animation.fadeIn
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -47,46 +53,80 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.coerceAtLeast
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.currentStateAsState
 import anystream.client.SkipMode
 import anystream.models.MediaLinkId
-import anystream.models.MediaMarkerType
 import anystream.models.findCreditsStart
+import anystream.presentation.player.ButtonReveal
 import anystream.presentation.player.PlayNext
 import anystream.presentation.player.SkipOffer
 import anystream.presentation.player.UpNextOffer
+import anystream.presentation.player.skipLabel
 import anystream.presentation.player.skipTarget
-import anystream.ui.theme.Corners
+import anystream.presentation.player.skippedLabel
+import anystream.ui.theme.Motion
 import anystream.ui.theme.Space
-import anystream.ui.theme.colors
+import anystream.ui.util.TV_MARGIN
+import anystream.ui.util.prefersReducedMotion
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlin.time.Duration
 
+/** What the rest of the player has to know about the buttons of the [PlayerPrompt]. */
+@Stable
+internal class PromptState {
+    /** Is on the first button while [isShown]. */
+    val focusRequester = FocusRequester()
+
+    /** Below them while the controls are visible. */
+    val seekBar = FocusRequester()
+
+    /** How much of the lower end of the picture they need, zero without them. */
+    var height: Dp by mutableStateOf(0.dp)
+
+    val isShown: Boolean get() = height > 0.dp
+
+    /** They got the focus without the user, so the keys still belong to the picture. */
+    var hasTakenFocus by mutableStateOf(false)
+
+    /** The mouse is over them. */
+    var isHovered by mutableStateOf(false)
+}
+
 /**
- * Offers to skip an intro, recap or credits, and starts [next] at the end of what [playerHandle] plays unless
- * the user objects. It has to be created again for everything that is played.
+ * Offers to skip an intro, recap, credits or what plays before a movie, and starts [next] at the end of what [playerHandle]
+ * plays unless the user objects. It has to be created again for everything that is played.
+ *
+ * The buttons show themselves for some seconds, and then whenever the controls are visible.
  *
  * @param nextOffer belongs to what is played, like the prompt.
- * @param isUpNextShown see [UpNextScreen], which takes the place of the button.
+ * @param isUpNextShown see [UpNextScreen], which takes the place of the buttons.
  * @param startsNext whether [next] may start by itself.
  * @param isBlocked while something else needs the attention of the user.
+ * @param controlsHeight null while the controls are hidden, the buttons are at the lower end of the picture then.
+ * @param usesKeys then the first button takes the focus when it shows itself, unless the user is somewhere in the controls.
+ * @param intro while something plays before the movie.
  * @param onSkip has to seek to this position.
- * @param isTelevision then it takes the focus, unless the user is somewhere in the controls.
+ * @param onStartNext at the end, without the user.
+ * @param onPlayNext when the user wants it.
  */
 @Composable
 internal fun PlayerPrompt(
@@ -99,16 +139,21 @@ internal fun PlayerPrompt(
     isBlocked: Boolean,
     isInPictureInPicture: Boolean,
     areControlsVisible: Boolean,
+    controlsHeight: Dp?,
     isTelevision: Boolean,
+    usesKeys: Boolean,
     skipMode: SkipMode,
     focus: PlayerFocusState,
-    onSkip: (Duration) -> Unit,
+    state: PromptState,
+    onSkip: (position: Duration, isByUser: Boolean) -> Unit,
+    onStartNext: () -> Unit,
     onPlayNext: () -> Unit,
     modifier: Modifier = Modifier,
+    intro: CinemaIntro? = null,
+    insets: WindowInsets = WindowInsets.safeDrawing,
 ) {
     var skipOffer by remember { mutableStateOf(SkipOffer()) }
     val currentNext by rememberUpdatedState(next)
-    val currentAreControlsVisible by rememberUpdatedState(areControlsVisible)
     val currentOnSkip by rememberUpdatedState(onSkip)
     LaunchedEffect(playerHandle) {
         // Until then the player reports the end of the previous episode.
@@ -120,20 +165,19 @@ internal fun PlayerPrompt(
         combine(
             combine(playerHandle.progressFlow, playerHandle.durationFlow, playerHandle.stateFlow, ::Triple),
             playerHandle.markersFlow,
-            snapshotFlow { (currentNext != null) to currentAreControlsVisible },
-        ) { (position, duration, state), markers, (hasNext, areControlsVisible) ->
+            snapshotFlow { currentNext != null },
+        ) { (position, duration, state), markers, hasNext ->
             nextOffer.update(position, duration, state == PlayerHandle.State.ENDED, markers.findCreditsStart(duration))
             skipOffer
                 .update(
                     markers = markers,
                     position = position,
                     duration = duration,
-                    areControlsVisible = areControlsVisible,
                     hasUpNext = hasNext,
                     mode = skipMode,
                     // A player that is still opening the media would ignore the new position.
                     canSkip = state == PlayerHandle.State.READY,
-                )?.let { currentOnSkip(it.end) }
+                )?.let { currentOnSkip(it.end, false) }
         }.collect()
     }
     val playerState by playerHandle.stateFlow.collectAsState()
@@ -141,70 +185,147 @@ internal fun PlayerPrompt(
     val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val isInForeground = lifecycleState.isAtLeast(Lifecycle.State.STARTED)
     val offered = next?.takeIf { nextOffer.isVisible && !isBlocked }
-    val skipped = skipOffer.marker?.takeIf { !isUpNextShown && !isBlocked }
     val canStart = startsNext && !nextOffer.isAsking && isInForeground
     val isCountingDown = offered != null && canStart && playerState == PlayerHandle.State.ENDED && isPlaying
-    val currentOnPlay by rememberUpdatedState(onPlayNext)
+    val currentOnStart by rememberUpdatedState(onStartNext)
     LaunchedEffect(isCountingDown) {
         if (isCountingDown) {
             nextOffer.countDown()
-            currentOnPlay()
+            currentOnStart()
         }
     }
-    val takesFocus = isTelevision && !areControlsVisible
-    val focusRequester = remember { FocusRequester() }
-    // They leave at once, a button that fades out could still be pressed.
-    Box(modifier.playerPadding(WindowInsetsSides.Horizontal, isTelevision).padding(Space.m)) {
-        AnimatedVisibility(visible = skipped != null && !isInPictureInPicture, enter = fadeIn(), exit = ExitTransition.None) {
-            if (skipped == null) return@AnimatedVisibility
-            SkipButton(
-                label = "Skip ${skipped.type.partName}",
-                onClick = { onSkip(skipped.skipTarget(playerHandle.durationFlow.value)) },
-                focus = focus,
-                modifier = Modifier.focusRequester(focusRequester).semantics { liveRegion = LiveRegionMode.Polite },
-            )
-            if (takesFocus) LaunchedEffect(skipped) { focusRequester.requestFocus() }
+
+    val introReveal = remember { ButtonReveal().apply { start() } }
+    val reveal = if (intro != null) introReveal else skipOffer.reveal
+    val canShow = !isUpNextShown && !isBlocked && !isInPictureInPicture
+    val marker = skipOffer.marker
+    val actions: List<PillAction> = when {
+        !canShow -> {
+            emptyList()
         }
-        val notice = skipOffer.skipped?.takeIf { !isUpNextShown && skipped == null && !isBlocked && !isInPictureInPicture }
+
+        intro != null -> {
+            listOfNotNull(
+                PillAction("Skip", Icons.Rounded.SkipNext, intro::skip),
+                PillAction("Skip all", Icons.Rounded.FastForward, intro::skipAll).takeIf { intro.hasMore },
+            )
+        }
+
+        marker != null -> {
+            val skip = {
+                reveal.end()
+                onSkip(marker.skipTarget(playerHandle.durationFlow.value), true)
+            }
+            listOf(PillAction(marker.skipLabel, Icons.Rounded.FastForward, skip))
+        }
+
+        next != null && nextOffer.isWatchedToEnd -> {
+            listOf(PillAction("Next ${next.kind}", Icons.Rounded.SkipNext, onPlayNext))
+        }
+
+        else -> {
+            emptyList()
+        }
+    }
+    val isShown = actions.isNotEmpty() && (areControlsVisible || reveal.isActive)
+    val hovers = remember { MutableInteractionSource() }
+    val isHovered by hovers.collectIsHoveredAsState()
+    var isPressed by remember { mutableStateOf(false) }
+    // It was on the button that was there before, so nobody has chosen this one.
+    var hasOldFocus by remember { mutableStateOf(false) }
+    LaunchedEffect(marker) { hasOldFocus = focus.isInPrompt }
+    val isChosen = isHovered || isPressed || (focus.isInPrompt && !state.hasTakenFocus && !hasOldFocus)
+    val isHeld by rememberUpdatedState(!isShown || isChosen || !isPlaying || playerState != PlayerHandle.State.READY)
+    if (reveal.isActive) LaunchedEffect(reveal) { reveal.countDown { isHeld } }
+
+    val lowest = insets.asPaddingValues().calculateBottomPadding() + Space.m + if (isTelevision) TV_MARGIN else 0.dp
+    val target = if (controlsHeight == null) lowest else (controlsHeight - CONTROLS_TOP_PADDING).coerceAtLeast(lowest)
+    val bottom = animateDpAsState(target, if (prefersReducedMotion()) snap() else Motion.enter())
+    SideEffect {
+        state.height = if (isShown) target + PLAYER_BUTTON_SIZE + Space.xs else 0.dp
+        state.isHovered = isHovered && isShown
+    }
+
+    Box(
+        contentAlignment = Alignment.BottomEnd,
+        modifier = modifier
+            .playerPadding(WindowInsetsSides.Horizontal, isTelevision, insets)
+            .padding(horizontal = Space.m)
+            .graphicsLayer { translationY = -bottom.value.toPx() },
+    ) {
+        AnimatedVisibility(visible = isShown, enter = playerFadeIn(), exit = playerFadeOut()) {
+            // They stay the same while they fade out, but can't be pressed anymore.
+            val shown = remember { ShownActions(actions) }
+            if (isShown) shown.actions = actions
+            val currentIsShown by rememberUpdatedState(isShown)
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(Space.xs),
+                modifier = Modifier
+                    .hoverable(hovers)
+                    // The times next to the bar move it away from the buttons.
+                    .focusProperties { down = if (areControlsVisible) state.seekBar else FocusRequester.Default }
+                    .onFocusChanged {
+                        if (!it.hasFocus) {
+                            state.hasTakenFocus = false
+                            hasOldFocus = false
+                        }
+                        focus.onPartFocusChanged(PlayerFocus.SKIP_BUTTON, it.hasFocus)
+                    },
+            ) {
+                shown.actions.forEachIndexed { index, action ->
+                    val isMain = index == 0
+                    val isRevealed = isMain && reveal.isActive
+                    PlayerPill(
+                        label = action.label,
+                        icon = action.icon,
+                        isHighlighted = isRevealed,
+                        timeLeft = if (isRevealed) reveal::share else null,
+                        onClick = { if (currentIsShown) action.onClick() },
+                        onPressChange = { isPressed = it },
+                        modifier = if (isMain) {
+                            // Read out when it shows itself, not every time the controls bring it back.
+                            Modifier.focusRequester(state.focusRequester).semantics { if (isRevealed) liveRegion = LiveRegionMode.Polite }
+                        } else {
+                            // Only the user moves the focus there.
+                            Modifier.onFocusChanged {
+                                if (it.isFocused) {
+                                    state.hasTakenFocus = false
+                                    hasOldFocus = false
+                                }
+                            }
+                        },
+                    )
+                }
+            }
+            // Removing them doesn't always report that they have lost the focus.
+            DisposableEffect(Unit) { onDispose { state.hasTakenFocus = false } }
+            val takesFocus = isShown && reveal.isActive && usesKeys
+            LaunchedEffect(takesFocus, areControlsVisible) {
+                if (takesFocus && focus.current == PlayerFocus.PLAYER) {
+                    state.hasTakenFocus = true
+                    state.focusRequester.requestFocus()
+                }
+            }
+        }
+        val notice = skipOffer.skipped?.takeIf { canShow && !isShown }
         if (notice != null) {
             Text(
-                text = "Skipped ${notice.type.partName}",
+                text = notice.skippedLabel,
                 color = Color.White,
                 style = MaterialTheme.typography.labelLarge,
                 modifier = Modifier
-                    .background(colors.background.copy(alpha = 0.9f), Corners.medium)
-                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .fadesIn()
+                    .background(PILL_COLOR, CircleShape)
+                    .padding(horizontal = Space.m, vertical = Space.xs)
                     .semantics { liveRegion = LiveRegionMode.Polite },
             )
         }
     }
 }
 
-private val MediaMarkerType.partName: String get() = name.lowercase()
-
-/** Goes on somewhere else in the video, or behind it. */
-@Composable
-internal fun SkipButton(
-    label: String,
-    onClick: () -> Unit,
-    focus: PlayerFocusState,
-    modifier: Modifier = Modifier,
-) {
-    Button(
-        onClick = onClick,
-        colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Color.Black),
-        contentPadding = PaddingValues(horizontal = Space.l),
-        modifier = modifier
-            .onFocusChanged { focus.onPartFocusChanged(PlayerFocus.SKIP_BUTTON, it.hasFocus) }
-            .focusBorder(CircleShape)
-            // A border right at the white button couldn't be seen.
-            .padding(4.dp)
-            .heightIn(min = 44.dp),
-    ) {
-        Icon(Icons.Rounded.FastForward, contentDescription = null, modifier = Modifier.padding(end = Space.xs).size(20.dp))
-        Text(label, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
-    }
-}
+private class ShownActions(
+    var actions: List<PillAction>,
+)
 
 /** Keeps its place without an [episode], so the other controls stay in the center. */
 @Composable
@@ -219,7 +340,7 @@ internal fun EpisodeSkipButton(
         icon = if (isNext) Icons.Rounded.SkipNext else Icons.Rounded.SkipPrevious,
         name = "${if (isNext) "Next" else "Previous"} ${episode.kind}, ${episode.title}",
         onClick = { onPlay(episode) },
-        iconSize = 32.dp,
+        iconSize = PLAYBACK_ICON_SIZE,
         background = background,
     )
 }

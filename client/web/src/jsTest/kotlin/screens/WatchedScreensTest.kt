@@ -184,7 +184,7 @@ class WatchedScreensTest {
             settle()
 
             suspend fun remove() {
-                root.all(".as-poster-menu").first().click()
+                root.all(".as-poster-menu").last().click()
                 waitUntil { root.all("[role=menuitem]").isNotEmpty() }
                 root.all("[role=menuitem]").first { it.textContent == "Remove from watchlist" }.click()
             }

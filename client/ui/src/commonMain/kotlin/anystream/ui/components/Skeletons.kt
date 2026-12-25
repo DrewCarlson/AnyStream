@@ -40,7 +40,6 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
@@ -52,6 +51,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import anystream.ui.theme.Corners
 import anystream.ui.theme.Space
+import anystream.ui.util.prefersReducedMotion
 import anystream.ui.util.screenMargin
 import anystream.ui.util.windowSize
 
@@ -65,14 +65,18 @@ internal fun Skeleton(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    val alpha by rememberInfiniteTransition().animateFloat(
-        initialValue = 1f,
-        targetValue = 0.5f,
-        animationSpec = infiniteRepeatable(tween(durationMillis = 900), RepeatMode.Reverse),
-    )
+    val alpha = if (prefersReducedMotion()) {
+        null
+    } else {
+        rememberInfiniteTransition().animateFloat(
+            initialValue = 1f,
+            targetValue = 0.5f,
+            animationSpec = infiniteRepeatable(tween(durationMillis = 900), RepeatMode.Reverse),
+        )
+    }
     Box(
         modifier
-            .graphicsLayer { this.alpha = alpha }
+            .graphicsLayer { this.alpha = alpha?.value ?: 1f }
             .clearAndSetSemantics { contentDescription = "Loading" },
     ) { content() }
 }
@@ -142,6 +146,7 @@ private fun SkeletonCard(
     Column(modifier, verticalArrangement = Arrangement.spacedBy(Space.xs)) {
         SkeletonBox(Modifier.fillMaxWidth().aspectRatio(aspectRatio))
         SkeletonBox(Modifier.fillMaxWidth(0.7f).height(14.dp))
+        SkeletonBox(Modifier.fillMaxWidth(0.4f).height(10.dp))
     }
 }
 

@@ -28,7 +28,10 @@ import anystream.presentation.library.Paging
 import anystream.presentation.media.MediaCardModel
 import anystream.ui.components.PosterCard
 import anystream.ui.music.PagedGrid
+import anystream.ui.music.cardMotion
 import anystream.ui.util.windowSize
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 
 @Composable
 internal fun MediaItemGrid(
@@ -43,10 +46,22 @@ internal fun MediaItemGrid(
     header: (@Composable () -> Unit)? = null,
     letters: Map<String, Int> = emptyMap(),
     onJumpTo: (offset: Int) -> Unit = {},
+    scrollToTopRequests: Flow<Unit> = emptyFlow(),
 ) {
-    PagedGrid(selection, cards.size, paging, onLoadMore, modifier, windowSize.minGridPosterWidth, letters, onJumpTo) {
-        if (header != null) item(key = "header", span = { GridItemSpan(maxLineSpan) }) { header() }
-        itemsIndexed(cards, key = { _, card -> card.metadataId.value }) { index, card ->
+    PagedGrid(
+        selection = selection,
+        itemCount = cards.size,
+        paging = paging,
+        onLoadMore = onLoadMore,
+        modifier = modifier,
+        minCardWidth = windowSize.minGridPosterWidth,
+        letters = letters,
+        onJumpTo = onJumpTo,
+        headerCount = if (header == null) 0 else 1,
+        scrollToTopRequests = scrollToTopRequests,
+    ) {
+        if (header != null) item(key = "header", contentType = "header", span = { GridItemSpan(maxLineSpan) }) { header() }
+        itemsIndexed(cards, key = { _, card -> card.metadataId.value }, contentType = { _, _ -> "card" }) { index, card ->
             PosterCard(
                 title = card.title,
                 mediaId = card.metadataId,
@@ -57,7 +72,7 @@ internal fun MediaItemGrid(
                 subtitle = card.subtitle,
                 state = card.state,
                 onMenuClick = { onMenuClick(card) }.takeIf { card.actions.isNotEmpty() },
-                modifier = Modifier.animateItem(),
+                modifier = cardMotion(),
             )
         }
     }

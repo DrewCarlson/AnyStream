@@ -26,22 +26,28 @@ import kotlinx.serialization.Serializable
 @Serializable
 internal data class SavedScreens(
     val userId: UserId,
-    val routes: List<Routes>,
+    /** Of each tab, which is the first screen in it. The selected tab comes first. */
+    val stacks: List<List<Routes>>,
 ) {
     fun encode(): String = json.encodeToString(this)
+
+    fun toOpenScreens() = OpenScreens(stacks.first().first(), stacks.associateBy { it.first() })
 
     companion object {
         /** Null when there is nothing to return to. The player and the camera don't start again by themselves. */
         fun of(
             userId: UserId?,
-            routes: List<Routes>,
+            screens: OpenScreens,
         ): SavedScreens? {
-            val kept = routes.filterNot { it is Routes.Player || it == Routes.PairingScanner }
-            if (userId == null || kept.isEmpty() || kept.any { Routes.isOnboardingRoute(it) }) return null
-            return SavedScreens(userId, kept)
+            if (userId == null || screens.tab !in Routes.TABS) return null
+            val stacks = listOf(screens.stack) + (screens.stacks - screens.tab).values
+            return SavedScreens(userId, stacks.map { stack -> stack.filterNot { it is Routes.Player || it == Routes.PairingScanner } })
         }
 
         /** Null when another version of the app has saved it. */
-        fun decode(text: String): SavedScreens? = runCatching { json.decodeFromString<SavedScreens>(text) }.getOrNull()
+        fun decode(text: String): SavedScreens? =
+            runCatching { json.decodeFromString<SavedScreens>(text) }
+                .getOrNull()
+                ?.takeIf { saved -> saved.stacks.isNotEmpty() && saved.stacks.all { it.firstOrNull() in Routes.TABS } }
     }
 }

@@ -494,7 +494,7 @@ AnyStream records what you've watched for at least 60 seconds, when you watched 
 parts don't count, and a video watched at double speed counts for half the time. If you continue within 30 minutes, or
 change the quality or a track, it's added to the same entry.
 
-To see your history, remove entries, or clear all of it, open **Settings > History** in the web client or **Profile >
+To see your history, remove entries, or clear all of it, open **Settings > History** in the web client or **Library >
 History** in the apps. This doesn't change what's marked as watched or where playback continues. Entries stay when a
 movie or its file is removed from the library.
 
@@ -535,8 +535,9 @@ Existing thumbnails are still used.
 
 ## Skipping Intros and Credits
 
-Players can skip intros, recaps, and credits. The skip button appears for the first 10 seconds of these parts, and
-whenever the controls are visible. When the credits of an episode start, the player shows what's up next instead.
+Players can skip intros, recaps, and credits. The skip button appears for 6 seconds when one of these parts
+starts, and whenever the controls are visible until it ends. When the credits of an episode start, the player shows
+what's up next instead. If you keep watching, the controls have a button for the next episode.
 
 In **Settings > Playback**, choose for each device whether to show the button, skip intros and recaps automatically, or
 do neither. The player tells you when it skips something. If you go back to watch it, it isn't skipped again. Credits

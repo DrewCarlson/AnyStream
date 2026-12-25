@@ -77,10 +77,11 @@ fun String.toServerAddress(): String? {
 
 /** What a shortcut on the home screen of the device leads to. */
 enum class AppShortcut(
-    internal val route: Routes,
+    /** Begins with the tab. */
+    internal val stack: List<Routes>,
 ) {
-    SEARCH(Routes.Search),
-    DOWNLOADS(Routes.Downloads),
+    SEARCH(listOf(Routes.Search)),
+    DOWNLOADS(listOf(Routes.Libraries, Routes.Downloads)),
 }
 
 /** Keeps the last link that was opened until the user is signed in. */

@@ -17,10 +17,13 @@
  */
 package anystream.ui.settings
 
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
@@ -42,8 +45,15 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import anystream.models.api.HomeRow
+import anystream.presentation.home.HomeRowChoice
+import anystream.presentation.home.RECENTLY_ADDED_ROW
+import anystream.presentation.home.kindLabel
 import anystream.presentation.home.move
+import anystream.presentation.home.toChoices
+import anystream.presentation.home.toRows
+import anystream.presentation.home.withDefaults
 import anystream.presentation.settings.HomeSettingsScreenModel
+import anystream.ui.components.ChoiceChip
 import anystream.ui.components.ErrorState
 import anystream.ui.components.MessageBar
 import anystream.ui.components.RoundIconButton
@@ -51,6 +61,7 @@ import anystream.ui.components.ScreenHeader
 import anystream.ui.components.StatusScreen
 import anystream.ui.theme.Space
 import anystream.ui.util.bottomInset
+import anystream.ui.util.keepsFocus
 import anystream.ui.util.listWidth
 
 /** Which rows the home screen has, and in which order. Every change is applied at once. */
@@ -77,7 +88,7 @@ internal fun HomeSettingsScreen(
             when (model) {
                 HomeSettingsScreenModel.Loading -> StatusScreen()
                 is HomeSettingsScreenModel.LoadingFailed -> ErrorState(model.message, model.onRetry)
-                is HomeSettingsScreenModel.Loaded -> HomeRows(model.rows, model.onRowsChange)
+                is HomeSettingsScreenModel.Loaded -> HomeRows(model.rows) { model.onRowsChange(it.toRows()) }
             }
         }
         if (model is HomeSettingsScreenModel.Loaded) {
@@ -88,9 +99,12 @@ internal fun HomeSettingsScreen(
 
 @Composable
 private fun HomeRows(
-    rows: List<HomeRow>,
-    onRowsChange: (List<HomeRow>) -> Unit,
+    serverRows: List<HomeRow>,
+    onRowsChange: (List<HomeRowChoice>) -> Unit,
 ) {
+    val rows = remember(serverRows) { serverRows.withDefaults().toChoices() }
+
+    fun change(row: HomeRowChoice) = onRowsChange(rows.map { if (it.id == row.id) row else it })
     // The focus must not follow when another row becomes the first one.
     val initialId = remember { rows.firstOrNull()?.id }
     var movedId by remember { mutableStateOf<String?>(null) }
@@ -123,9 +137,7 @@ private fun HomeRows(
                             description = null,
                             isChecked = !row.isHidden,
                             isEnabled = true,
-                            onCheckedChange = { isShown ->
-                                onRowsChange(rows.map { if (it.id == row.id) it.copy(isHidden = !isShown) else it })
-                            },
+                            onCheckedChange = { change(row.withShown(it)) },
                             isFirst = row.id == initialId,
                             modifier = Modifier.weight(1f),
                         )
@@ -153,8 +165,30 @@ private fun HomeRows(
                             )
                         }
                     }
+                    if (row.id == RECENTLY_ADDED_ROW && !row.isHidden) RecentKinds(row, onChange = ::change)
                 }
             }
+        }
+    }
+}
+
+/** Which of the new titles are in their row. */
+@Composable
+private fun RecentKinds(
+    row: HomeRowChoice,
+    onChange: (HomeRowChoice) -> Unit,
+) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(Space.xs),
+        modifier = Modifier.fillMaxWidth().padding(start = Space.m, end = Space.m, bottom = Space.xs),
+    ) {
+        row.rows.forEach { kind ->
+            ChoiceChip(
+                label = kind.kindLabel,
+                isSelected = !kind.isHidden,
+                onClick = { onChange(row.withToggled(kind)) },
+                modifier = Modifier.keepsFocus(),
+            )
         }
     }
 }

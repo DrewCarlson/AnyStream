@@ -38,8 +38,8 @@ import anystream.ui.util.listWidth
 private val audioLanguages = listOf(null to "File default") + KNOWN_LANGUAGES.toList()
 
 /**
- * [deviceSettings] are stored on this device, so they don't depend on the server like the language. There are no
- * [musicSettings] and [cinemaSettings] on older servers.
+ * [deviceSettings] are stored on this device, so they don't depend on the server like the language. The others are the same on all
+ * devices of the user. There are no [musicSettings] and [cinemaSettings] on older servers.
  */
 @Composable
 internal fun PlaybackSettingsScreen(
@@ -53,7 +53,7 @@ internal fun PlaybackSettingsScreen(
 ) {
     SettingsScreen("Playback", onBackClick, modifier) {
         if (deviceSettings != null) SettingsGroup("On this device", content = deviceSettings)
-        SettingsGroup("Audio", description = "On all your devices. Choices you make in the player are saved for each title.") {
+        SettingsGroup("Audio", description = "Choices in the player are saved for each title.") {
             TrackRows(model, count = 1) { loaded ->
                 ChoiceRow(
                     label = "Language",
@@ -74,7 +74,7 @@ internal fun PlaybackSettingsScreen(
 @Composable
 internal fun SettingsScreen(
     title: String,
-    onBackClick: (() -> Unit)?,
+    onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {

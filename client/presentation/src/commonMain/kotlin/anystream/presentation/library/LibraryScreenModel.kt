@@ -141,14 +141,18 @@ fun Library.countLabel(count: Int): String {
     val kind = when (mediaKind) {
         MediaKind.MOVIE -> "movie"
         MediaKind.TV -> "show"
+        MediaKind.MUSIC -> "album"
         MediaKind.AUDIOBOOK, MediaKind.BOOK -> "book"
         else -> "title"
     }
-    val number = count
+    return if (count == 1) "1 $kind" else "${formatCount(count)} ${kind}s"
+}
+
+/** Like "1,204". */
+fun formatCount(count: Int): String =
+    count
         .toString()
         .reversed()
         .chunked(3)
         .joinToString(",")
         .reversed()
-    return if (count == 1) "1 $kind" else "$number ${kind}s"
-}

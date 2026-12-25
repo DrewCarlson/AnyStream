@@ -25,13 +25,20 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import anystream.LocalAnyStreamClient
+import anystream.components.ChoiceChip
 import anystream.components.ErrorState
 import anystream.components.IconButton
 import anystream.components.LocalToaster
 import anystream.components.TextSkeleton
 import anystream.components.ToastLevel
 import anystream.models.api.HomeRow
+import anystream.presentation.home.HomeRowChoice
+import anystream.presentation.home.RECENTLY_ADDED_ROW
+import anystream.presentation.home.kindLabel
 import anystream.presentation.home.move
+import anystream.presentation.home.toChoices
+import anystream.presentation.home.toRows
+import anystream.presentation.home.withDefaults
 import anystream.presentation.settings.HomeSettingsScreenModel
 import anystream.presentation.settings.HomeSettingsScreenPresenter
 import anystream.presentation.settings.HomeSettingsScreenProps
@@ -72,7 +79,7 @@ fun HomeScreenSection() {
             }
 
             is HomeSettingsScreenModel.Loaded -> {
-                HomeRows(model.rows, model.onRowsChange)
+                HomeRows(model.rows) { model.onRowsChange(it.toRows()) }
                 Button({
                     classes("as-btn-secondary", "as-home-rows-reset")
                     type(ButtonType.Button)
@@ -86,9 +93,12 @@ fun HomeScreenSection() {
 
 @Composable
 private fun HomeRows(
-    rows: List<HomeRow>,
-    onRowsChange: (List<HomeRow>) -> Unit,
+    serverRows: List<HomeRow>,
+    onRowsChange: (List<HomeRowChoice>) -> Unit,
 ) {
+    val rows = remember(serverRows) { serverRows.withDefaults().toChoices() }
+
+    fun change(row: HomeRowChoice) = onRowsChange(rows.map { if (it.id == row.id) row else it })
     var pressedId by remember { mutableStateOf<String?>(null) }
     // Browsers take the focus from an element that moves.
     LaunchedEffect(rows) {
@@ -97,7 +107,7 @@ private fun HomeRows(
     }
     Ul({
         classes("as-home-rows")
-        if (rows.any(HomeRow::isPinned)) classes("has-pinned")
+        if (rows.any(HomeRowChoice::isPinned)) classes("has-pinned")
     }) {
         rows.forEachIndexed { index, row ->
             key(row.id) {
@@ -122,9 +132,7 @@ private fun HomeRows(
                     }
                     Label(attrs = { classes("as-setting-row") }) {
                         Span({ classes("as-setting-text", "as-setting-label") }) { Text(row.title) }
-                        SettingsToggle(checked = !row.isHidden) { isShown ->
-                            onRowsChange(rows.map { if (it.id == row.id) it.copy(isHidden = !isShown) else it })
-                        }
+                        SettingsToggle(checked = !row.isHidden) { change(row.withShown(it)) }
                     }
                     // Only those that the user has added.
                     if (row.isPinned) {
@@ -132,6 +140,13 @@ private fun HomeRows(
                             val others = rows - row
                             pressedId = others.getOrNull(index.coerceAtMost(others.lastIndex))?.let { "home-row-${it.id}-up" }
                             onRowsChange(others)
+                        }
+                    }
+                }
+                if (row.id == RECENTLY_ADDED_ROW && !row.isHidden) {
+                    Li({ classes("as-chips") }) {
+                        row.rows.forEach { kind ->
+                            ChoiceChip(kind.kindLabel, isSelected = !kind.isHidden, onClick = { change(row.withToggled(kind)) })
                         }
                     }
                 }

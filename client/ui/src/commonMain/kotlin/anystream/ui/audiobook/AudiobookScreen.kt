@@ -21,12 +21,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
@@ -62,21 +60,21 @@ import anystream.ui.components.MessageBar
 import anystream.ui.components.OverflowMenu
 import anystream.ui.components.RoundIconButton
 import anystream.ui.components.SectionHeader
-import anystream.ui.downloads.AudioDownloadState
-import anystream.ui.downloads.menuAction
+import anystream.ui.media.ExpandableText
 import anystream.ui.media.SecondaryTextColor
-import anystream.ui.media.contentWidth
 import anystream.ui.music.CoverHeader
+import anystream.ui.music.CoverPage
 import anystream.ui.music.HeaderButton
+import anystream.ui.music.HeaderDownload
+import anystream.ui.music.HeaderDownloadState
 import anystream.ui.music.HeaderLink
-import anystream.ui.music.MusicDetails
+import anystream.ui.music.headerMenuAction
 import anystream.ui.theme.Space
 import anystream.ui.util.keepsFocus
 import anystream.ui.util.navigationBarHeight
 import anystream.ui.util.playsWithKey
 import anystream.ui.util.screenEndMargin
 import anystream.ui.util.screenMargin
-import anystream.ui.util.scrollsWithKeys
 import anystream.util.formatted
 import kotlin.time.Duration
 
@@ -96,31 +94,26 @@ internal fun AudiobookScreen(
     modifier: Modifier = Modifier,
 ) = Box(modifier) {
     ReloadAfterPlaying(isInPlayer, model.onPlayed)
-    MusicDetails(model.state, "audiobook", onBackClick) { content ->
-        LazyColumn(
-            modifier = Modifier.contentWidth(),
-            contentPadding = PaddingValues(bottom = Space.l + navigationBarHeight()),
-        ) {
-            item(key = "book") { BookHeader(content, isInPlayer, onPlay, model.onFinishedChange, onGroupClick, model.download) }
-            content.overview?.ifBlank { null }?.let { overview ->
-                item(key = "overview") {
-                    Text(overview, Modifier.scrollsWithKeys().padding(horizontal = screenMargin, vertical = Space.xs))
-                }
+    CoverPage(model.state, "audiobook", title = { it.book.title }, onBackClick) { content ->
+        item(key = "book") { BookHeader(content, isInPlayer, onPlay, model.onFinishedChange, onGroupClick, model.download) }
+        content.overview?.ifBlank { null }?.let { overview ->
+            item(key = "overview") {
+                ExpandableText(overview, Modifier.padding(horizontal = screenMargin, vertical = Space.xs), isAlwaysReachable = true)
             }
-            if (content.chapters.isNotEmpty()) {
-                item(key = "chapters") { SectionHeader("Chapters") }
-            }
-            itemsIndexed(content.chapters) { index, chapter ->
-                ChapterRow(
-                    title = content.chapterTitle(index),
-                    duration = chapter.duration,
-                    isPlaying = index == playingChapter,
-                    onClick = { onPlay(content, chapter.start) },
-                    modifier = Modifier.playsWithKey { onPlay(content, chapter.start) },
-                )
-            }
-            aboutAuthors(content.aboutAuthors, content.detailsUrl)
         }
+        if (content.chapters.isNotEmpty()) {
+            item(key = "chapters") { SectionHeader("Chapters") }
+        }
+        itemsIndexed(content.chapters, contentType = { _, _ -> "chapter" }) { index, chapter ->
+            ChapterRow(
+                title = content.chapterTitle(index),
+                duration = chapter.duration,
+                isPlaying = index == playingChapter,
+                onClick = { onPlay(content, chapter.start) },
+                modifier = Modifier.playsWithKey { onPlay(content, chapter.start) },
+            )
+        }
+        aboutAuthors(content.aboutAuthors, content.detailsUrl)
     }
     MessageBar(
         message = model.message ?: model.download?.message,
@@ -168,9 +161,10 @@ private fun BookHeader(
             )
             // The player would store its own position again.
             val restart = if (isInPlayer) null else finishedButton(content, onFinishedChange)
-            OverflowMenu(listOf(MenuGroup(restart, download?.menuAction())))
+            HeaderDownload(download)
+            OverflowMenu(listOf(MenuGroup(restart, download.headerMenuAction())), isFilled = false)
         }
-        AudioDownloadState(download)
+        HeaderDownloadState(download)
     }
 }
 
@@ -186,6 +180,7 @@ private fun finishedButton(
         icon = if (isFinished) Icons.Rounded.CheckCircle else Icons.Outlined.CheckCircle,
         label = if (isFinished) "Mark as not started" else "Mark as finished",
         onClick = { onFinishedChange(!isFinished) },
+        isFilled = false,
     )
     if (progress == null || isFinished) return null
     return MenuAction("Mark as not started", Icons.Rounded.RestartAlt) { onFinishedChange(false) }

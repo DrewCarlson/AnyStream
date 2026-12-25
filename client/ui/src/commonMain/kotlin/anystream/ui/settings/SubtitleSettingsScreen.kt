@@ -41,7 +41,7 @@ internal fun SubtitleSettingsScreen(
     modifier: Modifier = Modifier,
 ) {
     SettingsScreen("Subtitles", onBackClick, modifier) {
-        SettingsGroup("Language", description = "On all your devices. Choices you make in the player are saved for each title.") {
+        SettingsGroup("Language", description = "Choices in the player are saved for each title.") {
             TrackRows(model.tracks, count = 3, isFirst = true) { loaded ->
                 val tracks = loaded.preferences
                 val isEnabled = !loaded.isSaving

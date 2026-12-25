@@ -42,6 +42,7 @@ import anystream.ui.components.OverflowMenu
 import anystream.ui.components.PrimaryButton
 import anystream.ui.settings.ChoiceRow
 import anystream.ui.settings.ExpandableRow
+import anystream.ui.settings.InfoRow
 import anystream.ui.settings.LoadingRows
 import anystream.ui.settings.RetryMessage
 import anystream.ui.settings.SettingsGroup
@@ -66,7 +67,7 @@ internal fun UserRows(model: ServerScreenModel.Users) {
     SettingsGroup("Users") {
         if (users == null && !model.hasFailed) LoadingRows(count = 3)
         users.orEmpty().forEach { user ->
-            ServerRow(user.user.displayName, listOf(user.details), leading = { Avatar(user.user, size = 40.dp) })
+            InfoRow(user.user.displayName, listOf(user.details), leading = { Avatar(user.user, size = 40.dp) })
         }
         if (model.hasFailed) RetryMessage("Couldn't load the users.", model.onRetry, isFirst = users == null)
     }
@@ -133,7 +134,7 @@ private fun InviteRow(
     val sharing = rememberLinkSharing()
     var isDeleting by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
-    ServerRow(title = invite.code, details = listOfNotNull(invite.details, message)) {
+    InfoRow(title = invite.code, details = listOfNotNull(invite.details, message)) {
         OverflowMenu(
             groups = listOf(
                 MenuGroup(

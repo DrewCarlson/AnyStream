@@ -17,8 +17,6 @@
  */
 package anystream.ui.media
 
-import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -27,6 +25,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -47,7 +46,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -73,20 +74,26 @@ import anystream.ui.components.SkeletonText
 import anystream.ui.generated.resources.Res
 import anystream.ui.generated.resources.tmdb_small
 import anystream.ui.theme.Corners
+import anystream.ui.theme.Motion
 import anystream.ui.theme.Space
 import anystream.ui.util.LocalImageProvider
 import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.hasWideDetails
 import anystream.ui.util.isShortWindow
 import anystream.ui.util.keepsFocus
+import anystream.ui.util.prefersReducedMotion
 import anystream.ui.util.screenEndMargin
 import anystream.ui.util.screenMargin
+import anystream.ui.util.scrollsWithKeys
 import anystream.ui.util.windowSize
 import coil3.compose.AsyncImage
+import coil3.compose.LocalPlatformContext
+import coil3.request.ImageRequest
+import coil3.request.crossfade
 import org.jetbrains.compose.resources.painterResource
 
 /** What the header leaves free for the backdrop above it. The play button still has to be in sight. */
-private val headerTop: Dp
+internal val headerTop: Dp
     @Composable get() = when {
         isShortWindow -> 64.dp
         hasWideDetails -> 200.dp
@@ -96,7 +103,11 @@ private val headerTop: Dp
 private val headerPosterWidth: Dp
     @Composable get() = if (isShortWindow) windowSize.posterWidth else 200.dp
 
-/** The title and the actions in front of the backdrop. Wide windows also have room for the poster and the summary. */
+/**
+ * The title and the actions in front of the backdrop. Wide windows also have room for the poster and the summary.
+ *
+ * @param scrollOffset how far the page has moved, which the backdrop follows more slowly.
+ */
 @Composable
 internal fun MediaHeader(
     model: MediaScreenModel.Loaded,
@@ -106,11 +117,12 @@ internal fun MediaHeader(
     share: ShareAction?,
     onShowDevices: (() -> Unit)?,
     onMetadataClick: (metadataId: MetadataId) -> Unit,
+    scrollOffset: () -> Int = { 0 },
 ) {
     val details = model.details
     val file = details.files.find { it.id == model.play?.mediaLinkId }
     Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
-        Backdrop(details.showId ?: details.mediaId, isWide)
+        Backdrop(details.showId ?: details.mediaId, isWide, scrollOffset)
         Row(
             modifier = Modifier
                 .contentWidth()
@@ -145,45 +157,58 @@ internal fun MediaHeader(
 private fun Backdrop(
     metadataId: MetadataId,
     isWide: Boolean,
+    scrollOffset: () -> Int,
 ) {
     val background = MaterialTheme.colorScheme.background
+    val hasMotion = !prefersReducedMotion() && !LocalKeyFocus.current.isTelevision
+    val images = LocalImageProvider.current
+    val context = LocalPlatformContext.current
     // In short windows the text starts close to the top.
     val topAlpha = if (isShortWindow) 0.6f else 0.2f
-    Box(Modifier.fillMaxWidth().height(if (isWide && !isShortWindow) 480.dp else 340.dp)) {
+    val height = if (isWide && !isShortWindow) 480.dp else 340.dp
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .height(height)
+            .then(if (hasMotion) Modifier.graphicsLayer { translationY = scrollOffset() * BACKDROP_LAG } else Modifier),
+    ) {
         AsyncImage(
-            model = LocalImageProvider.current.url("backdrop", metadataId, 1280),
+            model = remember(context, images, metadataId) {
+                ImageRequest
+                    .Builder(context)
+                    .data(images.url("backdrop", metadataId, 1280))
+                    .crossfade(Motion.SCREEN)
+                    .build()
+            },
             contentDescription = null,
             contentScale = ContentScale.Crop,
             alignment = Alignment.TopCenter,
             modifier = Modifier.fillMaxSize(),
         )
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        0f to background.copy(alpha = topAlpha),
-                        0.4f to background.copy(alpha = topAlpha),
-                        0.7f to background.copy(alpha = 0.8f),
-                        1f to background,
-                    ),
-                ),
+        Spacer(
+            Modifier.fillMaxSize().drawWithCache {
+                val fromBottom = Brush.verticalGradient(
+                    0f to background.copy(alpha = topAlpha),
+                    0.4f to background.copy(alpha = topAlpha),
+                    0.7f to background.copy(alpha = 0.8f),
+                    1f to background,
+                )
+                val fromStart = Brush.horizontalGradient(
+                    0f to background.copy(alpha = 0.9f),
+                    0.5f to background.copy(alpha = 0.6f),
+                    1f to background.copy(alpha = 0f),
+                )
+                onDrawBehind {
+                    drawRect(fromBottom)
+                    if (isWide) drawRect(fromStart)
+                }
+            },
         )
-        if (isWide) {
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.horizontalGradient(
-                            0f to background.copy(alpha = 0.9f),
-                            0.5f to background.copy(alpha = 0.6f),
-                            1f to background.copy(alpha = 0f),
-                        ),
-                    ),
-            )
-        }
     }
 }
+
+/** How much of the scrolling the backdrop stays behind. */
+private const val BACKDROP_LAG = 0.3f
 
 @Composable
 private fun MediaMetadata(
@@ -211,20 +236,19 @@ private fun MediaMetadata(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        if (badges.isNotEmpty()) {
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(Space.xs),
-                verticalArrangement = Arrangement.spacedBy(Space.xxs),
-                modifier = Modifier.padding(vertical = Space.xxs),
-            ) {
-                badges.forEach { FileBadge(it) }
-            }
-        }
         val ownRating = personalRating?.let { RatingModel("Your rating", "$it/${PersonalRating.MAX}") }
         val ratings = details.ratings + listOfNotNull(ownRating)
-        if (ratings.isNotEmpty()) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.m)) {
+        if (ratings.isNotEmpty() || badges.isNotEmpty()) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(Space.m),
+                verticalArrangement = Arrangement.spacedBy(Space.xxs),
+                itemVerticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(top = Space.xxs),
+            ) {
                 ratings.forEach { Rating(it) }
+                if (badges.isNotEmpty()) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(Space.xs)) { badges.forEach { FileBadge(it) } }
+                }
             }
         }
     }
@@ -307,12 +331,21 @@ private fun Rating(rating: RatingModel) {
 internal val MediaDetailsModel.hasSummary: Boolean
     get() = tagline != null || overview.isNotBlank() || credits.isNotEmpty()
 
-/** The overview and the most important credits. */
+/**
+ * The overview and the most important credits.
+ *
+ * @param isShort for only the overview, when something that is needed more often is below.
+ */
 @Composable
 internal fun MediaSummary(
     details: MediaDetailsModel,
     modifier: Modifier = Modifier,
+    isShort: Boolean = false,
 ) {
+    if (isShort) {
+        if (details.overview.isNotBlank()) Box(modifier) { ExpandableText(details.overview) }
+        return
+    }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(Space.xs)) {
         details.tagline?.let { tagline ->
             Text(
@@ -334,9 +367,17 @@ internal fun MediaSummary(
     }
 }
 
-/** Three lines of [text], and the rest on demand. */
+/**
+ * Three lines of [text], and the rest on demand.
+ *
+ * @param isAlwaysReachable whether a remote control also stops at a short text, because it couldn't scroll to it otherwise.
+ */
 @Composable
-internal fun ExpandableText(text: String) {
+internal fun ExpandableText(
+    text: String,
+    modifier: Modifier = Modifier,
+    isAlwaysReachable: Boolean = false,
+) {
     var isExpanded by rememberSaveable(text) { mutableStateOf(false) }
     var isCutOff by remember(text) { mutableStateOf(false) }
     val hasMore = isCutOff || isExpanded
@@ -346,10 +387,12 @@ internal fun ExpandableText(text: String) {
             .clip(Corners.small)
             .keepsFocus()
             .clickable(onClickLabel = label, role = Role.Button) { isExpanded = !isExpanded }
+    } else if (isAlwaysReachable) {
+        Modifier.scrollsWithKeys()
     } else {
         Modifier
     }
-    Column(Modifier.widthIn(max = 800.dp).then(toggle).animateContentSize(tween(durationMillis = 200))) {
+    Column(modifier.widthIn(max = 800.dp).then(toggle)) {
         Text(
             text = text,
             style = MaterialTheme.typography.bodyLarge,

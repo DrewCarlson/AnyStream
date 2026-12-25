@@ -21,6 +21,7 @@ import anystream.client.AnyStreamClient
 import anystream.presentation.app.AppPresenter
 import anystream.presentation.auth.OidcLauncher
 import anystream.routing.DeepLinks
+import anystream.ui.Pictures
 import anystream.ui.music.MusicPlayer
 import anystream.ui.util.MobileData
 import anystream.ui.video.CastDevices
@@ -30,6 +31,7 @@ interface AppGraph {
     val client: AnyStreamClient
     val playerHandle: () -> PlayerHandle
     val musicPlayer: MusicPlayer
+    val pictures: Pictures
     val appPresenter: AppPresenter
     val oidcLauncher: OidcLauncher
     val deepLinks: DeepLinks

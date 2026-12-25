@@ -17,7 +17,6 @@
  */
 package anystream.ui.media
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -30,6 +29,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import anystream.models.Library
 import anystream.models.LibraryFilters
 import anystream.models.LibraryId
 import anystream.models.MediaLinkId
@@ -42,43 +42,68 @@ import anystream.presentation.media.MediaCardModel
 import anystream.ui.components.EmptyState
 import anystream.ui.components.MediaMenu
 import anystream.ui.components.MessageBar
+import anystream.ui.components.POSTER_ASPECT_RATIO
 import anystream.ui.components.RefreshBox
-import anystream.ui.components.ScreenHeader
-import anystream.ui.components.Skeleton
-import anystream.ui.components.SkeletonGrid
 import anystream.ui.components.UpdatingBar
+import anystream.ui.music.LoadingCovers
 import anystream.ui.util.navigationBarHeight
+import anystream.ui.util.windowSize
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 
+/**
+ * @param onBackClick null for the root of a tab.
+ * @param libraries all of them, to switch to another one.
+ * @param links other pages to open from here.
+ */
 @Composable
-fun LibraryScreen(
+internal fun LibraryScreen(
     model: LibraryScreenModel,
     onMediaClick: (metadataId: MetadataId) -> Unit,
     onPlayMediaClick: (mediaLinkId: MediaLinkId) -> Unit,
-    onBackClick: () -> Unit,
+    onBackClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
     onCollectionsClick: (libraryId: LibraryId) -> Unit = {},
+    libraries: List<Library> = emptyList(),
+    onSwitchLibrary: (LibraryId) -> Unit = {},
+    links: List<LibraryLink> = emptyList(),
+    scrollToTopRequests: Flow<Unit> = emptyFlow(),
 ) {
     val loaded = model as? LibraryScreenModel.Loaded
     val filters = loaded?.usableFilters
     Column(modifier = modifier.fillMaxSize()) {
-        ScreenHeader(
+        LibraryHeader(
             title = loaded?.library?.name.orEmpty(),
+            libraryId = loaded?.library?.id,
+            libraries = libraries,
+            onSwitchLibrary = onSwitchLibrary,
             onBackClick = onBackClick,
             subtitle = loaded?.run { library.countLabel(total) },
         ) {
-            if (loaded != null && filters != null) LibraryActions(loaded, filters) { onCollectionsClick(loaded.library.id) }
+            if (loaded != null && filters != null) LibraryActions(loaded, filters)
         }
-        if (loaded != null && filters != null) ActiveFilters(loaded, filters)
+        val collections = loaded?.library?.takeIf { filters?.hasCollections == true }?.let { library ->
+            LibraryLink("Collections", Icons.Rounded.VideoLibrary) { onCollectionsClick(library.id) }
+        }
+        LinkChips(listOfNotNull(collections) + links)
+        if (loaded != null && filters != null) {
+            ActiveFilters(
+                query = loaded.query,
+                filters = filters,
+                onQueryChange = loaded.onQueryChange,
+                hasWatched = true,
+                onSave = loaded.onSaveAsCollection,
+            )
+        }
 
-        // Updates of the same kind of content must not reset the scroll position.
-        AnimatedContent(targetState = model, contentKey = { it::class }) { targetState ->
+        LibraryStateContent(model) { targetState ->
             when (targetState) {
                 is LibraryScreenModel.Loaded -> {
-                    LibraryContent(targetState, onMediaClick, onPlayMediaClick)
+                    LibraryContent(targetState, onMediaClick, onPlayMediaClick, scrollToTopRequests)
                 }
 
                 LibraryScreenModel.Loading -> {
-                    Skeleton { SkeletonGrid() }
+                    LoadingCovers(POSTER_ASPECT_RATIO, windowSize.minGridPosterWidth)
                 }
 
                 is LibraryScreenModel.LoadingFailed -> {
@@ -107,6 +132,7 @@ private fun LibraryContent(
     model: LibraryScreenModel.Loaded,
     onMediaClick: (metadataId: MetadataId) -> Unit,
     onPlayMediaClick: (mediaLinkId: MediaLinkId) -> Unit,
+    scrollToTopRequests: Flow<Unit>,
 ) {
     var menuCard by remember { mutableStateOf<MediaCardModel?>(null) }
     Column {
@@ -123,6 +149,7 @@ private fun LibraryContent(
                     selection = model.loadedQuery,
                     letters = model.letters,
                     onJumpTo = model.onJumpTo,
+                    scrollToTopRequests = scrollToTopRequests,
                 )
 
                 model.loadedQuery.filterCount > 0 -> NoMatches(onClear = { model.onQueryChange(model.query.withoutFilters()) })

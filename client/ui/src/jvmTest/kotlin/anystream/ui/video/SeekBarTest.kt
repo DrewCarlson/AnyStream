@@ -65,9 +65,9 @@ class SeekBarTest :
                     modifier = Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { backgroundTaps++ } },
                 ) {
                     SeekBar(
-                        progress = 0.1f,
-                        buffered = 0.2f,
-                        scrubbed = scrubbed,
+                        progress = { 0.1f },
+                        buffered = { 0.2f },
+                        scrubbed = { scrubbed },
                         onScrub = { scrubbed = it },
                         onSeek = { seeks += it },
                     )
@@ -140,9 +140,9 @@ class SeekBarTest :
             val scene = ImageComposeScene(width = 400, height = 200) {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomStart) {
                     SeekBar(
-                        progress = 0f,
-                        buffered = 0f,
-                        scrubbed = fraction,
+                        progress = { 0f },
+                        buffered = { 0f },
+                        scrubbed = { fraction },
                         onScrub = {},
                         onSeek = {},
                         duration = 100.minutes,

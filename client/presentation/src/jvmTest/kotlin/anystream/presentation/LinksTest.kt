@@ -77,11 +77,11 @@ class LinksTest :
             links.open("anystream://open/media/first?server=$SERVER")
             val presenter = appUiPresenter(server, deepLinks = links)
             present({ presenter.model(AppUiProps(authState = authed, serverUrl = SERVER)) }) { models ->
-                models.awaitModel<AppUiModel> { it.screenKeys == listOf("0/home", "1/media/first") }
+                models.awaitModel<AppUiModel> { it.screenKeys == listOf("home/home", "home/media/first") }
                 links.pending.value.shouldBeNull()
                 links.open("anystream://open/media/${episode.id}")
                 val details = models.awaitModel<AppUiModel> { (it.screen as? MediaScreenModel.Loaded)?.play != null }
-                details.screenKeys shouldContainExactly listOf("0/home", "1/media/first", "2/media/${episode.id}")
+                details.screenKeys shouldContainExactly listOf("home/home", "home/media/first", "home/media/${episode.id}")
                 (details.screen as MediaScreenModel.Loaded).shareUrl shouldBe "$SERVER/media/${episode.id}"
             }
         }
@@ -96,7 +96,7 @@ class LinksTest :
                 links.open("anystream://open/play/${episode.id}")
                 models.awaitModel<AppUiModel> { it.screen is MediaScreenModel.Loaded }
                 delay(200.milliseconds)
-                (models.value as AppUiModel).screenKeys shouldContainExactly listOf("0/home", "1/media/${episode.id}")
+                (models.value as AppUiModel).screenKeys shouldContainExactly listOf("home/home", "home/media/${episode.id}")
             }
         }
 
@@ -108,7 +108,7 @@ class LinksTest :
             present({ presenter.model(AppUiProps(authState = authed, serverUrl = SERVER)) }) { models ->
                 links.open("anystream://open/media/${episode.id}?group=0a1b2c3d4e")
                 models.awaitModel<AppUiModel> { it.screen is MediaScreenModel.Loaded }.screenKeys shouldContainExactly
-                    listOf("0/home", "1/media/${episode.id}")
+                    listOf("home/home", "home/media/${episode.id}")
                 client.together.invitation.value
                     ?.groupId shouldBe WatchGroupId("0a1b2c3d4e")
                 client.together.group.value
@@ -120,12 +120,12 @@ class LinksTest :
             val links = DeepLinks().apply { open(AppShortcut.SEARCH) }
             val presenter = appUiPresenter(FakeServer(), deepLinks = links)
             present({ presenter.model(AppUiProps(authState = authed, serverUrl = SERVER)) }) { models ->
-                val search = models.awaitModel<AppUiModel> { it.screenKeys == listOf("0/home", "1/search") }
-                search.selectedRoute shouldBe Routes.Search
+                val search = models.awaitModel<AppUiModel> { it.screenKeys == listOf("search/search") }
+                search.selectedTab shouldBe Routes.Search
                 search.navigate(Routes.Player(MediaLinkId("other")))
                 models.awaitModel<AppUiModel> { it.screen is VideoPlayerModel }
                 links.open(AppShortcut.DOWNLOADS)
-                models.awaitModel<AppUiModel> { it.screenKeys == listOf("0/home", "1/downloads") }
+                models.awaitModel<AppUiModel> { it.screenKeys == listOf("libraries/libraries", "libraries/downloads") }
             }
         }
 
@@ -142,13 +142,13 @@ class LinksTest :
             }
             try {
                 present({ presenter.model(AppUiProps(authState = authed, serverUrl = SERVER)) }) { models ->
-                    models.awaitModel<AppUiModel> { it.screenKeys == listOf("0/home") }
+                    models.awaitModel<AppUiModel> { it.screenKeys == listOf("home/home") }
                     open("first")
-                    models.awaitModel<AppUiModel> { it.screenKeys == listOf("0/home", "1/player/first") }
+                    models.awaitModel<AppUiModel> { it.screenKeys == listOf("home/home", "home/player/first") }
                     client.together.openRequest.value
                         .shouldBeNull()
                     open("second")
-                    models.awaitModel<AppUiModel> { it.screenKeys == listOf("0/home", "1/player/second") }
+                    models.awaitModel<AppUiModel> { it.screenKeys == listOf("home/home", "home/player/second") }
                 }
             } finally {
                 connection.cancel()
@@ -163,11 +163,11 @@ class LinksTest :
                 models.awaitModel<AppUiModel>()
                 links.open("anystream://open/play/${episode.id}?server=$SERVER", canPlay = true)
                 val player = models.awaitModel<AppUiModel> { it.screen is VideoPlayerModel }
-                player.screenKeys shouldContainExactly listOf("0/home", "1/media/${episode.id}", "2/player/$file")
+                player.screenKeys shouldContainExactly listOf("home/home", "home/media/${episode.id}", "home/player/$file")
                 player.goBack()
                 models.awaitModel<AppUiModel> { it.screen is MediaScreenModel }
                 delay(200.milliseconds)
-                (models.value as AppUiModel).screenKeys.last() shouldBe "1/media/${episode.id}"
+                (models.value as AppUiModel).screenKeys.last() shouldBe "home/media/${episode.id}"
             }
         }
 
@@ -192,7 +192,7 @@ class LinksTest :
                 models.awaitModel<AppUiModel> { it.screen is MediaScreenModel.Loading }
                 answer.complete(Unit)
                 models.awaitModel<AppUiModel> { it.screen is VideoPlayerModel }.screenKeys shouldContainExactly
-                    listOf("0/home", "1/media/${episode.id}", "2/player/$file")
+                    listOf("home/home", "home/media/${episode.id}", "home/player/$file")
             }
         }
 
@@ -210,7 +210,7 @@ class LinksTest :
                 links.open("anystream://open/play/${episode.id}", canPlay = true)
                 val player = models.awaitModel<AppUiModel> { it.screen.run { this is VideoPlayerModel && playlistId == null } }
                 player.screenKeys shouldContainExactly
-                    listOf("0/home", "1/playlists/list", "2/media/${episode.id}", "3/player/$file")
+                    listOf("home/home", "home/playlists/list", "home/media/${episode.id}", "home/player/$file")
                 (player.screen as VideoPlayerModel).onPlayEpisode(MediaLinkId("next"))
                 val next = models.awaitModel<AppUiModel> { (it.screen as? VideoPlayerModel)?.mediaLinkId == MediaLinkId("next") }
                 (next.screen as VideoPlayerModel).playlistId.shouldBeNull()
@@ -242,7 +242,7 @@ class LinksTest :
                 answer.complete(Unit)
                 models.awaitModel<AppUiModel> { it.screen is MediaScreenModel.Loaded }
                 delay(200.milliseconds)
-                (models.value as AppUiModel).screenKeys.last() shouldBe "1/media/${episode.id}"
+                (models.value as AppUiModel).screenKeys.last() shouldBe "home/media/${episode.id}"
             }
         }
 
@@ -262,10 +262,10 @@ class LinksTest :
                 server.session.writeToken("new-token")
                 authState = authed
                 delay(200.milliseconds)
-                (models.value as AppUiModel).screenKeys shouldContainExactly listOf("0/welcome", "1/login")
+                (models.value as AppUiModel).screenKeys shouldContainExactly listOf("welcome/welcome", "welcome/login")
                 // What the login does at its end.
-                welcome.onNavigateToRoot(Routes.Home)
-                models.awaitModel<AppUiModel> { it.screenKeys == listOf("0/home", "1/media/${episode.id}") }
+                welcome.onSelectTab(Routes.Home)
+                models.awaitModel<AppUiModel> { it.screenKeys == listOf("home/home", "home/media/${episode.id}") }
                 links.pending.value.shouldBeNull()
             }
         }
@@ -283,11 +283,11 @@ class LinksTest :
                     currentServer shouldBe SERVER
                 }
                 delay(200.milliseconds)
-                (models.value as AppUiModel).screenKeys shouldContainExactly listOf("0/home")
+                (models.value as AppUiModel).screenKeys shouldContainExactly listOf("home/home")
                 server.hosts() shouldBe setOf("test.local")
                 server.session.fetchToken() shouldBe "test-token"
                 prompt.linkPrompt.onDismiss()
-                models.awaitModel<AppUiModel> { it.linkPrompt == null }.screenKeys shouldContainExactly listOf("0/home")
+                models.awaitModel<AppUiModel> { it.linkPrompt == null }.screenKeys shouldContainExactly listOf("home/home")
 
                 links.open(url)
                 models
@@ -330,10 +330,10 @@ class LinksTest :
                 serverUrl = "https://third.example"
                 server.session.writeToken("new-token")
                 authState = authed
-                login.onNavigateToRoot(Routes.Home)
+                login.onSelectTab(Routes.Home)
                 models.awaitModel<AppUiModel> { it.linkPrompt?.currentServer == "https://third.example" }
                 serverUrl = "https://Other.example/"
-                models.awaitModel<AppUiModel> { it.screenKeys == listOf("0/home", "1/media/${episode.id}") }
+                models.awaitModel<AppUiModel> { it.screenKeys == listOf("home/home", "home/media/${episode.id}") }
             }
         }
 
@@ -402,7 +402,7 @@ class LinksTest :
                 (models.value as AppUiModel).linkPrompt.shouldBeNull()
 
                 answer.complete(Unit)
-                models.awaitModel<AppUiModel> { it.screenKeys == listOf("0/home") }
+                models.awaitModel<AppUiModel> { it.screenKeys == listOf("home/home") }
                 authState = authed
                 models.awaitModel<AppUiModel> { it.linkPrompt?.currentServer == SERVER }
                 server.hosts() shouldBe setOf("test.local")

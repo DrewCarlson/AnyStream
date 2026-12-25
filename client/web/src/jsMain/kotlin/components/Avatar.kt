@@ -37,7 +37,7 @@ fun Avatar(
         ?.uppercaseChar()
         ?.toString()
         .orEmpty()
-    val background = color?.css ?: "var(--bs-primary)"
+    val background = color?.css ?: "#2a2d34"
     Div({
         // The name is next to it.
         attr("aria-hidden", "true")

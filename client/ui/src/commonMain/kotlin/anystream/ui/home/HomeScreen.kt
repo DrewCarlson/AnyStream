@@ -18,47 +18,39 @@
 package anystream.ui.home
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material.icons.rounded.VisibilityOff
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import anystream.models.*
 import anystream.presentation.home.*
 import anystream.presentation.media.MediaCardModel
-import anystream.ui.books.BookCard
 import anystream.ui.components.*
-import anystream.ui.components.POSTER_ASPECT_RATIO
-import anystream.ui.components.SectionHeader
-import anystream.ui.media.CardColor
-import anystream.ui.music.AlbumCard
 import anystream.ui.theme.Corners
+import anystream.ui.theme.Motion
 import anystream.ui.theme.Space
-import anystream.ui.util.FocusedInPlace
 import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.WindowSize
-import anystream.ui.util.focusHighlight
-import anystream.ui.util.keepsFocusInside
-import anystream.ui.util.screenEndMargin
+import anystream.ui.util.prefersReducedMotion
 import anystream.ui.util.screenMargin
 import anystream.ui.util.windowSize
 import kotlinx.coroutines.flow.Flow
@@ -66,7 +58,6 @@ import kotlinx.coroutines.launch
 
 /** On TVs one row with its title and the captions fits below the top of the screen, which stays while the rows move. */
 private val TV_ROWS_HEIGHT = 290.dp
-private val TV_POSTER_WIDTH = 120.dp
 
 /** Of the featured title, the first row has to stay in sight. */
 @Composable
@@ -85,9 +76,21 @@ fun HomeScreen(
     onAudiobookClick: (bookId: MetadataId) -> Unit = {},
     onBookClick: (metadataId: MetadataId) -> Unit = {},
     onSettingsClick: () -> Unit = {},
+    onWatchlistClick: (() -> Unit)? = null,
 ) {
+    val isStill = prefersReducedMotion()
     // Updates of the same kind of content must not reset the scroll position.
-    AnimatedContent(model, contentKey = { it::class }) { currentModel ->
+    AnimatedContent(
+        targetState = model,
+        transitionSpec = {
+            if (isStill) {
+                EnterTransition.None togetherWith ExitTransition.None
+            } else {
+                fadeIn(Motion.enter()) togetherWith fadeOut(Motion.exit())
+            }
+        },
+        contentKey = { it::class },
+    ) { currentModel ->
         when (currentModel) {
             is HomeScreenModel.Loading -> {
                 HomeSkeleton(modifier)
@@ -103,6 +106,7 @@ fun HomeScreen(
                     onAudiobookClick = onAudiobookClick,
                     onBookClick = onBookClick,
                     onSettingsClick = onSettingsClick,
+                    onWatchlistClick = onWatchlistClick,
                     scrollToTopRequests = scrollToTopRequests,
                     modifier = modifier,
                 )
@@ -134,6 +138,7 @@ private fun HomeSkeleton(modifier: Modifier = Modifier) {
     val isTelevision = LocalKeyFocus.current.isTelevision
     Skeleton(modifier.fillMaxSize().clipToBounds()) {
         BoxWithConstraints {
+            val widths = cardWidths(if (isTelevision) null else maxWidth)
             val topHeight = if (isTelevision) maxHeight - TV_ROWS_HEIGHT else heroHeight(maxHeight)
             Column(
                 modifier = Modifier.wrapContentHeight(Alignment.Top, unbounded = true),
@@ -149,13 +154,15 @@ private fun HomeSkeleton(modifier: Modifier = Modifier) {
                     SkeletonBox(Modifier.size(width = 160.dp, height = 14.dp))
                     if (!isTelevision) SkeletonBox(Modifier.size(width = 160.dp, height = 48.dp), Corners.full)
                 }
-                SkeletonRow(cardWidth = windowSize.stillWidth, aspectRatio = 16f / 9f)
-                SkeletonRow()
+                SkeletonRow(cardWidth = widths.still, aspectRatio = 16f / 9f)
+                SkeletonRow(cardWidth = widths.poster)
             }
         }
     }
 }
 
+// The rows scroll behind the bars, so only their end keeps the space of the modifier free.
+@Suppress("ktlint:compose:modifier-not-used-at-root")
 @Composable
 private fun HomeScreenContent(
     model: HomeScreenModel.Loaded,
@@ -166,35 +173,47 @@ private fun HomeScreenContent(
     onAudiobookClick: (bookId: MetadataId) -> Unit,
     onBookClick: (metadataId: MetadataId) -> Unit,
     onSettingsClick: () -> Unit,
+    onWatchlistClick: (() -> Unit)?,
     scrollToTopRequests: Flow<Unit>,
     modifier: Modifier = Modifier,
 ) {
-    val scrollState = rememberScrollState()
+    // TVs keep all rows, because the focus can only move to and return to what is there.
     val isTelevision = LocalKeyFocus.current.isTelevision
-    LaunchedEffect(scrollToTopRequests) {
+    val scrollState = rememberScrollState()
+    val listState = rememberLazyListState()
+    val isStill = prefersReducedMotion()
+    LaunchedEffect(scrollToTopRequests, isStill) {
         // Touching the screen cancels the scrolling, but not listening for the next request.
-        scrollToTopRequests.collect { launch { scrollState.animateScrollTo(0) } }
-    }
-    var menuCard by remember { mutableStateOf<MediaCardModel?>(null) }
-    // A row and what has the focus in it.
-    var focused by remember { mutableStateOf<Pair<Any, MetadataId>?>(null) }
-    val rows = @Composable {
-        model.sections.forEachIndexed { index, section ->
-            key(section.key) {
-                CardSection(
-                    section = section,
-                    isFirst = index == 0 && (isTelevision || model.featured == null),
-                    onFocus = { focused = section.key to it },
-                    onMetadataClick = onMetadataClick,
-                    onPlayClick = onPlayClick,
-                    onViewLibraryClick = onViewLibraryClick,
-                    onAlbumClick = onAlbumClick,
-                    onAudiobookClick = onAudiobookClick,
-                    onBookClick = onBookClick,
-                    onMenuClick = { menuCard = it },
-                )
+        scrollToTopRequests.collect {
+            launch {
+                when {
+                    isTelevision -> if (isStill) scrollState.scrollTo(0) else scrollState.animateScrollTo(0)
+                    isStill -> listState.scrollToItem(0)
+                    else -> listState.animateScrollToItem(0)
+                }
             }
         }
+    }
+    var menuCard by remember { mutableStateOf<MediaCardModel?>(null) }
+    val actions = remember(
+        onMetadataClick,
+        onPlayClick,
+        onViewLibraryClick,
+        onAlbumClick,
+        onAudiobookClick,
+        onBookClick,
+        onWatchlistClick,
+    ) {
+        HomeActions(
+            onMetadataClick = onMetadataClick,
+            onPlayClick = onPlayClick,
+            onViewLibraryClick = onViewLibraryClick,
+            onAlbumClick = onAlbumClick,
+            onAudiobookClick = onAudiobookClick,
+            onBookClick = onBookClick,
+            onMenuClick = { menuCard = it },
+            onWatchlistClick = onWatchlistClick,
+        )
     }
     val statusBarHeight = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
     RefreshBox(
@@ -214,40 +233,49 @@ private fun HomeScreenContent(
             }
 
             isTelevision -> {
-                val hero = focused?.let { (key, id) -> model.sections.firstOrNull { it.key == key }?.heroOf(id) }
-                    ?: model.sections.first().let { section -> section.firstId?.let(section::heroOf) }
-                if (hero != null) {
-                    TelevisionBackdrop(hero, Modifier.align(Alignment.TopEnd).fillMaxWidth(0.75f).aspectRatio(16f / 9f))
-                }
-                Column(modifier.fillMaxSize()) {
-                    Box(Modifier.weight(1f).fillMaxWidth(0.6f), contentAlignment = Alignment.BottomStart) {
-                        if (hero != null) TelevisionHero(hero, Modifier.fillMaxHeight())
-                    }
-                    Column(
-                        modifier = Modifier.height(TV_ROWS_HEIGHT).verticalScroll(scrollState),
-                        verticalArrangement = Arrangement.spacedBy(Space.m),
-                    ) { rows() }
-                }
+                TelevisionHome(model.sections, actions, scrollState, modifier)
             }
 
             else -> {
+                val featured = model.featured
+                val sections = remember(model.sections, featured) { model.sections.withoutFeatured(featured) }
                 BoxWithConstraints {
                     val minHeroHeight = heroHeight(maxHeight)
-                    Column(
-                        modifier = Modifier
-                            .verticalScroll(scrollState)
-                            .then(modifier) // NOTE: Applied after scroll for haze effect
-                            .padding(bottom = Space.m),
+                    val widths = cardWidths(maxWidth)
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
                         verticalArrangement = Arrangement.spacedBy(Space.m),
                     ) {
-                        val featured = model.featured
-                        if (featured == null) {
-                            // Only a picture is meant to be behind the status bar.
-                            Spacer(Modifier.height(statusBarHeight))
-                        } else {
-                            HomeHero(featured, minHeroHeight, onPlayClick, onMetadataClick)
+                        item(key = "top") {
+                            if (featured == null) {
+                                // Only a picture is meant to be behind the status bar.
+                                Spacer(Modifier.height(statusBarHeight))
+                            } else {
+                                HomeHero(
+                                    card = featured,
+                                    minHeight = minHeroHeight,
+                                    onPlayClick = onPlayClick,
+                                    onDetailsClick = onMetadataClick,
+                                    onMenuClick = if (featured.actions.isEmpty()) null else ({ actions.onMenuClick(featured) }),
+                                    scrolled = { if (listState.firstVisibleItemIndex == 0) listState.firstVisibleItemScrollOffset else 0 },
+                                )
+                            }
                         }
-                        rows()
+                        itemsIndexed(sections, key = { _, section -> section.key }, contentType = { _, _ -> "row" }) { index, section ->
+                            CardRow(
+                                section = section,
+                                widths = widths,
+                                actions = actions,
+                                isFirst = index == 0 && featured == null,
+                                returns = 0,
+                                onFocus = {},
+                            )
+                        }
+                        item(key = "end") {
+                            // Keeps the space of the bars free.
+                            Spacer(modifier.height(Space.l))
+                        }
                     }
                 }
             }
@@ -268,151 +296,79 @@ private fun HomeScreenContent(
     )
 }
 
-/** A collection and a playlist can have the same name, and rows of older servers have no id. */
-private val HomeSection.key: Any
-    get() = rowId to title
-
-private val HomeSection.firstId: MetadataId?
-    get() = cards.firstOrNull()?.metadataId ?: albums.firstOrNull()?.id ?: books.firstOrNull()?.id
-
-private fun HomeSection.heroOf(id: MetadataId): HeroContent? =
-    cards.firstOrNull { it.metadataId == id }?.toHero()
-        ?: albums.firstOrNull { it.id == id }?.toHero()
-        ?: books.firstOrNull { it.id == id }?.toHero()
-
+/** The rows move below the top of the screen, which tells about the card with the focus. */
 @Composable
-private fun CardSection(
-    section: HomeSection,
-    isFirst: Boolean,
-    onFocus: (MetadataId) -> Unit,
-    onMetadataClick: (metadataId: MetadataId) -> Unit,
-    onPlayClick: (mediaLinkId: MediaLinkId) -> Unit,
-    onViewLibraryClick: (LibraryId) -> Unit,
-    onAlbumClick: (metadataId: MetadataId) -> Unit,
-    onAudiobookClick: (bookId: MetadataId) -> Unit,
-    onBookClick: (metadataId: MetadataId) -> Unit,
-    onMenuClick: (MediaCardModel) -> Unit,
+private fun BoxScope.TelevisionHome(
+    sections: List<HomeSection>,
+    actions: HomeActions,
+    scrollState: ScrollState,
+    modifier: Modifier = Modifier,
 ) {
-    val library = section.library
-    val libraryLabel = when (library?.mediaKind) {
-        MediaKind.TV -> "All shows"
-        MediaKind.MUSIC -> "All music"
-        MediaKind.BOOK -> "All books"
-        else -> "All movies"
-    }
-    val onLibraryClick = library?.let { { onViewLibraryClick(it.id) } }
-    val isTelevision = LocalKeyFocus.current.isTelevision
-    val size = windowSize
-    val posterWidth = if (isTelevision) TV_POSTER_WIDTH else size.posterWidth
-    val listState = rememberLazyListState()
-    val firstId = section.firstId
-    // Saved, because a card moves to the start while it is watched in the player.
-    var shownFirstId by rememberSaveable { mutableStateOf(firstId?.value) }
-    var focusedId by rememberSaveable { mutableStateOf<String?>(null) }
-
-    fun Modifier.remembersFocus(id: MetadataId) =
-        onFocusChanged {
-            if (!it.hasFocus) return@onFocusChanged
-            focusedId = id.value
-            onFocus(id)
+    val firstCard = sections.first().run { key to items.first().id }
+    // A row and what has the focus in it. It stays while the focus is in the navigation.
+    var focused by remember { mutableStateOf<Pair<Any, MetadataId>?>(null) }
+    var hasFocus by remember { mutableStateOf(false) }
+    var returns by remember { mutableIntStateOf(0) }
+    val hero = remember(sections) {
+        derivedStateOf {
+            val (key, id) = focused ?: firstCard
+            sections.firstOrNull { it.key == key }?.heroOf(id) ?: sections.first().heroOf(firstCard.second)
         }
-    SideEffect {
-        // The row follows the card at its start, which would leave a new first card out of sight.
-        if (shownFirstId != firstId?.value && (listState.firstVisibleItemIndex == 0 || focusedId == firstId?.value)) {
-            listState.requestScrollToItem(0)
-        }
-        shownFirstId = firstId?.value
     }
-    Column {
-        SectionHeader(section.title, linkLabel = libraryLabel, onClick = onLibraryClick)
-        FocusedInPlace {
-            LazyRow(
-                modifier = Modifier.keepsFocusInside().focusRestorer(),
-                state = listState,
-                horizontalArrangement = Arrangement.spacedBy(size.cardSpacing),
-                contentPadding = PaddingValues(start = screenMargin, end = screenEndMargin),
-            ) {
-                itemsIndexed(section.cards, key = { _, card -> card.metadataId.value }) { index, card ->
-                    val cardModifier = Modifier.animateItem().remembersFocus(card.metadataId)
-                    if (section.isWatching) {
-                        WatchingCard(
-                            card = card,
-                            onPlayClick = onPlayClick,
-                            onMenuClick = { onMenuClick(card) }.takeIf { card.actions.isNotEmpty() },
-                            onAudiobookClick = onAudiobookClick,
-                            width = size.stillWidth,
-                            isFirst = isFirst && index == 0,
-                            modifier = cardModifier,
-                        )
-                    } else {
-                        PosterCard(
-                            title = card.title,
-                            mediaId = card.metadataId,
-                            width = posterWidth,
-                            onClick = { onMetadataClick(card.metadataId) },
-                            onPlayClick = card.mediaLinkId?.let { { onPlayClick(it) } },
-                            isFirst = isFirst && index == 0,
-                            subtitle = card.subtitle,
-                            state = card.state,
-                            onMenuClick = { onMenuClick(card) }.takeIf { card.actions.isNotEmpty() },
-                            modifier = cardModifier,
-                        )
-                    }
-                }
-                itemsIndexed(section.albums, key = { _, album -> album.id.value }) { index, album ->
-                    AlbumCard(
-                        album = album,
-                        onAlbumClick = onAlbumClick,
-                        modifier = Modifier.animateItem().remembersFocus(album.id),
-                        width = posterWidth,
-                        isFirst = isFirst && index == 0,
+    ReturnToFirstCard(isEnabled = { hasFocus && focused != null && focused != firstCard }, onReturn = { returns += 1 })
+    TelevisionBackdrop({ hero.value }, Modifier.align(Alignment.TopEnd).fillMaxWidth(0.75f).aspectRatio(16f / 9f))
+    Column(modifier.fillMaxSize().onFocusChanged { hasFocus = it.hasFocus }) {
+        Box(Modifier.weight(1f).fillMaxWidth(0.6f), contentAlignment = Alignment.BottomStart) {
+            TelevisionHero({ hero.value }, Modifier.fillMaxHeight())
+        }
+        Column(
+            modifier = Modifier.height(TV_ROWS_HEIGHT).verticalScroll(scrollState),
+            verticalArrangement = Arrangement.spacedBy(Space.m),
+        ) {
+            val widths = cardWidths(available = null)
+            sections.forEachIndexed { index, section ->
+                key(section.key) {
+                    CardRow(
+                        section = section,
+                        widths = widths,
+                        actions = actions,
+                        isFirst = index == 0,
+                        returns = if (index == 0) returns else 0,
+                        onFocus = { focused = section.key to it },
                     )
-                }
-                itemsIndexed(section.books, key = { _, book -> book.id.value }) { index, book ->
-                    BookCard(
-                        book = book,
-                        onClick = onBookClick,
-                        modifier = Modifier.animateItem().remembersFocus(book.id),
-                        width = posterWidth,
-                        isFirst = isFirst && index == 0,
-                    )
-                }
-                if (isTelevision && onLibraryClick != null) {
-                    item(key = "library") {
-                        LibraryCard(
-                            label = libraryLabel,
-                            onClick = onLibraryClick,
-                            aspectRatio = if (section.albums.isEmpty()) POSTER_ASPECT_RATIO else 1f,
-                            modifier = Modifier.width(posterWidth),
-                        )
-                    }
                 }
             }
         }
     }
 }
 
-/** The end of a row on TVs. */
+/** Back only leaves the screen from its start. Reads [isEnabled] in here, because it changes while the focus moves. */
 @Composable
-private fun LibraryCard(
-    label: String,
-    onClick: () -> Unit,
-    aspectRatio: Float,
-    modifier: Modifier = Modifier,
+private fun ReturnToFirstCard(
+    isEnabled: () -> Boolean,
+    onReturn: () -> Unit,
 ) {
-    Surface(
-        onClick = onClick,
-        shape = Corners.small,
-        color = CardColor,
-        modifier = modifier.aspectRatio(aspectRatio).focusHighlight(),
-    ) {
-        Column(
-            modifier = Modifier.padding(Space.s),
-            verticalArrangement = Arrangement.spacedBy(Space.xs, Alignment.CenterVertically),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null)
-            Text(label, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
-        }
+    @Suppress("DEPRECATION")
+    BackHandler(enabled = isEnabled(), onBack = onReturn)
+}
+
+/** What is at the top isn't repeated in the row below, which goes on from there. */
+internal fun List<HomeSection>.withoutFeatured(featured: MediaCardModel?): List<HomeSection> {
+    if (featured == null) return this
+    return mapNotNull { section ->
+        if (!section.isWatching) return@mapNotNull section
+        section.copy(cards = section.cards.filterNot { it.metadataId == featured.metadataId }).takeIf { it.items.isNotEmpty() }
     }
 }
+
+/** A collection and a playlist can have the same name, and rows of older servers have no id. */
+private val HomeSection.key: Any
+    get() = rowId to title
+
+private fun HomeSection.heroOf(id: MetadataId): HeroContent? =
+    when (val item = items.firstOrNull { it.id == id }) {
+        null -> null
+        is HomeItem.Title -> item.card.toHero()
+        is HomeItem.Album -> item.album.toHero()
+        is HomeItem.Read -> item.book.toHero()
+    }

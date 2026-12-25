@@ -32,6 +32,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -51,10 +53,14 @@ import anystream.presentation.stats.StatsScreenModel
 import anystream.presentation.stats.facts
 import anystream.presentation.stats.sections
 import anystream.presentation.stats.toSentence
+import anystream.ui.components.EmptyState
+import anystream.ui.components.ErrorState
 import anystream.ui.components.ScreenHeader
 import anystream.ui.components.StatusScreen
 import anystream.ui.settings.ChoiceRow
 import anystream.ui.settings.SettingsHeading
+import anystream.ui.theme.Corners
+import anystream.ui.theme.Space
 import anystream.ui.util.keepsFocus
 import anystream.ui.util.listWidth
 import anystream.ui.util.navigationBarHeight
@@ -83,7 +89,7 @@ internal fun StatsScreen(
         )
         when {
             stats == null && model.hasFailed -> {
-                StatusScreen(message = "Couldn't load your statistics.", actionLabel = "Try again", onRetry = model.onRetry)
+                ErrorState("Couldn't load your statistics.", model.onRetry)
             }
 
             stats == null -> {
@@ -91,7 +97,7 @@ internal fun StatsScreen(
             }
 
             stats.watched == Duration.ZERO -> {
-                StatusScreen(message = "You didn't watch anything during this period.")
+                EmptyState("Nothing watched during this period.", Icons.Rounded.BarChart)
             }
 
             else -> {
@@ -110,13 +116,13 @@ private fun StatsList(
     val sections = remember(year, stats) { stats.sections(year) }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(bottom = 24.dp + navigationBarHeight()),
+        contentPadding = PaddingValues(bottom = Space.l + navigationBarHeight()),
     ) {
         item(key = "watched") { WatchedTime(stats.watched) }
         items(stats.facts, key = { it.label }, contentType = { "fact" }) { FactRow(it) }
         sections.forEach { section ->
             item(key = section.title, contentType = "section") {
-                SettingsHeading(section.title, Modifier.listWidth().padding(top = 16.dp))
+                SettingsHeading(section.title, Modifier.listWidth().padding(top = Space.m))
             }
             items(section.rows, contentType = { "row" }) { row ->
                 SectionRow(row, onClick = row.metadataId?.let { { onMediaClick(it) } })
@@ -132,7 +138,7 @@ private fun WatchedTime(watched: Duration) {
             .listWidth()
             .scrollsWithKeys()
             .semantics(mergeDescendants = true) {}
-            .padding(16.dp),
+            .padding(Space.m),
     ) {
         Text("You watched", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         Text(watched.toSentence(), style = MaterialTheme.typography.headlineMedium)
@@ -146,8 +152,8 @@ private fun FactRow(fact: StatsFact) {
             .listWidth()
             .scrollsWithKeys()
             .semantics(mergeDescendants = true) {}
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(horizontal = Space.m, vertical = Space.xs),
+        horizontalArrangement = Arrangement.spacedBy(Space.s),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(fact.label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
@@ -168,21 +174,21 @@ private fun SectionRow(
     Column(
         modifier = Modifier
             .listWidth()
-            .padding(horizontal = 8.dp)
+            .padding(horizontal = Space.xs)
             .then(
                 if (onClick == null) {
                     Modifier.scrollsWithKeys().semantics(mergeDescendants = true) {}
                 } else {
                     Modifier
                         .keepsFocus()
-                        .clip(RoundedCornerShape(8.dp))
+                        .clip(Corners.small)
                         .clickable(onClickLabel = "Open details", role = Role.Button, onClick = onClick)
                 },
             ).heightIn(min = 48.dp)
-            .padding(8.dp),
+            .padding(Space.xs),
         verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
     ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(Space.s)) {
             Text(
                 text = row.label,
                 style = MaterialTheme.typography.bodyLarge,

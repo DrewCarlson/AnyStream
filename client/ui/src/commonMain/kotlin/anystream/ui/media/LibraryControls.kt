@@ -25,14 +25,17 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Sort
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.FilterList
 import androidx.compose.material.icons.rounded.Shuffle
-import androidx.compose.material.icons.rounded.VideoLibrary
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -48,8 +51,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import anystream.models.LibraryFilters
 import anystream.models.LibraryQuery
 import anystream.models.LibrarySort
@@ -78,64 +83,57 @@ import anystream.ui.components.RoundIconButton
 import anystream.ui.components.SheetTitle
 import anystream.ui.home.menuAction
 import anystream.ui.playlist.PlaylistNameDialog
+import anystream.ui.theme.Corners
 import anystream.ui.theme.Space
 import anystream.ui.util.LocalKeyFocus
-import anystream.ui.util.WindowSize
+import anystream.ui.util.keepsFocus
+import anystream.ui.util.screenEndMargin
 import anystream.ui.util.screenMargin
 import anystream.ui.util.takesFocus
-import anystream.ui.util.windowSize
-
-private const val PLAY_RANDOM = "Play a random title"
-private const val COLLECTIONS = "Collections"
 
 /** The buttons in the header of a library with movies or shows. */
 @Composable
 internal fun LibraryActions(
     model: LibraryScreenModel.Loaded,
     filters: LibraryFilters,
-    onCollectionsClick: () -> Unit,
 ) {
     val query = model.query
-    SortButton(model.library.sorts(filters).map { it to it.label }, query, model.onQueryChange)
-    FilterButton(
+    TitleOptionsButton(
         query = query,
+        sorts = model.library.sorts(filters).map { it to it.label },
         filters = filters,
         hasWatched = true,
         resultLabel = model.library.countLabel(model.total).takeIf { model.loadedQuery == query },
         onQueryChange = model.onQueryChange,
     )
-    val pin = model.homePin?.menuAction()
-    if ((filters.hasCollections || pin != null) && windowSize == WindowSize.COMPACT) {
-        // A fourth button would leave no room for the title.
-        val actions = MenuGroup(
-            MenuAction(PLAY_RANDOM, Icons.Rounded.Shuffle, onClick = model.onPlaySomething),
-            MenuAction(COLLECTIONS, Icons.Rounded.VideoLibrary, onClick = onCollectionsClick).takeIf { filters.hasCollections },
-            pin,
-        )
-        OverflowMenu(listOf(actions), title = model.library.name, isFilled = false)
-    } else {
-        RoundIconButton(Icons.Rounded.Shuffle, PLAY_RANDOM, model.onPlaySomething, isFilled = false)
-        if (filters.hasCollections) RoundIconButton(Icons.Rounded.VideoLibrary, COLLECTIONS, onCollectionsClick, isFilled = false)
-        OverflowMenu(listOf(MenuGroup(pin)), isFilled = false)
-    }
+    val actions = MenuGroup(
+        MenuAction("Play a random title", Icons.Rounded.Shuffle, onClick = model.onPlaySomething),
+        model.homePin?.menuAction(),
+    )
+    OverflowMenu(listOf(actions), title = model.library.name, isFilled = false)
 }
 
-/** The filters of a library with movies or shows. They can be kept as a collection. */
+/**
+ * What the titles are filtered by, there is no space for it without any filter.
+ *
+ * @param onSave keeps the filters as a collection, null when that isn't possible.
+ */
 @Composable
 internal fun ActiveFilters(
-    model: LibraryScreenModel.Loaded,
+    query: LibraryQuery,
     filters: LibraryFilters,
+    onQueryChange: (LibraryQuery) -> Unit,
+    hasWatched: Boolean = false,
+    onSave: ((name: String) -> Unit)? = null,
 ) {
-    if (model.query.filterCount == 0) return
+    if (query.filterCount == 0) return
     var isSaving by rememberSaveable { mutableStateOf(false) }
     ChipRow {
-        FilterChips(model.query, filters, model.onQueryChange, hasWatched = true)
-        if (model.onSaveAsCollection != null) {
-            ChoiceChip("Save as collection", isSelected = false, onClick = { isSaving = true }, icon = Icons.Rounded.Add)
-        }
+        FilterChips(query, filters, onQueryChange, hasWatched)
+        if (onSave != null) LinkChip("Save as collection", Icons.Rounded.Add, onClick = { isSaving = true })
     }
-    model.onSaveAsCollection?.takeIf { isSaving }?.let { onSave ->
-        PlaylistNameDialog("Save as collection", "Save", onSave, onDismiss = { isSaving = false })
+    onSave?.takeIf { isSaving }?.let {
+        PlaylistNameDialog("Save as collection", "Save", it, onDismiss = { isSaving = false })
     }
 }
 
@@ -147,34 +145,99 @@ internal fun ChipRow(content: @Composable () -> Unit) {
             .focusRestorer()
             .focusGroup()
             .horizontalScroll(rememberScrollState())
-            .padding(horizontal = screenMargin),
+            .padding(start = screenMargin, end = screenEndMargin),
         horizontalArrangement = Arrangement.spacedBy(Space.xs),
     ) { content() }
 }
 
-/** @param sorts what the list can be sorted by, with names. */
+/** The links of a library, there is no space for them without any. */
 @Composable
-internal fun SortButton(
-    sorts: List<Pair<LibrarySort, String>>,
+internal fun LinkChips(links: List<LibraryLink>) {
+    if (links.isNotEmpty()) ChipRow { links.forEach { key(it.label) { LinkChip(it.label, it.icon, it.onClick) } } }
+}
+
+/** Opens another page, unlike a [ChoiceChip]. */
+@Composable
+internal fun LinkChip(
+    label: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    AssistChip(
+        onClick = onClick,
+        modifier = Modifier.keepsFocus(),
+        label = { Text(label, style = MaterialTheme.typography.bodyMedium, maxLines = 1) },
+        leadingIcon = { Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp)) },
+        shape = Corners.full,
+        border = null,
+        colors = AssistChipDefaults.assistChipColors(
+            containerColor = scheme.surfaceContainerHighest,
+            labelColor = scheme.onSurface,
+            leadingIconContentColor = scheme.onSurface,
+        ),
+    )
+}
+
+/**
+ * Opens a sheet with the order and all filters of titles.
+ *
+ * @param sorts what the list can be sorted by, with names.
+ * @param hasWatched whether the titles can be watched.
+ * @param resultLabel what the filters leave, like "16 movies". Null until it is known.
+ */
+@Composable
+internal fun TitleOptionsButton(
     query: LibraryQuery,
+    sorts: List<Pair<LibrarySort, String>>,
+    filters: LibraryFilters,
+    resultLabel: String?,
     onQueryChange: (LibraryQuery) -> Unit,
+    hasWatched: Boolean = false,
 ) {
     val sort = query.sort
+    val count = query.filterCount
+    val sortLabel = sorts.firstOrNull { it.first == sort }?.second ?: sort.label
+    OptionsButton(
+        icon = Icons.Rounded.FilterList,
+        label = "Sort and filter",
+        state = listOfNotNull(
+            sortLabel,
+            sort.directionLabel(query.isDescending),
+            if (count == 0) null else "$count active",
+        ).joinToString(),
+        badge = if (count == 0) null else "$count",
+        doneLabel = if (count == 0 || resultLabel == null) "Done" else "Show $resultLabel",
+        onClear = { onQueryChange(query.withoutFilters()) }.takeIf { count > 0 },
+        groups = {
+            val filterGroups = filterGroups(query, filters, hasWatched).map { group ->
+                OptionGroup(group.title, group.options.map { Option(it.label, it.isSelected) { onQueryChange(it.toggled) } })
+            }
+            sortGroups(query, sorts, onQueryChange) + filterGroups
+        },
+    )
+}
+
+private fun sortGroups(
+    query: LibraryQuery,
+    sorts: List<Pair<LibrarySort, String>>,
+    onQueryChange: (LibraryQuery) -> Unit,
+): List<OptionGroup> {
+    val sort = query.sort
     val isUsuallyDescending = LibraryQuery(sort).isDescending
-    SortMenu(
-        state = "${sorts.firstOrNull { it.first == sort }?.second ?: sort.label}, ${sort.directionLabel(query.isDescending)}",
-        MenuGroup(
+    return listOf(
+        OptionGroup(
             title = "Sort by",
-            actions = sorts.map { (value, label) ->
-                MenuAction(label, isSelected = value == sort) {
+            options = sorts.map { (value, label) ->
+                Option(label, isSelected = value == sort) {
                     if (value != sort) onQueryChange(query.copy(sort = value, descending = null))
                 }
             },
         ),
-        MenuGroup(
+        OptionGroup(
             title = "Order",
-            actions = listOf(isUsuallyDescending, !isUsuallyDescending).map { isDescending ->
-                MenuAction(sort.directionLabel(isDescending), isSelected = isDescending == query.isDescending) {
+            options = listOf(isUsuallyDescending, !isUsuallyDescending).map { isDescending ->
+                Option(sort.directionLabel(isDescending), isSelected = isDescending == query.isDescending) {
                     onQueryChange(query.copy(descending = isDescending.takeIf { it != isUsuallyDescending }))
                 }
             },
@@ -189,64 +252,81 @@ internal fun NameOrderButton(
     onChange: (isDescending: Boolean) -> Unit,
 ) {
     val sort = LibrarySort.TITLE
-    val actions = listOf(false, true).map { value ->
-        MenuAction(sort.directionLabel(value), isSelected = value == isDescending) { onChange(value) }
-    }
-    SortMenu(state = sort.directionLabel(isDescending), MenuGroup(actions, "Order"))
+    SortButton(
+        title = "Order",
+        options = listOf(false, true).map { it to sort.directionLabel(it) },
+        selected = isDescending,
+        onSelect = onChange,
+    )
 }
 
-/** @param state what is chosen. */
+/** For lists that can be sorted but not filtered. */
 @Composable
-internal fun SortMenu(
-    state: String,
-    vararg groups: MenuGroup,
-) = OverflowMenu(groups.toList(), label = "Sort", isFilled = false, icon = Icons.AutoMirrored.Rounded.Sort, state = state)
-
-/**
- * Opens a sheet with all filters, if there are any.
- *
- * @param hasWatched whether the titles can be watched.
- * @param resultLabel what the filters leave, like "16 movies". Null until it is known.
- */
-@Composable
-internal fun FilterButton(
-    query: LibraryQuery,
-    filters: LibraryFilters,
-    resultLabel: String?,
-    onQueryChange: (LibraryQuery) -> Unit,
-    hasWatched: Boolean = false,
+internal fun <T> SortButton(
+    title: String,
+    options: List<Pair<T, String>>,
+    selected: T,
+    onSelect: (T) -> Unit,
 ) {
-    val groups = filterGroups(query, filters, hasWatched)
-    if (groups.isEmpty()) return
-    var isOpen by rememberSaveable { mutableStateOf(false) }
-    val count = query.filterCount
-    RoundIconButton(
-        icon = Icons.Rounded.FilterList,
-        label = "Filter",
-        onClick = { isOpen = true },
+    val actions = options.map { (value, label) -> MenuAction(label, isSelected = value == selected) { onSelect(value) } }
+    OverflowMenu(
+        groups = listOf(MenuGroup(actions, title)),
+        label = "Sort",
         isFilled = false,
-        state = if (count == 0) null else "$count active",
-        badge = if (count == 0) null else "$count",
+        icon = Icons.AutoMirrored.Rounded.Sort,
+        state = options.firstOrNull { it.first == selected }?.second,
     )
+}
+
+private class OptionGroup(
+    val title: String,
+    val options: List<Option>,
+)
+
+private class Option(
+    val label: String,
+    val isSelected: Boolean,
+    val onClick: () -> Unit,
+)
+
+/** @param onClear null when there is nothing to clear. */
+@Composable
+private fun OptionsButton(
+    icon: ImageVector,
+    label: String,
+    state: String,
+    badge: String?,
+    doneLabel: String,
+    onClear: (() -> Unit)?,
+    groups: () -> List<OptionGroup>,
+) {
+    var isOpen by rememberSaveable { mutableStateOf(false) }
+    RoundIconButton(icon, label, onClick = { isOpen = true }, isFilled = false, state = state, badge = badge)
     if (isOpen) {
         BottomSheet(onDismiss = { isOpen = false }) {
-            FilterSheet(groups, query, resultLabel, onQueryChange, onDone = { isOpen = false })
+            SheetTitle(label)
+            OptionsSheet(groups(), doneLabel, onClear, onDone = { isOpen = false })
         }
     }
 }
 
 /** Every choice is applied at once, the button only leads back to the result. */
 @Composable
-private fun FilterSheet(
-    groups: List<FilterGroup>,
-    query: LibraryQuery,
-    resultLabel: String?,
-    onQueryChange: (LibraryQuery) -> Unit,
+private fun OptionsSheet(
+    groups: List<OptionGroup>,
+    doneLabel: String,
+    onClear: (() -> Unit)?,
     onDone: () -> Unit,
 ) {
     val keyFocus = LocalKeyFocus.current
     val doneButton = remember { FocusRequester() }
-    SheetTitle("Filter")
+    val startIndex = remember {
+        groups
+            .first()
+            .options
+            .indexOfFirst(Option::isSelected)
+            .coerceAtLeast(0)
+    }
     Column(
         modifier = Modifier.padding(horizontal = Space.l),
         verticalArrangement = Arrangement.spacedBy(Space.m),
@@ -257,38 +337,36 @@ private fun FilterSheet(
                     ChoiceChip(
                         label = option.label,
                         isSelected = option.isSelected,
-                        onClick = { onQueryChange(option.toggled) },
-                        modifier = Modifier.takesFocus(groupIndex == 0 && index == 0),
+                        onClick = option.onClick,
+                        modifier = Modifier.takesFocus(groupIndex == 0 && index == startIndex),
                     )
                 }
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
             TextButton(
-                enabled = query.filterCount > 0,
+                enabled = onClear != null,
                 onClick = {
                     // Disabled this button loses the focus.
                     if (keyFocus.isShown) doneButton.requestFocus()
-                    onQueryChange(query.withoutFilters())
+                    onClear?.invoke()
                 },
             ) {
-                Text("Clear all")
+                Text("Clear filters")
             }
             Spacer(Modifier.weight(1f))
-            Button(onClick = onDone, modifier = Modifier.focusRequester(doneButton)) {
-                Text(if (resultLabel == null) "Show results" else "Show $resultLabel")
-            }
+            Button(onClick = onDone, modifier = Modifier.focusRequester(doneButton)) { Text(doneLabel) }
         }
     }
 }
 
 /** The filters of [query] for a [ChipRow], pressing one removes it. */
 @Composable
-internal fun FilterChips(
+private fun FilterChips(
     query: LibraryQuery,
     filters: LibraryFilters,
     onQueryChange: (LibraryQuery) -> Unit,
-    hasWatched: Boolean = false,
+    hasWatched: Boolean,
 ) {
     filterGroups(query, filters, hasWatched).flatMap { it.options }.filter { it.isSelected }.forEach { option ->
         key(option.chipLabel) { RemovableChip(option.chipLabel) { onQueryChange(option.toggled) } }

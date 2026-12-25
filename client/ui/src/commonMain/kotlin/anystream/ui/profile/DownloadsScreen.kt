@@ -78,6 +78,7 @@ import anystream.ui.components.MessageBar
 import anystream.ui.components.RoundIconButton
 import anystream.ui.components.ScreenHeader
 import anystream.ui.components.WatchedProgress
+import anystream.ui.music.rowMotion
 import anystream.ui.settings.ChoiceRow
 import anystream.ui.settings.SettingsGroup
 import anystream.ui.settings.ToggleRow
@@ -148,6 +149,7 @@ internal fun DownloadsScreen(
                             onRetry = { model.onRetry(item) },
                             onRemove = { removed = Removal(item.record.title.label) { model.onRemove(item) } },
                             isFirst = item === items.first(),
+                            modifier = rowMotion(),
                         )
                     }
                     items(model.audio, key = { "${it.key.kind} ${it.key.id}" }, contentType = { "download" }) { item ->
@@ -157,6 +159,7 @@ internal fun DownloadsScreen(
                             onRetry = { model.onRetryAudio(item) },
                             onRemove = { removed = Removal(item.download.name) { model.onRemoveAudio(item) } },
                             isFirst = items.isEmpty() && item === model.audio.first(),
+                            modifier = rowMotion(),
                         )
                     }
                     item(key = "settings") { DownloadSettings(model) }
@@ -237,6 +240,7 @@ private fun DownloadRow(
     onRetry: () -> Unit,
     onRemove: () -> Unit,
     isFirst: Boolean,
+    modifier: Modifier = Modifier,
 ) {
     val title = item.record.title
     val isComplete = item.status == DownloadStatus.Complete
@@ -255,6 +259,7 @@ private fun DownloadRow(
         onRetry = onRetry,
         onRemove = onRemove,
         isFirst = isFirst,
+        modifier = modifier,
     )
 }
 
@@ -265,6 +270,7 @@ private fun AudioDownloadRow(
     onRetry: () -> Unit,
     onRemove: () -> Unit,
     isFirst: Boolean,
+    modifier: Modifier = Modifier,
 ) = DownloadRow(
     label = item.download.name,
     name = item.download.name,
@@ -279,9 +285,14 @@ private fun AudioDownloadRow(
     onRetry = onRetry,
     onRemove = onRemove,
     isFirst = isFirst,
+    modifier = modifier,
 )
 
-/** @param label for the buttons, which are read without the rest. */
+/**
+ * A press plays it, or downloads it again after a failure.
+ *
+ * @param label for the buttons, which are read without the rest.
+ */
 @Composable
 private fun DownloadRow(
     label: String,
@@ -297,24 +308,29 @@ private fun DownloadRow(
     onRetry: () -> Unit,
     onRemove: () -> Unit,
     isFirst: Boolean,
+    modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+        modifier = modifier.fillMaxWidth().padding(horizontal = Space.xs),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
             modifier = Modifier
                 .weight(1f)
                 .then(
-                    if (canPlay) {
+                    if (canPlay || canRetry) {
                         Modifier
                             .keepsFocus(isFirst)
                             .clip(Corners.small)
-                            .clickable(onClickLabel = "Play", role = Role.Button, onClick = onPlay)
+                            .clickable(
+                                onClickLabel = if (canPlay) "Play" else "Download again",
+                                role = Role.Button,
+                                onClick = if (canPlay) onPlay else onRetry,
+                            )
                     } else {
                         Modifier.scrollsWithKeys(isFirst).semantics(mergeDescendants = true) {}
                     },
-                ).padding(8.dp),
+                ).padding(Space.xs),
             horizontalArrangement = Arrangement.spacedBy(Space.s),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -347,10 +363,18 @@ private fun DownloadRow(
                 // The text tells it already.
                 progress?.let { WatchedProgress(it, Modifier.clearAndSetSemantics {}) }
             }
+            if (canRetry && !canPlay) {
+                Icon(Icons.Rounded.Refresh, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
-        if (canRetry) {
+        // Then a press plays what is there already.
+        if (canRetry && canPlay) {
             IconButton(onClick = onRetry) {
-                Icon(Icons.Rounded.Refresh, contentDescription = "Download $label again")
+                Icon(
+                    Icons.Rounded.Refresh,
+                    contentDescription = "Download $label again",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
         IconButton(onClick = onRemove) {

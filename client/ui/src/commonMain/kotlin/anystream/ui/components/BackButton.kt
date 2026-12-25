@@ -18,7 +18,7 @@
 package anystream.ui.components
 
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -40,7 +40,7 @@ internal fun BackButton(
     // Screen readers start with it, also where it is on top of the content.
     IconButton(onClick = onClick, modifier = Modifier.semantics { traversalIndex = -1f }.then(modifier)) {
         Icon(
-            Icons.AutoMirrored.Filled.ArrowBack,
+            Icons.AutoMirrored.Rounded.ArrowBack,
             contentDescription = "Return to previous screen",
             tint = tint,
         )

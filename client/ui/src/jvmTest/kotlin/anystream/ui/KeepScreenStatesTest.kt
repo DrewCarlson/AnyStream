@@ -44,14 +44,16 @@ private val player = VideoPlayerModel(MediaLinkId("file"), playlistId = null, on
 private fun uiModel(
     vararg keys: String,
     screen: ScreenModel = Screen,
+    otherTabs: Set<String> = emptySet(),
 ) = AppUiModel(
     screen = screen,
-    showBottomNavigation = false,
-    showNavigationRail = false,
-    selectedRoute = Routes.Home,
+    showTabs = false,
+    selectedTab = Routes.Home,
     screenKeys = keys.toList(),
-    onNavigateToRoot = {},
+    openScreenKeys = keys.toSet() + otherTabs,
+    onSelectTab = {},
     navigate = {},
+    replace = {},
     goBack = { false },
 )
 
@@ -64,7 +66,7 @@ class KeepScreenStatesTest :
                 val shown = backgroundScope.launchMolecule(RecompositionMode.Immediate) {
                     val current = model
                     var position = -1
-                    KeepScreenStates(current) {
+                    rememberScreenStates(current.openScreenKeys).SaveableStateProvider(current.openScreen().key) {
                         var state by rememberSaveable { mutableIntStateOf(0) }
                         if (scrollPosition > 0) {
                             state = scrollPosition
@@ -90,6 +92,8 @@ class KeepScreenStatesTest :
                 open(uiModel("home"), scrollTo = 7)
                 open(uiModel("home", "show"), scrollTo = 3)
                 open(uiModel("home", "show", "player", screen = player))
+                open(uiModel("home", "show")) shouldBe 3
+                open(uiModel("search", otherTabs = setOf("home", "show"))) shouldBe 0
                 open(uiModel("home", "show")) shouldBe 3
                 open(uiModel("home")) shouldBe 7
                 open(uiModel("home", "show")) shouldBe 0

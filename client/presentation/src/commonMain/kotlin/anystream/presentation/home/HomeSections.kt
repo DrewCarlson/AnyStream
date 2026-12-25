@@ -18,15 +18,12 @@
 package anystream.presentation.home
 
 import anystream.models.Library
-import anystream.models.MediaKind
 import anystream.models.MetadataId
 import anystream.models.UserMediaState
-import anystream.models.api.Book
 import anystream.models.api.DiscoveryRow
 import anystream.models.api.HomeResponse
 import anystream.models.api.HomeRow
 import anystream.models.api.HomeRowType
-import anystream.models.api.MusicAlbum
 import anystream.models.api.PinnedRowId
 import anystream.models.api.PinnedRowType
 import anystream.models.asFriendlyString
@@ -35,41 +32,52 @@ import anystream.presentation.media.MediaCardModel
 import anystream.presentation.media.isPartOf
 import kotlin.time.Instant
 
+/** Of everything new, each kind has as many at most. */
+private const val MAX_RECENT = 20
+
 /** Only sections with content that the user wants to see, in the order they are shown. */
 internal fun HomeResponse.toSections(
     libraries: List<Library>,
     userStates: Map<MetadataId, UserMediaState>,
 ): List<HomeSection> {
     val factory = CardFactory(userStates)
+    val choices = layout.withDefaults().toChoices()
+    val hiddenIds = choices.toRows().filter(HomeRow::isHidden).mapTo(mutableSetOf(), HomeRow::id)
 
-    fun row(
-        type: HomeRowType,
-        cards: List<MediaCardModel> = emptyList(),
-        albums: List<MusicAlbum> = emptyList(),
-        books: List<Book> = emptyList(),
-        kind: MediaKind? = null,
-    ) = HomeSection(
-        title = type.title,
-        cards = cards,
-        isWatching = type == HomeRowType.CONTINUE_WATCHING,
-        library = libraries.firstOrNull { it.mediaKind == kind },
-        albums = albums,
-        books = books,
-        rowId = type.id,
-    )
+    fun <T> List<T>.ifShown(type: HomeRowType) = if (type.id in hiddenIds) emptyList() else this
+    val newMovies = recentlyAdded.movies.map { (movie, link) -> movie.createdAt to factory.movie(movie, link?.id) }
+    val newShows = recentlyAdded.tvShows.map { show -> show.createdAt to factory.show(show) }
     val sections = listOf(
-        row(HomeRowType.CONTINUE_WATCHING, toContinueWatching(factory)),
-        row(HomeRowType.WATCHLIST, watchlist.mapNotNull(factory::watchlistItem)),
-        row(
-            type = HomeRowType.RECENTLY_ADDED_MOVIES,
-            cards = recentlyAdded.movies.map { (movie, link) -> factory.movie(movie, link?.id) },
-            kind = MediaKind.MOVIE,
+        HomeSection(
+            title = HomeRowType.CONTINUE_WATCHING.title,
+            cards = toContinueWatching(factory),
+            isWatching = true,
+            rowId = HomeRowType.CONTINUE_WATCHING.id,
         ),
-        row(HomeRowType.RECENTLY_ADDED_TV, recentlyAdded.tvShows.map { factory.show(it) }, kind = MediaKind.TV),
-        row(HomeRowType.RECENTLY_ADDED_MUSIC, albums = recentAlbums, kind = MediaKind.MUSIC),
-        row(HomeRowType.CONTINUE_READING, books = currentlyReading),
-        row(HomeRowType.RECENTLY_ADDED_BOOKS, books = recentBooks, kind = MediaKind.BOOK),
-    ) + discovery.map { row ->
+        HomeSection(
+            title = "Recently added",
+            cards = (newMovies.ifShown(HomeRowType.RECENTLY_ADDED_MOVIES) + newShows.ifShown(HomeRowType.RECENTLY_ADDED_TV))
+                .sortedByDescending { (addedAt, _) -> addedAt }
+                .map { (_, card) -> card }
+                .take(MAX_RECENT),
+            // Several would leave the rest out.
+            library = libraries.singleOrNull(),
+            albums = recentAlbums.ifShown(HomeRowType.RECENTLY_ADDED_MUSIC),
+            books = recentBooks.ifShown(HomeRowType.RECENTLY_ADDED_BOOKS),
+            rowId = RECENTLY_ADDED_ROW,
+        ),
+        HomeSection(
+            title = HomeRowType.WATCHLIST.title,
+            cards = watchlist.mapNotNull(factory::watchlistItem),
+            rowId = HomeRowType.WATCHLIST.id,
+        ),
+        HomeSection(
+            title = HomeRowType.CONTINUE_READING.title,
+            books = currentlyReading,
+            rowId = HomeRowType.CONTINUE_READING.id,
+        ),
+        // Servers can send several rows for the same kind of suggestion, one is enough.
+    ) + discovery.distinctBy(DiscoveryRow::id).map { row ->
         HomeSection(
             title = row.title,
             cards = row.items.mapNotNull(factory::suggestion),
@@ -77,14 +85,11 @@ internal fun HomeResponse.toSections(
             rowId = row.id,
         )
     }
-    val places = layout.withIndex().associate { (index, row) -> row.id to index }
-    val hiddenIds = layout.filter(HomeRow::isHidden).map(HomeRow::id)
-    val popularSections = listOf(
-        HomeSection("Popular movies", popular.movies.map { (movie, link) -> factory.movie(movie, link?.id) }),
-        HomeSection("Popular shows", popular.tvShows.map { factory.show(it) }),
-    )
-    return (sections.filterNot { it.rowId in hiddenIds }.sortedBy { places[it.rowId] ?: layout.size } + popularSections)
-        .filter { it.cards.isNotEmpty() || it.albums.isNotEmpty() || it.books.isNotEmpty() }
+    val places = choices.withIndex().associate { (index, choice) -> choice.id to index }
+    return sections
+        .filterNot { it.rowId in hiddenIds }
+        .sortedBy { places[it.rowId] ?: choices.size }
+        .filter { it.items.isNotEmpty() }
 }
 
 /**

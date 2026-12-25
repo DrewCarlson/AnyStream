@@ -48,6 +48,9 @@ class UpNextOffer {
 
     val isVisible: Boolean get() = isNearEnd && !isDismissed && !isBonusFile
 
+    /** The user watches the rest after all, only a button leads to what follows then. */
+    val isWatchedToEnd: Boolean get() = isNearEnd && isDismissed && !isBonusFile
+
     /** Until the next episode starts, null while nothing is counted down. */
     var secondsLeft: Int? by mutableStateOf(null)
         private set

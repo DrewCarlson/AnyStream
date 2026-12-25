@@ -18,13 +18,14 @@
 package anystream.ui.home
 
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.FiniteAnimationSpec
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -45,12 +46,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -66,12 +71,16 @@ import anystream.presentation.media.MediaCardModel
 import anystream.ui.components.MediaImage
 import anystream.ui.components.RoundIconButton
 import anystream.ui.components.WatchedProgress
+import anystream.ui.components.onRightClick
+import anystream.ui.components.opensMenu
 import anystream.ui.theme.Corners
+import anystream.ui.theme.Motion
 import anystream.ui.theme.Space
 import anystream.ui.util.LocalImageProvider
 import anystream.ui.util.TV_MARGIN
 import anystream.ui.util.WindowSize
 import anystream.ui.util.focusHighlight
+import anystream.ui.util.prefersReducedMotion
 import anystream.ui.util.screenEndMargin
 import anystream.ui.util.screenMargin
 import anystream.ui.util.windowSize
@@ -79,9 +88,16 @@ import kotlinx.coroutines.delay
 import kotlin.time.Duration.Companion.milliseconds
 
 /** Until the picture follows the focus, it doesn't load for cards that are only passed. */
-private val PICTURE_DELAY = 300.milliseconds
+private val PICTURE_DELAY = 200.milliseconds
 
-/** The [card] at the top of the home screen, at least [minHeight] high. Its picture goes behind the status bar. */
+/** How much slower the picture at the top scrolls away than what is in front of it. */
+private const val PICTURE_LAG = 0.35f
+
+/**
+ * The [card] at the top of the home screen, at least [minHeight] high. Its picture goes behind the status bar.
+ *
+ * @param scrolled in pixels, only read while drawing.
+ */
 @Composable
 internal fun HomeHero(
     card: MediaCardModel,
@@ -89,10 +105,27 @@ internal fun HomeHero(
     onPlayClick: (mediaLinkId: MediaLinkId) -> Unit,
     onDetailsClick: (metadataId: MetadataId) -> Unit,
     modifier: Modifier = Modifier,
+    onMenuClick: (() -> Unit)? = null,
+    scrolled: () -> Int = { 0 },
 ) {
     val isCompact = windowSize == WindowSize.COMPACT
-    Box(modifier.fillMaxWidth()) {
-        HeroPicture(remember(card) { card.toHero().pictures }, hasTextBeside = !isCompact, Modifier.matchParentSize())
+    val onDetails = { onDetailsClick(card.titleId) }
+    val lag = if (prefersReducedMotion()) 0f else PICTURE_LAG
+    Box(modifier.fillMaxWidth().clipToBounds()) {
+        HeroPicture(
+            pictures = remember(card) { card.toHero().pictures },
+            hasTextBeside = !isCompact,
+            modifier = Modifier
+                .matchParentSize()
+                .graphicsLayer { translationY = scrolled() * lag }
+                // Keys and screen readers have the buttons for the same.
+                .pointerInput(card.titleId, onDetailsClick, onMenuClick) {
+                    detectTapGestures(
+                        onLongPress = onMenuClick?.let { open -> { _: Offset -> open() } },
+                        onTap = { onDetailsClick(card.titleId) },
+                    )
+                }.then(if (onMenuClick == null) Modifier else Modifier.onRightClick(onMenuClick)),
+        )
         Column(
             modifier = Modifier
                 .heightIn(min = minHeight)
@@ -100,21 +133,32 @@ internal fun HomeHero(
                 .fillMaxWidth()
                 .padding(WindowInsets.statusBars.asPaddingValues())
                 .padding(start = screenMargin, end = screenEndMargin, top = Space.l, bottom = Space.xs),
-            verticalArrangement = Arrangement.spacedBy(Space.s, Alignment.Bottom),
+            verticalArrangement = Arrangement.spacedBy(Space.xs, Alignment.Bottom),
         ) {
             HeroTitle(card.title, Modifier.semantics { heading() })
-            HeroFacts(card.facts)
+            HeroFacts(card.shortFacts)
             card.state?.progress?.let {
-                WatchedProgress(it, Modifier.widthIn(max = 240.dp).clip(Corners.full).clearAndSetSemantics {})
+                WatchedProgress(
+                    progress = it,
+                    modifier = Modifier
+                        .padding(top = Space.xxs)
+                        .widthIn(max = 200.dp)
+                        .clip(Corners.full)
+                        .clearAndSetSemantics {},
+                )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(Space.s), verticalAlignment = Alignment.CenterVertically) {
-                val mainButton = if (isCompact) Modifier.weight(1f) else Modifier.widthIn(min = 160.dp)
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(Space.s),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(top = Space.xs),
+            ) {
+                val mainButton = (if (isCompact) Modifier.weight(1f) else Modifier.widthIn(min = 160.dp)).opensMenu(onMenuClick)
                 val play = card.play
                 if (play == null) {
-                    HeroButton("Details", Icons.Outlined.Info, onClick = { onDetailsClick(card.titleId) }, mainButton)
+                    HeroButton("Details", Icons.Outlined.Info, onDetails, mainButton)
                 } else {
                     HeroButton(play.label, Icons.Rounded.PlayArrow, onClick = { onPlayClick(play.mediaLinkId) }, mainButton)
-                    RoundIconButton(Icons.Outlined.Info, "Details", onClick = { onDetailsClick(card.titleId) })
+                    RoundIconButton(Icons.Outlined.Info, "Details", onDetails)
                 }
             }
         }
@@ -147,13 +191,13 @@ private fun HeroTitle(
 )
 
 @Composable
-private fun HeroFacts(facts: List<String>) {
-    if (facts.isEmpty()) return
+private fun HeroFacts(facts: String?) {
+    if (facts.isNullOrEmpty()) return
     Text(
-        text = facts.joinToString(" · "),
-        style = MaterialTheme.typography.bodyMedium,
+        text = facts,
+        style = MaterialTheme.typography.bodyLarge,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
-        maxLines = 2,
+        maxLines = 1,
         overflow = TextOverflow.Ellipsis,
     )
 }
@@ -161,7 +205,8 @@ private fun HeroFacts(facts: List<String>) {
 /** What the top of the home screen shows on a TV about the card with the focus. */
 internal data class HeroContent(
     val title: String,
-    val facts: List<String>,
+    /** In one line. */
+    val facts: String?,
     /** The type and title of images, the first one that exists is used. */
     val pictures: List<Pair<String, MetadataId>> = emptyList(),
 )
@@ -169,20 +214,24 @@ internal data class HeroContent(
 internal fun MediaCardModel.toHero() =
     HeroContent(
         title = title,
-        facts = facts,
+        facts = shortFacts,
         // Audiobooks only have a small cover.
         pictures = if (isAudiobook) emptyList() else listOf("backdrop" to titleId, "poster" to metadataId),
     )
 
-internal fun MusicAlbum.toHero() = HeroContent(title, listOfNotNull(artist, year?.toString()))
+internal fun MusicAlbum.toHero() = HeroContent(title, facts(artist, year?.toString()))
 
-internal fun Book.toHero() = HeroContent(title, listOfNotNull(author, series, year?.toString()))
+internal fun Book.toHero() = HeroContent(title, facts(author, series, year?.toString()))
 
+private fun facts(vararg facts: String?): String? = facts.filterNotNull().joinToString(" · ").ifEmpty { null }
+
+/** @param shown read in here, so that moving the focus doesn't recompose the rows. */
 @Composable
 internal fun TelevisionHero(
-    content: HeroContent,
+    shown: () -> HeroContent?,
     modifier: Modifier = Modifier,
 ) {
+    val content = shown() ?: return
     Column(
         // The card with the focus already tells most of it.
         modifier = modifier
@@ -198,15 +247,17 @@ internal fun TelevisionHero(
 /** The picture behind [TelevisionHero] and the start of the rows. */
 @Composable
 internal fun TelevisionBackdrop(
-    content: HeroContent,
+    shown: () -> HeroContent?,
     modifier: Modifier = Modifier,
 ) {
-    val pictures by produceState(content.pictures, content.pictures) {
-        if (value == content.pictures) return@produceState
+    val current = shown()?.pictures.orEmpty()
+    val pictures by produceState(current, current) {
+        if (value == current) return@produceState
         delay(PICTURE_DELAY)
-        value = content.pictures
+        value = current
     }
-    Crossfade(pictures, modifier, animationSpec = tween(durationMillis = 250)) {
+    val fade: FiniteAnimationSpec<Float> = if (prefersReducedMotion()) snap() else tween(Motion.SCREEN)
+    Crossfade(pictures, modifier, animationSpec = fade) {
         HeroPicture(it, hasTextBeside = true, Modifier.fillMaxSize())
     }
 }
@@ -218,27 +269,33 @@ private fun HeroPicture(
     hasTextBeside: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    if (pictures.isEmpty()) return
     val images = LocalImageProvider.current
     val background = MaterialTheme.colorScheme.background
-    val clear = background.copy(alpha = 0f)
-    Box(modifier) {
-        MediaImage(
-            urls = remember(pictures) { pictures.map { (type, id) -> images.url(type, id, 1280) } },
-            title = "",
-            modifier = Modifier.fillMaxSize(),
-        )
-        if (hasTextBeside) {
-            Spacer(
-                Modifier
-                    .fillMaxSize()
-                    .background(Brush.horizontalGradient(0f to background, 0.6f to background.copy(alpha = 0.3f), 1f to clear)),
+    Box(
+        modifier.drawWithCache {
+            val clear = background.copy(alpha = 0f)
+            val side = Brush.horizontalGradient(0f to background, 0.6f to background.copy(alpha = 0.3f), 1f to clear)
+            val bottom = Brush.verticalGradient(
+                // The bar of the system stays readable.
+                0f to background.copy(alpha = 0.4f),
+                0.16f to clear,
+                0.38f to clear,
+                0.7f to background.copy(alpha = 0.72f),
+                1f to background,
+            )
+            onDrawWithContent {
+                drawContent()
+                if (hasTextBeside) drawRect(side)
+                drawRect(bottom)
+            }
+        },
+    ) {
+        if (pictures.isNotEmpty()) {
+            MediaImage(
+                urls = remember(pictures) { pictures.map { (type, id) -> images.url(type, id, 1280) } },
+                title = "",
+                modifier = Modifier.fillMaxSize(),
             )
         }
-        Spacer(
-            Modifier
-                .fillMaxSize()
-                .background(Brush.verticalGradient(0.3f to clear, 0.7f to background.copy(alpha = 0.7f), 1f to background)),
-        )
     }
 }

@@ -21,13 +21,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
@@ -41,7 +38,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
@@ -57,23 +53,24 @@ import anystream.presentation.books.progressLabel
 import anystream.presentation.books.seriesLabel
 import anystream.presentation.books.summary
 import anystream.presentation.downloads.formatBytes
+import anystream.ui.components.MenuAction
+import anystream.ui.components.MenuGroup
 import anystream.ui.components.MessageBar
+import anystream.ui.components.OverflowMenu
 import anystream.ui.components.POSTER_ASPECT_RATIO
 import anystream.ui.components.RoundIconButton
 import anystream.ui.components.SectionHeader
+import anystream.ui.media.ExpandableText
 import anystream.ui.media.SecondaryTextColor
-import anystream.ui.media.contentWidth
+import anystream.ui.media.SectionRow
 import anystream.ui.music.CoverHeader
-import anystream.ui.music.CoverPageSkeleton
+import anystream.ui.music.CoverPage
 import anystream.ui.music.HeaderButton
 import anystream.ui.music.HeaderLink
-import anystream.ui.music.MusicDetails
 import anystream.ui.theme.Space
 import anystream.ui.util.keepsFocus
 import anystream.ui.util.navigationBarHeight
-import anystream.ui.util.screenEndMargin
 import anystream.ui.util.screenMargin
-import anystream.ui.util.scrollsWithKeys
 import anystream.ui.util.windowSize
 
 /** What can't be read here is given to another app. */
@@ -90,54 +87,49 @@ internal fun BookScreen(
     val showsEpub = epubContent() != null
     val canRead = { file: BookFile -> file.format == BookFormat.COMIC || (file.format == BookFormat.EPUB && showsEpub) }
     Box(modifier) {
-        MusicDetails(
+        CoverPage(
             state = model.state,
             name = "book",
+            title = { it.book.title },
             onBackClick = onBackClick,
-            loading = { CoverPageSkeleton(POSTER_ASPECT_RATIO) },
+            coverRatio = POSTER_ASPECT_RATIO,
         ) { content ->
             val onOutsideClick = { file: BookFile -> model.onOpenFile(file.mediaLinkId, uriHandler::openUri) }
             val onFileClick = { file: BookFile ->
                 if (canRead(file)) onReadClick(content.book.id, file.mediaLinkId) else onOutsideClick(file)
             }
-            LazyColumn(
-                modifier = Modifier.contentWidth(),
-                contentPadding = PaddingValues(bottom = Space.l + navigationBarHeight()),
-            ) {
-                item(key = "book") {
-                    BookHeader(content, canRead, onFileClick, onSeriesClick, model.onFinishedChange)
+            item(key = "book") {
+                BookHeader(content, canRead, onFileClick, onOutsideClick, onSeriesClick, model.onFinishedChange)
+            }
+            if (content.description.isNotEmpty()) {
+                item(key = "description") {
+                    ExpandableText(
+                        text = content.description,
+                        modifier = Modifier.padding(horizontal = screenMargin, vertical = Space.xs),
+                        isAlwaysReachable = true,
+                    )
                 }
-                if (content.description.isNotEmpty()) {
-                    item(key = "description") {
-                        Text(content.description, Modifier.scrollsWithKeys().padding(horizontal = screenMargin, vertical = Space.xs))
-                    }
-                }
+            }
+            // The buttons are for the only one.
+            if (content.files.size > 1) {
                 item(key = "files") { SectionHeader("Files") }
-                items(content.files, key = { it.mediaLinkId.value }) { file ->
+                items(content.files, key = { it.mediaLinkId.value }, contentType = { "file" }) { file ->
                     FileRow(file, canRead(file), onClick = { onFileClick(file) }, onOutsideClick = { onOutsideClick(file) })
                 }
-                aboutAuthors(content.aboutAuthors, content.detailsUrl)
-                if (content.series.size > 1) {
-                    item(key = "series") { SectionHeader("More in ${content.book.series.orEmpty()}") }
-                    item(key = "series books") {
-                        val size = windowSize
-                        LazyRow(
-                            modifier = Modifier.focusRestorer(),
-                            horizontalArrangement = Arrangement.spacedBy(size.cardSpacing),
-                            contentPadding = PaddingValues(start = screenMargin, end = screenEndMargin),
-                        ) {
-                            items(content.series, key = { it.id.value }) { book ->
-                                BookCard(
-                                    book = book,
-                                    onClick = onBookClick,
-                                    width = size.posterWidth,
-                                    subtitle = book.number?.let { "Number $it" },
-                                )
-                            }
-                        }
+            }
+            if (content.series.size > 1) {
+                item(key = "series") {
+                    SectionRow("More in ${content.book.series.orEmpty()}", content.series, key = { it.id.value }) { book ->
+                        BookCard(
+                            book = book,
+                            onClick = onBookClick,
+                            width = windowSize.posterWidth,
+                            subtitle = book.number?.let { "Number $it" },
+                        )
                     }
                 }
             }
+            aboutAuthors(content.aboutAuthors, content.detailsUrl)
         }
         MessageBar(model.message, model.onMessageShown, Modifier.align(Alignment.BottomCenter).padding(bottom = navigationBarHeight()))
     }
@@ -148,6 +140,7 @@ private fun BookHeader(
     content: BookResponse,
     canRead: (BookFile) -> Boolean,
     onFileClick: (BookFile) -> Unit,
+    onOutsideClick: (BookFile) -> Unit,
     onSeriesClick: (LibraryId, name: String) -> Unit,
     onFinishedChange: (Boolean) -> Unit,
 ) {
@@ -159,7 +152,12 @@ private fun BookHeader(
         if (series != null && libraryId != null) {
             HeaderLink(book.seriesLabel.orEmpty(), onClick = { onSeriesClick(libraryId, series) })
         }
-        val facts = listOfNotNull(content.summary().ifEmpty { null }, book.progressLabel).joinToString(" · ")
+        val onlyFile = content.files.singleOrNull()
+        val facts = listOfNotNull(
+            content.summary().ifEmpty { null },
+            onlyFile?.sizeBytes?.let(::formatBytes),
+            book.progressLabel,
+        ).joinToString(" · ")
         Text(facts, color = SecondaryTextColor, style = MaterialTheme.typography.bodyMedium, textAlign = textAlign)
         Row(
             modifier = Modifier.padding(top = Space.s),
@@ -188,8 +186,19 @@ private fun BookHeader(
                 icon = if (isFinished) Icons.Rounded.CheckCircle else Icons.Outlined.CheckCircle,
                 label = if (isFinished) "Mark as unread" else "Mark as read",
                 onClick = { onFinishedChange(!isFinished) },
+                isFilled = false,
                 isFirst = file == null,
             )
+            // Opening another file already gives it to an app.
+            if (onlyFile != null && canRead(onlyFile)) {
+                val isComic = onlyFile.format == BookFormat.COMIC
+                val action = MenuAction(
+                    label = if (isComic) "Download file" else "Open in another app",
+                    icon = if (isComic) Icons.Rounded.Download else Icons.AutoMirrored.Rounded.OpenInNew,
+                    onClick = { onOutsideClick(onlyFile) },
+                )
+                OverflowMenu(listOf(MenuGroup(action)), isFilled = false)
+            }
         }
     }
 }

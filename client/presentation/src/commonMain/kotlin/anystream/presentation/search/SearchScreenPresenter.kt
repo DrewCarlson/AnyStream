@@ -48,6 +48,9 @@ private val SEARCH_DEBOUNCE = 320.milliseconds
 /** Results of each kind. */
 private const val SEARCH_LIMIT = 30
 
+/** Of each library, all of them are in its filters. */
+private const val GENRE_LIMIT = 8
+
 data class SearchScreenProps(
     val session: SearchSession,
     val changes: WatchedChanges,
@@ -106,12 +109,21 @@ class SearchScreenPresenter(
             session.outcome = SearchSession.Outcome(query, search(query, onRetry = { session.outcome = null }), revision)
         }
 
-        val libraries by client.library.libraries.collectAsState()
+        val allLibraries by client.library.libraries.collectAsState()
+        val libraries = remember(allLibraries) { allLibraries.filter { it.mediaKind == MediaKind.MOVIE || it.mediaKind == MediaKind.TV } }
         val isIdle = query.isEmpty()
         LaunchedEffect(session, isIdle, libraries) {
             if (isIdle) loadGenres(session, libraries)
         }
+        val genres = session.genres
+        val browsed = remember(libraries, genres) {
+            libraries.map { BrowsedLibrary(it, genres[it.id].orEmpty().take(GENRE_LIMIT)) }
+        }
         var recentSearches by remember { mutableStateOf(client.recentSearches.read()) }
+
+        val changed = changes.since(outcome?.revision ?: 0)
+        // Making the results again for every letter that is typed would be slow.
+        val outcomeState = remember(outcome, changed) { outcome?.state?.with(changed) }
 
         return SearchScreenModel(
             query = session.query,
@@ -119,7 +131,7 @@ class SearchScreenPresenter(
                 isIdle -> State.Idle
 
                 // Results stay visible while the query is refined.
-                outcome != null && (!isSearching || outcome.state is State.Loaded) -> outcome.state.with(changes.since(outcome.revision))
+                outcomeState != null && (!isSearching || outcomeState is State.Loaded) -> outcomeState
 
                 else -> State.Loading
             },
@@ -137,7 +149,7 @@ class SearchScreenPresenter(
                 client.recentSearches.clear()
                 recentSearches = emptyList()
             },
-            libraries = libraries.map { BrowsedLibrary(it, session.genres[it.id].orEmpty()) },
+            libraries = browsed,
             onGenreClicked = props.onOpenGenre,
             onChange = changes::submit,
             message = changes.message,
@@ -151,7 +163,7 @@ class SearchScreenPresenter(
         libraries: List<Library>,
     ) {
         libraries
-            .filter { (it.mediaKind == MediaKind.MOVIE || it.mediaKind == MediaKind.TV) && it.id !in session.genres }
+            .filter { it.id !in session.genres }
             .forEach { library ->
                 try {
                     session.genres += library.id to client.library.getLibraryFilters(library.id).genres

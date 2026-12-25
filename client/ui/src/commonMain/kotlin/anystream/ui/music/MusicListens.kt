@@ -19,14 +19,11 @@ package anystream.ui.music
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -40,7 +37,6 @@ import anystream.models.api.MusicAlbum
 import anystream.models.api.MusicListensResponse
 import anystream.models.api.MusicTrack
 import anystream.ui.components.PosterCard
-import anystream.ui.theme.Space
 import anystream.ui.util.windowSize
 
 /** What the user has listened to, above all albums. */
@@ -101,15 +97,4 @@ private fun ShelfTitle(text: String) {
         style = MaterialTheme.typography.titleLarge,
         modifier = Modifier.padding(vertical = 8.dp).semantics { heading() },
     )
-}
-
-@Composable
-internal fun PlayMixButton(
-    isLoading: Boolean,
-    onClick: () -> Unit,
-) {
-    Row(Modifier.padding(bottom = Space.s)) {
-        // Disabled, it would lose the focus of a remote control.
-        HeaderButton("Play mix", Icons.Rounded.GraphicEq, onClick = { if (!isLoading) onClick() })
-    }
 }

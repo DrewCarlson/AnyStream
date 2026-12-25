@@ -35,12 +35,10 @@ import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Edit
-import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -69,6 +67,7 @@ import anystream.presentation.playlist.PlaylistSharingModel
 import anystream.ui.components.DeleteDialog
 import anystream.ui.components.EmptyState
 import anystream.ui.components.ErrorState
+import anystream.ui.components.MENU_LABEL
 import anystream.ui.components.MediaImage
 import anystream.ui.components.MediaMenu
 import anystream.ui.components.MenuAction
@@ -80,16 +79,17 @@ import anystream.ui.components.ScreenHeader
 import anystream.ui.components.Skeleton
 import anystream.ui.components.SkeletonList
 import anystream.ui.components.WatchedOverlay
+import anystream.ui.components.opensMenu
 import anystream.ui.generated.resources.Res
 import anystream.ui.generated.resources.ic_play
 import anystream.ui.home.menuAction
 import anystream.ui.media.SecondaryTextColor
 import anystream.ui.media.contentWidth
+import anystream.ui.music.rowMotion
 import anystream.ui.theme.Corners
 import anystream.ui.theme.Space
 import anystream.ui.util.LocalImageProvider
 import anystream.ui.util.focusHighlight
-import anystream.ui.util.focusInside
 import anystream.ui.util.hasWideDetails
 import anystream.ui.util.keepsFocus
 import anystream.ui.util.navigationBarHeight
@@ -183,13 +183,13 @@ private fun PlaylistTitles(
                 }
             }
         }
-        itemsIndexed(model.cards, key = { _, card -> card.metadataId.value }) { index, card ->
+        itemsIndexed(model.cards, key = { _, card -> card.metadataId.value }, contentType = { _, _ -> "title" }) { index, card ->
             PlaylistRow(
                 card = card,
                 onClick = { card.mediaLinkId?.let(onPlayClick) ?: onMetadataClick(card.metadataId) },
                 onMenuClick = { menuId = card.metadataId },
                 isFirst = index == 0 && model.play == null,
-                modifier = Modifier.animateItem(),
+                modifier = rowMotion(),
             )
         }
     }
@@ -231,17 +231,16 @@ private fun PlaylistRow(
     Row(
         modifier = modifier
             .keepsFocus(isFirst)
-            .focusInside()
             .playsWithKey(onClick.takeIf { hasFile })
+            .opensMenu(onMenuClick)
             .combinedClickable(
                 onClickLabel = if (hasFile) "Play" else "Open details",
                 role = Role.Button,
-                onLongClickLabel = "More options",
+                onLongClickLabel = MENU_LABEL,
                 onLongClick = onMenuClick,
                 onClick = onClick,
             ).semantics { card.state?.description?.let { stateDescription = it } }
-            // The icon at the end has room around it.
-            .padding(start = screenMargin, top = Space.xs, end = screenEndMargin - Space.s, bottom = Space.xs),
+            .padding(start = screenMargin, top = Space.xs, end = screenEndMargin, bottom = Space.xs),
         horizontalArrangement = Arrangement.spacedBy(Space.s),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -269,9 +268,6 @@ private fun PlaylistRow(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-        }
-        IconButton(onClick = onMenuClick) {
-            Icon(Icons.Rounded.MoreVert, contentDescription = "More options for ${card.title}")
         }
     }
 }

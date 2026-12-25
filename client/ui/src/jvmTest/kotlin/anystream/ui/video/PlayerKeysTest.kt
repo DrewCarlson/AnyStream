@@ -64,9 +64,10 @@ internal fun keyEvent(
 class PlayerKeysTest :
     FunSpec({
         test("every key does what fits to the focus") {
-            val ok = listOf(Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.Spacebar)
+            val ok = listOf(Key.DirectionCenter, Key.Enter, Key.NumPadEnter)
             // In the order of PlayerFocus: player, seek bar, controls, skip button, panel.
             val table = ok.associateWith { listOf(TOGGLE_PLAYING, TOGGLE_PLAYING, null, null, null) } + mapOf(
+                Key.Spacebar to listOf(TOGGLE_PLAYING, TOGGLE_PLAYING, null, TOGGLE_PLAYING, null),
                 Key.DirectionLeft to listOf(BACKWARD, BACKWARD, null, BACKWARD, null),
                 Key.DirectionRight to listOf(FORWARD, FORWARD, null, FORWARD, null),
                 Key.DirectionUp to listOf(SHOW_CONTROLS, null, null, SHOW_CONTROLS, null),

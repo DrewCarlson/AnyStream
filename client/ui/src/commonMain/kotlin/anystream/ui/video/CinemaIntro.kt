@@ -17,23 +17,12 @@
  */
 package anystream.ui.video
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.padding
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import anystream.models.MediaLinkId
 import anystream.models.api.CinemaVideo
-import anystream.ui.theme.Space
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.combine
@@ -99,24 +88,4 @@ internal class CinemaIntro(
         this.videos = videos
         (current?.mediaLinkId ?: movieId)?.let { playerHandle.loadMediaLink(it) }
     }
-}
-
-/** @param takesFocus for a remote control, unless the user is somewhere in the controls. */
-@Composable
-internal fun CinemaSkipButtons(
-    intro: CinemaIntro,
-    isTelevision: Boolean,
-    takesFocus: Boolean,
-    focus: PlayerFocusState,
-    modifier: Modifier = Modifier,
-) {
-    val focusRequester = remember { FocusRequester() }
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(Space.s),
-        modifier = modifier.playerPadding(WindowInsetsSides.Horizontal, isTelevision).padding(Space.m),
-    ) {
-        SkipButton("Skip", intro::skip, focus, Modifier.focusRequester(focusRequester))
-        if (intro.hasMore) SkipButton("Skip all", intro::skipAll, focus)
-    }
-    if (takesFocus) LaunchedEffect(Unit) { focusRequester.requestFocus() }
 }

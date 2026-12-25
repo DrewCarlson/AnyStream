@@ -17,13 +17,14 @@
  */
 package anystream.ui.books
 
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import anystream.models.Library
 import anystream.models.LibraryId
 import anystream.models.LibraryQuery
 import anystream.models.MediaKind
@@ -45,37 +46,64 @@ import anystream.ui.components.RefreshBox
 import anystream.ui.components.ScreenHeader
 import anystream.ui.components.UpdatingBar
 import anystream.ui.components.icon
+import anystream.ui.media.ActiveFilters
 import anystream.ui.media.ChipRow
 import anystream.ui.media.EmptyLibrary
-import anystream.ui.media.FilterButton
-import anystream.ui.media.FilterChips
 import anystream.ui.media.LibraryFailure
+import anystream.ui.media.LibraryHeader
+import anystream.ui.media.LibraryLink
+import anystream.ui.media.LibraryStateContent
+import anystream.ui.media.LinkChip
+import anystream.ui.media.LinkChips
 import anystream.ui.media.NameOrderButton
 import anystream.ui.media.NoMatches
-import anystream.ui.media.SortButton
+import anystream.ui.media.TitleOptionsButton
 import anystream.ui.music.CoverGrid
 import anystream.ui.music.LoadingCovers
 import anystream.ui.music.PagedGrid
 import anystream.ui.util.navigationBarHeight
+import anystream.ui.util.windowSize
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
 
+/**
+ * @param onBackClick null for the root of a tab.
+ * @param libraries all of them, to switch to another one.
+ * @param links other pages to open from here.
+ */
 @Composable
 internal fun BookLibraryScreen(
     model: BookLibraryScreenModel,
     onBookClick: (MetadataId) -> Unit,
     onSeriesClick: (LibraryId, name: String) -> Unit,
-    onBackClick: () -> Unit,
+    onBackClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
+    libraries: List<Library> = emptyList(),
+    onSwitchLibrary: (LibraryId) -> Unit = {},
+    links: List<LibraryLink> = emptyList(),
+    scrollToTopRequests: Flow<Unit> = emptyFlow(),
 ) {
     val loaded = model as? BookLibraryScreenModel.Loaded
     Column(modifier.fillMaxSize()) {
-        ScreenHeader(title = loaded?.library?.name.orEmpty(), onBackClick = onBackClick, subtitle = loaded?.countLabel) {
+        LibraryHeader(
+            title = loaded?.library?.name.orEmpty(),
+            libraryId = loaded?.library?.id,
+            libraries = libraries,
+            onSwitchLibrary = onSwitchLibrary,
+            onBackClick = onBackClick,
+            subtitle = loaded?.countLabel,
+        ) {
             if (loaded != null) BookActions(loaded)
         }
-        // Updates of the same kind of content must not reset the scroll position.
-        AnimatedContent(targetState = model, contentKey = { it::class }) { targetState ->
+        BookChips(loaded, links)
+        LibraryStateContent(model) { targetState ->
             when (targetState) {
-                is BookLibraryScreenModel.Loaded -> BookLibrary(targetState, onBookClick) { onSeriesClick(targetState.library.id, it) }
-                BookLibraryScreenModel.Loading -> LoadingCovers(POSTER_ASPECT_RATIO)
+                is BookLibraryScreenModel.Loaded -> BookLibrary(targetState, onBookClick, scrollToTopRequests) {
+                    onSeriesClick(targetState.library.id, it)
+                }
+
+                BookLibraryScreenModel.Loading -> LoadingCovers(POSTER_ASPECT_RATIO, windowSize.minGridPosterWidth)
+
                 is BookLibraryScreenModel.LoadingFailed -> LibraryFailure(targetState.onRetry)
             }
         }
@@ -86,12 +114,12 @@ internal fun BookLibraryScreen(
 private fun BookLibrary(
     model: BookLibraryScreenModel.Loaded,
     onBookClick: (MetadataId) -> Unit,
+    scrollToTopRequests: Flow<Unit>,
     onSeriesClick: (name: String) -> Unit,
 ) {
     val shown = model.loadedSelection
     val shownCount = model.books.size + model.series.size
     Column {
-        BookChips(model)
         UpdatingBar(isUpdating = model.selection != shown, label = "Updating titles")
         RefreshBox(isRefreshing = model.isRefreshing, onRefresh = model.onRefresh) {
             when {
@@ -100,8 +128,10 @@ private fun BookLibrary(
                     itemCount = shownCount,
                     paging = model.paging,
                     onLoadMore = model.onLoadMore,
+                    minCardWidth = windowSize.minGridPosterWidth,
                     letters = model.letters,
                     onJumpTo = model.onJumpTo,
+                    scrollToTopRequests = scrollToTopRequests,
                 ) {
                     bookItems(model.books, onBookClick)
                     seriesItems(model.series, onSeriesClick)
@@ -131,9 +161,9 @@ private fun BookActions(model: BookLibraryScreenModel.Loaded) {
         NameOrderButton(selection.isSeriesDescending) { model.onSelectionChange(selection.copy(isSeriesDescending = it)) }
         return
     }
-    SortButton(ALBUM_SORTS.map { it to it.bookLabel }, selection.query, model::changeQuery)
-    FilterButton(
+    TitleOptionsButton(
         query = selection.query,
+        sorts = remember { ALBUM_SORTS.map { it to it.bookLabel } },
         filters = model.filters,
         resultLabel = model.countLabel.takeIf { selection == model.loadedSelection },
         onQueryChange = model::changeQuery,
@@ -142,7 +172,14 @@ private fun BookActions(model: BookLibraryScreenModel.Loaded) {
 
 /** What is listed, and how it is filtered. */
 @Composable
-private fun BookChips(model: BookLibraryScreenModel.Loaded) {
+private fun BookChips(
+    model: BookLibraryScreenModel.Loaded?,
+    links: List<LibraryLink>,
+) {
+    if (model == null) {
+        LinkChips(links)
+        return
+    }
     val selection = model.selection
     ChipRow {
         listOf("Books" to false, "Series" to true).forEach { (label, showsSeries) ->
@@ -150,8 +187,9 @@ private fun BookChips(model: BookLibraryScreenModel.Loaded) {
                 model.onSelectionChange(selection.copy(showsSeries = showsSeries))
             })
         }
-        if (!selection.showsSeries) FilterChips(selection.query, model.filters, onQueryChange = model::changeQuery)
+        links.forEach { LinkChip(it.label, it.icon, it.onClick) }
     }
+    if (!selection.showsSeries) ActiveFilters(selection.query, model.filters, model::changeQuery)
 }
 
 @Composable
@@ -169,13 +207,13 @@ internal fun BookSeriesScreen(
             subtitle = (state as? MusicState.Loaded)?.run { bookCountLabel(content.total) },
         )
         when (state) {
-            is MusicState.Loaded -> CoverGrid {
+            is MusicState.Loaded -> CoverGrid(minCardWidth = windowSize.minGridPosterWidth) {
                 bookItems(state.content.books, onBookClick, subtitle = { book -> book.number?.let { "Number $it" } })
             }
 
             is MusicState.LoadingFailed -> ErrorState("Couldn't load this series.", state.onRetry)
 
-            MusicState.Loading -> LoadingCovers(POSTER_ASPECT_RATIO)
+            MusicState.Loading -> LoadingCovers(POSTER_ASPECT_RATIO, windowSize.minGridPosterWidth)
 
             MusicState.NotFound -> EmptyState(
                 message = "This series isn't in your library anymore.",

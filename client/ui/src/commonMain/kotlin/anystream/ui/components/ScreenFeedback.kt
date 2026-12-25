@@ -17,6 +17,11 @@
  */
 package anystream.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -47,11 +52,13 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import anystream.ui.theme.Motion
 import anystream.ui.theme.Space
 import anystream.ui.theme.colors
 import anystream.ui.util.ComposePlatform
 import anystream.ui.util.composePlatform
 import anystream.ui.util.navigationBarHeight
+import anystream.ui.util.prefersReducedMotion
 import anystream.ui.util.screenEndMargin
 import anystream.ui.util.screenMargin
 
@@ -113,7 +120,7 @@ internal fun MessageBar(
         Snackbar(
             containerColor = colors.surfaceContainerHighest,
             contentColor = Color.White,
-            modifier = Modifier.padding(12.dp),
+            modifier = Modifier.padding(Space.s),
             action = data.visuals.actionLabel?.let { label ->
                 { TextButton(onClick = data::performAction) { Text(label) } }
             },
@@ -135,6 +142,13 @@ internal fun UpdatingBar(
     label: String,
 ) {
     Box(Modifier.fillMaxWidth().height(2.dp)) {
-        if (isUpdating) LinearProgressIndicator(Modifier.fillMaxWidth().semantics { contentDescription = label })
+        val isStill = prefersReducedMotion()
+        AnimatedVisibility(
+            visible = isUpdating,
+            enter = if (isStill) EnterTransition.None else fadeIn(Motion.enter()),
+            exit = if (isStill) ExitTransition.None else fadeOut(Motion.exit()),
+        ) {
+            LinearProgressIndicator(Modifier.fillMaxWidth().semantics { contentDescription = label })
+        }
     }
 }

@@ -52,8 +52,10 @@ import anystream.models.MediaMarker
 import anystream.models.MediaMarkerType
 import anystream.models.MetadataId
 import anystream.models.PlaybackLimits
+import anystream.models.SubtitleCue
 import anystream.models.SubtitleTrack
 import anystream.models.VideoQuality
+import anystream.models.api.CinemaVideo
 import anystream.models.api.OnlineSubtitle
 import anystream.presentation.media.MediaCardModel
 import anystream.presentation.player.AdjacentEpisodes
@@ -87,6 +89,7 @@ private fun episode(number: Int) = PlayNext(MediaLinkId("$number"), "S1 E$number
 
 private const val PLAY_NEXT = "Play now"
 private const val SKIP_INTRO = "Skip intro"
+private const val NEXT_EPISODE = "Next episode"
 
 private val MARKERS = listOf(
     MediaMarker(MediaMarkerType.INTRO, 9.minutes, 11.minutes),
@@ -109,6 +112,7 @@ internal class PlayerScreenFixture(
     onReportProblem: (() -> Unit)? = null,
     hasCenteredButtons: Boolean = false,
     insets: WindowInsets = WindowInsets(0, 0, 0, 0),
+    trailers: List<CinemaVideo> = emptyList(),
 ) : AutoCloseable {
     var closes = 0
     val playedOthers = mutableListOf<MediaLinkId>()
@@ -121,6 +125,7 @@ internal class PlayerScreenFixture(
     private val timerScope = CoroutineScope(StandardTestDispatcher(scheduler))
     val sleepTimer = SleepTimer(timerScope, onSleep = player::pause)
     val nextOffer = UpNextOffer()
+    private val intro = if (trailers.isEmpty()) null else CinemaIntro(timerScope, player, findVideos = { trailers })
     var inputs = 0
     var automaticStarts = 0
     private val lifecycleOwner = object : LifecycleOwner {
@@ -129,9 +134,10 @@ internal class PlayerScreenFixture(
     val scene = ImageComposeScene(width, height, density, coroutineContext = StandardTestDispatcher(scheduler)) {
         CompositionLocalProvider(LocalLifecycleOwner provides lifecycleOwner) {
             AppTheme(isTelevision) {
+                val trailer = intro?.current
                 PlayerScreen(
                     playerHandle = player,
-                    mediaLinkId = PLAYED_LINK,
+                    mediaLinkId = trailer?.mediaLinkId ?: PLAYED_LINK,
                     title = "The Show · S1 · E2",
                     episodes = episodes,
                     onClose = { closes++ },
@@ -146,6 +152,7 @@ internal class PlayerScreenFixture(
                     sleepTimer = sleepTimer,
                     nextOffer = nextOffer,
                     skipMode = skipMode,
+                    intro = intro.takeIf { trailer != null },
                     onShowDevices = onShowDevices,
                     onReportProblem = onReportProblem,
                     hasCenteredButtons = hasCenteredButtons,
@@ -162,6 +169,7 @@ internal class PlayerScreenFixture(
     }
 
     init {
+        intro?.start(PLAYED_LINK)
         advance(500.milliseconds)
     }
 
@@ -773,6 +781,161 @@ class PlayerScreenTest :
                 screen.names shouldNotContain SKIP_INTRO
                 screen.press(Key.DirectionCenter)
                 screen.player.playWhenReadyFlow.value shouldBe false
+            }
+        }
+
+        test("the button leaves after some seconds, and is a part of the controls until the intro is over") {
+            PlayerScreenFixture(isTelevision = true).use { screen ->
+                screen.startIntro()
+                screen.focused shouldBe SKIP_INTRO
+                screen.advance(5.seconds)
+                screen.names shouldContain SKIP_INTRO
+                screen.advance(1.seconds)
+                screen.names shouldNotContain SKIP_INTRO
+
+                // The keys belong to the picture again, and the button doesn't take the focus from play.
+                screen.press(Key.DirectionDown)
+                screen.advance(500.milliseconds)
+                screen.names shouldContain SKIP_INTRO
+                screen.focused shouldBe "Pause"
+                screen.press(Key.DirectionUp, Key.DirectionUp)
+                screen.focused shouldBe SKIP_INTRO
+                screen.press(Key.DirectionDown)
+                screen.focused shouldBe "Position"
+                screen.press(Key.DirectionUp, Key.DirectionCenter)
+                screen.player.seeks shouldBe listOf(11.minutes)
+                screen.player.playWhenReadyFlow.value shouldBe true
+            }
+        }
+
+        test("the button of an intro leaves after its time when the recap before it was skipped from the controls") {
+            PlayerScreenFixture(isTelevision = true).use { screen ->
+                screen.player.markersFlow.value = listOf(
+                    MediaMarker(MediaMarkerType.RECAP, 9.minutes, 11.minutes),
+                    MediaMarker(MediaMarkerType.INTRO, 11.minutes, 13.minutes),
+                )
+                screen.player.seekTo(9.minutes + 1.seconds)
+                screen.advance(8.seconds)
+                screen.names shouldNotContain "Skip recap"
+                screen.press(Key.DirectionDown)
+                screen.advance(500.milliseconds)
+                screen.press(Key.DirectionUp, Key.DirectionUp)
+                screen.focused shouldBe "Skip recap"
+                screen.press(Key.DirectionCenter)
+                screen.player.seeks shouldBe listOf(11.minutes)
+                screen.advance(1.seconds)
+                screen.focused shouldBe SKIP_INTRO
+                screen.advance(8.seconds)
+                screen.names shouldNotContain SKIP_INTRO
+            }
+        }
+
+        test("the arrows lead from skipping one trailer to skipping all of them") {
+            val trailers = listOf("a", "b").map { CinemaVideo(MediaLinkId(it), it) }
+            PlayerScreenFixture(isTelevision = true, trailers = trailers).use { screen ->
+                screen.focused shouldBe "Skip"
+                screen.press(Key.DirectionRight)
+                screen.focused shouldBe "Skip all"
+                // The user has chosen it, so it waits.
+                screen.advance(8.seconds)
+                screen.focused shouldBe "Skip all"
+                screen.player.seeks.shouldBeEmpty()
+                screen.press(Key.DirectionCenter)
+                screen.advance(500.milliseconds)
+                screen.player.calls shouldBe listOf("load a", "load ${PLAYED_LINK.value}")
+            }
+        }
+
+        test("the button stays while a finger is on it") {
+            PlayerScreenFixture().use { screen ->
+                screen.startIntro()
+                screen.advance(5.2.seconds)
+                val button = screen.boundsOf(SKIP_INTRO).center
+                screen.send(PointerEventType.Press, button, PointerType.Touch)
+                screen.advance(1.seconds)
+                screen.names shouldContain SKIP_INTRO
+                screen.send(PointerEventType.Release, button, PointerType.Touch)
+                screen.player.seeks shouldBe listOf(11.minutes)
+            }
+        }
+
+        test("the button waits while the video is paused or the mouse is over it") {
+            PlayerScreenFixture(isTelevision = true).use { screen ->
+                screen.startIntro()
+                screen.press(Key.MediaPause)
+                screen.advance(10.seconds)
+                screen.press(Key.MediaPlay)
+                screen.advance(5.2.seconds)
+                screen.areControlsVisible shouldBe false
+                screen.names shouldContain SKIP_INTRO
+                screen.advance(1.seconds)
+                screen.names shouldNotContain SKIP_INTRO
+            }
+            PlayerScreenFixture().use { screen ->
+                screen.startIntro()
+                val button = screen.boundsOf(SKIP_INTRO).center
+                screen.send(PointerEventType.Move, button - Offset(1f, 0f))
+                screen.send(PointerEventType.Move, button)
+                screen.advance(1.seconds)
+                screen.send(PointerEventType.Move, screen.boundsOf(SKIP_INTRO).center)
+                screen.advance(10.seconds)
+                screen.names shouldContain SKIP_INTRO
+            }
+        }
+
+        test("the button is above the position and the subtitles are above the button") {
+            listOf(false, true).forEach { isTelevision ->
+                PlayerScreenFixture(isTelevision = isTelevision, width = 960, height = 540).use { screen ->
+                    screen.player.cuesFlow.value = listOf(SubtitleCue(ZERO, 40.minutes, "A line of text"))
+                    screen.startIntro()
+
+                    fun checkPlace() {
+                        val button = screen.boundsOf(SKIP_INTRO)
+                        (screen.boundsOf("A line of text").bottom <= button.top) shouldBe true
+                        (button.right <= 960f - 16f && button.bottom <= 540f - 16f) shouldBe true
+                        button.height shouldBe 48f
+                    }
+                    checkPlace()
+                    val hidden = screen.boundsOf(SKIP_INTRO)
+                    screen.press(Key.DirectionDown)
+                    screen.advance(500.milliseconds)
+                    checkPlace()
+                    val shown = screen.boundsOf(SKIP_INTRO)
+                    (shown.bottom <= screen.boundsOf("Position").top) shouldBe true
+                    // With a mouse it would move away from the pointer.
+                    (shown.bottom < hidden.bottom) shouldBe isTelevision
+                    shown.right shouldBe hidden.right
+                }
+            }
+        }
+
+        test("the space bar pauses while an intro can be skipped, enter skips it") {
+            PlayerScreenFixture().use { screen ->
+                screen.press(Key.DirectionDown)
+                screen.startIntro()
+                screen.focused shouldBe SKIP_INTRO
+                screen.press(Key.Spacebar)
+                screen.player.playWhenReadyFlow.value shouldBe false
+                screen.press(Key.Spacebar)
+                screen.player.playWhenReadyFlow.value shouldBe true
+                screen.player.seeks.shouldBeEmpty()
+                screen.press(Key.Enter)
+                screen.player.seeks shouldBe listOf(11.minutes)
+            }
+        }
+
+        test("who watches the credits after all can still go to the next episode") {
+            PlayerScreenFixture(isTelevision = true).use { screen ->
+                screen.player.seekTo(37.minutes)
+                screen.advance(1.seconds)
+                screen.press(Key.DirectionLeft, Key.DirectionCenter)
+                screen.advance(6.seconds)
+                screen.names shouldNotContain NEXT_EPISODE
+                screen.press(Key.DirectionDown, Key.DirectionUp, Key.DirectionUp)
+                screen.focused shouldBe NEXT_EPISODE
+                screen.press(Key.DirectionCenter)
+                screen.playedEpisodes shouldBe listOf(MediaLinkId("3"))
+                screen.automaticStarts shouldBe 0
             }
         }
 

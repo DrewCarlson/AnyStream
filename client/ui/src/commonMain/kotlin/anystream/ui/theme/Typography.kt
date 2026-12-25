@@ -19,6 +19,7 @@ package anystream.ui.theme
 
 import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
@@ -39,14 +40,21 @@ import org.jetbrains.compose.resources.Font
  */
 @Composable
 internal fun getTypography(isTelevision: Boolean): Typography {
-    val urbanist = FontFamily(
+    val fonts = listOf(
         Font(Res.font.urbanist_regular, FontWeight.Normal, FontStyle.Normal),
         Font(Res.font.urbanist_bold, FontWeight.Bold, FontStyle.Normal),
         Font(Res.font.urbanist_semibold, FontWeight.SemiBold, FontStyle.Normal),
         Font(Res.font.urbanist_medium, FontWeight.Medium, FontStyle.Normal),
     )
+    // A new one would compose every text again.
+    return remember(fonts, isTelevision) { typography(FontFamily(fonts), isTelevision) }
+}
 
-    return Typography(
+private fun typography(
+    urbanist: FontFamily,
+    isTelevision: Boolean,
+): Typography =
+    Typography(
         displayLarge = TextStyle(
             fontFamily = urbanist,
             fontWeight = FontWeight.Bold,
@@ -138,4 +146,3 @@ internal fun getTypography(isTelevision: Boolean): Typography {
             lineHeight = if (isTelevision) 18.sp else 16.sp,
         ),
     )
-}

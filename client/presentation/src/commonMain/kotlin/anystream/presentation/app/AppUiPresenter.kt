@@ -21,9 +21,12 @@ import androidx.compose.runtime.*
 import anystream.client.AnyStreamClient
 import anystream.client.SignOut
 import anystream.client.downloads.Downloads
+import anystream.models.LibraryId
 import anystream.models.LibraryQuery
 import anystream.models.MediaKind
 import anystream.models.MetadataId
+import anystream.models.TagId
+import anystream.models.UserId
 import anystream.presentation.account.AccountScreenPresenter
 import anystream.presentation.account.AccountScreenProps
 import anystream.presentation.audiobook.AudiobookGroupKey
@@ -59,9 +62,14 @@ import anystream.presentation.history.HistoryScreenPresenter
 import anystream.presentation.history.HistoryScreenProps
 import anystream.presentation.home.HomeScreenPresenter
 import anystream.presentation.home.HomeScreenProps
+import anystream.presentation.library.LibrariesScreenPresenter
+import anystream.presentation.library.LibrariesScreenProps
 import anystream.presentation.library.LibraryScreenPresenter
 import anystream.presentation.library.LibraryScreenProps
+import anystream.presentation.library.LibrarySession
 import anystream.presentation.library.LibrarySessions
+import anystream.presentation.library.WatchlistScreenPresenter
+import anystream.presentation.library.WatchlistScreenProps
 import anystream.presentation.media.MediaScreenModel
 import anystream.presentation.media.MediaScreenPresenter
 import anystream.presentation.media.MediaScreenProps
@@ -133,7 +141,21 @@ data class AppUiProps(
 /** Of the web client, whose pages are in the history of the browser. */
 private const val MAX_KEPT_PAGES = 10
 
-private val TABS = listOf(Routes.Home, Routes.Search, Routes.Profile, Routes.Server())
+private fun LastLoaded.genreSession(genre: TagId): LibrarySession =
+    librarySession ?: LibrarySession(LibraryQuery(genre = genre)).also { librarySession = it }
+
+/** Everything of the user that stays while other screens are open. */
+private class Sessions(
+    client: AnyStreamClient,
+    userId: UserId?,
+    val changes: WatchedChanges,
+) {
+    val search = SearchSession()
+    val libraries = LibrarySessions(client.librarySelections, userId)
+    val music = MusicLibrarySessions(client.librarySelections, userId)
+    val audiobooks = AudiobookSessions()
+    val books = BookLibrarySessions(client.librarySelections, userId)
+}
 
 @SingleIn(AppScope::class)
 @Inject
@@ -155,6 +177,7 @@ class AppUiPresenter(
     private val historyScreenPresenter: HistoryScreenPresenter,
     private val homeScreenPresenter: HomeScreenPresenter,
     private val homeSettingsScreenPresenter: HomeSettingsScreenPresenter,
+    private val librariesScreenPresenter: LibrariesScreenPresenter,
     private val libraryScreenPresenter: LibraryScreenPresenter,
     private val authScreenPresenter: AuthScreenPresenter,
     private val mediaScreenPresenter: MediaScreenPresenter,
@@ -175,6 +198,7 @@ class AppUiPresenter(
     private val searchScreenPresenter: SearchScreenPresenter,
     private val serverScreenPresenter: ServerScreenPresenter,
     private val statsScreenPresenter: StatsScreenPresenter,
+    private val watchlistScreenPresenter: WatchlistScreenPresenter,
     private val welcomeScreenPresenter: WelcomeScreenPresenter,
     private val signOut: SignOut,
     private val downloads: Downloads? = null,
@@ -185,16 +209,18 @@ class AppUiPresenter(
             val saved = props.savedScreens?.let { SavedScreens.decode(it) }?.takeIf { it.userId == client.user.authedUser()?.id }
             ComposeRouter(
                 when {
-                    !client.user.isAuthenticated() -> listOf(Routes.Welcome)
-                    else -> saved?.routes ?: listOf(Routes.Home)
+                    !client.user.isAuthenticated() -> OpenScreens.of(listOf(Routes.Welcome))
+                    else -> saved?.toOpenScreens() ?: OpenScreens.of(listOf(Routes.Home))
                 },
             )
         }
 
         val router = props.externalRouter ?: internalRouter
-        val routes = props.externalRoute?.let(::listOf) ?: internalRouter.stack
-        val currentRoute = routes.last()
-        val screenKeys = routes.mapIndexed { index, route -> "$index/${route.path}" }
+        val screens = props.externalRoute?.let { OpenScreens.of(listOf(it)) } ?: internalRouter.screens
+        val currentRoute = screens.stack.last()
+        val screenKeys = remember(screens) { screens.stack.map { OpenScreens.keyOf(screens.tab, it) } }
+        val openScreenKeys = remember(screens) { screens.keys() }
+        val screenKey = screenKeys.last()
 
         // Track authentication state — redirect to Login if session lost
         LaunchedEffect(currentRoute) {
@@ -212,24 +238,21 @@ class AppUiPresenter(
 
         // These live outside their screens so that they are still there when returning from details.
         val userId = (props.authState as? AuthState.Authed)?.user?.id
-        val searchSession = remember(userId) { SearchSession() }
-        val librarySessions = remember(userId) { LibrarySessions(client.librarySelections, userId) }
-        val musicSessions = remember(userId) { MusicLibrarySessions(client.librarySelections, userId) }
-        val audiobookSessions = remember(userId) { AudiobookSessions() }
-        val bookSessions = remember(userId) { BookLibrarySessions(client.librarySelections, userId) }
         val scope = rememberCoroutineScope()
-        val changes = remember(userId) { WatchedChanges(client, scope, onPlay = { router.pushRoute(Routes.Player(it)) }) }
+        val sessions = remember(userId) {
+            Sessions(client, userId, WatchedChanges(client, scope, onPlay = { router.pushRoute(Routes.Player(it)) }))
+        }
         // A player tells its last position after the screen below it is back.
-        LaunchedEffect(changes) { downloads?.positionsSent?.collect { changes.reload() } }
+        LaunchedEffect(sessions) { downloads?.positionsSent?.collect { sessions.changes.reload() } }
 
         // Returning to a screen loads it again, which would lose its place if it started from a spinner.
         val lastLoaded = remember(userId) { mutableMapOf<String, LastLoaded>() }
         SideEffect {
             if (props.externalRoute == null) {
-                lastLoaded.keys.retainAll(screenKeys)
+                lastLoaded.keys.retainAll(openScreenKeys)
             } else {
                 // The browser has the other pages, so the ones opened last are kept.
-                lastLoaded.remove(screenKeys.last())?.let { lastLoaded[screenKeys.last()] = it }
+                lastLoaded.remove(screenKey)?.let { lastLoaded[screenKey] = it }
                 while (lastLoaded.size > MAX_KEPT_PAGES) lastLoaded.remove(lastLoaded.keys.first())
             }
         }
@@ -239,19 +262,16 @@ class AppUiPresenter(
 
         // Nothing of another user stays, but signing in has to finish.
         val screenUserId = userId.takeUnless { Routes.isOnboardingRoute(currentRoute) }
-        val screen = key(screenUserId) {
+        // The same title can be open in two tabs. The pages of the login share what was entered.
+        val pageKey = screenKey.takeUnless { props.externalRoute != null || Routes.isOnboardingRoute(currentRoute) }
+        val screen = key(screenUserId, pageKey) {
             produceScreenModel(
                 props = if (linkedServer == null) props else props.copy(serverUrl = linkedServer),
                 route = currentRoute,
                 linkedServer = linkedServer,
                 router = router,
-                searchSession = searchSession,
-                librarySessions = librarySessions,
-                musicSessions = musicSessions,
-                audiobookSessions = audiobookSessions,
-                bookSessions = bookSessions,
-                changes = changes,
-                lastLoaded = lastLoaded.getOrPut(screenKeys.last(), ::LastLoaded),
+                sessions = sessions,
+                lastLoaded = lastLoaded.getOrPut(screenKey, ::LastLoaded),
             )
         }
 
@@ -300,29 +320,28 @@ class AppUiPresenter(
         val shortcut by deepLinks.shortcut.collectAsState()
         LaunchedEffect(shortcut, canOpen) {
             val opened = shortcut?.takeIf { canOpen } ?: return@LaunchedEffect
-            router.replaceStack(listOf(Routes.Home, opened.route))
+            internalRouter.openTab(opened.stack)
             deepLinks.finish(opened)
         }
 
-        val permissions by remember { client.user.permissions }.collectAsState(client.user.userPermissions())
         return AppUiModel(
             screen = screen,
             userId = screenUserId,
-            showBottomNavigation = currentRoute in TABS,
-            showNavigationRail = !Routes.isOnboardingRoute(currentRoute) &&
+            showTabs = !Routes.isOnboardingRoute(currentRoute) &&
                 currentRoute !is Routes.Player &&
                 currentRoute !is Routes.ReadBook &&
                 currentRoute != Routes.PairingScanner,
-            selectedRoute = routes.lastOrNull { it in TABS } ?: currentRoute,
+            selectedTab = screens.tab,
             screenKeys = screenKeys,
-            // Going back from the other tabs leads to Home.
-            onNavigateToRoot = { route -> router.replaceStack(listOf(Routes.Home, route).distinct()) },
+            openScreenKeys = openScreenKeys,
+            onSelectTab = internalRouter::selectTab,
             navigate = router::pushRoute,
+            replace = router::replaceTop,
             goBack = router::popCurrentRoute,
+            canGoBack = screens.canGoBack,
             linkPrompt = linkPrompt,
             newEpisodesCount = newEpisodesCount,
-            hasServerTab = ServerPage.allowed(permissions.orEmpty()).isNotEmpty(),
-            saveScreens = { SavedScreens.of(userId, routes)?.encode() },
+            saveScreens = { SavedScreens.of(userId, screens)?.encode() },
         )
     }
 
@@ -385,14 +404,10 @@ class AppUiPresenter(
         route: Routes,
         linkedServer: String?,
         router: CommonRouter,
-        searchSession: SearchSession,
-        librarySessions: LibrarySessions,
-        musicSessions: MusicLibrarySessions,
-        audiobookSessions: AudiobookSessions,
-        bookSessions: BookLibrarySessions,
-        changes: WatchedChanges,
+        sessions: Sessions,
         lastLoaded: LastLoaded,
     ): ScreenModel {
+        val changes = sessions.changes
         return when (route) {
             Routes.Home -> {
                 homeScreenPresenter.model(
@@ -453,7 +468,7 @@ class AppUiPresenter(
             is Routes.AudiobookGroup -> {
                 val group = AudiobookGroupKey(route.libraryId, route.name, route.isSeries)
                 audiobookLibraryScreenPresenter.model(
-                    AudiobookLibraryScreenProps(route.libraryId, group, audiobookSessions, lastLoaded),
+                    AudiobookLibraryScreenProps(route.libraryId, group, sessions.audiobooks, lastLoaded),
                 )
             }
 
@@ -470,31 +485,20 @@ class AppUiPresenter(
             }
 
             is Routes.Library -> {
-                val libraries by client.library.libraries.collectAsState()
-                val library = libraries.firstOrNull { it.id == route.libraryId }
-                when (library?.mediaKind) {
-                    MediaKind.MUSIC -> musicLibraryScreenPresenter.model(
-                        MusicLibraryScreenProps(library, musicSessions[library.id], lastLoaded),
-                    )
+                libraryScreenModel(route.libraryId, router, sessions, lastLoaded, route.genre)
+            }
 
-                    MediaKind.AUDIOBOOK -> audiobookLibraryScreenPresenter.model(
-                        AudiobookLibraryScreenProps(library.id, sessions = audiobookSessions, lastLoaded = lastLoaded),
-                    )
+            Routes.Libraries -> {
+                librariesScreenPresenter.model(
+                    LibrariesScreenProps(
+                        lastLoaded = lastLoaded,
+                        libraryModel = { libraryId, last -> libraryScreenModel(libraryId, router, sessions, last) },
+                    ),
+                )
+            }
 
-                    MediaKind.BOOK -> bookLibraryScreenPresenter.model(
-                        BookLibraryScreenProps(library, bookSessions[library.id], lastLoaded),
-                    )
-
-                    else -> libraryScreenPresenter.model(
-                        LibraryScreenProps(
-                            libraryId = route.libraryId,
-                            changes = changes,
-                            session = librarySessions[route.libraryId],
-                            lastLoaded = lastLoaded,
-                            onPlay = { router.pushRoute(Routes.Player(it)) },
-                        ),
-                    )
-                }
+            Routes.Watchlist -> {
+                watchlistScreenPresenter.model(WatchlistScreenProps(changes, lastLoaded))
             }
 
             Routes.PairingScanner -> {
@@ -532,7 +536,7 @@ class AppUiPresenter(
                         playlistId = route.playlistId,
                         changes = changes,
                         lastLoaded = lastLoaded,
-                        onDeleted = { router.replaceStack(listOf(Routes.Home, Routes.Profile, Routes.Playlists)) },
+                        onDeleted = { router.closeDeleted(route, list = Routes.Playlists) },
                     ),
                 )
             }
@@ -546,7 +550,7 @@ class AppUiPresenter(
                     MusicPlaylistScreenProps(
                         playlistId = route.playlistId,
                         lastLoaded = lastLoaded,
-                        onDeleted = { router.replaceStack(listOf(Routes.Home, Routes.MusicPlaylists)) },
+                        onDeleted = { router.closeDeleted(route, list = Routes.MusicPlaylists) },
                         onDownloadsClicked = { router.pushRoute(Routes.Downloads) },
                     ),
                 )
@@ -563,7 +567,7 @@ class AppUiPresenter(
                     PodcastScreenProps(
                         podcastId = route.podcastId,
                         lastLoaded = lastLoaded,
-                        onUnsubscribed = { router.replaceStack(listOf(Routes.Home, Routes.Podcasts)) },
+                        onUnsubscribed = { router.closeDeleted(route, list = Routes.Podcasts) },
                     ),
                 )
             }
@@ -579,7 +583,7 @@ class AppUiPresenter(
                         changes = changes,
                         lastLoaded = lastLoaded,
                         onPlay = { mediaLinkId, listId -> router.pushRoute(Routes.Player(mediaLinkId, listId)) },
-                        onDeleted = { router.popCurrentRoute() },
+                        onDeleted = { router.closeDeleted(route) },
                     ),
                 )
             }
@@ -621,19 +625,19 @@ class AppUiPresenter(
             }
 
             Routes.Profile -> {
+                val permissions by remember { client.user.permissions }.collectAsState(client.user.userPermissions())
+                val hasServer = ServerPage.allowed(permissions.orEmpty()).isNotEmpty()
                 profileScreenPresenter.model(
                     ProfileScreenProps(
                         onSwitchProfileClicked = { router.pushRoute(Routes.Profiles) },
                         onAccountClicked = { router.pushRoute(Routes.Account) },
-                        onDownloadsClicked = { router.pushRoute(Routes.Downloads) },
-                        onHistoryClicked = { router.pushRoute(Routes.History) },
                         onNewEpisodesClicked = { router.pushRoute(Routes.NewEpisodes) },
                         onProblemReportsClicked = { router.pushRoute(Routes.ProblemReports) },
-                        onPlaylistsClicked = { router.pushRoute(Routes.Playlists) },
                         onHomeSettingsClicked = { router.pushRoute(Routes.HomeSettings) },
                         onPlaybackSettingsClicked = { router.pushRoute(Routes.PlaybackSettings) },
                         onSubtitleSettingsClicked = { router.pushRoute(Routes.SubtitleSettings) },
                         onPairDeviceClicked = { router.pushRoute(Routes.PairingScanner) },
+                        onServerClicked = if (hasServer) ({ router.pushRoute(Routes.Server()) }) else null,
                     ),
                 )
             }
@@ -652,12 +656,9 @@ class AppUiPresenter(
             Routes.Search -> {
                 searchScreenPresenter.model(
                     SearchScreenProps(
-                        session = searchSession,
+                        session = sessions.search,
                         changes = changes,
-                        onOpenGenre = { libraryId, genre ->
-                            librarySessions[libraryId].query = LibraryQuery(genre = genre)
-                            router.pushRoute(Routes.Library(libraryId))
-                        },
+                        onOpenGenre = { libraryId, genre -> router.pushRoute(Routes.Library(libraryId, genre)) },
                     ),
                 )
             }
@@ -675,6 +676,41 @@ class AppUiPresenter(
                     ),
                 )
             }
+        }
+    }
+
+    @Composable
+    private fun libraryScreenModel(
+        libraryId: LibraryId,
+        router: CommonRouter,
+        sessions: Sessions,
+        lastLoaded: LastLoaded,
+        genre: TagId? = null,
+    ): ScreenModel {
+        val libraries by client.library.libraries.collectAsState()
+        val library = libraries.firstOrNull { it.id == libraryId }
+        return when (library?.mediaKind) {
+            MediaKind.MUSIC -> musicLibraryScreenPresenter.model(
+                MusicLibraryScreenProps(library, sessions.music[library.id], lastLoaded),
+            )
+
+            MediaKind.AUDIOBOOK -> audiobookLibraryScreenPresenter.model(
+                AudiobookLibraryScreenProps(library.id, sessions = sessions.audiobooks, lastLoaded = lastLoaded),
+            )
+
+            MediaKind.BOOK -> bookLibraryScreenPresenter.model(
+                BookLibraryScreenProps(library, sessions.books[library.id], lastLoaded),
+            )
+
+            else -> libraryScreenPresenter.model(
+                LibraryScreenProps(
+                    libraryId = libraryId,
+                    changes = sessions.changes,
+                    session = if (genre == null) sessions.libraries[libraryId] else lastLoaded.genreSession(genre),
+                    lastLoaded = lastLoaded,
+                    onPlay = { router.pushRoute(Routes.Player(it)) },
+                ),
+            )
         }
     }
 }

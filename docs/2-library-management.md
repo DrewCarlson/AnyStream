@@ -298,7 +298,7 @@ right away. Connect all disks first, because files on disks inside a library fol
 
 ## Storage
 
-**Settings > Libraries > Storage** in the web client and **Server > Storage** in the apps show what's using space. Both
+**Settings > Libraries > Storage** in the web client and **Profile > Server > Storage** in the apps show what's using space. Both
 require the permission to manage libraries. You can see:
 
 - The size of each library, and the free space on each disk. Sizes are from the last scan.
@@ -525,8 +525,10 @@ The home screen also helps you find something new. All suggestions come from you
 
 The first two leave out titles you've started or watched. New titles can take up to 15 minutes to appear.
 
-In **Settings > Home screen**, you can hide or reorder the rows. The server saves this for each user, so your home
-screen looks the same on all your devices. Older versions of the apps keep the default order.
+The home screen starts with what you watched last, books you're reading, everything added recently, your watchlist, and
+the titles you haven't seen. In **Settings > Home screen** in the web client or **Profile > Home screen** in the apps, you can show the other
+rows, hide or reorder them, and choose what "Recently added" includes. The server saves this for each user, so your home
+screen looks the same on all your devices.
 
 ### Your Own Rows
 
@@ -534,7 +536,7 @@ Choose "Show on home" in the menu of a collection, a playlist, or a movie or TV 
 a row. "Remove from home" in the same menu removes it. A library's row shows its newest titles, and a collection's or
 playlist's row shows its first 20 titles. For episodes in a playlist, the row shows their shows.
 
-You can add up to 20 rows. New rows appear after "Continue watching", your watchlist, and the rows you added earlier.
+You can add up to 20 rows. New rows appear before the suggestions, after the rows you added earlier.
 You can move, hide, and remove them like the others. Only you can see them, and they're on all your devices. A row is
 hidden while it has nothing to play, for example because its smart collection is empty or was deleted.
 
@@ -552,18 +554,21 @@ A movie's or episode's page shows the resolution, HDR, and surround sound of the
 would end if you started now. A season's page shows the total length of its episodes and how much is left, once the
 length of every file is known.
 
+In the apps, a show's page lists the episodes of one season. Select the season's name to choose another one, mark it as
+watched, or open its page with **Open season**.
+
 ## Watchlist
 
 Select "Add to watchlist" (the bookmark) on a movie's or show's page to save it for later. The home screen lists your
-watchlist with the newest additions first, and you can remove a title in its card's menu. Each user has their own
-watchlist, which works in the web client and the apps. Titles stay on it after you watch them, and when their files are
-missing or deleted.
+watchlist with the newest additions first, and you can remove a title in its card's menu. **Library > Watchlist** in the
+apps lists it too, even if you hide the row on the home screen. Each user has their own watchlist, which works in the
+web client and the apps. Titles stay on it after you watch them, and when their files are missing or deleted.
 
 ## Playlists
 
 "Add to playlist" in the **More** menu of a movie or episode adds it to the end of a playlist or a new one. On a
 season's or show's page, it adds all episodes that have a file. For shows, specials are left out. A title can only be in
-a playlist once. You'll find your playlists in the web client's menu, or under **Profile** in the apps.
+a playlist once. You'll find your playlists in the web client's menu, or under **Library** in the apps.
 
 Use a title's menu in a playlist to move it up, down, or to either end, or to remove it. "Play" starts with the first
 title you haven't watched, and the player then continues with the next title in the playlist instead of the next

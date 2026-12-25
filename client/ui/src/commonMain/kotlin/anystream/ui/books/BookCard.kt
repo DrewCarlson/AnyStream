@@ -29,6 +29,7 @@ import anystream.presentation.books.bookCountLabel
 import anystream.presentation.books.mediaState
 import anystream.presentation.books.progressLabel
 import anystream.ui.components.PosterCard
+import anystream.ui.music.cardMotion
 
 @Composable
 internal fun BookCard(
@@ -59,14 +60,14 @@ internal fun LazyGridScope.bookItems(
     books: List<Book>,
     onBookClick: (MetadataId) -> Unit,
     subtitle: (Book) -> String? = { it.author ?: it.series },
-) = itemsIndexed(books, key = { _, book -> book.id.value }) { index, book ->
-    BookCard(book, onBookClick, Modifier.animateItem(), isFirst = index == 0, subtitle = subtitle(book))
+) = itemsIndexed(books, key = { _, book -> book.id.value }, contentType = { _, _ -> "card" }) { index, book ->
+    BookCard(book, onBookClick, cardMotion(), isFirst = index == 0, subtitle = subtitle(book))
 }
 
 internal fun LazyGridScope.seriesItems(
     series: List<BookSeries>,
     onSeriesClick: (name: String) -> Unit,
-) = itemsIndexed(series, key = { _, series -> series.name }) { index, item ->
+) = itemsIndexed(series, key = { _, series -> series.name }, contentType = { _, _ -> "card" }) { index, item ->
     PosterCard(
         title = item.name,
         // Without a cover there is no image for this id either, which shows the name instead.
@@ -77,6 +78,6 @@ internal fun LazyGridScope.seriesItems(
         width = Dp.Unspecified,
         isFirst = index == 0,
         subtitle = bookCountLabel(item.bookCount),
-        modifier = Modifier.animateItem(),
+        modifier = cardMotion(),
     )
 }

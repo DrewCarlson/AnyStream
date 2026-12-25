@@ -57,8 +57,10 @@ class UpNextOfferTest :
         test("a dismissed offer only returns after going back") {
             val offer = UpNextOffer()
             offer.update(299.seconds, 300.seconds, hasEnded = false)
+            offer.isWatchedToEnd shouldBe false
             offer.dismiss()
             offer.isVisible shouldBe false
+            offer.isWatchedToEnd shouldBe true
             // Another audio track is loaded.
             offer.update(ZERO, ZERO, hasEnded = false)
             offer.update(300.seconds, 300.seconds, hasEnded = true)
@@ -66,6 +68,7 @@ class UpNextOfferTest :
 
             offer.update(100.seconds, 300.seconds, hasEnded = false)
             offer.isVisible shouldBe false
+            offer.isWatchedToEnd shouldBe false
             offer.update(299.seconds, 300.seconds, hasEnded = false)
             offer.isVisible shouldBe true
         }

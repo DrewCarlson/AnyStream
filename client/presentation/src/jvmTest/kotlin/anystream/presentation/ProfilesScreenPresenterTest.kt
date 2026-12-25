@@ -98,7 +98,7 @@ class ProfilesScreenPresenterTest :
                 profiles.onSelect(child)
 
                 val next = models.awaitModel<AppModel> { it.shows() == listOf("child-token") }.appUiModel
-                next.screenKeys shouldContainExactly listOf("0/home")
+                next.screenKeys shouldContainExactly listOf("home/home")
                 next.userId shouldBe child.user.id
                 next.linkPrompt.shouldBeNull()
                 deepLinks.pending.value.shouldBeNull()

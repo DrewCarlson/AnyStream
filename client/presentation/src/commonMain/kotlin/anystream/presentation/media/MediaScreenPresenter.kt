@@ -29,6 +29,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
 import anystream.client.AnyStreamClientException
+import anystream.client.downloads.DownloadItem
 import anystream.client.downloads.DownloadStatus
 import anystream.client.downloads.Downloads
 import anystream.client.downloads.toDownloadTitle
@@ -71,7 +72,9 @@ import dev.zacsweers.metro.SingleIn
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 
 data class MediaScreenProps(
@@ -103,6 +106,11 @@ class MediaScreenPresenter(
         data object LoadingFailed : DataState()
     }
 
+    private class Kept(
+        val state: DataState.Loaded,
+        val seasons: KeptSeasons,
+    )
+
     @Composable
     override fun model(props: MediaScreenProps): MediaScreenModel {
         var retryTick by remember { mutableIntStateOf(0) }
@@ -117,7 +125,9 @@ class MediaScreenPresenter(
         onRetry: () -> Unit,
     ): MediaScreenModel {
         val changes = props.changes
-        var state by remember { mutableStateOf<DataState>(props.lastLoaded.content as? DataState.Loaded ?: DataState.Loading) }
+        val kept = remember { props.lastLoaded.content as? Kept }
+        val keptSeasons = remember { kept?.seasons ?: KeptSeasons() }
+        var state by remember { mutableStateOf<DataState>(kept?.state ?: DataState.Loading) }
         var isUpToDate by remember { mutableStateOf(false) }
         var reloads by remember { mutableIntStateOf(0) }
         LaunchedEffect(changes.settledRevision, reloads) {
@@ -132,14 +142,25 @@ class MediaScreenPresenter(
                 val isMissing = (e as? AnyStreamClientException)?.response?.status == HttpStatusCode.NotFound
                 state = if (isMissing) DataState.NotFound else DataState.LoadingFailed
             }
-            props.lastLoaded.content = state
+            props.lastLoaded.content = (state as? DataState.Loaded)?.let { Kept(it, keptSeasons) }
         }
 
         return when (val state = state) {
-            is DataState.Loaded -> produceLoadedState(state.response, state.revision, changes, props, onReload = { reloads += 1 })
-            DataState.Loading -> MediaScreenModel.Loading
-            DataState.NotFound -> MediaScreenModel.NotFound
-            DataState.LoadingFailed -> MediaScreenModel.LoadingFailed(onRetry)
+            is DataState.Loaded -> {
+                produceLoadedState(state.response, state.revision, keptSeasons, changes, props, onReload = { reloads += 1 })
+            }
+
+            DataState.Loading -> {
+                MediaScreenModel.Loading
+            }
+
+            DataState.NotFound -> {
+                MediaScreenModel.NotFound
+            }
+
+            DataState.LoadingFailed -> {
+                MediaScreenModel.LoadingFailed(onRetry)
+            }
         }
     }
 
@@ -147,6 +168,7 @@ class MediaScreenPresenter(
     private fun produceLoadedState(
         response: MediaLookupResponse,
         revision: Int,
+        keptSeasons: KeptSeasons,
         changes: WatchedChanges,
         props: MediaScreenProps,
         onReload: () -> Unit,
@@ -240,12 +262,26 @@ class MediaScreenPresenter(
             onFeedback = { feedback = it },
         )
         var problem by remember { mutableStateOf<ProblemTarget?>(null) }
-        val episodeDownloads = if (response is SeasonResponse) produceEpisodeDownloads() else emptyMap()
+        val seasons = remember(response) { (response as? TvShowResponse)?.seasons.orEmpty().inViewingOrder() }
+        val episodeDownloads = when (response) {
+            is SeasonResponse -> produceEpisodeDownloads(response.show.id)
+            is TvShowResponse -> produceEpisodeDownloads(response.tvShow.id)
+            else -> emptyMap()
+        }
         return MediaScreenModel.Loaded(
             response = response,
             menuOptions = menuOptions,
             play = play,
-            seasons = remember(response) { (response as? TvShowResponse)?.seasons.orEmpty().inViewingOrder() },
+            seasons = seasons,
+            seasonEpisodes = produceSeasonEpisodes(
+                client = client,
+                seasons = seasons,
+                upNextId = (response as? TvShowResponse)?.upNext?.episode?.seasonId,
+                kept = keptSeasons,
+                changes = changes,
+                isMarking = pending.isNotEmpty(),
+                downloads = episodeDownloads,
+            ),
             episodes = remember(response, userStates, episodeDownloads) {
                 (response as? SeasonResponse)?.toEpisodeModels(userStates, episodeDownloads).orEmpty()
             },
@@ -302,16 +338,16 @@ class MediaScreenPresenter(
     ): DownloadActionModel? {
         val downloads = downloads ?: return null
         val title = remember(response) { response.toDownloadTitle() } ?: return null
-        val items by downloads.items.collectAsState()
+        val labels = downloads.rememberLabels(mediaLinkId) { it.mediaLinkId == mediaLinkId }
         val scope = rememberCoroutineScope()
         var isStarting by remember(mediaLinkId) { mutableStateOf(false) }
         if (mediaLinkId == null) return null
-        val item = (items ?: return null).find { it.mediaLinkId == mediaLinkId }
-        if (item != null) {
+        val download = (labels ?: return null)[mediaLinkId]
+        if (download != null) {
             return DownloadActionModel(
-                label = item.actionLabel,
+                label = download.label,
                 isStarted = true,
-                isComplete = item.status == DownloadStatus.Complete,
+                isComplete = download.isComplete,
                 onClick = onOpenDownloads,
             )
         }
@@ -332,12 +368,28 @@ class MediaScreenPresenter(
     }
 
     @Composable
-    private fun produceEpisodeDownloads(): Map<MediaLinkId, EpisodeDownloadModel> {
-        val downloads = downloads ?: return emptyMap()
-        val items by downloads.items.collectAsState()
-        return remember(items) {
-            items.orEmpty().associate { it.mediaLinkId to EpisodeDownloadModel(it.actionLabel, it.status == DownloadStatus.Complete) }
-        }
+    private fun produceEpisodeDownloads(showId: MetadataId): Map<MediaLinkId, EpisodeDownloadModel> =
+        downloads
+            ?.rememberLabels(showId) {
+                it.record.title.episode
+                    ?.showId == showId
+            }.orEmpty()
+
+    /**
+     * Only changes with what the page shows, unlike the progress of all downloads. Null until it is known.
+     *
+     * @param key identifies what is [selected][isSelected].
+     */
+    @Composable
+    private fun Downloads.rememberLabels(
+        key: Any?,
+        isSelected: (DownloadItem) -> Boolean,
+    ): Map<MediaLinkId, EpisodeDownloadModel>? {
+        fun List<DownloadItem>.toLabels() =
+            filter(isSelected).associate { it.mediaLinkId to EpisodeDownloadModel(it.actionLabel, it.status == DownloadStatus.Complete) }
+        val initial = remember(this, key) { items.value?.toLabels() }
+        val labels by remember(this, key) { items.map { it?.toLabels() }.distinctUntilChanged() }.collectAsState(initial)
+        return labels
     }
 
     @Composable

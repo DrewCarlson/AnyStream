@@ -35,7 +35,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import anystream.ui.theme.Motion
 import anystream.ui.theme.colors
+import anystream.ui.util.prefersReducedMotion
 import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
@@ -43,7 +45,10 @@ import coil3.request.crossfade
 
 internal val SecondaryLabelColor = colors.onSurfaceVariant
 
-/** The first of [urls] that can be loaded, or [title] when there is none. It can be empty where the title is next to it. */
+/**
+ * The first of [urls] that can be loaded, or [title] when there is none. It can be empty where the title is next to it. Pictures are only
+ * decoded as large as they are shown.
+ */
 @Composable
 internal fun MediaImage(
     urls: List<String>,
@@ -51,6 +56,7 @@ internal fun MediaImage(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalPlatformContext.current
+    val fadeMillis = if (prefersReducedMotion()) 0 else Motion.STANDARD
     var index by remember(urls) { mutableIntStateOf(0) }
     Box(
         modifier = modifier.background(colors.surfaceContainerHighest),
@@ -70,11 +76,11 @@ internal fun MediaImage(
         } else {
             key(url) {
                 AsyncImage(
-                    model = remember(context, url) {
+                    model = remember(context, url, fadeMillis) {
                         ImageRequest
                             .Builder(context)
                             .data(url)
-                            .crossfade(true)
+                            .crossfade(fadeMillis)
                             .build()
                     },
                     contentDescription = null,

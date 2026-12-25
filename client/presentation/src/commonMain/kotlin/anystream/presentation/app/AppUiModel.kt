@@ -23,30 +23,31 @@ import anystream.routing.Routes
 
 data class AppUiModel(
     val screen: ScreenModel,
-    val showBottomNavigation: Boolean,
-    /** Wide windows have room for the tabs next to every screen that doesn't need the whole window. */
-    val showNavigationRail: Boolean,
+    /** Everywhere except on pages that need the whole window. */
+    val showTabs: Boolean,
     /** The tab that [screen] belongs to. */
-    val selectedRoute: Routes,
-    /** Identifies the open screens, the last one is [screen] and going back leads to the one before. */
+    val selectedTab: Routes,
+    /** Identifies the open screens of the tab, the last one is [screen] and going back leads to the one before. */
     val screenKeys: List<String>,
-    val onNavigateToRoot: (Routes) -> Unit,
+    /** Those of all tabs. */
+    val openScreenKeys: Set<String>,
+    /** Returns to where the user left the tab, or to its first page when it is already selected. */
+    val onSelectTab: (Routes) -> Unit,
     val navigate: (Routes) -> Unit,
+    /** Shows another page instead of [screen]. */
+    val replace: (Routes) -> Unit,
+    /** Leads to Home from the first page of the other tabs. Returns false when it leads out of the app. */
     val goBack: () -> Boolean,
+    val canGoBack: Boolean = false,
     /** Who sees [screen]. Nothing of it stays for someone else. */
     val userId: UserId? = null,
     /** What to ask because of a link, in front of [screen]. */
     val linkPrompt: LinkPrompt? = null,
     /** How many episodes of followed shows the user hasn't seen, null when it isn't known. */
     val newEpisodesCount: Int? = null,
-    /** For those who manage something on it. */
-    val hasServerTab: Boolean = false,
     /** For [AppProps.savedScreens], null when there is nothing to return to. */
     val saveScreens: () -> String? = { null },
-) {
-    val canGoBack: Boolean
-        get() = screenKeys.size > 1
-}
+)
 
 /** A link leads to another server than the one that is used, which can also be another address of the same one. */
 data class LinkPrompt(

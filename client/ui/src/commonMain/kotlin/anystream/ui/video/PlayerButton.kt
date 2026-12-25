@@ -49,6 +49,11 @@ import androidx.compose.ui.unit.dp
 /** Enough for a finger. */
 internal val PLAYER_BUTTON_SIZE = 48.dp
 
+internal val PLAYER_ICON_SIZE = 24.dp
+
+/** Of what moves the position or plays another episode. */
+internal val PLAYBACK_ICON_SIZE = 32.dp
+
 /**
  * @param isEnabled the button stays focusable without it, a remote control would lose its place.
  * @param background for buttons that are directly on the picture.
@@ -60,7 +65,7 @@ internal fun PlayerButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     size: Dp = PLAYER_BUTTON_SIZE,
-    iconSize: Dp = 26.dp,
+    iconSize: Dp = PLAYER_ICON_SIZE,
     isEnabled: Boolean = true,
     background: Color = Color.Transparent,
 ) {

@@ -17,6 +17,7 @@
  */
 package anystream.presentation.media
 
+import androidx.compose.runtime.Immutable
 import anystream.client.util.CommandFeedback
 import anystream.models.Episode
 import anystream.models.MediaCollection
@@ -48,6 +49,8 @@ sealed interface MediaScreenModel : ScreenModel {
         val play: PlayModel?,
         /** The seasons of a show. */
         val seasons: List<TvSeason> = emptyList(),
+        /** One of the [seasons] with its episodes. */
+        val seasonEpisodes: SeasonEpisodesModel? = null,
         /** The episodes of a season. */
         val episodes: List<EpisodeModel> = emptyList(),
         /** The neighbors of an episode. */
@@ -127,6 +130,7 @@ data class PlayModel(
     val timeLeft: Duration? = remaining,
 )
 
+@Immutable
 data class EpisodeModel(
     val episode: Episode,
     /** The file to play, null when the library has none. */

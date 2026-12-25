@@ -22,25 +22,25 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.SearchOff
-import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -51,6 +51,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -61,6 +63,7 @@ import anystream.models.Genre
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.api.MusicAlbumResponse
+import anystream.models.api.MusicArtistResponse
 import anystream.models.api.MusicTrack
 import anystream.models.asFriendlyString
 import anystream.presentation.downloads.AudioDownloadModel
@@ -73,16 +76,16 @@ import anystream.ui.components.BackButton
 import anystream.ui.components.EmptyState
 import anystream.ui.components.ErrorState
 import anystream.ui.components.MenuAction
-import anystream.ui.components.ScreenHeader
+import anystream.ui.components.RoundIconButton
 import anystream.ui.components.SectionHeader
-import anystream.ui.downloads.AudioDownloadState
-import anystream.ui.downloads.menuAction
 import anystream.ui.media.SecondaryTextColor
-import anystream.ui.media.contentWidth
+import anystream.ui.media.TitleBar
+import anystream.ui.media.fadesIn
+import anystream.ui.media.isScrolledPast
+import anystream.ui.media.titleBarHeight
 import anystream.ui.theme.Space
 import anystream.ui.util.focusInside
 import anystream.ui.util.keepsFocus
-import anystream.ui.util.navigationBarHeight
 import anystream.ui.util.playsWithKey
 import anystream.ui.util.screenEndMargin
 import anystream.ui.util.screenMargin
@@ -101,7 +104,7 @@ internal fun AlbumScreen(
     modifier: Modifier = Modifier,
     onPlayNext: (tracks: List<MusicTrack>) -> Unit = {},
     onAddToQueue: (tracks: List<MusicTrack>) -> Unit = {},
-) = MusicDetails(model.state, "album", onBackClick, modifier) { content ->
+) {
     var message by remember { mutableStateOf<String?>(null) }
 
     fun options(
@@ -121,40 +124,39 @@ internal fun AlbumScreen(
         return if (tracks.isEmpty()) listOf(addToPlaylist) else listOf(playNext, addToQueue, playMix, addToPlaylist)
     }
 
-    LazyColumn(
-        modifier = Modifier.contentWidth(),
-        contentPadding = PaddingValues(bottom = Space.l + navigationBarHeight()),
-    ) {
-        item(key = "album") {
-            AlbumHeader(
-                content = content,
-                onPlay = onPlay,
-                onShuffle = onShuffle,
-                onArtistClick = onArtistClick,
-                options = options(content.album.id, content.tracks) + listOfNotNull(model.download?.menuAction()),
-                download = model.download,
-            )
-        }
-        content.discs().forEach { (disc, tracks) ->
-            if (disc != null) {
-                item(key = "disc $disc") { SectionHeader("Disc $disc") }
+    Box(modifier.fillMaxSize()) {
+        CoverPage(model.state, "album", title = { it.album.title }, onBackClick) { content ->
+            item(key = "album") {
+                AlbumHeader(
+                    content = content,
+                    onPlay = onPlay,
+                    onShuffle = onShuffle,
+                    onArtistClick = onArtistClick,
+                    options = options(content.album.id, content.tracks) + listOfNotNull(model.download.headerMenuAction()),
+                    download = model.download,
+                )
             }
-            itemsIndexed(tracks, key = { _, track -> track.id.value }) { _, track ->
-                TrackRow(
-                    track = track,
-                    isPlaying = track.mediaLinkId == playingId,
-                    showsArtist = track.artist != content.album.artist,
-                    onClick = { onPlay(content.tracks, content.tracks.indexOf(track)) },
-                ) {
-                    MusicOptions(track.title, options(track.id, listOf(track)))
+            content.discs().forEach { (disc, tracks) ->
+                if (disc != null) {
+                    item(key = "disc $disc", contentType = "disc") { SectionHeader("Disc $disc") }
+                }
+                items(tracks, key = { it.id.value }, contentType = { "track" }) { track ->
+                    TrackRow(
+                        track = track,
+                        isPlaying = track.mediaLinkId == playingId,
+                        showsArtist = track.artist != content.album.artist,
+                        onClick = { onPlay(content.tracks, content.tracks.indexOf(track)) },
+                    ) {
+                        MusicOptions(track.title, options(track.id, listOf(track)))
+                    }
                 }
             }
         }
+        AddToMusicPlaylist(model.adding)
+        MusicMessage(message, onDismiss = { message = null })
+        MusicMessage(model.download?.message, onDismiss = { model.download?.onMessageShown() })
+        MusicMessage(model.mix.message, model.mix.onMessageShown)
     }
-    AddToMusicPlaylist(model.adding)
-    MusicMessage(message, onDismiss = { message = null })
-    MusicMessage(model.download?.message, onDismiss = { model.download?.onMessageShown() })
-    MusicMessage(model.mix.message, model.mix.onMessageShown)
 }
 
 private fun addToPlaylist(onClick: () -> Unit) = MenuAction("Add to playlist", Icons.AutoMirrored.Rounded.PlaylistAdd, onClick = onClick)
@@ -168,31 +170,67 @@ internal fun ArtistScreen(
     onPlayMix: (tracks: List<MusicTrack>) -> Unit = {},
 ) {
     val content = (model.state as? MusicState.Loaded)?.content
-    MusicDetails(
-        state = model.state,
-        name = "artist",
-        onBackClick = onBackClick,
-        modifier = modifier,
-        header = {
-            ScreenHeader(
-                title = content?.artist?.name.orEmpty(),
-                onBackClick = onBackClick,
-                subtitle = content?.run { albumCountLabel(albums.size) },
-            ) {
-                content?.run { MusicOptions(artist.name, listOf(addToPlaylist { model.adding.onAdd(artist.id) })) }
+    val hadSkeleton = remember { content == null }
+    val gridState = rememberLazyGridState()
+    val grid = remember { FocusRequester() }
+    Box(modifier.fillMaxSize()) {
+        MusicDetails(
+            state = model.state,
+            name = "artist",
+            onBackClick = onBackClick,
+            header = { Spacer(Modifier.height(titleBarHeight)) },
+            loading = { LoadingCovers() },
+        ) { artist ->
+            CoverGrid(Modifier.fadesIn(hadSkeleton).focusRequester(grid), gridState) {
+                item(key = "artist", span = { GridItemSpan(maxLineSpan) }) { ArtistHeader(artist, model, onPlayMix) }
+                albumItems(artist.albums, onAlbumClick, subtitle = { it.year?.toString() })
             }
-        },
-        loading = { LoadingCovers() },
-    ) { artist ->
-        CoverGrid {
-            item(key = "mix", span = { GridItemSpan(maxLineSpan) }) {
-                PlayMixButton(model.mix.isLoading) { model.mix.onPlay(artist.artist.id, onPlayMix) }
-            }
-            albumItems(artist.albums, onAlbumClick, subtitle = { it.year?.toString() })
+        }
+        TitleBar(
+            title = content?.artist?.name.orEmpty(),
+            isCollapsed = gridState.isScrolledPast(coverTitleOffset - Space.xxl),
+            content = grid.takeIf { content != null },
+            onBackClick = onBackClick,
+        )
+        AddToMusicPlaylist(model.adding)
+        MusicMessage(model.mix.message, model.mix.onMessageShown)
+    }
+}
+
+@Composable
+private fun ArtistHeader(
+    content: MusicArtistResponse,
+    model: ArtistScreenModel,
+    onPlayMix: (tracks: List<MusicTrack>) -> Unit,
+) {
+    val artist = content.artist
+    CoverHeader(
+        coverId = artist.coverId,
+        title = artist.name,
+        emptyIcon = Icons.Rounded.Person,
+        isRound = true,
+        hasMargins = false,
+    ) {
+        Text(albumCountLabel(content.albums.size), color = SecondaryTextColor, style = MaterialTheme.typography.bodyMedium)
+        Row(
+            modifier = Modifier.padding(top = Space.s),
+            horizontalArrangement = Arrangement.spacedBy(Space.s),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            // Disabled, it would lose the focus of a remote control.
+            HeaderButton(
+                label = "Play mix",
+                icon = Icons.Rounded.GraphicEq,
+                onClick = { if (!model.mix.isLoading) model.mix.onPlay(artist.id, onPlayMix) },
+            )
+            RoundIconButton(
+                icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                label = "Add to playlist",
+                onClick = { model.adding.onAdd(artist.id) },
+                isFilled = false,
+            )
         }
     }
-    AddToMusicPlaylist(model.adding)
-    MusicMessage(model.mix.message, model.mix.onMessageShown)
 }
 
 /**
@@ -239,9 +277,10 @@ private fun AlbumHeader(
         HeaderLink(album.artist, onClick = { onArtistClick(album.artistId) })
         Text(content.summary(), color = SecondaryTextColor, style = MaterialTheme.typography.bodyMedium, textAlign = textAlign)
         MusicActions(content.tracks, onPlay, onShuffle, Modifier.padding(top = Space.s)) {
-            MusicOptions(album.title, options, isFilled = true)
+            HeaderDownload(download)
+            MusicOptions(album.title, options)
         }
-        AudioDownloadState(download)
+        HeaderDownloadState(download)
     }
 }
 

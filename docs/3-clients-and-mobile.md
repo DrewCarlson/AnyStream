@@ -163,7 +163,7 @@ These keys and your accounts' credentials are never shown again, not even to adm
 
 ## Managing the Server in the Apps
 
-The **Server** tab in the apps has the tools administrators need on the go. You only see the parts you have permission for:
+**Profile > Server** in the apps has the tools administrators need on the go. You only see the parts you have permission for:
 
 - **Now playing** shows who's playing what, and whether it's being transcoded. You can stop playback, but the user can
   start it again.
@@ -313,20 +313,19 @@ TVs don't have these, but show the same titles in [their launcher](#continue-wat
 ### Downloads
 
 On phones and tablets, you can download movies, episodes, music, and audiobooks to play them offline. Open a title and
-choose **Download** in the **More** menu. The page then shows the progress and links to **Profile > Downloads**, where
-you can play and delete your downloads. If the server can't be reached, **Open downloads** on the home screen takes you
-there too.
+choose **Download** on its page. The button then shows the progress and leads to **Library > Downloads**, where you can
+play and delete your downloads. If the server can't be reached, **Open downloads** on the home screen takes you there too.
 
 - You get the original file with all of its audio tracks and text subtitles. Image subtitles require the server, as do
   [DVDs and Blu-rays](2-library-management.md#dvds-and-blu-rays), which can't be downloaded.
-- To save space, choose a lower **Quality** in **Profile > Downloads**. The server then [transcodes the file
+- To save space, choose a lower **Quality** in **Library > Downloads**. The server then [transcodes the file
   first](6-streaming.md#transcoded-downloads), as it does for files your device can't play. This can take as long as the
   video itself. The download starts when the file is ready, or the next time you open the app.
 - **Keep episodes on this device** in a show's **More** menu always keeps the next 1, 3, 5, or 10 episodes downloaded.
   Episodes you've watched are deleted and replaced by the next ones. Episodes you download yourself are kept. Android
   checks for new episodes about every 6 hours. On iPhones and iPads, this happens when you open the app. You can change
-  this in **Profile > Downloads**.
-- Download albums, music playlists, and audiobooks as a whole from the menu on their page. A file that's part of several
+  this in **Library > Downloads**.
+- Download albums, music playlists, and audiobooks as a whole with **Download** on their page. A file that's part of several
   downloads is only stored once. If you change a playlist, its download updates the next time you open the app. Files
   your device can't play aren't downloaded, because audio isn't transcoded for downloads.
 - Audiobooks continue where you stopped on any device. When you're offline, the player saves your position and sends it
@@ -386,7 +385,8 @@ Double-tap the left or right side of the video to seek 10 seconds, and keep tapp
 double-click or use the button at the bottom right for full screen.
 
 If the server [knows where they are](6-streaming.md#skipping-intros-and-credits), a button lets you skip the intro,
-recap, or credits. On a TV, it's selected when it appears, so you only need to press **OK**. In **Profile > Playback**,
+recap, or credits. On a TV, it's selected when it appears, so you only need to press **OK**. Later it's
+above the seek bar whenever the controls are visible. In **Profile > Playback**,
 you can choose to skip intros and recaps automatically, or turn the button off. While a screen reader is on, the
 controls stay visible.
 

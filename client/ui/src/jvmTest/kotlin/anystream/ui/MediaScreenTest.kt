@@ -1,0 +1,145 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.ui
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.key.Key
+import anystream.models.MediaLinkId
+import anystream.models.MetadataId
+import anystream.models.TvSeason
+import anystream.models.TvShow
+import anystream.models.api.SeasonResponse
+import anystream.models.api.TvShowResponse
+import anystream.presentation.downloads.DownloadActionModel
+import anystream.presentation.media.FileModel
+import anystream.presentation.media.MediaScreenModel
+import anystream.presentation.media.SeasonEpisodesModel
+import anystream.ui.media.MediaScreen
+import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.booleans.shouldBeTrue
+import io.kotest.matchers.collections.shouldContain
+import io.kotest.matchers.collections.shouldNotContain
+import io.kotest.matchers.shouldBe
+import kotlin.time.Duration.Companion.milliseconds
+
+private val seasons = (1..2).map { number ->
+    TvSeason(MetadataId("season $number"), "Season $number", overview = "", seasonNumber = number, airDate = null, tmdbId = null)
+}
+
+private val showModel = (seasonModel.response as SeasonResponse).show.let { show: TvShow ->
+    MediaScreenModel.Loaded(
+        response = TvShowResponse(show, seasons),
+        menuOptions = emptyList(),
+        play = seasonModel.play,
+        seasons = seasons,
+        seasonEpisodes = SeasonEpisodesModel(seasons.first(), seasonModel.episodes),
+        isWatched = false,
+        onSetWatched = { _, _ -> },
+    )
+}
+
+private fun phone(content: @Composable () -> Unit) =
+    ScreenFixture(390, 844, isTelevision = false, hasTabs = false, screens = mapOf("screen" to content))
+
+class MediaScreenTest :
+    FunSpec({
+        test("the episodes of a show load once the page is open, and another season is chosen above them") {
+            var shown = 0
+            val selected = mutableListOf<MetadataId>()
+            val loading = SeasonEpisodesModel(seasons.first(), onSelect = { selected += it }, onShown = { shown++ })
+            var model by mutableStateOf(showModel.copy(seasonEpisodes = loading))
+            phone { MediaScreen(model, {}, {}, {}, {}) }.use { screen ->
+                shown shouldBe 1
+                model = showModel.copy(seasonEpisodes = loading.copy(episodes = seasonModel.episodes.take(2)))
+                screen.advance(500.milliseconds)
+                shown shouldBe 1
+                screen.names shouldContain "1. Episode name 1"
+                screen.names shouldContain "2 episodes"
+                screen.click("Season 1")
+                screen.click("Season 2")
+                selected shouldBe listOf(MetadataId("season 2"))
+            }
+        }
+
+        test("the page of a season is opened from its show, also when it is the only one") {
+            listOf(seasons, seasons.take(1)).forEach { shown ->
+                val opened = mutableListOf<MetadataId>()
+                phone { MediaScreen(showModel.copy(seasons = shown), {}, { opened += it }, {}, {}) }.use { screen ->
+                    screen.click("Season 1")
+                    screen.click("Open season")
+                    opened shouldBe listOf(MetadataId("season 1"))
+                }
+            }
+        }
+
+        test("a season that failed to load can be tried again") {
+            var retries = 0
+            val failed = SeasonEpisodesModel(seasons.first(), hasFailed = true, onRetry = { retries++ })
+            phone { MediaScreen(showModel.copy(seasonEpisodes = failed), {}, {}, {}, {}) }.use { screen ->
+                screen.names shouldContain "Couldn't load the episodes."
+                screen.click("Try again")
+                retries shouldBe 1
+            }
+        }
+
+        test("keys reach the play button inside of an episode") {
+            var played: MediaLinkId? = null
+            ScreenFixture(isTelevision = false) { MediaScreen(seasonModel, { played = it }, {}, {}, {}) }.use { screen ->
+                screen.moveTo("1. Episode name 1", Key.DirectionDown)
+                screen.press(Key.DirectionRight)
+                screen.focused shouldBe "Play episode 1: Episode name 1"
+                screen.press(Key.DirectionCenter)
+                played shouldBe MediaLinkId("e1")
+                screen.press(Key.DirectionLeft)
+                screen.press(Key.DirectionDown)
+                screen.focused shouldBe "2. Episode name 2"
+            }
+        }
+
+        test("only the most important actions have a button, the others are in the menu") {
+            val file = FileModel(MediaLinkId("file"), "movie.mkv", "4K", emptyList(), emptyList(), emptyList())
+            val model = movieModel.copy(
+                isInWatchlist = true,
+                download = DownloadActionModel("Download", isStarted = false, isComplete = false, onClick = {}),
+                details = movieModel.details.copy(files = listOf(file)),
+            )
+            phone { MediaScreen(model, {}, {}, {}, {}) }.use { screen ->
+                screen.names shouldContain "Remove from watchlist"
+                screen.names shouldContain "Download"
+                screen.names shouldNotContain "Mark as watched"
+                screen.names shouldNotContain "4K"
+                screen.click("More")
+                screen.names shouldContain "Mark as watched"
+                screen.click("File details")
+                screen.names shouldContain "4K"
+            }
+        }
+
+        test("the button to go back stays while the page scrolls") {
+            phone { MediaScreen(showModel, {}, {}, {}, {}) }.use { screen ->
+                val back = screen.boundsOf("Return to previous screen")
+                val play = screen.boundsOf("Play").top
+                repeat(5) { screen.scrollAt(200f, 600f) }
+                ("Play" !in screen.names || screen.boundsOf("Play").top < play).shouldBeTrue()
+                screen.boundsOf("Return to previous screen") shouldBe back
+            }
+        }
+    })

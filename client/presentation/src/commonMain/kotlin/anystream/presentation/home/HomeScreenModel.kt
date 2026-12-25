@@ -17,6 +17,7 @@
  */
 package anystream.presentation.home
 
+import androidx.compose.runtime.Immutable
 import anystream.models.Library
 import anystream.models.MetadataId
 import anystream.models.UserMediaState
@@ -42,9 +43,9 @@ sealed interface HomeScreenModel : ScreenModel {
         val userStates: Map<MetadataId, UserMediaState> = emptyMap(),
         /** What can be continued and all of the above except [libraries] as rows of cards. */
         val sections: List<HomeSection> = emptyList(),
-        /** What the top of the screen shows, null when nothing fits. It is also in its row. */
+        /** What the top of the screen shows, null when nothing fits. It is also in its row, which the apps for touch leave out. */
         val featured: MediaCardModel? = null,
-        /** All rows in the order of the user, also hidden ones. Empty for older servers. */
+        /** All rows as the server has them, also hidden ones. See [withDefaults]. Empty for older servers. */
         val rows: List<HomeRow> = emptyList(),
         val discovery: List<DiscoveryRow> = emptyList(),
         val isRefreshing: Boolean = false,
@@ -66,26 +67,68 @@ sealed interface HomeScreenModel : ScreenModel {
     ) : HomeScreenModel
 }
 
+@Immutable
 data class HomeSection(
     val title: String,
-    val cards: List<MediaCardModel>,
+    val cards: List<MediaCardModel> = emptyList(),
     /** Whether the cards continue something instead of opening its details. */
     val isWatching: Boolean = false,
     /** Contains more of the same. */
     val library: Library? = null,
-    /** Shown instead of [cards]. */
     val albums: List<MusicAlbum> = emptyList(),
-    /** Shown instead of [cards]. */
     val books: List<Book> = emptyList(),
-    /** The [HomeRow.id], null for those that are always shown at the end. */
+    /** The [HomeRowChoice.id]. */
     val rowId: String? = null,
-)
+) {
+    /** All of the above in the order they are shown. */
+    val items: List<HomeItem> = weave(cards, albums, books)
+}
+
+@Immutable
+sealed interface HomeItem {
+    val id: MetadataId
+
+    data class Title(
+        val card: MediaCardModel,
+    ) : HomeItem {
+        override val id: MetadataId get() = card.metadataId
+    }
+
+    data class Album(
+        val album: MusicAlbum,
+    ) : HomeItem {
+        override val id: MetadataId get() = album.id
+    }
+
+    data class Read(
+        val book: Book,
+    ) : HomeItem {
+        override val id: MetadataId get() = book.id
+    }
+}
+
+/** The first ones of each kind come early. Servers don't tell when albums and books were added, only their order. */
+private fun weave(
+    cards: List<MediaCardModel>,
+    albums: List<MusicAlbum>,
+    books: List<Book>,
+): List<HomeItem> =
+    buildList {
+        val nextCards = cards.iterator()
+        val nextAlbums = albums.iterator()
+        val nextBooks = books.iterator()
+        while (nextCards.hasNext() || nextAlbums.hasNext() || nextBooks.hasNext()) {
+            repeat(2) { if (nextCards.hasNext()) add(HomeItem.Title(nextCards.next())) }
+            if (nextAlbums.hasNext()) add(HomeItem.Album(nextAlbums.next()))
+            if (nextBooks.hasNext()) add(HomeItem.Read(nextBooks.next()))
+        }
+    }
 
 /** The row at [index] changes its place with the next one in the direction of [step]. */
-fun List<HomeRow>.move(
+fun <T> List<T>.move(
     index: Int,
     step: Int,
-): List<HomeRow> {
+): List<T> {
     val target = index + step
     if (index !in indices || target !in indices) return this
     return toMutableList().apply { add(target, removeAt(index)) }

@@ -29,8 +29,13 @@ import anystream.models.api.PinnedRowType
 import anystream.models.api.WatchlistItem
 import anystream.music.LocalMusicPlayer
 import anystream.playerMediaLinkId
+import anystream.presentation.home.HomeItem
+import anystream.presentation.home.HomeRowChoice
 import anystream.presentation.home.HomeScreenModel
 import anystream.presentation.home.HomeSection
+import anystream.presentation.home.RECENTLY_ADDED_ROW
+import anystream.presentation.home.toChoices
+import anystream.presentation.home.withDefaults
 import anystream.presentation.media.MediaCardAction
 import anystream.presentation.media.MediaCardModel
 import anystream.routing.Routes
@@ -98,21 +103,18 @@ private fun HomeContent(model: HomeScreenModel.Loaded) {
         if (model.sections.isEmpty()) {
             if (model.rows.any(HomeRow::isHidden)) AllRowsHidden() else HomeEmpty()
         }
-        val rows = model.rows.ifEmpty { HomeRowType.entries.map { HomeRow(it.id) } }
-        rows.filterNot(HomeRow::isHidden).forEach { row ->
+        val rows = remember(model.rows) {
+            model.rows
+                .ifEmpty { HomeRowType.entries.map { HomeRow(it.id) } }
+                .withDefaults()
+                .toChoices()
+        }
+        rows.filterNot(HomeRowChoice::isHidden).forEach { row ->
             key(row.id) { HomeRowShelves(row.id, model, states, menu) }
         }
-        Movies("Popular movies", model.popular.movies, states, menu, model.libraryUrl(MediaKind.MOVIE))
-        Shows("Popular shows", model.popular.tvShows, states, menu, model.libraryUrl(MediaKind.TV))
         menu.Render()
     }
 }
-
-/** Of the library with more of [kind], null when there is none. */
-private fun HomeScreenModel.Loaded.libraryUrl(
-    kind: MediaKind,
-    sort: LibrarySort = LibrarySort.TITLE,
-): String? = libraries.firstOrNull { it.mediaKind == kind }?.let { "/library/${it.id}${LibraryQuery(sort).toAddressQuery()}" }
 
 @Composable
 private fun AllRowsHidden() {
@@ -134,36 +136,42 @@ private fun HomeRowShelves(
 ) {
     when (id) {
         HomeRowType.CONTINUE_WATCHING.id -> {
-            ContinueWatching(model.sections.filter(HomeSection::isWatching).flatMap(HomeSection::cards), states, menu)
+            val cards = model.sections.filter(HomeSection::isWatching).flatMap(HomeSection::cards)
+            // The top of the page shows it already.
+            val isOnlyFeatured = cards.singleOrNull()?.metadataId == model.featured?.metadataId
+            if (!isOnlyFeatured) ContinueWatching(cards, states, menu)
         }
 
         HomeRowType.WATCHLIST.id -> {
             Watchlist(model.watchlist, states, menu) { model.onChange(MediaCardAction.SetInWatchlist(it, false)) }
         }
 
-        HomeRowType.RECENTLY_ADDED_MOVIES.id -> {
-            val url = model.libraryUrl(MediaKind.MOVIE, LibrarySort.ADDED)
-            Movies("Recently added movies", model.recentlyAdded.movies, states, menu, url)
-        }
+        RECENTLY_ADDED_ROW -> {
+            val section = model.sections.firstOrNull { it.rowId == id } ?: return
+            val movies = model.recentlyAdded.movies.entries
+                .associateBy { (movie, _) -> movie.id }
+            val shows = model.recentlyAdded.tvShows.associateBy(TvShow::id)
+            val url = section.library?.let { "/library/${it.id}${LibraryQuery(LibrarySort.ADDED).toAddressQuery()}" }
+            MediaShelf(section.title, section.items, key = { it.id.value }, url) { item ->
+                when (item) {
+                    is HomeItem.Title -> {
+                        movies[item.id]?.let { (movie, link) -> MovieCard(movie, link?.id, states, menu) }
+                        shows[item.id]?.let { ShowCard(it, states, menu) }
+                    }
 
-        HomeRowType.RECENTLY_ADDED_TV.id -> {
-            val url = model.libraryUrl(MediaKind.TV, LibrarySort.ADDED)
-            Shows("Recently added shows", model.recentlyAdded.tvShows, states, menu, url)
-        }
+                    is HomeItem.Album -> {
+                        AlbumCard(item.album, menu)
+                    }
 
-        HomeRowType.RECENTLY_ADDED_MUSIC.id -> {
-            val albums = model.sections.flatMap(HomeSection::albums)
-            val url = model.libraryUrl(MediaKind.MUSIC, LibrarySort.ADDED)
-            MediaShelf("Recently added music", albums, key = { it.id.value }, url) { AlbumCard(it, menu) }
+                    is HomeItem.Read -> {
+                        BookCard(item.book, menu)
+                    }
+                }
+            }
         }
 
         HomeRowType.CONTINUE_READING.id -> {
             MediaShelf("Continue reading", model.booksOf(id), key = { it.id.value }) { BookCard(it, menu) }
-        }
-
-        HomeRowType.RECENTLY_ADDED_BOOKS.id -> {
-            val url = model.libraryUrl(MediaKind.BOOK, LibrarySort.ADDED)
-            MediaShelf("Recently added books", model.booksOf(id), key = { it.id.value }, url) { BookCard(it, menu) }
         }
 
         else -> {
@@ -256,19 +264,6 @@ private fun Watchlist(
 }
 
 @Composable
-private fun Movies(
-    title: String,
-    movies: Map<Movie, MediaLink?>,
-    states: WatchStates,
-    menu: ContextMenuState,
-    url: String?,
-) {
-    MediaShelf(title, movies.toList(), key = { it.first.id.value }, url) { (movie, link) ->
-        MovieCard(movie, link?.id, states, menu)
-    }
-}
-
-@Composable
 private fun MovieCard(
     movie: Movie,
     mediaLinkId: MediaLinkId?,
@@ -286,19 +281,6 @@ private fun MovieCard(
         onPlay = mediaLinkId?.let { { playerMediaLinkId.value = it } },
         menuItems = states.cardMenu(movie.id, movie.title) + menuItems,
     )
-}
-
-@Composable
-private fun Shows(
-    title: String,
-    shows: List<TvShow>,
-    states: WatchStates,
-    menu: ContextMenuState,
-    url: String?,
-) {
-    MediaShelf(title, shows, key = { it.id.value }, url) { show ->
-        ShowCard(show, states, menu)
-    }
 }
 
 @Composable

@@ -22,8 +22,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridItemScope
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
@@ -41,6 +43,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
@@ -55,12 +59,35 @@ import anystream.ui.components.Skeleton
 import anystream.ui.components.SkeletonGrid
 import anystream.ui.components.gridPadding
 import anystream.ui.media.WithLetters
+import anystream.ui.theme.Motion
 import anystream.ui.theme.Space
+import anystream.ui.util.prefersReducedMotion
+import anystream.ui.util.screenEndMargin
+import anystream.ui.util.screenMargin
 import anystream.ui.util.windowSize
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.launch
+
+/** Of text, larger ones would leave too few titles on the screen. */
+private const val MAX_CARD_SCALE = 1.6f
 
 /** More are loaded before this many cards are left to scroll to. */
 private const val PREFETCH_DISTANCE = 40
 
+/** Larger text needs wider cards, so there are fewer columns. */
+@Composable
+internal fun Dp.withTextSize(): Dp = this * LocalDensity.current.fontScale.coerceIn(1f, MAX_CARD_SCALE)
+
+/** [withTextSize], but at least two cards are next to each other. A single one would fill the screen of a small phone. */
+@Composable
+internal fun Dp.asCardWidth(): Dp {
+    val available = LocalWindowInfo.current.containerDpSize.width - screenMargin - screenEndMargin
+    // The grid rounds to whole pixels, so exactly half could be too wide.
+    return minOf(withTextSize(), (available - windowSize.cardSpacing) / 2 - 1.dp).coerceAtLeast(this)
+}
+
+/** @param minCardWidth with text of the usual size. */
 @Composable
 internal fun CoverGrid(
     modifier: Modifier = Modifier,
@@ -70,7 +97,7 @@ internal fun CoverGrid(
 ) {
     val size = windowSize
     LazyVerticalGrid(
-        columns = GridCells.Adaptive(minCardWidth),
+        columns = GridCells.Adaptive(minCardWidth.asCardWidth()),
         state = state,
         modifier = modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(size.cardSpacing + 4.dp),
@@ -82,8 +109,37 @@ internal fun CoverGrid(
 
 /** Where a [CoverGrid] is about to be, with [aspectRatio] of its pictures. */
 @Composable
-internal fun LoadingCovers(aspectRatio: Float = 1f) =
-    Skeleton { SkeletonGrid(aspectRatio = aspectRatio, minCardWidth = windowSize.posterWidth) }
+internal fun LoadingCovers(
+    aspectRatio: Float = 1f,
+    minCardWidth: Dp = windowSize.posterWidth,
+) = Skeleton { SkeletonGrid(aspectRatio = aspectRatio, minCardWidth = minCardWidth.asCardWidth()) }
+
+/** A card appears and moves to its new place gently when the titles change. */
+@Composable
+internal fun LazyGridItemScope.cardMotion(): Modifier {
+    if (prefersReducedMotion()) return Modifier
+    return Modifier.animateItem(fadeInSpec = Motion.enter(), placementSpec = Motion.enter(), fadeOutSpec = Motion.exit())
+}
+
+/** [cardMotion] for a list. */
+@Composable
+internal fun LazyItemScope.rowMotion(): Modifier {
+    if (prefersReducedMotion()) return Modifier
+    return Modifier.animateItem(fadeInSpec = null, placementSpec = Motion.enter(), fadeOutSpec = Motion.exit())
+}
+
+/** Scrolls up when the tab of this grid is selected again. */
+@Composable
+internal fun ScrollToTopEffect(
+    state: LazyGridState,
+    requests: Flow<Unit>,
+) {
+    val isReduced = prefersReducedMotion()
+    LaunchedEffect(state, requests, isReduced) {
+        // Touching the screen cancels the scrolling, but not listening for the next request.
+        requests.collect { launch { if (isReduced) state.scrollToItem(0) else state.animateScrollToItem(0) } }
+    }
+}
 
 /**
  * Loads more while scrolling to the end. Another [selection] starts at the top.
@@ -102,8 +158,10 @@ internal fun PagedGrid(
     letters: Map<String, Int> = emptyMap(),
     onJumpTo: (offset: Int) -> Unit = {},
     headerCount: Int = 0,
+    scrollToTopRequests: Flow<Unit> = emptyFlow(),
     items: LazyGridScope.() -> Unit,
 ) = WithLetters(selection, letters, onJumpTo, itemCount, paging, modifier, headerCount) { gridState, gridModifier ->
+    ScrollToTopEffect(gridState, scrollToTopRequests)
     val isNearEnd by remember(gridState) {
         derivedStateOf {
             val layout = gridState.layoutInfo
@@ -118,7 +176,7 @@ internal fun PagedGrid(
     CoverGrid(gridModifier, gridState, minCardWidth) {
         items()
         if (paging != Paging.COMPLETE) {
-            item(key = "paging", span = { GridItemSpan(maxLineSpan) }) {
+            item(key = "paging", contentType = "paging", span = { GridItemSpan(maxLineSpan) }) {
                 Column(
                     modifier = Modifier.fillMaxWidth().padding(Space.m),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -139,14 +197,14 @@ internal fun LazyGridScope.albumItems(
     albums: List<MusicAlbum>,
     onAlbumClick: (MetadataId) -> Unit,
     subtitle: (MusicAlbum) -> String? = MusicAlbum::artist,
-) = itemsIndexed(albums, key = { _, album -> album.id.value }) { index, album ->
-    AlbumCard(album, onAlbumClick, Modifier.animateItem(), isFirst = index == 0, subtitle = subtitle(album))
+) = itemsIndexed(albums, key = { _, album -> album.id.value }, contentType = { _, _ -> "card" }) { index, album ->
+    AlbumCard(album, onAlbumClick, cardMotion(), isFirst = index == 0, subtitle = subtitle(album))
 }
 
 internal fun LazyGridScope.artistItems(
     artists: List<MusicArtist>,
     onArtistClick: (MetadataId) -> Unit,
-) = itemsIndexed(artists, key = { _, artist -> artist.id.value }) { index, artist ->
+) = itemsIndexed(artists, key = { _, artist -> artist.id.value }, contentType = { _, _ -> "card" }) { index, artist ->
     PosterCard(
         title = artist.name,
         mediaId = artist.coverId ?: artist.id,
@@ -157,7 +215,7 @@ internal fun LazyGridScope.artistItems(
         width = Dp.Unspecified,
         isFirst = index == 0,
         subtitle = albumCountLabel(artist.albumCount),
-        modifier = Modifier.animateItem(),
+        modifier = cardMotion(),
     )
 }
 

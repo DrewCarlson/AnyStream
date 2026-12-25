@@ -17,6 +17,7 @@
  */
 package anystream.presentation.media
 
+import androidx.compose.runtime.Immutable
 import anystream.models.AudioTrack
 import anystream.models.BonusFile
 import anystream.models.CastCredit
@@ -94,6 +95,7 @@ data class RatingModel(
     val isTmdb: Boolean get() = source == TMDB
 }
 
+@Immutable
 data class PersonModel(
     val person: Person,
     /** The characters and jobs, empty when unknown. */

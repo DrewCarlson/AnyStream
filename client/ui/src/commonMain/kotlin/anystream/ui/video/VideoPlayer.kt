@@ -54,6 +54,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.rememberViewModelStoreOwner
@@ -103,6 +104,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.ZERO
@@ -335,6 +337,7 @@ internal fun PlayerScreen(
     var isFindingSubtitles by remember(mediaLinkId) { mutableStateOf(false) }
     var isChoosingChapter by remember(mediaLinkId) { mutableStateOf(false) }
     var dragged by remember { mutableStateOf<Float?>(null) }
+    val prompt = remember { PromptState() }
     val keySeek = remember(mediaLinkId) { KeySeek() }
     var tapSeek by remember(mediaLinkId) { mutableStateOf<TapSeek?>(null) }
     var pointerType by remember { mutableStateOf(PointerType.Unknown) }
@@ -344,7 +347,6 @@ internal fun PlayerScreen(
     val audioDelay by playerHandle.audioDelayFlow.collectAsState()
     val speed by playerHandle.speedFlow.collectAsState()
     val sleep by sleepTimer.state.collectAsState()
-    val cues by playerHandle.cuesFlow.collectAsState()
     val isPlaying by playerHandle.playWhenReadyFlow.collectAsState()
     val playerState by playerHandle.stateFlow.collectAsState()
     val duration by playerHandle.durationFlow.collectAsState()
@@ -364,7 +366,8 @@ internal fun PlayerScreen(
     // The position moves out of the picture without the buttons.
     var areButtonsVisible by remember { mutableStateOf(true) }
     if (controls != Controls.NONE) areButtonsVisible = controls == Controls.ALL
-    val scrubbed = dragged ?: keySeek.target?.takeIf { duration.isPositive() }?.let { (it / duration).toFloat() }
+    // Read as late as possible, it changes with every move of a finger.
+    val scrubbed = { dragged ?: keySeek.target?.takeIf { duration.isPositive() }?.let { (it / duration).toFloat() } }
 
     EnableFullscreen(isUserRequested = isFullscreen, areControlsVisible = controls == Controls.ALL)
 
@@ -373,18 +376,25 @@ internal fun PlayerScreen(
     }
 
     val currentOnInput by rememberUpdatedState(onInput)
-    LaunchedEffect(interactions) {
-        if (interactions > 0) currentOnInput()
+    LaunchedEffect(Unit) {
+        // Nothing has to be composed again for every move of the mouse.
+        snapshotFlow { interactions }.collect { if (it > 0) currentOnInput() }
     }
 
-    val isScrubbing = scrubbed != null
-    LaunchedEffect(requestedControls, isPlaying, hasEnded, isScrubbing, hasPanel, interactions) {
-        if (isScrubbing || hasPanel) return@LaunchedEffect
-        if (requestedControls == Controls.POSITION) {
-            delay(POSITION_VISIBILITY)
-            requestedControls = Controls.NONE
-        } else if (requestedControls == Controls.ALL && isPlaying && !hasEnded) {
-            delay(PLAYER_CONTROLS_VISIBILITY)
+    val isScrubbing by remember(keySeek) { derivedStateOf { dragged != null || keySeek.target != null } }
+    LaunchedEffect(requestedControls, isPlaying, hasEnded, isScrubbing, hasPanel, prompt.isHovered) {
+        val time = when {
+            // Its buttons would move away from the mouse.
+            isScrubbing || hasPanel || prompt.isHovered -> return@LaunchedEffect
+
+            requestedControls == Controls.POSITION -> POSITION_VISIBILITY
+
+            requestedControls == Controls.ALL && isPlaying && !hasEnded -> PLAYER_CONTROLS_VISIBILITY
+
+            else -> return@LaunchedEffect
+        }
+        snapshotFlow { interactions }.collectLatest {
+            delay(time)
             requestedControls = Controls.NONE
         }
     }
@@ -415,6 +425,10 @@ internal fun PlayerScreen(
     LaunchedEffect(controls) {
         // They still have it while they move out of the picture.
         if (controls != Controls.ALL && focus.isInControls) pictureFocus.requestFocus()
+    }
+    LaunchedEffect(prompt.isShown) {
+        // Its buttons still have it while they fade out.
+        if (!prompt.isShown && focus.isInPrompt) pictureFocus.requestFocus()
     }
     LaunchedEffect(isPlayFocusRequested, controls) {
         if (isPlayFocusRequested && controls == Controls.ALL) {
@@ -582,7 +596,10 @@ internal fun PlayerScreen(
                     hasPanel || (isUpNext && !isSpaceOnPicture) -> PlayerFocus.PANEL
 
                     // The arrows reach everything around the button, too.
-                    controls == Controls.ALL && focus.isInPrompt -> PlayerFocus.CONTROLS
+                    controls == Controls.ALL && focus.isInPrompt && !prompt.hasTakenFocus -> PlayerFocus.CONTROLS
+
+                    // They lead to the other button.
+                    intro?.hasMore == true && focus.isInPrompt && event.key.isSideways -> PlayerFocus.CONTROLS
 
                     else -> focus.current
                 }
@@ -642,13 +659,16 @@ internal fun PlayerScreen(
         Box(Modifier.shrinksTo(smallPicture, isSmall = isUpNext)) { picture() }
 
         var controlsHeight by remember { mutableStateOf(0.dp) }
+        // It shows the controls on its way to the buttons on the picture, which must not move away from it.
+        val hasMouse = composePlatform == ComposePlatform.DESKTOP && !isTelevision
         if (!isUpNext) {
-            Subtitles(cues = cues, bottomInset = if (controls == Controls.NONE) 0.dp else controlsHeight, look = subtitleLook)
+            val inset = maxOf(if (controls == Controls.NONE) 0.dp else controlsHeight, prompt.height)
+            PlayerSubtitles(playerHandle, inset, subtitleLook)
         }
 
         errorMessage?.takeUnless { isChoosingTracks || isInPictureInPicture }?.let { message ->
             val retryFocus = remember { FocusRequester() }
-            PlayerPanel(message, Modifier.initialFocus(retryFocus, isWanted = usesKeys)) {
+            PlayerPanel(message, Modifier.fadesIn().initialFocus(retryFocus, isWanted = usesKeys)) {
                 Button(
                     onClick = playerHandle::retry,
                     modifier = Modifier.focusRequester(retryFocus).focusBorder(ButtonDefaults.shape),
@@ -668,40 +688,6 @@ internal fun PlayerScreen(
                     Text(CLOSE_PLAYER, color = Color.White)
                 }
             }
-        }
-
-        key(mediaLinkId, nextOffer) {
-            PlayerPrompt(
-                playerHandle = playerHandle,
-                mediaLinkId = mediaLinkId,
-                next = episodes.next,
-                nextOffer = nextOffer,
-                isUpNextShown = isUpNext,
-                startsNext = sleep?.time != SleepTime.END,
-                // No panel is shown there, and it must not keep the next episode from starting.
-                isBlocked = hasPanel && !isInPictureInPicture,
-                isInPictureInPicture = isInPictureInPicture,
-                areControlsVisible = controls == Controls.ALL,
-                isTelevision = isTelevision,
-                skipMode = skipMode,
-                focus = focus,
-                onSkip = {
-                    keySeek.take()
-                    playerHandle.seekByUser(it)
-                },
-                onPlayNext = { episodes.next?.let { onStartNext(it.mediaLinkId) } },
-                modifier = Modifier.align(Alignment.BottomEnd).padding(bottom = controlsHeight),
-            )
-        }
-
-        if (intro != null && !hasPanel && !isInPictureInPicture) {
-            CinemaSkipButtons(
-                intro = intro,
-                isTelevision = isTelevision,
-                takesFocus = isTelevision && controls != Controls.ALL,
-                focus = focus,
-                modifier = Modifier.align(Alignment.BottomEnd).padding(bottom = controlsHeight),
-            )
         }
 
         if (isUpNext) {
@@ -768,6 +754,39 @@ internal fun PlayerScreen(
             modifier = Modifier.align(Alignment.TopCenter),
         )
 
+        // Below the controls, so that the preview of the position is in front of its buttons.
+        key(mediaLinkId, nextOffer) {
+            PlayerPrompt(
+                playerHandle = playerHandle,
+                mediaLinkId = mediaLinkId,
+                next = episodes.next,
+                nextOffer = nextOffer,
+                isUpNextShown = isUpNext,
+                startsNext = sleep?.time != SleepTime.END,
+                // No panel is shown there, and it must not keep the next episode from starting.
+                isBlocked = hasPanel && !isInPictureInPicture,
+                isInPictureInPicture = isInPictureInPicture,
+                areControlsVisible = controls == Controls.ALL,
+                controlsHeight = controlsHeight.takeIf { controls != Controls.NONE || hasMouse },
+                isTelevision = isTelevision,
+                usesKeys = usesKeys,
+                skipMode = skipMode,
+                focus = focus,
+                state = prompt,
+                onSkip = { position, isByUser ->
+                    keySeek.take()
+                    playerHandle.seekByUser(position)
+                    // Shows for a moment where the video goes on.
+                    if (isByUser && requestedControls == Controls.NONE) requestedControls = Controls.POSITION
+                },
+                onStartNext = { episodes.next?.let { onStartNext(it.mediaLinkId) } },
+                onPlayNext = { episodes.next?.let { onPlayEpisode(it.mediaLinkId) } },
+                modifier = Modifier.align(Alignment.BottomEnd),
+                intro = intro,
+                insets = insets,
+            )
+        }
+
         val density = LocalDensity.current
         PlayerBottomBar(
             playerHandle = playerHandle,
@@ -778,6 +797,7 @@ internal fun PlayerScreen(
             isTelevision = isTelevision,
             scrubbed = scrubbed,
             focus = focus,
+            prompt = prompt,
             playFocus = playFocus,
             onScrub = {
                 keySeek.take()
@@ -855,6 +875,17 @@ internal fun PlayerScreen(
             )
         }
     }
+}
+
+/** On its own, because it changes with every line. */
+@Composable
+private fun PlayerSubtitles(
+    playerHandle: PlayerHandle,
+    bottomInset: Dp,
+    look: SubtitleLook,
+) {
+    val cues by playerHandle.cuesFlow.collectAsState()
+    Subtitles(cues = cues, bottomInset = bottomInset, look = look)
 }
 
 private val PlayerHandle.State.isActive: Boolean

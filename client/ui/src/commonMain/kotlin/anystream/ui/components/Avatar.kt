@@ -33,7 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import anystream.models.UserPublic
 
-/** The first letter of the name, which has to be next to it. */
+/** The first letter of the name, which has to be next to it. Gray unless the user chose a color, as red means selected. */
 @Composable
 internal fun Avatar(
     user: UserPublic?,
@@ -45,7 +45,7 @@ internal fun Avatar(
     Box(
         modifier = modifier
             .size(size)
-            .background(color ?: MaterialTheme.colorScheme.primary, CircleShape)
+            .background(color ?: MaterialTheme.colorScheme.surfaceContainerHighest, CircleShape)
             .clearAndSetSemantics {},
         contentAlignment = Alignment.Center,
     ) {

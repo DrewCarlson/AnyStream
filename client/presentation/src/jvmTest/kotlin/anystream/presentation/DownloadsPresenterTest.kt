@@ -139,6 +139,8 @@ private class FakeTransfers : DownloadTransfers {
 
     override fun start(key: DownloadKey) = states.update { it.orEmpty() + (key to TransferState(DownloadStatus.Running, .345f)) }
 
+    fun progress(progress: Float) = states.update { states -> states?.mapValues { TransferState(DownloadStatus.Running, progress) } }
+
     fun complete() = states.update { states -> states?.mapValues { TransferState(DownloadStatus.Complete, 1f) } }
 
     override fun remove(key: DownloadKey) = states.update { it.orEmpty() - key }
@@ -228,6 +230,23 @@ class DownloadsPresenterTest :
             }
         }
 
+        test("progress that can't be seen doesn't change the page") {
+            val fixture = Fixture()
+            val presenter = fixture.title()
+            val props = MediaScreenProps(MetadataId("id"), fixture.server.changes())
+            present({ presenter.model(props) }) { models ->
+                models.awaitModel<MediaScreenModel.Loaded> { it.download?.label == "Download" }.download!!.onClick()
+                models.awaitModel<MediaScreenModel.Loaded> { it.download?.label == "Downloading 34%" }
+                delay(1.seconds)
+                val shown = models.value
+                fixture.transfers.progress(.348f)
+                delay(1.seconds)
+                (models.value === shown) shouldBe true
+                fixture.transfers.progress(.355f)
+                models.awaitModel<MediaScreenModel.Loaded> { it.download?.label == "Downloading 35%" }
+            }
+        }
+
         test("the episodes of a season tell which ones are on the device") {
             val fixture = Fixture()
             fixture.server.bodies["/api/media/s1"] = { json.encodeToString<MediaLookupResponse>(seasonResponse(1)) }
@@ -244,10 +263,6 @@ class DownloadsPresenterTest :
             val title = fixture.title(downloads = null)
             present({ title.model(MediaScreenProps(MetadataId("id"), fixture.server.changes())) }) { models ->
                 models.awaitModel<MediaScreenModel.Loaded> { it.play != null }.download.shouldBeNull()
-            }
-            val profile = ProfileScreenPresenter(fixture.client, SignOut(fixture.client))
-            present({ profile.model(ProfileScreenProps({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})) }) { models ->
-                models.awaitModel<ProfileScreenModel>().onDownloadsClicked.shouldBeNull()
             }
         }
 
@@ -322,7 +337,7 @@ class DownloadsPresenterTest :
             val fixture = Fixture()
             fixture.download()
             val presenter = ProfileScreenPresenter(fixture.client, SignOut(fixture.client, fixture.downloads), fixture.downloads)
-            present({ presenter.model(ProfileScreenProps({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})) }) { models ->
+            present({ presenter.model(ProfileScreenProps({}, {}, {}, {}, {}, {}, {}, {})) }) { models ->
                 models.awaitModel<ProfileScreenModel> { it.downloadCount == 1 }.onLogoutClicked()
                 fixture.awaitSignedOut()
             }
@@ -339,7 +354,7 @@ class DownloadsPresenterTest :
             fixture.server.bodies["/api/stream/progress"] = { answer.await() }
             val presenter = ProfileScreenPresenter(fixture.client, SignOut(fixture.client, fixture.downloads), fixture.downloads)
             var isOpen by mutableStateOf(true)
-            present({ if (isOpen) presenter.model(ProfileScreenProps({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})) else Unit }) { models ->
+            present({ if (isOpen) presenter.model(ProfileScreenProps({}, {}, {}, {}, {}, {}, {}, {})) else Unit }) { models ->
                 models.awaitModel<ProfileScreenModel> { it.downloadCount == 1 }.onLogoutClicked()
                 models.awaitModel<ProfileScreenModel> { it.isLoggingOut }
                 isOpen = false

@@ -20,16 +20,13 @@ package anystream.ui.profile
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -38,7 +35,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.focus.FocusRequester
@@ -51,7 +47,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.unit.dp
 import anystream.presentation.account.AccountScreenModel
 import anystream.presentation.account.details
 import anystream.presentation.account.title
@@ -59,6 +54,7 @@ import anystream.ui.components.PrimaryButton
 import anystream.ui.login.OutlineTextField
 import anystream.ui.settings.ActionRow
 import anystream.ui.settings.ExpandableRow
+import anystream.ui.settings.InfoRow
 import anystream.ui.settings.LoadingRows
 import anystream.ui.settings.RetryMessage
 import anystream.ui.settings.SettingsGroup
@@ -68,7 +64,6 @@ import anystream.ui.settings.ToggleRow
 import anystream.ui.theme.Space
 import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.keepsFocus
-import anystream.ui.util.scrollsWithKeys
 import kotlin.time.Clock
 
 @Composable
@@ -77,14 +72,14 @@ internal fun AccountScreen(
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    SettingsScreen("Account", onBackClick, modifier.imePadding()) {
+    SettingsScreen("Account and devices", onBackClick, modifier.imePadding()) {
         if (model.hasPassword || model.twoStep.state != null) {
             SettingsGroup("Sign-in") {
                 if (model.hasPassword) PasswordRows(model)
                 TwoStepRows(model.twoStep)
             }
         }
-        SettingsGroup("Your devices") { DeviceRows(model) }
+        SettingsGroup("Devices") { DeviceRows(model) }
         ScrobblingGroup(model.scrobbling)
         if (!model.apiKeys.isNullOrEmpty() || model.hasFailedToRevoke) {
             SettingsGroup("API keys", description = "Let other apps use your account. Create new keys in the web app.") {
@@ -131,22 +126,7 @@ private fun AccessRow(
     onRemove: (() -> Unit)?,
     isFirst: Boolean = false,
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .heightIn(min = 56.dp)
-            .padding(start = Space.m, end = Space.xxs, top = Space.xs, bottom = Space.xs),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(Space.xs),
-    ) {
-        Column(modifier = Modifier.weight(1f).scrollsWithKeys(isFirst).semantics(mergeDescendants = true) {}) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            Text(
-                text = details,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+    InfoRow(title, listOf(details), isFirst = isFirst) {
         if (onRemove != null) {
             TextButton(
                 onClick = onRemove,

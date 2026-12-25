@@ -107,6 +107,7 @@ internal fun ChaptersPanel(
         Box(Modifier.matchParentSize().pointerInput(Unit) { detectTapGestures { onClose() } })
         Column(
             Modifier
+                .fadesIn()
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .padding(Space.m)
                 .widthIn(max = 480.dp)
@@ -120,7 +121,7 @@ internal fun ChaptersPanel(
                 modifier = Modifier.fillMaxWidth().heightIn(min = PLAYER_BUTTON_SIZE),
             ) {
                 if (!takesFocus) {
-                    PlayerButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back to playback options", onClick = onClose, iconSize = 24.dp)
+                    PlayerButton(Icons.AutoMirrored.Rounded.ArrowBack, "Back to playback options", onClick = onClose)
                 }
                 MenuTitle(CHAPTERS)
             }

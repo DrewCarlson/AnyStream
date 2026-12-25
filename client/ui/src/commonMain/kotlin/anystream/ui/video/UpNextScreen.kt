@@ -18,7 +18,7 @@
 package anystream.ui.video
 
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.snap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -84,15 +84,16 @@ import anystream.presentation.player.PlayNext
 import anystream.presentation.player.STILL_WATCHING
 import anystream.ui.components.WatchingCard
 import anystream.ui.theme.Corners
+import anystream.ui.theme.Motion
 import anystream.ui.theme.Space
 import anystream.ui.util.FocusRings
 import anystream.ui.util.FocusedInPlace
+import anystream.ui.util.prefersReducedMotion
 import kotlin.math.roundToInt
 
 internal const val KEEP_WATCHING = "Keep watching"
 
 private const val PICTURE_RATIO = 16f / 9f
-private const val SHRINK_MILLIS = 350
 private val PICTURE_SHAPE = Corners.medium
 
 /**
@@ -125,7 +126,11 @@ internal fun UpNextScreen(
     CompositionLocalProvider(LocalContentColor provides Color.White) {
         BoxWithConstraints(
             // Taps next to the buttons do nothing.
-            modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures {} }.initialFocus(firstFocus, isWanted = takesFocus),
+            modifier
+                .fillMaxSize()
+                .fadesIn()
+                .pointerInput(Unit) { detectTapGestures {} }
+                .initialFocus(firstFocus, isWanted = takesFocus),
         ) {
             val isNarrow = maxWidth < 600.dp
             val isLow = maxHeight < 480.dp
@@ -287,7 +292,10 @@ internal fun Modifier.shrinksTo(
     small: Rect?,
     isSmall: Boolean,
 ): Modifier {
-    val share = animateFloatAsState(if (isSmall && small != null) 1f else 0f, tween(SHRINK_MILLIS))
+    val share = animateFloatAsState(
+        targetValue = if (isSmall && small != null) 1f else 0f,
+        animationSpec = if (prefersReducedMotion()) snap() else Motion.enter(Motion.SCREEN),
+    )
     return layout { measurable, constraints ->
         val full = Rect(Offset.Zero, Size(constraints.maxWidth.toFloat(), constraints.maxHeight.toFloat()))
         val bounds = lerp(full, small ?: full, share.value)

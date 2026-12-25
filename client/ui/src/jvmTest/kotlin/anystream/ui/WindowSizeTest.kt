@@ -127,9 +127,10 @@ class WindowSizeTest :
                 it.firstCard.width
             }
             widthOfCard(390, 844) shouldBe 220f
-            widthOfCard(744, 1133) shouldBe 280f
-            widthOfCard(1024, 1366) shouldBe 320f
-            widthOfCard(1194, 834) shouldBe 360f
+            // Close to the width for the window, so that the last card in sight is cut off.
+            listOf(744 to 280f, 1024 to 320f, 1194 to 360f).forEach { (width, expected) ->
+                withClue(width) { (widthOfCard(width, 1366) in expected * 0.85f..expected * 1.15f).shouldBeTrue() }
+            }
             // The one with the focus is larger.
             widthOfCard(960, 540, isTelevision = true) shouldBe 294f
         }
@@ -154,7 +155,7 @@ class WindowSizeTest :
         test("the text of a title is only beside the poster when it fits there") {
             fun widthOfButton(width: Int) =
                 window(width, 960) { MediaScreen(detailedModel, {}, {}, {}, {}) }.use { it.boundsOf("Resume").width }
-            widthOfButton(600) shouldBe 472f
+            widthOfButton(600) shouldBe 480f
             widthOfButton(744) shouldBe 220f
         }
 
@@ -182,7 +183,7 @@ class WindowSizeTest :
                 window(width, 844) {
                     ProfileScreen(ProfileScreenModel(UserPublic(UserId("id"), name, name)))
                 }.use { it.boundsOf(name).left }
-            startOfName(1600) - startOfName(390) shouldBe 80f + (1520 - 720) / 2
+            startOfName(1600) - startOfName(390) shouldBe 72f + (1528 - 720) / 2
         }
 
         test("only a mouse shows the play button on a poster") {

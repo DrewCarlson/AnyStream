@@ -62,18 +62,19 @@ import anystream.ui.components.MenuAction
 import anystream.ui.components.MenuGroup
 import anystream.ui.components.MessageBar
 import anystream.ui.components.OverflowMenu
+import anystream.ui.components.POSTER_ASPECT_RATIO
 import anystream.ui.components.ScreenHeader
-import anystream.ui.components.Skeleton
-import anystream.ui.components.SkeletonGrid
 import anystream.ui.generated.resources.Res
 import anystream.ui.generated.resources.ic_play
 import anystream.ui.home.menuAction
 import anystream.ui.media.ExpandableText
 import anystream.ui.media.MediaItemGrid
+import anystream.ui.music.LoadingCovers
 import anystream.ui.theme.Space
 import anystream.ui.util.LocalImageProvider
 import anystream.ui.util.focusHighlight
 import anystream.ui.util.navigationBarHeight
+import anystream.ui.util.windowSize
 import coil3.compose.AsyncImage
 import org.jetbrains.compose.resources.painterResource
 
@@ -96,7 +97,7 @@ fun CollectionScreen(
                 if (loaded != null) CollectionOptions(loaded)
             }
             when (model) {
-                CollectionScreenModel.Loading -> Skeleton { SkeletonGrid() }
+                CollectionScreenModel.Loading -> LoadingCovers(POSTER_ASPECT_RATIO, windowSize.minGridPosterWidth)
 
                 CollectionScreenModel.NotFound -> EmptyState(
                     message = "This collection doesn't exist anymore.",

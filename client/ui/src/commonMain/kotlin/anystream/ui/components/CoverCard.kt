@@ -18,6 +18,7 @@
 package anystream.ui.components
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,8 +30,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -68,14 +69,15 @@ internal fun CoverCard(
     isFirst: Boolean = false,
     emptyIcon: ImageVector = Icons.Rounded.VideoLibrary,
 ) {
+    val interactions = remember { MutableInteractionSource() }
     Column(modifier.width(width), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .focusHighlight(isFirst)
-                .clip(Corners.small)
+                .pressScale(interactions, Corners.small)
                 .clickable(
-                    interactionSource = null,
+                    interactionSource = interactions,
                     indication = ripple(focusRingShape = Corners.small),
                     onClickLabel = onClickLabel,
                     role = Role.Button,
@@ -94,6 +96,7 @@ internal fun CoverCard(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }

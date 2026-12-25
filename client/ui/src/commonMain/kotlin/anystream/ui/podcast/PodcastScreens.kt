@@ -21,12 +21,10 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.itemsIndexed
@@ -89,9 +87,10 @@ import anystream.ui.login.OutlineTextField
 import anystream.ui.music.Cover
 import anystream.ui.music.CoverGrid
 import anystream.ui.music.CoverHeader
+import anystream.ui.music.CoverPage
 import anystream.ui.music.EmptyCover
 import anystream.ui.music.LoadingCovers
-import anystream.ui.music.MusicDetails
+import anystream.ui.music.cardMotion
 import anystream.ui.theme.Corners
 import anystream.ui.theme.Space
 import anystream.ui.util.arrowKeys
@@ -150,7 +149,7 @@ private fun PodcastGrid(
         return
     }
     CoverGrid {
-        itemsIndexed(content.podcasts, key = { _, podcast -> podcast.id.value }) { index, podcast ->
+        itemsIndexed(content.podcasts, key = { _, podcast -> podcast.id.value }, contentType = { _, _ -> "card" }) { index, podcast ->
             PosterCard(
                 title = podcast.title,
                 mediaId = podcast.id,
@@ -161,7 +160,7 @@ private fun PodcastGrid(
                 width = Dp.Unspecified,
                 isFirst = index == 0,
                 subtitle = podcast.subtitle,
-                modifier = Modifier.animateItem(),
+                modifier = cardMotion(),
             )
         }
         if (content.nextEpisodes.isNotEmpty()) {
@@ -172,7 +171,12 @@ private fun PodcastGrid(
                     modifier = Modifier.padding(top = Space.m).semantics { heading() },
                 )
             }
-            items(content.nextEpisodes, key = { it.id.value }, span = { GridItemSpan(maxLineSpan) }) { episode ->
+            items(
+                items = content.nextEpisodes,
+                key = { it.id.value },
+                span = { GridItemSpan(maxLineSpan) },
+                contentType = { "episode" },
+            ) { episode ->
                 EpisodeRow(episode, showsPodcast = true, onClick = { onEpisodeClick(episode.id) }, onPlay = { onPlay(episode.id) })
             }
         }
@@ -230,25 +234,21 @@ internal fun PodcastScreen(
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) = Box(modifier) {
-    MusicDetails(model.state, "podcast", onBackClick) { content ->
-        ReloadAfterPlaying(content.episodes.any { it.id == playingId }, model.onPlayed)
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = Space.l + navigationBarHeight()),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            item(key = "podcast") { PodcastHeader(content, model.onUnsubscribe) }
-            itemsIndexed(content.episodes, key = { _, episode -> episode.id.value }) { index, episode ->
-                EpisodeRow(
-                    episode = episode,
-                    showsPodcast = false,
-                    onClick = { onEpisodeClick(episode.id) },
-                    onPlay = { onPlay(episode.id) },
-                    isFirst = index == 0,
-                    // The player would store its own position again.
-                    onPlayedChange = { isPlayed: Boolean -> model.onPlayedChange(episode.id, isPlayed) }.takeIf { episode.id != playingId },
-                )
-            }
+    (model.state as? MusicState.Loaded)?.let { state ->
+        ReloadAfterPlaying(state.content.episodes.any { it.id == playingId }, model.onPlayed)
+    }
+    CoverPage(model.state, "podcast", title = { it.podcast.title }, onBackClick = onBackClick) { content ->
+        item(key = "podcast", contentType = "header") { PodcastHeader(content, model.onUnsubscribe) }
+        itemsIndexed(content.episodes, key = { _, episode -> episode.id.value }, contentType = { _, _ -> "episode" }) { index, episode ->
+            EpisodeRow(
+                episode = episode,
+                showsPodcast = false,
+                onClick = { onEpisodeClick(episode.id) },
+                onPlay = { onPlay(episode.id) },
+                isFirst = index == 0,
+                // The player would store its own position again.
+                onPlayedChange = { isPlayed: Boolean -> model.onPlayedChange(episode.id, isPlayed) }.takeIf { episode.id != playingId },
+            )
         }
     }
     MessageBar(model.message, model.onMessageShown, Modifier.align(Alignment.BottomCenter).padding(bottom = navigationBarHeight()))

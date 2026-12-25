@@ -62,11 +62,11 @@ import anystream.ui.components.MessageBar
 import anystream.ui.components.RoundIconButton
 import anystream.ui.components.ScreenHeader
 import anystream.ui.components.SheetTitle
-import anystream.ui.components.Skeleton
-import anystream.ui.components.SkeletonGrid
 import anystream.ui.components.minCoverCardWidth
 import anystream.ui.login.OutlineTextField
 import anystream.ui.music.CoverGrid
+import anystream.ui.music.LoadingCovers
+import anystream.ui.music.cardMotion
 import anystream.ui.theme.Space
 import anystream.ui.util.arrowKeys
 import anystream.ui.util.navigationBarHeight
@@ -91,7 +91,7 @@ fun PlaylistsScreen(
                 }
             }
             when (model) {
-                PlaylistsScreenModel.Loading -> Skeleton { SkeletonGrid(aspectRatio = 16f / 9f, minCardWidth = minCoverCardWidth) }
+                PlaylistsScreenModel.Loading -> LoadingCovers(aspectRatio = 16f / 9f, minCardWidth = minCoverCardWidth)
                 is PlaylistsScreenModel.LoadingFailed -> ErrorState(model.message, model.onRetry)
                 is PlaylistsScreenModel.Loaded -> PlaylistGrid(model.playlists, emptyMessage, onPlaylistClick) { isCreating = true }
             }
@@ -124,7 +124,7 @@ private fun PlaylistGrid(
         return
     }
     CoverGrid(minCardWidth = minCoverCardWidth) {
-        itemsIndexed(playlists, key = { _, playlist -> playlist.id.value }) { index, playlist ->
+        itemsIndexed(playlists, key = { _, playlist -> playlist.id.value }, contentType = { _, _ -> "card" }) { index, playlist ->
             CoverCard(
                 title = playlist.name,
                 subtitle = listOfNotNull(playlist.sizeText, playlist.sharingLabel).joinToString(" · "),
@@ -133,7 +133,7 @@ private fun PlaylistGrid(
                 onClickLabel = "Open playlist",
                 isFirst = index == 0,
                 emptyIcon = Icons.AutoMirrored.Rounded.PlaylistPlay,
-                modifier = Modifier.animateItem(),
+                modifier = cardMotion(),
             )
         }
     }

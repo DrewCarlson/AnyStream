@@ -274,6 +274,10 @@ private fun ContentContainer(appGraph: JsAppGraph) {
                 }
                 noMatch { redirect("/home") }
             }
+            route("libraries") {
+                // The navigation has all of them.
+                noMatch { redirect("/home") }
+            }
             route("collections") {
                 isWebExclusiveRoute = false
                 string { id -> currentRoute = Routes.Collection(CollectionId(id)) }

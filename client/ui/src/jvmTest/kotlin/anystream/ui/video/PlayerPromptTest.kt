@@ -23,6 +23,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ImageComposeScene
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -81,11 +82,15 @@ private class Prompt(
                     isBlocked = isBlocked,
                     isInPictureInPicture = isInPictureInPicture,
                     areControlsVisible = true,
+                    controlsHeight = 100.dp,
                     isTelevision = false,
+                    usesKeys = false,
                     skipMode = SkipMode.BUTTON,
                     focus = PlayerFocusState(),
-                    onSkip = playerHandle::seekByUser,
-                    onPlayNext = { starts += 1 },
+                    state = PromptState(),
+                    onSkip = { position, _ -> playerHandle.seekByUser(position) },
+                    onStartNext = { starts += 1 },
+                    onPlayNext = {},
                     modifier = Modifier.align(Alignment.BottomEnd),
                 )
             }

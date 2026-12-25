@@ -36,6 +36,7 @@ import anystream.presentation.server.ServerFilesKind
 import anystream.presentation.server.ServerFilesRow
 import anystream.presentation.server.ServerScreenModel
 import anystream.ui.components.DeleteDialog
+import anystream.ui.settings.InfoRow
 import anystream.ui.settings.LoadingRows
 import anystream.ui.settings.RetryMessage
 import anystream.ui.settings.SettingsGroup
@@ -53,7 +54,7 @@ internal fun StorageSummaryRows(
         SettingsGroup("Disks") {
             if (summary == null && !model.hasFailed) LoadingRows(count = 2)
             summary?.disks.orEmpty().forEachIndexed { index, disk ->
-                ServerRow(disk.title, disk.details, problem = disk.problem, isFirst = index == 0)
+                InfoRow(disk.title, disk.details, problem = disk.problem, isFirst = index == 0)
                 disk.usedShare?.let { ShareBar(it) }
             }
             if (model.hasFailed) RetryMessage("Couldn't load the storage details.", model.onRetry, isFirst = summary == null)
@@ -61,7 +62,7 @@ internal fun StorageSummaryRows(
         if (summary != null) {
             SettingsGroup("Libraries", description = "Sizes are from the last scan.") {
                 summary.libraries.forEach { library ->
-                    ServerRow(library.name, listOf(library.details))
+                    InfoRow(library.name, listOf(library.details))
                     ShareBar(library.share)
                 }
                 if (summary.libraries.isEmpty()) SettingsMessage("No libraries", Modifier.padding(vertical = Space.xs))
@@ -93,7 +94,7 @@ private fun ServerFiles(
     var deleted by remember { mutableStateOf<ServerFilesKind?>(null) }
     SettingsGroup("Generated files", description = "Deleting these doesn't affect your media files.") {
         rows.forEach { row ->
-            ServerRow(row.kind.title, row.details) {
+            InfoRow(row.kind.title, row.details) {
                 if (row.canDelete) {
                     TextButton(
                         onClick = { deleted = row.kind },

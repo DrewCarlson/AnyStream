@@ -17,6 +17,7 @@
  */
 package anystream.presentation.media
 
+import androidx.compose.runtime.Immutable
 import anystream.models.Episode
 import anystream.models.MediaItem
 import anystream.models.MediaLink
@@ -42,6 +43,7 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 
 /** A movie, show, episode or started audiobook in a row, grid or list. */
+@Immutable
 data class MediaCardModel(
     val metadataId: MetadataId,
     val title: String,

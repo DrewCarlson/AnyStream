@@ -27,15 +27,15 @@ data class ProfileScreenModel(
     /** How many are deleted when the user signs out. */
     val downloadCount: Int = 0,
     val isLoggingOut: Boolean = false,
-    /** Null when this platform can't download. */
-    val onDownloadsClicked: (() -> Unit)? = null,
     val onAccountClicked: () -> Unit = {},
-    val onHistoryClicked: () -> Unit = {},
     /** How many the user hasn't seen, null when the server doesn't know new episodes. */
     val newEpisodesCount: Int? = null,
     val onNewEpisodesClicked: () -> Unit = {},
+    /** Null for users who can't change anything there. */
+    val onServerClicked: (() -> Unit)? = null,
+    /** What users have reported and nobody answered, 0 for those who can't do that either. */
+    val openProblemCount: Int = 0,
     val onProblemReportsClicked: () -> Unit = {},
-    val onPlaylistsClicked: () -> Unit = {},
     val onHomeSettingsClicked: () -> Unit = {},
     val onPlaybackSettingsClicked: () -> Unit = {},
     val onSubtitleSettingsClicked: () -> Unit = {},

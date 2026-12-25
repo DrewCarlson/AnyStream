@@ -17,21 +17,32 @@
  */
 package anystream.ui.components
 
-import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.*
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import anystream.ui.theme.Motion
+import anystream.ui.theme.Space
+import anystream.ui.util.prefersReducedMotion
 
 @Composable
 internal fun PrimaryButton(
@@ -46,7 +57,7 @@ internal fun PrimaryButton(
         // Disabled it would lose the focus.
         onClick = { if (!isLoading) onClick() },
         shape = CircleShape,
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 18.dp),
+        contentPadding = PaddingValues(horizontal = Space.l, vertical = Space.m),
         enabled = enabled,
         colors = ButtonDefaults.buttonColors(
             contentColor = MaterialTheme.colorScheme.onBackground,
@@ -54,28 +65,29 @@ internal fun PrimaryButton(
         ),
         modifier = modifier.semantics { if (isLoading) disabled() },
     ) {
-        AnimatedContent(targetState = isLoading) { targetState ->
-            when (targetState) {
-                true -> {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(20.dp),
-                        color = MaterialTheme.colorScheme.onBackground,
-                        strokeWidth = 1.dp,
-                    )
-                }
-
-                false -> {
-                    leftIcon?.let { icon ->
-                        icon()
-                        Spacer(Modifier.width(8.dp))
-                    }
-                    Text(
-                        text = text,
-                        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Bold),
-                        letterSpacing = 0.2.sp,
-                        textAlign = TextAlign.Center,
-                    )
-                }
+        val textAlpha = animateFloatAsState(if (isLoading) 0f else 1f, if (prefersReducedMotion()) snap() else Motion.enter())
+        // The text keeps its place, so the button keeps its size.
+        Box(contentAlignment = Alignment.Center) {
+            Row(
+                modifier = Modifier.graphicsLayer { alpha = textAlpha.value },
+                horizontalArrangement = Arrangement.spacedBy(Space.xs),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                leftIcon?.invoke()
+                Text(
+                    text = text,
+                    style = MaterialTheme.typography.bodyLarge,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.2.sp,
+                    textAlign = TextAlign.Center,
+                )
+            }
+            if (isLoading) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(20.dp),
+                    color = MaterialTheme.colorScheme.onBackground,
+                    strokeWidth = 2.dp,
+                )
             }
         }
     }

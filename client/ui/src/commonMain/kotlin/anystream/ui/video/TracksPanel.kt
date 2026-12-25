@@ -196,7 +196,11 @@ internal fun TracksPanel(
         }
         Column(
             // Taps between the tracks don't close it.
-            modifier = panel.pointerInput(Unit) { detectTapGestures {} }.padding(Space.xs),
+            modifier = Modifier
+                .fadesIn()
+                .then(panel)
+                .pointerInput(Unit) { detectTapGestures {} }
+                .padding(Space.xs),
         ) {
             PanelHeader(onClose.takeUnless { takesFocus })
             if (tracks.audio.size > 1 || tracks.subtitles.isNotEmpty()) {
@@ -250,7 +254,7 @@ private fun PanelHeader(onClose: (() -> Unit)?) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         MenuTitle(PLAYBACK_OPTIONS, Modifier.weight(1f))
-        if (onClose != null) PlayerButton(Icons.Rounded.Close, "Close", onClick = onClose, iconSize = 24.dp)
+        if (onClose != null) PlayerButton(Icons.Rounded.Close, "Close", onClick = onClose)
     }
 }
 

@@ -274,10 +274,9 @@ class TelevisionTest :
                 screen.press(Key.DirectionLeft, times = 4)
                 screen.focused shouldBe "Home"
                 screen.press(Key.DirectionDown)
-                screen.focused shouldBe "Search"
+                screen.focused shouldBe "Library"
                 screen.press(Key.DirectionCenter)
-                screen.tabs shouldBe listOf(Routes.Search)
-                screen.press(Key.DirectionRight)
+                screen.tabs shouldBe listOf(Routes.Libraries)
                 screen.focused shouldStartWith "Film 1"
                 screen.press(Key.DirectionDown, times = 5)
                 screen.focused shouldStartWith "Show"
@@ -474,21 +473,25 @@ class TelevisionTest :
             }
         }
 
-        test("the buttons of an episode are reached to the right") {
-            var played: MediaLinkId? = null
-            ScreenFixture { MediaScreen(seasonModel, { played = it }, {}, {}, {}) }.use { screen ->
+        test("the episodes of a season are next to each other, OK plays them") {
+            val played = mutableListOf<MediaLinkId>()
+            val opened = mutableListOf<MetadataId>()
+            ScreenFixture { MediaScreen(seasonModel, { played += it }, { opened += it }, {}, {}) }.use { screen ->
                 screen.focused shouldBe "Play"
                 screen.press(Key.DirectionDown)
-                screen.focused shouldBe "1. Episode name 1"
-                screen.press(Key.DirectionRight)
+                screen.focused shouldStartWith "1. Episode name 1, 45"
                 screen.press(Key.DirectionCenter)
-                played shouldBe MediaLinkId("e1")
+                played shouldBe listOf(MediaLinkId("e1"))
                 screen.press(Key.DirectionRight)
-                screen.focused shouldBe "Episode 1 watched"
-                screen.press(Key.DirectionLeft)
-                screen.focused shouldBe "1. Episode name 1"
-                screen.press(Key.DirectionDown)
-                screen.focused shouldBe "2. Episode name 2"
+                screen.focused shouldStartWith "2. Episode name 2, 45"
+
+                screen.press(Key.DirectionCenter, holdFor = 1.seconds)
+                screen.focused shouldBe "Play"
+                screen.moveTo("Open details", Key.DirectionDown)
+                screen.press(Key.DirectionCenter)
+                opened shouldBe listOf(MetadataId("e2"))
+                screen.focused shouldStartWith "2. Episode name 2, 45"
+                played.size shouldBe 1
             }
         }
 
@@ -561,31 +564,26 @@ class TelevisionTest :
             }.use { screen ->
                 screen.press(Key.DirectionDown)
                 screen.press(Key.DirectionUp)
-                screen.moveTo("Sort", Key.DirectionRight)
+                screen.moveTo("Sort and filter", Key.DirectionRight)
                 screen.press(Key.Enter)
                 screen.names shouldContain "Order"
                 screen.focused shouldBe LibrarySort.TITLE.label
-                screen.moveTo("Z to A", Key.DirectionDown)
+                screen.press(Key.DirectionDown)
+                screen.moveTo("Z to A", Key.DirectionRight)
                 screen.press(Key.Enter)
                 query shouldBe LibraryQuery(descending = true)
-                screen.focused shouldBe "Sort"
-                query = LibraryQuery()
-                screen.advance(100.milliseconds)
-                screen.press(Key.DirectionRight)
-                screen.focused shouldBe "Filter"
-                screen.press(Key.Enter)
-                screen.names shouldContain "Clear all"
-                screen.focused shouldBe "Unwatched"
+                screen.focused shouldBe "Z to A"
+                screen.press(Key.DirectionDown)
+                screen.moveTo("Unwatched", Key.DirectionLeft)
                 screen.press(Key.Enter)
                 query.watched shouldBe false
                 screen.focused shouldBe "Unwatched"
-                screen.press(Key.DirectionDown, times = 2)
-                screen.focused shouldBe "Clear all"
+                screen.moveTo("Clear filters", Key.DirectionDown)
                 screen.press(Key.Enter)
-                query.watched shouldBe null
-                screen.focused shouldBe "Show 60 movies"
-                screen.press(Key.DirectionUp)
-                screen.focused shouldBe "1990s"
+                query shouldBe LibraryQuery(descending = true)
+                screen.focused shouldBe "Done"
+                screen.press(Key.Enter)
+                screen.focused shouldBe "Sort and filter"
             }
         }
 
@@ -619,14 +617,12 @@ class TelevisionTest :
                 screen.focused shouldBe "Second"
                 screen.press(Key.DirectionCenter)
                 played shouldBe listOf("Second in list")
-                screen.press(Key.DirectionRight)
-                screen.focused shouldBe "More options for Second"
-                screen.press(Key.DirectionCenter)
+                screen.press(Key.DirectionCenter, holdFor = 800.milliseconds)
                 screen.focused shouldBe "Move up"
                 screen.press(Key.DirectionCenter)
-                screen.focused shouldBe "More options for Second"
-                (screen.boundsOf("More options for Second").top < screen.boundsOf("More options for First").top).shouldBeTrue()
-                screen.press(Key.DirectionLeft)
+                screen.focused shouldBe "Second"
+                played.size shouldBe 1
+                (screen.boundsOf("Second").top < screen.boundsOf("First").top).shouldBeTrue()
                 screen.press(Key.DirectionDown, times = 2)
                 screen.focused shouldBe "Missing"
                 screen.press(Key.DirectionCenter)
@@ -713,7 +709,7 @@ class TelevisionTest :
             }
         }
 
-        test("search starts with former searches, libraries and genres") {
+        test("search starts with former searches and genres") {
             val library = libraryModel.library
             val genre = Genre(TagId("drama"), "Drama", null)
             val events = mutableListOf<String>()
@@ -728,16 +724,14 @@ class TelevisionTest :
                 onGenreClicked = { _, tag -> events += "genre ${tag.value}" },
             )
             ScreenFixture {
-                SearchScreen(model, {}, {}, {}, emptyFlow(), onLibraryClick = { events += "library ${it.value}" })
+                SearchScreen(model, {}, {}, {}, emptyFlow())
             }.use { screen ->
                 screen.focused shouldBe "Search your library"
                 screen.names shouldContain "Clear recent searches"
-                screen.moveTo("Movies", Key.DirectionDown)
-                screen.press(Key.DirectionCenter)
                 screen.moveTo("Drama", Key.DirectionDown)
                 screen.press(Key.DirectionCenter)
                 screen.click("blade")
-                events shouldBe listOf("library movies", "genre drama", "query blade")
+                events shouldBe listOf("genre drama", "query blade")
             }
         }
 
@@ -1073,7 +1067,7 @@ class TelevisionTest :
                 screen.press(Key.DirectionDown)
                 screen.focused shouldBe "Delete download of Movie 2"
                 screen.press(Key.DirectionLeft)
-                screen.focused shouldBe "Download Movie 2 again"
+                screen.focused shouldStartWith "Movie 2"
                 screen.press(Key.Enter)
                 retried?.mediaLinkId shouldBe MediaLinkId("2")
 

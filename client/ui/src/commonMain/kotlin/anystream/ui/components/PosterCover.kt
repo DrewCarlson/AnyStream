@@ -63,11 +63,12 @@ internal fun PosterCover(
             .background(MaterialTheme.colorScheme.surfaceContainerHighest),
     ) {
         val ids = posterIds.take(MAX_POSTERS)
+        val posterWidth = if (ids.size > 2) 180 else 300
         Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             ids.forEach { id ->
                 MediaImage(
                     urls = remember(id, ids.size) {
-                        listOfNotNull(images.url("backdrop", id, 640).takeIf { ids.size == 1 }, images.url("poster", id, 300))
+                        listOfNotNull(images.url("backdrop", id, 640).takeIf { ids.size == 1 }, images.url("poster", id, posterWidth))
                     },
                     title = "",
                     modifier = Modifier.weight(1f).fillMaxHeight(),

@@ -329,7 +329,7 @@ private fun ColorChoice(
                             width(16.px)
                             height(16.px)
                             borderRadius(50.percent)
-                            property("background", color?.css ?: "var(--bs-primary)")
+                            property("background", color?.css ?: "#2a2d34")
                         }
                     })
                     Text(color?.label ?: "Default")

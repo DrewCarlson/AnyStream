@@ -84,6 +84,7 @@ import anystream.presentation.books.ReadingPosition
 import anystream.presentation.collection.CollectionScreenModel
 import anystream.presentation.collection.CollectionsScreenModel
 import anystream.presentation.history.HistoryScreenModel
+import anystream.presentation.library.WatchlistScreenModel
 import anystream.presentation.media.TitleModel
 import anystream.presentation.music.AlbumScreenModel
 import anystream.presentation.music.ArtistScreenModel
@@ -121,8 +122,10 @@ import anystream.ui.home.HomeScreen
 import anystream.ui.login.LoginScreen
 import anystream.ui.login.SignupScreen
 import anystream.ui.login.WelcomeScreen
+import anystream.ui.media.LibrariesScreen
 import anystream.ui.media.LibraryScreen
 import anystream.ui.media.MediaScreen
+import anystream.ui.media.WatchlistScreen
 import anystream.ui.music.AlbumScreen
 import anystream.ui.music.ArtistScreen
 import anystream.ui.music.MusicLibraryScreen
@@ -191,7 +194,10 @@ private val screens = mapOf<String, @Composable () -> Unit>(
     },
     "movie" to { MediaScreen(movieModel, {}, {}, {}, {}) },
     "season" to { MediaScreen(seasonModel, {}, {}, {}, {}) },
-    "library" to { LibraryScreen(libraryModel, {}, {}, {}) },
+    "library" to { LibraryScreen(libraryModel, {}, {}, {}, libraries = otherLibraries + libraryModel.library) },
+    "libraries" to { LibrariesScreen(librariesModel, {}, emptyFlow()) },
+    "only library" to { LibrariesScreen(librariesModel.copy(onlyLibrary = libraryModel), {}, emptyFlow()) },
+    "watchlist" to { WatchlistScreen(WatchlistScreenModel.Loaded(libraryModel.cards.take(3)), {}, {}, {}) },
     "search start" to {
         val libraries = listOf(BrowsedLibrary(libraryModel.library, listOf(Genre(TagId("drama"), "Drama", null))))
         SearchScreen(SearchScreenModel(recentSearches = listOf("alien"), libraries = libraries), {}, {}, {}, emptyFlow())

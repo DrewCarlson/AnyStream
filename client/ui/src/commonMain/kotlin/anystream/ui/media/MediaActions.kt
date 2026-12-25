@@ -17,6 +17,14 @@
  */
 package anystream.ui.media
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -32,6 +40,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.rounded.ArrowDropDown
@@ -43,8 +52,10 @@ import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.DownloadForOffline
+import androidx.compose.material.icons.rounded.Downloading
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.HighQuality
+import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.PhotoLibrary
@@ -56,20 +67,28 @@ import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.VideoLibrary
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import anystream.models.MediaLinkId
@@ -87,21 +106,23 @@ import anystream.presentation.model.MenuOptionIcon
 import anystream.ui.components.ActionMenu
 import anystream.ui.components.MenuAction
 import anystream.ui.components.MenuGroup
-import anystream.ui.components.OverflowMenu
-import anystream.ui.components.RoundIconButton
 import anystream.ui.components.WatchedProgress
+import anystream.ui.theme.Corners
+import anystream.ui.theme.Motion
 import anystream.ui.theme.Space
+import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.endTimeLabel
 import anystream.ui.util.focusHighlight
 import anystream.ui.util.keepsFocus
 import anystream.ui.util.playsWithKey
+import anystream.ui.util.prefersReducedMotion
 
 internal class ShareAction(
     val label: String,
     val onClick: () -> Unit,
 )
 
-/** The main button with the most important actions beside it, and what was chosen or downloaded below. */
+/** The main button with the most important actions, and what was chosen or downloaded below. */
 @Composable
 internal fun MediaActions(
     model: MediaScreenModel.Loaded,
@@ -115,7 +136,8 @@ internal fun MediaActions(
     val play = model.play
     val files = model.details.files
     val hasVersions = play != null && files.size > 1
-    val download = model.download?.takeIf { it.isStarted }
+    // Elsewhere the button tells it.
+    val download = model.download?.takeIf { it.isStarted && LocalKeyFocus.current.isTelevision }
     val onPlayKey = play?.let { { onPlayClick(it.mediaLinkId) } }
     Column(
         modifier = modifier.playsWithKey(onPlayKey),
@@ -130,11 +152,11 @@ internal fun MediaActions(
             )
         }
         FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(Space.s),
-            verticalArrangement = Arrangement.spacedBy(Space.s),
+            horizontalArrangement = Arrangement.spacedBy(Space.m),
+            verticalArrangement = Arrangement.spacedBy(Space.xs),
         ) {
             if (play != null) PlayButton(play, onPlayClick, if (isWide) Modifier.width(220.dp) else Modifier.fillMaxWidth())
-            IconActions(model, onTrailerClick, share, onShowDevices)
+            QuietActions(model, isWide, onPlayClick, onTrailerClick, share, onShowDevices)
         }
         if (hasVersions || download != null) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.l)) {
@@ -175,83 +197,254 @@ private fun PlayButton(
     }
 }
 
+/** What has a button of its own, everything else is in the menu. */
+private enum class QuietActionType {
+    WATCHLIST,
+    WATCHED,
+    DOWNLOAD,
+}
+
+private const val MAX_QUIET_ACTIONS = 2
+
+/** Nothing is downloaded to a TV with a remote control, the others mostly mark titles by playing them. */
+private fun MediaScreenModel.Loaded.quietActions(isTelevision: Boolean): List<QuietActionType> {
+    val watchlist = QuietActionType.WATCHLIST.takeIf { isInWatchlist != null }
+    val watched = QuietActionType.WATCHED.takeIf { isWatched != null && onSetWatched != null }
+    val download = QuietActionType.DOWNLOAD.takeIf { download != null && !isTelevision }
+    val order = if (watchlist == null) listOf(watched, download) else listOf(watchlist, download, watched)
+    return order.filterNotNull().take(MAX_QUIET_ACTIONS)
+}
+
 @Composable
-private fun IconActions(
+private fun QuietActions(
     model: MediaScreenModel.Loaded,
+    isWide: Boolean,
+    onPlayClick: (mediaLinkId: MediaLinkId) -> Unit,
     onTrailerClick: (url: String) -> Unit,
     share: ShareAction?,
     onShowDevices: (() -> Unit)?,
 ) {
-    val details = model.details
-    val isInWatchlist = model.isInWatchlist
-    val isWatched = model.isWatched
-    val onSetWatched = model.onSetWatched
-    val canSetWatched = isWatched != null && onSetWatched != null
-    val rating = model.personalRating
-    val trailerUrl = details.trailerUrl
-    var isRating by rememberSaveable { mutableStateOf(false) }
+    val actions = model.quietActions(LocalKeyFocus.current.isTelevision)
+    val canPlay = model.play != null
+    Row(if (isWide) Modifier else Modifier.fillMaxWidth()) {
+        val size = if (isWide) Modifier.width(88.dp) else Modifier.weight(1f)
+        actions.forEachIndexed { index, action ->
+            // Without anything to play the focus starts at the first of the others.
+            val isFirst = !canPlay && index == 0
+            when (action) {
+                QuietActionType.WATCHLIST -> {
+                    val isListed = model.isInWatchlist == true
+                    QuietAction(
+                        icon = if (isListed) Icons.Rounded.Bookmark else Icons.Outlined.BookmarkBorder,
+                        text = "Watchlist",
+                        label = if (isListed) "Remove from watchlist" else "Add to watchlist",
+                        onClick = { model.onSetInWatchlist(!isListed) },
+                        modifier = size,
+                        isFirst = isFirst,
+                    )
+                }
 
-    // Without anything to play the focus starts at the first of the others.
-    val buttons = listOf(model.play != null, isInWatchlist != null, canSetWatched, rating != null, trailerUrl != null)
+                QuietActionType.WATCHED -> {
+                    val isWatched = model.isWatched == true
+                    QuietAction(
+                        icon = if (isWatched) Icons.Rounded.CheckCircle else Icons.Outlined.CheckCircle,
+                        text = "Watched",
+                        label = watchedLabel(isWatched),
+                        onClick = { model.onSetWatched?.invoke(model.details.mediaId, !isWatched) },
+                        modifier = size,
+                        isFirst = isFirst,
+                    )
+                }
 
-    fun isFirst(index: Int) = buttons.take(index).none { it }
-    Row(horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
-        if (isInWatchlist != null) {
-            RoundIconButton(
-                icon = if (isInWatchlist) Icons.Rounded.Bookmark else Icons.Outlined.BookmarkBorder,
-                label = if (isInWatchlist) "Remove from watchlist" else "Add to watchlist",
-                onClick = { model.onSetInWatchlist(!isInWatchlist) },
-                isFirst = isFirst(1),
-            )
+                QuietActionType.DOWNLOAD -> {
+                    model.download?.let { download ->
+                        QuietAction(
+                            icon = download.icon,
+                            text = download.label,
+                            label = download.label,
+                            onClick = download.onClick,
+                            modifier = size,
+                            isFirst = isFirst,
+                        )
+                    }
+                }
+            }
         }
-        if (isWatched != null && onSetWatched != null) {
-            RoundIconButton(
-                icon = if (isWatched) Icons.Rounded.CheckCircle else Icons.Outlined.CheckCircle,
-                label = if (isWatched) "Mark as unwatched" else "Mark as watched",
-                onClick = { onSetWatched(details.mediaId, !isWatched) },
-                isFirst = isFirst(2),
-            )
-        }
-        if (rating != null) {
-            RoundIconButton(
-                icon = if (rating.value == null) Icons.Outlined.StarOutline else Icons.Rounded.Star,
-                label = rating.value?.let { "Rated $it" } ?: "Rate",
-                onClick = { isRating = true },
-                isFirst = isFirst(3),
-            )
-            if (isRating) RatingSheet(details.name, rating, model.onRate, onDismiss = { isRating = false })
-        }
-        if (trailerUrl != null) {
-            RoundIconButton(Icons.Rounded.Movie, "Watch trailer", { onTrailerClick(trailerUrl) }, isFirst = isFirst(4))
-        }
-        MoreMenu(model, share, onShowDevices, isFirst = isFirst(5))
+        MoreMenu(
+            model = model,
+            shownActions = actions,
+            onPlayClick = onPlayClick,
+            onTrailerClick = onTrailerClick,
+            share = share,
+            onShowDevices = onShowDevices,
+            isFirst = !canPlay && actions.isEmpty(),
+            modifier = size,
+        )
     }
+}
+
+internal fun watchedLabel(isWatched: Boolean): String = if (isWatched) "Mark as unwatched" else "Mark as watched"
+
+internal val DownloadActionModel.icon: ImageVector
+    get() = when {
+        isComplete -> Icons.Rounded.DownloadDone
+        isStarted -> Icons.Rounded.Downloading
+        else -> Icons.Rounded.Download
+    }
+
+/**
+ * An icon with a word below it.
+ *
+ * @param label what screen readers say, which also tells what a press does.
+ */
+@Composable
+private fun QuietAction(
+    icon: ImageVector,
+    text: String,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    isFirst: Boolean = false,
+) {
+    Column(
+        modifier = modifier
+            .focusHighlight(isFirst)
+            .clip(Corners.medium)
+            .clickable(
+                interactionSource = null,
+                indication = ripple(focusRingShape = Corners.medium),
+                role = Role.Button,
+                onClick = onClick,
+            ).semantics { contentDescription = label }
+            .heightIn(min = 56.dp)
+            .padding(horizontal = Space.xxs, vertical = Space.xs),
+        verticalArrangement = Arrangement.spacedBy(Space.xxs),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        ChangingIcon(icon)
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelMedium,
+            color = SecondaryTextColor,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.clearAndSetSemantics {},
+        )
+    }
+}
+
+/** Another icon grows a little while it appears. */
+@Composable
+private fun ChangingIcon(icon: ImageVector) {
+    val hasMotion = !prefersReducedMotion()
+    AnimatedContent(
+        targetState = icon,
+        transitionSpec = {
+            if (hasMotion) {
+                (fadeIn(Motion.enter()) + scaleIn(Motion.enter(), initialScale = 0.7f)) togetherWith fadeOut(Motion.exit()) using null
+            } else {
+                EnterTransition.None togetherWith ExitTransition.None using null
+            }
+        },
+    ) { Icon(it, contentDescription = null, tint = MaterialTheme.colorScheme.onSurface) }
 }
 
 @Composable
 private fun MoreMenu(
     model: MediaScreenModel.Loaded,
+    shownActions: List<QuietActionType>,
+    onPlayClick: (mediaLinkId: MediaLinkId) -> Unit,
+    onTrailerClick: (url: String) -> Unit,
     share: ShareAction?,
     onShowDevices: (() -> Unit)?,
     isFirst: Boolean,
+    modifier: Modifier = Modifier,
 ) {
+    var isOpen by rememberSaveable { mutableStateOf(false) }
+    var isRating by rememberSaveable { mutableStateOf(false) }
     var isKeepingEpisodes by rememberSaveable { mutableStateOf(false) }
-    val groups = listOf(
+    var isShowingFiles by rememberSaveable { mutableStateOf(false) }
+    Box(modifier) {
+        QuietAction(
+            icon = Icons.Rounded.MoreHoriz,
+            text = "More",
+            label = "More",
+            onClick = { isOpen = true },
+            modifier = Modifier.fillMaxWidth(),
+            isFirst = isFirst,
+        )
+        if (isOpen) {
+            ActionMenu(
+                groups = moreActions(
+                    model = model,
+                    shownActions = shownActions,
+                    onTrailerClick = onTrailerClick,
+                    share = share,
+                    onShowDevices = onShowDevices,
+                    onRateClick = { isRating = true },
+                    onKeepEpisodesClick = { isKeepingEpisodes = true },
+                    onFilesClick = { isShowingFiles = true },
+                ),
+                onDismiss = { isOpen = false },
+                title = model.details.name,
+            )
+        }
+        model.keepEpisodes?.takeIf { isKeepingEpisodes }?.let { KeepEpisodesMenu(it, onDismiss = { isKeepingEpisodes = false }) }
+        model.personalRating?.takeIf { isRating }?.let { rating ->
+            RatingSheet(model.details.name, rating, model.onRate, onDismiss = { isRating = false })
+        }
+        if (isShowingFiles) FilesSheet(model.details.files, onPlayClick, onDismiss = { isShowingFiles = false })
+    }
+}
+
+private fun moreActions(
+    model: MediaScreenModel.Loaded,
+    shownActions: List<QuietActionType>,
+    onTrailerClick: (url: String) -> Unit,
+    share: ShareAction?,
+    onShowDevices: (() -> Unit)?,
+    onRateClick: () -> Unit,
+    onKeepEpisodesClick: () -> Unit,
+    onFilesClick: () -> Unit,
+): List<MenuGroup> {
+    val details = model.details
+    val isWatched = model.isWatched
+    val onSetWatched = model.onSetWatched?.takeIf { QuietActionType.WATCHED !in shownActions }
+    val download = model.download?.takeIf { !it.isStarted && QuietActionType.DOWNLOAD !in shownActions }
+    return listOf(
         MenuGroup(
             model.onStartOver?.let { MenuAction("Start over", Icons.Rounded.Replay, onClick = it) },
             model.onPlayRandomEpisode?.let { MenuAction("Play a random episode", Icons.Rounded.Casino, onClick = it) },
             model.onShuffle?.let { MenuAction("Shuffle episodes", Icons.Rounded.Shuffle, onClick = it) },
+            details.trailerUrl?.let { url -> MenuAction("Watch trailer", Icons.Rounded.Movie) { onTrailerClick(url) } },
             onShowDevices?.let { MenuAction("Play on another device or together", Icons.Rounded.Devices, onClick = it) },
         ),
         MenuGroup(
+            if (isWatched != null && onSetWatched != null) {
+                MenuAction(watchedLabel(isWatched), if (isWatched) Icons.Rounded.VisibilityOff else Icons.Outlined.CheckCircle) {
+                    onSetWatched(details.mediaId, !isWatched)
+                }
+            } else {
+                null
+            },
             model.onMarkPreviousWatched?.let { MenuAction("Mark earlier episodes as watched", Icons.Rounded.DoneAll, onClick = it) },
-            model.download?.takeUnless { it.isStarted }?.let { MenuAction(it.label, Icons.Rounded.Download, onClick = it.onClick) },
+            model.personalRating?.let { rating ->
+                MenuAction(
+                    label = rating.value?.let { "Your rating: $it" } ?: "Rate",
+                    icon = if (rating.value == null) Icons.Outlined.StarOutline else Icons.Rounded.Star,
+                    onClick = onRateClick,
+                )
+            },
+        ),
+        MenuGroup(
+            download?.let { MenuAction(it.label, Icons.Rounded.Download, onClick = it.onClick) },
             model.keepEpisodes?.let {
                 MenuAction(
                     label = "Keep episodes on this device",
                     icon = Icons.Rounded.DownloadForOffline,
                     detail = keepEpisodesLabel(it.count),
-                    onClick = { isKeepingEpisodes = true },
+                    onClick = onKeepEpisodesClick,
                 )
             },
             model.follow?.let { follow ->
@@ -267,16 +460,15 @@ private fun MoreMenu(
             model.onAddToCollection?.let { MenuAction("Add to collection", Icons.Rounded.VideoLibrary, onClick = it) },
             share?.let { MenuAction(it.label, Icons.Rounded.Share, onClick = it.onClick) },
         ),
-        MenuGroup(MenuAction("Report a problem", Icons.Rounded.Flag, onClick = model.onReportProblem)),
+        MenuGroup(
+            MenuAction("File details", Icons.Outlined.Info, onClick = onFilesClick).takeIf { details.files.isNotEmpty() },
+            MenuAction("Report a problem", Icons.Rounded.Flag, onClick = model.onReportProblem),
+        ),
         MenuGroup(
             actions = model.menuOptions.map { MenuAction(it.label, it.icon?.vector, onClick = it.onClick) },
             title = "Manage",
         ),
     )
-    Box {
-        OverflowMenu(groups, title = model.details.name, isFirst = isFirst)
-        model.keepEpisodes?.takeIf { isKeepingEpisodes }?.let { KeepEpisodesMenu(it, onDismiss = { isKeepingEpisodes = false }) }
-    }
 }
 
 private val MenuOptionIcon.vector: ImageVector
@@ -347,7 +539,7 @@ private fun FileMenu(
 internal fun DownloadState(download: DownloadActionModel) {
     TextButton(onClick = download.onClick, contentPadding = PaddingValues(), modifier = Modifier.keepsFocus()) {
         Icon(
-            imageVector = if (download.isComplete) Icons.Rounded.DownloadDone else Icons.Rounded.Download,
+            imageVector = download.icon,
             contentDescription = null,
             tint = SecondaryTextColor,
             modifier = Modifier.size(20.dp),

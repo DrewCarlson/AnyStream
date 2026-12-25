@@ -23,6 +23,7 @@ import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.material3.LocalRippleConfiguration
@@ -43,6 +44,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
@@ -68,6 +70,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import anystream.ui.video.moveFocus
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.Duration.Companion.milliseconds
 
 /** How the user moves through the app. */
 @Stable
@@ -80,7 +86,16 @@ internal class KeyFocus(
     /** While OK is held, which opens a menu that then gets its release. */
     var isPressed = false
 
+    /** The one that is open, others can still be leaving. */
     var screen: ScreenFocus? by mutableStateOf(null)
+
+    /** Where the focus is, null when it isn't on a screen. */
+    var focusedScreen: ScreenFocus? = null
+
+    /** The selected tab, null while there are none. */
+    var navigation: FocusRequester? by mutableStateOf(null)
+
+    var isNavigationFocused: Boolean by mutableStateOf(false)
 
     /** @param isCanceled Android does that when the menu opens, although OK is still held. */
     fun onOk(
@@ -89,7 +104,21 @@ internal class KeyFocus(
     ) {
         if (!isCanceled) isPressed = type == KeyEventType.KeyDown
     }
+
+    /** On the first page of a tab, Back leads to where the focus starts and from there to the tabs. */
+    suspend fun goBack(scrollToTop: () -> Unit) {
+        val screen = screen
+        if (screen != null && !screen.isAtFirst) {
+            scrollToTop()
+            // Lists remove what can't be seen.
+            val first = withTimeoutOrNull(LONGEST_SCROLL) { snapshotFlow { screen.first }.filterNotNull().first() }
+            if (first?.requestFocus(FocusDirection.Enter) == true) return
+        }
+        navigation?.requestFocus()
+    }
 }
+
+private val LONGEST_SCROLL = 500.milliseconds
 
 internal val LocalKeyFocus = staticCompositionLocalOf { KeyFocus(isTelevision = false) }
 
@@ -103,6 +132,13 @@ internal class ScreenFocus(
     var first: FocusRequester? by mutableStateOf(null)
         private set
 
+    private var firstId: Long? = null
+
+    /** What has the focus while the screen leaves isn't what the user chose. */
+    var isOpen = true
+
+    val isAtFirst: Boolean get() = first != null && last == firstId
+
     private val elements = mutableMapOf<Long, FocusRequester>()
 
     fun add(
@@ -111,7 +147,10 @@ internal class ScreenFocus(
         isFirst: Boolean,
     ) {
         elements[id] = element
-        if (isFirst) first = element
+        if (isFirst) {
+            first = element
+            firstId = id
+        }
     }
 
     fun remove(
@@ -123,11 +162,11 @@ internal class ScreenFocus(
     }
 
     fun onFocused(id: Long) {
-        last = id
+        if (isOpen) last = id
     }
 
     fun onRowFocused(id: Long) {
-        lastRow = id
+        if (isOpen) lastRow = id
     }
 
     /**
@@ -147,16 +186,37 @@ internal class ScreenFocus(
 
 private val LocalScreenFocus = compositionLocalOf<ScreenFocus?> { null }
 
-/** Has to be inside of what keeps the state of a screen. */
+/**
+ * Has to be inside of what keeps the state of a screen.
+ *
+ * @param isOpen false while the screen leaves.
+ */
 @Composable
-internal fun RememberFocus(content: @Composable () -> Unit) {
+internal fun RememberFocus(
+    isOpen: Boolean = true,
+    content: @Composable () -> Unit,
+) {
     val keyFocus = LocalKeyFocus.current
     val screen = rememberSaveable(saver = ScreenFocus.Saver) { ScreenFocus() }
-    DisposableEffect(keyFocus, screen) {
-        keyFocus.screen = screen
+    DisposableEffect(keyFocus, screen, isOpen) {
+        screen.isOpen = isOpen
+        if (isOpen) keyFocus.screen = screen
         onDispose { if (keyFocus.screen === screen) keyFocus.screen = null }
     }
-    CompositionLocalProvider(LocalScreenFocus provides screen, content)
+    DisposableEffect(keyFocus, screen) {
+        onDispose { if (keyFocus.focusedScreen === screen) keyFocus.focusedScreen = null }
+    }
+    Box(
+        Modifier.onFocusChanged {
+            if (it.hasFocus) {
+                keyFocus.focusedScreen = screen
+            } else if (keyFocus.focusedScreen === screen) {
+                keyFocus.focusedScreen = null
+            }
+        },
+    ) {
+        CompositionLocalProvider(LocalScreenFocus provides screen, content)
+    }
 }
 
 private val FocusRing = RippleConfiguration(
@@ -196,10 +256,15 @@ internal fun KeyNavigation(
     val root = remember { FocusRequester() }
     var isUnfocused by remember { mutableStateOf(true) }
     LaunchedEffect(isEnabled, isUnfocused, keyFocus.isShown, keyFocus.screen, keyFocus.screen?.first) {
-        if (!isEnabled || !isUnfocused) return@LaunchedEffect
+        if (!isEnabled) return@LaunchedEffect
+
+        // The next key would still go there.
+        fun isLeaving() = keyFocus.focusedScreen.let { it != null && it !== keyFocus.screen }
+        if (!isUnfocused && !isLeaving()) return@LaunchedEffect
         // Lists add their elements while they are measured.
         withFrameNanos {}
         if (keyFocus.isShown && keyFocus.screen?.restore() == true) return@LaunchedEffect
+        if (isLeaving()) focusManager.clearFocus()
         if (isUnfocused) root.requestFocus()
     }
     val margin = with(LocalDensity.current) { FOCUS_MARGIN.toPx() }

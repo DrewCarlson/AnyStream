@@ -17,14 +17,9 @@
  */
 package anystream.ui.server
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Flag
@@ -34,7 +29,6 @@ import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.VideoLibrary
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -43,7 +37,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 import anystream.models.MetadataId
 import anystream.models.api.HardwareDeviceStatus
 import anystream.models.api.HardwareFailure
@@ -56,6 +49,7 @@ import anystream.presentation.server.summary
 import anystream.routing.ServerPage
 import anystream.ui.components.MessageBar
 import anystream.ui.settings.ActionRow
+import anystream.ui.settings.InfoRow
 import anystream.ui.settings.LoadingRows
 import anystream.ui.settings.NavigationRow
 import anystream.ui.settings.RetryMessage
@@ -64,7 +58,6 @@ import anystream.ui.settings.SettingsMessage
 import anystream.ui.settings.SettingsScreen
 import anystream.ui.theme.Space
 import anystream.ui.util.bottomInset
-import anystream.ui.util.scrollsWithKeys
 import kotlin.time.Clock
 
 private const val SHOWN_FAILURES = 5
@@ -78,7 +71,7 @@ internal fun ServerScreen(
     modifier: Modifier = Modifier,
 ) {
     when (model) {
-        is ServerScreenModel.Overview -> ServerSettings("Server", model.feedback, onBackClick = null, modifier) { OverviewRows(model) }
+        is ServerScreenModel.Overview -> ServerSettings("Server", model.feedback, onBackClick, modifier) { OverviewRows(model) }
 
         is ServerScreenModel.Conversion -> ServerSettings(ServerPage.CONVERSION.title, model.feedback, onBackClick, modifier) {
             ConversionRows(model)
@@ -118,7 +111,7 @@ private fun ServerPageBox(
 private fun ServerSettings(
     title: String,
     feedback: ServerFeedback,
-    onBackClick: (() -> Unit)?,
+    onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit,
 ) {
@@ -141,7 +134,7 @@ private fun OverviewRows(model: ServerScreenModel.Overview) {
     model.playing?.let { playing ->
         SettingsGroup("Now playing") { NowPlayingCards(playing, emptyMessage = "Nothing is playing") }
     }
-    SettingsGroup(title = null) {
+    SettingsGroup("Manage") {
         model.pages.forEachIndexed { index, page ->
             NavigationRow(
                 label = page.title,
@@ -182,7 +175,7 @@ private fun ConversionRows(model: ServerScreenModel.Conversion) {
 
 @Composable
 private fun DeviceRow(device: HardwareDeviceStatus) {
-    ServerRow(
+    InfoRow(
         title = device.name,
         details = listOf(device.summary).filter { device.isWorking },
         problem = device.summary.takeUnless { device.isWorking },
@@ -191,12 +184,12 @@ private fun DeviceRow(device: HardwareDeviceStatus) {
 
 @Composable
 private fun FailureRow(failure: HardwareFailure) {
-    ServerRow(title = failure.fileName, details = listOf(failure.reason))
+    InfoRow(title = failure.fileName, details = listOf(failure.reason))
 }
 
 @Composable
 private fun TaskRows(model: ServerScreenModel.Tasks) {
-    SettingsGroup(title = null, description = "The server runs these automatically.") {
+    SettingsGroup(title = null) {
         val tasks = model.tasks
         if (tasks == null && !model.hasFailed) LoadingRows(count = 4)
         tasks.orEmpty().forEachIndexed { index, task -> TaskRow(task, onStart = { model.onStart(task) }, isFirst = index == 0) }
@@ -210,7 +203,7 @@ private fun TaskRow(
     onStart: () -> Unit,
     isFirst: Boolean,
 ) {
-    ServerRow(
+    InfoRow(
         title = task.name,
         details = listOf(task.description, task.status(Clock.System.now())),
         problem = task.problem?.let { "Last run failed: $it" },
@@ -219,39 +212,5 @@ private fun TaskRow(
         if (task.canStart && !task.isRunning) {
             TextButton(onClick = onStart, modifier = Modifier.semantics { contentDescription = "Run ${task.name} now" }) { Text("Run now") }
         }
-    }
-}
-
-/** Something to read, with at most one action. */
-@Composable
-internal fun ServerRow(
-    title: String,
-    details: List<String>,
-    modifier: Modifier = Modifier,
-    problem: String? = null,
-    isFirst: Boolean = false,
-    leading: @Composable () -> Unit = {},
-    action: @Composable () -> Unit = {},
-) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = 56.dp)
-            .padding(start = Space.m, end = Space.xxs, top = Space.s, bottom = Space.s),
-        horizontalArrangement = Arrangement.spacedBy(Space.s),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        leading()
-        Column(
-            modifier = Modifier.weight(1f).scrollsWithKeys(isFirst).semantics(mergeDescendants = true) {},
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
-            details.forEach {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-            problem?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
-        }
-        action()
     }
 }

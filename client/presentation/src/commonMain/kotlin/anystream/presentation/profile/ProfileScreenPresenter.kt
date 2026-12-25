@@ -18,6 +18,7 @@
 package anystream.presentation.profile
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -25,6 +26,7 @@ import anystream.client.AnyStreamClient
 import anystream.client.SignOut
 import anystream.client.downloads.Downloads
 import anystream.presentation.core.Presenter
+import anystream.routing.ServerPage
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -33,15 +35,14 @@ import kotlinx.coroutines.flow.flowOf
 data class ProfileScreenProps(
     val onSwitchProfileClicked: () -> Unit,
     val onAccountClicked: () -> Unit,
-    val onDownloadsClicked: () -> Unit,
-    val onHistoryClicked: () -> Unit,
     val onNewEpisodesClicked: () -> Unit,
     val onProblemReportsClicked: () -> Unit,
-    val onPlaylistsClicked: () -> Unit,
     val onHomeSettingsClicked: () -> Unit,
     val onPlaybackSettingsClicked: () -> Unit,
     val onSubtitleSettingsClicked: () -> Unit,
     val onPairDeviceClicked: () -> Unit,
+    /** Null for users who may not manage anything. */
+    val onServerClicked: (() -> Unit)? = null,
 )
 
 @SingleIn(AppScope::class)
@@ -57,6 +58,11 @@ class ProfileScreenPresenter(
         val serverUrl by client.core.serverUrlFlow.collectAsState()
         val newEpisodesCount by client.newEpisodes.unseenCount.collectAsState()
 
+        val permissions by remember { client.user.permissions }.collectAsState(client.user.userPermissions())
+        val answersProblems = props.onServerClicked != null && ServerPage.PROBLEMS in ServerPage.allowed(permissions.orEmpty())
+        val openProblemCount by client.problems.openCount.collectAsState()
+        LaunchedEffect(answersProblems) { if (answersProblems) client.problems.keepOpenCount() }
+
         val downloadCount by remember { downloads?.count ?: flowOf(0) }.collectAsState(0)
         val isLoggingOut by signOut.isRunning.collectAsState()
 
@@ -66,13 +72,12 @@ class ProfileScreenPresenter(
             onSwitchProfileClicked = props.onSwitchProfileClicked,
             downloadCount = downloadCount,
             isLoggingOut = isLoggingOut,
-            onDownloadsClicked = if (downloads == null) null else props.onDownloadsClicked,
             onAccountClicked = props.onAccountClicked,
-            onHistoryClicked = props.onHistoryClicked,
             newEpisodesCount = newEpisodesCount,
             onNewEpisodesClicked = props.onNewEpisodesClicked,
+            onServerClicked = props.onServerClicked,
+            openProblemCount = if (answersProblems) openProblemCount else 0,
             onProblemReportsClicked = props.onProblemReportsClicked,
-            onPlaylistsClicked = props.onPlaylistsClicked,
             onHomeSettingsClicked = props.onHomeSettingsClicked,
             onPlaybackSettingsClicked = props.onPlaybackSettingsClicked,
             onSubtitleSettingsClicked = props.onSubtitleSettingsClicked,

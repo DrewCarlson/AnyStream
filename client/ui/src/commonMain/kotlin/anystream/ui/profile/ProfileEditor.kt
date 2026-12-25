@@ -174,7 +174,7 @@ private fun ColorChoice(
                         .semantics { contentDescription = color?.label ?: "Default" },
                 ) {
                     val outline = if (isSelected) MaterialTheme.colorScheme.onBackground else Color.Transparent
-                    val fill = color?.let { Color(0xFF000000 or it.rgb.toLong()) } ?: MaterialTheme.colorScheme.primary
+                    val fill = color?.let { Color(0xFF000000 or it.rgb.toLong()) } ?: MaterialTheme.colorScheme.surfaceContainerHighest
                     Box(
                         modifier = Modifier
                             .fillMaxSize()

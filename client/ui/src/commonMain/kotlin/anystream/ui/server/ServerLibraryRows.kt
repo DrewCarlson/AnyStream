@@ -25,6 +25,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import anystream.presentation.server.ServerLibrary
 import anystream.presentation.server.ServerScreenModel
+import anystream.ui.settings.InfoRow
 import anystream.ui.settings.LoadingRows
 import anystream.ui.settings.RetryMessage
 import anystream.ui.settings.SettingsGroup
@@ -42,7 +43,7 @@ internal fun LibraryRows(model: ServerScreenModel.Libraries) {
     }
     model.scans?.let { scans ->
         SettingsGroup("Recent scans") {
-            scans.forEach { scan -> ServerRow(scan.title, listOf(scan.result), problem = scan.problem) }
+            scans.forEach { scan -> InfoRow(scan.title, listOf(scan.result), problem = scan.problem) }
             if (scans.isEmpty()) SettingsMessage("No recent scans")
         }
     }
@@ -54,7 +55,7 @@ private fun LibraryRow(
     onScan: () -> Unit,
     isFirst: Boolean,
 ) {
-    ServerRow(
+    InfoRow(
         title = library.name,
         details = listOfNotNull(library.status),
         problem = when (library.problemCount) {

@@ -18,6 +18,10 @@
 package anystream.ui.media
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.fadeIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -28,8 +32,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -45,8 +51,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -59,67 +65,55 @@ import anystream.models.MediaCollection
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.TagId
-import anystream.models.TvSeason
 import anystream.models.UserMediaState
 import anystream.presentation.media.FileModel
 import anystream.presentation.media.PersonModel
 import anystream.presentation.media.TitleListModel
 import anystream.presentation.media.summary
 import anystream.ui.collection.CollectionCard
+import anystream.ui.components.BottomSheet
 import anystream.ui.components.PersonImage
 import anystream.ui.components.PosterCard
 import anystream.ui.components.SectionHeader
+import anystream.ui.components.SheetTitle
 import anystream.ui.theme.Corners
+import anystream.ui.theme.Motion
 import anystream.ui.theme.Space
 import anystream.ui.util.FocusedInPlace
 import anystream.ui.util.focusHighlight
-import anystream.ui.util.keepsFocus
 import anystream.ui.util.keepsFocusInside
 import anystream.ui.util.playsWithKey
+import anystream.ui.util.prefersReducedMotion
 import anystream.ui.util.screenEndMargin
 import anystream.ui.util.screenMargin
 import anystream.ui.util.scrollsWithKeys
+import anystream.ui.util.takesFocus
 import anystream.ui.util.windowSize
 
 private val PersonImageSize = 104.dp
 
+/** @param title null when something else is above the row. */
 @Composable
 internal fun <T> SectionRow(
-    title: String,
+    title: String?,
     items: List<T>,
     key: (T) -> String,
     modifier: Modifier = Modifier,
+    state: LazyListState = rememberLazyListState(),
     buildItem: @Composable (T) -> Unit,
 ) {
     Column(modifier) {
-        SectionHeader(title)
+        if (title != null) SectionHeader(title)
         FocusedInPlace {
             LazyRow(
+                state = state,
                 horizontalArrangement = Arrangement.spacedBy(windowSize.cardSpacing),
                 contentPadding = PaddingValues(start = screenMargin, end = screenEndMargin),
                 modifier = Modifier.keepsFocusInside().focusRestorer(),
             ) {
-                items(items, key = key) { buildItem(it) }
+                items(items, key = key, contentType = { title }) { buildItem(it) }
             }
         }
-    }
-}
-
-@Composable
-internal fun SeasonRow(
-    seasons: List<TvSeason>,
-    userStates: Map<MetadataId, UserMediaState>,
-    onMetadataClick: (metadataId: MetadataId) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    SectionRow("Seasons", seasons, key = { it.id.value }, modifier) { season ->
-        PosterCard(
-            title = season.name,
-            mediaId = season.id,
-            onClick = { onMetadataClick(season.id) },
-            onPlayClick = null,
-            state = userStates[season.id],
-        )
     }
 }
 
@@ -252,17 +246,27 @@ internal fun InformationSection(
     }
 }
 
-/** The files with their technical details, which are shown on demand. */
+/** The files with their technical details. */
 @Composable
-internal fun FilesSection(
+internal fun FilesSheet(
     files: List<FileModel>,
     onPlayClick: (mediaLinkId: MediaLinkId) -> Unit,
-    modifier: Modifier = Modifier,
+    onDismiss: () -> Unit,
 ) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(Space.xs)) {
-        SectionHeader(if (files.size == 1) "File" else "Files")
-        files.forEach { file ->
-            FileCard(file, onPlayClick = { onPlayClick(file.id) }, Modifier.padding(start = screenMargin, end = screenEndMargin))
+    BottomSheet(onDismiss) {
+        SheetTitle(if (files.size == 1) "File" else "Files")
+        Column(Modifier.padding(horizontal = Space.l), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+            files.forEachIndexed { index, file ->
+                FileCard(
+                    file = file,
+                    isOnly = files.size == 1,
+                    onPlayClick = {
+                        onDismiss()
+                        onPlayClick(file.id)
+                    },
+                    isFirst = index == 0,
+                )
+            }
         }
     }
 }
@@ -270,19 +274,21 @@ internal fun FilesSection(
 @Composable
 private fun FileCard(
     file: FileModel,
+    isOnly: Boolean,
     onPlayClick: () -> Unit,
-    modifier: Modifier = Modifier,
+    isFirst: Boolean,
 ) {
-    var isExpanded by rememberSaveable(file.id.value) { mutableStateOf(false) }
+    var isExpanded by rememberSaveable(file.id.value) { mutableStateOf(isOnly) }
+    val arrow = animateFloatAsState(if (isExpanded) 180f else 0f, if (prefersReducedMotion()) snap() else Motion.enter())
     Column(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxWidth()
             .clip(Corners.medium)
             .background(CardColor),
     ) {
         Row(
             modifier = Modifier
-                .keepsFocus()
+                .takesFocus(isFirst)
                 .clickable(onClickLabel = if (isExpanded) "Hide details" else "Show details", role = Role.Button) {
                     isExpanded = !isExpanded
                 }.semantics { stateDescription = if (isExpanded) "Expanded" else "Collapsed" }
@@ -310,12 +316,12 @@ private fun FileCard(
             Icon(
                 Icons.Rounded.ExpandMore,
                 contentDescription = null,
-                modifier = Modifier.rotate(if (isExpanded) 180f else 0f),
+                modifier = Modifier.graphicsLayer { rotationZ = arrow.value },
             )
         }
-        AnimatedVisibility(visible = isExpanded) {
+        AnimatedVisibility(visible = isExpanded, enter = fadeIn(Motion.enter()), exit = ExitTransition.None) {
             Column(
-                modifier = Modifier.padding(start = 12.dp, end = 12.dp, bottom = 4.dp),
+                modifier = Modifier.padding(start = Space.s, end = Space.s, bottom = Space.xxs),
                 verticalArrangement = Arrangement.spacedBy(Space.xs),
             ) {
                 if (file.video.isEmpty() && file.audio.isEmpty() && file.subtitles.isEmpty()) {

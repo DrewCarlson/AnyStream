@@ -17,7 +17,6 @@
  */
 package anystream.ui.media
 
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,11 +34,10 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material.icons.rounded.VideoLibrary
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
@@ -50,7 +48,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.dp
@@ -60,9 +57,8 @@ import anystream.models.MetadataId
 import anystream.models.TagId
 import anystream.models.api.SeasonResponse
 import anystream.models.api.TvShowResponse
-import anystream.presentation.media.MediaDetailsModel
+import anystream.presentation.media.EpisodeModel
 import anystream.presentation.media.MediaScreenModel
-import anystream.presentation.media.timeLabel
 import anystream.ui.collection.CollectionPicker
 import anystream.ui.components.BackButton
 import anystream.ui.components.EmptyState
@@ -72,11 +68,14 @@ import anystream.ui.playlist.PlaylistPicker
 import anystream.ui.prepared.PreparedVersions
 import anystream.ui.problem.ProblemDialog
 import anystream.ui.subtitles.SubtitleFinderSheet
+import anystream.ui.theme.Motion
 import anystream.ui.theme.Space
 import anystream.ui.theme.colors
+import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.WindowSize
 import anystream.ui.util.hasWideDetails
 import anystream.ui.util.navigationBarHeight
+import anystream.ui.util.prefersReducedMotion
 import anystream.ui.util.rememberLinkSharing
 import anystream.ui.util.screenEndMargin
 import anystream.ui.util.screenMargin
@@ -103,6 +102,8 @@ fun MediaScreen(
     onShowDevices: ((mediaLinkId: MediaLinkId) -> Unit)? = null,
     onSceneClick: (mediaLinkId: MediaLinkId, start: Duration) -> Unit = { _, _ -> },
 ) {
+    // What was open before is there at once.
+    val hadSkeleton = remember { model !is MediaScreenModel.Loaded }
     when (model) {
         is MediaScreenModel.Loaded -> {
             // A new title must not inherit the scroll position of the previous one, an update keeps it.
@@ -116,7 +117,7 @@ fun MediaScreen(
                     onBackClick = onBackClick,
                     onShowDevices = onShowDevices,
                     onSceneClick = onSceneClick,
-                    modifier = modifier,
+                    modifier = modifier.fadesIn(hadSkeleton),
                 )
             }
         }
@@ -213,10 +214,19 @@ private fun MediaDetails(
     ) {
         // The actions and the summary are next to the poster, and less important facts next to the other sections.
         val isWide = hasWideDetails
-        val hasSideColumn = windowSize == WindowSize.LARGE && (details.information.isNotEmpty() || details.files.isNotEmpty())
+        val hasSideColumn = windowSize == WindowSize.LARGE && details.information.isNotEmpty()
         val contentModifier = Modifier.contentWidth()
+        val isTelevision = LocalKeyFocus.current.isTelevision
+        val hasMotion = !prefersReducedMotion()
         val list = remember { FocusRequester() }
+        val listState = rememberLazyListState()
+        val actions = remember(onMetadataClick, onPlayClick, model.onSetWatched) {
+            EpisodeActions(onMetadataClick, onPlayClick, model.onSetWatched)
+        }
+        val seasonEpisodes = model.seasonEpisodes
+        if (seasonEpisodes != null) LaunchedEffect(Unit) { seasonEpisodes.onShown() }
         LazyColumn(
+            state = listState,
             modifier = Modifier.fillMaxSize().focusRequester(list),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(Space.m),
@@ -231,38 +241,75 @@ private fun MediaDetails(
                     share = share,
                     onShowDevices = model.play?.let { play -> onShowDevices?.let { { it(play.mediaLinkId) } } },
                     onMetadataClick = onMetadataClick,
+                    scrollOffset = { if (listState.firstVisibleItemIndex == 0) listState.firstVisibleItemScrollOffset else 0 },
                 )
             }
 
             if (!isWide && details.hasSummary) {
-                item(key = "summary") { MediaSummary(details, contentModifier.padding(start = screenMargin, end = screenEndMargin)) }
+                item(key = "summary") {
+                    MediaSummary(
+                        details = details,
+                        modifier = contentModifier.padding(start = screenMargin, end = screenEndMargin),
+                        isShort = seasonEpisodes != null,
+                    )
+                }
+            }
+
+            val upNextId = model.play?.mediaLinkId
+            if (seasonEpisodes != null) {
+                item(key = "season") {
+                    SeasonHeader(seasonEpisodes, model.seasons, model.userStates, model.onSetWatched, onMetadataClick, contentModifier)
+                }
+                val episodes = seasonEpisodes.episodes
+                when {
+                    episodes != null -> {
+                        val seasonId = seasonEpisodes.season.id
+                        episodeItems(seasonId, episodes, upNextId, isWide, isTelevision, hasMotion, actions, contentModifier)
+                    }
+
+                    seasonEpisodes.hasFailed -> {
+                        item(key = "failed season") { ErrorState("Couldn't load the episodes.", seasonEpisodes.onRetry) }
+                    }
+
+                    else -> {
+                        item(key = "loading season") { EpisodesSkeleton(isWide, contentModifier) }
+                    }
+                }
+            } else if (model.response is TvShowResponse && model.seasons.isEmpty()) {
+                item(key = "no seasons") { EmptyState("No seasons in your library yet.", Icons.Rounded.VideoLibrary) }
             }
 
             if (model.response is SeasonResponse) {
-                episodes(model, isWide, onPlayClick, onMetadataClick, contentModifier)
+                if (model.episodes.isNotEmpty()) {
+                    item(key = "season") { SectionHeader(episodesLabel(model.episodes), contentModifier) }
+                }
+                episodeItems(details.mediaId, model.episodes, upNextId, isWide, isTelevision, hasMotion, actions, contentModifier)
             }
 
             val sections = sections(model, onPlayClick, onMetadataClick, onPersonClick, onCollectionClick, onSceneClick)
-            val sideSections = sideSections(details, onPlayClick)
-            if (hasSideColumn) {
+            if (hasSideColumn && sections.isNotEmpty()) {
                 item(key = "columns") {
                     Row(contentModifier) {
                         SectionColumn(sections, Modifier.weight(1f))
-                        SectionColumn(sideSections, Modifier.width(360.dp))
+                        InformationSection(details.information, Modifier.width(360.dp))
                     }
                 }
             } else {
-                items(sections + sideSections, key = { it.key }) { Box(contentModifier) { it.content() } }
+                items(sections, key = { it.key }, contentType = { it.key }) { Box(contentModifier) { it.content() } }
+                if (details.information.isNotEmpty()) {
+                    item(key = "information") { InformationSection(details.information, contentModifier) }
+                }
             }
         }
 
-        BackButton(
-            onClick = onBackClick,
-            modifier = Modifier
-                .padding(WindowInsets.statusBars.asPaddingValues())
-                .padding(Space.xxs)
-                .focusProperties { down = list }
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.9f), CircleShape),
+        // A title below its parents starts further down.
+        val titleTop = headerTop + if (details.showId == null) 0.dp else Space.l
+        TitleBar(
+            title = details.name,
+            isCollapsed = listState.isScrolledPast(titleTop),
+            content = list,
+            onBackClick = onBackClick,
+            topInset = WindowInsets.statusBars.asPaddingValues().calculateTopPadding(),
         )
         SnackbarHost(snackbarState, Modifier.align(Alignment.BottomCenter).padding(bottom = navigationBarHeight()))
     }
@@ -293,17 +340,6 @@ private fun sections(
 ): List<Section> {
     val details = model.details
     return buildList {
-        if (model.response is TvShowResponse) {
-            add(
-                Section("seasons") {
-                    if (model.seasons.isEmpty()) {
-                        EmptyState("No seasons in your library yet.", Icons.Rounded.VideoLibrary)
-                    } else {
-                        SeasonRow(model.seasons, model.userStates, onMetadataClick)
-                    }
-                },
-            )
-        }
         if (model.previousEpisode != null || model.nextEpisode != null) {
             add(
                 Section("neighbors") {
@@ -330,40 +366,42 @@ private fun sections(
     }
 }
 
-private fun sideSections(
-    details: MediaDetailsModel,
-    onPlayClick: (mediaLinkId: MediaLinkId) -> Unit,
-): List<Section> =
-    buildList {
-        if (details.information.isNotEmpty()) add(Section("information") { InformationSection(details.information) })
-        if (details.files.isNotEmpty()) add(Section("files") { FilesSection(details.files, onPlayClick) })
-    }
-
-private fun LazyListScope.episodes(
-    model: MediaScreenModel.Loaded,
+/**
+ * The episodes of a season. On TVs they are next to each other and start at the one that is up next.
+ *
+ * @param hasMotion whether the episodes of another season fade in.
+ */
+private fun LazyListScope.episodeItems(
+    seasonId: MetadataId,
+    episodes: List<EpisodeModel>,
+    upNextId: MediaLinkId?,
     isWide: Boolean,
-    onPlayClick: (mediaLinkId: MediaLinkId) -> Unit,
-    onMetadataClick: (metadataId: MetadataId) -> Unit,
+    isTelevision: Boolean,
+    hasMotion: Boolean,
+    actions: EpisodeActions,
     modifier: Modifier = Modifier,
 ) {
-    item(key = "episodes") {
-        when (val count = model.episodes.size) {
-            0 -> EmptyState("No episodes in your library yet.", Icons.Rounded.VideoLibrary)
-
-            else -> SectionHeader(
-                title = listOfNotNull(if (count == 1) "1 episode" else "$count episodes", model.episodes.timeLabel).joinToString(" · "),
+    if (episodes.isEmpty()) {
+        item(key = "no episodes") { EmptyState("No episodes in your library yet.", Icons.Rounded.VideoLibrary) }
+    } else if (isTelevision) {
+        item(key = "episodes ${seasonId.value}", contentType = "episodes") {
+            val upNext = episodes.indexOfFirst { it.mediaLinkId != null && it.mediaLinkId == upNextId }
+            SectionRow(
+                title = null,
+                items = episodes,
+                key = { it.episode.id.value },
                 modifier = modifier,
-            )
+                state = rememberLazyListState(upNext.coerceAtLeast(0)),
+            ) { EpisodeCard(it, actions) }
         }
-    }
-    items(model.episodes, key = { it.episode.id.value }) { item ->
-        EpisodeRow(
-            item = item,
-            isWide = isWide,
-            onClick = { onMetadataClick(item.episode.id) },
-            onPlayClick = onPlayClick,
-            onWatchedChange = model.onSetWatched?.let { onSetWatched -> { onSetWatched(item.episode.id, it) } },
-            modifier = modifier,
-        )
+    } else {
+        items(episodes, key = { it.episode.id.value }, contentType = { "episode" }) { item ->
+            val fade = if (hasMotion) {
+                Modifier.animateItem(fadeInSpec = Motion.enter(), placementSpec = null, fadeOutSpec = Motion.exit())
+            } else {
+                Modifier
+            }
+            EpisodeRow(item, isWide, actions, fade.then(modifier))
+        }
     }
 }

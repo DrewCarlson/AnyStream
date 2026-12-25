@@ -63,6 +63,7 @@ internal fun SubtitleFinderPanel(
             closeLabel = "Back",
             onClose = onClose,
             modifier = Modifier
+                .fadesIn()
                 .windowInsetsPadding(WindowInsets.safeDrawing)
                 .padding(Space.m)
                 .widthIn(max = 640.dp)

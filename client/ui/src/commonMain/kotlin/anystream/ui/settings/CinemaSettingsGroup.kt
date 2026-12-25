@@ -24,7 +24,7 @@ import anystream.presentation.player.CinemaSettings
 
 @Composable
 internal fun CinemaSettingsGroup(settings: CinemaSettings) {
-    SettingsGroup("Movies", description = "On all your devices") {
+    SettingsGroup("Movies") {
         if (settings.hasFailedToSave) SettingsMessage("Couldn't save your choice. Try again.", isError = true)
         ToggleRow(
             label = CINEMA_MODE,

@@ -33,7 +33,7 @@ internal fun MusicSettingsGroup(
     listensRemoval: ListensRemoval? = null,
 ) {
     val preferences = settings.preferences
-    SettingsGroup("Music", description = "On all your devices") {
+    SettingsGroup("Music") {
         if (settings.hasFailedToSave) SettingsMessage("Couldn't save your music settings. Try again.", isError = true)
         ChoiceRow(
             label = "Normalize volume",
