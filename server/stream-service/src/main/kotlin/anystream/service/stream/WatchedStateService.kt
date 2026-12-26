@@ -79,7 +79,14 @@ class WatchedStateService(
     ): Boolean {
         when {
             bookDao.findFiles(bookId, access).isNotEmpty() -> bookDao.setFinished(userId, bookId, isFinished)
-            audiobookDao.findByIds(listOf(bookId), access, userId = null).isNotEmpty() -> audiobookDao.setFinished(userId, bookId, isFinished)
+
+            audiobookDao
+                .findByIds(
+                    listOf(bookId),
+                    access,
+                    userId = null,
+                ).isNotEmpty() -> audiobookDao.setFinished(userId, bookId, isFinished)
+
             else -> return false
         }
         return true

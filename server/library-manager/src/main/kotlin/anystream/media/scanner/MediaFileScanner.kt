@@ -265,9 +265,13 @@ class MediaFileScanner(
                 val attributes = childPath.readAttributesOrNull()
                 when {
                     attributes == null -> MediaScanResult.ErrorFileNotFound
+
                     attributes.isDirectory && childPath.leadsToParent() -> MediaScanResult.ErrorFileNotFound
+
                     attributes.isDirectory && childPath.discType != null -> scanDisc(childPath, scan, directoryDb, knownDirectories)
+
                     attributes.isDirectory -> scanDirectory(childPath, null, directoryDb)
+
                     else -> scan.scanFile(childPath, attributes.toFileVersion()).also {
                         if (it is MediaScanResult.ErrorNothingToScan) scan.countSkipped(childPath)
                     }

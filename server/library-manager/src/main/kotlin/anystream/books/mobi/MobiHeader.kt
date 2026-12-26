@@ -70,7 +70,12 @@ internal class MobiHeader(
 
     fun text(type: Int): String? = texts(type).firstOrNull()
 
-    fun number(type: Int): Int? = metadata.find { it.first == type && it.second.size == 4 }?.second?.u32(0)?.takeIf { it >= 0 }
+    fun number(type: Int): Int? =
+        metadata
+            .find { it.first == type && it.second.size == 4 }
+            ?.second
+            ?.u32(0)
+            ?.takeIf { it >= 0 }
 
     private fun decode(bytes: ByteArray): String? = unescape(String(bytes, charset)).trim { it <= ' ' }.ifEmpty { null }
 
@@ -92,9 +97,13 @@ internal class MobiHeader(
     /** All of the markup, without what is only there for readers with little memory. */
     fun readText(): ByteArray {
         val unpack: (ByteArray) -> ByteArray = when (data.u16(0)) {
-            1 -> { bytes -> bytes }
+            1 -> {
+                { bytes -> bytes }
+            }
 
-            2 -> ::unpackPalmDoc
+            2 -> {
+                ::unpackPalmDoc
+            }
 
             17480 -> {
                 val first = record(112) ?: throw damagedBook()
@@ -103,7 +112,9 @@ internal class MobiHeader(
                 HuffmanText(records.read(first), (first + 1 until first + count).map { records.read(it) })::unpack
             }
 
-            else -> throw damagedBook()
+            else -> {
+                throw damagedBook()
+            }
         }
         val trailers = if (field(240) == NONE) 0 else field(240) and 0xFFFF
         val text = ByteArrayOutputStream()

@@ -151,11 +151,13 @@ internal fun AudiobookLibraryScreen(
 
                 is MusicState.Loaded -> when {
                     model.group != null && group == null -> GoneBooks("These books aren't in your library anymore.", onBackClick)
+
                     group != null -> CoverGrid {
                         bookItems(group.books, onBookClick, model.marks) { it.year?.toString() ?: it.authorNames }
                     }
 
                     state.content.books.isEmpty() -> EmptyLibrary(MediaKind.AUDIOBOOK)
+
                     selection.view == AudiobookView.BOOKS && shown.isNullOrEmpty() -> NoMatches {
                         changeQuery(selection.query.withoutFilters())
                     }

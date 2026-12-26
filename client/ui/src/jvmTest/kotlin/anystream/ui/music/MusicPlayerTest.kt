@@ -82,7 +82,7 @@ private val book = AudiobookResponse(
     speed = 1.5f,
 )
 
-private object NoStorage : SessionDataStore {
+internal object NoStorage : SessionDataStore {
     override fun read(key: String): String? = null
 
     override fun write(

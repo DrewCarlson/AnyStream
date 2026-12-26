@@ -91,8 +91,14 @@ class BookMatchRoutes(
 
     private suspend fun RoutingContext.findMatches() {
         val book = findBook() ?: return
-        val title = call.parameters["title"]?.trim().orEmpty().take(MAX_NAME_LENGTH)
-        val author = call.parameters["author"]?.trim().orEmpty().take(MAX_NAME_LENGTH)
+        val title = call.parameters["title"]
+            ?.trim()
+            .orEmpty()
+            .take(MAX_NAME_LENGTH)
+        val author = call.parameters["author"]
+            ?.trim()
+            .orEmpty()
+            .take(MAX_NAME_LENGTH)
         if (title.isEmpty()) return call.respond(UnprocessableEntity)
         val matches = online { bookDetails.findMatches(title, author) } ?: return call.respond(BadGateway)
         call.respond(BookMatchesResponse(matches.map(OpenLibraryMatch::toBookMatch), bookDetailsDao.find(book.id)?.workId))

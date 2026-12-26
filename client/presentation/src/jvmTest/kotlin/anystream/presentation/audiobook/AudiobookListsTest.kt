@@ -85,7 +85,7 @@ class AudiobookListsTest :
 
         test("books are filtered by what is known about them") {
             val books = listOf(
-                book("Old").copy(year = 1954, language = "eng", genres = listOf(Genre(TagId("f"), "Fantasy"))),
+                book("Old").copy(year = 1954, language = "eng", genres = listOf(Genre(TagId("f"), "Fantasy", tmdbId = null))),
                 book("New", progress = AudiobookProgress(5.minutes, time(3))).copy(year = 2021, language = "deu"),
                 book("Done", progress = AudiobookProgress(5.minutes, time(3), isFinished = true)).copy(year = 2025),
             )

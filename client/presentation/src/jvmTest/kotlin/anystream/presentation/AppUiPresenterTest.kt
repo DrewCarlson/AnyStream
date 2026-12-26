@@ -549,14 +549,8 @@ class AppUiPresenterTest :
 
         test("a retry shows that it is loading") {
             val server = FakeServer()
-            server.bodies["/api/home"] = { home("old") }
             val presenter = appUiPresenter(server)
             present({ presenter.model(AppUiProps(authState = authed)) }) { models ->
-                val home = models.awaitModel<AppUiModel> { it.homeShows() == listOf("old") }
-                home.navigate(Routes.Details(MetadataId("old")))
-                models.awaitModel<AppUiModel> { it.screen is MediaScreenModel }
-                server.bodies.remove("/api/home")
-                home.goBack()
                 val failed = models.awaitModel<AppUiModel> { it.screen is HomeScreenModel.LoadingFailed }
 
                 server.bodies["/api/home"] = { CompletableDeferred<String>().await() }

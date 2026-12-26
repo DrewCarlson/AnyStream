@@ -27,5 +27,4 @@ import anystream.presentation.books.mediaState
 /** For [rememberWatchStates], books bring their own states. */
 internal fun List<Book>.bookStates(): Map<MetadataId, UserMediaState> = associate { it.id to (it.mediaState ?: UserMediaState()) }
 
-internal fun List<Audiobook>.audiobookStates(): Map<MetadataId, UserMediaState> =
-    associate { it.id to (it.mediaState ?: UserMediaState()) }
+internal fun List<Audiobook>.audiobookStates(): Map<MetadataId, UserMediaState> = associate { it.id to (it.mediaState ?: UserMediaState()) }

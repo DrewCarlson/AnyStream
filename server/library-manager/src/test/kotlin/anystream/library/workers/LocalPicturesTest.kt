@@ -55,7 +55,7 @@ class LocalPicturesTest :
         val coverReader = mockk<MusicCoverReader> { coEvery { read(any()) } returns testPicture() }
         val pictures by bindForTest({
             val covers = CoverImages(MetadataImageStore(fs.getPath("/data"), db), coverReader)
-            val audiobooks = AudiobookFileDao(db, musicFiles)
+            val audiobooks = AudiobookFileDao(db)
             LocalPictures(MediaLinkDao(db), musicFiles, audiobooks, testLocalArtwork(db, fs), covers, coverReader, fs)
         })
 

@@ -227,6 +227,29 @@ internal class ScreenFixture(
         advance(40.milliseconds)
     }
 
+    /** Moves a finger from one place to another within [time] and lifts it there. */
+    fun swipe(
+        from: Offset,
+        to: Offset,
+        time: Duration = 1.seconds,
+    ) {
+        val steps = (time / 20.milliseconds).toInt()
+
+        // The speed of a finger comes from the times of the events.
+        fun send(
+            type: PointerEventType,
+            place: Offset,
+        ) = scene.sendPointerEvent(type, place, timeMillis = scheduler.currentTime, type = PointerType.Touch)
+
+        send(PointerEventType.Press, from)
+        for (step in 1..steps) {
+            advance(20.milliseconds)
+            send(PointerEventType.Move, from + (to - from) * (step / steps.toFloat()))
+        }
+        send(PointerEventType.Release, to)
+        advance(1.seconds)
+    }
+
     /** Turns the wheel of the mouse down. */
     fun scrollAt(
         x: Float,

@@ -132,11 +132,25 @@ private fun createPackage(
             values: List<String>,
         ) = values.forEach { append("<dc:$name>").append(escape(it)).append("</dc:$name>") }
         add("title", listOfNotNull(header.title))
-        add("creator", header.texts(AUTHOR).flatMap { it.split(';') }.map(String::trim).filter(String::isNotEmpty))
+        add(
+            "creator",
+            header
+                .texts(AUTHOR)
+                .flatMap { it.split(';') }
+                .map(String::trim)
+                .filter(String::isNotEmpty),
+        )
         add("publisher", header.texts(PUBLISHER))
         add("description", header.texts(DESCRIPTION).take(1))
         add("identifier", header.texts(ISBN))
-        add("subject", header.texts(SUBJECT).flatMap { it.split(';') }.map(String::trim).filter(String::isNotEmpty))
+        add(
+            "subject",
+            header
+                .texts(SUBJECT)
+                .flatMap { it.split(';') }
+                .map(String::trim)
+                .filter(String::isNotEmpty),
+        )
         add("date", header.texts(DATE).take(1))
         add("language", header.texts(LANGUAGE).take(1))
         if (cover != null) append("<meta name=\"cover\" content=\"$cover\"/>")

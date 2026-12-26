@@ -163,7 +163,7 @@ fun MusicPlaylistResponse.summary(): String {
 }
 
 @Composable
-internal fun produceAddToMusicPlaylist(client: AnyStreamClient): AddToMusicPlaylistModel {
+fun produceAddToMusicPlaylist(client: AnyStreamClient): AddToMusicPlaylistModel {
     var addedId by remember { mutableStateOf<MetadataId?>(null) }
     var feedback by remember { mutableStateOf<CommandFeedback?>(null) }
     val picker = addedId?.let { id ->

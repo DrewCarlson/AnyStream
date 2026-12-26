@@ -75,7 +75,7 @@ class MusicScreenPresentersTest :
         test("more albums are added to those that are shown") {
             val server = musicServer()
             presentMusic(server) { models ->
-                val loaded = models.awaitModel<MusicLibraryScreenModel.Loaded>()
+                val loaded = models.awaitModel<MusicLibraryScreenModel.Loaded> { it.filters.decades.isNotEmpty() }
                 loaded.countLabel() shouldBe "3 albums"
                 loaded.filters.decades shouldContainExactly listOf(1990)
                 loaded.paging shouldBe Paging.READY

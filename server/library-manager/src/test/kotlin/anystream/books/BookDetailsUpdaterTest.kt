@@ -68,12 +68,12 @@ import io.mockk.clearMocks
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
+import kotlinx.coroutines.future.await
 import java.io.IOException
 import java.nio.file.Path
 import kotlin.io.path.deleteExisting
 import kotlin.io.path.readBytes
 import kotlin.io.path.readText
-import kotlinx.coroutines.future.await
 
 private val USER = UserId("user")
 

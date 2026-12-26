@@ -140,7 +140,13 @@ internal class HuffmanText(
             } else {
                 while (length <= 32 && code < lowest[length]) length++
                 // The last byte is filled up with bits that mean nothing.
-                if (length > 32) if (bits - at < 8) break else throw damagedBook()
+                if (length > 32) {
+                    if (bits - at < 8) {
+                        break
+                    } else {
+                        throw damagedBook()
+                    }
+                }
                 highest[length]
             }
             at += length

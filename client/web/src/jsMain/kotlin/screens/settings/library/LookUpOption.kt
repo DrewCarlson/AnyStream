@@ -43,17 +43,20 @@ internal class LookUpDetails(
 
     val description: String
         get() = when {
-            kind == MediaKind.MUSIC ->
+            kind == MediaKind.MUSIC -> {
                 "Gets missing covers, genres, and years from AnyStream's metadata service, " +
                     "which receives the names of your albums and their artists."
+            }
 
-            onlyAsksOpenLibrary ->
+            onlyAsksOpenLibrary -> {
                 "Gets missing descriptions, covers, and genres of all books and audiobooks from Open Library, " +
                     "which receives their titles, authors, and ISBNs."
+            }
 
-            else ->
+            else -> {
                 "Gets missing descriptions, covers, and genres of all books and audiobooks. AnyStream's metadata service " +
                     "and Open Library receive their titles, authors, and ISBNs."
+            }
         }
 
     suspend fun load() {

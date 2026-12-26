@@ -219,9 +219,7 @@ internal fun MetadataRecord.store(
         }
 
         // The fields of books are stored together.
-        else -> {
-            Unit
-        }
+        else -> {}
     }
 }
 

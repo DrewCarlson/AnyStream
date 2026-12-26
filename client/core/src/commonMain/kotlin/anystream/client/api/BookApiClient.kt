@@ -117,8 +117,7 @@ class BookApiClient(
     suspend fun getBook(bookId: MetadataId): BookResponse = core.http.get("/api/books/${bookId.value}").bodyOrThrow()
 
     /** Also with their audiobooks. */
-    suspend fun getAuthor(name: String): BookAuthorResponse =
-        core.http.get("/api/books/author") { parameter("name", name) }.bodyOrThrow()
+    suspend fun getAuthor(name: String): BookAuthorResponse = core.http.get("/api/books/author") { parameter("name", name) }.bodyOrThrow()
 
     /**
      * What a book or audiobook could be.

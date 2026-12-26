@@ -35,6 +35,7 @@ import anystream.settle
 import anystream.waitUntil
 import kotlinx.browser.document
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import org.jetbrains.compose.web.dom.Button
 import org.jetbrains.compose.web.dom.Text

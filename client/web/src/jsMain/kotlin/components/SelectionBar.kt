@@ -93,13 +93,14 @@ internal fun SelectionBar(
     val hasLists = states.wording == WatchWording.TITLES
     val titleItems = listOfNotNull(
         ContextMenuItem.action("Mark as ${states.wording.unwatched}", icon = "bi-circle") { setWatched(false) },
-        ContextMenuItem.action("Remove from watchlist", icon = "bi-bookmark-x") {
-            change(
-                BulkAction.REMOVE_FROM_WATCHLIST,
-                { "Removed $it from your watchlist" },
-                { "Couldn't remove $it from your watchlist" },
-            )
-        }.takeIf { hasLists },
+        ContextMenuItem
+            .action("Remove from watchlist", icon = "bi-bookmark-x") {
+                change(
+                    BulkAction.REMOVE_FROM_WATCHLIST,
+                    { "Removed $it from your watchlist" },
+                    { "Couldn't remove $it from your watchlist" },
+                )
+            }.takeIf { hasLists },
     )
     val libraryItems = listOfNotNull(
         ContextMenuItem.action("Add to collection", icon = COLLECTION_ICON) { picker = BulkAction.ADD_TO_COLLECTION }.takeIf { hasLists },

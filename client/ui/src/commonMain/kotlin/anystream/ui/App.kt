@@ -59,7 +59,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
@@ -77,6 +83,7 @@ import anystream.presentation.auth.signup.SignupScreenModel
 import anystream.presentation.books.BookReaderScreenModel
 import anystream.presentation.home.HomeScreenModel
 import anystream.presentation.media.MediaScreenModel
+import anystream.presentation.music.produceAddToMusicPlaylist
 import anystream.presentation.pairing.PairingScannerScreenModel
 import anystream.presentation.player.VideoPlayerModel
 import anystream.routing.Routes
@@ -85,7 +92,14 @@ import anystream.ui.components.LinkPromptDialog
 import anystream.ui.components.SideNavigation
 import anystream.ui.components.sideNavigationWidth
 import anystream.ui.media.ThemeMusicEffect
+import anystream.ui.music.MUSIC_BAR_HEIGHT
 import anystream.ui.music.MusicBar
+import anystream.ui.music.MusicPlayer
+import anystream.ui.music.MusicPlayerState
+import anystream.ui.music.MusicSheet
+import anystream.ui.music.MusicSheetState
+import anystream.ui.music.hasMusicSheet
+import anystream.ui.music.rememberMusicSheetState
 import anystream.ui.theme.AppTheme
 import anystream.ui.theme.Motion
 import anystream.ui.together.InvitationDialog
@@ -175,6 +189,8 @@ fun App(
     val isWatching = appUiModel.screen is VideoPlayerModel
     // It goes on while a book is open, where the tabs are hidden.
     val shownMusic = music.takeUnless { isWatching || appUiModel.screen is PairingScannerScreenModel }
+    val musicSheet = rememberMusicSheetState()
+    val hasMusicSheet = hasMusicSheet
     LaunchedEffect(isWatching) { if (isWatching) appGraph.musicPlayer.release() }
     val onTabClick = { tab: Routes ->
         if (tab == appUiModel.selectedTab && appUiModel.screenKeys.size == 1) {
@@ -198,10 +214,16 @@ fun App(
                 modifier = modifier.fillMaxSize().pausesWithKey(pauseMusic),
             ) {
                 HandleBack(appUiModel, onScrollToTop = { scrollToTopRequests.tryEmit(Unit) })
+                val sheetMusic = shownMusic?.takeIf { hasMusicSheet }
+                // After a restart the player can be open before its music is back.
+                val behindPlayer = if (sheetMusic == null) Modifier else Modifier.behindPlayer(musicSheet)
+                sheetMusic?.let {
+                    PhonePlayer(client, musicSheet, appGraph.musicPlayer, it, appUiModel, Modifier.zIndex(2f).overRow())
+                }
                 if (hasSideNavigation) {
                     val libraries by client.library.libraries.collectAsState()
                     // On top of the screens, so that they keep their size when it opens and disappears.
-                    Box(Modifier.zIndex(1f).width(0.dp).wrapContentWidth(Alignment.Start, unbounded = true)) {
+                    Box(behindPlayer.zIndex(1f).width(0.dp).wrapContentWidth(Alignment.Start, unbounded = true)) {
                         SideNavigation(
                             selectedTab = appUiModel.selectedLibrary?.takeIf { isTelevision } ?: appUiModel.selectedTab,
                             onTabClick = onTabClick,
@@ -214,6 +236,7 @@ fun App(
                 Scaffold(
                     modifier = Modifier
                         .weight(1f)
+                        .then(behindPlayer)
                         .focusGroup()
                         .consumeWindowInsets(WindowInsets.statusBars),
                     contentWindowInsets = ScaffoldDefaults.contentWindowInsets.only(WindowInsetsSides.Vertical),
@@ -254,17 +277,23 @@ fun App(
                                 )
                             }
                             shownMusic?.let {
-                                MusicBar(
-                                    player = appGraph.musicPlayer,
-                                    state = it,
-                                    onAlbumClick = { id -> appUiModel.navigate(Routes.Album(id)) },
-                                    onBookClick = { id -> appUiModel.navigate(Routes.Audiobook(id)) },
-                                    modifier = when {
-                                        hasBottomNavigation -> Modifier
-                                        isTelevision -> Modifier.padding(start = startWidth, end = TV_SIDE_MARGIN, bottom = TV_MARGIN)
-                                        else -> aboveSystemBar
-                                    },
-                                )
+                                val place = when {
+                                    hasBottomNavigation -> Modifier
+                                    isTelevision -> Modifier.padding(start = startWidth, end = TV_SIDE_MARGIN, bottom = TV_MARGIN)
+                                    else -> aboveSystemBar
+                                }
+                                if (hasMusicSheet) {
+                                    // The bar is part of the player, which covers everything once it opens.
+                                    Spacer(place.fillMaxWidth().height(MUSIC_BAR_HEIGHT).onGloballyPositioned(musicSheet::placeBar))
+                                } else {
+                                    MusicBar(
+                                        player = appGraph.musicPlayer,
+                                        state = it,
+                                        onAlbumClick = { id -> appUiModel.navigate(Routes.Album(id)) },
+                                        onBookClick = { id -> appUiModel.navigate(Routes.Audiobook(id)) },
+                                        modifier = place,
+                                    )
+                                }
                             }
                             val isReduced = prefersReducedMotion()
                             AnimatedVisibility(
@@ -342,6 +371,41 @@ fun App(
         }
     }
 }
+
+@Composable
+private fun PhonePlayer(
+    client: AnyStreamClient,
+    sheet: MusicSheetState,
+    player: MusicPlayer,
+    state: MusicPlayerState,
+    appUiModel: AppUiModel,
+    modifier: Modifier = Modifier,
+) {
+    Box(modifier) {
+        MusicSheet(
+            sheet = sheet,
+            player = player,
+            state = state,
+            adding = produceAddToMusicPlaylist(client),
+            onAlbumClick = { appUiModel.navigate(Routes.Album(it)) },
+            onBookClick = { appUiModel.navigate(Routes.Audiobook(it)) },
+        )
+    }
+}
+
+/** Covers a whole row from its start without taking any of its width. */
+private fun Modifier.overRow(): Modifier =
+    layout { measurable, constraints ->
+        val placeable = measurable.measure(Constraints.fixed(constraints.maxWidth, constraints.maxHeight))
+        layout(0, constraints.maxHeight) { placeable.placeRelative(0, 0) }
+    }
+
+/** What the open player covers isn't drawn, can't be focused and isn't there for screen readers. */
+@Composable
+private fun Modifier.behindPlayer(sheet: MusicSheetState): Modifier =
+    then(if (sheet.player.isOpen) Modifier.clearAndSetSemantics {} else Modifier)
+        .drawWithContent { if (sheet.player.progress < 1f) drawContent() }
+        .focusProperties { onEnter = { if (sheet.player.isOpen) cancelFocusChange() } }
 
 /** @param blurSource null when nothing is blurred. */
 @Composable

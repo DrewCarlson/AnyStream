@@ -18,6 +18,7 @@
 package anystream.db
 
 import anystream.db.tables.references.METADATA
+import anystream.db.tables.references.METADATA_FIELD_SOURCE
 import anystream.db.tables.references.MUSIC_DETAILS
 import anystream.db.util.awaitInto
 import anystream.di.ServerScope
@@ -31,7 +32,10 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
 import kotlinx.serialization.json.Json
+import org.jooq.Condition
 import org.jooq.DSLContext
+import org.jooq.impl.DSL.notExists
+import org.jooq.impl.DSL.selectOne
 import kotlin.time.Instant
 
 /** Whether the server may ask others about music. */
@@ -150,3 +154,14 @@ class MusicDetailsDao(
         time: Instant,
     ) = db.setNextLookup(id, time)
 }
+
+private fun isNotLocked(field: MediaField): Condition =
+    notExists(
+        selectOne()
+            .from(METADATA_FIELD_SOURCE)
+            .where(
+                METADATA_FIELD_SOURCE.METADATA_ID.eq(METADATA.ID),
+                METADATA_FIELD_SOURCE.FIELD_NAME.eq(field.name.lowercase()),
+                METADATA_FIELD_SOURCE.LOCKED.isTrue,
+            ),
+    )

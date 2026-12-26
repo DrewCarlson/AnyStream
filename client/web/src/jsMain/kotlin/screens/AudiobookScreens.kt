@@ -20,6 +20,7 @@ package anystream.screens
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import anystream.LocalAnyStreamClient
@@ -314,7 +315,7 @@ internal fun AudiobookCard(
     isCurrent: Boolean = false,
 ) {
     val isChanged = states?.isChanged(book.id) == true
-    val state = if (isChanged) states?.get(book.id) else book.mediaState
+    val state = if (isChanged) states[book.id] else book.mediaState
     PosterCard(
         title = book.title,
         url = "/audiobook/${book.id}",
@@ -406,7 +407,14 @@ private fun BookPage(
                     } else {
                         null
                     }
-                    BookOptionButtons(book.id, book.title, book.authors.firstOrNull().orEmpty(), model.options, ArtworkFormat.SQUARE_COVER, listOfNotNull(forget))
+                    BookOptionButtons(
+                        book.id,
+                        book.title,
+                        book.authors.firstOrNull().orEmpty(),
+                        model.options,
+                        ArtworkFormat.SQUARE_COVER,
+                        listOfNotNull(forget),
+                    )
                 }
             }
         }

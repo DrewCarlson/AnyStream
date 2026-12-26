@@ -36,7 +36,12 @@ internal fun WatchedButton(
     val icon = if (isWatched) "bi-check-circle-fill" else "bi-check-circle"
     val mark = if (name == null) "Mark" else "Mark $name"
     if (state?.canMarkWatched == true && state.canMarkUnwatched) {
-        OverflowMenu(listOf(watchedItems(state, onWatchedChange = onWatchedChange)), "$mark as watched or unwatched", icon, isActive = isWatched)
+        OverflowMenu(
+            listOf(watchedItems(state, onWatchedChange = onWatchedChange)),
+            "$mark as watched or unwatched",
+            icon,
+            isActive = isWatched,
+        )
         return
     }
     IconButton(
@@ -53,6 +58,16 @@ internal fun watchedItems(
     onWatchedChange: (Boolean) -> Unit,
 ): List<ContextMenuItem> =
     listOfNotNull(
-        ContextMenuItem.action("Mark as ${wording.watched}", icon = "bi-check-circle") { onWatchedChange(true) }.takeIf { state.canMarkWatched },
-        ContextMenuItem.action("Mark as ${wording.unwatched}", icon = "bi-circle") { onWatchedChange(false) }.takeIf { state.canMarkUnwatched },
+        ContextMenuItem
+            .action(
+                "Mark as ${wording.watched}",
+                icon = "bi-check-circle",
+            ) { onWatchedChange(true) }
+            .takeIf { state.canMarkWatched },
+        ContextMenuItem
+            .action(
+                "Mark as ${wording.unwatched}",
+                icon = "bi-circle",
+            ) { onWatchedChange(false) }
+            .takeIf { state.canMarkUnwatched },
     )

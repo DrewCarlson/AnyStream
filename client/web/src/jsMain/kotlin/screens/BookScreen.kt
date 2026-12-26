@@ -20,7 +20,6 @@ package anystream.screens
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.remember
 import anystream.LocalAnyStreamClient
 import anystream.components.CardImage
 import anystream.components.CardLink
@@ -158,7 +157,14 @@ private fun BookActions(
         }
         val forget = if (progress != null && !isFinished) resetProgress("Mark as unread") { model.onFinishedChange(false) } else null
         val book = content.book
-        BookOptionButtons(book.id, book.title, book.authors.firstOrNull().orEmpty(), model.options, ArtworkFormat.COVER, listOfNotNull(forget))
+        BookOptionButtons(
+            book.id,
+            book.title,
+            book.authors.firstOrNull().orEmpty(),
+            model.options,
+            ArtworkFormat.COVER,
+            listOfNotNull(forget),
+        )
     }
 }
 

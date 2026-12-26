@@ -131,7 +131,12 @@ class WatchedRoutesTest :
                         PinnedRows(homeLayoutDao, collections, PlaylistDao(db), metadataDao, queries, reader),
                         MetadataImageStore(FileSystems.getDefault().getPath("unused"), db),
                     ),
-                    MediaRoutes(queries, metadataDao, WatchedStateService(streamService, states, watchedMediaDao, bookDao, audiobookDao), access),
+                    MediaRoutes(
+                        queries,
+                        metadataDao,
+                        WatchedStateService(streamService, states, watchedMediaDao, bookDao, audiobookDao),
+                        access,
+                    ),
                     LibraryRoutes(reader, mockk(), queries, mockk(), access, mockk()),
                     SearchRoutes(
                         SearchService(

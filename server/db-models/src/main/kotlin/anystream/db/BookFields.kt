@@ -236,9 +236,7 @@ fun DSLContext.storeBookFields(
                 setGenres(title.id, value.fromStoredNames())
             }
 
-            else -> {
-                Unit
-            }
+            else -> {}
         }
     }
     row?.update()

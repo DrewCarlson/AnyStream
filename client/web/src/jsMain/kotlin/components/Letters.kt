@@ -26,6 +26,7 @@ import anystream.models.LibrarySort
 import anystream.models.MIN_LETTER_TITLES
 import anystream.presentation.core.latest
 import anystream.state.LibraryTitles
+import kotlinx.coroutines.CancellationException
 import org.jetbrains.compose.web.dom.Button
 import org.jetbrains.compose.web.dom.Div
 import org.jetbrains.compose.web.dom.Nav
@@ -47,7 +48,15 @@ internal fun WithLetters(
     val isUseful = query?.sort == LibrarySort.TITLE && (titles.total ?: 0) >= MIN_LETTER_TITLES
     val request = if (query != null && isUseful) client.library.letters(libraryId, query) else null
     // Older servers don't have them.
-    LaunchedEffect(request, titles.loads) { runCatching { request?.refresh() } }
+    LaunchedEffect(request, titles.loads) {
+        try {
+            request?.refresh()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            // The grid also works without them.
+        }
+    }
     val letters = request?.latest().orEmpty()
     Div({ classes("as-letter-grid") }) {
         grid()

@@ -196,7 +196,7 @@ internal fun BookCard(
     selection: Selection? = null,
 ) {
     val isChanged = states?.isChanged(book.id) == true
-    val state = if (isChanged) states?.get(book.id) else book.mediaState
+    val state = if (isChanged) states[book.id] else book.mediaState
     PosterCard(
         title = book.title,
         url = "/book/${book.id}",

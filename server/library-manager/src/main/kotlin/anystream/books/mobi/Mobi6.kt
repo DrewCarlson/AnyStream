@@ -130,7 +130,12 @@ private fun readContentsPage(
     markup: String,
     charset: Charset,
 ): List<ContentsTarget> {
-    val position = CONTENTS_PAGE.find(markup)?.let { POSITION.find(it.value) }?.groupValues?.get(1)?.toIntOrNull() ?: return emptyList()
+    val position = CONTENTS_PAGE
+        .find(markup)
+        ?.let { POSITION.find(it.value) }
+        ?.groupValues
+        ?.get(1)
+        ?.toIntOrNull() ?: return emptyList()
     if (position !in markup.indices) return emptyList()
     val start = markup.startOf(position)
     // The page can start with a break itself.

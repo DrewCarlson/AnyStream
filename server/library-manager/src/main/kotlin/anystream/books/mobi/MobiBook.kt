@@ -116,4 +116,9 @@ internal fun readContents(
         .sortedWith(compareBy(ContentsTarget::position, ContentsTarget::level))
 }
 
-internal fun toTitle(text: String): String? = unescape(text).replace(SPACES, " ").trim().take(MAX_TITLE_LENGTH).ifEmpty { null }
+internal fun toTitle(text: String): String? =
+    unescape(text)
+        .replace(SPACES, " ")
+        .trim()
+        .take(MAX_TITLE_LENGTH)
+        .ifEmpty { null }

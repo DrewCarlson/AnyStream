@@ -29,7 +29,10 @@ internal fun audiobookAddress(
     selection: AudiobookSelection,
 ): String {
     val view = selection.view.takeIf { it != AudiobookView.BOOKS }?.let { "view=${it.name.lowercase()}" }
-    val query = selection.query.toAddressQuery().removePrefix("?").ifEmpty { null }
+    val query = selection.query
+        .toAddressQuery()
+        .removePrefix("?")
+        .ifEmpty { null }
     return "/library/$libraryId" + listOfNotNull(view, query).joinToString("&", prefix = "?").takeIf { it != "?" }.orEmpty()
 }
 
@@ -48,8 +51,7 @@ internal fun parseAudiobookSelection(address: String): AudiobookSelection {
 /** Everything of an author, from all libraries. */
 internal fun authorUrl(name: String): String = "/author?" + listOf("name" to name).formUrlEncode()
 
-internal fun authorName(address: String): String? =
-    parseQueryString(address.substringAfter('?', ""))["name"]?.takeIf(String::isNotBlank)
+internal fun authorName(address: String): String? = parseQueryString(address.substringAfter('?', ""))["name"]?.takeIf(String::isNotBlank)
 
 /** Null for all books. */
 internal fun parseAudiobookGroup(

@@ -47,6 +47,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import anystream.models.MetadataId
 import anystream.models.api.AudiobookResponse
@@ -91,13 +92,15 @@ internal fun MusicPlayer.playingChapter(book: AudiobookResponse): Int {
 internal fun SkipButton(
     player: MusicPlayer,
     isForward: Boolean,
-) {
-    if (isForward) {
-        ControlButton(Icons.Rounded.Forward30, "Forward 30 seconds", onClick = { player.skip(AUDIOBOOK_SKIP) })
-    } else {
-        ControlButton(Icons.Rounded.Replay30, "Back 30 seconds", onClick = { player.skip(-AUDIOBOOK_SKIP) })
-    }
-}
+    size: Dp = Dp.Unspecified,
+    iconSize: Dp = 24.dp,
+) = ControlButton(
+    icon = if (isForward) Icons.Rounded.Forward30 else Icons.Rounded.Replay30,
+    label = if (isForward) "Forward 30 seconds" else "Back 30 seconds",
+    onClick = { player.skip(if (isForward) AUDIOBOOK_SKIP else -AUDIOBOOK_SKIP) },
+    size = size,
+    iconSize = iconSize,
+)
 
 /** The player for a book, in a sheet that scrolls. */
 @Composable
@@ -142,7 +145,7 @@ internal fun ColumnScope.BookPlayer(
 }
 
 @Composable
-private fun SpeedButtons(
+internal fun SpeedButtons(
     speed: Float,
     onSpeedChange: (Float) -> Unit,
 ) {
@@ -163,7 +166,7 @@ private fun SpeedButtons(
 }
 
 @Composable
-private fun SleepChoice(player: MusicPlayer) {
+internal fun SleepChoice(player: MusicPlayer) {
     val sleep by player.sleepTimer.state.collectAsState()
     Column(Modifier.fillMaxWidth().padding(horizontal = screenMargin, vertical = Space.s)) {
         ChoiceGroup(

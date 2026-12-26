@@ -27,6 +27,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -36,7 +37,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
@@ -56,6 +57,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.graphicsLayer
@@ -115,6 +118,9 @@ internal fun <T> SectionRow(
     state: LazyListState = rememberLazyListState(),
     buildItem: @Composable (T) -> Unit,
 ) {
+    // The focus first comes to the start of what is shown, and not to whatever is right below.
+    val start = remember { FocusRequester() }
+    val startIndex = remember { state.firstVisibleItemIndex }
     Column(modifier) {
         if (title != null) SectionHeader(title)
         FocusedInPlace {
@@ -122,9 +128,11 @@ internal fun <T> SectionRow(
                 state = state,
                 horizontalArrangement = Arrangement.spacedBy(windowSize.cardSpacing),
                 contentPadding = PaddingValues(start = screenMargin, end = screenEndMargin),
-                modifier = Modifier.keepsFocusInside().focusRestorer(),
+                modifier = Modifier.keepsFocusInside().focusRestorer(start),
             ) {
-                items(items, key = key, contentType = { title }) { buildItem(it) }
+                itemsIndexed(items, key = { _, item -> key(item) }, contentType = { _, _ -> title }) { index, item ->
+                    Box(if (index == startIndex) Modifier.focusRequester(start) else Modifier) { buildItem(item) }
+                }
             }
         }
     }
