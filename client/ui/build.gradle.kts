@@ -19,8 +19,7 @@ kotlin {
             iosSimulatorArm64(),
         ),
     ) {
-        val main by compilations.getting
-        main.cinterops.create("observer")
+        compilations.getByName("main").cinterops.create("observer")
     }
     if (hasAndroidSdk) {
         configure<com.android.build.api.dsl.KotlinMultiplatformAndroidLibraryTarget> {
@@ -32,39 +31,31 @@ kotlin {
     }
 
     sourceSets {
-        all {
-            languageSettings {
-                optIn("kotlinx.cinterop.ExperimentalForeignApi")
-                optIn("androidx.compose.foundation.ExperimentalFoundationApi")
-                optIn("org.jetbrains.compose.resources.ExperimentalResourceApi")
-                optIn("androidx.compose.material3.ExperimentalMaterial3Api")
-                optIn("androidx.compose.ui.ExperimentalComposeUiApi")
-            }
+        named { it.startsWith("ios") }.configureEach {
+            languageSettings.optIn("kotlinx.cinterop.ExperimentalForeignApi")
         }
 
-        val commonMain by getting {
-            dependencies {
-                api(projects.client.core)
-                api(projects.client.dataModels)
-                api(projects.client.presentation)
-                implementation(libsClient.coil.compose)
-                implementation(libsClient.coil.ktor)
-                implementation(libsClient.haze.core)
-                implementation(libsClient.haze.materials)
-                implementation(libsClient.compose.lifecycle)
-                implementation(libsClient.compose.bundle)
-                implementation(libsClient.compose.viewmodel)
-                implementation(libsClient.compose.backhandler)
-                implementation(libsClient.compose.runtime)
-                implementation(libsClient.compose.foundationjb)
-                implementation(libsClient.compose.materialjb)
-                implementation(libsClient.compose.materialjb.icons)
-                api(libsClient.compose.resources)
-            }
+        commonMain.dependencies {
+            api(projects.client.core)
+            api(projects.client.dataModels)
+            api(projects.client.presentation)
+            implementation(libsClient.coil.compose)
+            implementation(libsClient.coil.ktor)
+            implementation(libsClient.haze.core)
+            implementation(libsClient.haze.materials)
+            implementation(libsClient.compose.lifecycle)
+            implementation(libsClient.compose.bundle)
+            implementation(libsClient.compose.viewmodel)
+            implementation(libsClient.compose.navigationevent)
+            implementation(libsClient.compose.runtime)
+            implementation(libsClient.compose.foundationjb)
+            implementation(libsClient.compose.materialjb)
+            implementation(libsClient.compose.materialjb.icons)
+            api(libsClient.compose.resources)
         }
 
-        val jvmCommonMain by creating {
-            dependsOn(commonMain)
+        val jvmCommonMain = create("jvmCommonMain") {
+            dependsOn(commonMain.get())
             dependencies {
                 implementation(libsClient.zxing.core)
             }

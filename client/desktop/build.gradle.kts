@@ -1,4 +1,5 @@
 import com.android.build.gradle.internal.tasks.factory.dependsOn
+import de.undercouch.gradle.tasks.download.Download
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 
 plugins {
@@ -53,7 +54,7 @@ fun getLibvlcForHost(): String? {
 }
 
 tasks {
-    val downloadLibvlc by registering(de.undercouch.gradle.tasks.download.Download::class) {
+    val downloadLibvlc = register<Download>("downloadLibvlc") {
         val outFile = layout.buildDirectory.file("libvlc-${getLibvlcForHost()}.zip")
         src(
             buildString {
@@ -68,7 +69,7 @@ tasks {
         enabled = !getLibvlcForHost().isNullOrBlank() && !outFile.get().asFile.exists()
     }
 
-    val unpackLibvlc by registering(Copy::class) {
+    val unpackLibvlc = register<Copy>("unpackLibvlc") {
         dependsOn(downloadLibvlc)
         from(zipTree(downloadLibvlc.get().dest))
         into("build/compose/tmp/prepareAppResources/libvlc")

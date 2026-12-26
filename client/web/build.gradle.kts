@@ -26,7 +26,7 @@ kotlinVite {
 }
 
 kotlin {
-    js(IR) {
+    js {
         useEsModules()
         browser {
             binaries.executable()
@@ -38,14 +38,14 @@ kotlin {
         }
     }
 
+    compilerOptions {
+        optIn.addAll(
+            "kotlinx.coroutines.ExperimentalCoroutinesApi",
+            "kotlinx.coroutines.FlowPreview",
+        )
+    }
+
     sourceSets {
-        all {
-            languageSettings.apply {
-                optIn("kotlinx.coroutines.ExperimentalCoroutinesApi")
-                optIn("kotlinx.coroutines.FlowPreview")
-                optIn("kotlin.time.ExperimentalTime")
-            }
-        }
         named("jsMain") {
             dependencies {
                 implementation(projects.client.core)
@@ -59,13 +59,13 @@ kotlin {
 
                 implementation(libsClient.kotlinjs.web)
                 implementation(libsClient.kotlinjs.browser)
-                implementation(devNpm("bootstrap", "5.3.9"))
-                implementation(devNpm("bootstrap-icons", "1.13.2"))
-                implementation(devNpm("@fontsource/open-sans", "5.3.1"))
-                implementation(devNpm("@popperjs/core", "2.11.8"))
-                implementation(devNpm("video.js", "8.24.1"))
-                implementation(devNpm("qrcode", "1.5.4"))
-                implementation(devNpm("sass", "1.109.0"))
+                npmDev("bootstrap", "5.3.9")
+                npmDev("bootstrap-icons", "1.13.2")
+                npmDev("@fontsource/open-sans", "5.3.1")
+                npmDev("@popperjs/core", "2.11.8")
+                npmDev("video.js", "8.24.1")
+                npmDev("qrcode", "1.5.4")
+                npmDev("sass", "1.109.0")
             }
         }
         named("jsTest") {

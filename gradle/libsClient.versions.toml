@@ -8,7 +8,7 @@ composejb_lifecycle = "2.11.0"
 media3 = "1.11.2"
 objectstore = "0.2.0"
 vlc = "3.0.23"
-kotlinjs = "2026.12.4"
+kotlinjs = "2026.12.5"
 androidxCamera = "1.7.0"
 haze = "2.0.0-alpha01"
 io-coil-kt-coil3 = "3.7.0"
@@ -26,7 +26,7 @@ media3-hls = { module = "androidx.media3:media3-exoplayer-hls", version.ref = "m
 media3-dash = { module = "androidx.media3:media3-exoplayer-dash", version.ref = "media3" }
 media3-okhttp = { module = "androidx.media3:media3-datasource-okhttp", version.ref = "media3" }
 media3-session = { module = "androidx.media3:media3-session", version.ref = "media3" }
-mediarouter = "androidx.mediarouter:mediarouter:1.8.1"
+mediarouter = "androidx.mediarouter:mediarouter:1.9.1"
 media3-cast = { module = "androidx.media3:media3-cast", version.ref = "media3" }
 camerax-core = { module = "androidx.camera:camera-camera2", version.ref = "androidxCamera" }
 camerax-lifecycle = { module = "androidx.camera:camera-lifecycle", version.ref = "androidxCamera" }
@@ -48,7 +48,7 @@ compose-materialjb = { module = "org.jetbrains.compose.material3:material3", ver
 compose-materialjb-icons = "org.jetbrains.compose.material:material-icons-extended:1.7.3"
 compose-ui = { module = "org.jetbrains.compose.ui:ui", version.ref = "composejb" }
 compose-html-core = { module = "org.jetbrains.compose.html:html-core", version.ref = "composejb" }
-compose-backhandler = { module = "org.jetbrains.compose.ui:ui-backhandler", version.ref = "composejb" }
+compose-navigationevent = "org.jetbrains.androidx.navigationevent:navigationevent-compose:1.1.0"
 compose-bundle = "org.jetbrains.androidx.core:core-bundle:1.0.1"
 haze-core = { module = "org.drewcarlson.haze:haze", version.ref = "haze" }
 haze-materials = { module = "org.drewcarlson.haze:haze-blur-materials", version.ref = "haze" }

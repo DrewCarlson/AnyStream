@@ -12,6 +12,9 @@ enableSpotlessPlugin(enableComposeRules = true)
 
 if (hasAndroidSdk) {
     apply(plugin = "com.android.kotlin.multiplatform.library")
+    apply(plugin = "com.android.lint")
+    // Its rules are for Android and wrong for the desktop.
+    tasks.matching { it.name == "lintJvm" }.configureEach { enabled = false }
 }
 
 redacted {
@@ -23,7 +26,7 @@ val enableJsTarget = project.name != "ui"
 kotlin {
     jvmToolchain(JAVA_TARGET.majorVersion.toInt())
     if (enableJsTarget) {
-        js(IR) {
+        js {
             browser {
                 testTask {
                     useKarma {
@@ -64,42 +67,28 @@ kotlin {
         freeCompilerArgs.add("-Xexpect-actual-classes")
     }
 
-    @Suppress("UNUSED_VARIABLE")
     sourceSets {
-        all {
-            languageSettings.apply {
-                optIn("kotlinx.coroutines.ExperimentalCoroutinesApi")
-                optIn("kotlinx.coroutines.FlowPreview")
-            }
-        }
-
         val libsCommon =
             project.extensions.getByType<VersionCatalogsExtension>().named("libsCommon")
         val libsAndroid =
             project.extensions.getByType<VersionCatalogsExtension>().named("libsAndroid")
 
-        val commonMain by getting {
-            dependencies {
-                implementation(kotlin("stdlib-common"))
-                implementation(libsCommon.findLibrary("redacted-annotations").get())
-            }
+        commonMain.dependencies {
+            implementation(kotlin("stdlib-common"))
+            implementation(libsCommon.findLibrary("redacted-annotations").get())
         }
 
-        val commonTest by getting {
-            dependencies {
-                implementation(kotlin("test-common"))
-                implementation(kotlin("test-annotations-common"))
-            }
+        commonTest.dependencies {
+            implementation(kotlin("test-common"))
+            implementation(kotlin("test-annotations-common"))
         }
 
         if (hasAndroidSdk) {
-            val androidMain by getting {
-                dependencies {
-                    implementation(libsAndroid.findLibrary("androidx-core-ktx").get())
-                }
+            androidMain.dependencies {
+                implementation(libsAndroid.findLibrary("androidx-core-ktx").get())
             }
 
-            val androidHostTest by getting {
+            named("androidHostTest") {
                 dependencies {
                     implementation(libsAndroid.findLibrary("androidx-test-runner").get())
                     implementation(kotlin("test"))
@@ -116,10 +105,8 @@ kotlin {
         }
 
         if (enableJsTarget) {
-            val jsTest by getting {
-                dependencies {
-                    implementation(kotlin("test-js"))
-                }
+            jsTest.dependencies {
+                implementation(kotlin("test-js"))
             }
         }
     }

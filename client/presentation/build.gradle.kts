@@ -18,39 +18,27 @@ kotlin {
         }
     }
 
+    compilerOptions {
+        optIn.add("kotlinx.coroutines.FlowPreview")
+    }
+
     sourceSets {
-        all {
-            languageSettings {
-                optIn("kotlinx.cinterop.ExperimentalForeignApi")
-            }
+        commonMain.dependencies {
+            api(projects.client.core)
+            api(projects.client.dataModels)
+            api(libsClient.compose.runtime)
+            api(libsClient.molecule)
+            implementation(libsCommon.serialization.core)
+            implementation(libsCommon.serialization.json)
         }
 
-        val commonMain by getting {
-            dependencies {
-                api(projects.client.core)
-                api(projects.client.dataModels)
-                // api(libsClient.compose.resources)
-                api(libsClient.compose.runtime)
-                api(libsClient.molecule)
-                implementation(libsCommon.serialization.core)
-                implementation(libsCommon.serialization.json)
-            }
-        }
-
-        val commonTest by getting {
-            dependencies {
-            }
-        }
-
-        val jvmTest by getting {
-            dependencies {
-                implementation(libsCommon.coroutines.test)
-                implementation(libsCommon.ktor.client.mock)
-                implementation(libsCommon.ktor.client.contentNegotiation)
-                implementation(libsCommon.ktor.serialization)
-                implementation(libsCommon.kotest.runner.junit5)
-                implementation(libsCommon.kotest.assertions.core)
-            }
+        jvmTest.dependencies {
+            implementation(libsCommon.coroutines.test)
+            implementation(libsCommon.ktor.client.mock)
+            implementation(libsCommon.ktor.client.contentNegotiation)
+            implementation(libsCommon.ktor.serialization)
+            implementation(libsCommon.kotest.runner.junit5)
+            implementation(libsCommon.kotest.assertions.core)
         }
     }
 }

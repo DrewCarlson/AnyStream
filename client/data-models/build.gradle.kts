@@ -18,7 +18,7 @@ kotlin {
     }
 
     sourceSets {
-        val commonMain by getting {
+        commonMain {
             kotlin.srcDirs(
                 "src",
                 layout.buildDirectory.dir("generated-src/jooq/main")
@@ -42,7 +42,7 @@ val dbFile = layout.buildDirectory.file("anystream-reference.db")
 val dbUrl = "jdbc:sqlite:${dbFile.get().asFile.absolutePath}"
 val migrationPath = rootDir.resolve("server/db-models/src/main/resources/db/migration")
 
-val flywayMigrate by tasks.registering(FlywayMigrateTask::class) {
+val flywayMigrate = tasks.register<FlywayMigrateTask>("flywayMigrate") {
     driver.set("org.sqlite.JDBC")
     url.set(dbUrl)
     outputFile.set(dbFile)

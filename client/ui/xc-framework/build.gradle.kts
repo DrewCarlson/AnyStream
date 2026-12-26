@@ -34,14 +34,12 @@ kotlin {
     }
 
     sourceSets {
-        val commonMain by getting {
-            dependencies {
-                implementation(projects.client.ui)
-                implementation(libsClient.compose.runtime)
-                implementation(libsClient.compose.foundationjb)
-                implementation(libsClient.compose.materialjb)
-                implementation(libsClient.compose.ui)
-            }
+        commonMain.dependencies {
+            implementation(projects.client.ui)
+            implementation(libsClient.compose.runtime)
+            implementation(libsClient.compose.foundationjb)
+            implementation(libsClient.compose.materialjb)
+            implementation(libsClient.compose.ui)
         }
     }
 }

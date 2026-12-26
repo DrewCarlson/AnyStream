@@ -17,7 +17,7 @@ distributions.configureEach {
 val web = evaluationDependsOn(":client:web")
 
 tasks.withType<ShadowJar> {
-    val includeWebClient = properties["buildWebClient"]?.toString()?.toBoolean() ?: true
+    val includeWebClient = providers.gradleProperty("buildWebClient").orNull?.toBoolean() ?: true
     if (includeWebClient) {
         dependsOn(web.tasks.getByName("jsBrowserProductionDist"))
         from(web.layout.buildDirectory.file("vite/js/productionExecutable")) {
@@ -36,10 +36,8 @@ val testGenSrcPath = "build/generated-kotlin"
 
 kotlin {
     sourceSets["test"].kotlin.srcDirs(testGenSrcPath)
-    sourceSets.all {
-        languageSettings {
-            optIn("kotlinx.coroutines.ExperimentalCoroutinesApi")
-        }
+    compilerOptions {
+        optIn.add("kotlinx.coroutines.ExperimentalCoroutinesApi")
     }
     target {
         compilations.getByName("test") {
@@ -119,7 +117,7 @@ dependencies {
     implementation(libsCommon.jmdns)
 
     implementation(libsServer.qbittorrent.client)
-    implementation(libsCommon.ktor.client.apache)
+    implementation(libsCommon.ktor.client.apache5)
     testImplementation(libsCommon.coroutines.test)
     testImplementation(libsCommon.ktor.server.tests)
     testImplementation(projects.server.dbModels.testing)
@@ -127,9 +125,9 @@ dependencies {
 }
 
 tasks.getByName<JavaExec>("run") {
-    val includeWebClient = properties["buildWebClient"]?.toString()?.toBoolean() ?: true
+    val includeWebClient = providers.gradleProperty("buildWebClient").orNull?.toBoolean() ?: true
     if (includeWebClient) {
-        val webClientPath = properties["webClientPath"]
+        val webClientPath = providers.gradleProperty("webClientPath").orNull
             ?: environment["WEB_CLIENT_PATH"]
             ?: run {
                 dependsOn(web.tasks.getByName("jsBrowserDevelopmentDist"))
@@ -142,7 +140,7 @@ tasks.getByName<JavaExec>("run") {
     }
     environment(
         "DATABASE_URL",
-        properties["databaseUrl"]
+        providers.gradleProperty("databaseUrl").orNull
             ?: environment["DATABASE_URL"]
             ?: rootDir.resolve("anystream.db"),
     )

@@ -13,12 +13,10 @@ plugins {
 enableSpotlessPlugin(enableComposeRules = false)
 
 kotlin {
-    compilerOptions {
-        optIn.add("kotlin.io.path.ExperimentalPathApi")
-    }
     jvmToolchain(JAVA_TARGET.majorVersion.toInt())
     compilerOptions {
         jvmTarget.set(JvmTarget.JVM_21)
+        optIn.add("kotlin.io.path.ExperimentalPathApi")
     }
 }
 

@@ -39,17 +39,12 @@ android {
         named("release") {
         }
     }
+    lint {
+        checkDependencies = true
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_21
         targetCompatibility = JavaVersion.VERSION_21
-    }
-}
-
-kotlin {
-    compilerOptions {
-        optIn.add("androidx.compose.ui.ExperimentalComposeUiApi")
-        optIn.add("androidx.compose.foundation.ExperimentalFoundationApi")
-        optIn.add("coil.annotation.ExperimentalCoilApi")
     }
 }
 
