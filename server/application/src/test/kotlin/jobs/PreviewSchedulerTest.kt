@@ -303,10 +303,10 @@ class PreviewSchedulerTest :
         test("several videos are processed at the same time, and a slow one doesn't keep the others from their turn") {
             repeat(6) { addVideo("$it.mkv", age = it) }
             val running = AtomicInteger()
-            var most = 0
+            val most = AtomicInteger()
             val canContinue = CompletableDeferred<Unit>()
             onGenerate = { name, _ ->
-                most = maxOf(most, running.incrementAndGet())
+                most.accumulateAndGet(running.incrementAndGet(), ::maxOf)
                 if (name == "0.mkv") canContinue.await() else delay(20.milliseconds)
                 running.decrementAndGet()
             }
@@ -314,6 +314,7 @@ class PreviewSchedulerTest :
                 eventually(5.seconds) { generated.size shouldBe 6 }
                 // It isn't created twice, and not deleted meanwhile.
                 scheduler.request(MediaLinkId("0.mkv"))
+                mediaLinkDao.deleteById(MediaLinkId("0.mkv"))
                 removedLinks.emit(MediaLinkId("0.mkv"))
                 lifecycle.emit(LifecycleEvent.Enriched(addVideo("new.mkv")))
                 eventually(5.seconds) { generated.last() shouldBe "new.mkv" }
@@ -322,7 +323,7 @@ class PreviewSchedulerTest :
                 canContinue.complete(Unit)
                 eventually(5.seconds) { store.file(MediaLinkId("0.mkv")).parent.exists() shouldBe false }
             }
-            most shouldBe 3
+            most.get() shouldBe 3
         }
 
         test("a video that fails for another reason doesn't stop the others, unless all of them fail") {
