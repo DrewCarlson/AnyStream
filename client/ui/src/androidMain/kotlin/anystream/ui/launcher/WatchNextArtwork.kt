@@ -22,6 +22,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import androidx.core.net.toUri
 import anystream.models.MetadataId
 import java.io.File
 import java.io.FileNotFoundException
@@ -82,7 +83,7 @@ class WatchNextArtwork : ContentProvider() {
         fun find(
             context: Context,
             id: MetadataId,
-        ): Uri? = if (fileOf(context, id).exists()) Uri.parse("content://${context.packageName}.watchnext/${id.value}") else null
+        ): Uri? = if (fileOf(context, id).exists()) "content://${context.packageName}.watchnext/${id.value}".toUri() else null
 
         fun store(
             context: Context,

@@ -31,6 +31,7 @@ import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -58,6 +59,7 @@ private class FakeView : EpubView {
     }
 }
 
+@OptIn(ExperimentalCoroutinesApi::class)
 private fun TestScope.passTime() = advanceTimeBy(1.seconds)
 
 private fun TestScope.show(

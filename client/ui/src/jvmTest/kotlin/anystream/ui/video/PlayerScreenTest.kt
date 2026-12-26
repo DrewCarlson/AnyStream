@@ -75,6 +75,7 @@ import io.kotest.matchers.collections.shouldContainAll
 import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
@@ -97,6 +98,7 @@ private val MARKERS = listOf(
 )
 
 /** Runs in virtual time. */
+@OptIn(ExperimentalCoroutinesApi::class)
 internal class PlayerScreenFixture(
     width: Int = 640,
     height: Int = 360,

@@ -17,10 +17,12 @@
  */
 package anystream.android
 
-import android.annotation.SuppressLint
+import android.Manifest
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.core.app.NotificationChannelCompat
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -80,11 +82,15 @@ class NewEpisodesWorker(
         show(episodes.toNotices(since = Instant.fromEpochMilliseconds(last)))
     }
 
-    // Without the permission notifications aren't enabled.
-    @SuppressLint("MissingPermission")
     private fun show(notices: List<NewEpisodesNotice>) {
         val manager = NotificationManagerCompat.from(applicationContext)
         if (notices.isEmpty() || !manager.areNotificationsEnabled()) return
+        if (
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            applicationContext.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
         val channel = NotificationChannelCompat
             .Builder(NAME, NotificationManagerCompat.IMPORTANCE_DEFAULT)
             .setName("New episodes")

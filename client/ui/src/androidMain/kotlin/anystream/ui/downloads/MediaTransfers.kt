@@ -18,6 +18,7 @@
 package anystream.ui.downloads
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -251,6 +252,8 @@ class MediaTransfers(
         scope.launch { manager.removeDownload(key.toString()) }
     }
 
+    /** The caches of other apps aren't counted, they would have to be cleared first. */
+    @SuppressLint("UsableSpace")
     override fun freeSpace(): Long = directory.usableSpace
 
     override fun setCurrentUser(userId: UserId?) {
@@ -413,7 +416,6 @@ internal fun findWaitingReason(notMetRequirements: Int): Waiting.Reason =
         else -> Waiting.Reason.QUEUE
     }
 
-@OptIn(UnstableApi::class)
 internal fun Throwable.toReason(): Failed.Reason {
     val causes = generateSequence(this) { it.cause }.take(10).toList()
     val responseCode = causes.firstNotNullOfOrNull { (it as? HttpDataSource.InvalidResponseCodeException)?.responseCode }

@@ -44,7 +44,6 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.debounce
@@ -68,7 +67,6 @@ class HomeScreenPresenter(
     @Composable
     override fun model(props: HomeScreenProps): HomeScreenModel {
         var refetchTick by remember { mutableIntStateOf(0) }
-        @OptIn(FlowPreview::class)
         LaunchedEffect(Unit) {
             client.notifications.notifications
                 .filter { it is Notification.MediaChanged || it is Notification.SessionReady }

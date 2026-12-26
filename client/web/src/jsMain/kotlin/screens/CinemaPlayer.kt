@@ -138,7 +138,10 @@ internal fun CinemaPlayer(
             emit(false)
         }
     }.collectAsState(true)
-    val toggleFullscreen = { setFullscreen?.invoke(!isFullscreen) }
+
+    fun toggleFullscreen() {
+        setFullscreen?.invoke(!isFullscreen)
+    }
     PlayerInput(
         container = container,
         isInMiniMode = false,
@@ -162,7 +165,7 @@ internal fun CinemaPlayer(
                 playback = playback,
                 isAsleep = isAsleep,
                 onActivity = { activityFlow.tryEmit(Unit) },
-                onToggleFullscreen = { toggleFullscreen() },
+                onToggleFullscreen = ::toggleFullscreen,
                 onOver = { cinema.skip(video) },
             )
         }

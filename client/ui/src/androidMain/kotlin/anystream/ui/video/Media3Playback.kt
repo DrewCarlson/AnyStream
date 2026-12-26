@@ -53,14 +53,12 @@ internal fun Tracks.canPlay(source: PlaybackSource): Boolean {
 
 private fun Tracks.isPlayed(type: @C.TrackType Int): Boolean = groups.any { it.type == type && it.isPlayed }
 
-@get:OptIn(UnstableApi::class)
 private val Tracks.Group.isPlayed: Boolean
     get() = (0 until length).any { isTrackSelected(it) && canPlay(it) }
 
 private val Tracks.Group.canPlay: Boolean
     get() = (0 until length).any(::canPlay)
 
-@OptIn(UnstableApi::class)
 private fun Tracks.Group.canPlay(track: Int): Boolean {
     // Many decoders play more than they list, but not the Dolby Vision profiles they don't know.
     val canExceed = getTrackFormat(track).sampleMimeType != MimeTypes.VIDEO_DOLBY_VISION

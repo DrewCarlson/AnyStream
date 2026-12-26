@@ -18,14 +18,19 @@
 package anystream.ui.media
 
 import android.content.Context
-import android.media.AudioAttributes
 import android.media.AudioManager
 import android.media.MediaDataSource
 import android.media.MediaPlayer
 import android.net.ConnectivityManager
+import androidx.annotation.OptIn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.audio.AudioFocusRequestCompat
+import androidx.media3.common.audio.AudioManagerCompat
+import androidx.media3.common.util.UnstableApi
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -52,31 +57,33 @@ private class AndroidThemeMusicPlayer(
     }
 
     /** Until the end, or until something else plays. */
-    @Suppress("DEPRECATION")
+    @OptIn(UnstableApi::class)
     private suspend fun playAlone(music: ByteArray) {
         val player = MediaPlayer()
         val end = CompletableDeferred<Unit>()
-        val focusListener = AudioManager.OnAudioFocusChangeListener { change -> if (change < 0) end.complete(Unit) }
+        val attributes = AudioAttributes
+            .Builder()
+            .setUsage(C.USAGE_MEDIA)
+            .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
+            .build()
+        val focus = AudioFocusRequestCompat
+            .Builder(AudioManagerCompat.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(attributes)
+            .setOnAudioFocusChangeListener { change -> if (change < 0) end.complete(Unit) }
+            .build()
         try {
-            player.setAudioAttributes(
-                AudioAttributes
-                    .Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                    .build(),
-            )
+            player.setAudioAttributes(attributes.platformAudioAttributes)
             player.setVolume(THEME_VOLUME, THEME_VOLUME)
             player.setOnPreparedListener { if (end.isActive) it.start() }
             player.setOnCompletionListener { end.complete(Unit) }
             player.setOnErrorListener { _, _, _ -> end.complete(Unit) }
-            val focus = audio.requestAudioFocus(focusListener, AudioManager.STREAM_MUSIC, AudioManager.AUDIOFOCUS_GAIN)
-            if (focus != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return
+            if (AudioManagerCompat.requestAudioFocus(audio, focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) return
             player.setDataSource(ByteArraySource(music))
             player.prepareAsync()
             end.await()
         } finally {
             player.release()
-            audio.abandonAudioFocus(focusListener)
+            AudioManagerCompat.abandonAudioFocusRequest(audio, focus)
         }
     }
 }

@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Dns
@@ -53,9 +54,7 @@ import androidx.compose.ui.semantics.onFillData
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import anystream.models.api.CreateUserResponse
@@ -161,7 +160,7 @@ private fun SignupForm(
             readOnly = model.isInputLocked,
             autofill = ContentType.NewPassword,
             keyboardType = KeyboardType.Password,
-            visualTransformation = PasswordVisualTransformation(),
+            obfuscation = TextObfuscationMode.Hidden,
         )
         SignupField(
             value = model.inviteCode,
@@ -213,7 +212,7 @@ private fun ColumnScope.SignupField(
     keyboardType: KeyboardType = KeyboardType.Text,
     imeAction: ImeAction = ImeAction.Next,
     onDone: () -> Unit = {},
-    visualTransformation: VisualTransformation = VisualTransformation.None,
+    obfuscation: TextObfuscationMode? = null,
     isFirst: Boolean = false,
     replacements: Int = 0,
 ) {
@@ -234,7 +233,7 @@ private fun ColumnScope.SignupField(
             imeAction = imeAction,
         ),
         keyboardActions = KeyboardActions(onDone = { onDone() }),
-        visualTransformation = visualTransformation,
+        obfuscation = obfuscation,
         showSuccess = showSuccess,
         isError = error != null,
         readOnly = readOnly,

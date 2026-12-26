@@ -34,7 +34,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.AbsoluteAlignment
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusTarget
@@ -91,6 +90,7 @@ import anystream.ui.theme.Corners
 import anystream.ui.theme.Space
 import anystream.ui.together.PlayOffer
 import anystream.ui.together.TogetherSheet
+import anystream.ui.util.BackHandler
 import anystream.ui.util.ComposePlatform
 import anystream.ui.util.EnableFullscreen
 import anystream.ui.util.FocusRings
@@ -458,7 +458,6 @@ internal fun PlayerScreen(
     }
 
     // Devices don't report every way to go back as a key.
-    @Suppress("DEPRECATION")
     BackHandler(enabled = isFullscreen || canHideControls, onBack = { goBack() })
 
     fun moveKeySeek(
@@ -648,9 +647,7 @@ internal fun PlayerScreen(
                                 }
                             }
 
-                            else -> {
-                                Unit
-                            }
+                            else -> {}
                         }
                     }
                 }

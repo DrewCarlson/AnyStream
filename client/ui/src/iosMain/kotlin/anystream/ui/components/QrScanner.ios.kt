@@ -106,7 +106,6 @@ internal actual fun QrScannerNative(
     }
 }
 
-@OptIn(ExperimentalForeignApi::class)
 @Composable
 private fun UIKitScannerView(
     camera: AVCaptureDevice,
@@ -164,7 +163,6 @@ private fun UIKitScannerView(
 }
 
 @Suppress("UnusedPrivateClass")
-@OptIn(ExperimentalForeignApi::class, BetaInteropApi::class)
 private class CameraScannerController(
     private val camera: AVCaptureDevice,
     private val onScan: (String) -> Unit,

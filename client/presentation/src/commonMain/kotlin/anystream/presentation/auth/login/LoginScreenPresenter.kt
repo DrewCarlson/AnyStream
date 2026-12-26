@@ -121,9 +121,7 @@ class LoginScreenPresenter(
                 client.user.createPairingSession().collect { message ->
                     when (message) {
                         // waiting for remote pairing
-                        PairingMessage.Idle -> {
-                            Unit
-                        }
+                        PairingMessage.Idle -> {}
 
                         is PairingMessage.Started -> {
                             pairingCode = message.pairingCode

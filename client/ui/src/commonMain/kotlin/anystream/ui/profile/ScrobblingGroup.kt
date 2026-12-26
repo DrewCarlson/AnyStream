@@ -64,6 +64,7 @@ import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.arrowKeys
 import anystream.ui.util.keepsFocus
 import anystream.ui.util.takesFocus
+import anystream.util.ignoreFailure
 
 /** Lets the user connect accounts that get what they watch or listen to. */
 @Composable
@@ -207,7 +208,7 @@ private fun PageLogin(
         if (!isTelevision) {
             PrimaryButton(
                 text = "Open ${service.label}",
-                onClick = { runCatching { uriHandler.openUri(login.url) } },
+                onClick = { ignoreFailure { uriHandler.openUri(login.url) } },
                 modifier = Modifier.fillMaxWidth().padding(Space.m).keepsFocus(),
             )
         }

@@ -87,9 +87,7 @@ class ActivityStore(
                         invalidate()
                     }
 
-                    else -> {
-                        Unit
-                    }
+                    else -> {}
                 }
             }
         }
@@ -138,8 +136,7 @@ class ActivityStore(
         patch { patchItem(it, file) }
         val lists = mutex.withLock { entries.values.filter { it.itemFilter != null } }
         val entered = lists.filter { entry ->
-            @Suppress("UNCHECKED_CAST")
-            val pager = entry.pager as CursorPager<Any?, Any?>
+            val pager = entry.pager
             val items = pager.state.value.items
             val matches = entry.itemFilter!!(file)
             val shown = items.any { it is ItemSummaryView && it.mediaLinkId == file.mediaLinkId }

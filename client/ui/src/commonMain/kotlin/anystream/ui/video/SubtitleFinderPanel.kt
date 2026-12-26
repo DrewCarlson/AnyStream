@@ -31,7 +31,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
@@ -39,6 +38,7 @@ import anystream.presentation.subtitles.SubtitleFinderModel
 import anystream.ui.subtitles.SubtitleFinder
 import anystream.ui.theme.Space
 import anystream.ui.theme.colors
+import anystream.ui.util.BackHandler
 
 /** Replaces the [TracksPanel] until the user goes back to it. */
 @Composable
@@ -47,7 +47,6 @@ internal fun SubtitleFinderPanel(
     takesFocus: Boolean,
     onClose: () -> Unit,
 ) {
-    @Suppress("DEPRECATION")
     BackHandler(onBack = onClose)
     Box(
         contentAlignment = Alignment.BottomEnd,

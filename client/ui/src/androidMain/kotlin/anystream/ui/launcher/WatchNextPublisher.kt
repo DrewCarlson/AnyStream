@@ -125,21 +125,11 @@ class WatchNextPublisher(
     private fun uriOf(rowId: Long) = ContentUris.withAppendedId(WatchNextPrograms.CONTENT_URI, rowId)
 
     /** Only those of this app. */
-    private fun findRows(): List<WatchNextRow> {
-        val rows = mutableListOf<WatchNextRow>()
-        context.contentResolver.query(WatchNextPrograms.CONTENT_URI, WatchNextProgram.PROJECTION, null, null, null)?.use { cursor ->
-            while (cursor.moveToNext()) {
-                val program = WatchNextProgram.fromCursor(cursor)
-                rows += WatchNextRow(
-                    rowId = program.id,
-                    id = program.internalProviderId,
-                    isVisible = program.isBrowsable,
-                    engagedAt = Instant.fromEpochMilliseconds(program.lastEngagementTimeUtcMillis),
-                )
-            }
-        }
-        return rows
-    }
+    private fun findRows(): List<WatchNextRow> =
+        context.contentResolver
+            .query(WatchNextPrograms.CONTENT_URI, WatchNextProgram.PROJECTION, null, null, null)
+            ?.use { it.readRows(engagedColumn = WatchNextPrograms.COLUMN_LAST_ENGAGEMENT_TIME_UTC_MILLIS) }
+            .orEmpty()
 
     private suspend fun loadArtwork(ids: Set<MetadataId>) =
         coroutineScope {

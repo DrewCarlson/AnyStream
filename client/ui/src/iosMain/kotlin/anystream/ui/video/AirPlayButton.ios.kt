@@ -19,12 +19,14 @@ package anystream.ui.video
 
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.viewinterop.UIKitInteropProperties
 import androidx.compose.ui.viewinterop.UIKitView
 import platform.AVKit.AVRoutePickerView
 import platform.UIKit.UIColor
 
+@OptIn(ExperimentalComposeUiApi::class)
 @Composable
 internal actual fun AirPlayButton(modifier: Modifier) {
     UIKitView(

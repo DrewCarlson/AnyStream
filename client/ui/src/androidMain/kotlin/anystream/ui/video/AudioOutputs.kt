@@ -29,30 +29,32 @@ import androidx.annotation.RequiresApi
 
 private const val SURROUND_CHANNELS = 6
 
-private val PCM_ENCODINGS = setOf(
-    AudioFormat.ENCODING_PCM_8BIT,
-    AudioFormat.ENCODING_PCM_16BIT,
-    AudioFormat.ENCODING_PCM_24BIT_PACKED,
-    AudioFormat.ENCODING_PCM_32BIT,
-    AudioFormat.ENCODING_PCM_FLOAT,
-)
+private val PCM_ENCODINGS = buildSet {
+    add(AudioFormat.ENCODING_PCM_8BIT)
+    add(AudioFormat.ENCODING_PCM_16BIT)
+    add(AudioFormat.ENCODING_PCM_FLOAT)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        add(AudioFormat.ENCODING_PCM_24BIT_PACKED)
+        add(AudioFormat.ENCODING_PCM_32BIT)
+    }
+}
 
 /** Others play stereo, whatever they accept. */
-private val SURROUND_OUTPUTS = setOf(
-    AudioDeviceInfo.TYPE_HDMI,
-    AudioDeviceInfo.TYPE_HDMI_ARC,
-    AudioDeviceInfo.TYPE_HDMI_EARC,
-    AudioDeviceInfo.TYPE_USB_DEVICE,
-)
+private val SURROUND_OUTPUTS = buildSet {
+    add(AudioDeviceInfo.TYPE_HDMI)
+    add(AudioDeviceInfo.TYPE_HDMI_ARC)
+    add(AudioDeviceInfo.TYPE_USB_DEVICE)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) add(AudioDeviceInfo.TYPE_HDMI_EARC)
+}
 
 /** They are used instead of all others while they are connected. */
-private val HEADPHONES = setOf(
-    AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
-    AudioDeviceInfo.TYPE_WIRED_HEADSET,
-    AudioDeviceInfo.TYPE_USB_HEADSET,
-    AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
-    AudioDeviceInfo.TYPE_BLE_HEADSET,
-)
+private val HEADPHONES = buildSet {
+    add(AudioDeviceInfo.TYPE_WIRED_HEADPHONES)
+    add(AudioDeviceInfo.TYPE_WIRED_HEADSET)
+    add(AudioDeviceInfo.TYPE_BLUETOOTH_A2DP)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) add(AudioDeviceInfo.TYPE_USB_HEADSET)
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) add(AudioDeviceInfo.TYPE_BLE_HEADSET)
+}
 
 /** How many channels of a film can be heard right now, null when the device doesn't tell. */
 internal fun findOutputChannels(context: Context): Int? {

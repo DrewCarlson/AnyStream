@@ -47,7 +47,6 @@ import dev.zacsweers.metro.SingleIn
 import io.ktor.client.call.NoTransformationFoundException
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.filter
 import kotlin.time.Duration.Companion.milliseconds
@@ -150,7 +149,6 @@ internal fun <T : Any> loadDetails(
         @Suppress("UNCHECKED_CAST")
         var state by remember { mutableStateOf(lastLoaded.content as? MusicState<T> ?: MusicState.Loading) }
         var refetchTick by remember { mutableIntStateOf(0) }
-        @OptIn(FlowPreview::class)
         LaunchedEffect(Unit) {
             client.notifications.notifications
                 .filter { change ->

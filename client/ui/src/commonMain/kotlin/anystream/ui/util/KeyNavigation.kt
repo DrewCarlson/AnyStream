@@ -18,6 +18,7 @@
 package anystream.ui.util
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
@@ -32,6 +33,7 @@ import androidx.compose.material3.RippleConfiguration
 import androidx.compose.material3.RippleDefaults
 import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositeKeyHashCode
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -125,24 +127,24 @@ internal val LocalKeyFocus = staticCompositionLocalOf { KeyFocus(isTelevision = 
 /** Remembers what had the focus on a screen, because everything on it is removed while another one is open. */
 @Stable
 internal class ScreenFocus(
-    private var last: Long? = null,
-    private var lastRow: Long? = null,
+    private var last: CompositeKeyHashCode? = null,
+    private var lastRow: CompositeKeyHashCode? = null,
 ) {
     /** Where the focus starts. */
     var first: FocusRequester? by mutableStateOf(null)
         private set
 
-    private var firstId: Long? = null
+    private var firstId: CompositeKeyHashCode? = null
 
     /** What has the focus while the screen leaves isn't what the user chose. */
     var isOpen = true
 
     val isAtFirst: Boolean get() = first != null && last == firstId
 
-    private val elements = mutableMapOf<Long, FocusRequester>()
+    private val elements = mutableMapOf<CompositeKeyHashCode, FocusRequester>()
 
     fun add(
-        id: Long,
+        id: CompositeKeyHashCode,
         element: FocusRequester,
         isFirst: Boolean,
     ) {
@@ -154,18 +156,18 @@ internal class ScreenFocus(
     }
 
     fun remove(
-        id: Long,
+        id: CompositeKeyHashCode,
         element: FocusRequester,
     ) {
         if (elements[id] === element) elements -= id
         if (first === element) first = null
     }
 
-    fun onFocused(id: Long) {
+    fun onFocused(id: CompositeKeyHashCode) {
         if (isOpen) last = id
     }
 
-    fun onRowFocused(id: Long) {
+    fun onRowFocused(id: CompositeKeyHashCode) {
         if (isOpen) lastRow = id
     }
 
@@ -177,7 +179,7 @@ internal class ScreenFocus(
     fun restore(): Boolean = listOfNotNull(elements[last], elements[lastRow], first).any { it.requestFocus(FocusDirection.Enter) }
 
     companion object {
-        val Saver = listSaver<ScreenFocus, Long?>(
+        val Saver = listSaver<ScreenFocus, CompositeKeyHashCode?>(
             save = { listOf(it.last, it.lastRow) },
             restore = { (last, lastRow) -> ScreenFocus(last, lastRow) },
         )
@@ -244,6 +246,7 @@ private val FOCUS_MARGIN = 64.dp
  *
  * @param isEnabled the player handles its keys by itself.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun KeyNavigation(
     isEnabled: Boolean,
@@ -343,6 +346,7 @@ private class KeepSurroundingsVisible(
 private const val ROW_PIVOT = 0.3f
 
 /** On TVs a row moves below the focused card, which only leaves its place at the ends of the row. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun FocusedInPlace(content: @Composable () -> Unit) {
     val spec = if (LocalKeyFocus.current.isTelevision) KeepInPlace else LocalBringIntoViewSpec.current

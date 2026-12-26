@@ -463,9 +463,7 @@ class MusicPlayer(
         val player = player
         when {
             // Continues there later.
-            player == null -> {
-                Unit
-            }
+            player == null -> {}
 
             part.mediaLinkId == state.queue.current.mediaLinkId -> {
                 player.seekByUser(target - part.start)

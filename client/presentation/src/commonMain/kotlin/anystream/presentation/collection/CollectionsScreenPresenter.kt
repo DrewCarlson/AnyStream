@@ -46,6 +46,10 @@ data class CollectionsScreenProps(
     val lastLoaded: LastLoaded = LastLoaded(),
 )
 
+private class LoadedCollections(
+    val collections: List<MediaCollection>,
+)
+
 @SingleIn(AppScope::class)
 @Inject
 class CollectionsScreenPresenter(
@@ -61,14 +65,13 @@ class CollectionsScreenPresenter(
         var loads by remember { mutableIntStateOf(0) }
         var failure by remember { mutableStateOf<String?>(null) }
         var message by remember { mutableStateOf<String?>(null) }
-
-        @Suppress("UNCHECKED_CAST")
-        var collections by remember { mutableStateOf(props.lastLoaded.content as? List<MediaCollection>) }
+        var collections by remember { mutableStateOf((props.lastLoaded.content as? LoadedCollections)?.collections) }
         LaunchedEffect(loads) {
             failure = null
             try {
-                collections = client.collections.list(props.libraryId)
-                props.lastLoaded.content = collections
+                val loaded = client.collections.list(props.libraryId)
+                collections = loaded
+                props.lastLoaded.content = LoadedCollections(loaded)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {

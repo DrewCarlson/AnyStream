@@ -61,7 +61,7 @@ internal fun LazyGridScope.bookItems(
     onBookClick: (MetadataId) -> Unit,
     subtitle: (Book) -> String? = { it.author ?: it.series },
 ) = itemsIndexed(books, key = { _, book -> book.id.value }, contentType = { _, _ -> "card" }) { index, book ->
-    BookCard(book, onBookClick, cardMotion(), isFirst = index == 0, subtitle = subtitle(book))
+    BookCard(book, onBookClick, Modifier.cardMotion(), isFirst = index == 0, subtitle = subtitle(book))
 }
 
 internal fun LazyGridScope.seriesItems(
@@ -78,6 +78,6 @@ internal fun LazyGridScope.seriesItems(
         width = Dp.Unspecified,
         isFirst = index == 0,
         subtitle = bookCountLabel(item.bookCount),
-        modifier = cardMotion(),
+        modifier = Modifier.cardMotion(),
     )
 }

@@ -36,7 +36,6 @@ import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.unit.Dp
@@ -48,6 +47,7 @@ import anystream.ui.components.*
 import anystream.ui.theme.Corners
 import anystream.ui.theme.Motion
 import anystream.ui.theme.Space
+import anystream.ui.util.BackHandler
 import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.WindowSize
 import anystream.ui.util.prefersReducedMotion
@@ -348,7 +348,6 @@ private fun ReturnToFirstCard(
     isEnabled: () -> Boolean,
     onReturn: () -> Unit,
 ) {
-    @Suppress("DEPRECATION")
     BackHandler(enabled = isEnabled(), onBack = onReturn)
 }
 

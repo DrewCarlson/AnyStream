@@ -17,6 +17,9 @@
  */
 package anystream.ui.launcher
 
+import android.database.Cursor
+import android.provider.BaseColumns
+import androidx.tvprovider.media.tv.TvContractCompat.PreviewPrograms
 import anystream.models.Episode
 import anystream.models.MetadataId
 import anystream.models.UserId
@@ -91,6 +94,26 @@ internal data class WatchNextRow(
     val isVisible: Boolean,
     val engagedAt: Instant,
 )
+
+/** @param engagedColumn has the time of [WatchNextRow.engagedAt]. */
+internal fun Cursor.readRows(engagedColumn: String): List<WatchNextRow> {
+    val rowId = getColumnIndexOrThrow(BaseColumns._ID)
+    val id = getColumnIndexOrThrow(PreviewPrograms.COLUMN_INTERNAL_PROVIDER_ID)
+    val isBrowsable = getColumnIndexOrThrow(PreviewPrograms.COLUMN_BROWSABLE)
+    val engagedAt = getColumnIndexOrThrow(engagedColumn)
+    return buildList {
+        while (moveToNext()) {
+            add(
+                WatchNextRow(
+                    rowId = getLong(rowId),
+                    id = getString(id),
+                    isVisible = getInt(isBrowsable) == 1,
+                    engagedAt = Instant.fromEpochMilliseconds(getLong(engagedAt)),
+                ),
+            )
+        }
+    }
+}
 
 internal data class WatchNextChanges(
     val removed: List<Long>,

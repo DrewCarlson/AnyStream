@@ -76,7 +76,7 @@ fun ResponsiveNavigation(
                     val nodes = panel?.querySelectorAll("a[href], button:not([disabled]), input, select, [tabindex='0']")
                     val focusable = (0 until (nodes?.length ?: 0))
                         .mapNotNull { nodes?.item(it) as? HTMLElement }
-                        .filter { it.getClientRects().length > 0 }
+                        .filter { it.getClientRects().isNotEmpty() }
                     val first = focusable.firstOrNull()
                     val last = focusable.lastOrNull()
                     if (key.shiftKey && (document.activeElement == first || document.activeElement == panel)) {
@@ -92,7 +92,7 @@ fun ResponsiveNavigation(
         document.addEventListener("keydown", keydown)
         onDispose {
             document.removeEventListener("keydown", keydown)
-            if (previousFocus?.getClientRects()?.length != 0) previousFocus?.focus()
+            previousFocus?.takeIf { it.getClientRects().isNotEmpty() }?.focus()
         }
     }
     CompositionLocalProvider(LocalMobileNavigation provides state) {

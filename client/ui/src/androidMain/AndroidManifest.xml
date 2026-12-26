@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
@@ -21,18 +22,24 @@
                 <action android:name="androidx.media3.session.MediaSessionService" />
             </intent-filter>
         </service>
-        <!-- Without the action of Media3, which would also send it the buttons of headphones once the app has ended. -->
+        <meta-data
+            android:name="com.google.android.gms.car.application"
+            android:resource="@xml/automotive_app_desc" />
+        <!-- It checks who connects. Without the action of Media3, which would also send it the buttons of headphones once the app has ended. -->
         <service
             android:name="anystream.ui.browse.AudioLibraryService"
-            android:exported="true">
+            android:exported="true"
+            tools:ignore="ExportedService">
             <intent-filter>
                 <action android:name="android.media.browse.MediaBrowserService" />
             </intent-filter>
         </service>
+        <!-- Cars and launchers read the pictures, nothing else can be read. -->
         <provider
             android:name="anystream.ui.browse.AudioCovers"
             android:authorities="${applicationId}.covers"
-            android:exported="true" />
+            android:exported="true"
+            tools:ignore="ExportedContentProvider" />
         <service
             android:name="anystream.ui.downloads.TransferService"
             android:exported="false"
@@ -40,7 +47,8 @@
         <service
             android:name="anystream.ui.downloads.TransferJobService"
             android:exported="false"
-            android:permission="android.permission.BIND_JOB_SERVICE" />
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            tools:targetApi="34" />
         <service
             android:name="anystream.ui.downloads.SyncJobService"
             android:exported="false"
@@ -52,6 +60,7 @@
         <provider
             android:name="anystream.ui.launcher.WatchNextArtwork"
             android:authorities="${applicationId}.watchnext"
-            android:exported="true" />
+            android:exported="true"
+            tools:ignore="ExportedContentProvider" />
     </application>
 </manifest>

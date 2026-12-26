@@ -33,7 +33,6 @@ import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
-import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.descriptors.elementNames
 import kotlin.time.Duration.Companion.minutes
 
@@ -197,7 +196,6 @@ class ComposeRouterTest :
         }
 
         test("every route can be saved") {
-            @OptIn(ExperimentalSerializationApi::class)
             val names = Routes
                 .serializer()
                 .descriptor

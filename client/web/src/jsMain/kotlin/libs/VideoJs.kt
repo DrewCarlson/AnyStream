@@ -122,19 +122,7 @@ external interface VjsMediaError {
     val message: String?
 }
 
-@Suppress("UnsafeCastFromDynamic")
-fun VjsOptions(configure: VjsOptions.() -> Unit): VjsOptions {
-    val options = js("{}")
-    configure(options)
-    return options
-}
-
-@Suppress("UnsafeCastFromDynamic", "ktlint:standard:function-naming")
-fun VjsControlBarOptions(configure: ControlBarOptions.() -> Unit): ControlBarOptions {
-    val options = js("{}")
-    configure(options)
-    return options
-}
+fun VjsOptions(configure: VjsOptions.() -> Unit): VjsOptions = unsafeJso(configure)
 
 external interface VjsOptions {
     var preload: String
@@ -172,26 +160,4 @@ external interface VjsOptions {
 
     // userActions?: videojs.UserActions | undefined;
     var width: Float?
-}
-
-external interface ControlBarOptions {
-    var volumePanel: Boolean? // VolumePanelOptions | boolean | undefined;
-    var playToggle: Boolean?
-    var captionsButton: Boolean?
-    var chaptersButton: Boolean?
-    var subtitlesButton: Boolean?
-    var remainingTimeDisplay: Boolean?
-    var progressControl: Boolean? // ProgressControlOptions | boolean | undefined;
-    var fullscreenToggle: Boolean?
-    var playbackRateMenuButton: Boolean?
-    var pictureInPictureToggle: Boolean?
-    var currentTimeDisplay: Boolean?
-    var timeDivider: Boolean?
-    var durationDisplay: Boolean?
-    var liveDisplay: Boolean?
-    var seekToLive: Boolean?
-    var customControlSpacer: Boolean?
-    var descriptionsButton: Boolean?
-    var subsCapsButton: Boolean?
-    var audioTrackButton: Boolean?
 }

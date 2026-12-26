@@ -160,7 +160,7 @@ private fun PodcastGrid(
                 width = Dp.Unspecified,
                 isFirst = index == 0,
                 subtitle = podcast.subtitle,
-                modifier = cardMotion(),
+                modifier = Modifier.cardMotion(),
             )
         }
         if (content.nextEpisodes.isNotEmpty()) {

@@ -42,6 +42,7 @@ import anystream.models.PASSWORD_LENGTH_MAX
 import anystream.models.PASSWORD_LENGTH_MIN
 import anystream.models.Permission
 import anystream.models.UserId
+import anystream.models.UserPublic
 import anystream.models.UserStreamLimits
 import anystream.models.api.ChangeUserError
 import anystream.models.api.ManagedUser
@@ -57,8 +58,6 @@ import io.ktor.http.HttpStatusCode
 import kotlinx.browser.document
 import kotlinx.browser.window
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Deferred
-import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.web.attributes.AutoComplete
 import org.jetbrains.compose.web.attributes.InputType
@@ -96,14 +95,15 @@ fun UserManagerScreen(currentUser: UserId) {
         }
     }
 
-    /** Shows what the server has afterwards, also when it refused. The result is whether it was changed. */
+    /** Shows what the server has afterwards, also when it refused. [onChanged] is only called after a successful change. */
     fun change(
         done: String,
+        onChanged: () -> Unit = {},
         request: suspend () -> ChangeUserError?,
-    ): Deferred<Boolean>? {
-        if (isBusy) return null
+    ) {
+        if (isBusy) return
         isBusy = true
-        return scope.async {
+        scope.launch {
             val isChanged = try {
                 val refused = request()
                 if (refused == null) toaster.show(done, ToastLevel.Success) else toaster.show(refused.reason.message, ToastLevel.Error)
@@ -121,7 +121,7 @@ fun UserManagerScreen(currentUser: UserId) {
                 isBusy = false
             }
             load()
-            isChanged
+            if (isChanged) onChanged()
         }
     }
 
@@ -138,7 +138,16 @@ fun UserManagerScreen(currentUser: UserId) {
             if (!hasFailed) LoadingText()
             return@SettingsSection
         }
-        UserList(loaded, libraries, currentUser, isBusy, ::change)
+        UserList(
+            users = loaded,
+            libraries = libraries,
+            currentUser = currentUser,
+            isBusy = isBusy,
+            change = { done, request -> change(done, request = request) },
+            resetPassword = { user, password, onChanged ->
+                change("Changed the password for ${user.displayName}", onChanged) { client.user.resetPassword(user.id, password) }
+            },
+        )
         if (invites.isNotEmpty()) {
             SettingsGroup("Open invites", hint = "Each link can be used once to create an account.") {
                 invites.forEach { invite ->
@@ -163,11 +172,10 @@ fun UserManagerScreen(currentUser: UserId) {
     if (isInviting) {
         Dialog("Invite someone", onClose = { isInviting = false }) {
             InviteForm(libraries, isBusy) { permissions, access ->
-                val creation = change("Invite created. Copy the link to share it.") {
+                change("Invite created. Copy the link to share it.", onChanged = { isInviting = false }) {
                     client.user.createInvite(permissions, access)
                     null
                 }
-                scope.launch { if (creation?.await() == true) isInviting = false }
             }
         }
     }
@@ -179,7 +187,8 @@ private fun UserList(
     libraries: List<Library>,
     currentUser: UserId,
     isBusy: Boolean,
-    change: (done: String, request: suspend () -> ChangeUserError?) -> Deferred<Boolean>?,
+    change: (done: String, request: suspend () -> ChangeUserError?) -> Unit,
+    resetPassword: (user: UserPublic, password: String, onChanged: () -> Unit) -> Unit,
 ) {
     val client = LocalAnyStreamClient.current
     users.forEach { user ->
@@ -211,9 +220,7 @@ private fun UserList(
                         client.user.changeDisabled(user.user.id, it)
                     }
                 },
-                onResetPassword = {
-                    change("Changed the password for ${user.user.displayName}") { client.user.resetPassword(user.user.id, it) }
-                },
+                onResetPassword = { password, onChanged -> resetPassword(user.user, password, onChanged) },
                 onRemoveTwoStepLogin = {
                     change("Turned off two-step login for ${user.user.displayName}") { client.user.removeTwoStepLogin(user.user.id) }
                 },
@@ -241,7 +248,7 @@ private fun UserRow(
     onChangeAccess: (ContentAccess) -> Unit,
     onChangeLimits: (UserStreamLimits) -> Unit,
     onChangeDisabled: (Boolean) -> Unit,
-    onResetPassword: (String) -> Deferred<Boolean>?,
+    onResetPassword: (password: String, onChanged: () -> Unit) -> Unit,
     onRemoveTwoStepLogin: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -354,17 +361,14 @@ private fun UserRow(
 private fun PasswordReset(
     name: String,
     isBusy: Boolean,
-    onResetPassword: (String) -> Deferred<Boolean>?,
+    onResetPassword: (password: String, onChanged: () -> Unit) -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
     var password by remember { mutableStateOf("") }
     Div({ classes("as-settings-form", "mt-3") }) {
         // Visible, as the administrator has to tell it to the user.
         PasswordField("New password for $name", password, AutoComplete.off, isVisible = true) { password = it }
         SettingsButton("Set password", isEnabled = !isBusy && password.length in PASSWORD_LENGTH_MIN..PASSWORD_LENGTH_MAX) {
-            scope.launch {
-                if (onResetPassword(password)?.await() == true) password = ""
-            }
+            onResetPassword(password) { password = "" }
         }
     }
 }

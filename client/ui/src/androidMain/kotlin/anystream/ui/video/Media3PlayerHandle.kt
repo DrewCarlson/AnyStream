@@ -15,6 +15,8 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
+@file:OptIn(UnstableApi::class)
+
 package anystream.ui.video
 
 import android.app.PendingIntent
@@ -79,7 +81,6 @@ import kotlin.time.Duration.Companion.seconds
 private const val TAG = "PlayerHandle"
 
 /** Otherwise surround sound is never selected on devices that play stereo. */
-@OptIn(UnstableApi::class)
 private val trackSelectionParameters = DefaultTrackSelector.Parameters
     .Builder()
     .setConstrainAudioChannelCountToDeviceCapabilities(false)
@@ -104,7 +105,6 @@ private fun audioAttributes(
     ).build()
 
 /** Replaces the buttons for the previous and next track in the notification. */
-@OptIn(UnstableApi::class)
 internal val bookButtons = listOf(
     CommandButton
         .Builder(CommandButton.ICON_SKIP_BACK_30)
@@ -121,7 +121,6 @@ internal val bookButtons = listOf(
 )
 
 /** Loads the picture for the notification as the current user. */
-@OptIn(UnstableApi::class)
 private fun createArtworkLoader(
     context: Context,
     client: AnyStreamClient,
@@ -158,7 +157,6 @@ private val MAX_NEXT_ERROR_DISTANCE = 3.seconds
  * @param isMusic then there is no screen for it, so it always continues without one.
  * @param isBook which is also played like music.
  */
-@OptIn(UnstableApi::class)
 class Media3PlayerHandle(
     private val context: Context,
     client: AnyStreamClient,

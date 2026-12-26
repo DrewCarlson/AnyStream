@@ -54,7 +54,7 @@ private fun uiModel(
     onSelectTab = {},
     navigate = {},
     replace = {},
-    goBack = { false },
+    goBack = {},
 )
 
 class KeepScreenStatesTest :

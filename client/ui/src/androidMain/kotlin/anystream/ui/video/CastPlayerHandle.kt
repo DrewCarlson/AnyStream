@@ -18,8 +18,8 @@
 package anystream.ui.video
 
 import android.content.Context
-import android.net.Uri
 import android.os.PowerManager
+import androidx.core.net.toUri
 import anystream.client.AnyStreamClient
 import anystream.client.cast.CAST_CONNECTION_LOST
 import anystream.client.cast.CAST_UNREACHABLE
@@ -204,7 +204,7 @@ class CastPlayerHandle(
         val metadata = MediaMetadata(MediaMetadata.MEDIA_TYPE_MOVIE).apply {
             nowPlaying?.title?.let { putString(MediaMetadata.KEY_TITLE, it) }
             nowPlaying?.subtitle?.let { putString(MediaMetadata.KEY_SUBTITLE, it) }
-            nowPlaying?.artworkUrl?.let { addImage(WebImage(Uri.parse(it))) }
+            nowPlaying?.artworkUrl?.let { addImage(WebImage(it.toUri())) }
         }
         val tracks = subtitles.map { subtitle ->
             MediaTrack

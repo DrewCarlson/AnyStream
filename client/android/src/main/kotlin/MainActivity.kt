@@ -33,6 +33,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.core.content.pm.ShortcutManagerCompat
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.lifecycleScope
 import anystream.presentation.auth.OidcLauncher
@@ -78,11 +79,8 @@ open class MainActivity : AppCompatActivity() {
         val isFromHistory = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
         if (savedInstanceState == null && !isFromHistory) openLink(intent)
         onBackPressedDispatcher.addCallback(this) {
-            if (!app.appModels.value.appUiModel
-                    .goBack()
-            ) {
-                finish()
-            }
+            val appUiModel = app.appModels.value.appUiModel
+            if (appUiModel.canGoBack) appUiModel.goBack() else finish()
         }
         // Somebody who opens a link or a video wants to see that.
         val playsSplash = !hasPlayedSplash && savedInstanceState == null && (isFromHistory || intent.isLauncher)
@@ -164,16 +162,24 @@ open class MainActivity : AppCompatActivity() {
     }
 
     private fun openLink(intent: Intent) {
-        when (intent.action) {
-            ACTION_SEARCH -> return appGraph.deepLinks.open(AppShortcut.SEARCH)
-            ACTION_DOWNLOADS -> return appGraph.deepLinks.open(AppShortcut.DOWNLOADS)
-            ACTION_CONTINUE -> return continueWatching()
+        when (val action = intent.action) {
+            ACTION_SEARCH, ACTION_DOWNLOADS, ACTION_CONTINUE -> return openShortcut(action)
         }
         val url = intent.dataString ?: return
         if (url.startsWith(OidcLauncher.MOBILE_CALLBACK_URI)) {
             appGraph.oidcLauncher.onAuthResult(url)
         } else {
             appGraph.deepLinks.open(url, canPlay = intent.action == WatchNextPublisher.ACTION_RESUME)
+        }
+    }
+
+    /** Launchers show those first that are used the most. */
+    private fun openShortcut(action: String) {
+        ShortcutManagerCompat.reportShortcutUsed(this, action)
+        when (action) {
+            ACTION_SEARCH -> appGraph.deepLinks.open(AppShortcut.SEARCH)
+            ACTION_DOWNLOADS -> appGraph.deepLinks.open(AppShortcut.DOWNLOADS)
+            ACTION_CONTINUE -> continueWatching()
         }
     }
 

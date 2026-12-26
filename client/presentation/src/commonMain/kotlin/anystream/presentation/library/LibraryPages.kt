@@ -37,7 +37,6 @@ import anystream.presentation.core.LastLoaded
 import anystream.presentation.music.REFETCH_DEBOUNCE
 import io.ktor.client.call.NoTransformationFoundException
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.launch
@@ -134,7 +133,6 @@ private fun <S, T> AnyStreamClient.loadPages(
 ): LibraryPages<S, T> {
     val scope = rememberCoroutineScope()
     var refetchTick by remember { mutableIntStateOf(0) }
-    @OptIn(FlowPreview::class)
     LaunchedEffect(Unit) {
         notifications.notifications
             .filter { (it is Notification.MediaChanged && it.libraryId == libraryId) || it is Notification.SessionReady }

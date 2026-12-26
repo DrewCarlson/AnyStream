@@ -22,6 +22,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Badge
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PlainTooltip
@@ -57,6 +58,7 @@ import anystream.ui.util.focusHighlight
  * @param isFirst whether the focus starts here on its screen.
  * @param badge a short text at the corner, like the number of active filters. [state] has to tell it in words.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun RoundIconButton(
     icon: ImageVector,

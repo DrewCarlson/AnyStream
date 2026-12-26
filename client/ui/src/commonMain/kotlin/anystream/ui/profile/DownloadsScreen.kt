@@ -149,7 +149,7 @@ internal fun DownloadsScreen(
                             onRetry = { model.onRetry(item) },
                             onRemove = { removed = Removal(item.record.title.label) { model.onRemove(item) } },
                             isFirst = item === items.first(),
-                            modifier = rowMotion(),
+                            modifier = Modifier.rowMotion(),
                         )
                     }
                     items(model.audio, key = { "${it.key.kind} ${it.key.id}" }, contentType = { "download" }) { item ->
@@ -159,7 +159,7 @@ internal fun DownloadsScreen(
                             onRetry = { model.onRetryAudio(item) },
                             onRemove = { removed = Removal(item.download.name) { model.onRemoveAudio(item) } },
                             isFirst = items.isEmpty() && item === model.audio.first(),
-                            modifier = rowMotion(),
+                            modifier = Modifier.rowMotion(),
                         )
                     }
                     item(key = "settings") { DownloadSettings(model) }

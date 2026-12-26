@@ -62,8 +62,10 @@ import kotlinx.browser.document
 import kotlinx.browser.window
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.await
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
@@ -412,7 +414,7 @@ internal class MusicPlayer(
             session = newSession
             launch {
                 val failure = newSession.failure.filterNotNull().first()
-                fail(failure.message ?: PLAYBACK_FAILED)
+                fail(failure.message)
             }
             try {
                 val source = newSession.source.await()
@@ -481,7 +483,7 @@ internal class MusicPlayer(
             newNext.session = newSession
             launch {
                 val failure = newSession.failure.filterNotNull().first()
-                if (next === newNext) failNext() else fail(failure.message ?: PLAYBACK_FAILED)
+                if (next === newNext) failNext() else fail(failure.message)
             }
             try {
                 val source = newSession.source.await()
@@ -552,17 +554,28 @@ internal class MusicPlayer(
         newNext.isStarting = true
         val loudness = loudnessOf(newNext.queue.current)
         newNext.deck.player.restoreVolume(if (newNext.crossfade > ZERO) 0f else loudness)
-        newNext.deck.element.play().then(
-            onFulfilled = { if (next === newNext) advanceTo(newNext) },
-            onRejected = {
-                // Also happens when it was dropped meanwhile.
-                if (next === newNext) {
-                    canStartNext = false
-                    dropNext()
-                    if (hasEnded) start(newNext.queue)
-                }
-            },
-        )
+        // Plays at once, not after what else is waiting.
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            val hasStarted = try {
+                newNext.deck.element
+                    .play()
+                    .await()
+                true
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                false
+            }
+            // It fails when it was dropped meanwhile, too.
+            if (next !== newNext) return@launch
+            if (hasStarted) {
+                advanceTo(newNext)
+            } else {
+                canStartNext = false
+                dropNext()
+                if (hasEnded) start(newNext.queue)
+            }
+        }
     }
 
     /** It is heard already, together with the end of the current track. */
@@ -712,7 +725,7 @@ internal class MusicPlayer(
             val source = attempts.source?.takeIf { isUnplayable && attempts.hasNext }
             val isReachable = source != null && client.stream.isReachable(source)
             // Nothing is wrong on the server when it still delivers an original file.
-            val isIntact = isReachable && source?.method == PlaybackMethod.DIRECT
+            val isIntact = isReachable && source.method == PlaybackMethod.DIRECT
             val reason = if (isIntact) null else failedSession.awaitFailure()?.message
             if (session !== failedSession) return@launch
             val resumeAt = if (isReachable && reason == null) attempts.next(position) else null

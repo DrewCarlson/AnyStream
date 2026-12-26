@@ -240,9 +240,7 @@ internal fun CastPlayer(
                     fail(CAST_FAILED)
                 }
 
-                CastPlayback.LOADING, CastPlayback.STOPPED -> {
-                    Unit
-                }
+                CastPlayback.LOADING, CastPlayback.STOPPED -> {}
             }
             delay(STATUS_INTERVAL)
         }

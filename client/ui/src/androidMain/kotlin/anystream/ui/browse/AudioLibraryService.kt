@@ -295,7 +295,6 @@ class AudioLibraryService : MediaLibraryService() {
 }
 
 /** Whether an app gets the library of the user. Browsers can't use a name that isn't theirs. */
-@OptIn(UnstableApi::class)
 internal fun canBrowse(
     browser: String,
     ownPackage: String,

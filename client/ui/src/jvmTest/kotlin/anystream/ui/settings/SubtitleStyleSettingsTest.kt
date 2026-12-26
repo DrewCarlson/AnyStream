@@ -24,7 +24,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import anystream.client.SessionDataStore
 import anystream.client.SubtitleBackground
@@ -75,11 +74,6 @@ class SubtitleStyleSettingsTest :
         ): ScreenFixture {
             val content: @Composable () -> Unit = { Column { SubtitleStyleSettings(preferences, systemLook) } }
             return ScreenFixture(height = 1200, hasTabs = false, screens = mapOf("screen" to content))
-        }
-
-        fun ScreenFixture.click(name: String) {
-            node(name).config[SemanticsActions.OnClick].action!!()
-            advance(600.milliseconds)
         }
 
         test("what is chosen is kept") {

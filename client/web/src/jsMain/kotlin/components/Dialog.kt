@@ -32,7 +32,6 @@ import org.jetbrains.compose.web.dom.H2
 import org.jetbrains.compose.web.dom.P
 import org.jetbrains.compose.web.dom.TagElement
 import org.jetbrains.compose.web.dom.Text
-import org.w3c.dom.Element
 import org.w3c.dom.HTMLElement
 
 private val dialogBuilder = ElementBuilder.createBuilder<HTMLElement>("dialog")
@@ -104,5 +103,3 @@ fun DialogFrame(
         if (toaster.dialogs.lastOrNull() === id) ToastStack(toaster)
     }
 }
-
-private val Element.isConnected: Boolean get() = asDynamic().isConnected as Boolean

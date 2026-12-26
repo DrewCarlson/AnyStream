@@ -41,11 +41,13 @@ import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.FormatSize
 import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.SheetValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.rememberBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -58,7 +60,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.keepScreenOn
 import androidx.compose.ui.platform.LocalUriHandler
@@ -86,7 +87,9 @@ import anystream.ui.components.SheetTitle
 import anystream.ui.components.StatusScreen
 import anystream.ui.theme.Space
 import anystream.ui.theme.colors
+import anystream.ui.util.BackHandler
 import anystream.ui.util.arrowKeys
+import anystream.util.ignoreFailure
 import kotlinx.coroutines.flow.filterNotNull
 
 private const val MAX_LEVEL = 4
@@ -109,7 +112,7 @@ internal fun EpubReader(
     // The activity can be created again without opening the book again.
     var position by rememberSaveable(stateSaver = PositionSaver) { mutableStateOf(model.start) }
     val pages = remember {
-        EpubPages(opened, position, model.style, onOpenLink = { runCatching { uriHandler.openUri(it) } })
+        EpubPages(opened, position, model.style, onOpenLink = { ignoreFailure { uriHandler.openUri(it) } })
     }
     val onPositionChange by rememberUpdatedState(model.onPositionChange)
     LaunchedEffect(pages) {
@@ -119,7 +122,6 @@ internal fun EpubReader(
         }
     }
     LaunchedEffect(model.style) { pages.changeStyle(model.style) }
-    @Suppress("DEPRECATION")
     BackHandler(enabled = pages.canReturn, onBack = pages::goBack)
     var showsContents by remember { mutableStateOf(false) }
     var showsStyle by remember { mutableStateOf(false) }
@@ -130,7 +132,7 @@ internal fun EpubReader(
             }
             RoundIconButton(Icons.Rounded.FormatSize, "Text and colors", onClick = { showsStyle = true }, isFilled = false)
             val openOutside = MenuAction("Open in another app", Icons.AutoMirrored.Rounded.OpenInNew) {
-                runCatching { uriHandler.openUri(opened.fileUrl) }
+                ignoreFailure { uriHandler.openUri(opened.fileUrl) }
             }
             OverflowMenu(listOf(MenuGroup(openOutside)), isFilled = false)
         }
@@ -200,6 +202,7 @@ private fun ChapterBar(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ContentsSheet(
     contents: List<BookContentsEntry>,
@@ -211,7 +214,7 @@ private fun ContentsSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         modifier = Modifier.arrowKeys(),
-        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded)),
         containerColor = colors.surfaceContainer,
     ) {
         SheetTitle("Contents")

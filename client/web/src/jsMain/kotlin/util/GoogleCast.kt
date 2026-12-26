@@ -87,7 +87,7 @@ internal object GoogleCast {
     /** Lets the user choose a TV, or stop when one is connected. The browser shows its own dialog. */
     fun showDevices() {
         // Closing the dialog is an error, too.
-        context.requestSession().unsafeCast<Promise<Any?>>().catch { }
+        context.requestSession().catch { }
     }
 
     fun disconnect() {

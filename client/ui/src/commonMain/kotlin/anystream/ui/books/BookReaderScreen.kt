@@ -61,6 +61,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.takeOrElse
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
@@ -79,6 +80,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.center
+import androidx.compose.ui.unit.toOffset
 import anystream.presentation.books.BookReaderScreenModel
 import anystream.presentation.books.ReadingPosition
 import anystream.ui.components.EmptyState
@@ -91,6 +94,7 @@ import anystream.ui.theme.Space
 import anystream.ui.theme.colors
 import anystream.ui.util.isScreenReaderOn
 import anystream.ui.util.listWidth
+import anystream.util.ignoreFailure
 import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
@@ -136,7 +140,7 @@ internal fun BookReaderScreen(
                 message = "Open this book in another app to read it.",
                 icon = Icons.AutoMirrored.Rounded.MenuBook,
                 actionLabel = "Open",
-                onAction = { runCatching { uriHandler.openUri(model.opened.fileUrl) } },
+                onAction = { ignoreFailure { uriHandler.openUri(model.opened.fileUrl) } },
             )
         }
     }
@@ -274,13 +278,18 @@ private class PageZoom {
 
     val isZoomed: Boolean get() = scale > 1f
 
+    /** @param centroid what stays where it is, the center when it is unspecified. */
     fun change(
+        centroid: Offset,
         zoom: Float,
         pan: Offset,
     ) {
         val previous = scale
         scale = (scale * zoom).coerceIn(1f, MAX_ZOOM)
-        moveTo(offset * (scale / previous) + pan)
+        val change = scale / previous
+        val center = size.center.toOffset()
+        val point = centroid.takeOrElse { center } - center
+        moveTo(offset * change + point * (1 - change) + pan)
     }
 
     /** @param point from the center. */
@@ -310,7 +319,7 @@ private fun ComicPages(
     isRightToLeft: Boolean,
     zoom: PageZoom,
 ) {
-    val transforming = rememberTransformableState { zoomChange, panChange, _ -> zoom.change(zoomChange, panChange) }
+    val transforming = rememberTransformableState { centroid, zoomChange, panChange, _ -> zoom.change(centroid, zoomChange, panChange) }
     HorizontalPager(
         state = pager,
         modifier = Modifier

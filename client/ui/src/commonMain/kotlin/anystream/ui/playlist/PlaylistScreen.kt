@@ -189,7 +189,7 @@ private fun PlaylistTitles(
                 onClick = { card.mediaLinkId?.let(onPlayClick) ?: onMetadataClick(card.metadataId) },
                 onMenuClick = { menuId = card.metadataId },
                 isFirst = index == 0 && model.play == null,
-                modifier = rowMotion(),
+                modifier = Modifier.rowMotion(),
             )
         }
     }

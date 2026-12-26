@@ -21,10 +21,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.text.AnnotatedString
 import anystream.models.AvatarColor
 import anystream.models.ContentAccess
 import anystream.models.Library
@@ -128,15 +126,8 @@ class ProfileEditorTest :
                     onBackClick = { log += "back" },
                 )
             }.use { screen ->
-                fun enterName(text: String) {
-                    screen.fields
-                        .single()
-                        .config[SemanticsActions.SetText]
-                        .action!!(AnnotatedString(text))
-                    screen.advance(100.milliseconds)
-                }
-                enterName("Tom")
-                enterName("x".repeat(30))
+                screen.enterText("Tom")
+                screen.enterText("x".repeat(30))
                 editor.draft.name shouldBe "Tom"
                 screen.click("Teal")
                 screen.node("Teal").config.getOrNull(SemanticsProperties.Selected) shouldBe true
@@ -171,10 +162,10 @@ class ProfileEditorTest :
 
                 fun pin() = screen.fields.last().config
                 screen.press(Key.DirectionCenter)
-                pin()[SemanticsActions.SetText].action!!(AnnotatedString("1234"))
-                screen.advance(100.milliseconds)
+                screen.enterText("1234", screen.fields.last())
                 val entered = pin()[SemanticsProperties.EditableText].text
-                entered.length shouldBe 4
+                // Screen readers get this text too.
+                entered shouldBe "••••"
                 prompt = PinPrompt(lea, error = "The change couldn't be saved.")
                 screen.advance(100.milliseconds)
                 pin()[SemanticsProperties.EditableText].text shouldBe entered

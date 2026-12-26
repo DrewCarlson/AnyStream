@@ -64,7 +64,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
@@ -88,6 +87,7 @@ import anystream.presentation.player.detail
 import anystream.ui.theme.Corners
 import anystream.ui.theme.Space
 import anystream.ui.theme.colors
+import anystream.ui.util.BackHandler
 import kotlin.time.Duration
 
 private val COLUMNS_WIDTH = 800.dp
@@ -127,7 +127,6 @@ internal fun TracksPanel(
     currentChapter: String? = null,
     onShowChapters: (() -> Unit)? = null,
 ) {
-    @Suppress("DEPRECATION")
     BackHandler(onBack = onClose)
     val currentOnClose by rememberUpdatedState(onClose)
     val firstFocus = remember { FocusRequester() }

@@ -173,9 +173,7 @@ internal class PlayerViewModel(
     private fun closeAtEnd() {
         val isDecided = nextOffer.isDismissed || nextOffer.isBonusFile
         when {
-            isClosed || (!isLoaded && !isDecided) -> {
-                Unit
-            }
+            isClosed || (!isLoaded && !isDecided) -> {}
 
             reloadEpisodes != null && !isReloadedAtEnd && !isDecided -> {
                 reload()

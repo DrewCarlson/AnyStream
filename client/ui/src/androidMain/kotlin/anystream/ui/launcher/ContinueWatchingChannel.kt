@@ -48,6 +48,7 @@ internal class ContinueWatchingChannel(
         val changes = findWatchNextChanges(findRows(channelId), entries)
         val weights = entries.reversed().withIndex().associate { (index, entry) -> entry.id to index }
 
+        @SuppressLint("RestrictedApi")
         fun createProgram(entry: WatchNextEntry): PreviewProgram {
             val builder = PreviewProgram.Builder().setChannelId(channelId).setWeight(weights.getValue(entry.id))
             builder.describe(entry, context, client.core.serverUrl)
@@ -72,25 +73,17 @@ internal class ContinueWatchingChannel(
             .build()
     }
 
+    @SuppressLint("RestrictedApi")
     private fun findRows(channelId: Long): List<WatchNextRow> {
-        val rows = mutableListOf<WatchNextRow>()
         val uri = TvContractCompat.buildPreviewProgramsUriForChannel(channelId)
-        context.contentResolver.query(uri, PreviewProgram.PROJECTION, null, null, null)?.use { cursor ->
-            while (cursor.moveToNext()) {
-                val program = PreviewProgram.fromCursor(cursor)
-                rows += WatchNextRow(
-                    rowId = program.id,
-                    id = program.internalProviderId,
-                    isVisible = program.isBrowsable,
-                    engagedAt = Instant.fromEpochMilliseconds(program.internalProviderFlag1 ?: 0),
-                )
-            }
-        }
-        return rows
+        return context.contentResolver
+            .query(uri, PreviewProgram.PROJECTION, null, null, null)
+            ?.use { it.readRows(engagedColumn = PreviewPrograms.COLUMN_INTERNAL_PROVIDER_FLAG1) }
+            .orEmpty()
     }
 }
 
-/** What the row and the channel have in common. */
+/** What the row and the channel have in common. The library marks some of what is public as restricted by mistake. */
 @SuppressLint("RestrictedApi")
 internal fun BasePreviewProgram.Builder<*>.describe(
     entry: WatchNextEntry,

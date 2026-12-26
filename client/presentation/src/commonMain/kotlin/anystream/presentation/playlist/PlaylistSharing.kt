@@ -39,7 +39,6 @@ import anystream.presentation.music.REFETCH_DEBOUNCE
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.filter
@@ -176,7 +175,6 @@ private fun producePeople(
 }
 
 /** Calls [onChange] when somebody has changed the playlist with [playlistId] or, without it, any that the user sees. */
-@OptIn(FlowPreview::class)
 @Composable
 internal fun PlaylistChangesEffect(
     client: AnyStreamClient,

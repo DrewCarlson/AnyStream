@@ -41,6 +41,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsNode
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.Density
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
@@ -62,6 +63,7 @@ import coil3.ImageLoader
 import coil3.SingletonImageLoader
 import coil3.annotation.DelicateCoilApi
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestCoroutineScheduler
 import kotlin.time.Duration
@@ -84,7 +86,7 @@ private val images: ImageProvider = object : ImageProvider {
 }
 
 /** Screens with the navigation around them, in virtual time. The size is the one of a TV. */
-@OptIn(DelicateCoilApi::class)
+@OptIn(DelicateCoilApi::class, ExperimentalCoroutinesApi::class)
 internal class ScreenFixture(
     width: Int = 960,
     height: Int = 540,
@@ -229,8 +231,17 @@ internal class ScreenFixture(
     }
 
     fun click(name: String) {
-        node(name).config[SemanticsActions.OnClick].action!!()
+        check(node(name).config[SemanticsActions.OnClick].action!!()) { "$name can't be clicked" }
         advance(500.milliseconds)
+    }
+
+    /** Replaces what is in [field]. */
+    fun enterText(
+        text: String,
+        field: SemanticsNode = fields.single(),
+    ) {
+        check(field.config[SemanticsActions.SetText].action!!(AnnotatedString(text))) { "The text can't be changed" }
+        advance(100.milliseconds)
     }
 
     val nodes: List<SemanticsNode>

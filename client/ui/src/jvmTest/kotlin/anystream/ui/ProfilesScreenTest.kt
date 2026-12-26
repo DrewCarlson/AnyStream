@@ -21,10 +21,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
-import androidx.compose.ui.text.AnnotatedString
 import anystream.models.UserId
 import anystream.models.UserPublic
 import anystream.models.api.Profile
@@ -66,25 +64,13 @@ class ProfilesScreenTest :
             ScreenFixture {
                 ProfilesScreen(ProfilesScreenModel.Loaded(profiles, UserId("Owner"), pinPrompt = prompt), {})
             }.use { screen ->
-                fun enter(text: String) {
-                    screen.fields
-                        .single()
-                        .config[SemanticsActions.SetText]
-                        .action!!(AnnotatedString(text))
-                    screen.advance(100.milliseconds)
-                }
-
-                fun switch() {
-                    screen.node("Switch").config[SemanticsActions.OnClick].action!!()
-                    screen.advance(100.milliseconds)
-                }
                 screen.names shouldContain "PIN for Tom"
                 // The keyboard of a TV opens then.
                 screen.press(Key.DirectionCenter)
-                enter("12x4")
-                switch()
-                enter("1234")
-                switch()
+                screen.enterText("12x4")
+                screen.click("Switch")
+                screen.enterText("1234")
+                screen.click("Switch")
                 entered shouldBe listOf("1234")
 
                 prompt = PinPrompt(profiles.last(), error = "Incorrect PIN.", onConfirm = { entered += it })

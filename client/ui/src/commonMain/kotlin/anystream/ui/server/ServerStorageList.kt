@@ -45,7 +45,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -72,6 +71,7 @@ import anystream.ui.settings.SettingsHeading
 import anystream.ui.settings.SettingsMessage
 import anystream.ui.theme.Corners
 import anystream.ui.theme.Space
+import anystream.ui.util.BackHandler
 import anystream.ui.util.keepsFocus
 import anystream.ui.util.keepsFocusInside
 import anystream.ui.util.listWidth
@@ -89,7 +89,6 @@ internal fun StorageList(
 ) {
     val list = model.list
     val selectedCount = list.selectedCount
-    @Suppress("DEPRECATION")
     BackHandler(enabled = selectedCount > 0, onBack = list.onClearSelection)
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(

@@ -55,7 +55,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -71,6 +70,7 @@ import anystream.models.api.chapterName
 import anystream.ui.theme.Corners
 import anystream.ui.theme.Space
 import anystream.ui.theme.colors
+import anystream.ui.util.BackHandler
 import anystream.util.formatted
 import kotlin.time.Duration
 
@@ -93,7 +93,6 @@ internal fun ChaptersPanel(
     onSelect: (MediaMarker) -> Unit,
     onClose: () -> Unit,
 ) {
-    @Suppress("DEPRECATION")
     BackHandler(onBack = onClose)
     val first = chapters.indexOfFirst { it == current }.coerceAtLeast(0)
     val list = rememberLazyListState(initialFirstVisibleItemIndex = first)

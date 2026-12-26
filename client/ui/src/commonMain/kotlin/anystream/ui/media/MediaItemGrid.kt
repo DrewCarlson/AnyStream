@@ -72,7 +72,7 @@ internal fun MediaItemGrid(
                 subtitle = card.subtitle,
                 state = card.state,
                 onMenuClick = { onMenuClick(card) }.takeIf { card.actions.isNotEmpty() },
-                modifier = cardMotion(),
+                modifier = Modifier.cardMotion(),
             )
         }
     }

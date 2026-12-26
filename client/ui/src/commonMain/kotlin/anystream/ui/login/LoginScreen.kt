@@ -27,6 +27,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -46,7 +47,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.autofill.ContentDataType
 import androidx.compose.ui.autofill.ContentType
-import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -60,12 +60,11 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.onFillData
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -76,12 +75,14 @@ import anystream.presentation.auth.login.LoginScreenModel
 import anystream.presentation.auth.login.message
 import anystream.ui.components.PrimaryButton
 import anystream.ui.components.QrCodeImage
+import anystream.ui.components.SecretTextField
 import anystream.ui.components.TextFieldKeys
 import anystream.ui.generated.resources.Res
 import anystream.ui.generated.resources.logo_login
 import anystream.ui.theme.Corners
 import anystream.ui.theme.Space
 import anystream.ui.theme.colors
+import anystream.ui.util.BackHandler
 import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.TV_MARGIN
 import anystream.ui.util.TV_SIDE_MARGIN
@@ -111,7 +112,6 @@ internal fun LoginScreen(
         // The code must not replace the form while another address is typed.
         if (!model.isServerUrlValid) isCodeChosen = false
     }
-    @Suppress("DEPRECATION")
     BackHandler(enabled = showsOnlyCode) { isCodeChosen = false }
     Row(
         modifier = modifier
@@ -440,7 +440,7 @@ private fun ColumnScope.InternalAuthForm(model: LoginScreenModel) {
                 model.onSubmitLogin()
             },
         ),
-        visualTransformation = PasswordVisualTransformation(),
+        obfuscation = TextObfuscationMode.Hidden,
         isError = isWrong,
         readOnly = model.isInputLocked,
         modifier = Modifier
@@ -566,6 +566,10 @@ internal fun AuthFooter(
     }
 }
 
+/**
+ * @param obfuscation how a password is shown, null for other text. Passwords ignore the selection of [textFieldValue].
+ * @param accepts whether the text can be changed to this one.
+ */
 @Composable
 internal fun OutlineTextField(
     textFieldValue: TextFieldValue,
@@ -576,58 +580,79 @@ internal fun OutlineTextField(
     readOnly: Boolean,
     keyboardOptions: KeyboardOptions,
     modifier: Modifier = Modifier,
-    visualTransformation: VisualTransformation = VisualTransformation.None,
+    obfuscation: TextObfuscationMode? = null,
+    accepts: (String) -> Boolean = { true },
     keyboardActions: KeyboardActions = KeyboardActions(),
     showSuccess: Boolean = false,
     isFirst: Boolean = false,
 ) {
+    // A label stays readable for screen readers once the field has text, a placeholder does not.
+    val labelText = @Composable { Text(text = label, fontWeight = FontWeight.SemiBold) }
+    val startIcon = leadingIcon?.let { icon -> @Composable { Icon(icon, contentDescription = null) } }
+    val endIcon = if (showSuccess) {
+        @Composable { Icon(Icons.Rounded.CheckCircle, contentDescription = null) }
+    } else {
+        null
+    }
+    val textStyle = MaterialTheme.typography.bodyMedium.copy(
+        letterSpacing = 0.2.sp,
+        fontWeight = FontWeight.SemiBold,
+    )
+    val fieldColors = OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = MaterialTheme.colorScheme.onBackground,
+        unfocusedBorderColor = Color.Transparent,
+        errorContainerColor = colors.primary.copy(alpha = 0.08f),
+        unfocusedContainerColor = colors.surfaceContainerHighest,
+        focusedLeadingIconColor = colors.onSurfaceVariant,
+        unfocusedLeadingIconColor = colors.onSurfaceVariant,
+        focusedLabelColor = colors.onSurfaceVariant,
+        unfocusedLabelColor = colors.onSurfaceVariant,
+        focusedTextColor = MaterialTheme.colorScheme.onBackground,
+        unfocusedTextColor = MaterialTheme.colorScheme.onBackground,
+        errorLeadingIconColor = MaterialTheme.colorScheme.error,
+    )
     TextFieldKeys { keys, isReadOnly ->
-        OutlinedTextField(
-            value = textFieldValue,
-            // A label stays readable for screen readers once the field has text, a placeholder does not.
-            label = {
-                Text(
-                    text = label,
-                    fontWeight = FontWeight.SemiBold,
-                )
-            },
-            onValueChange = onValueChange,
-            textStyle = MaterialTheme.typography.bodyMedium.copy(
-                letterSpacing = 0.2.sp,
-                fontWeight = FontWeight.SemiBold,
-            ),
-            readOnly = readOnly || isReadOnly,
-            keyboardOptions = keyboardOptions,
-            keyboardActions = keyboardActions,
-            leadingIcon = leadingIcon?.let { icon -> { Icon(icon, contentDescription = null) } },
-            trailingIcon = if (showSuccess) {
-                { Icon(Icons.Rounded.CheckCircle, contentDescription = null) }
-            } else {
-                null
-            },
-            visualTransformation = visualTransformation,
-            modifier = Modifier
-                .fillMaxWidth()
-                .then(if (showSuccess) Modifier.semantics { stateDescription = "Found" } else Modifier)
-                .then(modifier)
-                .keepsFocus(isFirst)
-                .then(keys),
-            shape = Corners.medium,
-            singleLine = true,
-            isError = isError,
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = MaterialTheme.colorScheme.onBackground,
-                unfocusedBorderColor = Color.Transparent,
-                errorContainerColor = colors.primary.copy(alpha = 0.08f),
-                unfocusedContainerColor = colors.surfaceContainerHighest,
-                focusedLeadingIconColor = colors.onSurfaceVariant,
-                unfocusedLeadingIconColor = colors.onSurfaceVariant,
-                focusedLabelColor = colors.onSurfaceVariant,
-                unfocusedLabelColor = colors.onSurfaceVariant,
-                focusedTextColor = MaterialTheme.colorScheme.onBackground,
-                unfocusedTextColor = MaterialTheme.colorScheme.onBackground,
-                errorLeadingIconColor = MaterialTheme.colorScheme.error,
-            ),
-        )
+        val fieldModifier = Modifier
+            .fillMaxWidth()
+            .then(if (showSuccess) Modifier.semantics { stateDescription = "Found" } else Modifier)
+            .then(modifier)
+            .keepsFocus(isFirst)
+            .then(keys)
+        if (obfuscation == null) {
+            OutlinedTextField(
+                value = textFieldValue,
+                onValueChange = { if (accepts(it.text)) onValueChange(it) },
+                modifier = fieldModifier,
+                readOnly = readOnly || isReadOnly,
+                textStyle = textStyle,
+                label = labelText,
+                leadingIcon = startIcon,
+                trailingIcon = endIcon,
+                isError = isError,
+                keyboardOptions = keyboardOptions,
+                keyboardActions = keyboardActions,
+                singleLine = true,
+                shape = Corners.medium,
+                colors = fieldColors,
+            )
+        } else {
+            SecretTextField(
+                value = textFieldValue.text,
+                onValueChange = { onValueChange(TextFieldValue(it, TextRange(it.length))) },
+                label = labelText,
+                isError = isError,
+                readOnly = readOnly || isReadOnly,
+                obfuscation = obfuscation,
+                accepts = accepts,
+                keyboardOptions = keyboardOptions,
+                keyboardActions = keyboardActions,
+                textStyle = textStyle,
+                shape = Corners.medium,
+                colors = fieldColors,
+                modifier = fieldModifier,
+                leadingIcon = startIcon,
+                trailingIcon = endIcon,
+            )
+        }
     }
 }

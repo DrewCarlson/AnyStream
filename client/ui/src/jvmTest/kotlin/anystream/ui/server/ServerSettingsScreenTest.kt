@@ -21,9 +21,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.text.AnnotatedString
 import anystream.models.api.SettingView
 import anystream.presentation.server.ServerScreenModel
 import anystream.presentation.server.SettingEdit
@@ -44,11 +42,8 @@ private fun setting(
 
 private fun ScreenFixture.enter(text: String) {
     // The one of the dialog is on top.
-    fields
-        .last()
-        .config[SemanticsActions.SetText]
-        .action!!(AnnotatedString(text))
-    advance(200.milliseconds)
+    enterText(text, fields.last())
+    advance(100.milliseconds)
 }
 
 class ServerSettingsScreenTest :

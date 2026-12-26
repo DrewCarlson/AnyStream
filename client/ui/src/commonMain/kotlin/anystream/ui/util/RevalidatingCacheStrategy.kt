@@ -21,6 +21,7 @@ import anystream.models.MetadataId
 import coil3.Extras
 import coil3.ImageLoader
 import coil3.PlatformContext
+import coil3.annotation.ExperimentalCoilApi
 import coil3.decode.BlackholeDecoder
 import coil3.getExtra
 import coil3.network.CacheStrategy
@@ -64,6 +65,7 @@ internal class PictureChecks(
     private val running = MutableStateFlow(emptySet<String>())
     private val permits = Semaphore(MAX_CHECKS)
 
+    @OptIn(ExperimentalCoilApi::class)
     fun start(url: String) {
         if (url in running.getAndUpdate { it + url }) return
         scope.launch {
@@ -104,6 +106,7 @@ internal class ChangedPictures(
  * Asks the server whether a picture is still the one that was stored, because users can choose another one.
  * By default, the first picture of an address stays forever.
  */
+@OptIn(ExperimentalCoilApi::class)
 internal class RevalidatingCacheStrategy(
     private val clock: Clock = Clock.System,
     private val changed: ChangedPictures = ChangedPictures(clock),

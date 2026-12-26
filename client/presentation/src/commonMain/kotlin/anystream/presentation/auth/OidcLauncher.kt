@@ -23,6 +23,7 @@ import anystream.client.api.createCodeVerifier
 import anystream.models.api.OidcLoginError
 import io.ktor.http.URLBuilder
 import io.ktor.http.Url
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.onEach
@@ -51,6 +52,7 @@ private const val CODE_VERIFIER_KEY = "OIDC_LOGIN_CODE_VERIFIER"
 /** As long as the server waits. */
 private val LOGIN_TIMEOUT = 10.minutes
 
+@OptIn(ExperimentalCoroutinesApi::class)
 abstract class BaseOidcLauncher(
     // The app can be ended while the browser is open.
     private val dataStore: SessionDataStore,

@@ -232,7 +232,7 @@ private fun AllLibraries(
                             tile = tile,
                             onClick = { onOpen(Routes.Library(tile.library.id)) },
                             isFirst = index == 0,
-                            modifier = cardMotion(),
+                            modifier = Modifier.cardMotion(),
                         )
                     }
                 }

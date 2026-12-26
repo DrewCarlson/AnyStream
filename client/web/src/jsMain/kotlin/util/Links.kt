@@ -28,7 +28,6 @@ import kotlinx.browser.document
 import kotlinx.browser.window
 import org.w3c.dom.HTMLElement
 import org.w3c.dom.HTMLInputElement
-import kotlin.js.Promise
 
 /** Offers what the system has to share a link, or copies it. */
 internal fun shareLink(
@@ -43,8 +42,8 @@ internal fun shareLink(
         data.title = title
         data.url = url
         // It also fails when the user closes it.
-        navigator.share(data).unsafeCast<Promise<Unit>>().then(null) { error ->
-            if (error.asDynamic().name != "AbortError") copyLink(url, toaster)
+        navigator.share(data).catch { error: dynamic ->
+            if (error.name != "AbortError") copyLink(url, toaster)
         }
     } else {
         copyLink(url, toaster)

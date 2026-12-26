@@ -65,6 +65,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -311,6 +312,7 @@ class StreamApiClient(
     }
 
     /** Sends position updates until the client closes the session, throws when the server ends it. */
+    @OptIn(FlowPreview::class)
     private suspend fun DefaultClientWebSocketSession.syncPosition(
         state: PlaybackState,
         latestPosition: StateFlow<Duration?>,

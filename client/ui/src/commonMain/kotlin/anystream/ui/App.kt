@@ -59,7 +59,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -94,6 +93,7 @@ import anystream.ui.together.PlayOffer
 import anystream.ui.together.RemotePlayerBar
 import anystream.ui.together.TogetherMessages
 import anystream.ui.together.TogetherSheet
+import anystream.ui.util.BackHandler
 import anystream.ui.util.FocusRings
 import anystream.ui.util.KeyNavigation
 import anystream.ui.util.LocalBottomSpace
@@ -376,7 +376,6 @@ private fun HandleBack(
     val codeScreen = (screen as? LoginScreenModel)?.takeIf { it.needsCode }
     val leadsToTabs = keyFocus.navigation != null && keyFocus.isTelevision &&
         appUiModel.screenKeys.size == 1 && !keyFocus.isNavigationFocused
-    @Suppress("DEPRECATION")
     BackHandler(
         enabled = appUiModel.canGoBack || codeScreen != null || leadsToTabs,
         onBack = {

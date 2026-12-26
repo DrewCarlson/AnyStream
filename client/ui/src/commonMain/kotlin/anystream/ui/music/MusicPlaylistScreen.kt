@@ -82,7 +82,7 @@ internal fun MusicPlaylistScreen(
                     isPlaying = track.mediaLinkId == playingId,
                     showsArtist = true,
                     onClick = { onPlay(tracks, index) },
-                    modifier = rowMotion(),
+                    modifier = Modifier.rowMotion(),
                     number = index + 1,
                 ) {
                     val edits = if (model.sharing.canEdit) playlistEdits(index, tracks.size) else emptyList()

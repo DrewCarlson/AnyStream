@@ -157,7 +157,7 @@ private fun EntryList(
                     onClick = entry.metadataId?.let { { onMediaClick(it) } },
                     onDelete = { model.onDelete(entry) },
                     isFirst = entry === entries.first(),
-                    modifier = rowMotion(),
+                    modifier = Modifier.rowMotion(),
                 )
             }
         }

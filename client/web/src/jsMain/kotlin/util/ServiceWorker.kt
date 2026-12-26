@@ -18,13 +18,12 @@
 package anystream.util
 
 import kotlinx.browser.window
-import kotlin.js.Promise
 
 /** It keeps the files of the build and has a page for when the server is away, see `resources/public/service-worker.js`. */
 internal fun registerServiceWorker() {
     // Browsers only have it with https and on localhost.
     val workers = window.navigator.asDynamic().serviceWorker ?: return
-    workers.register("/service-worker.js").unsafeCast<Promise<Unit>>().catch {
-        println("[app] no service worker: ${it.message}")
+    workers.register("/service-worker.js").catch { error: dynamic ->
+        println("[app] no service worker: ${error.message}")
     }
 }

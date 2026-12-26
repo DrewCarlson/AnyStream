@@ -31,22 +31,15 @@ class ExternalClickMask(
     private val target: HTMLElement,
     private val onClickOutside: (remove: () -> Unit) -> Unit,
 ) {
-    @Suppress("JoinDeclarationAndAssignment")
-    private var listener: EventListener? = null
-
-    init {
-        listener = EventListener { event: Event ->
-            // A dropdown can be larger than the element that contains it.
-            if (target in event.composedPath()) return@EventListener
-            check(event is MouseEvent)
-            val rect = target.getBoundingClientRect()
-            if (event.x !in rect.x..(rect.x + rect.width) ||
-                event.y !in rect.y..(rect.y + rect.height)
-            ) {
-                onClickOutside {
-                    window.removeEventListener("click", this.listener)
-                }
-            }
+    private val listener: EventListener = EventListener { event: Event ->
+        // A dropdown can be larger than the element that contains it.
+        if (target in event.composedPath()) return@EventListener
+        check(event is MouseEvent)
+        val rect = target.getBoundingClientRect()
+        if (event.x !in rect.x..(rect.x + rect.width) ||
+            event.y !in rect.y..(rect.y + rect.height)
+        ) {
+            onClickOutside(::detachListener)
         }
     }
 
@@ -56,10 +49,5 @@ class ExternalClickMask(
 
     fun detachListener() {
         window.removeEventListener("click", listener)
-    }
-
-    fun dispose() {
-        detachListener()
-        listener = null
     }
 }

@@ -36,6 +36,7 @@ import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
@@ -55,7 +56,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.backhandler.BackHandler
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -63,7 +63,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -84,6 +83,7 @@ import anystream.ui.login.OutlineTextField
 import anystream.ui.settings.SettingsMessage
 import anystream.ui.theme.Corners
 import anystream.ui.theme.Space
+import anystream.ui.util.BackHandler
 import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.arrowKeys
 import anystream.ui.util.bottomInset
@@ -104,7 +104,6 @@ fun ProfilesScreen(
     val isEditing = wantsToEdit && loaded?.canManage == true
     // The focus returns to it.
     var lastEdited by remember { mutableStateOf<UserId?>(null) }
-    @Suppress("DEPRECATION")
     BackHandler(
         enabled = editor != null || isEditing,
         onBack = { if (editor != null) editor.onClose() else wantsToEdit = false },
@@ -297,14 +296,15 @@ internal fun PinDialog(
             Column {
                 OutlineTextField(
                     textFieldValue = pin,
-                    onValueChange = { value -> if (value.text.length <= PIN_LENGTH_MAX && value.text.all { it in '0'..'9' }) pin = value },
+                    onValueChange = { pin = it },
                     leadingIcon = null,
                     label = if (isNew) "$PIN_LENGTH_MIN to $PIN_LENGTH_MAX digits" else "PIN",
                     isError = prompt.error != null,
                     readOnly = isLocked,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword, imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { confirm() }),
-                    visualTransformation = PasswordVisualTransformation(),
+                    obfuscation = TextObfuscationMode.Hidden,
+                    accepts = { text -> text.length <= PIN_LENGTH_MAX && text.all { it in '0'..'9' } },
                     modifier = Modifier.takesFocus().focusRequester(field),
                 )
                 prompt.error?.let { SettingsMessage(it, isError = true) }

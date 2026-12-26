@@ -40,7 +40,6 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.filter
 
@@ -69,7 +68,6 @@ class WatchlistScreenPresenter(
         var hasFailed by remember { mutableStateOf(false) }
         var isRefreshing by remember { mutableStateOf(false) }
         var message by remember { mutableStateOf<String?>(null) }
-        @OptIn(FlowPreview::class)
         LaunchedEffect(Unit) {
             client.notifications.notifications
                 .filter { it is Notification.MediaChanged || it is Notification.SessionReady }

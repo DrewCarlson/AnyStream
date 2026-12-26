@@ -152,7 +152,7 @@ class AppUiPresenterTest :
                 models.awaitModel<AppUiModel> { it.screen is MediaScreenModel.Loaded }
                 // It may have been watched in between.
                 server.bodies["/api/search"] = { results("aliens") }
-                search.goBack() shouldBe true
+                search.goBack()
                 val back = models.awaitModel<AppUiModel> { it.screen is SearchScreenModel }
                 back.hasResults() shouldBe true
                 (back.screen as SearchScreenModel).query shouldBe "alien"
@@ -172,7 +172,7 @@ class AppUiPresenterTest :
                 models.awaitModel<AppUiModel> { it.screen is LoginScreenModel }
                 welcome.navigate(Routes.SignUp)
                 models.awaitModel<AppUiModel> { it.screen is SignupScreenModel }.showTabs shouldBe false
-                welcome.goBack() shouldBe true
+                welcome.goBack()
                 models.awaitModel<AppUiModel> { it.screen is LoginScreenModel }
             }
         }
@@ -186,9 +186,8 @@ class AppUiPresenterTest :
                 models.awaitModel<AppUiModel> { it.selectedTab == Routes.Search }
                 home.onSelectTab(Routes.Profile)
                 models.awaitModel<AppUiModel> { it.selectedTab == Routes.Profile }.canGoBack shouldBe true
-                home.goBack() shouldBe true
+                home.goBack()
                 models.awaitModel<AppUiModel> { it.selectedTab == Routes.Home }.canGoBack shouldBe false
-                home.goBack() shouldBe false
             }
         }
 
@@ -252,7 +251,7 @@ class AppUiPresenterTest :
                 models.awaitModel<AppUiModel>().onSelectTab(Routes.Profile)
                 val profile = models.awaitModel<AppUiModel> { it.screen is ProfileScreenModel }
                 (profile.screen as ProfileScreenModel).serverUrl shouldBe "https://test.local"
-                (profile.screen as ProfileScreenModel).onAccountClicked()
+                profile.screen.onAccountClicked()
                 val account = models.awaitModel<AppUiModel> { it.screen is AccountScreenModel }
                 account.selectedTab shouldBe Routes.Profile
                 account.goBack()
@@ -264,17 +263,17 @@ class AppUiPresenterTest :
                 stats.selectedTab shouldBe Routes.Profile
                 stats.goBack()
                 models.awaitModel<AppUiModel> { it.screen is HistoryScreenModel }.goBack()
-                (profile.screen as ProfileScreenModel).onNewEpisodesClicked()
+                profile.screen.onNewEpisodesClicked()
                 models.awaitModel<AppUiModel> { it.screen is NewEpisodesScreenModel }.goBack()
-                (profile.screen as ProfileScreenModel).onProblemReportsClicked()
+                profile.screen.onProblemReportsClicked()
                 models.awaitModel<AppUiModel> { it.screen is ProblemReportsScreenModel }.goBack()
-                (profile.screen as ProfileScreenModel).onHomeSettingsClicked()
+                profile.screen.onHomeSettingsClicked()
                 models.awaitModel<AppUiModel> { it.screen is HomeSettingsScreenModel }.goBack()
-                (profile.screen as ProfileScreenModel).onSubtitleSettingsClicked()
+                profile.screen.onSubtitleSettingsClicked()
                 val subtitles = models.awaitModel<AppUiModel> { it.screen is SubtitleSettingsScreenModel }
                 subtitles.selectedTab shouldBe Routes.Profile
                 subtitles.goBack()
-                (profile.screen as ProfileScreenModel).onPlaybackSettingsClicked()
+                profile.screen.onPlaybackSettingsClicked()
                 val settings = models.awaitModel<AppUiModel> { it.screen is PlaybackSettingsScreenModel }
                 settings.selectedTab shouldBe Routes.Profile
                 settings.showTabs shouldBe true

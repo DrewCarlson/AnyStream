@@ -71,9 +71,7 @@ class MediaImageVersions {
                         wasConnected = true
                     }
 
-                    else -> {
-                        Unit
-                    }
+                    else -> {}
                 }
             }
         }

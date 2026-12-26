@@ -23,6 +23,7 @@ import android.net.nsd.NsdServiceInfo
 import android.net.wifi.WifiManager
 import android.os.Build
 import anystream.models.ServerAnnouncement
+import anystream.util.ignoreFailure
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
@@ -88,8 +89,8 @@ internal class AndroidServerDiscovery(
             }
             awaitClose {
                 // Throws when it couldn't start.
-                runCatching { manager?.stopServiceDiscovery(listener) }
-                runCatching { lock?.release() }
+                ignoreFailure { manager?.stopServiceDiscovery(listener) }
+                ignoreFailure { lock?.release() }
             }
         }.flowOn(Dispatchers.IO)
 

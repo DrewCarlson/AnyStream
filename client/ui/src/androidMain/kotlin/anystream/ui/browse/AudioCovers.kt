@@ -22,6 +22,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.net.Uri
 import android.os.ParcelFileDescriptor
+import androidx.core.net.toUri
 import anystream.models.MetadataId
 import anystream.ui.downloads.AppGraphOwner
 import kotlinx.coroutines.runBlocking
@@ -116,6 +117,6 @@ class AudioCovers : ContentProvider() {
         fun uriOf(
             context: Context,
             id: MetadataId,
-        ): Uri = Uri.parse("content://${context.packageName}.covers/${id.value}")
+        ): Uri = "content://${context.packageName}.covers/${id.value}".toUri()
     }
 }

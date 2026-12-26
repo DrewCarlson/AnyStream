@@ -323,7 +323,7 @@ private suspend fun findVideoFormat(
 ): VideoFormat? {
     val mimeType = MIME_TYPES.getValue(container)
     val limits = mutableListOf<VideoLimit>()
-    LIMITS.zip(probe.levels) { limit, level ->
+    LIMITS.zip(probe.levels).forEach { (limit, level) ->
         // Encoding 4K on the server is worse than a few dropped frames.
         val needsSmooth = limit != VideoLimit(3840, 2160, 30)
         if (

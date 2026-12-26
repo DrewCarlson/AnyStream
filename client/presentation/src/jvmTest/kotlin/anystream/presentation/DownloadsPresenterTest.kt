@@ -292,7 +292,7 @@ class DownloadsPresenterTest :
                 failed.message shouldBe "This file isn't on the server anymore."
                 failed.onMessageShown()
                 models.awaitModel<DownloadsScreenModel> { it.message == null }
-                loaded.onRemove(loaded.items!!.single())
+                loaded.onRemove(loaded.items.single())
                 models.awaitModel<DownloadsScreenModel> { it.items?.isEmpty() == true }
             }
         }
@@ -414,7 +414,7 @@ class DownloadsPresenterTest :
                     .action
                     .onClick()
                 val failed = models.awaitModel<AlbumScreenModel> {
-                    it.download?.message != null && it.download?.action?.label == "Download failed"
+                    it.download?.message != null && it.download.action.label == "Download failed"
                 }
                 failed.download?.message shouldBe "This file isn't on the server anymore."
                 fixture.server.statuses.clear()

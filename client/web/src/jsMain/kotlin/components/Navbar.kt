@@ -154,7 +154,7 @@ private fun SearchBar() {
                     }
                 }
                 mask.attachListener()
-                onDispose { mask.dispose() }
+                onDispose { mask.detachListener() }
             }
         }
 

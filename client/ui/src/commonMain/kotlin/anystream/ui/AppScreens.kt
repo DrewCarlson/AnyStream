@@ -192,7 +192,7 @@ internal fun AppScreen(
                     .padding(padding)
                     .consumeWindowInsets(padding)
                     .imePadding(),
-                onBackClick = { appUiModel.goBack() },
+                onBackClick = appUiModel.goBack,
             )
         }
 
@@ -211,7 +211,7 @@ internal fun AppScreen(
                 modifier = Modifier
                     .padding(topPadding)
                     .consumeWindowInsets(topPadding),
-                onBackClick = { appUiModel.goBack() },
+                onBackClick = appUiModel.goBack,
             )
         }
 
@@ -221,7 +221,7 @@ internal fun AppScreen(
                 modifier = Modifier
                     .padding(topPadding)
                     .consumeWindowInsets(topPadding),
-                onBackClick = { appUiModel.goBack() },
+                onBackClick = appUiModel.goBack,
             )
         }
 
@@ -232,7 +232,7 @@ internal fun AppScreen(
                     .padding(topPadding)
                     .consumeWindowInsets(topPadding),
                 onPlayAudio = musicPlayer::playDownload,
-                onBackClick = { appUiModel.goBack() },
+                onBackClick = appUiModel.goBack,
             )
         }
 
@@ -245,7 +245,7 @@ internal fun AppScreen(
                 onMediaClick = { metadataId ->
                     appUiModel.navigate(Routes.Details(metadataId))
                 },
-                onBackClick = { appUiModel.goBack() },
+                onBackClick = appUiModel.goBack,
             )
         }
 
@@ -258,7 +258,7 @@ internal fun AppScreen(
                 onMediaClick = { metadataId ->
                     appUiModel.navigate(Routes.Details(metadataId))
                 },
-                onBackClick = { appUiModel.goBack() },
+                onBackClick = appUiModel.goBack,
             )
         }
 
@@ -271,7 +271,7 @@ internal fun AppScreen(
                 onMediaClick = { metadataId ->
                     appUiModel.navigate(Routes.Details(metadataId))
                 },
-                onBackClick = { appUiModel.goBack() },
+                onBackClick = appUiModel.goBack,
             )
         }
 
@@ -284,7 +284,7 @@ internal fun AppScreen(
                 onMediaClick = { metadataId ->
                     appUiModel.navigate(Routes.Details(metadataId))
                 },
-                onBackClick = { appUiModel.goBack() },
+                onBackClick = appUiModel.goBack,
             )
         }
 
@@ -297,7 +297,7 @@ internal fun AppScreen(
                 onMediaClick = { metadataId ->
                     appUiModel.navigate(Routes.Details(metadataId))
                 },
-                onBackClick = { appUiModel.goBack() },
+                onBackClick = appUiModel.goBack,
             )
         }
 
@@ -307,7 +307,7 @@ internal fun AppScreen(
                 modifier = Modifier
                     .padding(topPadding)
                     .consumeWindowInsets(topPadding),
-                onBackClick = { appUiModel.goBack() },
+                onBackClick = appUiModel.goBack,
             )
         }
 
@@ -317,7 +317,7 @@ internal fun AppScreen(
                 modifier = Modifier
                     .padding(topPadding)
                     .consumeWindowInsets(topPadding),
-                onBackClick = { appUiModel.goBack() },
+                onBackClick = appUiModel.goBack,
                 musicSettings = rememberMusicSettings(LocalAppGraph.current.client.music),
                 listensRemoval = rememberListensRemoval(LocalAppGraph.current.client.musicListens),
                 cinemaSettings = rememberCinemaSettings(LocalAppGraph.current.client.cinema),
@@ -341,7 +341,7 @@ internal fun AppScreen(
                 modifier = Modifier
                     .padding(topPadding)
                     .consumeWindowInsets(topPadding),
-                onBackClick = { appUiModel.goBack() },
+                onBackClick = appUiModel.goBack,
             )
         }
 
@@ -356,7 +356,7 @@ internal fun AppScreen(
                 },
                 onPersonClick = { personId -> appUiModel.navigate(Routes.Person(personId)) },
                 onCollectionClick = { appUiModel.navigate(Routes.Collection(it)) },
-                onBackClick = { appUiModel.goBack() },
+                onBackClick = appUiModel.goBack,
                 onShowDevices = onShowDevices,
                 onSceneClick = { mediaLinkId, start -> appUiModel.navigate(Routes.Player(mediaLinkId, startAt = start)) },
             )
@@ -371,7 +371,7 @@ internal fun AppScreen(
                 onMediaClick = { metadataId ->
                     appUiModel.navigate(Routes.Details(metadataId))
                 },
-                onBackClick = { appUiModel.goBack() },
+                onBackClick = appUiModel.goBack,
             )
         }
 
@@ -382,7 +382,7 @@ internal fun AppScreen(
                     .padding(topPadding)
                     .consumeWindowInsets(topPadding),
                 onPlaylistClick = { appUiModel.navigate(Routes.Playlist(it)) },
-                onBackClick = { appUiModel.goBack() },
+                onBackClick = appUiModel.goBack,
             )
         }
 
@@ -394,7 +394,7 @@ internal fun AppScreen(
                     .consumeWindowInsets(topPadding),
                 onPlayClick = { mediaLinkId, playlistId -> appUiModel.navigate(Routes.Player(mediaLinkId, playlistId)) },
                 onMetadataClick = { metadataId -> appUiModel.navigate(Routes.Details(metadataId)) },
-                onBackClick = { appUiModel.goBack() },
+                onBackClick = appUiModel.goBack,
             )
         }
 
@@ -413,7 +413,7 @@ internal fun AppScreen(
                     .padding(topPadding)
                     .consumeWindowInsets(topPadding),
                 onCollectionClick = { appUiModel.navigate(Routes.Collection(it)) },
-                onBackClick = { appUiModel.goBack() },
+                onBackClick = appUiModel.goBack,
             )
         }
 
@@ -425,7 +425,7 @@ internal fun AppScreen(
                     .consumeWindowInsets(topPadding),
                 onPlayMediaClick = { appUiModel.navigate(Routes.Player(it)) },
                 onMediaClick = { appUiModel.navigate(Routes.Details(it)) },
-                onBackClick = { appUiModel.goBack() },
+                onBackClick = appUiModel.goBack,
             )
         }
 
@@ -449,7 +449,7 @@ internal fun AppScreen(
                     .consumeWindowInsets(topPadding),
                 onMediaClick = { appUiModel.navigate(Routes.Details(it)) },
                 onPlayMediaClick = { appUiModel.navigate(Routes.Player(it)) },
-                onBackClick = { appUiModel.goBack() },
+                onBackClick = appUiModel.goBack,
             )
         }
 
@@ -468,7 +468,7 @@ internal fun AppScreen(
                 onCollectionsClick = { appUiModel.navigate(Routes.Collections(it)) },
                 libraries = allLibraries(),
                 onSwitchLibrary = { appUiModel.replace(Routes.Library(it)) },
-                onBackClick = { appUiModel.goBack() },
+                onBackClick = appUiModel.goBack,
             )
         }
 
@@ -483,7 +483,7 @@ internal fun AppScreen(
                 onPlaylistsClick = { appUiModel.navigate(Routes.MusicPlaylists) },
                 libraries = allLibraries(),
                 onSwitchLibrary = { appUiModel.replace(Routes.Library(it)) },
-                onBackClick = { appUiModel.goBack() },
+                onBackClick = appUiModel.goBack,
                 onPlay = musicPlayer::play,
             )
         }
@@ -497,7 +497,7 @@ internal fun AppScreen(
                 title = "Music playlists",
                 emptyMessage = "No playlists yet. Create one to play tracks in the order you like.",
                 onPlaylistClick = { appUiModel.navigate(Routes.MusicPlaylist(it)) },
-                onBackClick = { appUiModel.goBack() },
+                onBackClick = appUiModel.goBack,
             )
         }
 
@@ -511,7 +511,7 @@ internal fun AppScreen(
                 playingId = music?.queue?.current?.mediaLinkId,
                 onPlay = musicPlayer::play,
                 onShuffle = musicPlayer::shuffle,
-                onBackClick = { appUiModel.goBack() },
+                onBackClick = appUiModel.goBack,
             )
         }
 
@@ -526,7 +526,7 @@ internal fun AppScreen(
                 onPlay = musicPlayer::play,
                 onShuffle = musicPlayer::shuffle,
                 onArtistClick = { appUiModel.navigate(Routes.Artist(it)) },
-                onBackClick = { appUiModel.goBack() },
+                onBackClick = appUiModel.goBack,
                 onPlayNext = musicPlayer::playNext,
                 onAddToQueue = musicPlayer::addToQueue,
             )
@@ -539,7 +539,7 @@ internal fun AppScreen(
                     .padding(topPadding)
                     .consumeWindowInsets(topPadding),
                 onAlbumClick = { appUiModel.navigate(Routes.Album(it)) },
-                onBackClick = { appUiModel.goBack() },
+                onBackClick = appUiModel.goBack,
                 onPlayMix = { musicPlayer.play(it) },
             )
         }
@@ -555,7 +555,7 @@ internal fun AppScreen(
                 onPodcastsClick = { appUiModel.navigate(Routes.Podcasts) },
                 libraries = allLibraries(),
                 onSwitchLibrary = { appUiModel.replace(Routes.Library(it)) },
-                onBackClick = { appUiModel.goBack() },
+                onBackClick = appUiModel.goBack,
             )
         }
 
@@ -570,7 +570,7 @@ internal fun AppScreen(
                 onPodcastClick = { appUiModel.navigate(Routes.Podcast(it)) },
                 onEpisodeClick = { appUiModel.navigate(Routes.Audiobook(it)) },
                 onPlay = { id -> musicPlayer.continueBook(id, onFailure = { appUiModel.navigate(Routes.Audiobook(id)) }) },
-                onBackClick = { appUiModel.goBack() },
+                onBackClick = appUiModel.goBack,
             )
         }
 
@@ -584,7 +584,7 @@ internal fun AppScreen(
                 playingId = music?.book?.book?.id,
                 onEpisodeClick = { appUiModel.navigate(Routes.Audiobook(it)) },
                 onPlay = { id -> musicPlayer.continueBook(id, onFailure = { appUiModel.navigate(Routes.Audiobook(id)) }) },
-                onBackClick = { appUiModel.goBack() },
+                onBackClick = appUiModel.goBack,
             )
         }
 
@@ -598,7 +598,7 @@ internal fun AppScreen(
                 onSeriesClick = { libraryId, name -> appUiModel.navigate(Routes.BookSeries(libraryId, name)) },
                 libraries = allLibraries(),
                 onSwitchLibrary = { appUiModel.replace(Routes.Library(it)) },
-                onBackClick = { appUiModel.goBack() },
+                onBackClick = appUiModel.goBack,
             )
         }
 
@@ -621,7 +621,7 @@ internal fun AppScreen(
                     }
                 },
                 onGroupClick = { appUiModel.navigate(Routes.AudiobookGroup(it.libraryId, it.name, it.isSeries)) },
-                onBackClick = { appUiModel.goBack() },
+                onBackClick = appUiModel.goBack,
             )
         }
 
@@ -632,7 +632,7 @@ internal fun AppScreen(
                     .padding(topPadding)
                     .consumeWindowInsets(topPadding),
                 onBookClick = { appUiModel.navigate(Routes.Book(it)) },
-                onBackClick = { appUiModel.goBack() },
+                onBackClick = appUiModel.goBack,
             )
         }
 
@@ -645,7 +645,7 @@ internal fun AppScreen(
                 onReadClick = { bookId, mediaLinkId -> appUiModel.navigate(Routes.ReadBook(bookId, mediaLinkId)) },
                 onSeriesClick = { libraryId, name -> appUiModel.navigate(Routes.BookSeries(libraryId, name)) },
                 onBookClick = { appUiModel.navigate(Routes.Book(it)) },
-                onBackClick = { appUiModel.goBack() },
+                onBackClick = appUiModel.goBack,
             )
         }
 
@@ -655,7 +655,7 @@ internal fun AppScreen(
                 modifier = Modifier
                     .padding(padding)
                     .consumeWindowInsets(padding),
-                onBackClick = { appUiModel.goBack() },
+                onBackClick = appUiModel.goBack,
             )
         }
 

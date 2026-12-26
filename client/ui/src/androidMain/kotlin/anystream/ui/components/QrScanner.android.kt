@@ -18,6 +18,7 @@
 package anystream.ui.components
 
 import android.Manifest.permission.CAMERA
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
 import android.content.pm.PackageManager.PERMISSION_GRANTED
@@ -49,6 +50,7 @@ import com.google.zxing.common.HybridBinarizer
 import com.google.zxing.qrcode.QRCodeReader
 
 /** Without a camera on the back, like on TVs, no code can be scanned. */
+@SuppressLint("UnsupportedChromeOsCameraSystemFeature")
 @Composable
 internal actual fun isQrScannerSupported(): Boolean = LocalContext.current.packageManager.hasSystemFeature(PackageManager.FEATURE_CAMERA)
 

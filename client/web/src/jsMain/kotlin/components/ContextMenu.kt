@@ -254,7 +254,7 @@ private fun MenuBody(
             }
             clickMask?.attachListener()
             onDispose {
-                clickMask?.dispose()
+                clickMask?.detachListener()
                 clickMask = null
             }
         }

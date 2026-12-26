@@ -337,7 +337,7 @@ class BrowseComponentsTest {
         assertEquals(0, outside)
         document.body!!.dispatchEvent(MouseEvent("click", farAway))
         assertEquals(1, outside)
-        mask.dispose()
+        mask.detachListener()
     }
 
     @Test

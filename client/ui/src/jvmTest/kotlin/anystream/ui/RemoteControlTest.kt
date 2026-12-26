@@ -25,9 +25,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.sp
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
@@ -233,11 +231,7 @@ class RemoteControlTest :
             ScreenFixture { ProfilesScreen(model, {}) }.use { screen ->
                 fun fail() {
                     screen.press(Key.DirectionCenter)
-                    screen.fields
-                        .single()
-                        .config[SemanticsActions.SetText]
-                        .action!!(AnnotatedString("1234"))
-                    screen.advance(100.milliseconds)
+                    screen.enterText("1234")
                     screen.press(Key.DirectionDown)
                     if (screen.focused != "Switch") screen.press(Key.DirectionRight)
                     screen.focused shouldBe "Switch"

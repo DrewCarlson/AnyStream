@@ -80,9 +80,10 @@ import kotlinx.coroutines.flow.map
 /** Only changes with the chapter, unlike the position. -1 when it isn't known. */
 @Composable
 internal fun MusicPlayer.playingChapter(book: AudiobookResponse): Int {
+    val first = remember(this, book) { book.chapterAt(progress.value.position) }
     val index by remember(this, book) {
         progress.map { book.chapterAt(it.position) }.distinctUntilChanged()
-    }.collectAsState(book.chapterAt(progress.value.position))
+    }.collectAsState(first)
     return index
 }
 

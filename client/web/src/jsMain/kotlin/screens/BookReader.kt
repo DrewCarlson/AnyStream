@@ -275,7 +275,7 @@ private fun ComicReader(model: BookReaderScreenModel.Loaded) {
     LaunchedEffect(page) {
         val pages = (page - 1..page + PRELOADED_PAGES).filter { it in 0 until pageCount }
         preloaded.keys.retainAll(pages.toSet())
-        pages.forEach { number -> preloaded.getOrPut(number) { Image().apply { src = url(number) } } }
+        (pages - preloaded.keys).forEach { number -> preloaded[number] = Image().apply { src = url(number) } }
     }
     ReaderBar(model) {
         IconButton(

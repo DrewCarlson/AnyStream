@@ -15,6 +15,8 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
+@file:OptIn(UnstableApi::class)
+
 package anystream.ui.video
 
 import android.content.Context
@@ -92,7 +94,6 @@ private class VideoProfile(
     val codecs: (level: Int?, limit: VideoLimit) -> String? = { _, _ -> null },
 )
 
-@OptIn(UnstableApi::class)
 private val VIDEO_PROFILES = listOf(
     h264Profile(66, setOf("Constrained Baseline", "Baseline")),
     h264Profile(77, setOf("Main")),
@@ -136,7 +137,6 @@ private class AudioType(
     val profiles: Set<String>? = null,
 )
 
-@OptIn(UnstableApi::class)
 private val AUDIO_TYPES = listOf(
     AudioType("aac", MimeTypes.AUDIO_AAC),
     AudioType("mp3", MimeTypes.AUDIO_MPEG),
@@ -163,7 +163,6 @@ private val DASH_CODECS = FMP4_CODECS + setOf("h264", "vp9")
 private val DASH_AUDIO_CODECS = HLS_AUDIO_CODECS + "opus"
 
 /** What ExoPlayer can play right now, it depends on the connected display and audio device. */
-@OptIn(UnstableApi::class)
 internal suspend fun findMedia3Capabilities(context: Context): ClientCapabilities =
     withContext(Dispatchers.Default) {
         val audioCapabilities = AudioCapabilities.getCapabilities(context, AudioAttributes.DEFAULT, null, emptyList())
@@ -266,7 +265,6 @@ private fun List<VideoFormat>.mergeProfiles(): List<VideoFormat> =
         format.copy(profiles = equalFormats.flatMap { it.profiles.orEmpty() }.toSet().ifEmpty { null })
     }
 
-@OptIn(UnstableApi::class)
 private fun isVideoSupported(
     context: Context,
     query: VideoQuery,
@@ -299,7 +297,6 @@ private fun isVideoSupported(
 }
 
 /** The same checks as in MediaCodecAudioRenderer: passthrough first, then decoders. */
-@OptIn(UnstableApi::class)
 private fun isAudioSupported(
     context: Context,
     capabilities: AudioCapabilities,

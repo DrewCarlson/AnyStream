@@ -36,8 +36,9 @@ data class AppUiModel(
     val navigate: (Routes) -> Unit,
     /** Shows another page instead of [screen]. */
     val replace: (Routes) -> Unit,
-    /** Leads to Home from the first page of the other tabs. Returns false when it leads out of the app. */
-    val goBack: () -> Boolean,
+    /** Leads to Home from the first page of the other tabs. */
+    val goBack: () -> Unit,
+    /** False where going back leads out of the app. */
     val canGoBack: Boolean = false,
     /** Who sees [screen]. Nothing of it stays for someone else. */
     val userId: UserId? = null,

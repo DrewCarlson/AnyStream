@@ -133,7 +133,7 @@ private fun PlaylistGrid(
                 onClickLabel = "Open playlist",
                 isFirst = index == 0,
                 emptyIcon = Icons.AutoMirrored.Rounded.PlaylistPlay,
-                modifier = cardMotion(),
+                modifier = Modifier.cardMotion(),
             )
         }
     }

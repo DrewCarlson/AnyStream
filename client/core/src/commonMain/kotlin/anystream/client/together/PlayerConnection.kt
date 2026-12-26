@@ -194,9 +194,7 @@ private class PlayerConnection(
             }
 
             // Done by the app.
-            is PlayerCommand.Open -> {
-                Unit
-            }
+            is PlayerCommand.Open -> {}
         }
     }
 

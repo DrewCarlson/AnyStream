@@ -560,7 +560,7 @@ private fun Player(
         val source = attempts.source?.takeIf { isUnplayable && attempts.hasNext }
         val isReachable = source != null && client.stream.isReachable(source)
         // Nothing is wrong on the server when it still delivers an original file.
-        val isIntact = isReachable && source?.method == PlaybackMethod.DIRECT
+        val isIntact = isReachable && source.method == PlaybackMethod.DIRECT
         val reason = if (isIntact) null else sessionHandle?.awaitFailure()?.message
         val canContinue = isReachable && reason == null
         if (errorMessage == null) {

@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material3.Text
@@ -44,9 +45,7 @@ import androidx.compose.ui.semantics.contentType
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.input.VisualTransformation
 import anystream.presentation.account.AccountScreenModel
 import anystream.presentation.account.details
 import anystream.presentation.account.title
@@ -230,7 +229,7 @@ internal fun PasswordField(
             imeAction = if (onDone == null) ImeAction.Next else ImeAction.Done,
         ),
         keyboardActions = KeyboardActions(onDone = { onDone?.invoke() }),
-        visualTransformation = if (isVisible) VisualTransformation.None else PasswordVisualTransformation(),
+        obfuscation = if (isVisible) TextObfuscationMode.Visible else TextObfuscationMode.Hidden,
         modifier = Modifier.semantics { contentType = autofill },
     )
 }

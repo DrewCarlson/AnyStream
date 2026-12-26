@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextObfuscationMode
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Search
@@ -46,9 +47,7 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.input.VisualTransformation
 import anystream.models.api.SettingView
 import anystream.presentation.server.ServerScreenModel
 import anystream.presentation.server.SettingCategory
@@ -230,7 +229,7 @@ private fun SettingDialog(
                         imeAction = ImeAction.Done,
                     ),
                     keyboardActions = KeyboardActions(onDone = { save() }),
-                    visualTransformation = if (isSecret) PasswordVisualTransformation() else VisualTransformation.None,
+                    obfuscation = if (isSecret) TextObfuscationMode.Hidden else null,
                     modifier = Modifier.takesFocus().focusRequester(field),
                 )
                 edit.error?.let { SettingsMessage(it, isError = true) }

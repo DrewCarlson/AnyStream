@@ -205,7 +205,7 @@ private fun EditField(
                     }
                     if (field != MediaField.RELEASE_DATE) maxLength(field.maxLength)
                     if (isLocked) attr("aria-describedby", noteId)
-                    onInput { onChange(it.value.toString()) }
+                    onInput { onChange(it.value) }
                 }
             }
         }

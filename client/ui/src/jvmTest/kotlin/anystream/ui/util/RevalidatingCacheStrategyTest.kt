@@ -20,6 +20,7 @@ package anystream.ui.util
 import anystream.models.MetadataId
 import coil3.ImageLoader
 import coil3.PlatformContext
+import coil3.annotation.ExperimentalCoilApi
 import coil3.disk.DiskCache
 import coil3.network.ktor3.KtorNetworkFetcherFactory
 import coil3.request.ImageRequest
@@ -55,6 +56,7 @@ import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.seconds
 
+@OptIn(ExperimentalCoilApi::class)
 class RevalidatingCacheStrategyTest :
     FunSpec({
         fun picture(width: Int): ByteArray =

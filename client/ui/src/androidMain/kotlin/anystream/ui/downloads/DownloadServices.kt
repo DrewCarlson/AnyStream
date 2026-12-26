@@ -60,7 +60,6 @@ interface AppGraphOwner {
 private val Service.appGraph: AndroidAppGraph get() = (application as AppGraphOwner).appGraph
 
 /** Together with what tells it who is signed in. Null on televisions. */
-@get:OptIn(UnstableApi::class)
 private val Service.transfers: MediaTransfers? get() = appGraph.downloads?.let { appGraph.mediaTransfers }
 
 /**
@@ -206,14 +205,16 @@ class KeepEpisodesJobService : JobService() {
 
     companion object {
         /** The app calls this whenever it starts, which must not begin the interval again. */
-        @Suppress("DEPRECATION")
         fun schedule(
             context: Context,
             allowsMobileData: Boolean,
         ) {
             val scheduler = context.getSystemService(JobScheduler::class.java)
             val networkType = if (allowsMobileData) JobInfo.NETWORK_TYPE_ANY else JobInfo.NETWORK_TYPE_UNMETERED
-            if (scheduler.getPendingJob(KEEP_JOB_ID)?.networkType == networkType) return
+
+            @Suppress("DEPRECATION")
+            val pendingType = scheduler.getPendingJob(KEEP_JOB_ID)?.networkType
+            if (pendingType == networkType) return
             val job = JobInfo
                 .Builder(KEEP_JOB_ID, ComponentName(context, KeepEpisodesJobService::class.java))
                 .setPeriodic(KEEP_INTERVAL_MS)

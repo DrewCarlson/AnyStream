@@ -684,7 +684,7 @@ abstract class BasePlayerHandle(
             val source = attempts.source?.takeIf { message == null && isUnplayable && attempts.hasNext }
             val isReachable = source != null && failedSession.origin.isReachable(source)
             // Nothing is wrong on the server when it still delivers an original file.
-            val isIntact = isReachable && source?.method == PlaybackMethod.DIRECT
+            val isIntact = isReachable && source.method == PlaybackMethod.DIRECT
             val reason = message ?: if (isIntact) null else failedSession.awaitFailure()?.message
             val canContinue = isReachable && reason == null
             if (session !== failedSession) return@launch

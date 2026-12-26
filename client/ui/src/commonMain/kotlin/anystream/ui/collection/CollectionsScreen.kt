@@ -108,7 +108,7 @@ private fun CollectionGrid(
     }
     CoverGrid(minCardWidth = minCoverCardWidth) {
         itemsIndexed(collections, key = { _, collection -> collection.id.value }, contentType = { _, _ -> "card" }) { index, collection ->
-            CollectionCard(collection, { onCollectionClick(collection.id) }, cardMotion(), isFirst = index == 0)
+            CollectionCard(collection, { onCollectionClick(collection.id) }, Modifier.cardMotion(), isFirst = index == 0)
         }
     }
 }

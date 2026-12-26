@@ -79,7 +79,6 @@ private val VERB_CATEGORIES = listOf(
 
 @Composable
 fun ItemsTab() {
-    val router = Router.current
     val link = remember { Url(window.location.href).parameters }
     val folder = remember { link["directoryId"]?.let(::DirectoryId) }
     var problem by remember { mutableStateOf(link["problem"]?.let { code -> ProblemCode.entries.firstOrNull { it.name == code } }) }

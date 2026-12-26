@@ -42,6 +42,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberSliderState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -147,9 +148,11 @@ private fun Position(
         chosen = null
     }
     val shown = chosen?.let { duration * it.toDouble() } ?: position
+    val slider = rememberSliderState()
+    slider.value = chosen ?: (position / duration).toFloat()
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Slider(
-            value = chosen ?: (position / duration).toFloat(),
+            state = slider,
             onValueChange = {
                 isDragging = true
                 chosen = it
@@ -183,10 +186,12 @@ private fun Volume(
         delay(ANSWER_TIME)
         chosen = null
     }
+    val slider = rememberSliderState()
+    slider.value = chosen ?: volume
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text("Volume", style = MaterialTheme.typography.labelLarge, color = SecondaryLabelColor)
         Slider(
-            value = chosen ?: volume,
+            state = slider,
             onValueChange = {
                 isDragging = true
                 chosen = it

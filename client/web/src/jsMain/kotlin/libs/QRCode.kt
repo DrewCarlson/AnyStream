@@ -19,7 +19,6 @@ package anystream.libs
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import org.jetbrains.compose.web.ExperimentalComposeWebApi
 import org.jetbrains.compose.web.attributes.AttrsScope
 import org.jetbrains.compose.web.dom.Canvas
 import org.w3c.dom.HTMLCanvasElement
@@ -35,7 +34,6 @@ external object QRCode {
     )
 }
 
-@OptIn(ExperimentalComposeWebApi::class)
 @Composable
 fun QRCodeImage(
     text: String?,

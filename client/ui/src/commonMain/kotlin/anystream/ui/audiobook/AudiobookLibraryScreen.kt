@@ -216,7 +216,7 @@ private fun LazyGridScope.bookItems(
         isFirst = index == 0,
         subtitle = listOfNotNull(subtitle(book).ifEmpty { null }, book.seriesLabel).joinToString(" · "),
         state = book.mediaState,
-        modifier = cardMotion(),
+        modifier = Modifier.cardMotion(),
     )
 }
 
@@ -235,6 +235,6 @@ private fun LazyGridScope.groupItems(
         width = Dp.Unspecified,
         isFirst = index == 0,
         subtitle = bookCountLabel(group.books.size),
-        modifier = cardMotion(),
+        modifier = Modifier.cardMotion(),
     )
 }

@@ -116,16 +116,18 @@ internal fun LoadingCovers(
 
 /** A card appears and moves to its new place gently when the titles change. */
 @Composable
-internal fun LazyGridItemScope.cardMotion(): Modifier {
-    if (prefersReducedMotion()) return Modifier
-    return Modifier.animateItem(fadeInSpec = Motion.enter(), placementSpec = Motion.enter(), fadeOutSpec = Motion.exit())
+context(item: LazyGridItemScope)
+internal fun Modifier.cardMotion(): Modifier {
+    if (prefersReducedMotion()) return this
+    return with(item) { animateItem(fadeInSpec = Motion.enter(), placementSpec = Motion.enter(), fadeOutSpec = Motion.exit()) }
 }
 
 /** [cardMotion] for a list. */
 @Composable
-internal fun LazyItemScope.rowMotion(): Modifier {
-    if (prefersReducedMotion()) return Modifier
-    return Modifier.animateItem(fadeInSpec = null, placementSpec = Motion.enter(), fadeOutSpec = Motion.exit())
+context(item: LazyItemScope)
+internal fun Modifier.rowMotion(): Modifier {
+    if (prefersReducedMotion()) return this
+    return with(item) { animateItem(fadeInSpec = null, placementSpec = Motion.enter(), fadeOutSpec = Motion.exit()) }
 }
 
 /** Scrolls up when the tab of this grid is selected again. */
@@ -198,7 +200,7 @@ internal fun LazyGridScope.albumItems(
     onAlbumClick: (MetadataId) -> Unit,
     subtitle: (MusicAlbum) -> String? = MusicAlbum::artist,
 ) = itemsIndexed(albums, key = { _, album -> album.id.value }, contentType = { _, _ -> "card" }) { index, album ->
-    AlbumCard(album, onAlbumClick, cardMotion(), isFirst = index == 0, subtitle = subtitle(album))
+    AlbumCard(album, onAlbumClick, Modifier.cardMotion(), isFirst = index == 0, subtitle = subtitle(album))
 }
 
 internal fun LazyGridScope.artistItems(
@@ -215,7 +217,7 @@ internal fun LazyGridScope.artistItems(
         width = Dp.Unspecified,
         isFirst = index == 0,
         subtitle = albumCountLabel(artist.albumCount),
-        modifier = cardMotion(),
+        modifier = Modifier.cardMotion(),
     )
 }
 
