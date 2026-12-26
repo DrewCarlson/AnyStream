@@ -209,9 +209,11 @@ private fun PairingPanel(
         if (pairingCode != null && !model.isInputLocked) {
             QrCodeImage(
                 content = pairingCode,
+                contentDescription = "QR code to sign in with another device",
                 modifier = codeModifier
                     .background(Color.White, Corners.large)
-                    .padding(12.dp),
+                    .padding(20.dp),
+                hasEmblem = true,
             )
         } else {
             Box(

@@ -492,7 +492,7 @@ html, body, #root, #main-panel {
   margin-top: 24px;
   width: 240px;
   height: 240px;
-  padding: 10px;
+  padding: 18px;
   box-sizing: border-box;
   border-radius: var(--as-radius-large);
   background: #fff;
@@ -500,11 +500,25 @@ html, body, #root, #main-panel {
   overflow: hidden;
 }
 
-.as-auth-qr-canvas,
-.as-auth-qr-card > img {
-  width: 100% !important;
-  height: 100% !important;
+.as-auth-qr-code svg {
+  width: 100%;
+  height: auto;
   display: block;
+}
+
+.as-two-step-code {
+  box-sizing: border-box;
+  width: 200px;
+  margin-bottom: 1rem;
+  padding: 16px;
+  border-radius: var(--as-radius-large);
+  background: #fff;
+
+  svg {
+    width: 100%;
+    height: auto;
+    display: block;
+  }
 }
 
 .as-auth-qr-placeholder {

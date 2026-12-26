@@ -20,7 +20,6 @@ package anystream.ui.profile
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -41,8 +40,6 @@ import androidx.compose.ui.autofill.ContentType
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import anystream.models.api.ScrobbleConnection
@@ -194,15 +191,14 @@ private fun PageLogin(
         ) {
             // There is no browser.
             if (isTelevision) {
-                Box(Modifier.clearAndSetSemantics { contentDescription = "QR code for ${service.label}" }) {
-                    QrCodeImage(
-                        content = login.url,
-                        modifier = Modifier
-                            .size(220.dp)
-                            .background(Color.White, Corners.large)
-                            .padding(Space.s),
-                    )
-                }
+                QrCodeImage(
+                    content = login.url,
+                    contentDescription = "QR code for ${service.label}",
+                    modifier = Modifier
+                        .size(220.dp)
+                        .background(Color.White, Corners.large)
+                        .padding(Space.s),
+                )
             }
             login.code?.let { CopyableText(it) }
         }

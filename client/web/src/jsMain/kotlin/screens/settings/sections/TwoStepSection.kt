@@ -109,10 +109,7 @@ private fun Setup(
 ) {
     var code by remember { mutableStateOf("") }
     P { Text("Scan this code with your authenticator app, or enter the key manually.") }
-    QRCodeImage(state.uri) {
-        attr("role", "img")
-        attr("aria-label", "QR code for your authenticator app")
-    }
+    QRCodeImage(state.uri, "QR code for your authenticator app", "as-two-step-code")
     P { Code { Text(state.secret.chunked(CODE_GROUP).joinToString(" ")) } }
     TwoStepForm(
         model = model,

@@ -19,32 +19,60 @@ package anystream.libs
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import org.jetbrains.compose.web.attributes.AttrsScope
-import org.jetbrains.compose.web.dom.Canvas
-import org.w3c.dom.HTMLCanvasElement
+import androidx.compose.runtime.remember
+import anystream.presentation.core.QrCodeShapes
+import org.jetbrains.compose.web.dom.Div
+import kotlin.js.json
 
-// https://www.npmjs.com/package/qrcode#browser-api
+// https://www.npmjs.com/package/qrcode#createtext-options
 @JsModule("qrcode")
 @JsNonModule
-external object QRCode {
-    fun toCanvas(
-        element: HTMLCanvasElement,
+private external object QRCode {
+    fun create(
         text: String,
-        callback: (error: dynamic) -> Unit = definedExternally,
-    )
+        options: dynamic,
+    ): dynamic
 }
 
+/** @param hasEmblem shows the play icon of the logo in the center, for codes that are scanned with the app. */
 @Composable
 fun QRCodeImage(
-    text: String?,
-    attrs: AttrsScope<HTMLCanvasElement>.() -> Unit,
+    text: String,
+    label: String,
+    className: String,
+    hasEmblem: Boolean = false,
 ) {
-    Canvas(attrs) {
-        DisposableEffect(text) {
-            if (!text.isNullOrBlank()) {
-                QRCode.toCanvas(scopeElement, text)
-            }
-            onDispose { }
+    val shapes = remember(text, hasEmblem) {
+        val modules = QRCode.create(text, json("errorCorrectionLevel" to if (hasEmblem) "Q" else "M")).modules
+        val size = modules.size as Int
+        QrCodeShapes(size, hasEmblem) { x, y -> modules.data[y * size + x] == 1 }
+    }
+    Div({
+        classes(className)
+        attr("role", "img")
+        attr("aria-label", label)
+    }) {
+        DisposableEffect(shapes) {
+            scopeElement.innerHTML = shapes.toSvg()
+            onDispose { scopeElement.innerHTML = "" }
         }
     }
 }
+
+/** Contains nothing but numbers from the code. */
+private fun QrCodeShapes.toSvg(): String {
+    val ink = color(QrCodeShapes.INK)
+    val accent = color(QrCodeShapes.ACCENT)
+    val middle = size / 2.0
+    val emblem = if (emblemRadius == 0.0) {
+        ""
+    } else {
+        """<circle cx="$middle" cy="$middle" r="$emblemRadius" fill="$accent"/>""" +
+            """<path transform="translate($middle $middle) scale(${emblemRadius / QrCodeShapes.LOGO_RADIUS})" """ +
+            """d="$emblemTriangle" fill="#fff"/>"""
+    }
+    return """<svg viewBox="0 0 $size $size" aria-hidden="true"><path d="$blocks" fill="$ink"/>""" +
+        """<path d="$accents" fill="$accent"/>$emblem</svg>"""
+}
+
+private fun color(argb: Long): String = "#" + (argb and 0xFFFFFF).toString(16).padStart(6, '0')

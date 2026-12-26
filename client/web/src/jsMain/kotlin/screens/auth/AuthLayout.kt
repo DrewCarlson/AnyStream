@@ -93,7 +93,7 @@ fun AuthPairingPane(
         if (code == null) {
             Div({ classes("as-auth-qr-placeholder") }) { BiIcon("bi-qr-code") }
         } else {
-            QRCodeImage(code) { classes("as-auth-qr-canvas") }
+            QRCodeImage(code, "QR code to sign in with another device", "as-auth-qr-code", hasEmblem = true)
         }
         if (expired || failed) {
             Div({ classes("as-auth-qr-overlay") }) {
