@@ -53,6 +53,8 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.encodeToString
 import org.jetbrains.compose.web.renderComposable
+import org.w3c.dom.HTMLElement
+import org.w3c.dom.events.Event
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -203,6 +205,30 @@ class HomeScreenTest {
             assertEquals("Recently added", hero.querySelector(".as-home-hero-reason")?.textContent)
             assertEquals(emptyList(), hero.all("button"))
             assertEquals("Details", hero.all("a.as-btn-primary").single().textContent)
+        }
+
+    @Test
+    fun theTopbarGetsItsColorWhileScrolling() =
+        runTest {
+            val bar = document.createElement("div") as HTMLElement
+            bar.className = "as-topbar"
+            document.body!!.appendChild(bar)
+            try {
+                openHome()
+                val content = root.querySelector(".as-home-content")!!
+
+                fun colorAt(scrollTop: Int): String {
+                    js("Object").defineProperty(content, "scrollTop", js("({ value: scrollTop, configurable: true })"))
+                    content.dispatchEvent(Event("scroll"))
+                    return bar.style.getPropertyValue("--as-scrolled")
+                }
+                assertEquals(listOf("0.01", "0.5", "1"), listOf(1, 50, 900).map(::colorAt))
+                composition?.dispose()
+                composition = null
+                assertEquals("0", bar.style.getPropertyValue("--as-scrolled"))
+            } finally {
+                bar.remove()
+            }
         }
 
     @Test

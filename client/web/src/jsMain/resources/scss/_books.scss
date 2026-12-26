@@ -76,7 +76,8 @@
 }
 
 .as-reader-content { position: relative; flex: 1; min-height: 0; }
-.as-reader-frame { display: block; width: 100%; height: 100%; border: 0; }
+// Books are written for light pages. With another scheme than theirs the frame would be white until a chapter has its colors.
+.as-reader-frame { display: block; width: 100%; height: 100%; border: 0; color-scheme: light; }
 
 .as-reader-contents {
   position: absolute;

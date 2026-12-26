@@ -22,6 +22,8 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no">
     <meta name="theme-color" content="#0b0c0f">
+    <meta name="color-scheme" content="dark">
+    <meta name="darkreader-lock">
     <title>AnyStream</title>
     <link rel="icon" href="/favicon.ico">
     <link rel="apple-touch-icon" href="/images/icon-192.png">
@@ -30,6 +32,7 @@
     <base href="/">
     <style>
         /* Until the app has loaded. */
+        :root { color-scheme: dark; }
         body { margin: 0; background: #0b0c0f; }
         .as-start { position: fixed; inset: 0; margin: auto; width: 70px; height: 94px; animation: as-start 300ms 200ms ease-out both; }
         #root:not(:empty) + .as-start { display: none; }

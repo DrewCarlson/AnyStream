@@ -803,7 +803,8 @@ private fun Player(
                     // Ignore the element's own position until the start position is applied.
                     if (lastPosition != null) {
                         val position = element.currentTime.seconds
-                        lastPosition = position
+                        // Some browsers stop a moment before the end.
+                        lastPosition = if (element.ended && duration.isPositive()) duration else position
                         sessionHandle?.updatePosition(position)
                         check?.update(position, isVisible, hasPicture, element.hasSound())?.also { works ->
                             check = null

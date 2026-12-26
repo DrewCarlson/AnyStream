@@ -68,8 +68,11 @@ import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.jsonObject
 import org.jetbrains.compose.web.renderComposable
 import org.w3c.dom.HTMLElement
+import org.w3c.dom.HTMLInputElement
 import org.w3c.dom.HTMLMediaElement
 import org.w3c.dom.events.Event
+import org.w3c.dom.events.KeyboardEvent
+import org.w3c.dom.events.KeyboardEventInit
 import kotlin.js.Promise
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
@@ -407,6 +410,45 @@ class MusicPlayerTest {
             button("Hide queue").click()
             waitUntil { root.all(".as-music-queue").isEmpty() }
             assertTrue(root.all(".as-music-queue").isEmpty())
+        }
+
+    @Test
+    fun onePanelIsShownUntilEscape() =
+        runTest {
+            show {}
+            player.play(tracks)
+            awaitPlay(1)
+            waitUntil { root.all(".as-music-bar").isNotEmpty() }
+            button("Lyrics").click()
+            waitUntil { root.all(".as-music-lyrics").isNotEmpty() }
+            button("Queue").click()
+            waitUntil { root.all(".as-music-queue").isNotEmpty() }
+            assertTrue(root.all(".as-music-lyrics").isEmpty())
+            assertEquals("Queue", root.all(".as-music-panel h2").single().textContent)
+            assertTrue(button("Hide queue").classList.contains("active"))
+
+            button("Close").focus()
+            document.activeElement!!.dispatchEvent(KeyboardEvent("keydown", KeyboardEventInit(key = "Escape", bubbles = true)))
+            waitUntil { root.all(".as-music-panel").isEmpty() }
+            assertTrue(root.all(".as-music-panel").isEmpty())
+            assertEquals(button("Queue"), document.activeElement)
+        }
+
+    @Test
+    fun theBarIsFullAtTheEnd() =
+        runTest {
+            ignoreSources()
+            show {}
+            player.play(listOf(tracks[0].copy(duration = 183.2.seconds)))
+            awaitPlay(1)
+            waitUntil { root.all(".as-music-seek").isNotEmpty() }
+            js("Object").defineProperty(audio, "ended", js("({ value: true, configurable: true })"))
+            audio.playTo(183.0)
+            assertEquals(183.2.seconds, player.shownPosition)
+            val bar = root.querySelector(".as-music-seek") as HTMLInputElement
+            waitUntil { bar.value == "184" }
+            assertEquals("184", bar.value)
+            assertEquals("184", bar.max)
         }
 
     @Test

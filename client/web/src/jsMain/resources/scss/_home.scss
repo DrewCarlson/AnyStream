@@ -85,7 +85,18 @@
     .as-app-content { margin-top: calc(-1 * var(--as-topbar-height)); }
     .as-home-content { scroll-padding-top: var(--as-topbar-height); }
     .as-topbar { background: linear-gradient(to bottom, color-mix(in srgb, var(--bs-body-bg) 70%, transparent), transparent); }
-    &:has(.is-scrolled) .as-topbar { background: var(--bs-body-bg); }
+    // Appears while the page scrolls, see fadeTopbar.
+    .as-topbar::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      z-index: -1;
+      background: color-mix(in srgb, var(--bs-body-bg) 65%, transparent);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      opacity: var(--as-scrolled, 0);
+      pointer-events: none;
+    }
   }
 }
 

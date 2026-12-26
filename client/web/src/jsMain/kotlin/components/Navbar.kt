@@ -26,14 +26,25 @@ import anystream.util.ExternalClickMask
 import anystream.util.rememberDomElement
 import anystream.util.tooltip
 import app.softwork.routingcompose.Router
+import kotlinx.browser.document
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import org.jetbrains.compose.web.attributes.placeholder
 import org.jetbrains.compose.web.dom.*
+import org.w3c.dom.HTMLElement
 import org.w3c.dom.HTMLInputElement
 import org.w3c.dom.Node
 
 private const val NEW_EPISODES = "/new-episodes"
+
+/** Where the bar in front of a page has its full color. */
+private const val TOPBAR_FADE_END = 100.0
+
+/** Gives the bar more color the further the page behind it is scrolled. */
+internal fun fadeTopbar(scrollTop: Double) {
+    val bar = document.querySelector(".as-topbar") as? HTMLElement ?: return
+    bar.style.setProperty("--as-scrolled", (scrollTop / TOPBAR_FADE_END).coerceIn(0.0, 1.0).toString())
+}
 
 @Composable
 fun Navbar() {

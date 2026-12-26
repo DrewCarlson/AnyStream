@@ -18,7 +18,6 @@
 package anystream.components
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -39,15 +38,12 @@ import anystream.screens.detail
 import anystream.state.BulkChanges
 import anystream.state.Selection
 import anystream.state.WatchStates
-import kotlinx.browser.document
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.MainScope
 import org.jetbrains.compose.web.dom.Button
 import org.jetbrains.compose.web.dom.Div
 import org.jetbrains.compose.web.dom.Span
 import org.jetbrains.compose.web.dom.Text
-import org.w3c.dom.events.Event
-import org.w3c.dom.events.KeyboardEvent
 
 /**
  * What can be done with the selected titles, nothing without a selection.
@@ -68,7 +64,7 @@ internal fun SelectionBar(
     val changes = remember(client, toaster) { BulkChanges(MainScope(), client.bulk::change, toaster) }
     val permissions by client.user.permissions.collectAsState(client.user.userPermissions())
     var picker by remember { mutableStateOf<BulkAction?>(null) }
-    EscapeEffect(selection)
+    EscapeEffect(inFront = ".as-music-panel") { selection.clear() }
 
     fun setWatched(isWatched: Boolean) {
         changes.setWatched(selection.ids, isWatched, states)
@@ -208,18 +204,4 @@ private fun <T> TargetPicker(
         onCreate = onCreate,
         onDismiss = onDismiss,
     ) { ListName(nameOf(it), detailOf(it)) }
-}
-
-/** Escape ends the selection, unless it closes something in front of it. */
-@Composable
-private fun EscapeEffect(selection: Selection) {
-    DisposableEffect(selection) {
-        val onKeyDown = { event: Event ->
-            if ((event as? KeyboardEvent)?.key == "Escape" && document.querySelector("[role=menu], dialog[open]") == null) {
-                selection.clear()
-            }
-        }
-        document.addEventListener("keydown", onKeyDown)
-        onDispose { document.removeEventListener("keydown", onKeyDown) }
-    }
 }

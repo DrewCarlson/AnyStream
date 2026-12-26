@@ -91,11 +91,10 @@ private fun HomeContent(model: HomeScreenModel.Loaded) {
     val states = rememberWatchStates(model.userStates, load = loads, onChanged = model.onRefresh)
     val menu = rememberContextMenuState()
     PlaybackEndEffect(model.onRefresh)
-    var isScrolled by remember { mutableStateOf(false) }
+    DisposableEffect(Unit) { onDispose { fadeTopbar(scrollTop = 0.0) } }
     Div({
         classes("as-home-content")
-        if (isScrolled) classes("is-scrolled")
-        onScroll { isScrolled = (it.currentTarget as HTMLElement).scrollTop > 0 }
+        onScroll { fadeTopbar((it.currentTarget as HTMLElement).scrollTop) }
     }) {
         H1({ classes("visually-hidden") }) { Text("Home") }
         val watching = model.sections.filter(HomeSection::isWatching).flatMap(HomeSection::cards)

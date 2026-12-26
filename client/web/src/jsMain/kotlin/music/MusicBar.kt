@@ -18,6 +18,7 @@
 package anystream.music
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -27,6 +28,7 @@ import androidx.compose.runtime.setValue
 import anystream.components.CardImage
 import anystream.components.CardLink
 import anystream.components.ControlSelect
+import anystream.components.EscapeEffect
 import anystream.components.IconButton
 import anystream.components.PosterImage
 import anystream.components.RangeInput
@@ -49,15 +51,20 @@ import anystream.screens.VolumeSlider
 import anystream.screens.spoken
 import anystream.screens.volumeIcon
 import anystream.util.formatted
+import app.softwork.routingcompose.Router
+import kotlinx.browser.document
+import kotlinx.browser.window
 import org.jetbrains.compose.web.attributes.disabled
 import org.jetbrains.compose.web.dom.*
+import org.w3c.dom.HTMLElement
+import kotlin.math.ceil
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.DurationUnit.SECONDS
 
 /** Like the steps in the apps. */
 private val SPEEDS = (5..30).map { it / 10f }
 
-/** What is shown above the bar. */
+/** What is shown above the bar, in front of the page. */
 private enum class BarPanel { LYRICS, QUEUE }
 
 /** What is playing, below every page. A video takes its place. */
@@ -66,16 +73,23 @@ internal fun MusicBar(player: MusicPlayer) {
     val queue = player.queue ?: return
     val video by playerMediaLinkId.collectAsState()
     if (video != null) return
-    var panel by remember { mutableStateOf<BarPanel?>(null) }
+    var chosenPanel by remember { mutableStateOf<BarPanel?>(null) }
     val book = player.book
+    val panel = chosenPanel.takeUnless { book != null && (it == BarPanel.LYRICS || book.chapters.isEmpty()) }
+    val path by Router.current.getPath("/")
+    LaunchedEffect(path) {
+        // It covers the whole page there.
+        if (window.innerWidth < 768) chosenPanel = null
+    }
     Div({
         classes("as-music-bar")
         attr("role", "region")
         attr("aria-label", "Music player")
     }) {
+        val closePanel = { chosenPanel = null }
         when (panel) {
-            BarPanel.LYRICS -> if (book == null) LyricsPanel(player)
-            BarPanel.QUEUE -> QueuePanel(player, queue)
+            BarPanel.LYRICS -> PanelFrame("Lyrics", closePanel) { LyricsPanel(player) }
+            BarPanel.QUEUE -> PanelFrame(if (book == null) "Queue" else "Chapters", closePanel) { QueuePanel(player, queue) }
             null -> Unit
         }
         SeekInput(player)
@@ -89,10 +103,10 @@ internal fun MusicBar(player: MusicPlayer) {
                 Span({ classes("as-music-time") }) { Text("${player.shownPosition.formatted()} / ${player.shownDuration.formatted()}") }
                 if (book != null) BookOptions(player, book)
                 if (book == null) {
-                    PanelButton(BarPanel.LYRICS, panel, "Lyrics", "bi-chat-square-quote") { panel = it }
-                    PanelButton(BarPanel.QUEUE, panel, "Queue", "bi-list-ul") { panel = it }
+                    PanelButton(BarPanel.LYRICS, panel, "Lyrics", "bi-chat-square-quote") { chosenPanel = it }
+                    PanelButton(BarPanel.QUEUE, panel, "Queue", "bi-list-ul") { chosenPanel = it }
                 } else if (book.chapters.isNotEmpty()) {
-                    PanelButton(BarPanel.QUEUE, panel, "Chapters", "bi-list-ul") { panel = it }
+                    PanelButton(BarPanel.QUEUE, panel, "Chapters", "bi-list-ul") { chosenPanel = it }
                 }
                 if (player.canChangeVolume) Volume(player)
                 IconButton("bi-x-lg", CLOSE_PLAYER) { player.stop() }
@@ -122,6 +136,29 @@ private fun NowPlaying(
                 }) { Text(error) }
             }
         }
+    }
+}
+
+@Composable
+private fun PanelFrame(
+    title: String,
+    onClose: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    fun close() {
+        // Otherwise the keyboard would start at the top of the page again.
+        if (document.activeElement?.closest(".as-music-panel") != null) {
+            (document.querySelector(".as-music-extras .as-iconbtn.active") as? HTMLElement)?.focus()
+        }
+        onClose()
+    }
+    EscapeEffect { close() }
+    Div({ classes("as-music-panel") }) {
+        Div({ classes("as-music-panel-header") }) {
+            H2 { Text(title) }
+            IconButton("bi-x-lg", "Close") { close() }
+        }
+        content()
     }
 }
 
@@ -234,17 +271,19 @@ private fun SeekInput(player: MusicPlayer) {
     var dragged by remember { mutableStateOf<Double?>(null) }
     val position = dragged ?: player.shownPosition.toDouble(SECONDS)
     val duration = player.shownDuration.toDouble(SECONDS)
+    // The browser only moves in whole steps, so it would never reach a part of a second at the end.
+    val end = ceil(duration)
     RangeInput(valueText = "${position.seconds.spoken()} of ${player.shownDuration.spoken()}") {
         classes("as-music-seek")
         attr("aria-label", "Position")
         attr("min", "0")
-        attr("max", duration.toString())
+        attr("max", end.toString())
         attr("step", "1")
         if (duration <= 0) disabled()
         val share = if (duration > 0) position / duration * 100 else 0.0
         style { property("--played", "$share%") }
-        value(position)
-        onInput { dragged = it.value?.toDouble() }
+        value(if (position >= duration) end else position)
+        onInput { dragged = it.value?.toDouble()?.coerceAtMost(duration) }
         onChange {
             dragged?.let { target -> player.seekTo(target.seconds) }
             dragged = null

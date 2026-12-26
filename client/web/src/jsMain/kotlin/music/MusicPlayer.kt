@@ -178,6 +178,9 @@ internal class MusicPlayer(
     val shownPosition: Duration get() = partStart + position
     val shownDuration: Duration get() = book?.book?.duration ?: duration
 
+    /** The last file of a book can be shorter than what the server knows. */
+    private val endPosition: Duration get() = if (queue?.following == null) shownDuration - partStart else duration
+
     /** Only for books, it has to be chosen again for the next one. */
     val sleepTimer = SleepTimer(scope) { pause() }
     private val chapterSleep = ChapterSleep(sleepTimer)
@@ -629,8 +632,10 @@ internal class MusicPlayer(
             true
         }
         element.ontimeupdate = {
-            position = element.currentTime.seconds
-            session.updatePosition(position)
+            val newPosition = element.currentTime.seconds
+            // Some browsers stop a moment before the end.
+            position = if (element.ended) endPosition else newPosition
+            session.updatePosition(newPosition)
             keepQueue()
             book?.let { chapterSleep.update(it, shownPosition) }
             if (element.played.length > 0 && element.played.end(0) - element.played.start(0) >= CONFIRMATION_TIME.toDouble(SECONDS)) {

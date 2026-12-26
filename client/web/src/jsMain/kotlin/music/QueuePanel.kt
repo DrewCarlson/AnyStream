@@ -35,7 +35,6 @@ import anystream.presentation.music.MusicQueue
 import anystream.util.formatted
 import org.jetbrains.compose.web.dom.Button
 import org.jetbrains.compose.web.dom.Div
-import org.jetbrains.compose.web.dom.H2
 import org.jetbrains.compose.web.dom.Li
 import org.jetbrains.compose.web.dom.Ol
 import org.jetbrains.compose.web.dom.P
@@ -141,7 +140,6 @@ private fun Entries(
         attr("aria-label", title)
     }) {
         var list by remember { mutableStateOf<HTMLElement?>(null) }
-        H2 { Text(title) }
         Ol({
             classes("as-music-tracks")
             ref { element ->

@@ -62,11 +62,41 @@
 .as-music-extras { flex: 1; justify-content: flex-end; }
 .is-book .as-music-extras { flex: none; }
 
+// In front of the page, which keeps its size.
+.as-music-panel {
+  position: absolute;
+  right: var(--as-space-16);
+  bottom: calc(100% + var(--as-space-8));
+  // Above the bar at the top, below the side menu of phones.
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  width: min(440px, calc(100vw - 32px));
+  // What is left above the bar.
+  max-height: min(640px, calc(100dvh - 100px));
+  overflow: hidden;
+  border: 1px solid var(--as-border);
+  border-radius: var(--as-radius-medium);
+  background: var(--as-surface-solid);
+  box-shadow: var(--as-shadow);
+  animation: as-music-panel-in var(--as-motion-fast);
+}
+
+@keyframes as-music-panel-in { from { opacity: 0; transform: translateY(8px); } }
+
+.as-music-panel-header {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--as-space-8) var(--as-space-8) var(--as-space-8) var(--as-space-24);
+  h2 { margin: 0; font-size: var(--as-text-section); font-weight: 600; }
+}
+
 .as-music-lyrics {
   position: relative;
-  max-height: 50vh;
   overflow-y: auto;
-  padding: var(--as-space-24) var(--as-space-16);
+  padding: var(--as-space-8) var(--as-space-16) var(--as-space-24);
   color: var(--as-color-text-secondary);
   font-size: 20px;
   text-align: center;
@@ -77,11 +107,9 @@
 
 .as-music-queue {
   position: relative;
-  max-height: 50vh;
   overflow-y: auto;
-  padding: var(--as-space-16);
+  padding: 0 var(--as-space-12) var(--as-space-12);
   scroll-behavior: smooth;
-  h2 { margin: 0 0 var(--as-space-8); padding: 0 var(--as-space-12); font-size: var(--as-text-section); font-weight: 600; }
   p { margin: var(--as-space-8) 0 0; padding: 0 var(--as-space-12); }
   .as-music-tracks { margin: 0; }
 }
@@ -217,12 +245,15 @@
 
 @media (max-width: 991px) {
   .as-music-time, .as-music-volume { display: none; }
+  .as-music-panel { max-height: min(640px, calc(100dvh - 150px)); }
   // The controls of a book get a line of their own below its name.
   .as-music-controls.is-book { flex-wrap: wrap; gap: var(--as-space-4) var(--as-space-16); .as-music-track { flex-basis: 100%; } .as-music-extras { flex: 1; } }
 }
 
 @media (max-width: 767px) {
   .as-music-controls { gap: var(--as-space-8); padding-inline: var(--as-space-12); }
+  // The shortcuts are below the bar.
+  .as-music-panel { right: var(--as-space-8); left: var(--as-space-8); width: auto; max-height: calc(100dvh - 210px - env(safe-area-inset-bottom)); }
   .as-music-header .as-music-cover { width: 160px; height: 160px; }
   .as-music-header.is-artist .as-music-cover { width: 120px; height: 120px; }
 }
