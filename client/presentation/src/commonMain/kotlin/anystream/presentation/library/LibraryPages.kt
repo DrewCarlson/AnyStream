@@ -81,8 +81,8 @@ internal sealed interface LibraryPages<out S, out T> {
         val filters: LibraryFilters,
         val paging: Paging,
         val onLoadMore: () -> Unit,
-        /** Where each letter starts, empty when there is no use for it. */
-        val letters: Map<String, Int>,
+        /** Where each letter starts, empty when there is no use for it and null until it's known. */
+        val letters: Map<String, Int>?,
         /** Loads everything up to the item at this place. */
         val onJumpTo: (offset: Int) -> Unit,
         val isRefreshing: Boolean,

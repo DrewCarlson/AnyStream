@@ -102,7 +102,7 @@ internal fun BookLibraryScreen(
                     onSeriesClick(targetState.library.id, it)
                 }
 
-                BookLibraryScreenModel.Loading -> LoadingCovers(POSTER_ASPECT_RATIO, windowSize.minGridPosterWidth)
+                BookLibraryScreenModel.Loading -> LoadingCovers(POSTER_ASPECT_RATIO, windowSize.minGridPosterWidth, hasLetters = true)
 
                 is BookLibraryScreenModel.LoadingFailed -> LibraryFailure(targetState.onRetry)
             }

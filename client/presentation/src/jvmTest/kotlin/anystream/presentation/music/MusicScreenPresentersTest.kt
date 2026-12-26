@@ -114,13 +114,13 @@ class MusicScreenPresentersTest :
             server.bodies["/api/library/music/letters"] = { """{"A":0,"T":200}""" }
             server.bodies[ALBUMS] = { albums(ids.take(120), total = 300) }
             presentMusic(server) { models ->
-                val loaded = models.awaitModel<MusicLibraryScreenModel.Loaded> { it.letters.isNotEmpty() }
+                val loaded = models.awaitModel<MusicLibraryScreenModel.Loaded> { !it.letters.isNullOrEmpty() }
                 server.bodies[ALBUMS] = { albums(ids.drop(120), total = 300) }
                 loaded.onJumpTo(200)
                 val jumped = models.awaitModel<MusicLibraryScreenModel.Loaded> { it.paging == Paging.COMPLETE }
                 jumped.albums.map(MusicAlbum::title) shouldContainExactly ids
                 jumped.onSelectionChange(MusicSelection(showsArtists = true))
-                models.awaitModel<MusicLibraryScreenModel.Loaded> { it.artists.isNotEmpty() && it.letters.isEmpty() }
+                models.awaitModel<MusicLibraryScreenModel.Loaded> { it.artists.isNotEmpty() && it.letters?.isEmpty() == true }
             }
             val jump = server.requests.first { it.url.encodedPath == ALBUMS && it.url.parameters["offset"] == "120" }
             jump.url.parameters["limit"] shouldBe "200"

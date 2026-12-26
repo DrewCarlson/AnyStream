@@ -96,7 +96,7 @@ internal fun MusicLibraryScreen(
         LibraryStateContent(model) { targetState ->
             when (targetState) {
                 is MusicLibraryScreenModel.Loaded -> MusicLibrary(targetState, onAlbumClick, onArtistClick, onPlay, scrollToTopRequests)
-                MusicLibraryScreenModel.Loading -> LoadingCovers()
+                MusicLibraryScreenModel.Loading -> LoadingCovers(hasLetters = true)
                 is MusicLibraryScreenModel.LoadingFailed -> LibraryFailure(targetState.onRetry)
             }
         }

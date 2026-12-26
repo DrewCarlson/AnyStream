@@ -114,7 +114,9 @@ class LibraryMemoryTest {
             val titles = LibraryTitles { offset, limit -> LibraryPage(List(limit) { "title" }, offset, total = 100) }
             titles.refresh()
             render { WithLetters(movies, LibraryQuery(), titles) {} }
-            waitUntil { root.querySelector(".as-letters") != null }
+            // There is room for them before they are known.
+            assertEquals(1, root.all(".as-letters").size)
+            waitUntil { root.all(".as-letters button").isNotEmpty() }
             assertEquals(listOf("A", "T"), root.all(".as-letters button").map { it.textContent })
             root.all(".as-letters button").last().click()
             assertEquals(70, titles.jumpTarget)

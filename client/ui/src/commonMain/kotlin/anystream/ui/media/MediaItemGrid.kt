@@ -44,7 +44,7 @@ internal fun MediaItemGrid(
     modifier: Modifier = Modifier,
     selection: Any = Unit,
     header: (@Composable () -> Unit)? = null,
-    letters: Map<String, Int> = emptyMap(),
+    letters: Map<String, Int>? = emptyMap(),
     onJumpTo: (offset: Int) -> Unit = {},
     scrollToTopRequests: Flow<Unit> = emptyFlow(),
 ) {

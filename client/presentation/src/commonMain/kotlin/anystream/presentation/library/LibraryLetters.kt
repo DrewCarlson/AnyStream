@@ -19,6 +19,10 @@ package anystream.presentation.library
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
 import anystream.models.LibraryId
 import anystream.models.LibraryQuery
@@ -28,7 +32,8 @@ import anystream.presentation.core.latest
 import kotlinx.coroutines.CancellationException
 
 /**
- * Where each letter starts among the titles of [query]. Empty when a letter leads nowhere, and with older servers.
+ * Where each letter starts among the titles of [query]. Null until it's known, so that there can be room for them. Empty when a
+ * letter leads nowhere, and with older servers.
  *
  * @param query null when something else than titles is listed.
  * @param version loads them again when it changes.
@@ -39,9 +44,10 @@ internal fun AnyStreamClient.loadLetters(
     query: LibraryQuery?,
     total: Int,
     version: Any,
-): Map<String, Int> {
+): Map<String, Int>? {
     if (query == null || query.sort != LibrarySort.TITLE || total < MIN_LETTER_TITLES) return emptyMap()
     val request = library.letters(libraryId, query)
+    var hasFailed by remember(request) { mutableStateOf(false) }
     LaunchedEffect(request, total, version) {
         try {
             request.refresh()
@@ -49,7 +55,8 @@ internal fun AnyStreamClient.loadLetters(
             throw e
         } catch (_: Throwable) {
             // The list can be used without them.
+            hasFailed = true
         }
     }
-    return request.latest().orEmpty()
+    return request.latest() ?: if (hasFailed) emptyMap() else null
 }

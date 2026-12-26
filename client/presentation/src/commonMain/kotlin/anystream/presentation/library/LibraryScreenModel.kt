@@ -51,7 +51,7 @@ sealed interface LibraryScreenModel : ScreenModel {
         val paging: Paging = Paging.COMPLETE,
         val onLoadMore: () -> Unit = {},
         /** Where each letter starts, empty when there is no use for it. */
-        val letters: Map<String, Int> = emptyMap(),
+        val letters: Map<String, Int>? = emptyMap(),
         /** Loads everything up to the title at this place. */
         val onJumpTo: (offset: Int) -> Unit = {},
         /** Plays a title by chance that matches [query] and isn't watched, unless the query asks for it. */

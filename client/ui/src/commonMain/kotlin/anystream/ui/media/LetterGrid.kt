@@ -17,6 +17,10 @@
  */
 package anystream.ui.media
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.fadeIn
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusGroup
 import androidx.compose.foundation.layout.Arrangement
@@ -48,6 +52,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import anystream.presentation.library.Paging
 import anystream.ui.components.SecondaryLabelColor
@@ -55,6 +60,7 @@ import anystream.ui.theme.Corners
 import anystream.ui.theme.Space
 import anystream.ui.util.focusShape
 import anystream.ui.util.navigationBarHeight
+import anystream.ui.util.prefersReducedMotion
 import anystream.ui.util.screenEndMargin
 import anystream.ui.util.screenMargin
 
@@ -62,14 +68,14 @@ import anystream.ui.util.screenMargin
  * A [grid] with letters at its side that lead to the titles starting with them.
  *
  * @param selection starts at the top when it changes.
- * @param letters the place of the first title of each letter, without any there is only the grid.
+ * @param letters the place of the first title of each letter, without any there is only the grid. Null keeps their room free.
  * @param onJumpTo has to load the items up to this place.
  * @param headerCount how many items of the grid are above the titles.
  */
 @Composable
 internal fun WithLetters(
     selection: Any,
-    letters: Map<String, Int>,
+    letters: Map<String, Int>?,
     onJumpTo: (offset: Int) -> Unit,
     itemCount: Int,
     paging: Paging,
@@ -93,8 +99,8 @@ internal fun WithLetters(
     }
     Row(modifier.fillMaxSize()) {
         grid(state, Modifier.weight(1f))
-        if (letters.size > 1) {
-            Letters(letters) { offset ->
+        if (letters == null || letters.size > 1) {
+            LetterColumn(letters) { offset ->
                 if (offset >= itemCount) onJumpTo(offset)
                 hadFailedBefore = paging == Paging.FAILED
                 target = offset
@@ -103,17 +109,35 @@ internal fun WithLetters(
     }
 }
 
+private val COLUMN_WIDTH = 40.dp
+
+/** What the letters take from the width of the grid. The edge of a TV can be out of sight. */
+internal val lettersWidth: Dp
+    @Composable get() = COLUMN_WIDTH + screenEndMargin - screenMargin
+
+/** @param letters null while they aren't known, they only appear then. */
+@Composable
+private fun LetterColumn(
+    letters: Map<String, Int>?,
+    onSelect: (offset: Int) -> Unit,
+) {
+    Box(Modifier.width(lettersWidth).fillMaxHeight()) {
+        val enter = if (prefersReducedMotion()) EnterTransition.None else fadeIn()
+        AnimatedVisibility(visible = letters != null, enter = enter, exit = ExitTransition.None) {
+            Letters(letters.orEmpty(), onSelect, Modifier.width(COLUMN_WIDTH))
+        }
+    }
+}
+
 @Composable
 private fun Letters(
     letters: Map<String, Int>,
     onSelect: (offset: Int) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Column(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxHeight()
-            // Next to the margin of the grid. The edge of a TV can be out of sight.
-            .padding(end = screenEndMargin - screenMargin)
-            .width(40.dp)
             .focusGroup()
             .verticalScroll(rememberScrollState())
             .padding(top = Space.xs, bottom = Space.xs + navigationBarHeight()),

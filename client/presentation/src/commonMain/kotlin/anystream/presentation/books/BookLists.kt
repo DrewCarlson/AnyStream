@@ -100,7 +100,7 @@ sealed interface BookLibraryScreenModel : ScreenModel {
         val paging: Paging = Paging.COMPLETE,
         val onLoadMore: () -> Unit = {},
         /** Where each letter starts, empty when there is no use for it. */
-        val letters: Map<String, Int> = emptyMap(),
+        val letters: Map<String, Int>? = emptyMap(),
         /** Loads everything up to the title at this place. */
         val onJumpTo: (offset: Int) -> Unit = {},
         val isRefreshing: Boolean = false,

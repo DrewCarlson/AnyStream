@@ -227,14 +227,15 @@ class LibraryScreenPresenterTest :
             server.bodies["$PATH/letters"] = { """{"A":0,"T":700}""" }
             server.bodies[PATH] = { page(ids.take(120), total = 1000) }
             presentLibrary(server) { models ->
-                val loaded = models.awaitModel<LibraryScreenModel.Loaded> { it.letters.isNotEmpty() }
+                models.awaitModel<LibraryScreenModel.Loaded> { it.letters == null }
+                val loaded = models.awaitModel<LibraryScreenModel.Loaded> { !it.letters.isNullOrEmpty() }
                 loaded.letters shouldBe mapOf("A" to 0, "T" to 700)
                 server.bodies[PATH] = { page(ids.subList(120, 820), total = 1000) }
                 loaded.onJumpTo(700)
                 val jumped = models.awaitModel<LibraryScreenModel.Loaded> { it.mediaItems.size > 120 }
                 jumped.titles() shouldContainExactly ids.take(820)
                 jumped.onQueryChange(LibraryQuery(LibrarySort.ADDED))
-                models.awaitModel<LibraryScreenModel.Loaded> { it.loadedQuery.sort == LibrarySort.ADDED && it.letters.isEmpty() }
+                models.awaitModel<LibraryScreenModel.Loaded> { it.loadedQuery.sort == LibrarySort.ADDED && it.letters?.isEmpty() == true }
             }
             val jump = server.requests.first { it.url.encodedPath == PATH && it.url.parameters["offset"] == "120" }
             jump.url.parameters["limit"] shouldBe "700"

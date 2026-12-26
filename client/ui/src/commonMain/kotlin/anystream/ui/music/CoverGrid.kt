@@ -59,6 +59,7 @@ import anystream.ui.components.Skeleton
 import anystream.ui.components.SkeletonGrid
 import anystream.ui.components.gridPadding
 import anystream.ui.media.WithLetters
+import anystream.ui.media.lettersWidth
 import anystream.ui.theme.Motion
 import anystream.ui.theme.Space
 import anystream.ui.util.LocalKeyFocus
@@ -109,12 +110,23 @@ internal fun CoverGrid(
     )
 }
 
-/** Where a [CoverGrid] is about to be, with [aspectRatio] of its pictures. */
+/**
+ * Where a [CoverGrid] is about to be, with [aspectRatio] of its pictures.
+ *
+ * @param hasLetters keeps room for [WithLetters], which most libraries have enough titles for.
+ */
 @Composable
 internal fun LoadingCovers(
     aspectRatio: Float = 1f,
     minCardWidth: Dp = windowSize.posterWidth,
-) = Skeleton { SkeletonGrid(aspectRatio = aspectRatio, minCardWidth = minCardWidth.asCardWidth()) }
+    hasLetters: Boolean = false,
+) = Skeleton {
+    SkeletonGrid(
+        modifier = if (hasLetters) Modifier.padding(end = lettersWidth) else Modifier,
+        aspectRatio = aspectRatio,
+        minCardWidth = minCardWidth.asCardWidth(),
+    )
+}
 
 /**
  * A card appears and disappears gently when the titles change. It never flies to another place, which would be anywhere in the grid.
@@ -162,7 +174,7 @@ internal fun PagedGrid(
     onLoadMore: () -> Unit,
     modifier: Modifier = Modifier,
     minCardWidth: Dp = windowSize.posterWidth,
-    letters: Map<String, Int> = emptyMap(),
+    letters: Map<String, Int>? = emptyMap(),
     onJumpTo: (offset: Int) -> Unit = {},
     headerCount: Int = 0,
     scrollToTopRequests: Flow<Unit> = emptyFlow(),

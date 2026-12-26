@@ -19,6 +19,10 @@ package anystream.components
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import anystream.LocalAnyStreamClient
 import anystream.models.LibraryId
 import anystream.models.LibraryQuery
@@ -48,6 +52,7 @@ internal fun WithLetters(
     val isUseful = query?.sort == LibrarySort.TITLE && (titles.total ?: 0) >= MIN_LETTER_TITLES
     val request = if (query != null && isUseful) client.library.letters(libraryId, query) else null
     // Older servers don't have them.
+    var hasFailed by remember(request) { mutableStateOf(false) }
     LaunchedEffect(request, titles.loads) {
         try {
             request?.refresh()
@@ -55,12 +60,18 @@ internal fun WithLetters(
             throw e
         } catch (_: Throwable) {
             // The grid also works without them.
+            hasFailed = true
         }
     }
-    val letters = request?.latest().orEmpty()
+    val letters = request?.latest()
     Div({ classes("as-letter-grid") }) {
         grid()
-        if (letters.size > 1) Letters(letters) { titles.jumpTarget = it }
+        if (letters != null) {
+            if (letters.size > 1) Letters(letters) { titles.jumpTarget = it }
+        } else if (request != null && !hasFailed) {
+            // The titles would move when they come.
+            Div({ classes("as-letters") })
+        }
     }
 }
 

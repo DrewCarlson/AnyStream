@@ -149,6 +149,17 @@ class CollectionScreensTest :
             }
         }
 
+        test("the titles stay where they are when the letters come") {
+            var model by mutableStateOf(libraryModel.copy(letters = null))
+            ScreenFixture { LibraryScreen(model, {}, {}, {}) }.use { screen ->
+                val before = screen.boundsOf("Film 3")
+                model = model.copy(letters = mapOf("A" to 0, "Z" to 59))
+                screen.advance(500.milliseconds)
+                screen.names shouldContain "Jump to Z"
+                screen.boundsOf("Film 3") shouldBe before
+            }
+        }
+
         test("a letter is still jumped to when loading more titles had failed before") {
             var model by mutableStateOf(
                 libraryModel.copy(cards = libraryModel.cards.take(30), paging = Paging.FAILED, letters = mapOf("A" to 0, "Z" to 59)),

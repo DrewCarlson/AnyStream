@@ -105,7 +105,7 @@ internal fun LibraryScreen(
                 }
 
                 LibraryScreenModel.Loading -> {
-                    LoadingCovers(POSTER_ASPECT_RATIO, windowSize.minGridPosterWidth)
+                    LoadingCovers(POSTER_ASPECT_RATIO, windowSize.minGridPosterWidth, hasLetters = true)
                 }
 
                 is LibraryScreenModel.LoadingFailed -> {
