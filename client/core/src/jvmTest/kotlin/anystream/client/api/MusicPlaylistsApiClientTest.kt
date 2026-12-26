@@ -64,7 +64,7 @@ class MusicPlaylistsApiClientTest :
                 )
             }
             val playlists = MusicPlaylistsApiClient(core)
-            playlists.list() shouldBe listOf(playlist)
+            playlists.all.get() shouldBe listOf(playlist)
             playlists.create("List") shouldBe playlist
             playlists.get(id).playlist shouldBe playlist
             playlists.add(id, MetadataId("album")) shouldBe 12

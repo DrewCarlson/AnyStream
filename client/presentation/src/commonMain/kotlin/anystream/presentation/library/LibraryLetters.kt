@@ -19,15 +19,12 @@ package anystream.presentation.library
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
 import anystream.models.LibraryId
 import anystream.models.LibraryQuery
 import anystream.models.LibrarySort
 import anystream.models.MIN_LETTER_TITLES
+import anystream.presentation.core.latest
 import kotlinx.coroutines.CancellationException
 
 /**
@@ -43,19 +40,16 @@ internal fun AnyStreamClient.loadLetters(
     total: Int,
     version: Any,
 ): Map<String, Int> {
-    var letters by remember(query) { mutableStateOf(emptyMap<String, Int>()) }
-    LaunchedEffect(query, total, version) {
-        letters = if (query?.sort == LibrarySort.TITLE && total >= MIN_LETTER_TITLES) {
-            try {
-                library.getLetters(libraryId, query)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Throwable) {
-                emptyMap()
-            }
-        } else {
-            emptyMap()
+    if (query == null || query.sort != LibrarySort.TITLE || total < MIN_LETTER_TITLES) return emptyMap()
+    val request = library.letters(libraryId, query)
+    LaunchedEffect(request, total, version) {
+        try {
+            request.refresh()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            // The list can be used without them.
         }
     }
-    return letters
+    return request.latest().orEmpty()
 }

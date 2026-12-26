@@ -132,7 +132,7 @@ class WatchedRoutesTest :
                         MetadataImageStore(FileSystems.getDefault().getPath("unused"), db),
                     ),
                     MediaRoutes(queries, metadataDao, WatchedStateService(streamService, states, watchedMediaDao), access),
-                    LibraryRoutes(reader, mockk(), queries, mockk(), access),
+                    LibraryRoutes(reader, mockk(), queries, mockk(), access, mockk()),
                     SearchRoutes(
                         SearchService(
                             SearchableContentDao(db),

@@ -98,8 +98,7 @@ class MusicPlaylistsScreenPresenter(
     private val client: AnyStreamClient,
 ) : Presenter<PlaylistsScreenProps, MusicPlaylistsScreenModel> {
     @Composable
-    override fun model(props: PlaylistsScreenProps) =
-        MusicPlaylistsScreenModel(producePlaylists(client, client.musicPlaylists, props.lastLoaded))
+    override fun model(props: PlaylistsScreenProps) = MusicPlaylistsScreenModel(producePlaylists(client, client.musicPlaylists))
 }
 
 @SingleIn(AppScope::class)

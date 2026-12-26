@@ -21,11 +21,13 @@ import anystream.data.MetadataDbQueries
 import anystream.data.UserMediaStateQueries
 import anystream.data.UserSession
 import anystream.db.LibraryDao
+import anystream.db.LibraryFilterCache
 import anystream.db.MediaLinkDao
 import anystream.db.MetadataDao
 import anystream.db.PlaybackStatesDao
 import anystream.db.SettingsDao
 import anystream.db.TagsDao
+import anystream.db.TitleChanges
 import anystream.db.UserAccessDao
 import anystream.db.UserDao
 import anystream.db.WatchedMediaDao
@@ -63,17 +65,21 @@ import anystream.util.CHANGES
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
+import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.ktor.client.HttpClient
 import io.ktor.client.request.bearerAuth
 import io.ktor.client.request.delete
 import io.ktor.client.request.get
+import io.ktor.client.request.header
 import io.ktor.client.statement.bodyAsText
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.application.install
 import io.ktor.server.auth.Authentication
 import io.ktor.server.auth.bearer
+import io.ktor.server.plugins.conditionalheaders.ConditionalHeaders
 import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.server.routing.routing
 import io.ktor.server.testing.testApplication
@@ -138,6 +144,7 @@ class LibraryBrowsingRoutesTest :
             testApplication {
                 application {
                     install(ContentNegotiation) { json(json) }
+                    install(ConditionalHeaders)
                     install(Authentication) {
                         listOf(null, CHANGES).forEach { name ->
                             bearer(name) {
@@ -166,12 +173,36 @@ class LibraryBrowsingRoutesTest :
                         val scanner = MediaFileScanner(mediaLinkDao, libraryDao, MetadataDao(db), fs, mockk(relaxed = true))
                         val maintenance =
                             LibraryMaintenance(mediaLinkDao, libraryDao, metadataDao, SettingsDao(db), scanner, mockk(), fs)
-                        LibraryRoutes(reader, mockk(), queries, maintenance, UserAccessDao(db)).init(this)
+                        val filterCache = LibraryFilterCache(metadataDao, TitleChanges())
+                        LibraryRoutes(reader, mockk(), queries, maintenance, UserAccessDao(db), filterCache).init(this)
                         PeopleRoutes(queries, UserAccessDao(db)).init(this)
                     }
                 }
                 client.block()
             }
+
+        test("lists that didn't change are not sent again") {
+            val library = addLibrary(MediaKind.MOVIE, "a").value
+            withServer {
+                listOf("/library", "/library/$library/filters", "/library/$library/letters").forEach { path ->
+                    val etag = request(path).headers[HttpHeaders.ETag].shouldNotBeNull()
+
+                    suspend fun requestAgain() =
+                        get(path) {
+                            bearerAuth("user")
+                            header(HttpHeaders.IfNoneMatch, etag)
+                        }
+                    requestAgain().run {
+                        status shouldBe HttpStatusCode.NotModified
+                        bodyAsText() shouldBe ""
+                    }
+                    if (path == "/library") {
+                        addLibrary(MediaKind.TV, "show")
+                        requestAgain().status shouldBe HttpStatusCode.OK
+                    }
+                }
+            }
+        }
 
         test("movies are sorted, filtered and paged by the parameters") {
             val library = addLibrary(MediaKind.MOVIE, "a", "b", "c").value

@@ -107,14 +107,16 @@ internal fun AddAccountScreen(
                 model = model,
                 keyboardType = KeyboardType.Text,
                 isFirst = true,
-            ) { model.onDraftChange(draft.copy(username = it)) }
+                onChange = { model.onDraftChange(draft.copy(username = it)) },
+            )
             AccountField(
                 label = "Password",
                 value = draft.password,
                 model = model,
                 keyboardType = KeyboardType.Password,
                 obfuscation = TextObfuscationMode.Hidden,
-            ) { model.onDraftChange(draft.copy(password = it)) }
+                onChange = { model.onDraftChange(draft.copy(password = it)) },
+            )
             if (model.needsPin) {
                 SettingsMessage("This account can do more than watch. Choose a PIN that others need to switch to it.")
                 AccountField(
@@ -125,7 +127,8 @@ internal fun AddAccountScreen(
                     obfuscation = TextObfuscationMode.Hidden,
                     accepts = { text -> text.length <= PIN_LENGTH_MAX && text.all { it in '0'..'9' } },
                     modifier = Modifier.takesFocus(),
-                ) { model.onDraftChange(draft.copy(pin = it)) }
+                    onChange = { model.onDraftChange(draft.copy(pin = it)) },
+                )
             }
             if (model.needsCode) {
                 SettingsMessage("Enter the code from the authenticator app, or a recovery code.")
@@ -136,7 +139,8 @@ internal fun AddAccountScreen(
                     // Recovery codes have letters, too.
                     keyboardType = KeyboardType.Text,
                     modifier = Modifier.takesFocus(),
-                ) { model.onDraftChange(draft.copy(code = it)) }
+                    onChange = { model.onDraftChange(draft.copy(code = it)) },
+                )
             }
         }
         model.error?.let { SettingsMessage(it, isError = true) }
@@ -156,11 +160,11 @@ private fun AccountField(
     value: String,
     model: AddAccountModel,
     keyboardType: KeyboardType,
+    onChange: (String) -> Unit,
     modifier: Modifier = Modifier,
     obfuscation: TextObfuscationMode? = null,
     accepts: (String) -> Boolean = { true },
     isFirst: Boolean = false,
-    onChange: (String) -> Unit,
 ) {
     var fieldValue by remember { mutableStateOf(TextFieldValue(value)) }
     OutlineTextField(

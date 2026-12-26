@@ -215,7 +215,7 @@ class ProfilesScreenPresenter(
                 produceAddAccount(
                     client = client,
                     ownPin = current.ownPin,
-                    onAdded = { loads += 1 },
+                    onAdd = { loads += 1 },
                     onClose = { if (addingAccount === current) addingAccount = null },
                 )
             }

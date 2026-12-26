@@ -24,7 +24,6 @@ import anystream.models.api.MovePlaylistItemBody
 import anystream.models.api.Playlist
 import anystream.models.api.PlaylistBody
 import io.ktor.client.request.delete
-import io.ktor.client.request.get
 import io.ktor.client.request.post
 import io.ktor.client.request.put
 import io.ktor.client.request.setBody
@@ -36,28 +35,35 @@ abstract class UserPlaylistsApiClient internal constructor(
     protected val core: AnyStreamApiCore,
     protected val path: String,
 ) {
-    suspend fun list(): List<Playlist> = core.http.get(path).bodyOrThrow()
+    /** All playlists that the current user can see. */
+    val all: CachedRequest<List<Playlist>> = core.cache.request(path, isStored = true)
+
+    private inline fun <T> changing(change: () -> T): T = core.cache.changing(path, change = change)
 
     suspend fun create(name: String): Playlist =
-        core.http
-            .post(path) {
-                contentType(ContentType.Application.Json)
-                setBody(PlaylistBody(name))
-            }.bodyOrThrow()
+        changing {
+            core.http
+                .post(path) {
+                    contentType(ContentType.Application.Json)
+                    setBody(PlaylistBody(name))
+                }.bodyOrThrow()
+        }
 
     suspend fun rename(
         id: UserListId,
         name: String,
     ) {
-        core.http
-            .put("$path/$id") {
-                contentType(ContentType.Application.Json)
-                setBody(PlaylistBody(name))
-            }.orThrow()
+        changing {
+            core.http
+                .put("$path/$id") {
+                    contentType(ContentType.Application.Json)
+                    setBody(PlaylistBody(name))
+                }.orThrow()
+        }
     }
 
     suspend fun delete(id: UserListId) {
-        core.http.delete("$path/$id").orThrow()
+        changing { core.http.delete("$path/$id").orThrow() }
     }
 
     /** Seasons and shows stand for their episodes, albums and artists for their tracks. Returns how many titles are new in the playlist. */
@@ -65,16 +71,18 @@ abstract class UserPlaylistsApiClient internal constructor(
         id: UserListId,
         mediaId: MetadataId,
     ): Int =
-        core.http
-            .put("$path/$id/items/$mediaId")
-            .bodyOrThrow<AddToPlaylistResponse>()
-            .added
+        changing {
+            core.http
+                .put("$path/$id/items/$mediaId")
+                .bodyOrThrow<AddToPlaylistResponse>()
+                .added
+        }
 
     suspend fun remove(
         id: UserListId,
         mediaId: MetadataId,
     ) {
-        core.http.delete("$path/$id/items/$mediaId").orThrow()
+        changing { core.http.delete("$path/$id/items/$mediaId").orThrow() }
     }
 
     /** @param before the title that then follows, null to move it to the end. */
@@ -83,10 +91,12 @@ abstract class UserPlaylistsApiClient internal constructor(
         mediaId: MetadataId,
         before: MetadataId?,
     ) {
-        core.http
-            .put("$path/$id/items/$mediaId/position") {
-                contentType(ContentType.Application.Json)
-                setBody(MovePlaylistItemBody(before))
-            }.orThrow()
+        changing {
+            core.http
+                .put("$path/$id/items/$mediaId/position") {
+                    contentType(ContentType.Application.Json)
+                    setBody(MovePlaylistItemBody(before))
+                }.orThrow()
+        }
     }
 }

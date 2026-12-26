@@ -43,6 +43,7 @@ import anystream.presentation.books.bookCountLabel
 import anystream.presentation.books.mediaState
 import anystream.presentation.books.progressLabel
 import anystream.presentation.books.seriesLabel
+import anystream.presentation.core.latest
 import anystream.state.LibraryPage
 import anystream.state.LibraryTitles
 import anystream.state.keepSelection
@@ -116,9 +117,7 @@ internal fun BookLibraryScreen(library: Library) {
             client.books.revision.drop(1),
         ).debounce(REFETCH_DEBOUNCE_MS).collect { shown.refresh() }
     }
-    val filters by produceState(LibraryFilters(), library.id) {
-        value = runCatching { client.library.getLibraryFilters(library.id) }.getOrDefault(value)
-    }
+    val filters = client.library.filters(library.id).latest() ?: LibraryFilters()
     val libraryUrl = "/library/${library.id}"
 
     fun setQuery(newQuery: LibraryQuery) {

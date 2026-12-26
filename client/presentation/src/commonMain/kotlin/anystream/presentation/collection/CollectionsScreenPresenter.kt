@@ -29,10 +29,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
 import anystream.models.LibraryId
-import anystream.models.MediaCollection
 import anystream.models.Permission
 import anystream.models.api.CollectionBody
-import anystream.presentation.core.LastLoaded
 import anystream.presentation.core.Presenter
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
@@ -43,11 +41,6 @@ import kotlinx.coroutines.launch
 
 data class CollectionsScreenProps(
     val libraryId: LibraryId,
-    val lastLoaded: LastLoaded = LastLoaded(),
-)
-
-private class LoadedCollections(
-    val collections: List<MediaCollection>,
 )
 
 @SingleIn(AppScope::class)
@@ -65,13 +58,13 @@ class CollectionsScreenPresenter(
         var loads by remember { mutableIntStateOf(0) }
         var failure by remember { mutableStateOf<String?>(null) }
         var message by remember { mutableStateOf<String?>(null) }
-        var collections by remember { mutableStateOf((props.lastLoaded.content as? LoadedCollections)?.collections) }
+        val request = client.collections.list(props.libraryId)
+        var collections by remember { mutableStateOf(request.value) }
         LaunchedEffect(loads) {
             failure = null
             try {
-                val loaded = client.collections.list(props.libraryId)
-                collections = loaded
-                props.lastLoaded.content = LoadedCollections(loaded)
+                if (loads > 0) request.invalidate()
+                collections = request.get()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {

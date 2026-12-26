@@ -104,18 +104,21 @@ class HomeScreenPresenter(
         var isRefreshing by remember { mutableStateOf(false) }
         val booksRevision by client.books.revision.collectAsState()
         val request by rememberUpdatedState(Triple(refetchTick, booksRevision, changes.settledRevision))
-        val state by produceState<LoadState>(props.lastLoaded.content as? LoadState.Loaded ?: LoadState.Loading) {
+        var isFirstLoad by remember { mutableStateOf(true) }
+        val initial = remember { props.lastLoaded.content as? LoadState.Loaded ?: findStored() ?: LoadState.Loading }
+        val state by produceState<LoadState>(initial) {
             // A change while it loads loads it once more afterwards, instead of starting over.
             snapshotFlow { request }.collect {
                 val loaded = load(changes.revision)
-                if (loaded is LoadState.Loaded || !isUpToDate) {
+                if (loaded is LoadState.Loaded || value !is LoadState.Loaded) {
                     value = loaded
                     isUpToDate = loaded is LoadState.Loaded
                     props.lastLoaded.content = loaded
-                } else if (isRefreshing) {
+                } else if (isRefreshing || !isUpToDate) {
                     message = "Couldn't refresh."
                 }
                 isRefreshing = false
+                isFirstLoad = false
             }
         }
 
@@ -148,6 +151,7 @@ class HomeScreenPresenter(
                     rows = home.layout,
                     discovery = home.discovery,
                     isRefreshing = isRefreshing,
+                    isStored = isFirstLoad,
                     onRefresh = {
                         isRefreshing = true
                         onRefetch()
@@ -166,6 +170,12 @@ class HomeScreenPresenter(
             }
         }
     }
+
+    /** What the user saw the last time, also before a restart. An empty one would only be in the way of the first titles. */
+    private fun findStored(): LoadState.Loaded? =
+        client.library.home.value
+            ?.takeUnless { it.isEmpty() }
+            ?.let { LoadState.Loaded(it, client.library.libraries.value, revision = 0) }
 
     private suspend fun load(revision: Int): LoadState =
         try {

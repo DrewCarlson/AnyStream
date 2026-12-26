@@ -124,4 +124,8 @@ class AnyStreamClient(
     val scrobbling = ScrobblingApiClient(core = core)
     val activity = ActivityApiClient(core = core)
     val activityStore = anystream.client.api.ActivityStore(core, notifications.notifications)
+
+    init {
+        core.cache.follow(notifications.notifications)
+    }
 }

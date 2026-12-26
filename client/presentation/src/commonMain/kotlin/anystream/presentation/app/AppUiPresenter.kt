@@ -528,7 +528,7 @@ class AppUiPresenter(
             }
 
             Routes.Playlists -> {
-                playlistsScreenPresenter.model(PlaylistsScreenProps(lastLoaded))
+                playlistsScreenPresenter.model(PlaylistsScreenProps)
             }
 
             is Routes.Playlist -> {
@@ -543,7 +543,7 @@ class AppUiPresenter(
             }
 
             Routes.MusicPlaylists -> {
-                musicPlaylistsScreenPresenter.model(PlaylistsScreenProps(lastLoaded))
+                musicPlaylistsScreenPresenter.model(PlaylistsScreenProps)
             }
 
             is Routes.MusicPlaylist -> {
@@ -574,7 +574,7 @@ class AppUiPresenter(
             }
 
             is Routes.Collections -> {
-                collectionsScreenPresenter.model(CollectionsScreenProps(route.libraryId, lastLoaded))
+                collectionsScreenPresenter.model(CollectionsScreenProps(route.libraryId))
             }
 
             is Routes.Collection -> {

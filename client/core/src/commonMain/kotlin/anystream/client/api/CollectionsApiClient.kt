@@ -40,15 +40,14 @@ class CollectionsApiClient(
     private val core: AnyStreamApiCore,
 ) {
     /** @param libraryId only those with titles of this library. */
-    suspend fun list(
+    fun list(
         libraryId: LibraryId? = null,
         type: CollectionType? = null,
-    ): List<MediaCollection> =
-        core.http
-            .get("/api/collections") {
-                parameter("libraryId", libraryId?.value)
-                parameter("type", type?.name)
-            }.bodyOrThrow()
+    ): CachedRequest<List<MediaCollection>> =
+        core.cache.request(COLLECTIONS_PATH, key = "$COLLECTIONS_PATH?${libraryId?.value}&${type?.name}") {
+            parameter("libraryId", libraryId?.value)
+            parameter("type", type?.name)
+        }
 
     suspend fun get(
         id: CollectionId,
@@ -61,32 +60,32 @@ class CollectionsApiClient(
                 parameter("limit", limit)
             }.bodyOrThrow()
 
-    suspend fun create(body: CollectionBody): MediaCollection = core.http.post("/api/collections") { json(body) }.bodyOrThrow()
+    suspend fun create(body: CollectionBody): MediaCollection = changing { core.http.post("/api/collections") { json(body) }.bodyOrThrow() }
 
     suspend fun change(
         id: CollectionId,
         name: String,
         description: String?,
     ) {
-        core.http.put("/api/collections/$id") { json(CollectionBody(name, description)) }.orThrow()
+        changing { core.http.put("/api/collections/$id") { json(CollectionBody(name, description)) }.orThrow() }
     }
 
     suspend fun delete(id: CollectionId) {
-        core.http.delete("/api/collections/$id").orThrow()
+        changing { core.http.delete("/api/collections/$id").orThrow() }
     }
 
     suspend fun add(
         id: CollectionId,
         titleId: MetadataId,
     ) {
-        core.http.put("/api/collections/$id/items/$titleId").orThrow()
+        changing { core.http.put("/api/collections/$id/items/$titleId").orThrow() }
     }
 
     suspend fun remove(
         id: CollectionId,
         titleId: MetadataId,
     ) {
-        core.http.delete("/api/collections/$id/items/$titleId").orThrow()
+        changing { core.http.delete("/api/collections/$id/items/$titleId").orThrow() }
     }
 
     /** @param before the title that then follows, null to move it to the end. */
@@ -95,8 +94,12 @@ class CollectionsApiClient(
         titleId: MetadataId,
         before: MetadataId?,
     ) {
-        core.http.put("/api/collections/$id/items/$titleId/position") { json(MoveCollectionItemBody(before)) }.orThrow()
+        changing {
+            core.http.put("/api/collections/$id/items/$titleId/position") { json(MoveCollectionItemBody(before)) }.orThrow()
+        }
     }
+
+    private inline fun <T> changing(change: () -> T): T = core.cache.changing(COLLECTIONS_PATH, change = change)
 
     private inline fun <reified T> HttpRequestBuilder.json(body: T) {
         contentType(ContentType.Application.Json)

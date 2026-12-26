@@ -69,13 +69,13 @@ internal fun producePlaylistPicker(
         }
     }
 
-    val model by produceState(PlaylistPickerModel()) {
+    val model by produceState(PlaylistPickerModel(playlists.all.value?.filter(Playlist::canEdit))) {
         value = try {
-            PlaylistPickerModel(playlists.list().filter(Playlist::canEdit))
+            PlaylistPickerModel(playlists.all.get().filter(Playlist::canEdit))
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
-            PlaylistPickerModel(failure = e.playlistFailure("Couldn't load your playlists."))
+            if (value.playlists != null) value else PlaylistPickerModel(failure = e.playlistFailure("Couldn't load your playlists."))
         }
     }
     return model.copy(

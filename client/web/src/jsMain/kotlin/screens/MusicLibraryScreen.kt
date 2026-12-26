@@ -37,6 +37,7 @@ import anystream.models.api.MusicAlbum
 import anystream.models.api.MusicArtist
 import anystream.models.api.Notification
 import anystream.music.ListenShelves
+import anystream.presentation.core.latest
 import anystream.presentation.music.MusicListensState
 import anystream.presentation.music.albumCountLabel
 import anystream.routing.Routes
@@ -115,9 +116,7 @@ internal fun MusicLibraryScreen(library: Library) {
                 shown.refresh()
             }
     }
-    val filters by produceState(LibraryFilters(), library.id) {
-        value = runCatching { client.library.getLibraryFilters(library.id) }.getOrDefault(value)
-    }
+    val filters = client.library.filters(library.id).latest() ?: LibraryFilters()
 
     fun setQuery(newQuery: LibraryQuery) {
         client.keepSelection(library.id, LibrarySelection(newQuery))

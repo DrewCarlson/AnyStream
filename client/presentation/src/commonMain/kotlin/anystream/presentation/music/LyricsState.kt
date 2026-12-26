@@ -21,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
+import androidx.compose.runtime.rememberUpdatedState
 import anystream.client.api.MusicApiClient
 import anystream.models.Lyrics
 import anystream.models.MediaLinkId
@@ -53,10 +54,11 @@ fun rememberLyrics(
     music: MusicApiClient,
     mediaLinkId: MediaLinkId,
     findStored: suspend (MediaLinkId) -> Lyrics? = { null },
-): LyricsState =
-    key(mediaLinkId) {
+): LyricsState {
+    val currentFindStored by rememberUpdatedState(findStored)
+    return key(mediaLinkId) {
         val state by produceState<LyricsState>(LyricsState.Loading) {
-            val stored = findStored(mediaLinkId)
+            val stored = currentFindStored(mediaLinkId)
             value = try {
                 // They can have been added later.
                 LyricsState.Loaded(stored?.takeIf { it.lines.isNotEmpty() } ?: music.getLyrics(mediaLinkId))
@@ -68,3 +70,4 @@ fun rememberLyrics(
         }
         state
     }
+}

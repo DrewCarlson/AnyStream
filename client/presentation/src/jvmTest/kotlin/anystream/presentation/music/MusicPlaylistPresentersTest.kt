@@ -140,7 +140,7 @@ class MusicPlaylistPresentersTest :
             val server = FakeServer()
             server.bodies[LISTS] = { json.encodeToString(listOf(Playlist(id, "Road trip", 3))) }
             val presenter = MusicPlaylistsScreenPresenter(server.client())
-            present({ presenter.model(PlaylistsScreenProps()) }) { models ->
+            present({ presenter.model(PlaylistsScreenProps) }) { models ->
                 val loaded = models.awaitModel<MusicPlaylistsScreenModel> { it.playlists is PlaylistsScreenModel.Loaded }
                 (loaded.playlists as PlaylistsScreenModel.Loaded).playlists.map(Playlist::name) shouldBe listOf("Road trip")
             }

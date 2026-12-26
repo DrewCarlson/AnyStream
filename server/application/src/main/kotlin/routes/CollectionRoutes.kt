@@ -34,6 +34,7 @@ import anystream.models.UserId
 import anystream.models.api.CollectionBody
 import anystream.models.api.MoveCollectionItemBody
 import anystream.util.contentAccess
+import anystream.util.respondTagged
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -91,7 +92,7 @@ class CollectionRoutes(
 
     private suspend fun RoutingContext.getCollections() {
         val type = call.parameters["type"]
-        call.respond(
+        respondTagged(
             collectionQueries.findAll(
                 userId = userId(),
                 access = contentAccess(userAccessDao),

@@ -59,9 +59,11 @@ class BulkApiClient(
     }
 
     private suspend fun send(body: BulkActionBody): BulkActionResponse =
-        core.http
-            .post("/api/media/bulk") {
-                contentType(ContentType.Application.Json)
-                setBody(body)
-            }.bodyOrThrow()
+        core.cache.changing(PLAYLISTS_PATH, MUSIC_PLAYLISTS_PATH, COLLECTIONS_PATH) {
+            core.http
+                .post("/api/media/bulk") {
+                    contentType(ContentType.Application.Json)
+                    setBody(body)
+                }.bodyOrThrow()
+        }
 }

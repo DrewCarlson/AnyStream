@@ -72,13 +72,14 @@ internal fun produceCollectionPicker(
         }
     }
 
-    val model by produceState(CollectionPickerModel()) {
+    val request = client.collections.list(type = CollectionType.CUSTOM)
+    val model by produceState(CollectionPickerModel(request.value)) {
         value = try {
-            CollectionPickerModel(client.collections.list(type = CollectionType.CUSTOM))
+            CollectionPickerModel(request.get())
         } catch (e: CancellationException) {
             throw e
         } catch (_: Throwable) {
-            CollectionPickerModel(failure = "Couldn't load your collections.")
+            if (value.collections != null) value else CollectionPickerModel(failure = "Couldn't load your collections.")
         }
     }
     return model.copy(

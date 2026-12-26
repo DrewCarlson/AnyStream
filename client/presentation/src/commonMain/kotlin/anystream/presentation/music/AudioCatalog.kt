@@ -115,7 +115,8 @@ class AudioCatalog(
 
             PLAYLISTS.id -> {
                 client.musicPlaylists
-                    .list()
+                    .all
+                    .get()
                     .filter { it.size > 0 }
                     .map { it.toItem() }
             }
@@ -254,7 +255,8 @@ class AudioCatalog(
         val book = getBooks().firstOrNull()?.takeIf { it.isStarted }
         if (book != null) return selectBook(book.id)
         client.musicPlaylists
-            .list()
+            .all
+            .get()
             .firstOrNull { it.size > 0 }
             ?.let { return select("playlist/${it.id}/$SHUFFLE") }
         val library = findLibraries(MediaKind.MUSIC).firstOrNull() ?: return null

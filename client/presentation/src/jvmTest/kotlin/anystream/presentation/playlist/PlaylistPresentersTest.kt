@@ -223,7 +223,7 @@ class PlaylistPresentersTest :
             val server = FakeServer()
             server.bodies["/api/playlists"] = { "[]" }
             val presenter = PlaylistsScreenPresenter(server.client())
-            present({ presenter.model(PlaylistsScreenProps()) }) { models ->
+            present({ presenter.model(PlaylistsScreenProps) }) { models ->
                 val loaded = models.awaitModel<PlaylistsScreenModel.Loaded>()
                 server.bodies["/api/playlists"] = { json.encodeToString(Playlist(id, "New", 0)) }
                 loaded.onCreate("New")
@@ -239,7 +239,7 @@ class PlaylistPresentersTest :
             server.bodies["/api/playlists"] = { "<!doctype html><html></html>" }
             server.contentTypes["/api/playlists"] = "text/html"
             val presenter = PlaylistsScreenPresenter(server.client())
-            present({ presenter.model(PlaylistsScreenProps()) }) { models ->
+            present({ presenter.model(PlaylistsScreenProps) }) { models ->
                 models.awaitModel<PlaylistsScreenModel.LoadingFailed>().message shouldBe "Update your server to use playlists."
             }
         }

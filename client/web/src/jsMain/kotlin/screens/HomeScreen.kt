@@ -49,7 +49,7 @@ import org.w3c.dom.HTMLElement
 fun HomeScreen(screenModel: HomeScreenModel) {
     LaunchedEffect(Unit) {
         // It was loaded before another screen was opened.
-        (screenModel as? HomeScreenModel.Loaded)?.onRefresh?.invoke()
+        (screenModel as? HomeScreenModel.Loaded)?.takeUnless { it.isStored }?.onRefresh?.invoke()
     }
     when (screenModel) {
         HomeScreenModel.Loading -> HomeLoading()

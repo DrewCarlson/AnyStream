@@ -44,6 +44,7 @@ import anystream.models.api.WatchlistItem
 import anystream.service.DiscoveryService
 import anystream.service.PinnedRows
 import anystream.util.contentAccess
+import anystream.util.respondTagged
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -147,7 +148,7 @@ class HomeRoutes(
         val recentIds = recentlyAddedMovies.keys.map(Movie::id) + recentlyAddedTvShows.map(TvShow::id)
         val backdropIds = imageStore.findWithImage(recentIds, ImageType.BACKDROP)
 
-        call.respond(
+        respondTagged(
             HomeResponse(
                 currentlyWatching = currentlyWatching,
                 recentlyAdded = RecentlyAdded(
@@ -206,7 +207,7 @@ class HomeRoutes(
 
     private suspend fun RoutingContext.respondLayout(rows: List<HomeRow>) {
         val pinned = pinnedRows.findRows(checkNotNull(currentUserId()), contentAccess(userAccessDao), rows)
-        call.respond(HomeLayout(pinnedRows.nameRows(rows, pinned)))
+        respondTagged(HomeLayout(pinnedRows.nameRows(rows, pinned)))
     }
 
     suspend fun RoutingContext.pinRow() {

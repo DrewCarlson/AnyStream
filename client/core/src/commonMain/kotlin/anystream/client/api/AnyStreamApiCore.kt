@@ -182,6 +182,8 @@ class AnyStreamApiCore(
         }
     }
 
+    internal val cache = RequestCache(this, sessionManager.dataStore)
+
     /** Calls [action] each time another user is signed in, or nobody any more. */
     internal fun onUserChange(action: () -> Unit) {
         val initial = sessionManager.fetchUser()?.id

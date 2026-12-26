@@ -18,6 +18,7 @@
 package anystream.routes
 
 import anystream.data.MetadataDbQueries
+import anystream.db.LibraryFilterCache
 import anystream.db.UserAccessDao
 import anystream.di.ServerScope
 import anystream.library.LibraryCoordinator
@@ -38,6 +39,7 @@ import anystream.models.api.AddLibraryFolderResponse
 import anystream.util.authenticateChange
 import anystream.util.contentAccess
 import anystream.util.logger
+import anystream.util.respondTagged
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -64,6 +66,7 @@ class LibraryRoutes(
     private val queries: MetadataDbQueries,
     private val maintenance: LibraryMaintenance,
     private val userAccessDao: UserAccessDao,
+    private val filterCache: LibraryFilterCache,
 ) : RoutingController {
     override fun init(parent: Route) {
         parent.route("/library") {
@@ -106,7 +109,7 @@ class LibraryRoutes(
 
     suspend fun RoutingContext.getLibraries() {
         val access = contentAccess(userAccessDao)
-        call.respond(libraryReader.getLibraries().filter { access.allowsLibrary(it.id) })
+        respondTagged(libraryReader.getLibraries().filter { access.allowsLibrary(it.id) })
     }
 
     suspend fun RoutingContext.getLibrary() {
@@ -143,7 +146,7 @@ class LibraryRoutes(
         val library = libraryReader.getLibrary(libraryId)?.takeIf { access.allowsLibrary(it.id) }
             ?: return call.respond(NotFound)
         val type = library.mediaKind.titleType
-        call.respond(if (type == null) LibraryFilters() else queries.metadataDao.findLibraryFilters(type, libraryId, access))
+        respondTagged(if (type == null) LibraryFilters() else filterCache.find(type, libraryId, access))
     }
 
     /** Where each letter starts among the titles that the same parameters list. */
@@ -153,7 +156,7 @@ class LibraryRoutes(
         val library = libraryReader.getLibrary(libraryId)?.takeIf { access.allowsLibrary(it.id) }
             ?: return call.respond(NotFound)
         val type = library.mediaKind.titleType ?: return call.respond(NotFound)
-        call.respond(queries.metadataDao.findLetters(type, libraryId, access, call.parameters.toLibraryQuery(), currentUserId()))
+        respondTagged(queries.metadataDao.findLetters(type, libraryId, access, call.parameters.toLibraryQuery(), currentUserId()))
     }
 
     suspend fun RoutingContext.getDirectories() {

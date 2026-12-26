@@ -27,8 +27,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
 import anystream.client.api.UserPlaylistsApiClient
-import anystream.models.api.Playlist
-import anystream.presentation.core.LastLoaded
 import anystream.presentation.core.Presenter
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
@@ -36,9 +34,7 @@ import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-data class PlaylistsScreenProps(
-    val lastLoaded: LastLoaded = LastLoaded(),
-)
+data object PlaylistsScreenProps
 
 @SingleIn(AppScope::class)
 @Inject
@@ -46,31 +42,25 @@ class PlaylistsScreenPresenter(
     private val client: AnyStreamClient,
 ) : Presenter<PlaylistsScreenProps, PlaylistsScreenModel> {
     @Composable
-    override fun model(props: PlaylistsScreenProps): PlaylistsScreenModel = producePlaylists(client, client.playlists, props.lastLoaded)
+    override fun model(props: PlaylistsScreenProps): PlaylistsScreenModel = producePlaylists(client, client.playlists)
 }
-
-private class LoadedPlaylists(
-    val playlists: List<Playlist>,
-)
 
 @Composable
 internal fun producePlaylists(
     client: AnyStreamClient,
     api: UserPlaylistsApiClient,
-    lastLoaded: LastLoaded,
 ): PlaylistsScreenModel {
     val scope = rememberCoroutineScope()
     var loads by remember { mutableIntStateOf(0) }
     var failure by remember { mutableStateOf<String?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
-    var playlists by remember { mutableStateOf((lastLoaded.content as? LoadedPlaylists)?.playlists) }
+    var playlists by remember { mutableStateOf(api.all.value) }
     PlaylistChangesEffect(client) { loads += 1 }
     LaunchedEffect(loads) {
         failure = null
         try {
-            val loaded = api.list()
-            playlists = loaded
-            lastLoaded.content = LoadedPlaylists(loaded)
+            if (loads > 0) api.all.invalidate()
+            playlists = api.all.get()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {

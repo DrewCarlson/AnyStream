@@ -81,7 +81,7 @@ private data class StoredSession(
 }
 
 class SessionManager(
-    private val dataStore: SessionDataStore,
+    internal val dataStore: SessionDataStore,
 ) {
     private val session = MutableStateFlow((readSession() ?: readFormerSession())?.takeUnless { it.isUnfinished } ?: StoredSession())
 

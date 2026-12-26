@@ -79,7 +79,7 @@ val HouseholdError.message: String
 internal fun produceAddAccount(
     client: AnyStreamClient,
     ownPin: String?,
-    onAdded: () -> Unit,
+    onAdd: () -> Unit,
     onClose: () -> Unit,
 ): AddAccountModel {
     val scope = rememberCoroutineScope()
@@ -103,7 +103,7 @@ internal fun produceAddAccount(
             try {
                 // Closing the screen doesn't take it back.
                 val result = withContext(NonCancellable) {
-                    client.household.addAccount(body).also { if (it is AddProfileResult.Added) onAdded() }
+                    client.household.addAccount(body).also { if (it is AddProfileResult.Added) onAdd() }
                 }
                 val refusal = (result as? AddProfileResult.Refused)?.error
                 when {

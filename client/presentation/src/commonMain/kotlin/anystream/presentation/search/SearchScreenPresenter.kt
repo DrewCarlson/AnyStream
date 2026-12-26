@@ -22,17 +22,17 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
-import anystream.models.Genre
-import anystream.models.Library
 import anystream.models.LibraryId
 import anystream.models.MediaKind
 import anystream.models.TagId
 import anystream.models.api.SearchResponse
 import anystream.presentation.core.Presenter
+import anystream.presentation.core.latest
 import anystream.presentation.media.WatchedChanges
 import anystream.presentation.media.applyTo
 import anystream.presentation.search.SearchScreenModel.State
@@ -63,7 +63,6 @@ class SearchSession {
     internal var query by mutableStateOf("")
         private set
     internal var outcome by mutableStateOf<Outcome?>(null)
-    internal var genres by mutableStateOf<Map<LibraryId, List<Genre>>>(emptyMap())
 
     internal fun changeQuery(newQuery: String) {
         query = newQuery
@@ -112,12 +111,18 @@ class SearchScreenPresenter(
         val allLibraries by client.library.libraries.collectAsState()
         val libraries = remember(allLibraries) { allLibraries.filter { it.mediaKind == MediaKind.MOVIE || it.mediaKind == MediaKind.TV } }
         val isIdle = query.isEmpty()
-        LaunchedEffect(session, isIdle, libraries) {
-            if (isIdle) loadGenres(session, libraries)
+        // The search works without them.
+        val genres = libraries.associate { library ->
+            library.id to key(library.id) {
+                client.library
+                    .filters(library.id)
+                    .latest()
+                    ?.genres
+                    .orEmpty()
+            }
         }
-        val genres = session.genres
         val browsed = remember(libraries, genres) {
-            libraries.map { BrowsedLibrary(it, genres[it.id].orEmpty().take(GENRE_LIMIT)) }
+            libraries.map { BrowsedLibrary(it, genres.getValue(it.id).take(GENRE_LIMIT)) }
         }
         var recentSearches by remember { mutableStateOf(client.recentSearches.read()) }
 
@@ -155,24 +160,6 @@ class SearchScreenPresenter(
             message = changes.message,
             onMessageShown = { changes.message = null },
         )
-    }
-
-    /** The search works without them, those that are missing are asked for the next time. */
-    private suspend fun loadGenres(
-        session: SearchSession,
-        libraries: List<Library>,
-    ) {
-        libraries
-            .filter { it.id !in session.genres }
-            .forEach { library ->
-                try {
-                    session.genres += library.id to client.library.getLibraryFilters(library.id).genres
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Throwable) {
-                    return@forEach
-                }
-            }
     }
 
     private suspend fun search(

@@ -31,7 +31,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
 import anystream.models.Library
-import anystream.models.LibraryFilters
 import anystream.models.LibraryId
 import anystream.models.LibraryQuery
 import anystream.models.MediaItem
@@ -48,6 +47,7 @@ import anystream.models.toMediaItems
 import anystream.presentation.collection.canEditCollections
 import anystream.presentation.core.LastLoaded
 import anystream.presentation.core.Presenter
+import anystream.presentation.core.latest
 import anystream.presentation.home.rememberHomePin
 import anystream.presentation.home.rememberRandomPlayer
 import anystream.presentation.media.CardFactory
@@ -166,7 +166,9 @@ class LibraryScreenPresenter(
         // One at a time, a page has to continue the items it is added to.
         val requests = remember { Mutex() }
         var content by remember { mutableStateOf(lastLoaded.content as? Content) }
-        var filters by remember { mutableStateOf(lastLoaded.filters) }
+        // The titles don't wait for them. Older servers don't have them.
+        val filterRequest = if (library.mediaKind == MediaKind.MUSIC) null else client.library.filters(library.id)
+        val filters = filterRequest?.latest()
         var isUpToDate by remember { mutableStateOf(false) }
         var message by remember { mutableStateOf<String?>(null) }
         val randomPlayer = rememberRandomPlayer(client.library, onPlay, onMessage = { message = it })
@@ -205,11 +207,8 @@ class LibraryScreenPresenter(
                 isRefreshing = false
             }
         }
-        // The titles don't wait for them.
-        LaunchedEffect(refetchTick, changes.settledRevision) { loadFilters(library)?.let { filters = it } }
         SideEffect {
             lastLoaded.content = content
-            lastLoaded.filters = filters
             content?.let { session.itemCount = it.page.items.size }
         }
 
@@ -292,6 +291,7 @@ class LibraryScreenPresenter(
             onRefresh = {
                 isRefreshing = true
                 refetchTick += 1
+                filterRequest?.invalidate()
             },
             onChange = changes::submit,
             onSaveAsCollection = if (canEditCollections && filters?.hasCollections == true && query.filterCount > 0) {
@@ -303,18 +303,6 @@ class LibraryScreenPresenter(
             message = message ?: changes.message,
             onMessageShown = { if (message != null) message = null else changes.message = null },
         )
-    }
-
-    /** Older servers don't have them. */
-    private suspend fun loadFilters(library: Library): LibraryFilters? {
-        if (library.mediaKind == MediaKind.MUSIC) return null
-        return try {
-            client.library.getLibraryFilters(library.id)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Throwable) {
-            null
-        }
     }
 
     private suspend fun loadPage(

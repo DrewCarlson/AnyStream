@@ -20,6 +20,7 @@ package anystream
 import anystream.config.AnyStreamConfig
 import anystream.db.MetadataDao
 import anystream.db.SettingsDao
+import anystream.db.TitleChanges
 import anystream.db.UserDao
 import anystream.db.converter.JooqConverterProvider
 import anystream.db.createDataSource
@@ -81,6 +82,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asExecutor
 import org.jooq.DSLContext
+import org.jooq.ExecuteListenerProvider
 import org.jooq.ExecutorProvider
 import org.jooq.SQLDialect
 import org.jooq.impl.DSL
@@ -252,12 +254,16 @@ interface ServerGraph {
 
     @SingleIn(ServerScope::class)
     @Provides
-    fun provideDb(dataSource: DataSource): DSLContext {
+    fun provideDb(
+        dataSource: DataSource,
+        titleChanges: TitleChanges,
+    ): DSLContext {
         val dbConfig = DefaultConfiguration().apply {
             setDataSource(dataSource)
             setSQLDialect(SQLDialect.SQLITE)
             set(JooqConverterProvider())
             set(ExecutorProvider { Dispatchers.IO.asExecutor() })
+            set(ExecuteListenerProvider { titleChanges })
         }
         return DSL.using(dbConfig)
     }

@@ -128,7 +128,7 @@ class LibraryApiClientTest :
             val library = LibraryApiClient(core, sessionDataStoreOf())
 
             val query = LibraryQuery(isStarted = true, isHdr = true, audioLanguage = "eng")
-            library.getLetters(LibraryId("movies"), query) shouldBe mapOf("#" to 0, "T" to 12)
+            library.letters(LibraryId("movies"), query).get() shouldBe mapOf("#" to 0, "T" to 12)
             val url = engine.requestHistory.single().url
             url.encodedPath shouldBe "/api/library/movies/letters"
             listOf("sort", "isStarted", "isHdr", "audioLanguage", "watched").map { url.parameters[it] } shouldBe
@@ -183,7 +183,8 @@ class LibraryApiClientTest :
             val library = LibraryApiClient(core, dataStore)
 
             withTimeout(5.seconds) { library.libraries.first { newLibrary in it } }
-            json.decodeFromString<List<Library>>(dataStore.read("libraries")!!) shouldBe listOf(moviesLibrary, newLibrary)
+            dataStore.read("libraries") shouldBe null
+            core.cache.request<List<Library>>("/api/library", isStored = true).get() shouldBe listOf(moviesLibrary, newLibrary)
         }
 
         test("the stored library list is used when the server cannot be reached") {
@@ -196,7 +197,6 @@ class LibraryApiClientTest :
 
             withTimeout(5.seconds) { runCatching { library.getLibraries() } }
             library.libraries.value shouldBe listOf(moviesLibrary)
-            json.decodeFromString<List<Library>>(dataStore.read("libraries")!!) shouldBe listOf(moviesLibrary)
         }
     })
 

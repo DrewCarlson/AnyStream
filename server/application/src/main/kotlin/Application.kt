@@ -302,6 +302,7 @@ fun Application.module(serverGraph: ServerGraph) {
         allowNonSimpleContentTypes = true
         allowHeaders { true }
         exposeHeader(UserSession.KEY)
+        exposeHeader(HttpHeaders.ETag)
         anyHost()
     }
 

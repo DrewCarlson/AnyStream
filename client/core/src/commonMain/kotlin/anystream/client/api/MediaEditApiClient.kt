@@ -45,11 +45,13 @@ class MediaEditApiClient(
         id: MetadataId,
         changes: Map<MediaField, String?>,
     ) {
-        core.http
-            .patch("/api/media/$id/edit") {
-                contentType(ContentType.Application.Json)
-                setBody(MediaEditBody(changes))
-            }.orThrow()
+        core.cache.changing("$LIBRARIES_PATH/", COLLECTIONS_PATH) {
+            core.http
+                .patch("/api/media/$id/edit") {
+                    contentType(ContentType.Application.Json)
+                    setBody(MediaEditBody(changes))
+                }.orThrow()
+        }
     }
 
     suspend fun findImages(id: MetadataId): ImageOptionsResponse = core.http.get("/api/media/$id/images").bodyOrThrow()

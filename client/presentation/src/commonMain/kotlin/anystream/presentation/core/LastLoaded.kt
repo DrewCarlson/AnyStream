@@ -17,15 +17,11 @@
  */
 package anystream.presentation.core
 
-import anystream.models.LibraryFilters
 import anystream.presentation.library.LibrarySession
 
 /** What a screen has loaded, so that returning to it starts from there instead of a spinner. */
 class LastLoaded {
     internal var content: Any? = null
-
-    /** Of a library, they are loaded on their own. */
-    internal var filters: LibraryFilters? = null
 
     /** Of a library that was opened with a genre. What the user chooses there is only for this page. */
     internal var librarySession: LibrarySession? = null

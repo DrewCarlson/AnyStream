@@ -72,88 +72,90 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlin.time.Duration.Companion.seconds
 
-private const val LIBRARIES_KEY = "libraries"
-
-/** The id of the user who can see the stored libraries. */
-private const val LIBRARIES_USER_KEY = "libraries_user"
+/** Where older versions stored the libraries. */
+private const val FORMER_LIBRARIES_KEY = "libraries"
+private const val FORMER_LIBRARIES_USER_KEY = "libraries_user"
 
 class LibraryApiClient(
     private val core: AnyStreamApiCore,
     private val dataStore: SessionDataStore,
 ) {
-    private val librariesState = MutableStateFlow<List<Library>>(emptyList())
+    private val librariesRequest = core.cache.request<List<Library>>(LIBRARIES_PATH, isStored = true).also(::takeFormerLibraries)
+    private val librariesState = MutableStateFlow(librariesRequest.value.orEmpty())
 
     /** Starts from the stored list and is replaced by every successful [getLibraries]. */
     val libraries: StateFlow<List<Library>> = librariesState.asStateFlow()
 
+    /** The rows of the home screen. */
+    val home: CachedRequest<HomeResponse> = core.cache.request(HOME_PATH, isStored = true)
+
+    /** All rows of the home screen in the order of the user, also hidden ones. */
+    val homeLayout: CachedRequest<HomeLayout> = core.cache.request("$HOME_PATH/layout", isStored = true)
+
     init {
+        core.scope.launch { librariesRequest.values.collect { showLibraries() } }
         core.scope.launch {
-            core.sessionManager.userFlow.map { it?.id }.distinctUntilChanged().collectLatest { userId ->
-                val storedUserId = dataStore.read(LIBRARIES_USER_KEY)
-                // Older versions didn't store the user, who is still the same then.
-                if (userId == null || (storedUserId != null && storedUserId != userId.value)) {
-                    dataStore.remove(LIBRARIES_KEY)
-                    librariesState.value = emptyList()
-                }
-                if (userId == null) {
-                    dataStore.remove(LIBRARIES_USER_KEY)
-                } else {
-                    dataStore.write(LIBRARIES_USER_KEY, userId.value)
-                    loadLibraries()
-                }
-            }
+            librariesRequest.onOutdated { if (core.sessionManager.fetchUser() != null) loadLibraries() }
         }
     }
 
+    private fun takeFormerLibraries(request: CachedRequest<List<Library>>) {
+        val text = dataStore.read(FORMER_LIBRARIES_KEY) ?: return
+        val userId = core.sessionManager
+            .fetchUser()
+            ?.id
+            ?.value
+        val storedUserId = dataStore.read(FORMER_LIBRARIES_USER_KEY)
+        if (userId != null && (storedUserId == null || storedUserId == userId)) {
+            runCatching { json.decodeFromString<List<Library>>(text) }.onSuccess(request::seed)
+        }
+        dataStore.remove(FORMER_LIBRARIES_KEY)
+        dataStore.remove(FORMER_LIBRARIES_USER_KEY)
+    }
+
+    /** Several threads can do it, the last one to finish shows what is current then. */
+    private fun showLibraries() {
+        do {
+            val shown = librariesRequest.value.orEmpty()
+            librariesState.value = shown
+        } while (librariesRequest.value.orEmpty() != shown)
+    }
+
     private suspend fun loadLibraries() {
-        val cached = readCachedLibraries()
-        if (cached != null) librariesState.value = cached
         var attempt = 0
         while (true) {
             try {
-                getLibraries()
+                librariesRequest.get()
                 return
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Throwable) {
-                if (cached != null) return
+                if (librariesRequest.value != null) return
                 delay((2.seconds * attempt++).coerceAtMost(15.seconds))
             }
         }
     }
 
-    private fun readCachedLibraries(): List<Library>? =
-        try {
-            dataStore.read(LIBRARIES_KEY)?.run(json::decodeFromString)
-        } catch (_: Throwable) {
-            dataStore.remove(LIBRARIES_KEY)
-            null
-        }
-
-    suspend fun getHomeData(): HomeResponse = core.http.get("/api/home").bodyOrThrow()
-
-    /** All rows of the home screen in the order of the user, also hidden ones. */
-    suspend fun getHomeLayout(): List<HomeRow> =
-        core.http
-            .get("/api/home/layout")
-            .bodyOrThrow<HomeLayout>()
-            .rows
+    /** As it is now, so also after what the user has just changed. */
+    suspend fun getHomeData(): HomeResponse {
+        home.invalidate()
+        return home.refresh()
+    }
 
     /** Orders and hides rows, see [setPinned] to add or remove them. */
     suspend fun saveHomeLayout(rows: List<HomeRow>) {
-        core.http
-            .put("/api/home/layout") {
-                contentType(ContentType.Application.Json)
-                setBody(HomeLayout(rows))
-            }.orThrow()
+        core.cache.changing(HOME_PATH) {
+            core.http
+                .put("$HOME_PATH/layout") {
+                    contentType(ContentType.Application.Json)
+                    setBody(HomeLayout(rows))
+                }.orThrow()
+        }
     }
 
     /** Adds a collection, playlist or library to the home screen or removes it. The server refuses more than [PinnedRowId.MAX_COUNT]. */
@@ -162,7 +164,7 @@ class LibraryApiClient(
         isPinned: Boolean,
     ) {
         val path = "/api/home/rows/$id"
-        (if (isPinned) core.http.put(path) else core.http.delete(path)).orThrow()
+        core.cache.changing(HOME_PATH) { (if (isPinned) core.http.put(path) else core.http.delete(path)).orThrow() }
     }
 
     /** An unwatched title that matches the filters of [query], in one library or in all of them. */
@@ -231,14 +233,17 @@ class LibraryApiClient(
         parameter("audioLanguage", query.audioLanguage)
     }
 
-    suspend fun getLibraryFilters(libraryId: LibraryId): LibraryFilters =
-        core.http.get("/api/library/${libraryId.value}/filters").bodyOrThrow()
+    fun filters(libraryId: LibraryId): CachedRequest<LibraryFilters> =
+        core.cache.request("$LIBRARIES_PATH/${libraryId.value}/filters", isStored = true)
 
     /** Where each letter starts among the titles that [query] lists, empty when they aren't sorted by title. */
-    suspend fun getLetters(
+    fun letters(
         libraryId: LibraryId,
         query: LibraryQuery,
-    ): Map<String, Int> = core.http.get("/api/library/${libraryId.value}/letters") { query(query) }.bodyOrThrow()
+    ): CachedRequest<Map<String, Int>> {
+        val path = "$LIBRARIES_PATH/${libraryId.value}/letters"
+        return core.cache.request(path, key = "$path?$query") { query(query) }
+    }
 
     suspend fun getPerson(personId: TagId): PersonResponse = core.http.get("/api/people/${personId.value}").bodyOrThrow()
 
@@ -296,26 +301,19 @@ class LibraryApiClient(
         (if (isInWatchlist) core.http.put(path) else core.http.delete(path)).orThrow()
     }
 
-    suspend fun getLibraries(): List<Library> {
-        val userId = core.sessionManager.fetchUser()?.id
-        val newList: List<Library> = core.http.get("/api/library").bodyOrThrow()
-        // The user may have logged out or switched to another one while the request was running.
-        if (userId != null && core.sessionManager.fetchUser()?.id == userId) {
-            dataStore.write(LIBRARIES_KEY, json.encodeToString(newList))
-            librariesState.value = newList
-        }
-        return newList
-    }
+    suspend fun getLibraries(): List<Library> = librariesRequest.refresh().also { showLibraries() }
 
     suspend fun addLibraryFolder(
         libraryId: LibraryId,
         path: String,
     ): CommandAcceptance {
-        return core.http
-            .put("/api/library/${libraryId.value}") {
-                contentType(ContentType.Application.Json)
-                setBody(AddLibraryFolderRequest(path))
-            }.bodyOrThrow()
+        return core.cache.changing(LIBRARIES_PATH) {
+            core.http
+                .put("/api/library/${libraryId.value}") {
+                    contentType(ContentType.Application.Json)
+                    setBody(AddLibraryFolderRequest(path))
+                }.bodyOrThrow()
+        }
     }
 
     suspend fun removeMediaLink(mediaLinkId: MediaLinkId) {
@@ -326,7 +324,7 @@ class LibraryApiClient(
         core.http.get("/api/library/${libraryId.value}/directories").bodyOrThrow()
 
     suspend fun removeDirectory(directoryId: DirectoryId): CommandAcceptance {
-        return core.http.delete("/api/library/directory/${directoryId.value}").bodyOrThrow()
+        return core.cache.changing(LIBRARIES_PATH) { core.http.delete("/api/library/directory/${directoryId.value}").bodyOrThrow() }
     }
 
     suspend fun scanDirectory(directoryId: DirectoryId): CommandAcceptance {

@@ -260,7 +260,11 @@ internal fun <T> CoverPage(
         ) {
             LazyColumn(
                 state = listState,
-                modifier = Modifier.contentWidth().fadesIn(hadSkeleton).focusRequester(list).scrollsToEnds(listState),
+                modifier = Modifier
+                    .contentWidth()
+                    .fadesIn(hadSkeleton)
+                    .focusRequester(list)
+                    .scrollsToEnds(listState),
                 contentPadding = PaddingValues(top = titleBarHeight, bottom = Space.l + navigationBarHeight()),
             ) { content(it) }
         }

@@ -32,6 +32,7 @@ import anystream.models.api.MovePlaylistItemBody
 import anystream.models.api.PlaylistBody
 import anystream.service.PlaylistNotifier
 import anystream.util.contentAccess
+import anystream.util.respondTagged
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -62,7 +63,7 @@ class PlaylistRoutes(
         parent.route("/playlists") {
             authenticate {
                 withAnyPermission(Permission.ViewCollection) {
-                    get { call.respond(playlistDao.findAll(userId(), contentAccess(userAccessDao))) }
+                    get { respondTagged(playlistDao.findAll(userId(), contentAccess(userAccessDao))) }
                     post { createPlaylist() }
                     route("/{playlistId}") {
                         get { getPlaylist() }

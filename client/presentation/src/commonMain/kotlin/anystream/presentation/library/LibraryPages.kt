@@ -34,6 +34,7 @@ import anystream.models.LibraryId
 import anystream.models.LibraryQuery
 import anystream.models.api.Notification
 import anystream.presentation.core.LastLoaded
+import anystream.presentation.core.latest
 import anystream.presentation.music.REFETCH_DEBOUNCE
 import io.ktor.client.call.NoTransformationFoundException
 import kotlinx.coroutines.CancellationException
@@ -146,7 +147,9 @@ private fun <S, T> AnyStreamClient.loadPages(
 
     @Suppress("UNCHECKED_CAST")
     var content by remember { mutableStateOf(lastLoaded.content as? PagesContent<S, T>) }
-    var filters by remember { mutableStateOf(lastLoaded.filters) }
+    // The items don't wait for them.
+    val filterRequest = library.filters(libraryId)
+    val filters = filterRequest.latest()
     var isUpToDate by remember { mutableStateOf(false) }
     var hasFailed by remember { mutableStateOf(false) }
     var isRefreshing by remember { mutableStateOf(false) }
@@ -194,11 +197,8 @@ private fun <S, T> AnyStreamClient.loadPages(
             isRefreshing = false
         }
     }
-    // The items don't wait for them.
-    LaunchedEffect(version) { loadFilters(libraryId)?.let { filters = it } }
     SideEffect {
         lastLoaded.content = content
-        lastLoaded.filters = filters
         content?.let { session.itemCount = it.page.items.size }
     }
 
@@ -246,18 +246,9 @@ private fun <S, T> AnyStreamClient.loadPages(
         onRefresh = {
             isRefreshing = true
             refetchTick += 1
+            filterRequest.invalidate()
         },
         message = message,
         onMessageShown = { message = null },
     )
 }
-
-/** The library can be shown without them. */
-private suspend fun AnyStreamClient.loadFilters(libraryId: LibraryId): LibraryFilters? =
-    try {
-        library.getLibraryFilters(libraryId)
-    } catch (e: CancellationException) {
-        throw e
-    } catch (_: Throwable) {
-        null
-    }

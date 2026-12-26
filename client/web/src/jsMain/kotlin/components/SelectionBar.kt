@@ -25,6 +25,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import anystream.LocalAnyStreamClient
+import anystream.client.api.CachedRequest
 import anystream.models.CollectionType
 import anystream.models.MetadataId
 import anystream.models.Permission
@@ -135,7 +136,8 @@ internal fun SelectionBar(
             title = "Add to playlist",
             newLabel = "New playlist",
             failure = "Couldn't load your playlists.",
-            load = { client.playlists.list().filter { it.canEdit } },
+            request = client.playlists.all,
+            isOffered = { it.canEdit },
             nameOf = { it.name },
             detailOf = { it.detail },
             onSelect = { addTo(BulkAction.ADD_TO_PLAYLIST, it.name) { it.id.value } },
@@ -153,7 +155,7 @@ internal fun SelectionBar(
             title = "Add to collection",
             newLabel = "New collection",
             failure = "Couldn't load your collections.",
-            load = { client.collections.list(type = CollectionType.CUSTOM) },
+            request = client.collections.list(type = CollectionType.CUSTOM),
             nameOf = { it.name },
             detailOf = { it.sizeLabel },
             onSelect = { addTo(BulkAction.ADD_TO_COLLECTION, it.name) { it.id.value } },
@@ -176,26 +178,27 @@ private fun <T> TargetPicker(
     title: String,
     newLabel: String,
     failure: String,
-    load: suspend () -> List<T>,
+    request: CachedRequest<List<T>>,
     nameOf: (T) -> String,
     detailOf: (T) -> String,
     onSelect: (T) -> Unit,
     onCreate: (name: String) -> Unit,
     onDismiss: () -> Unit,
+    isOffered: (T) -> Boolean = { true },
 ) {
-    val lists by produceState<Result<List<T>>?>(null) {
+    val lists by produceState(request.value?.let { Result.success(it) }) {
         value = try {
-            Result.success(load())
+            Result.success(request.get())
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
-            Result.failure(e)
+            value?.takeIf { it.isSuccess } ?: Result.failure(e)
         }
     }
     ListPicker(
         title = title,
         newLabel = newLabel,
-        lists = lists?.getOrNull(),
+        lists = lists?.getOrNull()?.filter(isOffered),
         failure = failure.takeIf { lists?.isFailure == true },
         onSelect = {
             onDismiss()

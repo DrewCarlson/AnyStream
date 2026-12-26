@@ -27,6 +27,7 @@ import anystream.models.api.CollectionBody
 import anystream.models.api.CollectionFilter
 import anystream.models.api.Notification
 import anystream.playerMediaLinkId
+import anystream.presentation.core.latest
 import anystream.presentation.library.countLabel
 import anystream.routing.Routes
 import anystream.state.LibraryTitles
@@ -159,10 +160,10 @@ private fun LibraryContent(
             .debounce(REFETCH_DEBOUNCE_MS)
             .collect { titles.refresh() }
     }
-    // Null until they are loaded. Older servers have no filters and ignore the order.
-    val filters by produceState<Result<LibraryFilters>?>(null, library.id) {
-        value = runCatching { client.library.getLibraryFilters(library.id) }
-    }
+    val filterRequest = client.library.filters(library.id)
+    val filters = filterRequest.latest()
+    // Older servers have no filters and ignore the order.
+    val hasNoFilters by produceState(false, filterRequest) { value = runCatching { filterRequest.get() }.isFailure }
     val total = titles.total
 
     fun setQuery(newQuery: LibraryQuery) {
@@ -175,7 +176,7 @@ private fun LibraryContent(
         return
     }
     Div({ classes("as-library") }) {
-        LibraryHeader(library, total, query, filters, ::setQuery)
+        LibraryHeader(library, total, query, filters, isSupported = filters != null || !hasNoFilters, ::setQuery)
         when {
             total == null && titles.hasFailed -> ErrorState("Couldn't load this library", onRetry = refresh)
             total == 0 -> NoMatches { setQuery(query.withoutFilters()) }
@@ -270,18 +271,18 @@ private fun CardGridSkeleton(isSquare: Boolean) {
     }) { repeat(40) { PosterCardSkeleton(isSquare = isSquare) } }
 }
 
-/** @param filters null until they are loaded. */
+/** @param isSupported whether the server can order and filter the library. */
 @Composable
 private fun LibraryHeader(
     library: Library,
     total: Int?,
     query: LibraryQuery,
-    filters: Result<LibraryFilters>?,
+    filters: LibraryFilters?,
+    isSupported: Boolean,
     onQueryChange: (LibraryQuery) -> Unit,
 ) {
     val randomPlayer = rememberWebRandomPlayer()
-    val isSupported = filters?.isFailure != true
-    val choices = filters?.getOrNull() ?: LibraryFilters()
+    val choices = filters ?: LibraryFilters()
     val count = total?.let(library::countLabel)
     PageHeader(library.name, count.orEmpty()) {
         if (choices.hasCollections) {

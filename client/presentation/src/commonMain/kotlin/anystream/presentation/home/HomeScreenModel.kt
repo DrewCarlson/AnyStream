@@ -49,6 +49,8 @@ sealed interface HomeScreenModel : ScreenModel {
         val rows: List<HomeRow> = emptyList(),
         val discovery: List<DiscoveryRow> = emptyList(),
         val isRefreshing: Boolean = false,
+        /** It was stored before, the current one is already loading. */
+        val isStored: Boolean = false,
         val onRefresh: () -> Unit = {},
         val onChange: (MediaCardAction.Change) -> Unit = {},
         /** Something that failed and was undone, or that was removed. */

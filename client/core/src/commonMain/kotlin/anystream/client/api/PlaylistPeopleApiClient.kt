@@ -42,7 +42,7 @@ class PlaylistPeopleApiClient(
         id: UserListId,
         userId: UserId,
         right: PlaylistRight?,
-    ) {
+    ) = core.cache.changing(PLAYLISTS_PATH, MUSIC_PLAYLISTS_PATH) {
         if (right == null) {
             core.http.delete("${path(id)}/$userId").orThrow()
         } else {
@@ -59,11 +59,13 @@ class PlaylistPeopleApiClient(
         id: UserListId,
         username: String,
     ) {
-        core.http
-            .post(path(id)) {
-                contentType(ContentType.Application.Json)
-                setBody(PlaylistInviteBody(username))
-            }.orThrow()
+        core.cache.changing(PLAYLISTS_PATH, MUSIC_PLAYLISTS_PATH) {
+            core.http
+                .post(path(id)) {
+                    contentType(ContentType.Application.Json)
+                    setBody(PlaylistInviteBody(username))
+                }.orThrow()
+        }
     }
 
     /** The playlist of somebody else isn't shared with the current user anymore. */

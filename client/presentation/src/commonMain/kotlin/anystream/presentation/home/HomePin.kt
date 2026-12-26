@@ -26,6 +26,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClientException
 import anystream.client.api.LibraryApiClient
+import anystream.models.api.HomeLayout
 import anystream.models.api.PinnedRowId
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CancellationException
@@ -54,14 +55,19 @@ fun rememberHomePin(
     onFailure: (message: String) -> Unit,
 ): HomePin? {
     val scope = rememberCoroutineScope()
-    var isPinned by remember(id) { mutableStateOf<Boolean?>(null) }
+    var isPinned by remember(id) { mutableStateOf(library.homeLayout.value?.shows(id)) }
     // What the server has.
-    var saved by remember(id) { mutableStateOf<Boolean?>(null) }
+    var saved by remember(id) { mutableStateOf(isPinned) }
     val saving = remember(id) { Mutex() }
     LaunchedEffect(id) {
         try {
-            saved = library.getHomeLayout().any { it.id == id.toString() && !it.isHidden }
-            isPinned = saved
+            val known = saved
+            val current = library.homeLayout.get().shows(id)
+            // The user may have changed it meanwhile.
+            if (saved == known && isPinned == known) {
+                saved = current
+                isPinned = current
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (_: Throwable) {
@@ -87,6 +93,8 @@ fun rememberHomePin(
     }
     return isPinned?.let { HomePin(it, ::change) }
 }
+
+private fun HomeLayout.shows(id: PinnedRowId): Boolean = rows.any { it.id == id.toString() && !it.isHidden }
 
 private fun Throwable.pinFailure(): String =
     if ((this as? AnyStreamClientException)?.response?.status == HttpStatusCode.Conflict) {

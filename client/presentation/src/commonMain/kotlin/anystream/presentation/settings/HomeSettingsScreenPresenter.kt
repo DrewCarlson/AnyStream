@@ -59,7 +59,12 @@ class HomeSettingsScreenPresenter(
     private fun produceRows(onRetry: () -> Unit): HomeSettingsScreenModel {
         val scope = rememberCoroutineScope()
         val saving = remember { Mutex() }
-        var saved by remember { mutableStateOf<List<HomeRow>?>(null) }
+        var saved by remember {
+            mutableStateOf(
+                client.library.homeLayout.value
+                    ?.rows,
+            )
+        }
         // Shown at once, until it is saved or failed.
         var changed by remember { mutableStateOf<List<HomeRow>?>(null) }
         var failure by remember { mutableStateOf<HomeSettingsScreenModel.LoadingFailed?>(null) }
@@ -67,7 +72,12 @@ class HomeSettingsScreenPresenter(
 
         LaunchedEffect(Unit) {
             try {
-                saved = client.library.getHomeLayout()
+                val known = saved
+                val rows = client.library.homeLayout
+                    .get()
+                    .rows
+                // The user may have changed them meanwhile.
+                if (saved === known) saved = rows
             } catch (e: CancellationException) {
                 throw e
             } catch (_: NoTransformationFoundException) {

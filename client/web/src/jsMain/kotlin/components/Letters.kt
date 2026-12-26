@@ -18,13 +18,13 @@
 package anystream.components
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.produceState
+import androidx.compose.runtime.LaunchedEffect
 import anystream.LocalAnyStreamClient
 import anystream.models.LibraryId
 import anystream.models.LibraryQuery
 import anystream.models.LibrarySort
 import anystream.models.MIN_LETTER_TITLES
+import anystream.presentation.core.latest
 import anystream.state.LibraryTitles
 import org.jetbrains.compose.web.dom.Button
 import org.jetbrains.compose.web.dom.Div
@@ -45,14 +45,10 @@ internal fun WithLetters(
 ) {
     val client = LocalAnyStreamClient.current
     val isUseful = query?.sort == LibrarySort.TITLE && (titles.total ?: 0) >= MIN_LETTER_TITLES
-    val letters by produceState(emptyMap<String, Int>(), libraryId, query, titles.loads, isUseful) {
-        // Older servers don't have them.
-        value = if (query != null && isUseful) {
-            runCatching { client.library.getLetters(libraryId, query) }.getOrDefault(emptyMap())
-        } else {
-            emptyMap()
-        }
-    }
+    val request = if (query != null && isUseful) client.library.letters(libraryId, query) else null
+    // Older servers don't have them.
+    LaunchedEffect(request, titles.loads) { runCatching { request?.refresh() } }
+    val letters = request?.latest().orEmpty()
     Div({ classes("as-letter-grid") }) {
         grid()
         if (letters.size > 1) Letters(letters) { titles.jumpTarget = it }

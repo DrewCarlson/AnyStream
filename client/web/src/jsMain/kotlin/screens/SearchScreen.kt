@@ -45,7 +45,6 @@ import anystream.components.media.PersonCard
 import anystream.components.media.count
 import anystream.components.rememberContextMenuState
 import anystream.components.searchUrl
-import anystream.models.Genre
 import anystream.models.ImageType
 import anystream.models.Library
 import anystream.models.LibraryQuery
@@ -54,6 +53,7 @@ import anystream.models.MetadataId
 import anystream.models.api.SearchResponse
 import anystream.music.LocalMusicPlayer
 import anystream.playerMediaLinkId
+import anystream.presentation.core.latest
 import anystream.state.PlaybackEndEffect
 import anystream.state.rememberWatchStates
 import anystream.util.RecentSearches
@@ -219,10 +219,12 @@ private fun SearchStart(
 @Composable
 private fun LibraryGenres(library: Library) {
     val client = LocalAnyStreamClient.current
-    val genres by produceState(emptyList<Genre>(), library.id) {
-        // The search works without them.
-        value = runCatching { client.library.getLibraryFilters(library.id).genres }.getOrDefault(emptyList())
-    }
+    // The search works without them.
+    val genres = client.library
+        .filters(library.id)
+        .latest()
+        ?.genres
+        .orEmpty()
     if (genres.isEmpty()) return
     SectionHeader("${library.name} by genre")
     Chips("${library.name} by genre") {
