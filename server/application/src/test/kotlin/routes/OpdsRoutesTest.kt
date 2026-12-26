@@ -18,9 +18,12 @@
 package anystream.routes
 
 import anystream.books.BookReader
+import anystream.books.ConvertedBooks
 import anystream.data.UserSession
 import anystream.db.ApiKeyDao
 import anystream.db.BookDao
+import anystream.db.BookFileDao
+import anystream.db.BookInfo
 import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
 import anystream.db.MetadataDao
@@ -32,8 +35,10 @@ import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
 import anystream.metadata.core.ImageScaler
 import anystream.metadata.core.MetadataImageStore
+import anystream.metadata.testing.mobi6Records
 import anystream.metadata.testing.testPicture
 import anystream.metadata.testing.writeArchive
+import anystream.metadata.testing.writeMobi
 import anystream.models.ContentAccess
 import anystream.models.MediaKind
 import anystream.models.MetadataId
@@ -107,7 +112,7 @@ class OpdsRoutesTest :
                     bookDao,
                     mediaLinkDao,
                     UserAccessDao(db),
-                    BookReader(),
+                    BookReader(ConvertedBooks(folder.resolve("data"))),
                     MetadataImageStore(folder.resolve("data"), db),
                     ImageScaler(),
                     FileSystems.getDefault(),
@@ -254,6 +259,24 @@ class OpdsRoutesTest :
                     client.get(page.replace("{pageNumber}", it)).status shouldBe HttpStatusCode.NotFound
                 }
                 client.get("/opds/books/comic/cover").status shouldBe HttpStatusCode.NotFound
+            }
+        }
+
+        test("the original of a MOBI file is downloaded") {
+            opdsTest { client ->
+                library.addBook("book")
+                val file = writeMobi(folder.resolve("The Book.mobi"), mobi6Records("<p>Text</p><script>alert()</script>"))
+                useFile("book", file)
+                val books = BookDao(db, MetadataDao(db), TagsDao(db), MediaLinkDao(db))
+                val fileId = books.findFiles(MetadataId("book"), ContentAccess.All).single().mediaLinkId
+                BookFileDao(db).save(fileId, BookInfo(BookFormat.EPUB, "book", isConverted = true))
+
+                val feed = client.feed("/opds/new")
+                val link = feed.entry.elements("link").single { it.getAttribute("rel") == ACQUISITION }
+                link.getAttribute("type") shouldBe "application/x-mobipocket-ebook"
+                val download = client.get(link.getAttribute("href"))
+                download.contentType() shouldBe ContentType("application", "x-mobipocket-ebook")
+                download.bodyAsBytes() shouldBe file.toFile().readBytes()
             }
         }
 

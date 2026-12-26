@@ -290,6 +290,7 @@ fun Application.module(serverGraph: ServerGraph) {
             ContentType.Application.OctetStream,
             ContentType.Application.Pdf,
             ContentType("application", "epub+zip"),
+            ContentType("application", "x-mobipocket-ebook"),
             ContentType("application", "vnd.comicbook+zip"),
             ContentType.Image.JPEG,
             ContentType.Image.PNG,

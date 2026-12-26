@@ -19,7 +19,7 @@ package anystream.models
 
 import kotlinx.serialization.Serializable
 
-/** What a user thinks of a movie or show, also the body to change it. */
+/** What a user thinks of a movie, show or book, also the body to change it. */
 @Serializable
 data class PersonalRating(
     /** From 1 to [MAX], null for none. */

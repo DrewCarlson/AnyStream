@@ -46,6 +46,14 @@ class ActivityTextTest :
             ProblemCode.NO_MATCH.filesLabel(1) shouldBe "1 file not matched"
         }
 
+        test("the types of files that were left out are named, the most frequent ones first") {
+            skippedFilesLabel(emptyMap()) shouldBe null
+            skippedFilesLabel(mapOf("zip" to 1)) shouldBe "1 file with an unsupported type: zip"
+            skippedFilesLabel(mapOf("mobi" to 4, "zip" to 14)) shouldBe "18 files with unsupported types: zip, mobi"
+            skippedFilesLabel(mapOf("a" to 1, "b" to 1, "c" to 1, "d" to 1, "e" to 2, "f" to 1)) shouldBe
+                "7 files with unsupported types: e, a, b, c and 2 more"
+        }
+
         test("a retry is only announced with its time, as chosen titles aren't tried again automatically") {
             ("automatically" in ProblemCode.PROVIDER_UNAVAILABLE.text().explanation) shouldBe false
         }

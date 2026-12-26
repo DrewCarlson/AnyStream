@@ -23,7 +23,6 @@ import anystream.db.BookInfo
 import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
 import anystream.db.MediaLinkMetadataUpdate
-import anystream.db.MusicFileDao
 import anystream.di.ServerScope
 import anystream.media.BOOK_EXTENSIONS
 import anystream.metadata.core.MetadataImageStore
@@ -69,7 +68,6 @@ sealed interface BookFileResult {
 @Inject
 class BookLibrary(
     private val dao: BookFileDao,
-    private val genres: MusicFileDao,
     private val mediaLinkDao: MediaLinkDao,
     private val libraryDao: LibraryDao,
     private val reader: BookReader,
@@ -152,9 +150,11 @@ class BookLibrary(
                 year = best.year ?: other.year,
                 genres = best.genres.ifEmpty { other.genres },
                 description = best.description.ifEmpty { other.description },
+                isbn = best.isbn ?: other.isbn,
+                publisher = best.publisher ?: other.publisher,
+                language = best.language ?: other.language,
             )
         }
-        genres.setGenres(bookId, info.genres)
         dao.update(bookId, keyOf(infos.first(), libraryId), info)
     }
 

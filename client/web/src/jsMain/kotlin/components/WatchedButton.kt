@@ -19,6 +19,7 @@ package anystream.components
 
 import androidx.compose.runtime.Composable
 import anystream.models.UserMediaState
+import anystream.state.WatchWording
 
 /**
  * Marks something right away, and asks how when both are possible because it was started.
@@ -35,7 +36,7 @@ internal fun WatchedButton(
     val icon = if (isWatched) "bi-check-circle-fill" else "bi-check-circle"
     val mark = if (name == null) "Mark" else "Mark $name"
     if (state?.canMarkWatched == true && state.canMarkUnwatched) {
-        OverflowMenu(listOf(watchedItems(state, onWatchedChange)), "$mark as watched or unwatched", icon, isActive = isWatched)
+        OverflowMenu(listOf(watchedItems(state, onWatchedChange = onWatchedChange)), "$mark as watched or unwatched", icon, isActive = isWatched)
         return
     }
     IconButton(
@@ -48,9 +49,10 @@ internal fun WatchedButton(
 /** Only what is possible, both for what was started. */
 internal fun watchedItems(
     state: UserMediaState,
+    wording: WatchWording = WatchWording.TITLES,
     onWatchedChange: (Boolean) -> Unit,
 ): List<ContextMenuItem> =
     listOfNotNull(
-        ContextMenuItem.action("Mark as watched", icon = "bi-check-circle") { onWatchedChange(true) }.takeIf { state.canMarkWatched },
-        ContextMenuItem.action("Mark as unwatched", icon = "bi-circle") { onWatchedChange(false) }.takeIf { state.canMarkUnwatched },
+        ContextMenuItem.action("Mark as ${wording.watched}", icon = "bi-check-circle") { onWatchedChange(true) }.takeIf { state.canMarkWatched },
+        ContextMenuItem.action("Mark as ${wording.unwatched}", icon = "bi-circle") { onWatchedChange(false) }.takeIf { state.canMarkUnwatched },
     )

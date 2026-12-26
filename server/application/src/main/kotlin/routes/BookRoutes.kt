@@ -37,6 +37,7 @@ import anystream.models.api.ReaderStyle
 import anystream.models.api.SaveReadingProgress
 import anystream.service.book.BookSession
 import anystream.service.book.BookSessions
+import anystream.service.opds.contentType
 import anystream.util.contentAccess
 import anystream.util.findCurrentAccess
 import dev.zacsweers.metro.ContributesIntoSet
@@ -204,7 +205,7 @@ class BookRoutes(
         val (session, path) = findContent() ?: return call.respond(NotFound)
         val (type, disposition) = when (session.file.format) {
             BookFormat.PDF -> ContentType.Application.Pdf to ContentDisposition.Inline
-            BookFormat.EPUB -> ContentType("application", "epub+zip") to ContentDisposition.Attachment
+            BookFormat.EPUB -> ContentType.parse(session.file.contentType) to ContentDisposition.Attachment
             BookFormat.COMIC -> ContentType("application", "vnd.comicbook+zip") to ContentDisposition.Attachment
         }
         // A header can't contain every letter of a name, this one is encoded.

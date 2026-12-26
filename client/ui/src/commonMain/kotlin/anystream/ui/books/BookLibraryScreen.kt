@@ -17,12 +17,10 @@
  */
 package anystream.ui.books
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import anystream.models.Library
 import anystream.models.LibraryId
@@ -33,14 +31,13 @@ import anystream.presentation.books.BookLibraryScreenModel
 import anystream.presentation.books.BookSeriesScreenModel
 import anystream.presentation.books.bookCountLabel
 import anystream.presentation.books.bookLabel
+import anystream.presentation.books.bookSorts
 import anystream.presentation.library.filterCount
 import anystream.presentation.library.withoutFilters
-import anystream.presentation.music.ALBUM_SORTS
 import anystream.presentation.music.MusicState
 import anystream.ui.components.ChoiceChip
 import anystream.ui.components.EmptyState
 import anystream.ui.components.ErrorState
-import anystream.ui.components.MessageBar
 import anystream.ui.components.POSTER_ASPECT_RATIO
 import anystream.ui.components.RefreshBox
 import anystream.ui.components.RefreshButton
@@ -62,7 +59,6 @@ import anystream.ui.media.TitleOptionsButton
 import anystream.ui.music.CoverGrid
 import anystream.ui.music.LoadingCovers
 import anystream.ui.music.PagedGrid
-import anystream.ui.util.navigationBarHeight
 import anystream.ui.util.windowSize
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
@@ -137,7 +133,7 @@ private fun BookLibrary(
                     onJumpTo = model.onJumpTo,
                     scrollToTopRequests = scrollToTopRequests,
                 ) {
-                    bookItems(model.books, onBookClick)
+                    bookItems(model.books, onBookClick, model.marks)
                     seriesItems(model.series, onSeriesClick)
                 }
 
@@ -147,11 +143,7 @@ private fun BookLibrary(
 
                 else -> EmptyLibrary(model.library.mediaKind, model.onRefresh)
             }
-            MessageBar(
-                message = model.message,
-                onDismiss = model.onMessageShown,
-                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = navigationBarHeight()),
-            )
+            if (model.message == null) BookMessage(model.marks) else BookMessage(model.message, model.onMessageShown)
         }
     }
 }
@@ -167,8 +159,10 @@ private fun BookActions(model: BookLibraryScreenModel.Loaded) {
     }
     TitleOptionsButton(
         query = selection.query,
-        sorts = remember { ALBUM_SORTS.map { it to it.bookLabel } },
+        sorts = model.filters.bookSorts().map { it to it.bookLabel },
         filters = model.filters,
+        hasWatched = model.filters.hasMoreFilters,
+        mediaKind = MediaKind.BOOK,
         resultLabel = model.countLabel.takeIf { selection == model.loadedSelection },
         onQueryChange = model::changeQuery,
     )
@@ -193,7 +187,15 @@ private fun BookChips(
         }
         links.forEach { LinkChip(it.label, it.icon, it.onClick) }
     }
-    if (!selection.showsSeries) ActiveFilters(selection.query, model.filters, model::changeQuery)
+    if (!selection.showsSeries) {
+        ActiveFilters(
+            query = selection.query,
+            filters = model.filters,
+            onQueryChange = model::changeQuery,
+            hasWatched = model.filters.hasMoreFilters,
+            mediaKind = MediaKind.BOOK,
+        )
+    }
 }
 
 @Composable
@@ -202,9 +204,9 @@ internal fun BookSeriesScreen(
     onBookClick: (MetadataId) -> Unit,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
-) {
+) = Box(modifier) {
     val state = model.state
-    Column(modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize()) {
         ScreenHeader(
             title = model.name,
             onBackClick = onBackClick,
@@ -212,7 +214,7 @@ internal fun BookSeriesScreen(
         )
         when (state) {
             is MusicState.Loaded -> CoverGrid(minCardWidth = windowSize.minGridPosterWidth) {
-                bookItems(state.content.books, onBookClick, subtitle = { book -> book.number?.let { "Number $it" } })
+                bookItems(state.content.books, onBookClick, model.marks, subtitle = { book -> book.number?.let { "Number $it" } })
             }
 
             is MusicState.LoadingFailed -> ErrorState("Couldn't load this series.", state.onRetry)
@@ -227,4 +229,5 @@ internal fun BookSeriesScreen(
             )
         }
     }
+    BookMessage(model.marks)
 }

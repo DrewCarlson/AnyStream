@@ -55,6 +55,7 @@ import kotlinx.coroutines.launch
 import org.jetbrains.compose.web.attributes.ButtonType
 import org.jetbrains.compose.web.attributes.InputType
 import org.jetbrains.compose.web.attributes.maxLength
+import org.jetbrains.compose.web.attributes.placeholder
 import org.jetbrains.compose.web.attributes.rows
 import org.jetbrains.compose.web.attributes.type
 import org.jetbrains.compose.web.dom.Button
@@ -88,6 +89,21 @@ private val MediaField.label: String
         MediaField.OVERVIEW -> "Overview"
         MediaField.RELEASE_DATE -> "Release date"
         MediaField.CONTENT_RATING -> "Age rating"
+        MediaField.AUTHORS -> "Authors"
+        MediaField.NARRATORS -> "Narrators"
+        MediaField.SERIES -> "Series"
+        MediaField.SERIES_NUMBER -> "Number in the series"
+        MediaField.YEAR -> "Year"
+        MediaField.PUBLISHER -> "Publisher"
+        MediaField.LANGUAGE -> "Language"
+        MediaField.ISBN -> "ISBN"
+        MediaField.GENRES -> "Genres"
+    }
+
+private val MediaField.hint: String?
+    get() = when (this) {
+        MediaField.AUTHORS, MediaField.NARRATORS, MediaField.GENRES -> "Separate several with commas"
+        else -> null
     }
 
 /** Lets the user correct the details of a title. */
@@ -156,6 +172,7 @@ internal fun EditDetailsDialog(
                 val text = (if (field in changes) changes[field] ?: stored.original else stored.value).orEmpty()
                 EditField(
                     field = field,
+                    label = if (field == MediaField.OVERVIEW && MediaField.AUTHORS in loaded) "Description" else field.label,
                     text = text,
                     isLocked = if (field in changes) changes[field] != null else stored.isLocked,
                     onChange = {
@@ -182,6 +199,7 @@ internal fun EditDetailsDialog(
 @Composable
 private fun EditField(
     field: MediaField,
+    label: String,
     text: String,
     isLocked: Boolean,
     onChange: (String) -> Unit,
@@ -191,7 +209,7 @@ private fun EditField(
     val noteId = "$inputId-note"
     Div({ classes("as-edit-field") }) {
         Label(null, { classes("as-dialog-field") }) {
-            Text(field.label)
+            Text(label)
             if (field == MediaField.OVERVIEW) {
                 TextArea(text) {
                     id(inputId)
@@ -212,6 +230,7 @@ private fun EditField(
                         attr("title", "The title can't be empty")
                     }
                     if (field != MediaField.RELEASE_DATE) maxLength(field.maxLength)
+                    field.hint?.let { placeholder(it) }
                     if (isLocked) attr("aria-describedby", noteId)
                     onInput { onChange(it.value) }
                 }
@@ -223,7 +242,7 @@ private fun EditField(
                 Button({
                     classes("as-btn-secondary")
                     type(ButtonType.Button)
-                    attr("aria-label", "Undo edit of ${field.label}")
+                    attr("aria-label", "Undo edit of $label")
                     onClick {
                         onUnlock()
                         // The button goes away.

@@ -31,6 +31,7 @@ import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -43,25 +44,33 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import anystream.models.MediaKind
+import anystream.models.MetadataId
 import anystream.models.api.AudiobookResponse
 import anystream.presentation.audiobook.AudiobookGroupKey
 import anystream.presentation.audiobook.AudiobookScreenModel
 import anystream.presentation.audiobook.ReloadAfterPlaying
 import anystream.presentation.audiobook.chapterTitle
+import anystream.presentation.audiobook.facts
 import anystream.presentation.audiobook.playedShare
 import anystream.presentation.audiobook.progressLabel
 import anystream.presentation.audiobook.seriesLabel
 import anystream.presentation.audiobook.summary
-import anystream.presentation.downloads.AudioDownloadModel
+import anystream.ui.books.BookMessage
+import anystream.ui.books.BookOptionsMenu
 import anystream.ui.books.aboutAuthors
+import anystream.ui.books.bookFacts
+import anystream.ui.books.message
+import anystream.ui.books.relatedBooks
 import anystream.ui.components.MenuAction
 import anystream.ui.components.MenuGroup
-import anystream.ui.components.MessageBar
-import anystream.ui.components.OverflowMenu
 import anystream.ui.components.RoundIconButton
 import anystream.ui.components.SectionHeader
+import anystream.ui.components.icon
 import anystream.ui.media.ExpandableText
+import anystream.ui.media.LibraryLink
 import anystream.ui.media.SecondaryTextColor
+import anystream.ui.media.SectionRow
 import anystream.ui.music.CoverHeader
 import anystream.ui.music.CoverPage
 import anystream.ui.music.HeaderButton
@@ -73,10 +82,10 @@ import anystream.ui.theme.Corners
 import anystream.ui.theme.Space
 import anystream.ui.util.focusShape
 import anystream.ui.util.keepsFocus
-import anystream.ui.util.navigationBarHeight
 import anystream.ui.util.playsWithKey
 import anystream.ui.util.screenEndMargin
 import anystream.ui.util.screenMargin
+import anystream.ui.util.windowSize
 import anystream.util.formatted
 import kotlin.time.Duration
 
@@ -94,10 +103,19 @@ internal fun AudiobookScreen(
     onGroupClick: (AudiobookGroupKey) -> Unit,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onAuthorClick: (name: String) -> Unit = {},
+    onBookClick: (MetadataId) -> Unit = {},
+    onEbookClick: (MetadataId) -> Unit = {},
 ) = Box(modifier) {
     ReloadAfterPlaying(isInPlayer, model.onPlayed)
     CoverPage(model.state, "audiobook", title = { it.book.title }, onBackClick) { content ->
-        item(key = "book") { BookHeader(content, isInPlayer, onPlay, model.onFinishedChange, onGroupClick, model.download) }
+        item(key = "book") { BookHeader(content, isInPlayer, onPlay, onGroupClick, onAuthorClick, model) }
+        relatedBooks(
+            otherEdition = content.ebookId?.let { LibraryLink("Ebook", MediaKind.BOOK.icon) { onEbookClick(it) } },
+            next = content.nextInSeries?.takeIf { content.book.progress?.isFinished == true }?.let { next ->
+                LibraryLink("Next in series: ${next.title}", Icons.Rounded.SkipNext) { onBookClick(next.id) }
+            },
+        )
         content.overview?.ifBlank { null }?.let { overview ->
             item(key = "overview") {
                 ExpandableText(overview, Modifier.padding(horizontal = screenMargin, vertical = Space.xs), isAlwaysReachable = true)
@@ -115,13 +133,29 @@ internal fun AudiobookScreen(
                 modifier = Modifier.playsWithKey { onPlay(content, chapter.start) },
             )
         }
+        if (content.series.size > 1) {
+            item(key = "series") {
+                SectionRow("More in ${content.book.series.orEmpty()}", content.series, key = { it.id.value }) { book ->
+                    AudiobookCard(book, onBookClick, width = windowSize.posterWidth, subtitle = book.seriesPart?.let { "Part $it" })
+                }
+            }
+        }
+        if (content.moreByAuthor.isNotEmpty()) {
+            item(key = "more by author") {
+                SectionRow("More by ${content.book.authors.firstOrNull().orEmpty()}", content.moreByAuthor, key = { it.id.value }) {
+                    AudiobookCard(it, onBookClick, width = windowSize.posterWidth, subtitle = it.seriesLabel)
+                }
+            }
+        }
+        bookFacts(content.facts())
         aboutAuthors(content.aboutAuthors, content.detailsUrl)
     }
-    MessageBar(
-        message = model.message ?: model.download?.message,
-        onDismiss = if (model.message == null) ({ model.download?.onMessageShown() ?: Unit }) else model.onMessageShown,
-        modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = navigationBarHeight()),
-    )
+    val download = model.download
+    when {
+        model.message != null -> BookMessage(model.message, model.onMessageShown)
+        download?.message != null -> BookMessage(download.message, download.onMessageShown)
+        else -> BookMessage(model.options.message, model.options.onFeedbackShown)
+    }
 }
 
 @Composable
@@ -129,10 +163,11 @@ private fun BookHeader(
     content: AudiobookResponse,
     isInPlayer: Boolean,
     onPlay: (book: AudiobookResponse, position: Duration?) -> Unit,
-    onFinishedChange: (Boolean) -> Unit,
     onGroupClick: (AudiobookGroupKey) -> Unit,
-    download: AudioDownloadModel?,
+    onAuthorClick: (name: String) -> Unit,
+    model: AudiobookScreenModel,
 ) {
+    val download = model.download
     val book = content.book
     val canPlay = content.parts.isNotEmpty()
     CoverHeader(
@@ -142,7 +177,14 @@ private fun BookHeader(
     ) { textAlign ->
         val alignment = if (textAlign == TextAlign.Center) Alignment.CenterHorizontally else Alignment.Start
         FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.s, alignment)) {
-            book.authors.forEach { GroupLink(content, it, it, isSeries = false, onGroupClick) }
+            book.authors.forEach { name ->
+                // Older servers have no page for them.
+                if (model.options.rating == null) {
+                    GroupLink(content, name, name, isSeries = false, onGroupClick)
+                } else {
+                    HeaderLink(name, onClick = { onAuthorClick(name) })
+                }
+            }
             book.series?.let { GroupLink(content, book.seriesLabel ?: it, it, isSeries = true, onGroupClick) }
         }
         if (book.narrators.isNotEmpty()) {
@@ -162,9 +204,9 @@ private fun BookHeader(
                 isEnabled = canPlay,
             )
             // The player would store its own position again.
-            val restart = if (isInPlayer) null else finishedButton(content, onFinishedChange)
+            val restart = if (isInPlayer) null else finishedButton(content, model.onFinishedChange)
             HeaderDownload(download)
-            OverflowMenu(listOf(MenuGroup(restart, download.headerMenuAction())), isFilled = false)
+            BookOptionsMenu(book.title, model.options, MenuGroup(restart, download.headerMenuAction()))
         }
         HeaderDownloadState(download)
     }

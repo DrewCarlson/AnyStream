@@ -20,6 +20,7 @@ package anystream.components.activity
 import androidx.compose.runtime.Composable
 import anystream.client.util.filesLabel
 import anystream.client.util.label
+import anystream.client.util.skippedFilesLabel
 import anystream.client.util.text
 import anystream.components.media.count
 import anystream.models.api.FolderView
@@ -96,6 +97,7 @@ fun FolderCard(
             }
             scan?.lastError?.let { error -> Div({ classes("as-folder-status-error") }) { Text(runProblem(scan.lastProblemCode, error)) } }
         }
+        skippedFilesLabel(folder.skippedTypes)?.let { Div({ classes("as-folder-status-result") }) { Text(it) } }
         folder.problemCounts
             .filterKeys { it.needsAttention }
             .entries

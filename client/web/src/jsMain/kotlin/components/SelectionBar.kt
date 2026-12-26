@@ -39,6 +39,7 @@ import anystream.screens.detail
 import anystream.state.BulkChanges
 import anystream.state.Selection
 import anystream.state.WatchStates
+import anystream.state.WatchWording
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.MainScope
 import org.jetbrains.compose.web.dom.Button
@@ -88,18 +89,20 @@ internal fun SelectionBar(
         findTarget: suspend () -> String,
     ) = change(action, { "Added $it to $name" }, { "Couldn't add $it to $name" }, findTarget)
 
-    val titleItems = listOf(
-        ContextMenuItem.action("Mark as unwatched", icon = "bi-circle") { setWatched(false) },
+    // Books can't be in lists of titles to watch.
+    val hasLists = states.wording == WatchWording.TITLES
+    val titleItems = listOfNotNull(
+        ContextMenuItem.action("Mark as ${states.wording.unwatched}", icon = "bi-circle") { setWatched(false) },
         ContextMenuItem.action("Remove from watchlist", icon = "bi-bookmark-x") {
             change(
                 BulkAction.REMOVE_FROM_WATCHLIST,
                 { "Removed $it from your watchlist" },
                 { "Couldn't remove $it from your watchlist" },
             )
-        },
+        }.takeIf { hasLists },
     )
-    val libraryItems = listOf(
-        ContextMenuItem.action("Add to collection", icon = COLLECTION_ICON) { picker = BulkAction.ADD_TO_COLLECTION },
+    val libraryItems = listOfNotNull(
+        ContextMenuItem.action("Add to collection", icon = COLLECTION_ICON) { picker = BulkAction.ADD_TO_COLLECTION }.takeIf { hasLists },
         ContextMenuItem.action("Refresh metadata", icon = "bi-arrow-clockwise") {
             change(BulkAction.REFRESH_METADATA, { "Refreshing metadata for $it" }, { "Couldn't refresh metadata for $it" })
         },
@@ -123,11 +126,13 @@ internal fun SelectionBar(
             }) { Text(if (loaded.size < total) "Select the ${loaded.size} loaded" else "Select all") }
         }
         Div({ classes("as-selection-actions") }) {
-            IconButton("bi-check-circle", "Mark as watched") { setWatched(true) }
-            IconButton("bi-bookmark", "Add to watchlist") {
-                change(BulkAction.ADD_TO_WATCHLIST, { "Added $it to your watchlist" }, { "Couldn't add $it to your watchlist" })
+            IconButton("bi-check-circle", "Mark as ${states.wording.watched}") { setWatched(true) }
+            if (hasLists) {
+                IconButton("bi-bookmark", "Add to watchlist") {
+                    change(BulkAction.ADD_TO_WATCHLIST, { "Added $it to your watchlist" }, { "Couldn't add $it to your watchlist" })
+                }
+                IconButton(PLAYLIST_ICON, "Add to playlist") { picker = BulkAction.ADD_TO_PLAYLIST }
             }
-            IconButton(PLAYLIST_ICON, "Add to playlist") { picker = BulkAction.ADD_TO_PLAYLIST }
             OverflowMenu(listOf(titleItems, libraryItems))
         }
     }

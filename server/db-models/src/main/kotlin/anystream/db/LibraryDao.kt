@@ -23,6 +23,7 @@ import anystream.db.tables.references.DIRECTORY
 import anystream.db.tables.references.LIBRARY
 import anystream.db.tables.references.MEDIA_LINK
 import anystream.db.tables.references.REMOVED_LIBRARY_FOLDER
+import anystream.db.tables.references.SKIPPED_FILE
 import anystream.db.tables.references.THEME_MUSIC
 import anystream.db.util.*
 import anystream.di.ServerScope
@@ -43,6 +44,7 @@ import org.jooq.DSLContext
 import org.jooq.impl.DSL.exists
 import org.jooq.impl.DSL.select
 import org.jooq.impl.DSL.selectOne
+import org.jooq.kotlin.coroutines.transactionCoroutine
 
 /** The default MediaKind's to create Libraries for in a new AnyStream instance */
 private val DEFAULT_LIBRARIES = listOf(MediaKind.MOVIE, MediaKind.TV, MediaKind.MUSIC, MediaKind.AUDIOBOOK, MediaKind.BOOK)
@@ -321,6 +323,52 @@ class LibraryDao(
                 .set(THEME_MUSIC.FILE_PATH, filePath)
                 .awaitFirstOrNull()
         }
+    }
+
+    /** Remember how many files of each type in a folder aren't supported. */
+    suspend fun saveSkippedFiles(
+        directoryId: DirectoryId,
+        counts: Map<String, Int>,
+    ) {
+        val saved = db
+            .select(SKIPPED_FILE.EXTENSION, SKIPPED_FILE.FILE_COUNT)
+            .from(SKIPPED_FILE)
+            .where(SKIPPED_FILE.DIRECTORY_ID.eq(directoryId))
+            .fetchAsync()
+            .await()
+            .associate { it.value1()!! to it.value2()!! }
+        if (saved == counts) return
+        db.transactionCoroutine { configuration ->
+            val tx = configuration.dsl()
+            tx.deleteFrom(SKIPPED_FILE).where(SKIPPED_FILE.DIRECTORY_ID.eq(directoryId)).awaitFirstOrNull()
+            counts.forEach { (extension, count) ->
+                tx
+                    .insertInto(SKIPPED_FILE)
+                    .set(SKIPPED_FILE.DIRECTORY_ID, directoryId)
+                    .set(SKIPPED_FILE.EXTENSION, extension)
+                    .set(SKIPPED_FILE.FILE_COUNT, count)
+                    .awaitFirstOrNull()
+            }
+        }
+    }
+
+    /** How many files of each type aren't supported in and below the folders of all libraries, by the ids of these. */
+    suspend fun findSkippedFiles(): Map<DirectoryId, Map<String, Int>> {
+        val rows = db
+            .select(SKIPPED_FILE.DIRECTORY_ID, SKIPPED_FILE.EXTENSION, SKIPPED_FILE.FILE_COUNT)
+            .from(SKIPPED_FILE)
+            .fetchAsync()
+            .await()
+        if (rows.isEmpty()) return emptyMap()
+        val parents = db
+            .select(DIRECTORY.ID, DIRECTORY.PARENT_ID)
+            .from(DIRECTORY)
+            .fetchAsync()
+            .await()
+            .associate { it.value1()!! to it.value2() }
+        return rows
+            .groupBy { row -> generateSequence(row.value1()!!) { parents[it] }.last() }
+            .mapValues { (_, files) -> files.groupingBy { it.value2()!! }.fold(0) { sum, row -> sum + row.value3()!! } }
     }
 
     /**

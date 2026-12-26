@@ -39,6 +39,8 @@ import anystream.models.asFriendlyString
 import anystream.models.completedPercent
 import anystream.presentation.audiobook.authorNames
 import anystream.presentation.audiobook.mediaState
+import anystream.presentation.audiobook.playedShare
+import anystream.presentation.audiobook.seriesLabel
 import kotlin.math.roundToInt
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
@@ -327,7 +329,7 @@ internal class CardFactory(
         MediaCardModel(
             metadataId = book.id,
             title = book.title,
-            subtitle = book.authorNames.ifEmpty { null },
+            subtitle = book.seriesLabel.takeIf { book.progress == null } ?: book.authorNames.ifEmpty { null },
             state = book.mediaState,
             remaining = book.progress
                 ?.takeUnless(AudiobookProgress::isFinished)

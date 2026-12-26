@@ -18,6 +18,8 @@
 package anystream.service.stream
 
 import anystream.data.UserMediaStateQueries
+import anystream.db.AudiobookDao
+import anystream.db.BookDao
 import anystream.db.WatchedMediaDao
 import anystream.di.ServerScope
 import anystream.models.ContentAccess
@@ -35,13 +37,15 @@ import kotlin.time.TimeSource
 /** Longer than any client offers to undo it. */
 private val UNDO_TIME = 5.minutes
 
-/** What users change about the titles they have watched, also while these are played. */
+/** What users change about the titles they have watched or read, also while these are played. */
 @SingleIn(ServerScope::class)
 @Inject
 class WatchedStateService(
     private val streamService: StreamService,
     private val userMediaStateQueries: UserMediaStateQueries,
     private val watchedMediaDao: WatchedMediaDao,
+    private val bookDao: BookDao,
+    private val audiobookDao: AudiobookDao,
 ) {
     private class Removal(
         val positions: List<PlaybackState>,
@@ -59,9 +63,24 @@ class WatchedStateService(
     ): Boolean {
         // Episodes that are still to come have to show up as new.
         val titles = userMediaStateQueries.findTitles(metadataId, access, includeSpecials = false, includeUnreleased = !isWatched)
-            ?: return false
+            ?: return setFinished(userId, metadataId, access, isWatched)
         streamService.changeWatched(userId, titles.ids, isWatched) {
             watchedMediaDao.setWatched(userId, titles.ids, isWatched)
+        }
+        return true
+    }
+
+    /** @return false when it isn't a book that the user can see. */
+    private suspend fun setFinished(
+        userId: UserId,
+        bookId: MetadataId,
+        access: ContentAccess,
+        isFinished: Boolean,
+    ): Boolean {
+        when {
+            bookDao.findFiles(bookId, access).isNotEmpty() -> bookDao.setFinished(userId, bookId, isFinished)
+            audiobookDao.findByIds(listOf(bookId), access, userId = null).isNotEmpty() -> audiobookDao.setFinished(userId, bookId, isFinished)
+            else -> return false
         }
         return true
     }

@@ -108,6 +108,7 @@ sealed interface BookLibraryScreenModel : ScreenModel {
         /** Something that failed. */
         val message: String? = null,
         val onMessageShown: () -> Unit = {},
+        val marks: BookMarks = BookMarks(),
     ) : BookLibraryScreenModel {
         val countLabel: String get() = if (loadedSelection.showsSeries) "$total series" else bookCountLabel(total)
     }
@@ -126,6 +127,7 @@ class BookLibraryScreenPresenter(
     override fun model(props: BookLibraryScreenProps): BookLibraryScreenModel {
         val libraryId = props.library.id
         val revision by client.books.revision.collectAsState()
+        val marks = produceBookMarks(client)
         val pages = client.loadPages<BookSelection, Any>(
             libraryId = libraryId,
             session = props.session,
@@ -162,6 +164,7 @@ class BookLibraryScreenPresenter(
                 onRefresh = pages.onRefresh,
                 message = pages.message,
                 onMessageShown = pages.onMessageShown,
+                marks = marks,
             )
         }
     }
@@ -176,6 +179,7 @@ data class BookSeriesScreenProps(
 data class BookSeriesScreenModel(
     val name: String,
     val state: MusicState<BooksResponse>,
+    val marks: BookMarks = BookMarks(),
 ) : ScreenModel
 
 @SingleIn(AppScope::class)
@@ -192,6 +196,7 @@ class BookSeriesScreenPresenter(
             state = loadDetails(client, libraryId to props.name, props.lastLoaded, { libraryId }, revision) {
                 client.books.getBooks(libraryId, series = props.name)
             },
+            marks = produceBookMarks(client),
         )
     }
 }

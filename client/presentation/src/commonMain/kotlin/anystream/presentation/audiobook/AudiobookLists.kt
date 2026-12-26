@@ -17,12 +17,23 @@
  */
 package anystream.presentation.audiobook
 
+import anystream.models.Genre
+import anystream.models.LibraryFilters
 import anystream.models.LibraryId
+import anystream.models.LibraryQuery
+import anystream.models.LibrarySort
 import anystream.models.UserMediaState
 import anystream.models.api.Audiobook
 import anystream.models.api.AudiobookResponse
+import anystream.models.api.AudiobooksResponse
 import anystream.models.asFriendlyString
+import anystream.models.languageName
+import anystream.presentation.books.bookFacts
+import anystream.presentation.books.bookLabel
+import anystream.presentation.library.isDescending
 import kotlin.math.roundToInt
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.days
 import kotlin.time.Instant
 
 enum class AudiobookView(
@@ -33,20 +44,11 @@ enum class AudiobookView(
     SERIES("Series"),
 }
 
-enum class AudiobookSort(
-    val label: String,
-) {
-    TITLE("Title"),
-    AUTHOR("Author"),
-    ADDED("Recently added"),
-    PLAYED("Recently played"),
-}
-
 /** What of a library is listed. */
 data class AudiobookSelection(
     val view: AudiobookView = AudiobookView.BOOKS,
     /** For [AudiobookView.BOOKS]. */
-    val sort: AudiobookSort = AudiobookSort.TITLE,
+    val query: LibraryQuery = LibraryQuery(),
 )
 
 /** The books of an author or a series, which have no page of their own on the server. */
@@ -60,6 +62,8 @@ data class AudiobookGroup(
     val name: String,
     val books: List<Audiobook>,
 )
+
+private val ADDED_WITHIN = listOf(7, 30, 90, 365)
 
 private val BY_TITLE = compareBy(String.CASE_INSENSITIVE_ORDER, Audiobook::title)
 
@@ -82,13 +86,57 @@ val Audiobook.playedShare: Float?
 val Audiobook.progressLabel: String?
     get() = if (progress?.isFinished == true) "Finished" else playedShare?.let { "${(it * 100).roundToInt()}% played" }
 
-fun List<Audiobook>.sortedBooks(sort: AudiobookSort): List<Audiobook> =
-    when (sort) {
-        AudiobookSort.TITLE -> sortedWith(BY_TITLE)
-        AudiobookSort.AUTHOR -> sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER, Audiobook::authorNames).then(BY_TITLE))
-        AudiobookSort.ADDED -> sortedByDescending(Audiobook::addedAt)
-        AudiobookSort.PLAYED -> sortedByDescending { it.progress?.updatedAt ?: Instant.DISTANT_PAST }
+val LibrarySort.audiobookLabel: String
+    get() = if (this == LibrarySort.LAST_WATCHED) "Last played" else bookLabel
+
+/** What the books can be filtered by. The whole library is loaded, so this needs no server. */
+fun AudiobooksResponse.filters(now: Instant = Clock.System.now()): LibraryFilters =
+    LibraryFilters(
+        genres = books.flatMap(Audiobook::genres).distinctBy(Genre::id).sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER, Genre::name)),
+        decades = books.mapNotNull { it.year?.decade }.distinct().sortedDescending(),
+        addedWithin = ADDED_WITHIN.filter { days -> books.any { it.addedAt >= now - days.days } },
+        hasCollections = hasFilters,
+        audioLanguages = books.mapNotNull(Audiobook::language).distinct().sortedBy(::languageName),
+        hasMoreFilters = true,
+    )
+
+/** The books that [query] asks for, in its order. */
+fun List<Audiobook>.matching(
+    query: LibraryQuery,
+    now: Instant = Clock.System.now(),
+): List<Audiobook> = filter { it.fits(query, now) }.sortedWith(query.order())
+
+private fun Audiobook.fits(
+    query: LibraryQuery,
+    now: Instant,
+): Boolean {
+    val isFinished = progress?.isFinished == true
+    val isStarted = progress != null && !isFinished
+    return query.genre.let { genre -> genre == null || genres.any { it.id == genre } } &&
+        (query.decade == null || year?.decade == query.decade) &&
+        (query.audioLanguage == null || language == query.audioLanguage) &&
+        (query.watched == null || isFinished == query.watched) &&
+        (query.isStarted == null || isStarted == query.isStarted) &&
+        query.addedWithin.let { it == null || addedAt >= now - it.days }
+}
+
+/** Books without the value come last in both directions. */
+private fun LibraryQuery.order(): Comparator<Audiobook> {
+    fun <T : Comparable<T>> by(value: (Audiobook) -> T?): Comparator<Audiobook> {
+        val order = Comparator<Audiobook> { a, b -> compareValues(value(a), value(b)) }
+        return compareBy<Audiobook> { value(it) == null }.then(if (isDescending) order.reversed() else order).then(BY_TITLE)
     }
+    return when (sort) {
+        LibrarySort.ARTIST -> by { it.authorNames.lowercase().ifEmpty { null } }
+        LibrarySort.ADDED -> by(Audiobook::addedAt)
+        LibrarySort.RELEASED -> by(Audiobook::year)
+        LibrarySort.MY_RATING -> by(Audiobook::userRating)
+        LibrarySort.LAST_WATCHED -> by { it.progress?.updatedAt }
+        else -> if (isDescending) BY_TITLE.reversed() else BY_TITLE
+    }
+}
+
+private val Int.decade: Int get() = this / 10 * 10
 
 /** A book of several authors is listed under each of them. */
 fun List<Audiobook>.byAuthor(): List<AudiobookGroup> =
@@ -114,6 +162,9 @@ fun bookCountLabel(count: Int): String = if (count == 1) "1 book" else "$count b
 /** For the same marks as on the posters of movies. */
 val Audiobook.mediaState: UserMediaState?
     get() = progress?.run { UserMediaState(watchedAt = updatedAt.takeIf { isFinished }, progress = playedShare) }
+
+/** What a page tells besides the [summary], like the publisher. */
+fun AudiobookResponse.facts(): List<Pair<String, String>> = bookFacts(publisher, language, isbn)
 
 fun AudiobookResponse.summary(): String =
     listOfNotNull(

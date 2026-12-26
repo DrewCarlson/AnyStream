@@ -18,19 +18,9 @@
 package anystream.screens
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.rememberCoroutineScope
-import anystream.LocalAnyStreamClient
-import anystream.client.util.CommandAction
-import anystream.components.ContextMenuItem
-import anystream.components.LocalToaster
 import anystream.components.media.PersonImage
-import anystream.components.media.canManageCollection
-import anystream.components.submit
-import anystream.models.MetadataId
 import anystream.models.Person
-import anystream.models.RefreshDepth
 import anystream.models.api.BookAuthor
-import kotlinx.coroutines.launch
 import org.jetbrains.compose.web.dom.*
 
 /** What the internet tells about those who wrote a book. */
@@ -58,23 +48,6 @@ internal fun AboutAuthors(
                 attr("target", "_blank")
                 attr("rel", "noopener noreferrer")
             }) { Text("More on Open Library") }
-        }
-    }
-}
-
-/** Null for those who can't change the library. */
-@Composable
-internal fun refreshBookDetails(
-    bookId: MetadataId,
-    title: String,
-): ContextMenuItem? {
-    val client = LocalAnyStreamClient.current
-    val toaster = LocalToaster.current
-    val scope = rememberCoroutineScope()
-    if (!canManageCollection()) return null
-    return ContextMenuItem.action("Refresh details", icon = "bi-arrow-repeat") {
-        scope.launch {
-            toaster.submit(CommandAction.RefreshMetadata, title) { client.library.refreshMetadata(bookId, RefreshDepth.SELF_ONLY) }
         }
     }
 }

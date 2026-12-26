@@ -367,6 +367,8 @@ data class FolderView(
     val latestScan: OperationSummaryView? = null,
     val operationErrors: List<OperationSummaryView> = emptyList(),
     val problemCounts: Map<ProblemCode, Int> = emptyMap(),
+    /** How many files of each type were left out because it isn't supported. */
+    val skippedTypes: Map<String, Int> = emptyMap(),
 )
 
 @Serializable

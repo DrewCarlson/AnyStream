@@ -136,7 +136,7 @@ class MediaEditRoutes(
         mediaLinkDao
             .findLibraryId(title.rootId ?: title.id, ContentAccess.All)
             ?.let { notificationBus.emit(Notification.MediaChanged(it)) }
-        nfoExporter.writeEdited(title)
+        if (title.mediaKind != MediaKind.BOOK && title.mediaKind != MediaKind.AUDIOBOOK) nfoExporter.writeEdited(title)
     }
 
     private suspend fun RoutingContext.findImages() {
@@ -191,7 +191,7 @@ class MediaEditRoutes(
         }
 
     /** Null when it was answered that there is no such title. */
-    private suspend fun RoutingContext.findTitle(): Metadata? = findTitle { it.mediaKind !in FILE_KINDS }
+    private suspend fun RoutingContext.findTitle(): Metadata? = findTitle { it.mediaKind != MediaKind.MUSIC }
 
     private suspend fun RoutingContext.findTitleWithImages(): Metadata? = findTitle { imageEditor.typesOf(it).isNotEmpty() }
 
@@ -204,7 +204,7 @@ class MediaEditRoutes(
     }
 
     private companion object {
-        /** Their details come from the files. */
+        /** They have pages and lists of their own. */
         val FILE_KINDS = setOf(MediaKind.MUSIC, MediaKind.AUDIOBOOK, MediaKind.BOOK)
     }
 }

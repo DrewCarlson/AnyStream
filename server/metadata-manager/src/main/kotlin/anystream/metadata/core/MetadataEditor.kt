@@ -17,17 +17,23 @@
  */
 package anystream.metadata.core
 
+import anystream.db.findBookFields
 import anystream.db.findMinimumAge
+import anystream.db.fromStoredNames
+import anystream.db.storeBookFields
 import anystream.db.tables.records.MetadataFieldSourceRecord
 import anystream.db.tables.records.MetadataRecord
 import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.METADATA_FIELD_SOURCE
+import anystream.db.toStoredNames
 import anystream.di.ServerScope
 import anystream.models.Metadata
 import anystream.models.MetadataId
 import anystream.models.api.EditedField
 import anystream.models.api.MediaEditResponse
 import anystream.models.api.MediaField
+import anystream.models.languageName
+import anystream.models.normalizeLanguage
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.Dispatchers
@@ -38,6 +44,8 @@ import org.jooq.impl.DSL
 import kotlin.time.Instant
 
 private val WHITESPACE = Regex("\\s+")
+private val SERIES_NUMBER = Regex("\\d{1,5}(?:\\.\\d{1,3})?")
+private val YEARS = 1000..2100
 
 sealed interface EditResult {
     data object Changed : EditResult
@@ -75,7 +83,15 @@ class MetadataEditor(
                     val tx = DSL.using(configuration)
                     val row = tx.fetchOne(METADATA, METADATA.ID.eq(title.id)) ?: return@transactionResult EditResult.NotFound
                     val locks = tx.findLocks(title.id)
-                    values.forEach { (field, value) -> tx.change(row, field, value, locks[field]) }
+                    val book = tx.findBookFields(row)
+                    val names = row.title to row.originalTitle
+                    val changed = values.mapNotNull { (field, value) ->
+                        tx.change(row, book, field, value, locks[field])?.let { field to it.value }
+                    }
+                    tx.storeBookFields(row, changed.toMap())
+                    // A book is looked up by these.
+                    val isRenamed = MediaField.ISBN in values || names != row.title to row.originalTitle
+                    if (book.isNotEmpty() && isRenamed) row.nextRefreshAt = null
                     row.update()
                     EditResult.Changed
                 }
@@ -87,10 +103,11 @@ class MetadataEditor(
 private fun DSLContext.findEdit(id: MetadataId): MediaEditResponse? {
     val title = fetchOne(METADATA, METADATA.ID.eq(id)) ?: return null
     val locks = findLocks(id)
+    val book = findBookFields(title)
     val fields = MediaField.of(title.mediaType).associateWith { field ->
         val lock = locks[field]
         EditedField(
-            value = title.stored(field)?.let(field::toText)?.ifEmpty { null },
+            value = title.stored(field, book)?.let(field::toText)?.ifEmpty { null },
             isLocked = lock != null,
             original = lock?.providerValue?.let(field::toText)?.ifEmpty { null },
         )
@@ -104,23 +121,29 @@ private fun DSLContext.findLocks(id: MetadataId): Map<MediaField, MetadataFieldS
     return MediaField.entries.mapNotNull { field -> rows[field.key]?.let { field to it } }.toMap()
 }
 
+private class StoredValue(
+    val value: String?,
+)
+
+/** Returns the new value, null when it stays as it is. */
 private fun DSLContext.change(
     title: MetadataRecord,
+    book: Map<MediaField, String?>,
     field: MediaField,
     text: String?,
     lock: MetadataFieldSourceRecord?,
-) {
+): StoredValue? {
     if (text == null) {
-        if (lock == null) return
+        if (lock == null) return null
         title.store(field, lock.providerValue)
         update(METADATA_FIELD_SOURCE)
             .set(METADATA_FIELD_SOURCE.LOCKED, false)
             .setNull(METADATA_FIELD_SOURCE.PROVIDER_VALUE)
             .where(METADATA_FIELD_SOURCE.METADATA_ID.eq(title.id), METADATA_FIELD_SOURCE.FIELD_NAME.eq(field.key))
             .execute()
-        return
+        return StoredValue(lock.providerValue)
     }
-    val stored = title.stored(field)
+    val stored = title.stored(field, book)
     if (lock == null) {
         insertInto(METADATA_FIELD_SOURCE)
             .set(METADATA_FIELD_SOURCE.METADATA_ID, title.id)
@@ -137,11 +160,17 @@ private fun DSLContext.change(
             .execute()
     }
     // The same rating keeps the country that gave it.
-    if (stored?.let(field::toText).orEmpty() != text) title.store(field, field.toStored(text))
+    if (stored?.let(field::toText).orEmpty() == text) return null
+    val value = field.toStored(text)
+    title.store(field, value)
+    return StoredValue(value)
 }
 
 /** The value of [field] the way `provider_value` has it. */
-private fun MetadataRecord.stored(field: MediaField): String? =
+private fun MetadataRecord.stored(
+    field: MediaField,
+    book: Map<MediaField, String?>,
+): String? =
     when (field) {
         MediaField.TITLE -> title
         MediaField.SORT_TITLE -> sortTitle
@@ -150,6 +179,7 @@ private fun MetadataRecord.stored(field: MediaField): String? =
         MediaField.OVERVIEW -> overview
         MediaField.RELEASE_DATE -> firstAvailableAt?.toString()
         MediaField.CONTENT_RATING -> ContentRating(contentRating, contentRatingCountry).encode()
+        else -> book[field]
     }
 
 internal fun MetadataRecord.store(
@@ -187,6 +217,11 @@ internal fun MetadataRecord.store(
             contentRatingCountry = rating.country
             minAge = findMinimumAge(rating.rating, rating.country)
         }
+
+        // The fields of books are stored together.
+        else -> {
+            Unit
+        }
     }
 }
 
@@ -194,6 +229,8 @@ private fun MediaField.toText(stored: String): String =
     when (this) {
         MediaField.RELEASE_DATE -> Instant.parse(stored).toDateText()
         MediaField.CONTENT_RATING -> ContentRating.decode(stored).rating.orEmpty()
+        MediaField.AUTHORS, MediaField.NARRATORS, MediaField.GENRES -> stored.fromStoredNames().toText()
+        MediaField.LANGUAGE -> languageName(stored)
         else -> stored
     }
 
@@ -203,8 +240,19 @@ private fun MediaField.toStored(text: String): String? =
         text.isEmpty() -> null
         this == MediaField.RELEASE_DATE -> text.toDate().toString()
         this == MediaField.CONTENT_RATING -> ContentRating(text, country = null).encode()
+        this == MediaField.AUTHORS || this == MediaField.NARRATORS || this == MediaField.GENRES -> text.toNames().toStoredNames()
+        this == MediaField.LANGUAGE -> normalizeLanguage(text)
         else -> text
     }
+
+private fun List<String>.toText(): String = joinToString(if (any { ',' in it }) "; " else ", ")
+
+/** Commas belong to the names when there are semicolons between them. */
+private fun String.toNames(): List<String> =
+    split(if (';' in this) ';' else ',')
+        .map(String::trim)
+        .filter(String::isNotEmpty)
+        .distinct()
 
 /** Null when [text] can't be the value of the field. */
 private fun MediaField.clean(text: String): String? {
@@ -213,6 +261,9 @@ private fun MediaField.clean(text: String): String? {
         value.length > maxLength -> false
         this == MediaField.TITLE -> value.isNotEmpty()
         this == MediaField.RELEASE_DATE -> value.isEmpty() || runCatching { LocalDate.parse(value) }.isSuccess
+        this == MediaField.YEAR -> value.isEmpty() || value.toIntOrNull() in YEARS
+        this == MediaField.SERIES_NUMBER -> value.isEmpty() || SERIES_NUMBER.matches(value)
+        this == MediaField.LANGUAGE -> value.isEmpty() || normalizeLanguage(value) != null
         else -> true
     }
     return value.takeIf { isValid }

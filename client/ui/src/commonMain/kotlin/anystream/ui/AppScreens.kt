@@ -35,6 +35,7 @@ import anystream.presentation.audiobook.AudiobookLibraryScreenModel
 import anystream.presentation.audiobook.AudiobookScreenModel
 import anystream.presentation.auth.login.LoginScreenModel
 import anystream.presentation.auth.signup.SignupScreenModel
+import anystream.presentation.books.BookAuthorScreenModel
 import anystream.presentation.books.BookLibraryScreenModel
 import anystream.presentation.books.BookReaderScreenModel
 import anystream.presentation.books.BookScreenModel
@@ -79,6 +80,7 @@ import anystream.routing.Routes
 import anystream.ui.audiobook.AudiobookLibraryScreen
 import anystream.ui.audiobook.AudiobookScreen
 import anystream.ui.audiobook.playingChapter
+import anystream.ui.books.BookAuthorScreen
 import anystream.ui.books.BookLibraryScreen
 import anystream.ui.books.BookReaderScreen
 import anystream.ui.books.BookScreen
@@ -622,6 +624,9 @@ internal fun AppScreen(
                     }
                 },
                 onGroupClick = { appUiModel.navigate(Routes.AudiobookGroup(it.libraryId, it.name, it.isSeries)) },
+                onAuthorClick = { appUiModel.navigate(Routes.BookAuthor(it)) },
+                onBookClick = { appUiModel.navigate(Routes.Audiobook(it)) },
+                onEbookClick = { appUiModel.navigate(Routes.Book(it)) },
                 onBackClick = appUiModel.goBack,
             )
         }
@@ -646,6 +651,20 @@ internal fun AppScreen(
                 onReadClick = { bookId, mediaLinkId -> appUiModel.navigate(Routes.ReadBook(bookId, mediaLinkId)) },
                 onSeriesClick = { libraryId, name -> appUiModel.navigate(Routes.BookSeries(libraryId, name)) },
                 onBookClick = { appUiModel.navigate(Routes.Book(it)) },
+                onAuthorClick = { appUiModel.navigate(Routes.BookAuthor(it)) },
+                onAudiobookClick = { appUiModel.navigate(Routes.Audiobook(it)) },
+                onBackClick = appUiModel.goBack,
+            )
+        }
+
+        is BookAuthorScreenModel -> {
+            BookAuthorScreen(
+                model = screenModel,
+                modifier = Modifier
+                    .padding(topPadding)
+                    .consumeWindowInsets(topPadding),
+                onBookClick = { appUiModel.navigate(Routes.Book(it)) },
+                onAudiobookClick = { appUiModel.navigate(Routes.Audiobook(it)) },
                 onBackClick = appUiModel.goBack,
             )
         }

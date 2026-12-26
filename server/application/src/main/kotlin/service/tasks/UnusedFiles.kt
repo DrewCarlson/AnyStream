@@ -18,6 +18,7 @@
 package anystream.service.tasks
 
 import anystream.books.BookAuthorImages
+import anystream.books.ConvertedBooks
 import anystream.db.MediaLinkDao
 import anystream.db.tables.references.MEDIA_LINK
 import anystream.db.tables.references.METADATA
@@ -51,6 +52,9 @@ private val MIN_AGE = 1.days
 /** The names of files don't tell which subtitles they were made of. */
 private val MIN_SUBTITLE_AGE = 30.days
 
+/** Books are converted again when they are opened. */
+private val MIN_BOOK_AGE = 30.days
+
 /** Somebody who restored the wrong backup needs the files again. */
 private val WAIT_AFTER_RESTORE = 7.days
 
@@ -65,6 +69,7 @@ class UnusedFiles(
     private val images: MetadataImageStore,
     private val personImages: PersonImageStore,
     private val authorImages: BookAuthorImages,
+    private val books: ConvertedBooks,
     private val previews: PreviewStore,
     private val subtitles: SubtitleExtractor,
     private val mediaLinkDao: MediaLinkDao,
@@ -86,6 +91,7 @@ class UnusedFiles(
             remove("title artwork") { images.removeUnused(olderThan, isRequested) },
             remove("images of people") { personImages.removeUnused(olderThan, isRequested) },
             remove("images of authors") { authorImages.removeUnused(olderThan, isRequested) },
+            remove("converted books") { books.removeUnused(Clock.System.now() - MIN_BOOK_AGE) },
             remove("preview thumbnails") {
                 previews.removeUnused(olderThan, isRequested) { ids -> mediaLinkDao.findByIds(ids).map { it.id }.toSet() }
             },

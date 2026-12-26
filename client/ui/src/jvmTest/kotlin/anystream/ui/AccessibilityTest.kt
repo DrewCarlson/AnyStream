@@ -42,6 +42,7 @@ import anystream.models.api.AudiobookResponse
 import anystream.models.api.AudiobooksResponse
 import anystream.models.api.Book
 import anystream.models.api.BookAuthor
+import anystream.models.api.BookAuthorResponse
 import anystream.models.api.BookChapter
 import anystream.models.api.BookContentsEntry
 import anystream.models.api.BookFile
@@ -75,6 +76,7 @@ import anystream.presentation.audiobook.AudiobookLibraryScreenModel
 import anystream.presentation.audiobook.AudiobookScreenModel
 import anystream.presentation.auth.login.LoginScreenModel
 import anystream.presentation.auth.signup.SignupScreenModel
+import anystream.presentation.books.BookAuthorScreenModel
 import anystream.presentation.books.BookLibraryScreenModel
 import anystream.presentation.books.BookReaderScreenModel
 import anystream.presentation.books.BookScreenModel
@@ -111,6 +113,7 @@ import anystream.presentation.welcome.WelcomeScreenModel
 import anystream.routing.ServerPage
 import anystream.ui.audiobook.AudiobookLibraryScreen
 import anystream.ui.audiobook.AudiobookScreen
+import anystream.ui.books.BookAuthorScreen
 import anystream.ui.books.BookLibraryScreen
 import anystream.ui.books.BookReaderScreen
 import anystream.ui.books.BookScreen
@@ -334,6 +337,11 @@ private val screens = mapOf<String, @Composable () -> Unit>(
         val authors = listOf(BookAuthor(TagId("a"), "Author", "Writes comics.", hasPicture = true))
         val content = BookResponse(comic, files, "About it", libraryId = LibraryId("books"), series = series, aboutAuthors = authors)
         BookScreen(BookScreenModel(MusicState.Loaded(content)), { _, _ -> }, { _, _ -> }, {}, {})
+    },
+    "book author" to {
+        val about = BookAuthor(TagId("a"), "Author", "Writes comics.", hasPicture = true)
+        val content = BookAuthorResponse("Author", about, books = listOf(comic), audiobooks = listOf(audiobook))
+        BookAuthorScreen(BookAuthorScreenModel("Author", MusicState.Loaded(content)), {}, {}, {})
     },
     "book reader" to {
         val opened = OpenBookResponse(comic, comicFile, "file:///missing", pageUrl = "file:///missing/")

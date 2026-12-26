@@ -70,6 +70,7 @@
   .bi-chevron-right { font-size: 10px; color: var(--as-color-text-disabled); }
 }
 button.as-folder-status-name:hover { color: white; text-decoration: underline; }
+.as-folder-skipped { font-family: var(--bs-body-font-family); color: var(--as-color-text-secondary); margin-top: 3px; }
 .as-folder-status-path { font-size: var(--as-text-smallest); color: var(--as-color-text-secondary); margin-top: 3px; overflow-wrap: anywhere; }
 .as-scan-status {
   display: inline-flex; align-items: center; gap: 6px;

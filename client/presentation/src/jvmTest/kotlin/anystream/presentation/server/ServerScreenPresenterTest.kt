@@ -272,6 +272,7 @@ class ServerScreenPresenterTest :
                                         brokenCount = 1,
                                         lastScanCompletedAt = (now - 2.hours).toEpochMilliseconds(),
                                         activeOperation = active,
+                                        skippedTypes = mapOf("zip" to 2),
                                     ),
                                 ),
                             ),
@@ -288,7 +289,13 @@ class ServerScreenPresenterTest :
             present(presenter, ServerScreenProps(ServerPage.LIBRARIES)) { models ->
                 val loaded = models.awaitModel<ServerScreenModel.Libraries> { it.libraries != null }
                 val library = loaded.libraries.shouldNotBeNull().single()
-                library shouldBe ServerLibrary(LibraryId("movies"), "Movies", "Scanned 2 hours ago", isScanning = false, problemCount = 3)
+                library shouldBe ServerLibrary(
+                    id = LibraryId("movies"),
+                    name = "Movies",
+                    status = "Scanned 2 hours ago",
+                    problemCount = 3,
+                    skippedFiles = "2 files with unsupported types: zip",
+                )
                 loaded.scans shouldBe listOf(
                     RecentScan(2, "Movies", "3 added · 2 hours ago", "1 file failed"),
                     RecentScan(1, "Movies", "Failed · 2 hours ago", "The folder is missing"),

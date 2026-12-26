@@ -35,17 +35,46 @@ enum class MediaField(
     /** Like `2004-10-08`. */
     RELEASE_DATE(10),
     CONTENT_RATING(20),
+
+    /** Names with commas between them, or with semicolons when a name has a comma itself. */
+    AUTHORS(1_000),
+    NARRATORS(1_000),
+    SERIES(300),
+
+    /** Like `2` or `2.5`. */
+    SERIES_NUMBER(10),
+    YEAR(4),
+    PUBLISHER(300),
+    LANGUAGE(50),
+    ISBN(20),
+
+    /** Names like in [AUTHORS]. */
+    GENRES(1_000),
     ;
 
     companion object {
         fun of(type: MediaType): List<MediaField> =
             when (type) {
-                MediaType.MOVIE, MediaType.TV_SHOW -> entries
+                MediaType.MOVIE, MediaType.TV_SHOW -> {
+                    listOf(TITLE, SORT_TITLE, ORIGINAL_TITLE, TAGLINE, OVERVIEW, RELEASE_DATE, CONTENT_RATING)
+                }
 
-                MediaType.TV_SEASON, MediaType.TV_EPISODE -> listOf(TITLE, OVERVIEW, RELEASE_DATE)
+                MediaType.TV_SEASON, MediaType.TV_EPISODE -> {
+                    listOf(TITLE, OVERVIEW, RELEASE_DATE)
+                }
+
+                MediaType.BOOK -> {
+                    listOf(TITLE, SORT_TITLE, AUTHORS, SERIES, SERIES_NUMBER, OVERVIEW, GENRES, YEAR, PUBLISHER, LANGUAGE, ISBN)
+                }
+
+                MediaType.AUDIOBOOK -> {
+                    of(MediaType.BOOK).toMutableList().apply { add(indexOf(AUTHORS) + 1, NARRATORS) }
+                }
 
                 // Their names come from the files.
-                MediaType.MUSIC_ARTIST, MediaType.MUSIC_ALBUM, MediaType.MUSIC_TRACK, MediaType.AUDIOBOOK, MediaType.BOOK -> emptyList()
+                MediaType.MUSIC_ARTIST, MediaType.MUSIC_ALBUM, MediaType.MUSIC_TRACK -> {
+                    emptyList()
+                }
             }
     }
 }

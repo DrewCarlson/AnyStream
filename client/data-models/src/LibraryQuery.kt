@@ -39,7 +39,7 @@ enum class LibrarySort {
     /** What the user thinks, see [LibraryFilters.hasCollections]. */
     MY_RATING,
 
-    /** When the user last watched something of a movie or show, see [LibraryFilters.hasMoreFilters]. */
+    /** When the user last watched something of a movie or show, or read a book, see [LibraryFilters.hasMoreFilters]. */
     LAST_WATCHED,
 
     /** Only for shows, by their newest episode. */
@@ -87,7 +87,7 @@ data class LibraryQuery(
     val isStarted: Boolean? = null,
     /** Of one of the files, the same one as for [resolution]. */
     val isHdr: Boolean? = null,
-    /** The ISO 639-2/T code of an audio track in one of the files. */
+    /** The ISO 639-2/T code of an audio track in one of the files, or of the text of a book. */
     val audioLanguage: String? = null,
 )
 
@@ -105,7 +105,7 @@ data class LibraryFilters(
     val resolutions: List<VideoResolution> = emptyList(),
     /** For [LibraryQuery.addedWithin]. */
     val addedWithin: List<Int> = emptyList(),
-    /** Whether the server knows collections and personal ratings. */
+    /** Whether the server knows collections and personal ratings, only the ratings for books. */
     val hasCollections: Boolean = false,
     /** Whether one of the files is in HDR. */
     val hasHdr: Boolean = false,

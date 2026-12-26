@@ -255,6 +255,7 @@ fun forcedTypes(): List<ForcedType> =
                 "media_link.directory_id",
                 "job.directory_id",
                 "theme_music.directory_id",
+                "skipped_file.directory_id",
             ).joinToString("|"),
             converter = "anystream.db.converter.DirectoryIdConverter",
         ),

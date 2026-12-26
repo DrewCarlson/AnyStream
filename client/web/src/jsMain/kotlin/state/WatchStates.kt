@@ -47,6 +47,19 @@ import kotlinx.coroutines.sync.withLock
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
 
+/** What marking is called. */
+internal enum class WatchWording(
+    val watched: String,
+    val unwatched: String,
+) {
+    TITLES("watched", "unwatched"),
+    BOOKS("read", "unread"),
+    AUDIOBOOKS("finished", "not started"),
+    ;
+
+    fun of(isWatched: Boolean): String = if (isWatched) watched else unwatched
+}
+
 /** What the user has watched of the titles on a screen. Changes show at once and are undone when the server refuses them. */
 @Stable
 internal class WatchStates(
@@ -59,6 +72,7 @@ internal class WatchStates(
     private val sendRestore: suspend (MetadataId) -> Unit = {},
     /** Offers to undo a removal. */
     private val onRemoved: (title: String, undo: () -> Unit) -> Unit = { _, _ -> },
+    val wording: WatchWording = WatchWording.TITLES,
 ) {
     private var saved by mutableStateOf(emptyMap<MetadataId, UserMediaState>())
     private val changes = mutableStateMapOf<MetadataId, UserMediaState>()
@@ -91,8 +105,9 @@ internal class WatchStates(
         title: String,
         isWatched: Boolean,
         affected: Set<MetadataId> = setOf(id),
+        wording: WatchWording = this.wording,
     ) {
-        change(affected.associateWith { stateAfter(it, isWatched) }, { "Couldn't mark $title as ${watchedText(isWatched)}" }) {
+        change(affected.associateWith { stateAfter(it, isWatched) }, { "Couldn't mark $title as ${wording.of(isWatched)}" }) {
             sendWatched(id, isWatched)
             emptySet()
         }
@@ -106,7 +121,7 @@ internal class WatchStates(
     ) {
         change(
             states = ids.associateWith { stateAfter(it, isWatched) },
-            failure = { "Couldn't mark ${count(it, "title")} as ${watchedText(isWatched)}" },
+            failure = { "Couldn't mark ${count(it, "title")} as ${wording.of(isWatched)}" },
             request = send,
         )
     }
@@ -123,8 +138,6 @@ internal class WatchStates(
             UserMediaState(unwatchedCount = unwatchedCount?.takeIf { it > 0 })
         }
     }
-
-    private fun watchedText(isWatched: Boolean) = if (isWatched) "watched" else "unwatched"
 
     /** [id] is a movie or show. */
     fun removeFromWatching(
@@ -183,6 +196,7 @@ internal fun rememberWatchStates(
     states: Map<MetadataId, UserMediaState>,
     load: Any,
     onChanged: () -> Unit,
+    wording: WatchWording = WatchWording.TITLES,
 ): WatchStates {
     val client = LocalAnyStreamClient.current
     val toaster = LocalToaster.current
@@ -199,6 +213,7 @@ internal fun rememberWatchStates(
             onRemoved = { title, undo ->
                 toaster.show("Removed from Continue watching", detail = title, action = ToastAction("Undo", onClick = undo))
             },
+            wording = wording,
         ).apply { update(states) }
     }
     DisposableEffect(watchStates, states) {

@@ -47,6 +47,7 @@ import anystream.media.file.parseReleaseName
 import anystream.media.file.seasonBehindTitle
 import anystream.media.file.titleFile
 import anystream.media.processor.SupplementaryFileLinker
+import anystream.media.skippedType
 import anystream.models.ContentAccess
 import anystream.models.Descriptor
 import anystream.models.Directory
@@ -267,10 +268,13 @@ class MediaFileScanner(
                     attributes.isDirectory && childPath.leadsToParent() -> MediaScanResult.ErrorFileNotFound
                     attributes.isDirectory && childPath.discType != null -> scanDisc(childPath, scan, directoryDb, knownDirectories)
                     attributes.isDirectory -> scanDirectory(childPath, null, directoryDb)
-                    else -> scan.scanFile(childPath, attributes.toFileVersion())
+                    else -> scan.scanFile(childPath, attributes.toFileVersion()).also {
+                        if (it is MediaScanResult.ErrorNothingToScan) scan.countSkipped(childPath)
+                    }
                 }
             }.filterIsInstance<MediaScanResult.Success>()
         scan.saveKnownFiles()
+        libraryDao.saveSkippedFiles(directoryDb.id, scan.skippedTypes)
 
         // Without any known file, the disk is disconnected.
         if (!isMounted && directoryDb.isMounted == true && subResults.any { it.mediaLinks.existingIds.isNotEmpty() }) {
@@ -737,11 +741,19 @@ class MediaFileScanner(
         private val versions = mutableListOf<MediaLinkVersion>()
         private val changedLabels = mutableListOf<MediaLinkLabels>()
         private val returned = mutableListOf<MediaLink>()
+
+        /** How many files of each type aren't supported. */
+        val skippedTypes = mutableMapOf<String, Int>()
         private var root: Path? = null
 
         private suspend fun findLibrary(): Library? = library ?: libraryDao.fetchLibraryForDirectory(directory.id)?.also { library = it }
 
         suspend fun isForVideos(): Boolean = findLibrary()?.mediaKind.let { it == MediaKind.MOVIE || it == MediaKind.TV }
+
+        suspend fun countSkipped(path: Path) {
+            val type = path.skippedType(findLibrary()?.mediaKind) ?: return
+            skippedTypes[type] = (skippedTypes[type] ?: 0) + 1
+        }
 
         /** @param link the record of the file, null for a new one. */
         private suspend fun labelsOf(

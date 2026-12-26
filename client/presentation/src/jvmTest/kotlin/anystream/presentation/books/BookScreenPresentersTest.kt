@@ -28,6 +28,7 @@ import anystream.models.MediaKind
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.api.Book
+import anystream.models.api.BookAuthorResponse
 import anystream.models.api.BookFile
 import anystream.models.api.BookFormat
 import anystream.models.api.BookResponse
@@ -110,6 +111,21 @@ class BookScreenPresentersTest :
                 server.bodies -= "/api/books/a/finished"
                 loaded.onFinishedChange(false)
                 models.awaitModel<BookScreenModel> { it.message == "Couldn't save your change. Try again." }
+            }
+        }
+
+        test("the page of an author has their ebooks and audiobooks") {
+            val server = FakeServer().apply {
+                bodies["/api/books/author"] = {
+                    json.encodeToString(BookAuthorResponse("Author", books = listOf(book(), book("b"))))
+                }
+            }
+            val presenter = BookAuthorScreenPresenter(server.client())
+            present({ presenter.model(BookAuthorScreenProps("Author")) }) { models ->
+                val loaded = models.awaitModel<BookAuthorScreenModel> { it.state is MusicState.Loaded }
+                (loaded.state as MusicState.Loaded).content.summary() shouldBe "2 books"
+                loaded.marks.onChange(MetadataId("a"), true)
+                models.awaitModel<BookAuthorScreenModel> { it.marks.message != null }
             }
         }
 

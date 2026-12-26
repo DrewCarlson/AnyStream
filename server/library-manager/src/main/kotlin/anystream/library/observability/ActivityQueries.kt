@@ -83,6 +83,7 @@ class ActivityQueries(
      */
     suspend fun folderList(): List<LibraryFoldersRow> {
         val libraries = libraryDao.fetchLibraries()
+        val skippedFiles = libraryDao.findSkippedFiles()
         return libraries.map { library ->
             val roots = libraryDao.fetchLibraryRootDirectories(library.id)
             val folders = roots.map { directory ->
@@ -93,6 +94,7 @@ class ActivityQueries(
                     path = directory.filePath,
                     rollup = rollup,
                     activeOperation = rollup?.activeOperation,
+                    skippedTypes = skippedFiles[directory.id].orEmpty(),
                 )
             }
             LibraryFoldersRow(library = library, folders = folders)
@@ -135,6 +137,7 @@ data class FolderRow(
     val path: String,
     val rollup: FolderActivitySnapshot?,
     val activeOperation: OperationSummaryRow?,
+    val skippedTypes: Map<String, Int> = emptyMap(),
 )
 
 /** Library + its root folders + per-folder rollups. */

@@ -17,10 +17,16 @@
  */
 package anystream.presentation.audiobook
 
+import anystream.models.Genre
 import anystream.models.LibraryId
+import anystream.models.LibraryQuery
+import anystream.models.LibrarySort
 import anystream.models.MetadataId
+import anystream.models.TagId
 import anystream.models.api.Audiobook
 import anystream.models.api.AudiobookProgress
+import anystream.models.api.AudiobooksResponse
+import anystream.models.languageName
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import kotlin.time.Duration.Companion.minutes
@@ -73,8 +79,31 @@ class AudiobookListsTest :
                 book("Old", progress = AudiobookProgress(5.minutes, time(2))),
                 book("New", progress = AudiobookProgress(5.minutes, time(3))),
             )
-            books.sortedBooks(AudiobookSort.PLAYED).map { it.title } shouldBe listOf("New", "Old", "Never")
-            books.sortedBooks(AudiobookSort.TITLE).map { it.title } shouldBe listOf("Never", "New", "Old")
+            books.matching(LibraryQuery(LibrarySort.LAST_WATCHED)).map { it.title } shouldBe listOf("New", "Old", "Never")
+            books.matching(LibraryQuery()).map { it.title } shouldBe listOf("Never", "New", "Old")
+        }
+
+        test("books are filtered by what is known about them") {
+            val books = listOf(
+                book("Old").copy(year = 1954, language = "eng", genres = listOf(Genre(TagId("f"), "Fantasy"))),
+                book("New", progress = AudiobookProgress(5.minutes, time(3))).copy(year = 2021, language = "deu"),
+                book("Done", progress = AudiobookProgress(5.minutes, time(3), isFinished = true)).copy(year = 2025),
+            )
+
+            fun titles(query: LibraryQuery) = books.matching(query, now = time(9)).map { it.title }
+            titles(LibraryQuery(genre = TagId("f"))) shouldBe listOf("Old")
+            titles(LibraryQuery(decade = 2020)) shouldBe listOf("Done", "New")
+            titles(LibraryQuery(audioLanguage = "deu")) shouldBe listOf("New")
+            titles(LibraryQuery(watched = true)) shouldBe listOf("Done")
+            titles(LibraryQuery(watched = false)) shouldBe listOf("New", "Old")
+            titles(LibraryQuery(isStarted = true)) shouldBe listOf("New")
+            titles(LibraryQuery(addedWithin = 7)) shouldBe emptyList()
+
+            val filters = AudiobooksResponse(books, hasFilters = true).filters(now = time(9))
+            filters.genres.map { it.name } shouldBe listOf("Fantasy")
+            filters.decades shouldBe listOf(2020, 1950)
+            filters.audioLanguages shouldBe listOf("eng", "deu").sortedBy(::languageName)
+            filters.addedWithin shouldBe listOf(30, 90, 365)
         }
 
         test("the progress is told until the book is finished") {

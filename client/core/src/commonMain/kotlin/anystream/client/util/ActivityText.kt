@@ -123,6 +123,17 @@ fun ProblemCode.filesLabel(count: Int): String {
     }
 }
 
+private const val MAX_TYPES = 4
+
+/** Says what a scan left out, for the numbers of files by their types, null when there is nothing. */
+fun skippedFilesLabel(types: Map<String, Int>): String? {
+    if (types.isEmpty()) return null
+    val names = types.entries.sortedWith(compareByDescending<Map.Entry<String, Int>> { it.value }.thenBy { it.key }).map { it.key }
+    val more = if (names.size > MAX_TYPES) " and ${names.size - MAX_TYPES} more" else ""
+    val files = if (types.values.sum() == 1) "1 file with an unsupported type" else "${types.values.sum()} files with unsupported types"
+    return "$files: ${names.take(MAX_TYPES).joinToString(", ")}$more"
+}
+
 /** What an administrator can do for a show or folder in Needs attention. */
 fun ProblemGroupView.nextStep(): String {
     val title = if (mediaKind == MediaKind.TV) "show" else "title"

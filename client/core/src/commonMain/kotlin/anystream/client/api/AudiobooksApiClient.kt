@@ -31,6 +31,7 @@ import io.ktor.http.contentType
 /** Older servers answer all of this with the web client. */
 class AudiobooksApiClient(
     private val core: AnyStreamApiCore,
+    private val onChanged: () -> Unit = {},
 ) {
     suspend fun getBooks(libraryId: LibraryId): AudiobooksResponse =
         core.http.get("/api/audiobooks/library/${libraryId.value}").bodyOrThrow()
@@ -47,7 +48,7 @@ class AudiobooksApiClient(
     suspend fun setFinished(
         bookId: MetadataId,
         isFinished: Boolean,
-    ): AudiobookResponse = saveState(bookId, AudiobookStateBody(isFinished = isFinished))
+    ): AudiobookResponse = saveState(bookId, AudiobookStateBody(isFinished = isFinished)).also { onChanged() }
 
     private suspend fun saveState(
         bookId: MetadataId,

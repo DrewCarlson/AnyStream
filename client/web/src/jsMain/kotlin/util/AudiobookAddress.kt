@@ -20,7 +20,6 @@ package anystream.util
 import anystream.models.LibraryId
 import anystream.presentation.audiobook.AudiobookGroupKey
 import anystream.presentation.audiobook.AudiobookSelection
-import anystream.presentation.audiobook.AudiobookSort
 import anystream.presentation.audiobook.AudiobookView
 import io.ktor.http.formUrlEncode
 import io.ktor.http.parseQueryString
@@ -29,11 +28,9 @@ internal fun audiobookAddress(
     libraryId: LibraryId,
     selection: AudiobookSelection,
 ): String {
-    val parameters = listOfNotNull(
-        selection.view.takeIf { it != AudiobookView.BOOKS }?.let { "view" to it.name.lowercase() },
-        selection.sort.takeIf { it != AudiobookSort.TITLE }?.let { "sort" to it.name.lowercase() },
-    )
-    return "/library/$libraryId" + if (parameters.isEmpty()) "" else "?" + parameters.formUrlEncode()
+    val view = selection.view.takeIf { it != AudiobookView.BOOKS }?.let { "view=${it.name.lowercase()}" }
+    val query = selection.query.toAddressQuery().removePrefix("?").ifEmpty { null }
+    return "/library/$libraryId" + listOfNotNull(view, query).joinToString("&", prefix = "?").takeIf { it != "?" }.orEmpty()
 }
 
 internal fun audiobookAddress(group: AudiobookGroupKey): String =
@@ -44,9 +41,15 @@ internal fun parseAudiobookSelection(address: String): AudiobookSelection {
     val parameters = parseQueryString(address.substringAfter('?', ""))
     return AudiobookSelection(
         view = AudiobookView.entries.firstOrNull { it.name.equals(parameters["view"], ignoreCase = true) } ?: AudiobookView.BOOKS,
-        sort = AudiobookSort.entries.firstOrNull { it.name.equals(parameters["sort"], ignoreCase = true) } ?: AudiobookSort.TITLE,
+        query = parseLibraryQuery(address),
     )
 }
+
+/** Everything of an author, from all libraries. */
+internal fun authorUrl(name: String): String = "/author?" + listOf("name" to name).formUrlEncode()
+
+internal fun authorName(address: String): String? =
+    parseQueryString(address.substringAfter('?', ""))["name"]?.takeIf(String::isNotBlank)
 
 /** Null for all books. */
 internal fun parseAudiobookGroup(

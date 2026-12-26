@@ -30,7 +30,6 @@ import anystream.db.LOOK_UP_BOOKS_SETTING
 import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
 import anystream.db.MetadataDao
-import anystream.db.MusicFileDao
 import anystream.db.SettingsDao
 import anystream.db.TagsDao
 import anystream.db.TestLibrary
@@ -40,7 +39,12 @@ import anystream.db.bindTestDatabase
 import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.METADATA_FIELD_SOURCE
 import anystream.db.tables.references.SETTING
+import anystream.metadata.core.DatabaseSettingsLookup
+import anystream.metadata.core.EditResult
+import anystream.metadata.core.MetadataEditor
 import anystream.metadata.core.MetadataImageStore
+import anystream.metadata.core.MetadataWriter
+import anystream.metadata.core.RefreshCadence
 import anystream.metadata.core.api.ProviderId
 import anystream.metadata.core.api.ProviderImageBytes
 import anystream.metadata.providers.openlibrary.OpenLibraryAuthor
@@ -51,6 +55,8 @@ import anystream.models.ImageType
 import anystream.models.MetadataId
 import anystream.models.UserId
 import anystream.models.api.BookFormat
+import anystream.models.api.BookMatch
+import anystream.models.api.MediaField
 import anystream.music.CoverImages
 import anystream.music.MusicCoverReader
 import io.kotest.core.spec.style.FunSpec
@@ -62,12 +68,12 @@ import io.mockk.clearMocks
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
-import kotlinx.coroutines.future.await
 import java.io.IOException
 import java.nio.file.Path
 import kotlin.io.path.deleteExisting
 import kotlin.io.path.readBytes
 import kotlin.io.path.readText
+import kotlinx.coroutines.future.await
 
 private val USER = UserId("user")
 
@@ -88,14 +94,14 @@ class BookDetailsUpdaterTest :
         val updater by bindForTest({
             val libraryDao = LibraryDao(db)
             val bookFiles = BookFileDao(db)
-            val audiobookFiles = AudiobookFileDao(db, MusicFileDao(db))
+            val audiobookFiles = AudiobookFileDao(db)
             BookDetailsUpdater(
                 dao = details,
+                metadataDao = metadataDao,
                 bookFiles = bookFiles,
-                audiobookFiles = audiobookFiles,
                 settings = SettingsDao(db),
                 catalog = catalog,
-                books = BookLibrary(bookFiles, MusicFileDao(db), mediaLinkDao, libraryDao, mockk(), images, coverReader, fs),
+                books = BookLibrary(bookFiles, mediaLinkDao, libraryDao, mockk(), images, coverReader, fs),
                 audiobooks = AudiobookLibrary(audiobookFiles, mediaLinkDao, libraryDao, mockk(), CoverImages(images, coverReader), fs),
                 images = images,
                 coverReader = coverReader,
@@ -258,5 +264,39 @@ class BookDetailsUpdaterTest :
             update(id).shouldBeNull()
             nextLookup(id).shouldNotBeNull()
             book(id).detailsUrl.shouldBeNull()
+        }
+
+        test("what a user chooses replaces the names of the files and stays") {
+            lookUpBooks(false)
+            val id = addBook(info.copy(title = "Teh Title", author = "Unknown"))
+            val match = BookMatch("OL1W", "The Title", listOf("Ann Writer"))
+            updater.choose(metadataDao.find(id).shouldNotBeNull(), match) shouldBe true
+            repeat(2) {
+                book(id).run {
+                    listOf(book.title, book.author, description) shouldBe listOf("The Title", "Ann Writer", "From the internet")
+                    book.coverId shouldBe id
+                }
+                lookUpBooks(true)
+                update(id).shouldBeNull()
+                store(id, info.copy(title = "Teh Title", author = "Unknown"))
+            }
+            coVerify(exactly = 0) { catalog.findBook(any(), any(), any()) }
+
+            coEvery { catalog.findBook(any(), any(), any()) } returns null
+            updater.choose(metadataDao.find(id).shouldNotBeNull(), match = null) shouldBe true
+            coVerify { catalog.findBook("Teh Title", "Unknown", null) }
+            book(id).book.title shouldBe "Teh Title"
+        }
+
+        test("a book is looked up with the names and the ISBN that a user has entered") {
+            val id = addBook(info)
+            val editor = MetadataEditor(db, MetadataWriter(db, RefreshCadence(DatabaseSettingsLookup(db))))
+            update(id)
+            val changes = mapOf(MediaField.TITLE to "Mine", MediaField.ISBN to "978-0-441-01359-3")
+            editor.edit(metadataDao.find(id).shouldNotBeNull(), changes) shouldBe EditResult.Changed
+            nextLookup(id).shouldBeNull()
+            update(id)
+            coVerify { catalog.findBook("Mine", "Ann Writer", "9780441013593") }
+            book(id).book.title shouldBe "Mine"
         }
     })

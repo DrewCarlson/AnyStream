@@ -17,6 +17,7 @@
  */
 package anystream.db
 
+import anystream.data.hasReadingState
 import anystream.data.isMarked
 import anystream.data.isRegularEpisode
 import anystream.data.isWatched
@@ -24,6 +25,7 @@ import anystream.data.latestByTitle
 import anystream.db.tables.references.MEDIA_LINK
 import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.PLAYBACK_STATE
+import anystream.db.tables.references.READING_STATE
 import anystream.db.tables.references.WATCHED_MEDIA
 import anystream.models.ContentAccess
 import anystream.models.LibraryId
@@ -64,6 +66,15 @@ internal suspend fun DSLContext.findLastWatched(userId: UserId?): Map<MetadataId
     return (positions + watched).groupBy({ (id) -> id }) { (_, time) -> time }.mapValues { (_, times) -> times.max() }
 }
 
+/** When [userId] last read something of the books. */
+internal suspend fun DSLContext.findLastRead(userId: UserId): Map<MetadataId, Instant> =
+    select(READING_STATE.METADATA_ID, READING_STATE.UPDATED_AT)
+        .from(READING_STATE)
+        .where(READING_STATE.USER_ID.eq(userId))
+        .fetchAsync()
+        .await()
+        .associate { (id, time) -> id!! to time!! }
+
 /** When the newest episode of each show arrived in [libraryId], or in any library. */
 internal suspend fun DSLContext.findNewestEpisodes(
     libraryId: LibraryId?,
@@ -77,12 +88,13 @@ internal suspend fun DSLContext.findNewestEpisodes(
         .await()
         .associate { (id, time) -> id!! to Instant.fromEpochMilliseconds(time!!) }
 
-/** Restricts a query of [METADATA] to movies with a position before their end, and shows of which a part was watched. */
+/** Restricts a query of [METADATA] to movies with a position before their end, books that are being read, and shows of which a part was watched. */
 internal suspend fun DSLContext.isStarted(
     userId: UserId,
     type: MediaType,
     access: ContentAccess,
 ): Condition {
+    if (type == MediaType.BOOK) return hasReadingState(userId, isFinished = false)
     val positions = findPositionsWithShow(userId, access)
     val showIds = positions.associate { (state, showId) -> state.metadataId to showId }
     val startedIds = positions

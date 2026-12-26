@@ -18,11 +18,15 @@
 package anystream.metadata.core
 
 import anystream.commands.WorkerOutcome
+import anystream.db.AudiobookFileDao
+import anystream.db.AudiobookTags
 import anystream.db.MetadataDao
+import anystream.db.TestLibrary
 import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
 import anystream.metadata.core.api.ProviderId
 import anystream.metadata.core.api.ProviderRecord
+import anystream.models.MediaType
 import anystream.models.Metadata
 import anystream.models.RemoteId
 import anystream.models.api.EditedField
@@ -32,11 +36,11 @@ import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
+import kotlin.time.Instant
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import kotlin.time.Instant
 
 private const val MOVIE = "wire:movie:77"
 private const val SHOW = "wire:tv:1"
@@ -128,7 +132,7 @@ class MetadataEditorTest :
                 MediaField.RELEASE_DATE to "2002-02-02",
                 MediaField.CONTENT_RATING to "16",
             )
-            edit(MOVIE, *MediaField.entries.map { it to null }.toTypedArray())
+            edit(MOVIE, *MediaField.of(MediaType.MOVIE).map { it to null }.toTypedArray())
             val restored = find(MOVIE)
             write(movie("two"))
             val refreshed = find(MOVIE)
@@ -228,6 +232,49 @@ class MetadataEditorTest :
             metadataDao.findAsProvided(find(MOVIE)).run {
                 title shouldBe "title one"
                 firstAvailableAt shouldBe Instant.parse("2001-01-01T00:00:00Z")
+            }
+        }
+
+        test("books keep what a user has entered when their files are read again") {
+            val library = TestLibrary(db)
+            val files = AudiobookFileDao(db)
+            val tags = AudiobookTags("Title", listOf("Ann Writer"), listOf("Bob Voice"), "Series", "1", 1999, genres = listOf("Fantasy"))
+            val id = library.addAudiobook("book", tags = tags)
+
+            suspend fun fields() = editor.find(id).shouldNotBeNull().fields
+
+            suspend fun edit(vararg changes: Pair<MediaField, String?>) =
+                editor.edit(metadataDao.find(id).shouldNotBeNull(), changes.toMap())
+            fields().getValue(MediaField.NARRATORS) shouldBe EditedField("Bob Voice")
+            fields().getValue(MediaField.YEAR) shouldBe EditedField("1999")
+
+            val entered = mapOf(
+                MediaField.TITLE to "My title",
+                MediaField.AUTHORS to "Ann Writer, Cid Other",
+                MediaField.NARRATORS to "",
+                MediaField.SERIES to "Other series",
+                MediaField.SERIES_NUMBER to "2.5",
+                MediaField.YEAR to "2001",
+                MediaField.PUBLISHER to "Publisher",
+                MediaField.LANGUAGE to "German",
+                MediaField.GENRES to "Crime, Fantasy",
+            )
+            edit(*entered.toList().toTypedArray()) shouldBe EditResult.Changed
+            files.update(id, files.findByBook(id).map { it.copy(tags = it.tags.copy(title = "New title", year = 1998)) })
+            val stored = fields()
+            entered.forEach { (field, text) -> withClue(field) { stored.getValue(field).value.orEmpty() shouldBe text } }
+            stored.getValue(MediaField.TITLE).original shouldBe "New title"
+            stored.getValue(MediaField.ISBN).isLocked shouldBe false
+
+            edit(*entered.keys.map { it to null }.toTypedArray())
+            fields().run {
+                getValue(MediaField.TITLE) shouldBe EditedField("New title")
+                getValue(MediaField.YEAR) shouldBe EditedField("1998")
+                getValue(MediaField.AUTHORS) shouldBe EditedField("Ann Writer")
+                getValue(MediaField.GENRES) shouldBe EditedField("Fantasy")
+            }
+            listOf(MediaField.YEAR to "99", MediaField.SERIES_NUMBER to "two", MediaField.LANGUAGE to "1080p").forEach { change ->
+                edit(change) shouldBe EditResult.Invalid(change.first)
             }
         }
     })

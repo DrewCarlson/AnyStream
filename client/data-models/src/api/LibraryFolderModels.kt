@@ -85,5 +85,7 @@ class LibraryFolderList(
         val unmatchedCount: Int,
         val sizeOnDisk: String? = null,
         val freeSpace: String? = null,
+        /** See [FolderView.skippedTypes]. */
+        val skippedTypes: Map<String, Int> = emptyMap(),
     )
 }

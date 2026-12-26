@@ -22,7 +22,6 @@ import anystream.db.AudiobookFileDao
 import anystream.db.AudiobookMark
 import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
-import anystream.db.MusicFileDao
 import anystream.db.TagsDao
 import anystream.db.TestLibrary
 import anystream.db.bindFileSystem
@@ -87,7 +86,7 @@ class AudiobookLibraryTest :
             val coverReader = mockk<MusicCoverReader> {
                 coEvery { read(any()) } answers { firstArg<Path>().toString().encodeToByteArray() }
             }
-            val dao = AudiobookFileDao(db, MusicFileDao(db))
+            val dao = AudiobookFileDao(db)
             AudiobookLibrary(dao, mediaLinkDao, libraryDao, reader, CoverImages(images, coverReader), fs)
         })
         var libraryId = LibraryId("")

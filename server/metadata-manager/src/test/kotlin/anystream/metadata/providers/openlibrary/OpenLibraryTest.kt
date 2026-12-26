@@ -157,4 +157,12 @@ class OpenLibraryTest :
             library.loadCover(42)
             requests.map { it.url.toString() } shouldContain "https://covers.openlibrary.org/b/id/42-L.jpg?default=false"
         }
+
+        test("a search lists what could be meant") {
+            openLibrary().search("The Sand Planet", "") shouldBe listOf(
+                OpenLibraryMatch("OL200W", "Children of the Sand Planet", listOf("Ann Writer"), null, null),
+                OpenLibraryMatch("OL100W", "The Sand Planet", listOf("Ann Writer"), 1964, 43),
+            )
+            requests.single().url.parameters["author"] shouldBe null
+        }
     })

@@ -38,6 +38,7 @@ fun LibraryFolderPicker(
     excluded: List<String> = emptyList(),
     onCancel: () -> Unit,
     onSelect: (String) -> Unit,
+    options: @Composable () -> Unit = {},
 ) {
     val client = LocalAnyStreamClient.current
     val scope = rememberCoroutineScope()
@@ -152,6 +153,7 @@ fun LibraryFolderPicker(
         }
 
         SelectionReadout(selected)
+        options()
     }
 }
 

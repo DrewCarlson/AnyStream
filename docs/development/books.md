@@ -13,6 +13,19 @@ file that is opened, so a book can have several.
 - **Pictures** are only decoded within the limits of `readPicture`.
 - **PDF** files are read by PDFBox on a thread of its own with a timeout. It is written in Java, there is no native library.
 
+**MOBI** files are converted by `anystream.books.mobi`, so that readers only have to know EPUB. `BookFormat` is EPUB for them,
+because older apps don't know another value, and `BookFile.isConverted` tells them apart:
+
+- `PalmDatabase` has the records and `MobiHeader` what the first one says. `Mobi6` reads the old format, which is one long
+  HTML text with links to positions in it, and `Kf8` the new one, which is an EPUB in pieces. The new one is used when a file
+  has both.
+- `convertMobi` writes the EPUB. `BookReader` treats it like any other, with the same limits and rules.
+- A scan only needs the details and the cover, so it makes a small EPUB and deletes it again. `ConvertedBooks` keeps the
+  complete one in `converted-books` in the data folder once somebody opens the book, and `UnusedFiles` deletes it 30 days after
+  it was last used. Change `CONVERTER_VERSION` when the result changes.
+- Every number in a file can be wrong. Something outside of its record means that the file is damaged, and the text, the depth
+  of compressed phrases and the size of fonts are limited.
+
 The format comes from the content, not from the extension. RAR archives aren't supported: the library for Java that reads
 them has a license that doesn't fit, and it can't read the current version of the format.
 
@@ -26,6 +39,7 @@ the book, the others fill the gaps.
 - `metadata` has the title, the author as `original_title`, and the number in the series as `index`.
 - `book_title` has what only books have.
 - `book_link` has what was read from each file.
+- `skipped_file` has the numbers of files with unsupported types in each folder, for all kinds of libraries.
 - `reading_state` has one row for each user and book. The part of the book is kept when the file is gone, and a file in
   another format then starts at about the same place.
 

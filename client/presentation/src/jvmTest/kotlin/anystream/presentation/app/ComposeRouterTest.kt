@@ -49,6 +49,7 @@ private val allRoutes: List<Routes> = listOf(
     Routes.Audiobook(MetadataId("book")),
     Routes.AudiobookGroup(library, "A/B", isSeries = true),
     Routes.Book(MetadataId("book")),
+    Routes.BookAuthor("Ann Writer"),
     Routes.BookSeries(library, "Series"),
     Routes.Collection(CollectionId("collection")),
     Routes.Collections(library),

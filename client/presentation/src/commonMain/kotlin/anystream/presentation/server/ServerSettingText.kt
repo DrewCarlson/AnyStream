@@ -82,6 +82,15 @@ private val TEXTS = mapOf(
         "Look up books online",
         "Gets missing details from Open Library, which receives the titles, authors and ISBNs of your books and audiobooks.",
     ),
+    "books.use_metadata_service" to SettingText(
+        "Use AnyStream's metadata service for books",
+        "It's asked before Open Library when books are looked up online, and receives the same details.",
+    ),
+    "music.look_up_details" to SettingText(
+        "Look up music online",
+        "Gets missing covers, genres, and years from AnyStream's metadata service, which receives the names of your albums " +
+            "and their artists.",
+    ),
     "previews.enabled" to SettingText("Preview thumbnails", "Creates small images of every video to show while seeking."),
     "watcher.debounce_ms" to SettingText("Delay before reading changed files", "In milliseconds. Gives files time to finish copying."),
     "refresh.airing_lead_window" to SettingText("Before a new episode", "How early to start updating metadata, like 24h."),

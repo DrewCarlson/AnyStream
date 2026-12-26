@@ -19,17 +19,19 @@ package anystream.books
 
 import anystream.audiobook.AudiobookLibrary
 import anystream.commands.WorkerOutcome
-import anystream.db.AudiobookFileDao
 import anystream.db.BookDetails
 import anystream.db.BookDetailsDao
 import anystream.db.BookFileDao
 import anystream.db.LOOK_UP_BOOKS_SETTING
+import anystream.db.MetadataDao
 import anystream.db.SettingsDao
 import anystream.db.StoredBookAuthor
 import anystream.di.ServerScope
 import anystream.metadata.core.MetadataImageStore
 import anystream.metadata.core.api.ProviderId
 import anystream.metadata.core.api.ProviderImageBytes
+import anystream.metadata.providers.openlibrary.OpenLibraryBook
+import anystream.metadata.providers.openlibrary.OpenLibraryMatch
 import anystream.metadata.providers.openlibrary.coverUrl
 import anystream.metadata.providers.wire.BookCatalog
 import anystream.models.ImageType
@@ -37,6 +39,7 @@ import anystream.models.MediaKind
 import anystream.models.Metadata
 import anystream.models.MetadataId
 import anystream.models.api.BookFormat
+import anystream.models.api.BookMatch
 import anystream.music.MusicCoverReader
 import anystream.music.convert
 import dev.zacsweers.metro.Inject
@@ -58,8 +61,8 @@ private val COMIC_AGAIN_AFTER = 365.days
 @Inject
 class BookDetailsUpdater(
     private val dao: BookDetailsDao,
+    private val metadataDao: MetadataDao,
     private val bookFiles: BookFileDao,
-    private val audiobookFiles: AudiobookFileDao,
     private val settings: SettingsDao,
     private val catalog: BookCatalog,
     private val books: BookLibrary,
@@ -84,17 +87,67 @@ class BookDetailsUpdater(
         }
     }
 
-    private suspend fun lookUp(book: Metadata) {
+    /**
+     * What the book could be. A user asks for this, so it doesn't matter whether books are looked up on their own.
+     *
+     * @param author can be empty.
+     * @throws java.io.IOException when nobody answers.
+     */
+    suspend fun findMatches(
+        title: String,
+        author: String,
+    ): List<OpenLibraryMatch> = catalog.search(title, author)
+
+    /**
+     * Takes everything about the book from the [match] until another one is chosen, or finds it again without help.
+     *
+     * @return false when there is no such work anymore.
+     * @throws java.io.IOException when nobody answers.
+     */
+    suspend fun choose(
+        book: Metadata,
+        match: BookMatch?,
+    ): Boolean {
+        if (match == null) {
+            dao.save(book.id, BookDetails(lookedUp = ""), emptyList())
+            refresh(book)
+            val current = metadataDao.find(book.id) ?: return false
+            if (settings.getBoolean(LOOK_UP_BOOKS_SETTING, default = false)) lookUp(current, replacesCover = true)
+            return true
+        }
+        val found = catalog.getBook(match.workId) ?: return false
+        val details = BookDetails(
+            lookedUp = "",
+            workId = found.workId,
+            description = found.description,
+            year = found.year ?: match.year,
+            genres = found.genres,
+            isChosen = true,
+            title = match.title.ifBlank { null },
+            authors = match.authors,
+        )
+        store(book, details, found, replacesCover = true)
+        return true
+    }
+
+    private suspend fun lookUp(
+        book: Metadata,
+        replacesCover: Boolean = false,
+    ) {
         val now = Clock.System.now()
         val files = if (book.mediaKind == MediaKind.BOOK) bookFiles.findFiles(book.id).map { (_, info) -> info } else emptyList()
-        if (files.firstOrNull()?.format == BookFormat.COMIC) return dao.setNextLookup(book.id, now + COMIC_AGAIN_AFTER)
-        val isbn = files.firstNotNullOfOrNull { it.isbn }
-            ?: audiobookFiles.findByBook(book.id).firstNotNullOfOrNull { it.tags.isbn }
+        val stored = dao.find(book.id)
+        val isChosen = stored?.isChosen == true
+        if (files.firstOrNull()?.format == BookFormat.COMIC && !isChosen) return dao.setNextLookup(book.id, now + COMIC_AGAIN_AFTER)
+        val isbn = dao.findIsbn(book.id)?.let(::parseIsbn)
         val title = book.title.orEmpty()
         val author = book.originalTitle.orEmpty()
         val lookedUp = listOf(isbn.orEmpty(), title, author).joinToString("|")
-        val known = dao.find(book.id)?.takeIf { it.lookedUp == lookedUp }
-        val found = known?.workId?.let { catalog.getBook(it) } ?: catalog.findBook(title, author, isbn)
+        val known = stored?.takeIf { isChosen || it.lookedUp == lookedUp }
+        val knownBook = known?.workId?.let { catalog.getBook(it) }
+        // Another one would replace what the user has chosen.
+        if (isChosen && knownBook == null) return dao.setNextLookup(book.id, now + MISSING_AGAIN_AFTER)
+        val found = knownBook ?: catalog.findBook(title, author, isbn)
         val details = BookDetails(
             lookedUp = lookedUp,
             workId = found?.workId,
@@ -102,11 +155,27 @@ class BookDetailsUpdater(
             // The answer for a known one doesn't have what the search told.
             year = found?.run { year ?: known?.year },
             genres = found?.genres.orEmpty(),
+            isChosen = isChosen,
+            title = known?.title,
+            authors = known?.authors.orEmpty(),
         )
+        store(book, details, found, replacesCover)
+    }
+
+    private suspend fun store(
+        book: Metadata,
+        details: BookDetails,
+        found: OpenLibraryBook?,
+        replacesCover: Boolean,
+    ) {
         dao.save(book.id, details, found?.authorIds.orEmpty().filter { updateAuthor(it) })
+        refresh(book)
+        found?.coverId?.let { updateCover(book.id, it, replacesCover) }
+        dao.setNextLookup(book.id, Clock.System.now() + if (found == null) MISSING_AGAIN_AFTER else FOUND_AGAIN_AFTER)
+    }
+
+    private suspend fun refresh(book: Metadata) {
         if (book.mediaKind == MediaKind.BOOK) books.refresh(book.id) else audiobooks.refresh(book.id)
-        found?.coverId?.let { addMissingCover(book.id, it) }
-        dao.setNextLookup(book.id, now + if (found == null) MISSING_AGAIN_AFTER else FOUND_AGAIN_AFTER)
     }
 
     /** False when there is no such author. */
@@ -125,12 +194,18 @@ class BookDetailsUpdater(
         return true
     }
 
-    /** One from the files that is found later is newer, and shown instead. */
-    private suspend fun addMissingCover(
+    /**
+     * One from the files that is found later is newer, and shown instead.
+     *
+     * @param replacesFound whether the one that was found before can be the one of another book.
+     */
+    private suspend fun updateCover(
         bookId: MetadataId,
         coverId: Int,
+        replacesFound: Boolean,
     ) {
-        if (images.findWithImage(listOf(bookId), ImageType.POSTER).isNotEmpty()) return
+        val sources = images.findAll(bookId, ImageType.POSTER).map { it.source }
+        if (sources.any { it != OPEN_LIBRARY } || (sources.isNotEmpty() && !replacesFound)) return
         val image = catalog.loadCover(coverId)?.let { coverReader.convert(it) } ?: return
         images.save(bookId, ImageType.POSTER, ProviderImageBytes(image, "image/jpeg"), OPEN_LIBRARY, coverUrl(coverId))
     }

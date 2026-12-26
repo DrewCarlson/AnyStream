@@ -173,4 +173,61 @@ class BookDaoTest :
                 progress shouldBe 0.5f
             }
         }
+
+        test("books are filtered by what the user has read and by their language") {
+            listOf("read", "open", "new").forEach { library.addBook(it, length = 4) }
+            books.setFinished(USER, MetadataId("read"), isFinished = true)
+            val open = MetadataId("open")
+            books.saveProgress(USER, open, books.findFiles(open, ContentAccess.All).first(), position = 1, part = 0f)
+            db.execute("UPDATE book_title SET language = 'deu' WHERE metadata_id = 'new'")
+            UserRatingDao(db).set(USER, open, 7, ContentAccess.All) shouldBe true
+            val id = library.libraryId(MediaKind.BOOK)
+
+            suspend fun find(query: LibraryQuery) = books.findBooks(id, ContentAccess.All, USER, query).books.ids()
+
+            find(LibraryQuery(watched = true)) shouldBe listOf("read")
+            find(LibraryQuery(watched = false)) shouldBe listOf("new", "open")
+            find(LibraryQuery(isStarted = true)) shouldBe listOf("open")
+            find(LibraryQuery(audioLanguage = "de")) shouldBe listOf("new")
+            find(LibraryQuery(LibrarySort.MY_RATING)) shouldBe listOf("open", "new", "read")
+            find(LibraryQuery(LibrarySort.LAST_WATCHED)) shouldBe listOf("open", "read", "new")
+            MetadataDao(db).findLibraryFilters(MediaType.BOOK, id, ContentAccess.All).audioLanguages shouldBe listOf("deu")
+            books.findBook(open, ContentAccess.All, USER)?.personalRating?.value shouldBe 7
+        }
+
+        test("the next book of a series follows the finished one") {
+            listOf("1", "2", "3").forEach { library.addBook("book $it", author = "a", series = "Series", number = it) }
+
+            suspend fun reading() = books.findCurrentlyReading(10, ContentAccess.All, USER).ids()
+
+            reading().shouldBeEmpty()
+            books.setFinished(USER, MetadataId("book 1"), isFinished = true)
+            reading() shouldBe listOf("book 2")
+            books.findBook(MetadataId("book 1"), ContentAccess.All, USER)?.nextInSeries?.id shouldBe MetadataId("book 2")
+            val second = MetadataId("book 2")
+            books.saveProgress(USER, second, books.findFiles(second, ContentAccess.All).first(), position = 1, part = 0f)
+            reading() shouldBe listOf("book 2")
+            books.setFinished(USER, MetadataId("book 3"), isFinished = true)
+            books.setFinished(USER, second, isFinished = true)
+            reading().shouldBeEmpty()
+        }
+
+        test("the books of an author are found, also those with others") {
+            library.addBook("alone", author = "Ann Writer")
+            library.addBook("together", author = "Bob Other, Ann Writer")
+            library.addBook("stranger", author = "Ann Writerly")
+            books.findByAuthor("ann writer", ContentAccess.All, USER).ids() shouldBe listOf("alone", "together")
+            books.findBook(MetadataId("alone"), ContentAccess.All, USER)?.moreByAuthor?.ids() shouldBe listOf("together")
+        }
+
+        test("the ebook and the audiobook of a work know each other") {
+            val book = library.addBook("The Title", author = "Ann Writer")
+            library.addBook("Another", author = "Ann Writer")
+            library.addAudiobook("stranger", tags = AudiobookTags("The Title", listOf("Bob Other")))
+            val audiobook = library.addAudiobook("audio", tags = AudiobookTags("the title", listOf("Writer, Ann")))
+            books.findBook(book, ContentAccess.All, USER)?.audiobookId shouldBe audiobook
+            books.findBook(MetadataId("Another"), ContentAccess.All, USER)?.audiobookId.shouldBeNull()
+            val audiobooks = AudiobookDao(db, TagsDao(db), MediaLinkDao(db))
+            audiobooks.find(audiobook, ContentAccess.All, USER)?.ebookId shouldBe book
+        }
     })

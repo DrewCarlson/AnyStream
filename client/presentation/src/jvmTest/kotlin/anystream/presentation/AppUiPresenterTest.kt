@@ -62,6 +62,7 @@ import anystream.presentation.auth.login.LoginScreenModel
 import anystream.presentation.auth.login.LoginScreenPresenter
 import anystream.presentation.auth.signup.SignupScreenModel
 import anystream.presentation.auth.signup.SignupScreenPresenter
+import anystream.presentation.books.BookAuthorScreenPresenter
 import anystream.presentation.books.BookLibraryScreenPresenter
 import anystream.presentation.books.BookReaderScreenPresenter
 import anystream.presentation.books.BookScreenPresenter
@@ -626,6 +627,7 @@ internal fun appUiPresenter(
         artistScreenPresenter = ArtistScreenPresenter(client),
         audiobookScreenPresenter = AudiobookScreenPresenter(client),
         audiobookLibraryScreenPresenter = AudiobookLibraryScreenPresenter(client),
+        bookAuthorScreenPresenter = BookAuthorScreenPresenter(client),
         bookLibraryScreenPresenter = BookLibraryScreenPresenter(client),
         bookReaderScreenPresenter = BookReaderScreenPresenter(client),
         bookScreenPresenter = BookScreenPresenter(client),

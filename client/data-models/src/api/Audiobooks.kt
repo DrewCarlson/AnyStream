@@ -17,9 +17,11 @@
  */
 package anystream.models.api
 
+import anystream.models.Genre
 import anystream.models.LibraryId
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
+import anystream.models.PersonalRating
 import kotlinx.serialization.Serializable
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.ZERO
@@ -44,6 +46,14 @@ data class Audiobook(
     val addedAt: Instant,
     /** Of the user who asked, null when they haven't started it. */
     val progress: AudiobookProgress? = null,
+    /** Like the next two only known in the list of a library, so that it can be filtered. */
+    val genres: List<Genre> = emptyList(),
+    /** An ISO 639-2/T code. */
+    val language: String? = null,
+    /** From 1 to [PersonalRating.MAX], of the user who asked. */
+    val userRating: Int? = null,
+    /** When the one before it in the series was finished, only for what comes next on the home screen. */
+    val nextSince: Instant? = null,
 )
 
 @Serializable
@@ -75,6 +85,8 @@ data class AudiobookChapter(
 @Serializable
 data class AudiobooksResponse(
     val books: List<Audiobook>,
+    /** Whether the server knows [Audiobook.genres], [Audiobook.language] and [Audiobook.userRating]. */
+    val hasFilters: Boolean = false,
 )
 
 @Serializable
@@ -92,7 +104,23 @@ data class AudiobookResponse(
     val aboutAuthors: List<BookAuthor> = emptyList(),
     /** The page of the book there. */
     val detailsUrl: String? = null,
+    /** Null for podcasts and for servers that don't know ratings of books. */
+    val personalRating: PersonalRating? = null,
+    val publisher: String? = null,
+    /** An ISO 639-2/T code. */
+    val language: String? = null,
+    val isbn: String? = null,
+    /** The books of the same series in their order, with this one. */
+    val series: List<Audiobook> = emptyList(),
+    /** The same work to read, null when there is none. */
+    val ebookId: MetadataId? = null,
+    /** Other books of the first author that aren't in the [series]. */
+    val moreByAuthor: List<Audiobook> = emptyList(),
 ) {
+    /** What to listen to after this one. */
+    val nextInSeries: Audiobook?
+        get() = series.dropWhile { it.id != book.id }.drop(1).firstOrNull { it.progress?.isFinished != true }
+
     /** The index of the part at a [position] in the book. */
     fun partAt(position: Duration): Int = parts.indexOfLast { it.start <= position }.coerceAtLeast(0)
 

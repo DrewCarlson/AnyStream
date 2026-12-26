@@ -45,6 +45,7 @@ import kotlin.time.TimeSource
 private const val SITE = "https://openlibrary.org"
 private const val COVERS = "https://covers.openlibrary.org"
 private const val MAX_RESULTS = 20
+private const val MAX_SHOWN_RESULTS = 10
 private const val MAX_AUTHORS = 5
 private const val MAX_EDITIONS = 200
 private const val TIMEOUT_MILLIS = 30_000L
@@ -65,6 +66,17 @@ data class OpenLibraryBook(
     val coverId: Int?,
     val authorIds: List<String>,
 )
+
+/** A book that could be the one that somebody looks for. */
+data class OpenLibraryMatch(
+    val workId: String,
+    val title: String,
+    val authors: List<String>,
+    val year: Int?,
+    val coverId: Int?,
+) {
+    val coverUrl: String? get() = coverId?.let { "$COVERS/b/id/$it-M.jpg" }
+}
 
 data class OpenLibraryAuthor(
     val name: String,
@@ -122,21 +134,40 @@ class OpenLibrary(
         author: String,
     ): OpenLibraryBook? {
         if (title.isBlank() || author.isBlank()) return null
-        val answer = load<SearchAnswer>(
-            "/search.json",
-            "title" to mainTitle(title),
-            "author" to author
-                .substringBefore(", ")
-                .takeIf { ' ' in it }
-                .orEmpty()
-                .ifEmpty { author },
-            "fields" to "key,title,author_name,first_publish_year,cover_i,edition_count",
-            "limit" to "$MAX_RESULTS",
-        )
-        val match = answer?.docs?.findMatch(title, author) ?: return null
+        val match = findWorks(title, author).findMatch(title, author) ?: return null
         val workId = WORK_KEY.matchEntire(match.key)?.groupValues?.get(1) ?: return null
         val book = getBook(workId) ?: return null
         return book.copy(year = match.year?.takeIf { it in YEARS } ?: book.year, coverId = match.coverId ?: book.coverId)
+    }
+
+    /** @param author can be empty. */
+    suspend fun search(
+        title: String,
+        author: String,
+    ): List<OpenLibraryMatch> =
+        findWorks(title, author)
+            .mapNotNull { work ->
+                val workId = WORK_KEY.matchEntire(work.key)?.groupValues?.get(1) ?: return@mapNotNull null
+                OpenLibraryMatch(workId, work.title, work.authors, work.year?.takeIf { it in YEARS }, work.coverId)
+            }.take(MAX_SHOWN_RESULTS)
+
+    private suspend fun findWorks(
+        title: String,
+        author: String,
+    ): List<FoundWork> {
+        val firstAuthor = author
+            .substringBefore(", ")
+            .takeIf { ' ' in it }
+            .orEmpty()
+            .ifEmpty { author }
+        val names = listOf("title" to mainTitle(title), "author" to firstAuthor).filter { (_, name) -> name.isNotBlank() }
+        val answer = load<SearchAnswer>(
+            "/search.json",
+            *names.toTypedArray(),
+            "fields" to "key,title,author_name,first_publish_year,cover_i,edition_count",
+            "limit" to "$MAX_RESULTS",
+        )
+        return answer?.docs.orEmpty()
     }
 
     /** Null when it doesn't exist anymore. */

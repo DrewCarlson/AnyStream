@@ -37,9 +37,6 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.reactive.awaitFirstOrNull
-import kotlinx.datetime.LocalDate
-import kotlinx.datetime.TimeZone
-import kotlinx.datetime.atStartOfDayIn
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import org.jooq.DSLContext
@@ -80,6 +77,9 @@ data class AudiobookTags(
     val chapters: List<AudiobookMark> = emptyList(),
     val hasPicture: Boolean = false,
     val isbn: String? = null,
+    val publisher: String? = null,
+    /** An ISO 639-2/T code. */
+    val language: String? = null,
 )
 
 data class AudiobookFile(
@@ -93,7 +93,6 @@ data class AudiobookFile(
 @Inject
 class AudiobookFileDao(
     private val db: DSLContext,
-    private val musicFileDao: MusicFileDao,
 ) {
     /** Without those that are missing, in no order. */
     suspend fun findByBook(bookId: MetadataId): List<AudiobookFile> =
@@ -187,8 +186,6 @@ class AudiobookFileDao(
         files: List<AudiobookFile>,
     ) {
         val tags = files.map(AudiobookFile::tags)
-        val authors = tags.map(AudiobookTags::authors).firstOrNull(List<String>::isNotEmpty).orEmpty()
-        val narrators = tags.map(AudiobookTags::narrators).firstOrNull(List<String>::isNotEmpty).orEmpty()
         val withSeries = tags.firstOrNull { it.series != null }
         val runtime = tags.fold(Duration.ZERO) { sum, file -> sum + file.duration }
         db.transactionCoroutine { configuration ->
@@ -202,29 +199,31 @@ class AudiobookFileDao(
             }
             tx
                 .update(METADATA)
-                .set(METADATA.TITLE, tags.first().title)
-                .set(METADATA.ORIGINAL_TITLE, authors.joinToString())
-                .set(METADATA.OVERVIEW, tags.firstNotNullOfOrNull(AudiobookTags::description))
-                .set(
-                    METADATA.FIRST_AVAILABLE_AT,
-                    tags.firstNotNullOfOrNull(AudiobookTags::year)?.let { LocalDate(it, 1, 1).atStartOfDayIn(TimeZone.UTC) },
-                ).set(METADATA.RUNTIME, runtime)
+                .set(METADATA.RUNTIME, runtime)
                 .set(METADATA.UPDATED_AT, Clock.System.now())
-                .set(METADATA.NEXT_REFRESH_AT, nextLookup(tags.first().title, authors.joinToString()))
                 .where(METADATA.ID.eq(bookId))
                 .awaitFirstOrNull()
-            tx
-                .update(AUDIOBOOK_TITLE)
-                .set(AUDIOBOOK_TITLE.AUTHORS, audiobookJson.encodeToString(authors))
-                .set(AUDIOBOOK_TITLE.NARRATORS, audiobookJson.encodeToString(narrators))
-                .set(AUDIOBOOK_TITLE.SERIES, withSeries?.series)
-                .set(AUDIOBOOK_TITLE.SERIES_PART, withSeries?.seriesPart)
-                .where(AUDIOBOOK_TITLE.METADATA_ID.eq(bookId))
-                .awaitFirstOrNull()
         }
-        musicFileDao.setGenres(bookId, tags.map(AudiobookTags::genres).firstOrNull(List<String>::isNotEmpty).orEmpty())
-        db.fillBookDetails(bookId)
+        db.updateBook(
+            bookId,
+            BookText(
+                title = tags.first().title,
+                authors = tags.firstNames(AudiobookTags::authors),
+                narrators = tags.firstNames(AudiobookTags::narrators),
+                series = withSeries?.series,
+                number = withSeries?.seriesPart,
+                description = tags.firstNotNullOfOrNull(AudiobookTags::description),
+                year = tags.firstNotNullOfOrNull(AudiobookTags::year),
+                publisher = tags.firstNotNullOfOrNull(AudiobookTags::publisher),
+                language = tags.firstNotNullOfOrNull(AudiobookTags::language),
+                isbn = tags.firstNotNullOfOrNull(AudiobookTags::isbn),
+                genres = tags.firstNames(AudiobookTags::genres),
+            ),
+        )
     }
+
+    private fun List<AudiobookTags>.firstNames(names: (AudiobookTags) -> List<String>): List<String> =
+        firstNotNullOfOrNull { names(it).ifEmpty { null } }.orEmpty()
 
     /** Let users go on where they were in the file [id] after it became a part of [bookId], unless they are somewhere else in it. */
     suspend fun moveStates(

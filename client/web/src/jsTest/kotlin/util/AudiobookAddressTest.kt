@@ -18,9 +18,10 @@
 package anystream.util
 
 import anystream.models.LibraryId
+import anystream.models.LibraryQuery
+import anystream.models.LibrarySort
 import anystream.presentation.audiobook.AudiobookGroupKey
 import anystream.presentation.audiobook.AudiobookSelection
-import anystream.presentation.audiobook.AudiobookSort
 import anystream.presentation.audiobook.AudiobookView
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -33,12 +34,18 @@ class AudiobookAddressTest {
     fun aSelectionIsReadFromItsAddress() {
         assertEquals("/library/books", audiobookAddress(libraryId, AudiobookSelection()))
         AudiobookView.entries.forEach { view ->
-            AudiobookSort.entries.forEach { sort ->
-                val selection = AudiobookSelection(view, sort)
+            listOf(LibraryQuery(), LibraryQuery(LibrarySort.ARTIST, watched = true, decade = 1990)).forEach { query ->
+                val selection = AudiobookSelection(view, query)
                 assertEquals(selection, parseAudiobookSelection(audiobookAddress(libraryId, selection)))
             }
         }
         assertEquals(AudiobookSelection(), parseAudiobookSelection("/library/books?view=x&sort="))
+    }
+
+    @Test
+    fun anAuthorIsReadFromTheAddress() {
+        assertEquals("A & B/C?", authorName(authorUrl("A & B/C?")))
+        assertNull(authorName("/author?name="))
     }
 
     @Test

@@ -57,7 +57,7 @@ private fun LibraryRow(
 ) {
     InfoRow(
         title = library.name,
-        details = listOfNotNull(library.status),
+        details = listOfNotNull(library.status, library.skippedFiles),
         problem = when (library.problemCount) {
             0 -> null
             1 -> "1 file needs attention"

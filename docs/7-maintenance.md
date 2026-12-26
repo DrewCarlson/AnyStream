@@ -107,7 +107,7 @@ The [Docker image](installation/docker.md#health) uses this address.
 [Plugins](9-plugins.md) can add more tasks. After a failed backup, the server tries again after an hour.
 
 **Delete unused files** removes artwork, preview thumbnails, and extracted subtitles of titles that are no longer in the
-database. It never touches your media files. If it finds an unusually large number of unused files, it leaves them alone until you
+database, and MOBI books that were converted for reading but not opened for 30 days. It never touches your media files. If it finds an unusually large number of unused files, it leaves them alone until you
 start the task yourself.
 
 ## Log

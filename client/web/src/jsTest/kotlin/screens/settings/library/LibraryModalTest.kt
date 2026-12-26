@@ -29,10 +29,13 @@ import anystream.components.LocalToaster
 import anystream.models.Library
 import anystream.models.LibraryId
 import anystream.models.MediaKind
+import anystream.models.Permission
+import anystream.models.api.SettingView
 import anystream.settle
 import anystream.waitUntil
 import kotlinx.browser.document
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
 import org.jetbrains.compose.web.dom.Button
 import org.jetbrains.compose.web.dom.Text
 import org.jetbrains.compose.web.renderComposable
@@ -164,6 +167,78 @@ class LibraryModalTest {
             escape()
             settle()
             assertEquals(1, root.all(".as-toast").size)
+        }
+
+    private fun setting(
+        key: String,
+        isOn: Boolean,
+    ) {
+        val setting = SettingView(key, isOn.toString(), "bool", "basic", "libraries", key, "", "false", null, 0)
+        server.bodies["/api/settings/$key"] = Json.encodeToString(setting)
+        server.results["/api/settings/$key"] = Json.encodeToString(setting)
+    }
+
+    private fun showBooks() {
+        composition = renderComposable(root) {
+            FakeApp(server.client, FakeRouter()) {
+                EditLibraryModal(Library(LibraryId("books"), MediaKind.BOOK, "Books"), onClosed = {})
+            }
+        }
+    }
+
+    private val switches get() = root.all("input[role=switch]").map { it as HTMLInputElement }
+
+    @Test
+    fun theFirstFolderTurnsOnLookingUpDetailsUnlessTheUserDoesNotWantThat() =
+        runTest {
+            server.session.writePermissions(setOf(Permission.Global))
+            setting("books.look_up_details", isOn = false)
+            setting("books.use_metadata_service", isOn = false)
+            server.bodies["/api/library/books/directories"] = "[]"
+            server.bodies["/api/medialink/libraries/list-files"] = """{"folders":["/media"]}"""
+            showBooks()
+            waitUntil { "No folders yet" in root.textContent.orEmpty() && switches.any { !it.disabled } }
+            assertEquals(listOf(false), switches.map { it.checked })
+
+            button("Add folder").click()
+            waitUntil { root.all(".as-folder-row").isNotEmpty() }
+            assertEquals(true, switches.last().checked)
+            root.all("[aria-label='Open media']").single().click()
+            waitUntil { !button("Add this folder").hasAttribute("disabled") }
+            button("Add this folder").click()
+            val expected = listOf(
+                "PUT /api/settings/books.use_metadata_service",
+                "PUT /api/settings/books.look_up_details",
+                "PUT /api/library/books",
+            )
+            waitUntil { expected.last() in server.requests }
+            assertEquals(expected, server.requests.filter { it.startsWith("PUT") })
+        }
+
+    @Test
+    fun lookingUpDetailsIsAnOptionOfTheLibrary() =
+        runTest {
+            server.session.writePermissions(setOf(Permission.Global))
+            setting("books.look_up_details", isOn = true)
+            setting("books.use_metadata_service", isOn = false)
+            server.bodies["/api/library/books/directories"] = "[]"
+            showBooks()
+            waitUntil { switches.any { it.checked } }
+            assertTrue("from Open Library, which receives" in root.textContent.orEmpty())
+            switches.single().click()
+            waitUntil { server.changes.isNotEmpty() && !switches.single().checked }
+            assertEquals(listOf("""{"value":"false"}"""), server.changes)
+            assertEquals(false, switches.single().checked)
+        }
+
+    @Test
+    fun onlyThoseWhoConfigureTheServerCanLookUpDetails() =
+        runTest {
+            server.session.writePermissions(setOf(Permission.ManageCollection))
+            server.bodies["/api/library/books/directories"] = "[]"
+            showBooks()
+            waitUntil { "No folders yet" in root.textContent.orEmpty() }
+            assertEquals(emptyList(), switches)
         }
 
     @Test

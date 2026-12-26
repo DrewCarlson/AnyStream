@@ -17,6 +17,7 @@
  */
 package anystream.presentation.server
 
+import anystream.client.util.skippedFilesLabel
 import anystream.models.InviteCode
 import anystream.models.Library
 import anystream.models.Permission
@@ -62,6 +63,12 @@ internal fun Library.toServerLibrary(
     now: Instant,
 ): ServerLibrary {
     val active = folders?.folders?.firstNotNullOfOrNull { it.activeOperation }
+    val skippedTypes = folders
+        ?.folders
+        .orEmpty()
+        .flatMap { it.skippedTypes.entries }
+        .groupingBy { it.key }
+        .fold(0) { sum, type -> sum + type.value }
     val lastScan = folders?.folders?.mapNotNull { it.lastScanCompletedAt }?.maxOrNull()
     return ServerLibrary(
         id = id,
@@ -75,6 +82,7 @@ internal fun Library.toServerLibrary(
         },
         isScanning = active != null,
         problemCount = folders?.folders?.sumOf { it.unmatchedCount + it.brokenCount } ?: 0,
+        skippedFiles = skippedFilesLabel(skippedTypes),
     )
 }
 

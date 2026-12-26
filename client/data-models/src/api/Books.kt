@@ -21,10 +21,11 @@ import anystream.models.Genre
 import anystream.models.LibraryId
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
+import anystream.models.PersonalRating
 import kotlinx.serialization.Serializable
 import kotlin.time.Instant
 
-/** The first one is the best to read a book in. */
+/** How a file is read, the first one is the best. */
 enum class BookFormat(
     val label: String,
 ) {
@@ -46,7 +47,14 @@ data class Book(
     val coverId: MetadataId? = null,
     /** Of the user who asked, null when nothing was read. */
     val progress: ReadingProgress? = null,
-)
+) {
+    /** Commas are between several authors, but also in names like `Pratchett, Terry`. */
+    val authors: List<String>
+        get() {
+            val names = author?.split(", ")?.map(String::trim).orEmpty()
+            return if (names.all { ' ' in it }) names else listOfNotNull(author)
+        }
+}
 
 /** Where a user continues to read. */
 @Serializable
@@ -86,7 +94,12 @@ data class BookFile(
     val length: Int = 0,
     /** Read from right to left, like manga. */
     val isRightToLeft: Boolean = false,
-)
+    /** Whether it is a MOBI file, which the server shows to readers as an EPUB. */
+    val isConverted: Boolean = false,
+) {
+    /** What users know the file as. */
+    val label: String get() = if (isConverted) name.substringAfterLast('.').uppercase() else format.label
+}
 
 @Serializable
 data class BookSeries(
@@ -122,6 +135,54 @@ data class BookResponse(
     val aboutAuthors: List<BookAuthor> = emptyList(),
     /** The page of the book there. */
     val detailsUrl: String? = null,
+    /** Null for servers that don't know ratings of books. */
+    val personalRating: PersonalRating? = null,
+    val publisher: String? = null,
+    /** An ISO 639-2/T code. */
+    val language: String? = null,
+    val isbn: String? = null,
+    /** The same work to listen to, null when there is none. */
+    val audiobookId: MetadataId? = null,
+    /** Other books of the first author that aren't in the [series]. */
+    val moreByAuthor: List<Book> = emptyList(),
+) {
+    /** What to read after this one. */
+    val nextInSeries: Book?
+        get() = series.dropWhile { it.id != book.id }.drop(1).firstOrNull { it.progress?.isFinished != true }
+}
+
+/** Everything by somebody who wrote books. */
+@Serializable
+data class BookAuthorResponse(
+    val name: String,
+    /** Null when nothing was looked up or found. */
+    val about: BookAuthor? = null,
+    val books: List<Book> = emptyList(),
+    val audiobooks: List<Audiobook> = emptyList(),
+)
+
+/** What a book could be. */
+@Serializable
+data class BookMatch(
+    val workId: String,
+    val title: String,
+    val authors: List<String> = emptyList(),
+    val year: Int? = null,
+    /** The address of a small picture. */
+    val coverUrl: String? = null,
+)
+
+@Serializable
+data class BookMatchesResponse(
+    val matches: List<BookMatch>,
+    /** Of the work that the book has now, null for none. */
+    val currentWorkId: String? = null,
+)
+
+/** Null for the one that is found without help. */
+@Serializable
+data class ChooseBookMatchBody(
+    val match: BookMatch? = null,
 )
 
 @Serializable

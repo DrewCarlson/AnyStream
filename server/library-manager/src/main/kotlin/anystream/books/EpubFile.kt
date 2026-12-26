@@ -19,6 +19,7 @@ package anystream.books
 
 import anystream.models.api.BookContentsEntry
 import anystream.models.api.ReaderStyle
+import anystream.models.normalizeLanguage
 import java.net.URLDecoder
 import java.nio.charset.Charset
 
@@ -168,6 +169,8 @@ internal class EpubFile(
             description = metadata?.child("description")?.text?.let(::withoutMarkup),
             isRightToLeft = spine?.get("page-progression-direction") == "rtl",
             isbn = metadata?.children("identifier").orEmpty().firstNotNullOfOrNull { it.text?.let(::parseIsbn) },
+            publisher = metadata?.child("publisher")?.text,
+            language = metadata?.child("language")?.text?.let(::normalizeLanguage),
         )
     }
 

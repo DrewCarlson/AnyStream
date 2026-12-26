@@ -40,6 +40,8 @@ import anystream.presentation.auth.AuthScreenProps
 import anystream.presentation.auth.AuthScreenType
 import anystream.presentation.auth.login.LoginScreenModel
 import anystream.presentation.auth.signup.SignupScreenModel
+import anystream.presentation.books.BookAuthorScreenPresenter
+import anystream.presentation.books.BookAuthorScreenProps
 import anystream.presentation.books.BookLibraryScreenPresenter
 import anystream.presentation.books.BookLibraryScreenProps
 import anystream.presentation.books.BookLibrarySessions
@@ -170,6 +172,7 @@ class AppUiPresenter(
     private val artistScreenPresenter: ArtistScreenPresenter,
     private val audiobookScreenPresenter: AudiobookScreenPresenter,
     private val audiobookLibraryScreenPresenter: AudiobookLibraryScreenPresenter,
+    private val bookAuthorScreenPresenter: BookAuthorScreenPresenter,
     private val bookLibraryScreenPresenter: BookLibraryScreenPresenter,
     private val bookReaderScreenPresenter: BookReaderScreenPresenter,
     private val bookScreenPresenter: BookScreenPresenter,
@@ -475,6 +478,10 @@ class AppUiPresenter(
 
             is Routes.Book -> {
                 bookScreenPresenter.model(BookScreenProps(route.bookId, lastLoaded))
+            }
+
+            is Routes.BookAuthor -> {
+                bookAuthorScreenPresenter.model(BookAuthorScreenProps(route.name, lastLoaded))
             }
 
             is Routes.BookSeries -> {

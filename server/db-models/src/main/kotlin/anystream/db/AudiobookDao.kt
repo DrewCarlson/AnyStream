@@ -22,13 +22,18 @@ import anystream.db.tables.references.AUDIOBOOK_STATE
 import anystream.db.tables.references.AUDIOBOOK_TITLE
 import anystream.db.tables.references.MEDIA_LINK
 import anystream.db.tables.references.METADATA
+import anystream.db.tables.references.METADATA_GENRE
+import anystream.db.tables.references.TAG
+import anystream.db.tables.references.USER_RATING
 import anystream.db.util.awaitInto
 import anystream.di.ServerScope
 import anystream.models.ContentAccess
+import anystream.models.Genre
 import anystream.models.LibraryId
 import anystream.models.MediaLinkId
 import anystream.models.MediaType
 import anystream.models.MetadataId
+import anystream.models.PersonalRating
 import anystream.models.UserId
 import anystream.models.api.Audiobook
 import anystream.models.api.AudiobookChapter
@@ -58,6 +63,10 @@ private const val USUAL_SPEED = 100
 private val MAX_REMAINING = 1.minutes
 private const val MAX_REMAINING_SHARE = 0.05
 
+private const val MAX_MORE_BOOKS = 20
+
+private val byPart = compareBy<Audiobook, Double?>(nullsLast()) { it.seriesPart?.toDoubleOrNull() }.thenBy { it.title.toSortText() }
+
 /** The audiobooks with a file to play that a user can see, and where each user is in them. */
 @SingleIn(ServerScope::class)
 @Inject
@@ -73,12 +82,49 @@ class AudiobookDao(
         val updatedAt: Instant,
     )
 
-    /** All books of a library from A to Z. */
+    /** All books of a library from A to Z, with what they can be filtered by. */
     suspend fun findAll(
         libraryId: LibraryId,
         access: ContentAccess,
         userId: UserId,
-    ): List<Audiobook> = find(access, userId, libraryId = libraryId).sortedWith(compareBy({ it.title.toSortText() }, { it.id.value }))
+    ): List<Audiobook> {
+        val genres = findGenres()
+        val languages = findLanguages()
+        val ratings = findRatings(userId)
+        return find(access, userId, libraryId = libraryId)
+            .sortedWith(compareBy({ it.title.toSortText() }, { it.id.value }))
+            .map { it.copy(genres = genres[it.id].orEmpty(), language = languages[it.id], userRating = ratings[it.id]) }
+    }
+
+    private suspend fun findGenres(): Map<MetadataId, List<Genre>> =
+        db
+            .select(METADATA_GENRE.METADATA_ID, TAG.ID, TAG.NAME)
+            .from(METADATA_GENRE)
+            .join(TAG)
+            .on(TAG.ID.eq(METADATA_GENRE.GENRE_ID))
+            .join(AUDIOBOOK_TITLE)
+            .on(AUDIOBOOK_TITLE.METADATA_ID.eq(METADATA_GENRE.METADATA_ID))
+            .fetchAsync()
+            .await()
+            .groupBy({ (bookId) -> bookId!! }, { (_, id, name) -> Genre(id!!, name.orEmpty(), null) })
+
+    private suspend fun findLanguages(): Map<MetadataId, String> =
+        db
+            .select(AUDIOBOOK_TITLE.METADATA_ID, AUDIOBOOK_TITLE.LANGUAGE)
+            .from(AUDIOBOOK_TITLE)
+            .where(AUDIOBOOK_TITLE.LANGUAGE.isNotNull)
+            .fetchAsync()
+            .await()
+            .associate { (id, language) -> id!! to language!! }
+
+    private suspend fun findRatings(userId: UserId): Map<MetadataId, Int> =
+        db
+            .select(USER_RATING.METADATA_ID, USER_RATING.RATING)
+            .from(USER_RATING)
+            .where(USER_RATING.USER_ID.eq(userId))
+            .fetchAsync()
+            .await()
+            .associate { (id, rating) -> id!! to rating!! }
 
     /** In the order of [ids], those that can't be played are left out. */
     suspend fun findByIds(
@@ -91,7 +137,7 @@ class AudiobookDao(
         return ids.mapNotNull(books::get)
     }
 
-    /** What the user has started but not finished, last played first. */
+    /** What the user has started and what follows in the series of finished books, last played first. */
     suspend fun findInProgress(
         userId: UserId,
         access: ContentAccess,
@@ -102,11 +148,41 @@ class AudiobookDao(
             .from(AUDIOBOOK_STATE)
             .where(AUDIOBOOK_STATE.USER_ID.eq(userId), AUDIOBOOK_STATE.MEDIA_LINK_ID.isNotNull)
             .awaitInto<MetadataId>()
-        return findByIds(started, access, userId)
-            .filter { it.progress?.isFinished == false }
-            .sortedByDescending { it.progress?.updatedAt }
+        val books = findByIds(started, access, userId)
+        val open = books.mapNotNull { book -> book.progress?.takeIf { !it.isFinished }?.let { book to it.updatedAt } }
+        val series = books.filter { it.progress?.isFinished == true }.mapNotNull(Audiobook::series).distinct()
+        val next = findNextInSeries(
+            findBySeries(series, access, userId).map {
+                SeriesBook(it, it.series.orEmpty(), it.seriesPart, it.progress?.updatedAt, isFinished = it.progress?.isFinished == true)
+            },
+        )
+        return (open + next.map { (book, time) -> book.copy(nextSince = time) to time })
+            .sortedByDescending { (_, time) -> time }
+            .map { (book) -> book }
             .take(limit)
     }
+
+    /** In their order. */
+    private suspend fun findBySeries(
+        series: List<String>,
+        access: ContentAccess,
+        userId: UserId,
+    ): List<Audiobook> =
+        if (series.isEmpty()) {
+            emptyList()
+        } else {
+            find(access, userId, AUDIOBOOK_TITLE.SERIES.`in`(series)).sortedWith(byPart)
+        }
+
+    /** The books that [name] wrote alone or with others, the newest first. */
+    suspend fun findByAuthor(
+        name: String,
+        access: ContentAccess,
+        userId: UserId?,
+    ): List<Audiobook> =
+        find(access, userId, METADATA.ORIGINAL_TITLE.containsIgnoreCase(name))
+            .filter { book -> book.authors.any { it.equals(name, ignoreCase = true) } }
+            .sortedWith(compareByDescending<Audiobook, Int?>(nullsFirst()) { it.year }.thenBy { it.title.toSortText() })
 
     /** Null when the user can't see it. */
     suspend fun find(
@@ -116,25 +192,39 @@ class AudiobookDao(
     ): AudiobookResponse? {
         val book = findByIds(listOf(bookId), access, userId).firstOrNull() ?: return null
         val parts = findParts(listOf(bookId))[bookId].orEmpty()
-        val overview = db
-            .select(METADATA.OVERVIEW)
+        val details = db
+            .select(METADATA.OVERVIEW, AUDIOBOOK_TITLE.PUBLISHER, AUDIOBOOK_TITLE.LANGUAGE, AUDIOBOOK_TITLE.ISBN)
             .from(METADATA)
+            .join(AUDIOBOOK_TITLE)
+            .on(AUDIOBOOK_TITLE.METADATA_ID.eq(METADATA.ID))
             .where(METADATA.ID.eq(bookId))
             .fetchAsync()
             .await()
             .firstOrNull()
-            ?.value1()
+        val series = findBySeries(listOfNotNull(book.series), access, userId)
         return AudiobookResponse(
             // Without files that are missing.
             book = book.copy(duration = parts.lastOrNull()?.run { start + duration } ?: ZERO),
             parts = parts,
             chapters = findChapters(bookId, parts),
-            overview = overview,
+            overview = details?.value1()?.ifEmpty { null },
             genres = tagsDao.findGenresForMetadata(bookId).map { it.name }.sortedBy(String::lowercase),
             speed = (findStates(userId, listOf(bookId))[bookId]?.speed ?: USUAL_SPEED) / 100f,
             libraryId = mediaLinkDao.findLibraryId(bookId, access),
             aboutAuthors = db.findBookAuthors(bookId),
             detailsUrl = db.findBookDetailsUrl(bookId),
+            personalRating = PersonalRating(UserRatingDao(db).find(userId, bookId)),
+            publisher = details?.value2(),
+            language = details?.value3(),
+            isbn = details?.value4(),
+            series = series,
+            ebookId = db.findOtherEdition(bookId, MediaType.BOOK, access),
+            moreByAuthor = book.authors
+                .firstOrNull()
+                ?.let { findByAuthor(it, access, userId) }
+                .orEmpty()
+                .filter { other -> other.id != bookId && series.none { it.id == other.id } }
+                .take(MAX_MORE_BOOKS),
         )
     }
 

@@ -19,33 +19,34 @@ package anystream.screens
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
+import anystream.LocalAnyStreamClient
 import anystream.components.CardImage
 import anystream.components.CardLink
 import anystream.components.ContextMenuItem
 import anystream.components.IconButton
 import anystream.components.LocalToaster
 import anystream.components.MediaShelf
-import anystream.components.OverflowMenu
 import anystream.components.PosterImage
 import anystream.components.ToastLevel
 import anystream.components.activity.BiIcon
-import anystream.components.media.ArtworkDialog
 import anystream.components.media.ArtworkFormat
 import anystream.components.media.MediaBackButton
-import anystream.components.media.changeArtwork
 import anystream.components.rememberContextMenuState
 import anystream.models.api.Book
 import anystream.models.api.BookFile
 import anystream.models.api.BookResponse
 import anystream.presentation.books.BookScreenModel
+import anystream.presentation.books.facts
 import anystream.presentation.books.mediaState
 import anystream.presentation.books.progressLabel
 import anystream.presentation.books.seriesLabel
 import anystream.presentation.books.summary
+import anystream.state.WatchWording
+import anystream.state.bookStates
+import anystream.state.rememberWatchStates
+import anystream.util.authorUrl
 import anystream.util.seriesUrl
 import kotlinx.browser.document
 import org.jetbrains.compose.web.dom.*
@@ -68,7 +69,14 @@ private fun BookPage(
     model: BookScreenModel,
 ) {
     val book = content.book
+    val client = LocalAnyStreamClient.current
     val menu = rememberContextMenuState()
+    val states = rememberWatchStates(
+        states = remember(content) { (content.series + content.moreByAuthor).bookStates() },
+        load = content,
+        onChanged = client.books::onChanged,
+        wording = WatchWording.BOOKS,
+    )
     Section({ classes("as-media-hero") }) {
         MediaBackButton()
         Div({ classes("as-music-header") }) {
@@ -78,9 +86,15 @@ private fun BookPage(
             }) { PosterImage(listOfNotNull(book.coverId?.let(::CardImage)), "", 600, icon = "bi-book") }
             Div {
                 H1 { Text(book.title) }
-                book.author?.let { P({ classes("as-music-artist") }) { Text(it) } }
+                if (book.authors.isNotEmpty()) {
+                    Div({ classes("as-book-groups") }) {
+                        book.authors.forEach { CardLink(authorUrl(it), { classes("as-music-artist") }) { Text(it) } }
+                    }
+                }
                 SeriesLink(content)
-                P({ classes("as-media-muted") }) { Text(content.summary()) }
+                P({ classes("as-media-muted") }) {
+                    Text(listOfNotNull(content.summary().ifEmpty { null }, model.options.ratingLabel).joinToString(" · "))
+                }
                 ReadingProgressBar(book.mediaState?.progress, book.progressLabel)
                 BookActions(content, model)
             }
@@ -92,10 +106,16 @@ private fun BookPage(
             H2({ classes("as-media-section-title") }) { Text("Files") }
             Ul({ classes("as-music-tracks") }) { content.files.forEach { FileRow(book, it, model) } }
         }
+        BookFacts(content.facts())
         AboutAuthors(content.aboutAuthors, content.detailsUrl)
     }
     if (content.series.size > 1) {
-        MediaShelf(book.series ?: "Series", content.series, key = { it.id.value }) { BookCard(it, menu, isCurrent = it.id == book.id) }
+        MediaShelf(book.series ?: "Series", content.series, key = { it.id.value }) {
+            BookCard(it, menu, states, isCurrent = it.id == book.id)
+        }
+    }
+    MediaShelf("More by ${book.authors.firstOrNull().orEmpty()}", content.moreByAuthor, key = { it.id.value }) {
+        BookCard(it, menu, states)
     }
     menu.Render()
 }
@@ -117,8 +137,6 @@ private fun BookActions(
     val file = content.files.firstOrNull() ?: return
     val progress = content.book.progress
     val isFinished = progress?.isFinished == true
-    var isChangingArtwork by remember { mutableStateOf(false) }
-    if (isChangingArtwork) ArtworkDialog(content.book.id, onClose = { isChangingArtwork = false }, format = ArtworkFormat.COVER)
     Div({ classes("as-music-actions") }) {
         CardLink("/read/${content.book.id}", { classes("as-btn-primary") }) {
             BiIcon("bi-book")
@@ -132,13 +150,31 @@ private fun BookActions(
                 },
             )
         }
+        if (isFinished) content.nextInSeries?.let { NextInSeries("/book/${it.id}", it.title) }
+        content.audiobookId?.let { OtherEditionLink("/audiobook/$it", "Audiobook", "bi-headphones") }
         FinishedButton(isFinished, "Mark as read", "Mark as unread", model.onFinishedChange)
         if (content.files.size == 1) {
             IconButton("bi-download", "Download") { model.onOpenFile(file.mediaLinkId, ::download) }
         }
         val forget = if (progress != null && !isFinished) resetProgress("Mark as unread") { model.onFinishedChange(false) } else null
-        val managing = listOfNotNull(changeArtwork { isChangingArtwork = true }, refreshBookDetails(content.book.id, content.book.title))
-        OverflowMenu(listOf(listOfNotNull(forget), managing))
+        val book = content.book
+        BookOptionButtons(book.id, book.title, book.authors.firstOrNull().orEmpty(), model.options, ArtworkFormat.COVER, listOfNotNull(forget))
+    }
+}
+
+/** What comes after a finished book. */
+@Composable
+internal fun NextInSeries(
+    url: String,
+    title: String,
+) {
+    CardLink(url, {
+        classes("as-btn-secondary")
+        attr("aria-label", "Next in series: $title")
+        attr("title", title)
+    }) {
+        BiIcon("bi-skip-end")
+        Text("Next in series")
     }
 }
 

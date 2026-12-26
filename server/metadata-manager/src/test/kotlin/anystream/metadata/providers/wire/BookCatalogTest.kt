@@ -23,6 +23,7 @@ import anystream.metadata.providers.openlibrary.OpenLibrary
 import anystream.metadata.providers.openlibrary.OpenLibraryAuthor
 import anystream.metadata.providers.openlibrary.OpenLibraryBook
 import anystream.metadata.providers.openlibrary.OpenLibraryCover
+import anystream.metadata.providers.openlibrary.OpenLibraryMatch
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import io.ktor.client.HttpClient
@@ -177,5 +178,13 @@ class BookCatalogTest :
             catalog.findBook("The Sand Planet", "Ann Writer", "9780441013593") shouldBe other
             catalog.getBook("OL100W") shouldBe other
             createCatalog().getAuthor("OL7A") shouldBe null
+        }
+
+        test("a search asks Open Library when Wire finds nothing") {
+            val match = OpenLibraryMatch("OL9W", "Other", emptyList(), null, null)
+            coEvery { openLibrary.search(any(), any()) } returns listOf(match)
+            catalog.search("The Sand Planet", "").map { it.workId } shouldBe listOf("OL100W")
+            answers["/book/search"] = """{"results": [{"key": "librivox-52", "title": "The Sand Planet"}]}"""
+            catalog.search("The Sand Planet", "") shouldBe listOf(match)
         }
     })

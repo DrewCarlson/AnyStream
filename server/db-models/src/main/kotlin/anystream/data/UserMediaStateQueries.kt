@@ -29,6 +29,7 @@ import anystream.db.tables.references.MEDIA_LINK
 import anystream.db.tables.references.MEDIA_LINK_EPISODE
 import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.PLAYBACK_STATE
+import anystream.db.tables.references.READING_STATE
 import anystream.db.tables.references.WATCHED_MEDIA
 import anystream.db.util.awaitInto
 import anystream.db.util.intoType
@@ -77,7 +78,7 @@ internal fun hasFile(
 internal fun MetadataTable.isRegularEpisode(): Condition = MEDIA_TYPE.eq(MediaType.TV_EPISODE).and(PARENT_INDEX.ne(0))
 
 /**
- * Restricts a query of [METADATA] to the movies or shows that [userId] has watched, or to all others.
+ * Restricts a query of [METADATA] to the movies, shows or books that [userId] has watched or read, or to all others.
  * It matches [UserMediaState.isWatched].
  */
 internal fun isWatched(
@@ -86,7 +87,9 @@ internal fun isWatched(
     isWatched: Boolean,
     access: ContentAccess,
 ): Condition {
-    val condition = if (type == MediaType.TV_SHOW) {
+    val condition = if (type == MediaType.BOOK) {
+        hasReadingState(userId, isFinished = true)
+    } else if (type == MediaType.TV_SHOW) {
         val episode = METADATA.`as`("episode")
         val episodes = episode.ROOT_ID
             .eq(METADATA.ID)
@@ -99,6 +102,20 @@ internal fun isWatched(
     }
     return if (isWatched) condition else condition.not()
 }
+
+internal fun hasReadingState(
+    userId: UserId,
+    isFinished: Boolean,
+): Condition =
+    exists(
+        selectOne()
+            .from(READING_STATE)
+            .where(
+                READING_STATE.USER_ID.eq(userId),
+                READING_STATE.METADATA_ID.eq(METADATA.ID),
+                READING_STATE.IS_FINISHED.eq(isFinished),
+            ),
+    )
 
 internal fun isMarked(
     userId: UserId,

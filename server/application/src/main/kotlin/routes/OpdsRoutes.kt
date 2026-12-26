@@ -142,7 +142,7 @@ class OpdsRoutes(
         // A header can't contain every letter of a name, this one is encoded.
         val name = ContentDisposition.Attachment.withParameter(ContentDisposition.Parameters.FileNameAsterisk, path.name)
         call.response.header(HttpHeaders.ContentDisposition, name.toString())
-        respondFile(path, ContentType.parse(file.format.contentType))
+        respondFile(path, ContentType.parse(file.contentType))
     }
 
     /** One page of a comic, from 0. Apps also load pages in advance, so this doesn't tell what was read. */

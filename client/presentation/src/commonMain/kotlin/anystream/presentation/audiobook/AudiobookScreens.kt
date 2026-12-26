@@ -22,7 +22,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -35,6 +34,10 @@ import anystream.models.LibraryId
 import anystream.models.MetadataId
 import anystream.models.api.AudiobookResponse
 import anystream.models.api.AudiobooksResponse
+import anystream.presentation.books.BookMarks
+import anystream.presentation.books.BookOptions
+import anystream.presentation.books.produceBookMarks
+import anystream.presentation.books.produceBookOptions
 import anystream.presentation.core.LastLoaded
 import anystream.presentation.core.Presenter
 import anystream.presentation.core.ScreenModel
@@ -91,6 +94,7 @@ data class AudiobookLibraryScreenModel(
     val state: MusicState<AudiobooksResponse>,
     val selection: AudiobookSelection = AudiobookSelection(),
     val onSelectionChange: (AudiobookSelection) -> Unit = {},
+    val marks: BookMarks = BookMarks(),
 ) : ScreenModel
 
 @SingleIn(AppScope::class)
@@ -102,13 +106,15 @@ class AudiobookLibraryScreenPresenter(
     override fun model(props: AudiobookLibraryScreenProps): AudiobookLibraryScreenModel {
         val libraryId = props.libraryId
         val libraries by client.library.libraries.collectAsState()
+        val revision by client.books.revision.collectAsState()
         return AudiobookLibraryScreenModel(
             title = props.group?.name ?: libraries.firstOrNull { it.id == libraryId }?.name.orEmpty(),
             libraryId = libraryId,
             group = props.group,
-            state = loadDetails(client, libraryId, props.lastLoaded, { libraryId }) { client.audiobooks.getBooks(libraryId) },
+            state = loadDetails(client, libraryId, props.lastLoaded, { libraryId }, revision) { client.audiobooks.getBooks(libraryId) },
             selection = props.sessions[libraryId],
             onSelectionChange = { props.sessions[libraryId] = it },
+            marks = produceBookMarks(client),
         )
     }
 }
@@ -127,6 +133,7 @@ data class AudiobookScreenModel(
     val onPlayed: () -> Unit = {},
     /** Null when it can't be downloaded. */
     val download: AudioDownloadModel? = null,
+    val options: BookOptions = BookOptions(),
     /** Something that failed. */
     val message: String? = null,
     val onMessageShown: () -> Unit = {},
@@ -141,7 +148,7 @@ class AudiobookScreenPresenter(
     @Composable
     override fun model(props: AudiobookScreenProps): AudiobookScreenModel {
         val scope = rememberCoroutineScope()
-        var revision by remember { mutableIntStateOf(0) }
+        val revision by client.books.revision.collectAsState()
         var message by remember { mutableStateOf<String?>(null) }
         val state = loadDetails(client, props.bookId, props.lastLoaded, AudiobookResponse::libraryId, revision) {
             client.audiobooks.getBook(props.bookId)
@@ -149,12 +156,12 @@ class AudiobookScreenPresenter(
         val content = (state as? MusicState.Loaded)?.content
         return AudiobookScreenModel(
             state = state,
+            options = produceBookOptions(client, props.bookId, content?.personalRating),
             download = produceAudioDownload(downloads, content?.toAudioDownload(), props.onDownloadsClicked),
             onFinishedChange = { isFinished ->
                 scope.launch {
                     try {
                         client.audiobooks.setFinished(props.bookId, isFinished)
-                        revision += 1
                     } catch (e: CancellationException) {
                         throw e
                     } catch (_: Throwable) {
@@ -162,7 +169,7 @@ class AudiobookScreenPresenter(
                     }
                 }
             },
-            onPlayed = { revision += 1 },
+            onPlayed = client.books::onChanged,
             message = message,
             onMessageShown = { message = null },
         )

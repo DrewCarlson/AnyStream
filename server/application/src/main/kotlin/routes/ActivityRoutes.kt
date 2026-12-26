@@ -434,6 +434,7 @@ internal fun FolderRow.toView(): FolderView =
         latestScan = rollup?.latestScan?.toView(),
         operationErrors = rollup?.operationErrors.orEmpty().map { it.toView() },
         problemCounts = rollup?.problemCounts.orEmpty(),
+        skippedTypes = skippedTypes,
     )
 
 internal fun LibraryFoldersRow.toView(): LibraryFoldersView =

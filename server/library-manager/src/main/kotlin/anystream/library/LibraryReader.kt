@@ -149,6 +149,7 @@ class LibraryReader(
             logger.error("Failed to load libraries", e)
             return emptyList()
         }
+        val skippedFiles = libraryDao.findSkippedFiles()
         return libraries.flatMap { library ->
             val directories = runCatching { libraryDao.fetchDirectoriesByLibrary(library.id) }
                 .getOrDefault(emptyList())
@@ -170,6 +171,7 @@ class LibraryReader(
                     unmatchedCount = unmatched,
                     sizeOnDisk = null, // TODO: compute via OS APIs
                     freeSpace = freeSpace,
+                    skippedTypes = skippedFiles[rootDirectory.id].orEmpty(),
                 )
             }
         }

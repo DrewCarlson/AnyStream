@@ -70,7 +70,7 @@ class AudiobookRoutes(
         val libraryId = LibraryId(call.parameters["libraryId"]!!)
         val access = contentAccess(userAccessDao)
         if (!access.allowsLibrary(libraryId)) return call.respond(NotFound)
-        call.respond(AudiobooksResponse(audiobookDao.findAll(libraryId, access, checkNotNull(currentUserId()))))
+        call.respond(AudiobooksResponse(audiobookDao.findAll(libraryId, access, checkNotNull(currentUserId())), hasFilters = true))
     }
 
     suspend fun RoutingContext.getBook() {

@@ -153,7 +153,7 @@ internal fun HomeResponse.toContinueWatching(cards: CardFactory): List<MediaCard
             card?.let { state.updatedAt to it }
         }
     }
-    val books = audiobooks.mapNotNull { book -> book.progress?.let { it.updatedAt to cards.audiobook(book) } }
+    val books = audiobooks.mapNotNull { book -> (book.nextSince ?: book.progress?.updatedAt)?.let { it to cards.audiobook(book) } }
     // Older servers don't tell the time, then these come last.
     val next = nextUp.map { (it.watchedAt ?: Instant.DISTANT_PAST) to cards.nextUp(it) }
     return (started + books + next)

@@ -38,9 +38,6 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.reactive.awaitFirstOrNull
-import kotlinx.datetime.LocalDate
-import kotlinx.datetime.TimeZone
-import kotlinx.datetime.atStartOfDayIn
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import org.jooq.Condition
@@ -69,6 +66,11 @@ data class BookInfo(
     val length: Int = 0,
     val isRightToLeft: Boolean = false,
     val isbn: String? = null,
+    val publisher: String? = null,
+    /** An ISO 639-2/T code. */
+    val language: String? = null,
+    /** Whether it is a MOBI file that is read as an EPUB. */
+    val isConverted: Boolean = false,
 )
 
 internal fun decodeBookInfo(json: String): BookInfo = infoJson.decodeFromString(json)
@@ -106,7 +108,7 @@ class BookFileDao(
             .fetchAsync()
             .await()
             .map { (id, json) -> id!! to decodeBookInfo(json!!) }
-            .sortedBy { (_, info) -> info.format }
+            .sortedWith(compareBy({ (_, info) -> info.format }, { (_, info) -> info.isConverted }))
 
     suspend fun findByKey(key: String): MetadataId? =
         db
@@ -134,6 +136,7 @@ class BookFileDao(
 
     suspend fun countFiles(bookId: MetadataId): Int = db.fetchCountAsync(MEDIA_LINK, MEDIA_LINK.METADATA_ID.eq(bookId))
 
+    /** Has to be described with [update] afterwards. */
     suspend fun create(
         key: String,
         info: BookInfo,
@@ -142,11 +145,12 @@ class BookFileDao(
         val metadata = Metadata(
             id = MetadataId(ObjectId.next()),
             title = info.title,
+            originalTitle = info.author,
             createdAt = now,
             updatedAt = now,
             mediaKind = MediaKind.BOOK,
             mediaType = MediaType.BOOK,
-        ).with(info)
+        )
         db.transactionCoroutine { configuration ->
             val tx = configuration.dsl()
             tx.insertInto(METADATA).set(MetadataRecord(metadata)).awaitFirstOrNull()
@@ -154,8 +158,6 @@ class BookFileDao(
                 .insertInto(BOOK_TITLE)
                 .set(BOOK_TITLE.METADATA_ID, metadata.id)
                 .set(BOOK_TITLE.KEY, key)
-                .set(BOOK_TITLE.SERIES, info.series)
-                .set(BOOK_TITLE.SERIES_NUMBER, info.number)
                 .awaitFirstOrNull()
         }
         return metadata.id
@@ -167,32 +169,22 @@ class BookFileDao(
         key: String,
         info: BookInfo,
     ) {
-        val existing = db
-            .selectFrom(METADATA)
-            .where(METADATA.ID.eq(bookId))
-            .awaitInto<Metadata>()
-            .singleOrNull() ?: return
-        val new = existing.with(info)
-        if (new != existing) {
-            db
-                .update(METADATA)
-                .set(METADATA.TITLE, new.title)
-                .set(METADATA.SORT_TITLE, new.sortTitle)
-                .set(METADATA.ORIGINAL_TITLE, new.originalTitle)
-                .set(METADATA.INDEX, new.index)
-                .set(METADATA.OVERVIEW, new.overview)
-                .set(METADATA.FIRST_AVAILABLE_AT, new.firstAvailableAt)
-                .set(METADATA.UPDATED_AT, Clock.System.now())
-                .set(METADATA.NEXT_REFRESH_AT, nextLookup(new.title.orEmpty(), new.originalTitle))
-                .where(METADATA.ID.eq(bookId))
-                .awaitFirstOrNull()
-        }
-        db
-            .update(BOOK_TITLE)
-            .set(BOOK_TITLE.SERIES, info.series)
-            .set(BOOK_TITLE.SERIES_NUMBER, info.number)
-            .where(BOOK_TITLE.METADATA_ID.eq(bookId))
-            .awaitFirstOrNull()
+        db.updateBook(
+            bookId,
+            BookText(
+                title = info.title,
+                sortTitle = info.sortTitle,
+                authors = listOfNotNull(info.author),
+                series = info.series,
+                number = info.number,
+                description = info.description,
+                year = info.year,
+                publisher = info.publisher,
+                language = info.language,
+                isbn = info.isbn,
+                genres = info.genres,
+            ),
+        )
         if (findByKey(key) == null) {
             db
                 .update(BOOK_TITLE)
@@ -200,18 +192,7 @@ class BookFileDao(
                 .where(BOOK_TITLE.METADATA_ID.eq(bookId))
                 .awaitFirstOrNull()
         }
-        db.fillBookDetails(bookId)
     }
-
-    private fun Metadata.with(info: BookInfo): Metadata =
-        copy(
-            title = info.title,
-            sortTitle = info.sortTitle,
-            originalTitle = info.author,
-            index = info.number?.substringBefore('.')?.toIntOrNull(),
-            overview = info.description,
-            firstAvailableAt = info.year?.let { LocalDate(it, 1, 1).atStartOfDayIn(TimeZone.UTC) },
-        )
 
     /** Removes a book that no file is left of. Users go on in its [replacement], unless they have read that one later. */
     suspend fun removeUnused(

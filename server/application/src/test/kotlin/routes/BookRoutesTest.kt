@@ -18,8 +18,11 @@
 package anystream.routes
 
 import anystream.books.BookReader
+import anystream.books.ConvertedBooks
 import anystream.data.UserSession
 import anystream.db.BookDao
+import anystream.db.BookFileDao
+import anystream.db.BookInfo
 import anystream.db.MediaLinkDao
 import anystream.db.MetadataDao
 import anystream.db.TagsDao
@@ -30,8 +33,11 @@ import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
 import anystream.json
 import anystream.metadata.testing.epubEntries
+import anystream.metadata.testing.mobi6Records
 import anystream.metadata.testing.testPicture
 import anystream.metadata.testing.writeArchive
+import anystream.metadata.testing.writeMobi
+import anystream.models.ContentAccess
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.Permission
@@ -100,7 +106,7 @@ class BookRoutesTest :
                     UserAccessDao(db),
                     userDao,
                     mediaLinkDao,
-                    BookReader(),
+                    BookReader(ConvertedBooks(folder.resolve("data"))),
                     BookSessions(),
                     FileSystems.getDefault(),
                 )
@@ -169,6 +175,28 @@ class BookRoutesTest :
                 val file = client.content(open.fileUrl)
                 file.headers[HttpHeaders.ContentDisposition].shouldNotBeNull() shouldContain "attachment"
                 file.contentType() shouldBe ContentType("application", "epub+zip")
+            }
+        }
+
+        test("a MOBI file is read like an EPUB and downloaded as it is") {
+            bookTest { client ->
+                library.addBook("book")
+                val file = writeMobi(folder.resolve("The Book.mobi"), mobi6Records("<p>Text</p><script>alert()</script>"))
+                useFile("book", file)
+                val books = BookDao(db, MetadataDao(db), TagsDao(db), MediaLinkDao(db))
+                val fileId = books.findFiles(MetadataId("book"), ContentAccess.All).single().mediaLinkId
+                BookFileDao(db).save(fileId, BookInfo(BookFormat.EPUB, "book", isConverted = true))
+
+                val open = client.open("book").body<OpenBookResponse>()
+                val chapter = client.content(open.chapters.single().url)
+                chapter.contentType()?.withoutParameters() shouldBe ContentType.Text.Html
+                chapter.bodyAsText() shouldContain "<p>Text</p>"
+                chapter.headers["Content-Security-Policy"].shouldNotBeNull() shouldContain "script-src 'none'"
+
+                val download = client.content(open.fileUrl)
+                download.contentType() shouldBe ContentType("application", "x-mobipocket-ebook")
+                download.headers[HttpHeaders.ContentDisposition].shouldNotBeNull() shouldContain "The%20Book.mobi"
+                download.bodyAsBytes() shouldBe file.toFile().readBytes()
             }
         }
 

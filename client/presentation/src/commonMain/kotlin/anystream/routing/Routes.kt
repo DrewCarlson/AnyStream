@@ -132,6 +132,14 @@ sealed class Routes {
         override val path: String = "book/${bookId.value}"
     }
 
+    /** The name is what books have in common, authors have no page without them. */
+    @Serializable
+    data class BookAuthor(
+        val name: String,
+    ) : Routes() {
+        override val path: String = "author/$name"
+    }
+
     @Serializable
     data class BookSeries(
         val libraryId: LibraryId,
@@ -299,6 +307,7 @@ sealed class Routes {
                 is Audiobook,
                 is AudiobookGroup,
                 is Book,
+                is BookAuthor,
                 is BookSeries,
                 is Collection,
                 is Collections,

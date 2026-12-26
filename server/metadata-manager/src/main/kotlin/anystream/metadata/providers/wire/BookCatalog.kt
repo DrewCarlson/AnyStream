@@ -24,6 +24,7 @@ import anystream.metadata.providers.openlibrary.OpenLibrary
 import anystream.metadata.providers.openlibrary.OpenLibraryAuthor
 import anystream.metadata.providers.openlibrary.OpenLibraryBook
 import anystream.metadata.providers.openlibrary.OpenLibraryCover
+import anystream.metadata.providers.openlibrary.OpenLibraryMatch
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.currentCoroutineContext
@@ -41,6 +42,7 @@ import kotlin.time.Instant
 private const val MAX_AUTHORS = 5
 private const val MAX_GENRES = 5
 private val AUTHORS_AGAIN_AFTER = 1.minutes
+private val WORK_ID = Regex("OL\\d+W")
 private val PICTURE_ID = Regex("https://covers\\.openlibrary\\.org/[ab]/id/(\\d+)-.*")
 
 /**
@@ -68,6 +70,31 @@ class BookCatalog(
     ): OpenLibraryBook? =
         askWire { isbn?.let { findByIsbn(it) } ?: findByName(title, author) }
             ?: openLibrary.findBook(title, author, isbn)
+
+    /**
+     * What could be meant, the best one first.
+     *
+     * @param author can be empty.
+     */
+    suspend fun search(
+        title: String,
+        author: String,
+    ): List<OpenLibraryMatch> =
+        askWire {
+            wire
+                .searchBooks(title, author.ifBlank { null })
+                .results
+                .filter { WORK_ID.matches(it.key) }
+                .map { found ->
+                    OpenLibraryMatch(
+                        workId = found.key,
+                        title = found.title,
+                        authors = found.authors.map { it.name },
+                        year = found.year,
+                        coverId = found.pictureUrl?.let(::findPictureId),
+                    )
+                }.ifEmpty { null }
+        } ?: openLibrary.search(title, author)
 
     /** Null when it doesn't exist anymore. */
     suspend fun getBook(workId: String): OpenLibraryBook? = askWire { wire.getBook(workId)?.toBook() } ?: openLibrary.getBook(workId)
@@ -143,11 +170,11 @@ private fun List<WirePicture>.findId(): Int? = findIds().firstOrNull()
 
 private fun WireBookEdition.toCovers(): List<OpenLibraryCover> = pictures.findIds().map { OpenLibraryCover(it, language) }
 
-private fun List<WirePicture>.findIds(): List<Int> =
-    mapNotNull { picture ->
-        PICTURE_ID
-            .matchEntire(picture.url)
-            ?.groupValues
-            ?.get(1)
-            ?.toIntOrNull()
-    }
+private fun List<WirePicture>.findIds(): List<Int> = mapNotNull { findPictureId(it.url) }
+
+private fun findPictureId(url: String): Int? =
+    PICTURE_ID
+        .matchEntire(url)
+        ?.groupValues
+        ?.get(1)
+        ?.toIntOrNull()

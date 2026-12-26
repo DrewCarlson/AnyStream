@@ -206,4 +206,26 @@ class AudiobookDaoTest :
                 speed shouldBe 2f
             }
         }
+
+        test("the next book of a series follows the finished one") {
+            listOf("1", "2", "10").forEach { part ->
+                library.addAudiobook("book $part", tags = AudiobookTags("book $part", listOf("a"), series = "Series", seriesPart = part))
+            }
+            read(MetadataId("book 2")).series.ids() shouldBe listOf("book 1", "book 2", "book 10")
+            inProgress().shouldBeEmpty()
+            dao.setFinished(user, MetadataId("book 2"), isFinished = true)
+            inProgress() shouldBe listOf("book 10")
+            read(MetadataId("book 2")).nextInSeries?.id shouldBe MetadataId("book 10")
+        }
+
+        test("the list of a library has what it can be filtered by") {
+            val tags = AudiobookTags("book", listOf("a"), genres = listOf("Fantasy"), language = "deu")
+            val book = library.addAudiobook("book", tags = tags)
+            UserRatingDao(db).set(user, book, 9, ContentAccess.All) shouldBe true
+            dao.findAll(library.libraryId(MediaKind.AUDIOBOOK), ContentAccess.All, user).single().run {
+                genres.map { it.name } shouldBe listOf("Fantasy")
+                language shouldBe "deu"
+                userRating shouldBe 9
+            }
+        }
     })

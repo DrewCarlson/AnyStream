@@ -17,33 +17,24 @@
  */
 package anystream.db
 
+import anystream.db.tables.references.AUDIOBOOK_TITLE
 import anystream.db.tables.references.BOOK_AUTHOR
 import anystream.db.tables.references.BOOK_DETAILS
 import anystream.db.tables.references.BOOK_DETAILS_AUTHOR
+import anystream.db.tables.references.BOOK_TITLE
 import anystream.db.tables.references.METADATA
-import anystream.db.tables.references.METADATA_FIELD_SOURCE
-import anystream.db.tables.references.METADATA_GENRE
-import anystream.db.util.fetchCountAsync
 import anystream.di.ServerScope
 import anystream.models.ContentAccess
 import anystream.models.MetadataId
 import anystream.models.TagId
 import anystream.models.api.BookAuthor
-import anystream.models.api.MediaField
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.reactive.awaitFirstOrNull
-import kotlinx.datetime.LocalDate
-import kotlinx.datetime.TimeZone
-import kotlinx.datetime.atStartOfDayIn
 import kotlinx.serialization.json.Json
-import org.jooq.Condition
 import org.jooq.DSLContext
-import org.jooq.Field
-import org.jooq.impl.DSL
-import org.jooq.impl.DSL.notExists
-import org.jooq.impl.DSL.selectOne
+import org.jooq.impl.DSL.coalesce
 import org.jooq.kotlin.coroutines.transactionCoroutine
 import kotlin.time.Clock
 import kotlin.time.Instant
@@ -63,6 +54,11 @@ data class BookDetails(
     val description: String? = null,
     val year: Int? = null,
     val genres: List<String> = emptyList(),
+    /** Whether a user says that it is this work. */
+    val isChosen: Boolean = false,
+    /** Only known of a chosen one. */
+    val title: String? = null,
+    val authors: List<String> = emptyList(),
 )
 
 data class StoredBookAuthor(
@@ -81,6 +77,21 @@ class BookDetailsDao(
 ) {
     suspend fun find(bookId: MetadataId): BookDetails? = db.findBookDetails(bookId)
 
+    /** From its files, or as a user has entered it. */
+    suspend fun findIsbn(bookId: MetadataId): String? =
+        db
+            .select(coalesce(BOOK_TITLE.ISBN, AUDIOBOOK_TITLE.ISBN))
+            .from(METADATA)
+            .leftJoin(BOOK_TITLE)
+            .on(BOOK_TITLE.METADATA_ID.eq(METADATA.ID))
+            .leftJoin(AUDIOBOOK_TITLE)
+            .on(AUDIOBOOK_TITLE.METADATA_ID.eq(METADATA.ID))
+            .where(METADATA.ID.eq(bookId))
+            .fetchAsync()
+            .await()
+            .firstOrNull()
+            ?.value1()
+
     /** @param authorIds of stored authors, in their order. */
     suspend fun save(
         bookId: MetadataId,
@@ -93,6 +104,9 @@ class BookDetailsDao(
             BOOK_DETAILS.DESCRIPTION to details.description,
             BOOK_DETAILS.YEAR to details.year,
             BOOK_DETAILS.GENRES to Json.encodeToString(details.genres),
+            BOOK_DETAILS.IS_CHOSEN to details.isChosen,
+            BOOK_DETAILS.TITLE to details.title,
+            BOOK_DETAILS.AUTHORS to Json.encodeToString(details.authors),
         )
         db.transactionCoroutine { configuration ->
             val tx = configuration.dsl()
@@ -191,14 +205,22 @@ internal suspend fun DSLContext.setNextLookup(
 }
 
 internal suspend fun DSLContext.findBookDetails(bookId: MetadataId): BookDetails? =
-    select(BOOK_DETAILS.LOOKED_UP, BOOK_DETAILS.WORK_ID, BOOK_DETAILS.DESCRIPTION, BOOK_DETAILS.YEAR, BOOK_DETAILS.GENRES)
-        .from(BOOK_DETAILS)
+    selectFrom(BOOK_DETAILS)
         .where(BOOK_DETAILS.METADATA_ID.eq(bookId))
         .fetchAsync()
         .await()
         .firstOrNull()
-        ?.let { (lookedUp, workId, description, year, genres) ->
-            BookDetails(lookedUp.orEmpty(), workId, description, year, Json.decodeFromString(genres ?: "[]"))
+        ?.let { row ->
+            BookDetails(
+                lookedUp = row[BOOK_DETAILS.LOOKED_UP].orEmpty(),
+                workId = row[BOOK_DETAILS.WORK_ID],
+                description = row[BOOK_DETAILS.DESCRIPTION],
+                year = row[BOOK_DETAILS.YEAR],
+                genres = row[BOOK_DETAILS.GENRES].fromStoredNames(),
+                isChosen = row[BOOK_DETAILS.IS_CHOSEN] == true,
+                title = row[BOOK_DETAILS.TITLE],
+                authors = row[BOOK_DETAILS.AUTHORS].fromStoredNames(),
+            )
         }
 
 internal suspend fun DSLContext.findBookAuthors(bookId: MetadataId): List<BookAuthor> =
@@ -216,44 +238,3 @@ internal suspend fun DSLContext.findBookAuthors(bookId: MetadataId): List<BookAu
 
 internal suspend fun DSLContext.findBookDetailsUrl(bookId: MetadataId): String? =
     findBookDetails(bookId)?.workId?.let { "https://openlibrary.org/works/$it" }
-
-/** Puts what was found into the gaps that the files leave. What a user has entered stays, also when it is empty. */
-internal suspend fun DSLContext.fillBookDetails(bookId: MetadataId) {
-    val details = findBookDetails(bookId)?.takeIf { it.workId != null } ?: return
-    if (details.description != null) {
-        update(METADATA)
-            .set(METADATA.OVERVIEW, details.description)
-            .where(METADATA.ID.eq(bookId), METADATA.OVERVIEW.isNull.or(METADATA.OVERVIEW.eq("")), isNotLocked(MediaField.OVERVIEW))
-            .awaitFirstOrNull()
-    }
-    if (details.year != null) {
-        update(METADATA)
-            .set(METADATA.FIRST_AVAILABLE_AT, LocalDate(details.year, 1, 1).atStartOfDayIn(TimeZone.UTC))
-            .where(METADATA.ID.eq(bookId), METADATA.FIRST_AVAILABLE_AT.isNull, isNotLocked(MediaField.RELEASE_DATE))
-            .awaitFirstOrNull()
-    }
-    if (fetchCountAsync(METADATA_GENRE, METADATA_GENRE.METADATA_ID.eq(bookId)) == 0) {
-        MusicFileDao(this).addGenres(bookId, details.genres)
-    }
-}
-
-internal fun isNotLocked(field: MediaField): Condition =
-    notExists(
-        selectOne()
-            .from(METADATA_FIELD_SOURCE)
-            .where(
-                METADATA_FIELD_SOURCE.METADATA_ID.eq(METADATA.ID),
-                METADATA_FIELD_SOURCE.FIELD_NAME.eq(field.name.lowercase()),
-                METADATA_FIELD_SOURCE.LOCKED.isTrue,
-            ),
-    )
-
-/** The time stays as it is, or is null for a book that gets another name and has to be looked up again. */
-internal fun nextLookup(
-    title: String,
-    author: String?,
-): Field<Long?> =
-    DSL.`when`(
-        METADATA.TITLE.eq(title).and(METADATA.ORIGINAL_TITLE.isNotDistinctFrom(author)),
-        METADATA.NEXT_REFRESH_AT,
-    )

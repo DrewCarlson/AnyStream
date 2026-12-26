@@ -190,6 +190,8 @@ data class ServerLibrary(
     val isScanning: Boolean = false,
     /** Files that nobody can find without help. */
     val problemCount: Int = 0,
+    /** Says which files were left out because their type isn't supported. */
+    val skippedFiles: String? = null,
 )
 
 data class RecentScan(

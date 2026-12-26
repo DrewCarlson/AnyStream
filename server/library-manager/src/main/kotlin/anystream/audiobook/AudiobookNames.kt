@@ -20,6 +20,7 @@ package anystream.audiobook
 import anystream.books.parseIsbn
 import anystream.db.AudiobookMark
 import anystream.db.AudiobookTags
+import anystream.models.normalizeLanguage
 import anystream.music.createTags
 import anystream.music.normalize
 import anystream.music.splitYear
@@ -40,6 +41,8 @@ internal val BOOK_TAG_NAMES = listOf(
     "movement",
     "grouping",
     "isbn",
+    "publisher",
+    "language",
 )
 
 internal val DESCRIPTION_TAG_NAMES = listOf("description", "synopsis", "comment")
@@ -214,5 +217,7 @@ internal fun completeBook(
         chapters = chapters,
         hasPicture = hasPicture,
         isbn = tags["isbn"]?.let(::parseIsbn),
+        publisher = tags["publisher"],
+        language = tags["language"]?.let(::normalizeLanguage),
     )
 }

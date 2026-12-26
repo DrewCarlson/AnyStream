@@ -29,6 +29,15 @@ enum class WatchedFilter(
     WATCHED("Watched"),
 }
 
+val WatchedFilter.bookLabel: String
+    get() = when (this) {
+        WatchedFilter.UNWATCHED -> "Unread"
+        WatchedFilter.STARTED -> "In progress"
+        WatchedFilter.WATCHED -> "Finished"
+    }
+
+val WatchedFilter.audiobookLabel: String get() = if (this == WatchedFilter.UNWATCHED) "Not finished" else bookLabel
+
 /** Null for all titles. */
 val LibraryQuery.watchedFilter: WatchedFilter?
     get() = when {

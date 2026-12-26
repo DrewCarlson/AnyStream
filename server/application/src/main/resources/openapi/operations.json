@@ -449,6 +449,13 @@
         },
         "response": "BookSeriesResponse"
       },
+      "GET /api/books/author": {
+        "summary": "An author with their books and audiobooks",
+        "query": {
+          "name": "string: The name of the author"
+        },
+        "response": "BookAuthorResponse"
+      },
       "GET /api/books/{bookId}": {
         "summary": "A book with its files",
         "response": "BookResponse"
@@ -688,6 +695,18 @@
       "PATCH /api/media/{metadataId}/edit": {
         "summary": "Edit a title",
         "body": "MediaEditBody"
+      },
+      "GET /api/media/{metadataId}/book-matches": {
+        "summary": "Search for the work that a book or audiobook could be",
+        "query": {
+          "title": "string: The title to search for",
+          "author": "string: The author to search for"
+        },
+        "response": "BookMatchesResponse"
+      },
+      "PUT /api/media/{metadataId}/book-matches": {
+        "summary": "Choose the work of a book or audiobook, or null to find it automatically",
+        "body": "ChooseBookMatchBody"
       },
       "GET /api/media/{metadataId}/images": {
         "summary": "The artwork available for a title",

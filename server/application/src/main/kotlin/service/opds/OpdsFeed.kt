@@ -34,6 +34,8 @@ const val NAVIGATION_TYPE = "application/atom+xml;profile=opds-catalog;kind=navi
 const val ACQUISITION_TYPE = "application/atom+xml;profile=opds-catalog;kind=acquisition"
 const val SEARCH_TYPE = "application/opensearchdescription+xml"
 
+/** Of every file with this format, whatever its extension is. */
+private const val MOBI_TYPE = "application/x-mobipocket-ebook"
 private const val XML_DECLARATION = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
 private const val FEED_START =
     "<feed xmlns=\"http://www.w3.org/2005/Atom\" xmlns:dcterms=\"http://purl.org/dc/terms/\" " +
@@ -68,9 +70,9 @@ class OpdsBook(
     val updatedAt: Instant,
 ) : OpdsEntry
 
-val BookFormat.contentType: String
-    get() = when (this) {
-        BookFormat.EPUB -> "application/epub+zip"
+val BookFile.contentType: String
+    get() = when (format) {
+        BookFormat.EPUB -> if (isConverted) MOBI_TYPE else "application/epub+zip"
         BookFormat.COMIC -> "application/vnd.comicbook+zip"
         BookFormat.PDF -> "application/pdf"
     }
@@ -142,8 +144,8 @@ private fun StringBuilder.appendBook(entry: OpdsBook) {
         appendLink(
             "http://opds-spec.org/acquisition",
             "$path/files/${file.mediaLinkId.value}/${file.name.encodeURLPathPart()}",
-            file.format.contentType,
-            "title" to file.format.label,
+            file.contentType,
+            "title" to file.label,
             "length" to file.sizeBytes,
         )
         if (file.format == BookFormat.COMIC && file.length > 0) {

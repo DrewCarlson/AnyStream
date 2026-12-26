@@ -19,6 +19,7 @@ package anystream.db
 
 import anystream.data.isWatched
 import anystream.db.tables.records.MetadataRecord
+import anystream.db.tables.references.BOOK_TITLE
 import anystream.db.tables.references.DIRECTORY
 import anystream.db.tables.references.MEDIA_LINK
 import anystream.db.tables.references.MEDIA_LINK_EPISODE
@@ -301,7 +302,11 @@ class MetadataDao(
         userId: UserId? = null,
     ): List<LibraryTitle> {
         val isVisible = libraryId?.let { METADATA.ID.`in`(playableTitleIds(access, it)) } ?: access.allowsTitle()
-        val watchedAt = if (query.sort == LibrarySort.LAST_WATCHED && userId != null) db.findLastWatched(userId) else emptyMap()
+        val watchedAt = when {
+            query.sort != LibrarySort.LAST_WATCHED || userId == null -> emptyMap()
+            type == MediaType.BOOK -> db.findLastRead(userId)
+            else -> db.findLastWatched(userId)
+        }
         val episodesAddedAt = if (query.sort == LibrarySort.EPISODE_ADDED) db.findNewestEpisodes(libraryId, access) else emptyMap()
         return db
             .select(
@@ -392,6 +397,7 @@ class MetadataDao(
                     METADATA.ID.`in`(titleIdsIn(query.resolution, query.isHdr, access, libraryId))
                 },
                 query.audioLanguage?.let { language ->
+                    if (type == MediaType.BOOK) return@let isInLanguage(language)
                     val codes = db.findAudioLanguages(libraryId, access).filter { isSameLanguage(it, language) }
                     METADATA.ID.`in`(titleIdsWithAudio(codes, access, libraryId))
                 },
@@ -402,6 +408,9 @@ class MetadataDao(
                 },
             ),
         )
+
+    private fun isInLanguage(language: String): Condition =
+        METADATA.ID.`in`(select(BOOK_TITLE.METADATA_ID).from(BOOK_TITLE).where(BOOK_TITLE.LANGUAGE.eq(normalizeLanguage(language))))
 
     private fun isReleasedIn(decade: Int): Condition {
         // Dates are compared as text, which needs four digits.
@@ -419,6 +428,7 @@ class MetadataDao(
         val titles = findLibraryTitles(type, libraryId, access)
         val now = Clock.System.now()
         val isVideo = type == MediaType.MOVIE || type == MediaType.TV_SHOW
+        val isBook = type == MediaType.BOOK
         val genres = db
             .selectDistinct(TAG.ID, TAG.NAME, TAG.TMDB_ID)
             .from(METADATA)
@@ -437,20 +447,26 @@ class MetadataDao(
             minRatings = MIN_RATINGS.filter { rating -> titles.any { it.rating != null && it.rating >= rating } },
             resolutions = db.findResolutions(libraryId, access),
             addedWithin = ADDED_WITHIN.filter { days -> titles.any { it.addedAt >= now - days.days } },
-            hasCollections = isVideo,
+            hasCollections = isVideo || isBook,
             hasHdr = isVideo && db.hasHdr(libraryId, access),
-            audioLanguages = if (isVideo) {
-                db
-                    .findAudioLanguages(libraryId, access)
-                    .mapNotNull(::normalizeLanguage)
-                    .distinct()
-                    .sortedBy(::languageName)
-            } else {
-                emptyList()
-            },
-            hasMoreFilters = isVideo,
+            audioLanguages = when {
+                isVideo -> db.findAudioLanguages(libraryId, access)
+                isBook -> findBookLanguages(access, libraryId)
+                else -> emptyList()
+            }.mapNotNull(::normalizeLanguage).distinct().sortedBy(::languageName),
+            hasMoreFilters = isVideo || isBook,
         )
     }
+
+    private suspend fun findBookLanguages(
+        access: ContentAccess,
+        libraryId: LibraryId,
+    ): List<String> =
+        db
+            .selectDistinct(BOOK_TITLE.LANGUAGE)
+            .from(BOOK_TITLE)
+            .where(BOOK_TITLE.LANGUAGE.isNotNull, BOOK_TITLE.METADATA_ID.`in`(playableTitleIds(access, libraryId)))
+            .awaitInto()
 
     suspend fun findByTmdbIdAndType(
         tmdbId: Int,

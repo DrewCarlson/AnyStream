@@ -23,7 +23,6 @@ import anystream.db.BookInfo
 import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
 import anystream.db.MetadataDao
-import anystream.db.MusicFileDao
 import anystream.db.TagsDao
 import anystream.db.TestLibrary
 import anystream.db.bindFileSystem
@@ -78,7 +77,7 @@ class BookLibraryTest :
             val coverReader = mockk<MusicCoverReader> {
                 coEvery { read(any()) } answers { firstArg<Path>().readBytes() }
             }
-            BookLibrary(BookFileDao(db), MusicFileDao(db), mediaLinkDao, libraryDao, reader, images, coverReader, fs)
+            BookLibrary(BookFileDao(db), mediaLinkDao, libraryDao, reader, images, coverReader, fs)
         })
         var libraryId = LibraryId("")
 
@@ -113,6 +112,15 @@ class BookLibraryTest :
         suspend fun all(): List<Book> = bookDao.findBooks(libraryId, ContentAccess.All, USER).books
 
         suspend fun formats(id: MetadataId) = bookDao.findFiles(id, ContentAccess.All).map { it.format }
+
+        test("a MOBI file of a book that is also there as EPUB comes after it") {
+            val mobi = BookInfo(BookFormat.EPUB, "Teh Title", "An Author", description = "About it", isConverted = true)
+            val id = add("a.mobi", mobi)
+            add("a.epub", mobi.copy(title = "The Title", description = "", isConverted = false)) shouldBe id
+            add("b.azw3", mobi.copy(title = "The Title")) shouldBe id
+            all().single().title shouldBe "The Title"
+            bookDao.findFiles(id, ContentAccess.All).map { it.label } shouldBe listOf("EPUB", "MOBI", "AZW3")
+        }
 
         test("the files of a book in several formats belong together") {
             val epub = BookInfo(BookFormat.EPUB, "The Title", "An Author", "Series", "2", 1999, listOf("Fantasy"), length = 12)

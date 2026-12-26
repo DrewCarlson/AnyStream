@@ -218,21 +218,6 @@ class LibraryApiClient(
                 query(query)
             }.bodyOrThrow()
 
-    private fun HttpRequestBuilder.query(query: LibraryQuery) {
-        parameter("sort", query.sort.name)
-        parameter("descending", query.descending)
-        parameter("genre", query.genre?.value)
-        parameter("decade", query.decade)
-        parameter("contentRating", query.contentRating)
-        parameter("watched", query.watched)
-        parameter("minRating", query.minRating)
-        parameter("resolution", query.resolution?.name)
-        parameter("addedWithin", query.addedWithin)
-        parameter("isStarted", query.isStarted)
-        parameter("isHdr", query.isHdr)
-        parameter("audioLanguage", query.audioLanguage)
-    }
-
     fun filters(libraryId: LibraryId): CachedRequest<LibraryFilters> =
         core.cache.request("$LIBRARIES_PATH/${libraryId.value}/filters", isStored = true)
 
@@ -271,7 +256,7 @@ class LibraryApiClient(
         core.http.put("/api/media/${episodeId.value}/previous/watched").orThrow()
     }
 
-    /** Rate a movie or show, null forgets it. */
+    /** Rate a movie, show or book, null forgets it. */
     suspend fun setRating(
         mediaId: MetadataId,
         rating: Int?,
@@ -461,4 +446,19 @@ class LibraryApiClient(
     suspend fun generatePreview(mediaLinkId: MediaLinkId): Boolean {
         return core.http.post("/api/medialink/${mediaLinkId.value}/generate-preview").status == OK
     }
+}
+
+internal fun HttpRequestBuilder.query(query: LibraryQuery) {
+    parameter("sort", query.sort.name)
+    parameter("descending", query.descending)
+    parameter("genre", query.genre?.value)
+    parameter("decade", query.decade)
+    parameter("contentRating", query.contentRating)
+    parameter("watched", query.watched)
+    parameter("minRating", query.minRating)
+    parameter("resolution", query.resolution?.name)
+    parameter("addedWithin", query.addedWithin)
+    parameter("isStarted", query.isStarted)
+    parameter("isHdr", query.isHdr)
+    parameter("audioLanguage", query.audioLanguage)
 }

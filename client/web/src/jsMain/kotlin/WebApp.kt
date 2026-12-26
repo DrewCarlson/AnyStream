@@ -53,6 +53,7 @@ import anystream.presentation.app.AppProps
 import anystream.presentation.audiobook.AudiobookScreenModel
 import anystream.presentation.auth.login.LoginScreenModel
 import anystream.presentation.auth.signup.SignupScreenModel
+import anystream.presentation.books.BookAuthorScreenModel
 import anystream.presentation.books.BookReaderScreenModel
 import anystream.presentation.books.BookScreenModel
 import anystream.presentation.collection.CollectionScreenModel
@@ -79,6 +80,7 @@ import anystream.screens.settings.SettingsOverview
 import anystream.screens.settings.SettingsScreen
 import anystream.state.LocalMediaImageVersions
 import anystream.state.MediaImageVersions
+import anystream.util.authorName
 import app.softwork.routingcompose.BrowserRouter
 import app.softwork.routingcompose.Router
 import io.ktor.http.Url
@@ -367,6 +369,14 @@ private fun ContentContainer(appGraph: JsAppGraph) {
                 string { id -> currentRoute = Routes.Book(MetadataId(id)) }
                 noMatch { redirect("/home") }
             }
+            route("author") {
+                isWebExclusiveRoute = false
+                noMatch {
+                    val address by Router.current.getPath("/")
+                    val name = authorName(address)
+                    if (name == null) redirect("/home") else currentRoute = Routes.BookAuthor(name)
+                }
+            }
             route("read") {
                 isWebExclusiveRoute = false
                 string { id ->
@@ -460,6 +470,10 @@ private fun ContentContainer(appGraph: JsAppGraph) {
 
                     is BookScreenModel -> {
                         BookScreen(screenModel)
+                    }
+
+                    is BookAuthorScreenModel -> {
+                        BookAuthorScreen(screenModel)
                     }
 
                     is BookReaderScreenModel -> {

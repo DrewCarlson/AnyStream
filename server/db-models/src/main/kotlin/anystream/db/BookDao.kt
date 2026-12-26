@@ -22,15 +22,16 @@ import anystream.db.tables.references.BOOK_TITLE
 import anystream.db.tables.references.MEDIA_LINK
 import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.READING_STATE
-import anystream.db.util.awaitInto
 import anystream.di.ServerScope
 import anystream.models.ContentAccess
 import anystream.models.LibraryId
 import anystream.models.LibraryQuery
 import anystream.models.MediaType
 import anystream.models.MetadataId
+import anystream.models.PersonalRating
 import anystream.models.UserId
 import anystream.models.api.Book
+import anystream.models.api.BookAuthor
 import anystream.models.api.BookFile
 import anystream.models.api.BookFormat
 import anystream.models.api.BookResponse
@@ -46,10 +47,14 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import org.jooq.Condition
 import org.jooq.DSLContext
+import org.jooq.impl.DSL.select
 import kotlin.time.Clock
+import kotlin.time.Instant
 
 /** How much of the last chapter has to be read, the end is rarely scrolled to the last line. */
 private const val FINISHED_PART = 0.9f
+
+private const val MAX_MORE_BOOKS = 20
 
 private val byNumber = compareBy<Book, Double?>(nullsLast()) { it.number?.toDoubleOrNull() }.thenBy { it.title.toSortText() }
 
@@ -79,7 +84,7 @@ class BookDao(
             val books = findSeriesBooks(series, access, userId, libraryId)
             return BooksResponse(books.page(limit, offset), books.size)
         }
-        val titles = metadataDao.findLibraryTitles(MediaType.BOOK, libraryId, access, query)
+        val titles = metadataDao.findLibraryTitles(MediaType.BOOK, libraryId, access, query, userId)
         return BooksResponse(
             books = findBooksById(titles.page(limit, offset).map(LibraryTitle::id), userId),
             total = titles.size,
@@ -121,17 +126,56 @@ class BookDao(
     ): BookResponse? {
         val files = findFiles(bookId, access).ifEmpty { return null }
         val book = findBooksById(listOf(bookId), userId).firstOrNull() ?: return null
+        val title = db
+            .selectFrom(BOOK_TITLE)
+            .where(BOOK_TITLE.METADATA_ID.eq(bookId))
+            .awaitFirstOrNull()
+        val series = book.series?.let { findSeriesBooks(it, access, userId) }.orEmpty()
         return BookResponse(
             book = book,
             files = files,
             description = metadataDao.find(bookId)?.overview.orEmpty(),
             genres = tagsDao.findGenresForMetadata(bookId).sortedBy { it.name.lowercase() },
             libraryId = mediaLinkDao.findLibraryId(bookId, access),
-            series = book.series?.let { findSeriesBooks(it, access, userId) }.orEmpty(),
+            series = series,
             aboutAuthors = db.findBookAuthors(bookId),
             detailsUrl = db.findBookDetailsUrl(bookId),
+            personalRating = PersonalRating(UserRatingDao(db).find(userId, bookId)),
+            publisher = title?.publisher,
+            language = title?.language,
+            isbn = title?.isbn,
+            audiobookId = db.findOtherEdition(bookId, MediaType.AUDIOBOOK, access),
+            moreByAuthor = book.authors
+                .firstOrNull()
+                ?.let { findByAuthor(it, access, userId) }
+                .orEmpty()
+                .filter { other -> other.id != bookId && series.none { it.id == other.id } }
+                .take(MAX_MORE_BOOKS),
         )
     }
+
+    /** The books that [name] wrote alone or with others, the newest first. */
+    suspend fun findByAuthor(
+        name: String,
+        access: ContentAccess,
+        userId: UserId?,
+    ): List<Book> {
+        val books = findBooks(METADATA.ORIGINAL_TITLE.containsIgnoreCase(name).and(METADATA.ID.`in`(playableTitleIds(access))))
+            .filter { it.author?.hasAuthor(name) == true }
+        val progress = findProgress(userId, books.map(Book::id))
+        return books
+            .sortedWith(compareByDescending<Book, Int?>(nullsFirst()) { it.year }.thenBy { it.title.toSortText() })
+            .map { it.copy(progress = progress[it.id]) }
+    }
+
+    /** What is known about the author of one of [bookIds] who is called [name]. */
+    suspend fun findAuthor(
+        name: String,
+        bookIds: List<MetadataId>,
+    ): BookAuthor? =
+        bookIds.firstNotNullOfOrNull { id ->
+            db.findBookAuthors(id).firstOrNull { it.name.equals(name, ignoreCase = true) }
+        }
 
     /** The files to read a book in that the user can see, the best one first. */
     suspend fun findFiles(
@@ -161,9 +205,10 @@ class BookDao(
                     sizeBytes = size,
                     length = info.length,
                     isRightToLeft = info.isRightToLeft,
+                    isConverted = info.isConverted,
                 )
             }.groupBy({ (bookId) -> bookId }, { (_, file) -> file })
-            .mapValues { (_, files) -> files.sortedWith(compareBy(BookFile::format, BookFile::name)) }
+            .mapValues { (_, files) -> files.sortedWith(compareBy(BookFile::format, BookFile::isConverted, BookFile::name)) }
 
     suspend fun findRecentBooks(
         limit: Int,
@@ -171,14 +216,14 @@ class BookDao(
         userId: UserId,
     ): List<Book> = findBooksById(metadataDao.findRecentlyAdded(MediaType.BOOK, limit, access).map { it.id }, userId)
 
-    /** The books that the user has begun, last read first. */
+    /** The books that the user has begun and those that follow in their series, last read first. */
     suspend fun findCurrentlyReading(
         limit: Int,
         access: ContentAccess,
         userId: UserId,
     ): List<Book> {
-        val ids = db
-            .select(READING_STATE.METADATA_ID)
+        val begun = db
+            .select(READING_STATE.METADATA_ID, READING_STATE.UPDATED_AT)
             .from(READING_STATE)
             .where(
                 READING_STATE.USER_ID.eq(userId),
@@ -186,8 +231,30 @@ class BookDao(
                 hasTitleFile(access, titleId = READING_STATE.METADATA_ID),
             ).orderBy(READING_STATE.UPDATED_AT.desc())
             .limit(limit)
-            .awaitInto<MetadataId>()
-        return findBooksById(ids, userId)
+            .fetchAsync()
+            .await()
+            .map { (id, time) -> id!! to time!! }
+        val ids = (begun + findNextBooks(access, userId)).sortedByDescending { (_, time) -> time }.map { (id) -> id }
+        return findBooksById(ids.take(limit), userId)
+    }
+
+    private suspend fun findNextBooks(
+        access: ContentAccess,
+        userId: UserId,
+    ): List<Pair<MetadataId, Instant>> {
+        val finishedSeries = select(BOOK_TITLE.SERIES)
+            .from(BOOK_TITLE)
+            .join(READING_STATE)
+            .on(READING_STATE.METADATA_ID.eq(BOOK_TITLE.METADATA_ID))
+            .where(READING_STATE.USER_ID.eq(userId), READING_STATE.IS_FINISHED.isTrue, BOOK_TITLE.SERIES.isNotNull)
+        val books = findBooks(BOOK_TITLE.SERIES.`in`(finishedSeries).and(METADATA.ID.`in`(playableTitleIds(access))))
+        val progress = findProgress(userId, books.map(Book::id))
+        return findNextInSeries(
+            books.map { book ->
+                val state = progress[book.id]
+                SeriesBook(book.id, book.series.orEmpty(), book.number, state?.updatedAt, isFinished = state?.isFinished == true)
+            },
+        )
     }
 
     /** In the order of [ids], those that don't exist are left out. */

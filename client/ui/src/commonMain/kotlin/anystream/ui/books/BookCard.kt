@@ -20,11 +20,16 @@ package anystream.ui.books
 import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import anystream.models.MetadataId
 import anystream.models.api.Book
 import anystream.models.api.BookSeries
+import anystream.presentation.books.BookMarks
 import anystream.presentation.books.bookCountLabel
 import anystream.presentation.books.mediaState
 import anystream.presentation.books.progressLabel
@@ -39,7 +44,10 @@ internal fun BookCard(
     width: Dp = Dp.Unspecified,
     isFirst: Boolean = false,
     subtitle: String? = book.author ?: book.series,
+    /** Null for a card without a menu. */
+    marks: BookMarks? = null,
 ) {
+    var isMenuOpen by remember { mutableStateOf(false) }
     PosterCard(
         title = book.title,
         mediaId = book.coverId ?: book.id,
@@ -51,17 +59,28 @@ internal fun BookCard(
         subtitle = subtitle,
         state = book.mediaState,
         stateDescription = book.progressLabel,
+        onMenuClick = { isMenuOpen = true }.takeIf { marks != null },
         modifier = modifier,
     )
+    if (marks != null && isMenuOpen) {
+        BookMarksSheet(
+            title = book.title,
+            state = book.mediaState,
+            isAudiobook = false,
+            onChange = { marks.onChange(book.id, it) },
+            onDismiss = { isMenuOpen = false },
+        )
+    }
 }
 
 /** @param subtitle of a book, the author unless it says something else. */
 internal fun LazyGridScope.bookItems(
     books: List<Book>,
     onBookClick: (MetadataId) -> Unit,
+    marks: BookMarks? = null,
     subtitle: (Book) -> String? = { it.author ?: it.series },
 ) = itemsIndexed(books, key = { _, book -> book.id.value }, contentType = { _, _ -> "card" }) { index, book ->
-    BookCard(book, onBookClick, Modifier.cardMotion(), isFirst = index == 0, subtitle = subtitle(book))
+    BookCard(book, onBookClick, Modifier.cardMotion(), isFirst = index == 0, subtitle = subtitle(book), marks = marks)
 }
 
 internal fun LazyGridScope.seriesItems(

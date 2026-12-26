@@ -199,7 +199,7 @@ folders:
 
 #### Look Up Music Online
 
-Turn on **Look up music online** in **Settings > Maintenance > All server settings** to fill in missing covers, genres, and years
+Turn on **Look up details online** when you add or edit a music library to fill in missing covers, genres, and years
 of albums. They come from AnyStream's metadata service, which gets them from [MusicBrainz](https://musicbrainz.org), the
 [Cover Art Archive](https://coverartarchive.org), and [Wikidata](https://www.wikidata.org). Tags and images from your files
 always take priority.
@@ -233,9 +233,11 @@ genre come from the tags. Missing tags are filled in from the names:
 
 ### Books and Comics
 
-Books and comics share one type of library. AnyStream reads EPUB, PDF, and CBZ files:
+Books and comics share one type of library. AnyStream reads EPUB, MOBI, PDF, and CBZ files:
 
 - **EPUB** files contain the title, author, series, year, genres, and description, including those added with Calibre.
+- **MOBI** files (`.mobi`, `.azw`, `.azw3`, `.prc`) contain the title, authors, year, genres, description, and cover, so their file
+  names don't matter. When you open one, the server converts it to EPUB once. Downloads and reading apps get the original file.
 - **Comics** (`.cbz`) use their `ComicInfo.xml` file if they have one.
 - **PDF** files rarely contain more than a title and an author. The first page is used as the cover.
 
@@ -254,13 +256,16 @@ If a comic series restarted at number 1, include the year. Otherwise, both runs 
   differs, like `Title.epub` and `Title.pdf`.
 - **CBR** files are only read if they're actually ZIP archives with the wrong extension, which is common. All others are
   listed with the files that need attention. Convert them to CBZ.
+- **Other files**, like ZIP archives, are skipped. The folder in **Settings > Libraries** shows how many there are and of
+  which types, for every type of library.
 - **Copy-protected books** from stores and PDF files with a password can't be read.
 - **Changed files** are read again by the next scan. Reading progress is kept if only the title or author changes.
 
 ### Look Up Books Online
 
-Turn on **Look up books online** in **Settings > Maintenance > All server settings** to fill in missing details of books and
-audiobooks from [Open Library](https://openlibrary.org): the description, genres, year, and cover. Book pages then also show a
+When you add the first folder to a book, audiobook, or music library, **Look up details online** is turned on unless you turn
+it off there. To change it later, edit the library. Books and audiobooks share this option. It fills in their missing details
+from [Open Library](https://openlibrary.org): the description, genres, year, and cover. Book pages then also show a
 photo and biography of the authors. Details from your files always take priority, and comics aren't looked up.
 
 - **Finding a book** requires its ISBN, or an exact match of its title and author. EPUB files and some audiobooks contain an ISBN.
@@ -274,9 +279,10 @@ photo and biography of the authors. Details from your files always take priority
 Open Library receives a book's ISBN, title, and author. It doesn't receive anything about you or your server except its
 IP address.
 
-To find more, also turn on **Use AnyStream's metadata service for books**. It combines Open Library with
-[Wikidata](https://www.wikidata.org) and [LibriVox](https://librivox.org), and then receives the same details of your books. The
-server still asks Open Library directly for books that the service doesn't know.
+The option also uses AnyStream's metadata service, which combines Open Library with
+[Wikidata](https://www.wikidata.org) and [LibriVox](https://librivox.org) and receives the same details of your books. The server
+asks Open Library directly for books that the service doesn't know. To only ask Open Library, turn off **Use AnyStream's
+metadata service for books** in **Settings > Maintenance > All server settings**.
 
 ### Subtitle Files
 

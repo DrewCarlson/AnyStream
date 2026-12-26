@@ -55,6 +55,8 @@ import anystream.music.LocalMusicPlayer
 import anystream.playerMediaLinkId
 import anystream.presentation.core.latest
 import anystream.state.PlaybackEndEffect
+import anystream.state.audiobookStates
+import anystream.state.bookStates
 import anystream.state.rememberWatchStates
 import anystream.util.RecentSearches
 import anystream.util.toAddressQuery
@@ -244,7 +246,8 @@ private fun SearchResults(
 ) {
     val response = state.response
     val router = Router.current
-    val states = rememberWatchStates(response.userStates, load = state, onChanged = onRefresh)
+    val userStates = remember(response) { response.userStates + response.books.bookStates() + response.audiobooks.audiobookStates() }
+    val states = rememberWatchStates(userStates, load = state, onChanged = onRefresh)
     val menu = rememberContextMenuState()
     if (!response.hasResult()) {
         EmptyState("bi-search", "No results for \"${state.query}\"", "Check the spelling or try another title.")
@@ -294,8 +297,8 @@ private fun SearchResults(
             }
         }
     }
-    ResultGrid("Audiobooks", response.audiobooks, { it.id.value }) { AudiobookCard(it, menu) }
-    ResultGrid("Books", response.books, { it.id.value }) { BookCard(it, menu) }
+    ResultGrid("Audiobooks", response.audiobooks, { it.id.value }) { AudiobookCard(it, menu, states = states) }
+    ResultGrid("Books", response.books, { it.id.value }) { BookCard(it, menu, states) }
     if (response.people.isNotEmpty()) {
         SectionHeader("People")
         Div({ classes("as-search-people") }) {

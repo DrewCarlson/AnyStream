@@ -58,11 +58,14 @@ import androidx.compose.ui.unit.dp
 import anystream.models.LibraryFilters
 import anystream.models.LibraryQuery
 import anystream.models.LibrarySort
+import anystream.models.MediaKind
 import anystream.models.VideoResolution
 import anystream.models.languageName
 import anystream.presentation.library.LibraryScreenModel
 import anystream.presentation.library.WatchedFilter
 import anystream.presentation.library.addedWithinLabel
+import anystream.presentation.library.audiobookLabel
+import anystream.presentation.library.bookLabel
 import anystream.presentation.library.countLabel
 import anystream.presentation.library.directionLabel
 import anystream.presentation.library.filterCount
@@ -124,12 +127,14 @@ internal fun ActiveFilters(
     filters: LibraryFilters,
     onQueryChange: (LibraryQuery) -> Unit,
     hasWatched: Boolean = false,
+    /** Books have other names for some filters. */
+    mediaKind: MediaKind? = null,
     onSave: ((name: String) -> Unit)? = null,
 ) {
     if (query.filterCount == 0) return
     var isSaving by rememberSaveable { mutableStateOf(false) }
     ChipRow {
-        FilterChips(query, filters, onQueryChange, hasWatched)
+        FilterChips(query, filters, onQueryChange, hasWatched, mediaKind)
         if (onSave != null) LinkChip("Save as collection", Icons.Rounded.Add, onClick = { isSaving = true })
     }
     onSave?.takeIf { isSaving }?.let {
@@ -184,6 +189,7 @@ internal fun LinkChip(
  *
  * @param sorts what the list can be sorted by, with names.
  * @param hasWatched whether the titles can be watched.
+ * @param mediaKind only for books, which have other names for some filters.
  * @param resultLabel what the filters leave, like "16 movies". Null until it is known.
  */
 @Composable
@@ -194,6 +200,7 @@ internal fun TitleOptionsButton(
     resultLabel: String?,
     onQueryChange: (LibraryQuery) -> Unit,
     hasWatched: Boolean = false,
+    mediaKind: MediaKind? = null,
 ) {
     val sort = query.sort
     val count = query.filterCount
@@ -210,7 +217,7 @@ internal fun TitleOptionsButton(
         doneLabel = if (count == 0 || resultLabel == null) "Done" else "Show $resultLabel",
         onClear = { onQueryChange(query.withoutFilters()) }.takeIf { count > 0 },
         groups = {
-            val filterGroups = filterGroups(query, filters, hasWatched).map { group ->
+            val filterGroups = filterGroups(query, filters, hasWatched, mediaKind).map { group ->
                 OptionGroup(group.title, group.options.map { Option(it.label, it.isSelected) { onQueryChange(it.toggled) } })
             }
             sortGroups(query, sorts, onQueryChange) + filterGroups
@@ -367,8 +374,9 @@ private fun FilterChips(
     filters: LibraryFilters,
     onQueryChange: (LibraryQuery) -> Unit,
     hasWatched: Boolean,
+    mediaKind: MediaKind?,
 ) {
-    filterGroups(query, filters, hasWatched).flatMap { it.options }.filter { it.isSelected }.forEach { option ->
+    filterGroups(query, filters, hasWatched, mediaKind).flatMap { it.options }.filter { it.isSelected }.forEach { option ->
         key(option.chipLabel) { RemovableChip(option.chipLabel) { onQueryChange(option.toggled) } }
     }
     if (query.filterCount > 1) ChoiceChip("Clear all", isSelected = false, onClick = { onQueryChange(query.withoutFilters()) })
@@ -393,6 +401,7 @@ private fun filterGroups(
     query: LibraryQuery,
     filters: LibraryFilters,
     hasWatched: Boolean,
+    mediaKind: MediaKind?,
 ): List<FilterGroup> {
     /** What is [selected] can be gone from the library, it still has to be possible to remove it. */
     fun <T : Any> group(
@@ -410,10 +419,16 @@ private fun filterGroups(
         },
     )
 
+    val isBook = mediaKind == MediaKind.BOOK || mediaKind == MediaKind.AUDIOBOOK
+    val watchedLabel = when (mediaKind) {
+        MediaKind.BOOK -> WatchedFilter::bookLabel
+        MediaKind.AUDIOBOOK -> WatchedFilter::audiobookLabel
+        else -> WatchedFilter::label
+    }
     val genreNames = filters.genres.associate { it.id to it.name }
     val watchedValues = if (hasWatched) filters.watchedFilters(query.watchedFilter).mapNotNull { it.first } else emptyList()
     return listOf(
-        group("Watched", watchedValues, query.watchedFilter, WatchedFilter::label) { query.withWatched(it) },
+        group(if (isBook) "Progress" else "Watched", watchedValues, query.watchedFilter, watchedLabel) { query.withWatched(it) },
         group("Genre", filters.genres.map { it.id }, query.genre, { genreNames[it] ?: "Genre" }) { query.copy(genre = it) },
         group("Decade", filters.decades.sortedDescending(), query.decade, { "${it}s" }) { query.copy(decade = it) },
         group("Age rating", filters.contentRatings, query.contentRating, { it }) { query.copy(contentRating = it) },
@@ -423,9 +438,13 @@ private fun filterGroups(
         group("Resolution", filters.resolutions, query.resolution, VideoResolution::label) { query.copy(resolution = it) },
         // Only those with HDR can be asked for.
         group("Picture", listOf(true).filter { filters.hasHdr }, query.isHdr, { "HDR" }) { query.copy(isHdr = it) },
-        group("Audio language", filters.audioLanguages, query.audioLanguage, ::languageName, { "Audio: ${languageName(it)}" }) {
-            query.copy(audioLanguage = it)
-        },
+        group(
+            title = if (isBook) "Language" else "Audio language",
+            values = filters.audioLanguages,
+            selected = query.audioLanguage,
+            label = ::languageName,
+            chipLabel = { if (isBook) languageName(it) else "Audio: ${languageName(it)}" },
+        ) { query.copy(audioLanguage = it) },
         group("Added", filters.addedWithin, query.addedWithin, ::addedWithinLabel, { "Added ${addedWithinLabel(it).lowercase()}" }) {
             query.copy(addedWithin = it)
         },

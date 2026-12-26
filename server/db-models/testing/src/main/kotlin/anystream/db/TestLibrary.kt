@@ -148,7 +148,7 @@ class TestLibrary(
             ),
         )
         db.execute("INSERT INTO audiobook_title (metadata_id, key, authors, narrators) VALUES (?, ?, '[]', '[]')", id, id)
-        val dao = AudiobookFileDao(db, MusicFileDao(db))
+        val dao = AudiobookFileDao(db)
         val added = (1..files).map { number ->
             val fileId = addFile(bookId, null, Descriptor.AUDIO, directory ?: directory(MediaKind.AUDIOBOOK), MediaKind.AUDIOBOOK)
             AudiobookFile(fileId, "/media/$fileId", tags.copy(chapter = "$number", number = number, duration = 60.minutes))

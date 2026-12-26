@@ -32,7 +32,9 @@ import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.DSLContext
 import kotlin.time.Clock
 
-/** What users think of movies and shows, from 1 to 10. */
+private val RATED_TYPES = listOf(MediaType.MOVIE, MediaType.TV_SHOW, MediaType.BOOK, MediaType.AUDIOBOOK)
+
+/** What users think of movies, shows and books, from 1 to 10. */
 @SingleIn(ServerScope::class)
 @Inject
 class UserRatingDao(
@@ -50,7 +52,7 @@ class UserRatingDao(
 
     /**
      * @param rating null to forget it.
-     * @return whether [metadataId] is a movie or show that the user can see.
+     * @return whether [metadataId] is a movie, show or book that the user can see.
      */
     suspend fun set(
         userId: UserId,
@@ -61,7 +63,7 @@ class UserRatingDao(
         val isKnown = db.fetchCountAsync(
             METADATA,
             METADATA.ID.eq(metadataId),
-            METADATA.MEDIA_TYPE.`in`(MediaType.MOVIE, MediaType.TV_SHOW),
+            METADATA.MEDIA_TYPE.`in`(RATED_TYPES),
             access.allowsTitle(),
         ) > 0
         if (!isKnown) return false

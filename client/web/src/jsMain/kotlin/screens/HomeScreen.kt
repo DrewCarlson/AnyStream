@@ -39,6 +39,8 @@ import anystream.routing.Routes
 import anystream.startOver
 import anystream.state.PlaybackEndEffect
 import anystream.state.WatchStates
+import anystream.state.WatchWording
+import anystream.state.bookStates
 import anystream.state.rememberWatchStates
 import anystream.util.toAddressQuery
 import app.softwork.routingcompose.Router
@@ -85,7 +87,12 @@ private fun HomeContent(model: HomeScreenModel.Loaded) {
         toaster.show(message.removeSuffix("."), ToastLevel.Error, "Check your connection and try again.")
         model.onMessageShown()
     }
-    val states = rememberWatchStates(model.userStates, load = loads, onChanged = model.onRefresh)
+    val userStates = remember(model.userStates, model.sections) {
+        val audiobooks = model.sections.flatMap(HomeSection::cards).filter(MediaCardModel::isAudiobook)
+        model.userStates + model.sections.flatMap(HomeSection::books).bookStates() +
+            audiobooks.associate { it.metadataId to (it.state ?: UserMediaState()) }
+    }
+    val states = rememberWatchStates(userStates, load = loads, onChanged = model.onRefresh)
     val menu = rememberContextMenuState()
     val router = Router.current
     PlaybackEndEffect(model.onRefresh)
@@ -173,14 +180,14 @@ private fun HomeRowShelves(
                     }
 
                     is HomeItem.Read -> {
-                        BookCard(item.book, menu)
+                        BookCard(item.book, menu, states)
                     }
                 }
             }
         }
 
         HomeRowType.CONTINUE_READING.id -> {
-            MediaShelf("Continue reading", model.booksOf(id), key = { it.id.value }) { BookCard(it, menu) }
+            MediaShelf("Continue reading", model.booksOf(id), key = { it.id.value }) { BookCard(it, menu, states) }
         }
 
         else -> {
@@ -224,6 +231,7 @@ private fun ContinueWatching(
                 progress = card.state?.progress,
                 isWide = true,
                 onPlay = { player.continueBook(card.metadataId, onFailure = { router.navigate("/audiobook/${card.metadataId}") }) },
+                menuItems = states.cardMenu(card.metadataId, card.title, wording = WatchWording.AUDIOBOOKS),
             )
             return@MediaShelf
         }

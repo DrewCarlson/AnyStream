@@ -24,9 +24,13 @@ import anystream.models.LibraryQuery
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.api.Book
+import anystream.models.api.BookAuthorResponse
+import anystream.models.api.BookMatch
+import anystream.models.api.BookMatchesResponse
 import anystream.models.api.BookResponse
 import anystream.models.api.BookSeriesResponse
 import anystream.models.api.BooksResponse
+import anystream.models.api.ChooseBookMatchBody
 import anystream.models.api.MarkBookFinished
 import anystream.models.api.OpenBookBody
 import anystream.models.api.OpenBookResponse
@@ -75,8 +79,11 @@ class BookApiClient(
 ) {
     private val mutableRevision = MutableStateFlow(0)
 
-    /** Another one after each change of what the user has read. */
+    /** Another one after each change of what the user has read, heard or thinks of a book. */
     val revision: StateFlow<Int> = mutableRevision.asStateFlow()
+
+    /** Has to be called when a book was changed in another way than here. */
+    fun onChanged() = mutableRevision.update { it + 1 }
 
     /** @param series lists only its books, in their order instead of the one of [query]. */
     suspend fun getBooks(
@@ -90,11 +97,8 @@ class BookApiClient(
             .get("/api/books/library/${libraryId.value}") {
                 parameter("offset", offset)
                 parameter("limit", limit)
-                parameter("sort", query.sort.name)
-                parameter("descending", query.descending)
-                parameter("genre", query.genre?.value)
-                parameter("decade", query.decade)
                 parameter("series", series)
+                query(query)
             }.bodyOrThrow()
 
     suspend fun getSeries(
@@ -111,6 +115,39 @@ class BookApiClient(
             }.bodyOrThrow()
 
     suspend fun getBook(bookId: MetadataId): BookResponse = core.http.get("/api/books/${bookId.value}").bodyOrThrow()
+
+    /** Also with their audiobooks. */
+    suspend fun getAuthor(name: String): BookAuthorResponse =
+        core.http.get("/api/books/author") { parameter("name", name) }.bodyOrThrow()
+
+    /**
+     * What a book or audiobook could be.
+     *
+     * @param author can be empty.
+     */
+    suspend fun findMatches(
+        bookId: MetadataId,
+        title: String,
+        author: String,
+    ): BookMatchesResponse =
+        core.http
+            .get("/api/media/${bookId.value}/book-matches") {
+                parameter("title", title)
+                parameter("author", author)
+            }.bodyOrThrow()
+
+    /** Null to find it without help again. */
+    suspend fun chooseMatch(
+        bookId: MetadataId,
+        match: BookMatch?,
+    ) {
+        core.http
+            .put("/api/media/${bookId.value}/book-matches") {
+                contentType(ContentType.Application.Json)
+                setBody(ChooseBookMatchBody(match))
+            }.orThrow()
+        onChanged()
+    }
 
     /** With absolute addresses, which work without the session of the user. Also sends a position that couldn't be saved before. */
     suspend fun open(
@@ -152,7 +189,7 @@ class BookApiClient(
                 setBody(progress)
             }.bodyOrThrow<ReadingProgress>()
         if (dataStore.read(key) == unsaved) dataStore.remove(key)
-        mutableRevision.update { it + 1 }
+        onChanged()
         return saved
     }
 
@@ -192,7 +229,7 @@ class BookApiClient(
                 contentType(ContentType.Application.Json)
                 setBody(MarkBookFinished(isFinished))
             }.orThrow()
-        mutableRevision.update { it + 1 }
+        onChanged()
     }
 
     /** What the user chose on this device, null to follow the file. */

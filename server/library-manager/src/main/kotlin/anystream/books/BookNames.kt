@@ -44,6 +44,8 @@ internal data class BookTags(
     val description: String? = null,
     val isRightToLeft: Boolean = false,
     val isbn: String? = null,
+    val publisher: String? = null,
+    val language: String? = null,
 )
 
 /** Names are written differently, even those of one book in two formats. */

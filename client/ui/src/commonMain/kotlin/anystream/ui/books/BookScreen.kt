@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuBook
@@ -32,6 +33,7 @@ import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -43,24 +45,27 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import anystream.models.LibraryId
+import anystream.models.MediaKind
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.api.BookFile
 import anystream.models.api.BookFormat
 import anystream.models.api.BookResponse
 import anystream.presentation.books.BookScreenModel
+import anystream.presentation.books.facts
 import anystream.presentation.books.progressLabel
 import anystream.presentation.books.seriesLabel
 import anystream.presentation.books.summary
 import anystream.presentation.downloads.formatBytes
 import anystream.ui.components.MenuAction
 import anystream.ui.components.MenuGroup
-import anystream.ui.components.MessageBar
-import anystream.ui.components.OverflowMenu
 import anystream.ui.components.POSTER_ASPECT_RATIO
 import anystream.ui.components.RoundIconButton
 import anystream.ui.components.SectionHeader
+import anystream.ui.components.icon
 import anystream.ui.media.ExpandableText
+import anystream.ui.media.LibraryLink
+import anystream.ui.media.LinkChips
 import anystream.ui.media.SecondaryTextColor
 import anystream.ui.media.SectionRow
 import anystream.ui.music.CoverHeader
@@ -71,7 +76,6 @@ import anystream.ui.theme.Corners
 import anystream.ui.theme.Space
 import anystream.ui.util.focusShape
 import anystream.ui.util.keepsFocus
-import anystream.ui.util.navigationBarHeight
 import anystream.ui.util.screenMargin
 import anystream.ui.util.windowSize
 
@@ -84,6 +88,8 @@ internal fun BookScreen(
     onBookClick: (MetadataId) -> Unit,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onAuthorClick: (name: String) -> Unit = {},
+    onAudiobookClick: (MetadataId) -> Unit = {},
 ) {
     val uriHandler = LocalUriHandler.current
     val showsEpub = epubContent() != null
@@ -101,8 +107,14 @@ internal fun BookScreen(
                 if (canRead(file)) onReadClick(content.book.id, file.mediaLinkId) else onOutsideClick(file)
             }
             item(key = "book") {
-                BookHeader(content, canRead, onFileClick, onOutsideClick, onSeriesClick, model.onFinishedChange)
+                BookHeader(content, canRead, onFileClick, onOutsideClick, onSeriesClick, onAuthorClick, model)
             }
+            relatedBooks(
+                otherEdition = content.audiobookId?.let { LibraryLink("Audiobook", MediaKind.AUDIOBOOK.icon) { onAudiobookClick(it) } },
+                next = content.nextInSeries?.takeIf { content.book.progress?.isFinished == true }?.let { next ->
+                    LibraryLink("Next in series: ${next.title}", Icons.Rounded.SkipNext) { onBookClick(next.id) }
+                },
+            )
             if (content.description.isNotEmpty()) {
                 item(key = "description") {
                     ExpandableText(
@@ -131,9 +143,21 @@ internal fun BookScreen(
                     }
                 }
             }
+            if (content.moreByAuthor.isNotEmpty()) {
+                item(key = "more by author") {
+                    SectionRow("More by ${content.book.authors.firstOrNull().orEmpty()}", content.moreByAuthor, key = { it.id.value }) {
+                        BookCard(book = it, onClick = onBookClick, width = windowSize.posterWidth, subtitle = it.seriesLabel)
+                    }
+                }
+            }
+            bookFacts(content.facts())
             aboutAuthors(content.aboutAuthors, content.detailsUrl)
         }
-        MessageBar(model.message, model.onMessageShown, Modifier.align(Alignment.BottomCenter).padding(bottom = navigationBarHeight()))
+        if (model.message == null) {
+            BookMessage(model.options.message, model.options.onFeedbackShown)
+        } else {
+            BookMessage(model.message, model.onMessageShown)
+        }
     }
 }
 
@@ -144,11 +168,17 @@ private fun BookHeader(
     onFileClick: (BookFile) -> Unit,
     onOutsideClick: (BookFile) -> Unit,
     onSeriesClick: (LibraryId, name: String) -> Unit,
-    onFinishedChange: (Boolean) -> Unit,
+    onAuthorClick: (name: String) -> Unit,
+    model: BookScreenModel,
 ) {
     val book = content.book
     CoverHeader(book.coverId, book.title, coverRatio = POSTER_ASPECT_RATIO) { textAlign ->
-        book.author?.let { Text(it, style = MaterialTheme.typography.titleLarge, textAlign = textAlign) }
+        if (model.options.rating == null) {
+            // Older servers have no page for them.
+            book.author?.let { Text(it, style = MaterialTheme.typography.titleLarge, textAlign = textAlign) }
+        } else {
+            book.authors.forEach { HeaderLink(it, onClick = { onAuthorClick(it) }) }
+        }
         val series = book.series
         val libraryId = content.libraryId
         if (series != null && libraryId != null) {
@@ -187,22 +217,31 @@ private fun BookHeader(
             RoundIconButton(
                 icon = if (isFinished) Icons.Rounded.CheckCircle else Icons.Outlined.CheckCircle,
                 label = if (isFinished) "Mark as unread" else "Mark as read",
-                onClick = { onFinishedChange(!isFinished) },
+                onClick = { model.onFinishedChange(!isFinished) },
                 isFilled = false,
                 isFirst = file == null,
             )
             // Opening another file already gives it to an app.
-            if (onlyFile != null && canRead(onlyFile)) {
-                val isComic = onlyFile.format == BookFormat.COMIC
-                val action = MenuAction(
+            val openFile = onlyFile?.takeIf(canRead)?.let {
+                val isComic = it.format == BookFormat.COMIC
+                MenuAction(
                     label = if (isComic) "Download file" else "Open in another app",
                     icon = if (isComic) Icons.Rounded.Download else Icons.AutoMirrored.Rounded.OpenInNew,
-                    onClick = { onOutsideClick(onlyFile) },
+                    onClick = { onOutsideClick(it) },
                 )
-                OverflowMenu(listOf(MenuGroup(action)), isFilled = false)
             }
+            BookOptionsMenu(book.title, model.options, MenuGroup(openFile))
         }
     }
+}
+
+/** The same work in another form, and what comes after a finished book. */
+internal fun LazyListScope.relatedBooks(
+    otherEdition: LibraryLink?,
+    next: LibraryLink?,
+) {
+    val links = listOfNotNull(next, otherEdition)
+    if (links.isNotEmpty()) item(key = "related") { LinkChips(links) }
 }
 
 @Composable

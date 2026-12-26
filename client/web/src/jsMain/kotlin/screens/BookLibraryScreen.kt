@@ -28,7 +28,11 @@ import anystream.components.ErrorState
 import anystream.components.LibraryControls
 import anystream.components.PageHeader
 import anystream.components.PosterCard
+import anystream.components.SelectableCard
+import anystream.components.SelectionBar
 import anystream.components.WithLetters
+import anystream.components.cardMenu
+import anystream.components.menuItem
 import anystream.components.rememberContextMenuState
 import anystream.models.Library
 import anystream.models.LibraryFilters
@@ -46,8 +50,13 @@ import anystream.presentation.books.seriesLabel
 import anystream.presentation.core.latest
 import anystream.state.LibraryPage
 import anystream.state.LibraryTitles
+import anystream.state.Selection
+import anystream.state.WatchStates
+import anystream.state.WatchWording
+import anystream.state.bookStates
 import anystream.state.keepSelection
 import anystream.state.rememberLibraryAddress
+import anystream.state.rememberWatchStates
 import anystream.util.SERIES
 import anystream.util.isFiltered
 import anystream.util.parseLibraryQuery
@@ -89,14 +98,16 @@ internal fun BookLibraryScreen(library: Library) {
     val client = LocalAnyStreamClient.current
     val router = Router.current
     val address = rememberLibraryAddress(library.id, SERIES)
-    val query = remember(address) { parseLibraryQuery(address).run { LibraryQuery(sort, descending, genre, decade) } }
+    val query = remember(address) { parseLibraryQuery(address) }
     val showsSeries = showsSeries(address)
     val series = seriesName(address)
     val titlesKey = BooksKey(client.user.authedUser()?.id, library, query, showsSeries, series)
     val titles = remember(titlesKey) {
         lastTitles?.takeIf { it.first == titlesKey }?.second ?: BookTitles(
             books = LibraryTitles { offset, limit ->
-                client.books.getBooks(library.id, offset, limit, query, series).run { LibraryPage(books, offset, total) }
+                client.books
+                    .getBooks(library.id, offset, limit, query, series)
+                    .run { LibraryPage(books, offset, total, books.bookStates()) }
             }.takeIf { !showsSeries },
             series = LibraryTitles { offset, limit ->
                 client.books
@@ -108,6 +119,8 @@ internal fun BookLibraryScreen(library: Library) {
     val shown = titles.shown
     val scope = rememberCoroutineScope()
     val refresh: () -> Unit = { scope.launch { shown.refresh() } }
+    val states = rememberWatchStates(shown.userStates, load = shown to shown.loads, onChanged = refresh, wording = WatchWording.BOOKS)
+    val selection = remember(titles) { Selection() }
     LaunchedEffect(titles) {
         launch { shown.refresh() }
         merge(
@@ -157,12 +170,19 @@ internal fun BookLibraryScreen(library: Library) {
 
             else -> key(titles) {
                 WithLetters(library.id, query.takeIf { !showsSeries && series == null }, shown) {
-                    titles.books?.let { books -> CardGrid(books, menu) { BookCard(it, menu) } }
+                    titles.books?.let { books ->
+                        CardGrid(books, menu) { book ->
+                            SelectableCard(book.id, book.title, selection, order = { books.loaded.map(Book::id) }) {
+                                BookCard(book, menu, states, selection = selection)
+                            }
+                        }
+                    }
                     titles.series?.let { list -> CardGrid(list, menu) { SeriesCard(it, library.id, menu) } }
                 }
             }
         }
         if (total != null && shown.hasFailed) ErrorBar("Some titles couldn't be loaded.", refresh)
+        titles.books?.let { books -> if (total != null) SelectionBar(selection, books.loaded.map(Book::id), total, states) }
     }
 }
 
@@ -170,8 +190,13 @@ internal fun BookLibraryScreen(library: Library) {
 internal fun BookCard(
     book: Book,
     menu: ContextMenuState,
+    /** Null where nothing can be changed. */
+    states: WatchStates? = null,
     isCurrent: Boolean = false,
+    selection: Selection? = null,
 ) {
+    val isChanged = states?.isChanged(book.id) == true
+    val state = if (isChanged) states?.get(book.id) else book.mediaState
     PosterCard(
         title = book.title,
         url = "/book/${book.id}",
@@ -179,10 +204,12 @@ internal fun BookCard(
         menu = menu,
         subtitle = book.author ?: book.seriesLabel ?: "\u00A0",
         detail = book.seriesLabel.takeIf { book.author != null },
-        state = book.mediaState,
-        status = book.progressLabel,
+        state = state,
+        status = if (isChanged) "Finished".takeIf { state?.isWatched == true } else book.progressLabel,
         icon = "bi-book",
         isCurrent = isCurrent,
+        menuItems = states?.cardMenu(book.id, book.title, wording = WatchWording.BOOKS).orEmpty() +
+            listOfNotNull(selection?.menuItem(book.id)),
     )
 }
 

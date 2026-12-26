@@ -170,3 +170,9 @@
 @media (max-width: 767px) {
   .as-book-cover { width: 150px; }
 }
+
+// Title and author don't fit next to each other on a phone.
+@media (max-width: 575px) {
+  .as-dialog .as-match-query { flex-wrap: wrap; }
+  .as-dialog .as-match-query > div + div { flex-basis: 50%; }
+}

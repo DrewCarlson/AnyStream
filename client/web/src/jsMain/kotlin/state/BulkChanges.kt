@@ -41,7 +41,7 @@ internal class BulkChanges(
     ) {
         states.setWatched(ids, isWatched) {
             val response = send(if (isWatched) BulkAction.WATCHED else BulkAction.UNWATCHED, ids.toList(), null)
-            showDone(response) { "Marked $it as ${if (isWatched) "watched" else "unwatched"}" }
+            showDone(response) { "Marked $it as ${states.wording.of(isWatched)}" }
             response.unchanged
         }
     }

@@ -27,6 +27,7 @@ import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
 import anystream.client.AnyStreamClientException
 import anystream.models.Genre
+import anystream.models.LibraryFilters
 import anystream.models.LibrarySort
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
@@ -35,10 +36,12 @@ import anystream.models.api.Book
 import anystream.models.api.BookFile
 import anystream.models.api.BookFormat
 import anystream.models.api.BookResponse
+import anystream.models.languageName
 import anystream.presentation.core.LastLoaded
 import anystream.presentation.core.Presenter
 import anystream.presentation.core.ScreenModel
 import anystream.presentation.library.label
+import anystream.presentation.music.ALBUM_SORTS
 import anystream.presentation.music.MusicState
 import anystream.presentation.music.loadDetails
 import dev.zacsweers.metro.AppScope
@@ -60,6 +63,7 @@ data class BookScreenModel(
     val onFinishedChange: (isFinished: Boolean) -> Unit = {},
     /** For files that another app has to show, which calls back with an address that needs no login. */
     val onOpenFile: (MediaLinkId, open: (url: String) -> Unit) -> Unit = { _, _ -> },
+    val options: BookOptions = BookOptions(),
     /** Something that failed. */
     val message: String? = null,
     val onMessageShown: () -> Unit = {},
@@ -90,10 +94,13 @@ class BookScreenPresenter(
                 }
             }
         }
+        val state = loadDetails(client, props.bookId, props.lastLoaded, BookResponse::libraryId, revision) {
+            client.books.getBook(props.bookId)
+        }
+        val rating = (state as? MusicState.Loaded)?.content?.personalRating
         return BookScreenModel(
-            state = loadDetails(client, props.bookId, props.lastLoaded, BookResponse::libraryId, revision) {
-                client.books.getBook(props.bookId)
-            },
+            state = state,
+            options = produceBookOptions(client, props.bookId, rating),
             onFinishedChange = { launch("Couldn't save your change. Try again.") { client.books.setFinished(props.bookId, it) } },
             onOpenFile = { mediaLinkId, open ->
                 launch("Couldn't open the book.") { open(client.books.open(props.bookId, mediaLinkId).fileUrl) }
@@ -113,7 +120,19 @@ internal val Throwable.unreadableReason: String?
 fun bookCountLabel(count: Int): String = if (count == 1) "1 book" else "$count books"
 
 /** [LibrarySort.ARTIST] is for whoever made it. */
-val LibrarySort.bookLabel: String get() = if (this == LibrarySort.ARTIST) "Author" else label
+val LibrarySort.bookLabel: String
+    get() = when (this) {
+        LibrarySort.ARTIST -> "Author"
+        LibrarySort.LAST_WATCHED -> "Last read"
+        else -> label
+    }
+
+/** What books can be sorted by, older servers know less. */
+fun LibraryFilters.bookSorts(): List<LibrarySort> =
+    ALBUM_SORTS + listOfNotNull(
+        LibrarySort.MY_RATING.takeIf { hasCollections },
+        LibrarySort.LAST_WATCHED.takeIf { hasMoreFilters },
+    )
 
 /** Like "Saga, 3". */
 val Book.seriesLabel: String?
@@ -131,10 +150,24 @@ val Book.mediaState: UserMediaState?
 fun BookFile.summary(): String {
     val noun = if (format == BookFormat.EPUB) "chapter" else "page"
     return listOfNotNull(
-        format.label,
+        label,
         length.takeIf { it > 0 }?.let { if (it == 1) "1 $noun" else "$it ${noun}s" },
     ).joinToString(" · ")
 }
+
+/** What a page tells besides the [summary], like the publisher. */
+fun BookResponse.facts(): List<Pair<String, String>> = bookFacts(publisher, language, isbn)
+
+internal fun bookFacts(
+    publisher: String?,
+    language: String?,
+    isbn: String?,
+): List<Pair<String, String>> =
+    listOfNotNull(
+        publisher?.let { "Publisher" to it },
+        language?.let { "Language" to languageName(it) },
+        isbn?.let { "ISBN" to it },
+    )
 
 fun BookResponse.summary(): String =
     listOfNotNull(

@@ -17,6 +17,7 @@
  */
 package anystream.ui.audiobook
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.grid.LazyGridScope
@@ -30,28 +31,35 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.Dp
 import anystream.models.Library
+import anystream.models.LibraryFilters
 import anystream.models.LibraryId
+import anystream.models.LibraryQuery
 import anystream.models.MediaKind
 import anystream.models.MetadataId
 import anystream.models.api.Audiobook
 import anystream.presentation.audiobook.AudiobookGroup
 import anystream.presentation.audiobook.AudiobookGroupKey
 import anystream.presentation.audiobook.AudiobookLibraryScreenModel
-import anystream.presentation.audiobook.AudiobookSort
 import anystream.presentation.audiobook.AudiobookView
+import anystream.presentation.audiobook.audiobookLabel
 import anystream.presentation.audiobook.authorNames
 import anystream.presentation.audiobook.bookCountLabel
 import anystream.presentation.audiobook.byAuthor
 import anystream.presentation.audiobook.bySeries
+import anystream.presentation.audiobook.filters
 import anystream.presentation.audiobook.find
-import anystream.presentation.audiobook.mediaState
+import anystream.presentation.audiobook.matching
 import anystream.presentation.audiobook.seriesLabel
-import anystream.presentation.audiobook.sortedBooks
+import anystream.presentation.books.BookMarks
+import anystream.presentation.books.bookSorts
+import anystream.presentation.library.withoutFilters
 import anystream.presentation.music.MusicState
+import anystream.ui.books.BookMessage
 import anystream.ui.components.ChoiceChip
 import anystream.ui.components.EmptyState
 import anystream.ui.components.PosterCard
 import anystream.ui.components.icon
+import anystream.ui.media.ActiveFilters
 import anystream.ui.media.ChipRow
 import anystream.ui.media.EmptyLibrary
 import anystream.ui.media.LibraryFailure
@@ -59,7 +67,8 @@ import anystream.ui.media.LibraryHeader
 import anystream.ui.media.LibraryLink
 import anystream.ui.media.LibraryStateContent
 import anystream.ui.media.LinkChip
-import anystream.ui.media.SortButton
+import anystream.ui.media.NoMatches
+import anystream.ui.media.TitleOptionsButton
 import anystream.ui.music.CoverGrid
 import anystream.ui.music.LoadingCovers
 import anystream.ui.music.ScrollToTopEffect
@@ -86,12 +95,22 @@ internal fun AudiobookLibraryScreen(
     onSwitchLibrary: (LibraryId) -> Unit = {},
     links: List<LibraryLink> = emptyList(),
     scrollToTopRequests: Flow<Unit> = emptyFlow(),
-) {
-    val books = (model.state as? MusicState.Loaded)?.content?.books
+) = Box(modifier) {
+    val content = (model.state as? MusicState.Loaded)?.content
+    val books = content?.books
     val group = remember(books, model.group) { model.group?.let { books?.find(it) } }
-    val count = if (model.group == null) books?.size else group?.books?.size
+    val selection = model.selection
+    val filters = remember(content) { content?.filters() ?: LibraryFilters() }
+    val shown = remember(books, selection.query) { books?.matching(selection.query) }
+    val count = when {
+        model.group != null -> group?.books?.size
+        selection.view == AudiobookView.BOOKS -> shown?.size
+        else -> books?.size
+    }
+
+    fun changeQuery(query: LibraryQuery) = model.onSelectionChange(selection.copy(query = query))
     val hasBooks = !books.isNullOrEmpty()
-    Column(modifier.fillMaxSize()) {
+    Column(Modifier.fillMaxSize()) {
         LibraryHeader(
             title = model.title,
             // A group is a page below its library.
@@ -101,13 +120,15 @@ internal fun AudiobookLibraryScreen(
             onBackClick = onBackClick,
             subtitle = count?.let(::bookCountLabel),
         ) {
-            val selection = model.selection
             if (model.group == null && hasBooks && selection.view == AudiobookView.BOOKS) {
-                SortButton(
-                    title = "Sort by",
-                    options = AudiobookSort.entries.map { it to it.label },
-                    selected = selection.sort,
-                    onSelect = { model.onSelectionChange(selection.copy(sort = it)) },
+                TitleOptionsButton(
+                    query = selection.query,
+                    sorts = filters.bookSorts().map { it to it.audiobookLabel },
+                    filters = filters,
+                    resultLabel = count?.let(::bookCountLabel),
+                    onQueryChange = ::changeQuery,
+                    hasWatched = true,
+                    mediaKind = MediaKind.AUDIOBOOK,
                 )
             }
         }
@@ -116,6 +137,9 @@ internal fun AudiobookLibraryScreen(
                 model = model.takeIf { hasBooks },
                 links = listOf(LibraryLink("Podcasts", Icons.Rounded.Podcasts, onPodcastsClick)) + links,
             )
+            if (hasBooks && selection.view == AudiobookView.BOOKS) {
+                ActiveFilters(selection.query, filters, ::changeQuery, hasWatched = true, mediaKind = MediaKind.AUDIOBOOK)
+            }
         }
         LibraryStateContent(model.state) { state ->
             when (state) {
@@ -127,13 +151,21 @@ internal fun AudiobookLibraryScreen(
 
                 is MusicState.Loaded -> when {
                     model.group != null && group == null -> GoneBooks("These books aren't in your library anymore.", onBackClick)
-                    group != null -> CoverGrid { bookItems(group.books, onBookClick) { it.year?.toString() ?: it.authorNames } }
+                    group != null -> CoverGrid {
+                        bookItems(group.books, onBookClick, model.marks) { it.year?.toString() ?: it.authorNames }
+                    }
+
                     state.content.books.isEmpty() -> EmptyLibrary(MediaKind.AUDIOBOOK)
-                    else -> AllBooks(model, state.content.books, onBookClick, onGroupClick, scrollToTopRequests)
+                    selection.view == AudiobookView.BOOKS && shown.isNullOrEmpty() -> NoMatches {
+                        changeQuery(selection.query.withoutFilters())
+                    }
+
+                    else -> AllBooks(model, state.content.books, shown.orEmpty(), onBookClick, onGroupClick, scrollToTopRequests)
                 }
             }
         }
     }
+    BookMessage(model.marks)
 }
 
 @Composable
@@ -168,6 +200,8 @@ private fun AudiobookChips(
 private fun AllBooks(
     model: AudiobookLibraryScreenModel,
     books: List<Audiobook>,
+    /** Those that fit to the filters, in their order. */
+    shown: List<Audiobook>,
     onBookClick: (MetadataId) -> Unit,
     onGroupClick: (AudiobookGroupKey) -> Unit,
     scrollToTopRequests: Flow<Unit>,
@@ -180,8 +214,7 @@ private fun AllBooks(
     fun openGroup(name: String) = onGroupClick(AudiobookGroupKey(model.libraryId, name, isSeries = selection.view == AudiobookView.SERIES))
     when (selection.view) {
         AudiobookView.BOOKS -> {
-            val sorted = remember(books, selection.sort) { books.sortedBooks(selection.sort) }
-            CoverGrid(state = gridState) { bookItems(sorted, onBookClick, Audiobook::authorNames) }
+            CoverGrid(state = gridState) { bookItems(shown, onBookClick, model.marks, Audiobook::authorNames) }
         }
 
         AudiobookView.AUTHORS -> {
@@ -203,20 +236,16 @@ private fun AllBooks(
 private fun LazyGridScope.bookItems(
     books: List<Audiobook>,
     onBookClick: (MetadataId) -> Unit,
+    marks: BookMarks,
     subtitle: (Audiobook) -> String,
 ) = itemsIndexed(books, key = { _, book -> book.id.value }, contentType = { _, _ -> "card" }) { index, book ->
-    PosterCard(
-        title = book.title,
-        mediaId = book.coverId ?: book.id,
-        onClick = { onBookClick(book.id) },
-        onPlayClick = null,
-        onClickLabel = "Open audiobook",
-        aspectRatio = 1f,
-        width = Dp.Unspecified,
+    AudiobookCard(
+        book = book,
+        onClick = onBookClick,
+        modifier = Modifier.cardMotion(),
         isFirst = index == 0,
         subtitle = listOfNotNull(subtitle(book).ifEmpty { null }, book.seriesLabel).joinToString(" · "),
-        state = book.mediaState,
-        modifier = Modifier.cardMotion(),
+        marks = marks,
     )
 }
 

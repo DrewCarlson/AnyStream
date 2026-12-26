@@ -26,6 +26,7 @@ import anystream.models.UserMediaState
 import anystream.presentation.media.MediaCardModel
 import anystream.state.LocalMediaImageVersions
 import anystream.state.WatchStates
+import anystream.state.WatchWording
 import app.softwork.routingcompose.Router
 import org.jetbrains.compose.web.css.percent
 import org.jetbrains.compose.web.css.width
@@ -271,13 +272,14 @@ internal fun WatchStates.cardMenu(
     watchingId: MetadataId? = null,
     listName: String = "",
     onStartOver: (() -> Unit)? = null,
+    wording: WatchWording = this.wording,
     onOpenShow: (() -> Unit)? = null,
 ): List<ContextMenuItem> =
     buildList {
         val state = get(id)
         if (onStartOver != null) add(ContextMenuItem.action("Start over", icon = "bi-arrow-counterclockwise", onClick = onStartOver))
         if (state != null) {
-            addAll(watchedItems(state) { setWatched(id, title, it) })
+            addAll(watchedItems(state, wording) { setWatched(id, title, it, wording = wording) })
             if (watchingId != null) {
                 add(
                     ContextMenuItem.action("Remove from $listName", icon = "bi-x-circle") {

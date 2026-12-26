@@ -51,7 +51,7 @@ import kotlin.io.path.writeText
 class BookReaderTest :
     FunSpec({
         val folder = tempdir().toPath()
-        val reader = BookReader()
+        val reader = BookReader(ConvertedBooks(folder.resolve("data")))
 
         fun epub(
             name: String,

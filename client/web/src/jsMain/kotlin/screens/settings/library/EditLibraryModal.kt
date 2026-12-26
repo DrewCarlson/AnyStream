@@ -21,6 +21,7 @@ import androidx.compose.runtime.*
 import anystream.LocalAnyStreamClient
 import anystream.client.util.CommandAction
 import anystream.client.util.message
+import anystream.client.util.skippedFilesLabel
 import anystream.commands.CommandAcceptance
 import anystream.components.IconButton
 import anystream.components.LocalToaster
@@ -61,13 +62,21 @@ fun EditLibraryModal(
             .getLibraryFolderList()
             .folders
             .associateBy(LibraryFolderList.RootFolder::path) {
-                FolderStats(it.mediaMatchCount, it.unmatchedCount)
+                FolderStats(it.mediaMatchCount, it.unmatchedCount, skippedFilesLabel(it.skippedTypes))
             }
     }
     val directories = folders.value
     var pickerOpen by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     val typeInfo = libraryTypeOf(library.mediaKind)
+    val lookUp = rememberLookUpDetails(library.mediaKind)
+    val isNew = directories?.isEmpty() == true
+    var looksUpNew by remember { mutableStateOf(true) }
+
+    suspend fun saveLookUp(isOn: Boolean) {
+        runCatching { lookUp?.save(isOn) }
+            .onFailure { toaster.show("Couldn't change this option. Try again.", ToastLevel.Error) }
+    }
 
     LibraryModal(
         title = library.name,
@@ -122,6 +131,17 @@ fun EditLibraryModal(
         }
 
         if (library.mediaKind == MediaKind.MOVIE || library.mediaKind == MediaKind.TV) NfoOption(library)
+        if (lookUp != null) {
+            var isSaving by remember { mutableStateOf(false) }
+            SectionLabel("Details", topMargin = 22)
+            LookUpOption(lookUp, isOn = lookUp.isOn == true, isEnabled = !isSaving) { isOn ->
+                isSaving = true
+                scope.launch {
+                    saveLookUp(isOn)
+                    isSaving = false
+                }
+            }
+        }
     }
 
     if (pickerOpen) {
@@ -131,6 +151,7 @@ fun EditLibraryModal(
             onCancel = { pickerOpen = false },
             onSelect = { path ->
                 scope.launch {
+                    if (isNew && lookUp?.isOn != null) saveLookUp(looksUpNew)
                     val response = runCatching {
                         client.library.addLibraryFolder(library.id, path)
                     }.getOrNull()
@@ -156,6 +177,9 @@ fun EditLibraryModal(
                     pickerOpen = false
                     folders.load()
                 }
+            },
+            options = {
+                if (isNew && lookUp != null) LookUpOption(lookUp, isOn = looksUpNew) { looksUpNew = it }
             },
         )
     }
@@ -194,6 +218,7 @@ private fun NfoOption(library: Library) {
 private data class FolderStats(
     val added: Int,
     val unknown: Int,
+    val skipped: String?,
 )
 
 @Composable
@@ -259,7 +284,10 @@ private fun DirectoryRow(
                 fontFamily("var(--bs-font-monospace)")
                 property("word-break", "break-all")
             }
-        }) { Text(directory.filePath) }
+        }) {
+            Text(directory.filePath)
+            stats?.skipped?.let { Div({ classes("as-folder-skipped") }) { Text(it) } }
+        }
         if (stats != null) {
             StatChip(
                 icon = "bi-check-lg",
