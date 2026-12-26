@@ -77,4 +77,4 @@ kotest-framework-engine = { module = "io.kotest:kotest-framework-engine", versio
 kotest-assertions-core = { module = "io.kotest:kotest-assertions-core", version.ref = "kotest" }
 kotest-property = { module = "io.kotest:kotest-property", version.ref = "kotest" }
 jmdns = "org.jmdns:jmdns:3.6.5"
-ktlint-composeRules = "io.nlopez.compose.rules:ktlint:0.6.10"
+ktlint-composeRules = "io.nlopez.compose.rules:ktlint:0.7.0"
