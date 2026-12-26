@@ -18,6 +18,10 @@
 package anystream.library.workers
 
 import anystream.media.file.ReleaseName
+import anystream.metadata.core.api.ProviderId
+import anystream.metadata.core.api.ProviderMatch
+import anystream.models.MediaKind
+import anystream.models.RemoteId
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 
@@ -45,5 +49,51 @@ class TitleFitTest :
             fit("Fast and Furious", 2009, "Fast & Furious", 2009) shouldBe TitleFit.SAME
             fit("Angels Demons", 2009, "Angels & Demons", 2009) shouldBe TitleFit.SAME
             fit("Andor", 2022, "Or", 2022) shouldBe TitleFit.PARTIAL
+            fit("Alien 3", 1992, "Alien³", 1992) shouldBe TitleFit.SAME
+            fit("Rocky II", 1979, "Rocky 2", 1979) shouldBe TitleFit.SAME
+            fit("Legends of Tomorrow", null, "DC's Legends of Tomorrow", 2016) shouldBe TitleFit.SAME
+            fit("Shameless (US)", null, "Shameless", 2011) shouldBe TitleFit.PARTIAL
+            fit("Shameless (US)", null, "Shameless (UK)", 2004) shouldBe TitleFit.UNCERTAIN
+            fit("THE LAST OF US", 2023, "The Last of Us", 2023) shouldBe TitleFit.SAME
+        }
+
+        test("a movie isn't its sequel") {
+            fit("Mission Impossible 2", null, "Mission: Impossible II", 2000) shouldBe TitleFit.SAME
+            fit("Mission Impossible", null, "Mission: Impossible II", 2000) shouldBe TitleFit.UNCERTAIN
+            fit("Mission Impossible 2", null, "Mission: Impossible", 1996) shouldBe TitleFit.UNCERTAIN
+            fit("Blade Runner", null, "Blade Runner 2049", 2017) shouldBe TitleFit.UNCERTAIN
+        }
+
+        test("a title that only contains the name says little without a year") {
+            fit("Alien 3", 1992, "Alien 3 Making Of", null) shouldBe TitleFit.UNCERTAIN
+            fit("Bleach Hell Verse", 2010, "Bleach the Movie: Hell Verse", 2010) shouldBe TitleFit.PARTIAL
+            fit("Bleach Hell Verse", 2010, "Bleach the Movie: Fade to Black", 2010) shouldBe TitleFit.UNCERTAIN
+        }
+
+        test("the only title of a name can have another year, and the one of a country has to be the only one") {
+            fun fit(
+                name: String,
+                nameYear: Int?,
+                title: String,
+                year: Int?,
+                isOnlyOfName: Boolean,
+                isConfirmed: Boolean = false,
+            ) = listOf(ReleaseName(name, nameYear)).fitOf(
+                ProviderMatch(
+                    providerId = ProviderId("wire"),
+                    remoteId = RemoteId.parseOrThrow("wire:tv:1"),
+                    mediaKind = MediaKind.TV,
+                    title = title,
+                    year = year,
+                    isOnlyOfName = isOnlyOfName,
+                    isConfirmed = isConfirmed,
+                ),
+            )
+            fit("Dark", 2020, "Dark", 2017, isOnlyOfName = true) shouldBe TitleFit.SAME
+            fit("Dark", 2020, "Dark", 2017, isOnlyOfName = false) shouldBe TitleFit.UNCERTAIN
+            fit("Dark", 2020, "Dark", 1987, isOnlyOfName = true) shouldBe TitleFit.UNCERTAIN
+            fit("Ghosts (US)", null, "Ghosts", 2021, isOnlyOfName = true) shouldBe TitleFit.SAME
+            fit("Ghosts (US)", null, "Ghosts", 2021, isOnlyOfName = false) shouldBe TitleFit.UNCERTAIN
+            fit("Ghosts (US)", null, "Ghosts", 2021, isOnlyOfName = false, isConfirmed = true) shouldBe TitleFit.SAME
         }
     })

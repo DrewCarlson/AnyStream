@@ -666,6 +666,19 @@ class MediaLinkDao(
         code: ProblemCode,
     ): Boolean = db.fetchCountAsync(MEDIA_LINK, MEDIA_LINK.ID.eq(mediaLinkId).and(hasProblem(listOf(code)))) > 0
 
+    suspend fun findProblemMessage(
+        mediaLinkId: MediaLinkId,
+        code: ProblemCode,
+    ): String? =
+        db
+            .select(MEDIA_LINK_PROBLEM.MESSAGE)
+            .from(MEDIA_LINK_PROBLEM)
+            .where(MEDIA_LINK_PROBLEM.MEDIA_LINK_ID.eq(mediaLinkId), MEDIA_LINK_PROBLEM.CODE.eq(code.name))
+            .orderBy(MEDIA_LINK_PROBLEM.LAST_AT.desc())
+            .limit(1)
+            .awaitFirstOrNull()
+            ?.value1()
+
     suspend fun findByDirectoryId(directoryId: DirectoryId): List<MediaLink> {
         return db
             .selectFrom(MEDIA_LINK)

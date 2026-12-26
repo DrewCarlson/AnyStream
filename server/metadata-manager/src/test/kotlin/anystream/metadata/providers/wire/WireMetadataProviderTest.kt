@@ -24,6 +24,7 @@ import anystream.metadata.core.api.ProviderMatch
 import anystream.metadata.core.api.ProviderQuery
 import anystream.metadata.core.api.ProviderRating
 import anystream.metadata.core.api.ProviderRecord
+import anystream.metadata.core.api.QueriedEpisode
 import anystream.metadata.testing.WireFixtures
 import anystream.models.MediaKind
 import anystream.models.RemoteId
@@ -166,6 +167,109 @@ class WireMetadataProviderTest :
                 match.otherTitles shouldBe listOf("47 Samurai")
             }
             search(movie(44662, "Chûshingura", 1962)).title shouldBe "The 47 Masterless Samurai"
+        }
+
+        /** Shows of the service by their id, each season with the titles of its episodes. */
+        fun show(
+            id: Int,
+            title: String,
+            year: Int,
+            seasons: Map<Int, List<String>>,
+        ): String {
+            val episodes = seasons.map { (season, titles) ->
+                val items = titles.mapIndexed { index, episode ->
+                    """{"id":"$id-$season-$index","tmdbId":${id * 100 + season * 10 + index},"seasonNumber":$season,
+                    "episodeNumber":${index + 1},"title":"$episode","overview":""}"""
+                }
+                """{"id":"$id-$season","tmdbId":${id * 100 + season},"seasonNumber":$season,"title":"Season $season",
+                "overview":"","episodes":[${items.joinToString()}]}"""
+            }
+            val changes = mapOf(
+                "tmdbId" to JsonPrimitive(id),
+                "title" to JsonPrimitive(title),
+                "originalTitle" to JsonPrimitive(title),
+                "year" to JsonPrimitive(year),
+                "seasons" to Json.parseToJsonElement(episodes.toString()),
+            )
+            val fixture = WireFixtures::class.java.getResource("/wire/tv-pitt.json")!!.readText()
+            return JsonObject(Json.parseToJsonElement(fixture).jsonObject + changes).toString()
+        }
+
+        test("of several shows with one name, the one with the episodes of the files is found") {
+            val shows = mapOf(
+                71365 to show(71365, "Battlestar Galactica", 2003, mapOf(1 to listOf("Night 1", "Night 2"))),
+                1972 to show(
+                    1972,
+                    "Battlestar Galactica",
+                    2004,
+                    mapOf(1 to listOf("33", "Water", "Bastille Day", "Act of Contrition"), 2 to listOf("Scattered", "Valley of Darkness")),
+                ),
+                501 to show(501, "Battlestar Galactica", 1978, mapOf(1 to listOf("Saga of a Star World", "Lost Planet of the Gods"))),
+            )
+            val requested = mutableListOf<String>()
+
+            suspend fun search(episodes: List<QueriedEpisode>): ProviderMatch {
+                requested.clear()
+                val client = HttpClient(
+                    MockEngine { request ->
+                        val path = request.url.encodedPath
+                        requested += path
+                        val body = if (path == "/search") {
+                            """{"query":"","tvShows":[{"tmdbId":71365,"title":"Battlestar Galactica","year":2003},
+                            {"tmdbId":1972,"title":"Battlestar Galactica","year":2004},
+                            {"tmdbId":501,"title":"Battlestar Galactica","year":1978}]}"""
+                        } else {
+                            shows.getValue(path.substringAfterLast('/').toInt())
+                        }
+                        respond(body, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+                    },
+                ) { defaultRequest { url("http://wire.test/") } }
+                val query = ProviderQuery(MediaKind.TV, "Battlestar Galactica", year = 2003, firstResultOnly = true, episodes = episodes)
+                return WireMetadataProvider(WireApiClient(client), imageHttp)
+                    .search(query)
+                    .shouldBeInstanceOf<WorkerOutcome.Success<List<ProviderMatch>>>()
+                    .value
+                    .single()
+            }
+
+            val files = listOf(QueriedEpisode(1, 2, "Water"), QueriedEpisode(1, 3, "Bastille Day"), QueriedEpisode(2, 1, "Scattered"))
+            val match = search(files)
+            match.remoteId shouldBe RemoteId.parseOrThrow("wire:tv:1972")
+            match.isConfirmed shouldBe true
+            match.isOnlyOfName shouldBe false
+
+            // Nothing speaks against the first one, so the others aren't loaded.
+            search(listOf(QueriedEpisode(1, 1))).remoteId shouldBe RemoteId.parseOrThrow("wire:tv:71365")
+            requested shouldBe listOf("/search", "/tv/71365")
+            search(listOf(QueriedEpisode(1, 1, "Night 1"), QueriedEpisode(1, 2, "Night 2"))).isConfirmed shouldBe true
+            requested shouldBe listOf("/search", "/tv/71365")
+        }
+
+        test("the current record of a show is requested, or the usual one when that fails") {
+            val requested = mutableListOf<String>()
+
+            suspend fun fetchCurrent(status: HttpStatusCode): ProviderRecord.TvShow {
+                val current = HttpClient(
+                    MockEngine { request ->
+                        requested += request.url.toString()
+                        respond(show(1, "Current", 2020, mapOf(1 to listOf("New"))), status, headersOf())
+                    },
+                )
+                val older = HttpClient(
+                    MockEngine {
+                        val body = show(1, "Older", 2020, emptyMap())
+                        respond(body, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+                    },
+                ) { defaultRequest { url("http://wire.test/") } }
+                return WireMetadataProvider(WireApiClient(older), current)
+                    .fetchCurrent(RemoteId.parseOrThrow("wire:tv:1"))
+                    .shouldBeInstanceOf<WorkerOutcome.Success<ProviderRecord>>()
+                    .value
+                    .shouldBeInstanceOf<ProviderRecord.TvShow>()
+            }
+            fetchCurrent(HttpStatusCode.OK).title shouldBe "Current"
+            requested shouldBe listOf("https://wire.anystream.dev/tv/1?refresh=true")
+            fetchCurrent(HttpStatusCode.ServiceUnavailable).title shouldBe "Older"
         }
 
         test("fetch returns ProviderRecord.Movie with no DB side effects") {

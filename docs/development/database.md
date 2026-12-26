@@ -62,7 +62,8 @@ table.
 
 Files are in `media_link`. A file with a movie or episode has its `metadata_id`, and in `root_metadata_id` the movie or
 show. Extras have an `extra_type` and only a `root_metadata_id`, so a query for files by `root_metadata_id` has to leave
-them out unless it wants them. `chosen_at` is set when a user chose the title with "Fix match", scans keep it then.
+them out unless it wants them. `chosen_at` is set when a user chose the title with "Fix match" or
+accepted an uncertain match. Scans, NFO files and corrections by episode title leave the file alone then.
 
 `MediaLinkDao.inPlayingOrder` decides which file of a title is played. Everything that shows or plays one file of a title
 has to use it, otherwise a list plays another file than the page of the title.

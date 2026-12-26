@@ -292,6 +292,15 @@ class RenamedFilesTest :
             analyze()
         }
 
+        /** Finishes the refreshes of shows without any news, and identifies the files that waited for them. */
+        suspend fun finishRefreshes() {
+            claimAll(Stage.REFRESH_METADATA).forEach { job ->
+                db.execute("UPDATE metadata SET metadata_revision = metadata_revision + 1 WHERE id = ?", job.row.targetId)
+                jobDao.complete(job.row.id, 1)
+            }
+            claimAll(Stage.IDENTIFY).forEach { run(identifier, it) }
+        }
+
         suspend fun problemsOf(path: String): List<ProblemCode> =
             jobDao
                 .itemDetail(find(path).id)
@@ -599,25 +608,42 @@ class RenamedFilesTest :
             }
         }
 
-        listOf(
-            Triple("Mission Impossible" to 1996, "Mission Impossible 2", "Mission: Impossible II" to 2000),
-            Triple("Alien" to 1979, "Alien Romulus Extended", "Alien: Romulus" to 2024),
-        ).forEach { (old, newName, new) ->
-            test("${old.first}.mkv is listed as $newName.mkv when the search finds ${new.first}") {
-                val root = addRoot(MediaKind.MOVIE)
-                write("/movies/${old.first}.mkv")
-                write("/movies/Other.mkv")
-                val movie = addTitle(MediaKind.MOVIE, old.first, old.second)
-                process(root)
-                addTitle(MediaKind.MOVIE, new.first, new.second)
-                provider.matches[newName] = provider.matches.getValue(new.first)
+        test("Alien.mkv is listed as Alien Romulus Extended.mkv when the search finds Alien: Romulus") {
+            val root = addRoot(MediaKind.MOVIE)
+            write("/movies/Alien.mkv")
+            write("/movies/Other.mkv")
+            val movie = addTitle(MediaKind.MOVIE, "Alien", 1979)
+            process(root)
+            addTitle(MediaKind.MOVIE, "Alien: Romulus", 2024)
+            provider.matches["Alien Romulus Extended"] = provider.matches.getValue("Alien: Romulus")
 
-                rename("/movies/${old.first}.mkv", "/movies/$newName.mkv")
-                process(root)
+            rename("/movies/Alien.mkv", "/movies/Alien Romulus Extended.mkv")
+            process(root)
 
-                find("/movies/$newName.mkv").metadataId shouldBe movie
-                isUncertain("/movies/$newName.mkv") shouldBe true
-            }
+            find("/movies/Alien Romulus Extended.mkv").metadataId shouldBe movie
+            isUncertain("/movies/Alien Romulus Extended.mkv") shouldBe true
+        }
+
+        test("a movie and its sequel are different, however its number is written") {
+            val root = addRoot(MediaKind.MOVIE)
+            write("/movies/Mission Impossible.mkv")
+            write("/movies/Other.mkv")
+            addTitle(MediaKind.MOVIE, "Mission Impossible", 1996)
+            process(root)
+            val sequel = addTitle(MediaKind.MOVIE, "Mission: Impossible II", 2000)
+            provider.matches["Mission Impossible 2"] = provider.matches.getValue("Mission: Impossible II")
+
+            rename("/movies/Mission Impossible.mkv", "/movies/Mission Impossible 2.mkv")
+            process(root)
+            find("/movies/Mission Impossible 2.mkv").metadataId shouldBe sequel
+            isUncertain("/movies/Mission Impossible 2.mkv") shouldBe false
+
+            // The search only finds the sequel.
+            provider.matches["Mission Impossible"] = provider.matches.getValue("Mission: Impossible II")
+            write("/movies/New/Mission Impossible.mkv")
+            process(root)
+            find("/movies/New/Mission Impossible.mkv").metadataId shouldBe sequel
+            isUncertain("/movies/New/Mission Impossible.mkv") shouldBe true
         }
 
         listOf(
@@ -770,6 +796,7 @@ class RenamedFilesTest :
 
             rename("/tv/Dark/S01E03.mkv", "/tv/Kingdom/S01E03.mkv")
             process(root)
+            finishRefreshes()
             val moved = "/tv/Kingdom/S01E03.mkv"
             find(moved).rootMetadataId shouldBe dark
             problemsOf(moved) shouldBe listOf(ProblemCode.NEEDS_EPISODE)
@@ -924,6 +951,7 @@ class RenamedFilesTest :
             write(path)
             write("/tv/Kingdom/Specials/Kingdom S00E01.mkv")
             process(root)
+            finishRefreshes()
             problemsOf(path) shouldBe listOf(ProblemCode.NEEDS_EPISODE)
 
             mediaLinkDao.findFilesMissingEpisode(dark).map { it.filePath } shouldBe listOf(path)

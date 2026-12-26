@@ -24,10 +24,18 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import kotlin.math.abs
 
-/** @property isCertain False when the name of the file could mean other episodes too. */
+/**
+ * @property isCertain False when the name of the file could mean other episodes too.
+ * @property isByTitle Whether the titles in the names of the files were used and not only their numbers.
+ * @property hasSameTitle Whether the title in the name is the one of these episodes and no others, which is enough when the show is right.
+ * @property canBeOutdated Whether the provider could know a better episode by now, so that the show should be loaded again first.
+ */
 internal data class FoundEpisodes(
     val episodes: List<Metadata>,
     val isCertain: Boolean,
+    val isByTitle: Boolean = false,
+    val hasSameTitle: Boolean = false,
+    val canBeOutdated: Boolean = false,
 )
 
 /** Finds what a [file] contains among the episodes of its show, null when its first episode is missing. */

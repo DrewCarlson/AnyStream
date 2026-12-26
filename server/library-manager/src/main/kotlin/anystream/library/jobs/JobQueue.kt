@@ -53,6 +53,9 @@ interface JobQueue {
 
     suspend fun submit(row: NewJobRow): JobId
 
+    /** Null when the job is unknown, or its run is finished. */
+    suspend fun get(jobId: JobId): JobRow? = null
+
     /**
      * Pull the next eligible job for [stage], caps included.
      *
@@ -157,6 +160,8 @@ class SqliteJobQueue(
         _events.emit(JobQueueEvent.Enqueued(id, row.stage, dao.get(id)))
         return id
     }
+
+    override suspend fun get(jobId: JobId): JobRow? = dao.get(jobId)
 
     override suspend fun claimNext(
         stage: Stage,

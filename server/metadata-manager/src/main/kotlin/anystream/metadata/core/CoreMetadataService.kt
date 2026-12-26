@@ -88,14 +88,20 @@ class CoreMetadataService(
      * Resolve the provider for [remoteId], fetch the full record, and persist
      * it via [MetadataWriter]. Image downloads are deferred via
      * [MetadataMutation.pendingImages].
+     *
+     * @param isCurrent whether the provider has to look for changes instead of using an older copy.
      */
-    suspend fun import(remoteId: RemoteId): WorkerOutcome<MetadataMutation> {
+    suspend fun import(
+        remoteId: RemoteId,
+        isCurrent: Boolean = false,
+    ): WorkerOutcome<MetadataMutation> {
         val provider: MetadataProvider = chain.resolve(remoteId)
             ?: return WorkerOutcome.Failure.ProviderFailure(
                 providerId = remoteId.provider,
                 cause = NoSuchElementException("No provider configured for ${remoteId.provider}"),
             )
-        return provider.fetch(remoteId).flatMap { record ->
+        val outcome = if (isCurrent) provider.fetchCurrent(remoteId) else provider.fetch(remoteId)
+        return outcome.flatMap { record ->
             writer.write(record, provider.id)
         }
     }

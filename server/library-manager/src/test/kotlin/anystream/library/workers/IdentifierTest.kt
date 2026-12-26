@@ -32,6 +32,7 @@ import anystream.db.bindFileSystem
 import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
 import anystream.db.pojos.toMediaLink
+import anystream.db.tables.references.MEDIA_LINK
 import anystream.db.tables.references.METADATA
 import anystream.library.CommandCoordinator
 import anystream.library.jobs.JobPayload
@@ -630,11 +631,8 @@ class IdentifierTest :
                     .shouldHaveSize(1)
             }
 
-        test("TV episode: show in DB but episode S/E not present → fails the link without re-refreshing the show")
+        test("TV episode: show in DB but episode S/E not present → fails the link after a single refresh of the show")
             .config(timeout = testTimeout) {
-                // Provider tree is authoritative: if (season, episode) isn't
-                // there after the show is imported, refreshing again won't
-                // produce it. Fail the link rather than re-running the import.
                 val (link, _, _) = seedScannedEpisode()
                 val showRemote = RemoteId.parseOrThrow("wire:tv:5555")
                 val now = Clock.System.now()
@@ -672,19 +670,24 @@ class IdentifierTest :
                         nextAttemptAt = 0,
                     ),
                 )
+                val first = queue.claimNext(Stage.IDENTIFY, "test")!!
+                identifier.run(first).shouldBeInstanceOf<WorkerOutcome.Success<JobResult>>()
+
+                val refresh = queue.claimNext(Stage.REFRESH_METADATA, "test").shouldNotBeNull()
+                refresh.row.payload
+                    .decodeJobPayload<JobPayload.RefreshMetadata>()
+                    ?.isCurrent shouldBe true
+                queue.claimNext(Stage.IDENTIFY, "test") shouldBe null
+                queue.complete(refresh.row.id)
+                val second = queue.claimNext(Stage.IDENTIFY, "test").shouldNotBeNull()
+                second.row.parentJobId shouldBe refresh.row.id
                 identifier
-                    .run(queue.claimNext(Stage.IDENTIFY, "test")!!)
+                    .run(second)
                     .shouldBeInstanceOf<WorkerOutcome.Failure.Problem>()
                     .code shouldBe ProblemCode.NEEDS_EPISODE
 
-                jobDao
-                    .listByTarget(TargetKind.METADATA.name, MetadataId(showRemote.canonical).value)
-                    .filter { it.stage == Stage.REFRESH_METADATA }
-                    .shouldHaveSize(0)
-                jobDao
-                    .listByTarget(TargetKind.MEDIA_LINK.name, link.id.value)
-                    .filter { it.stage == Stage.IDENTIFY && it.parentJobId != null }
-                    .shouldHaveSize(0)
+                jobDao.runningJobs().map { it.stage }.toSet() shouldBe setOf(Stage.IDENTIFY)
+                queue.claimNext(Stage.REFRESH_METADATA, "test") shouldBe null
                 mediaLinkDao.getLifecycleState(link.id) shouldBe LifecycleState.FAILED
             }
 
@@ -752,6 +755,7 @@ class IdentifierTest :
                                 rootRemoteId = showRemote,
                                 seasonNumber = 1,
                                 episodeNumber = 3,
+                                isReloaded = true,
                             ).encode(),
                         nextAttemptAt = 0,
                     ),
@@ -1369,6 +1373,29 @@ class IdentifierTest :
             }
         }
 
+        /** Like [identify], but the show is loaded again without any news when that is needed first. */
+        suspend fun identifyReloaded(
+            id: MediaLinkId,
+            chosen: String? = null,
+        ): WorkerOutcome<JobResult> {
+            val outcome = identify(id, chosen)
+            val (identifier, jobDao, queue) = makeIdentifier(SearchOnlyProvider(emptyList()))
+            val refresh = queue.claimNext(Stage.REFRESH_METADATA, "test") ?: return outcome
+            jobDao.complete(refresh.row.id, 1)
+            val job = queue.claimNext(Stage.IDENTIFY, "test").shouldNotBeNull()
+            return identifier.run(job).also { reloaded ->
+                when (reloaded) {
+                    is WorkerOutcome.Success -> {
+                        jobDao.complete(job.row.id, 1, reloaded.value)
+                    }
+
+                    is WorkerOutcome.Failure -> {
+                        jobDao.fail(job.row.id, "", 1, terminal = true, problem = reloaded.toProblem(Stage.IDENTIFY))
+                    }
+                }
+            }
+        }
+
         suspend fun showOf(id: MediaLinkId) = mediaLinkDao.findById(id)!!.rootMetadataId
 
         fun WorkerOutcome<JobResult>.isUncertain(): Boolean =
@@ -1962,7 +1989,7 @@ class IdentifierTest :
                 seedSeasons()
                 val file = seedEpisodeFile(path)
 
-                val outcome = identify(file)
+                val outcome = identifyReloaded(file)
 
                 episodesOf(file) + (if (outcome.isUncertain()) "?" else "") shouldBe expected
             }
@@ -1980,7 +2007,8 @@ class IdentifierTest :
         test("an episode of a later season is found once its metadata knows it") {
             seedSeasons()
             val file = seedEpisodeFile("/tv/Long/Season 2/Long - 04.mkv")
-            identify(file).shouldBeInstanceOf<WorkerOutcome.Failure.Problem>().code shouldBe ProblemCode.NEEDS_EPISODE
+            // The show is loaded again first.
+            identify(file).shouldBeInstanceOf<WorkerOutcome.Success<JobResult>>().value shouldBe JobResult.None
 
             addEpisode(metadataDao.findByRemoteId("wire:tv:12")!!.id, season = 2, 4)
             identify(file)
@@ -2020,6 +2048,46 @@ class IdentifierTest :
             episodesOf(file) shouldBe "1x01 1x02"
         }
 
+        test("a show that the user chose stays when the episode is missing, so that later attempts look for it there") {
+            val old = seedShow("Old Show", "wire:tv:1")
+            val chosen = seedShow("Chosen Show", "wire:tv:2", episodes = 1..2)
+            val byName = seedEpisodeFile("/tv/Old Show/S01E03.mkv")
+            val byNumber = seedEpisodeFile("/tv/Old Show/S01E01.mkv")
+            val nameless = seedEpisodeFile("/tv/Old Show/Nameless.mkv")
+            listOf(byName to 3, byNumber to 1, nameless to 2).forEach { (file, episode) -> linkTo(file, old, episode) }
+
+            suspend fun WorkerOutcome<JobResult>.shouldNeedEpisode(file: MediaLinkId) {
+                shouldBeInstanceOf<WorkerOutcome.Failure.Problem>().code shouldBe ProblemCode.NEEDS_EPISODE
+                showOf(file) shouldBe chosen
+                mediaLinkDao.findById(file)!!.metadataId shouldBe null
+                mediaLinkDao.getLifecycleState(file) shouldBe LifecycleState.FAILED
+            }
+            listOf(byName to "wire:tv:2", byNumber to "wire:tv:2-1-9", nameless to "wire:tv:2").forEach { (file, choice) ->
+                identifyReloaded(file, choice).shouldNeedEpisode(file)
+                identifyReloaded(file).shouldNeedEpisode(file)
+            }
+
+            listOf(3, 9).forEach { addEpisode(chosen, season = 1, it) }
+            listOf(byName to "1x03", byNumber to "1x09").forEach { (file, episode) ->
+                identify(file).shouldBeInstanceOf<WorkerOutcome.Success<JobResult>>().value.problem shouldBe null
+                episodesOf(file) shouldBe episode
+                showOf(file) shouldBe chosen
+                mediaLinkDao.findById(file)!!.chosenAt.shouldNotBeNull()
+            }
+        }
+
+        test("the episode in a chosen show is uncertain when the chosen number isn't known anymore") {
+            val old = seedShow("Old Show", "wire:tv:1")
+            val chosen = seedShow("Chosen Show", "wire:tv:2")
+            val file = seedEpisodeFile("/tv/Old Show/S01E01.mkv")
+            linkTo(file, old)
+            identifyReloaded(file, "wire:tv:2-1-9").shouldBeInstanceOf<WorkerOutcome.Failure.Problem>()
+            db.execute("UPDATE media_link_problem SET code = 'PROVIDER_UNAVAILABLE'")
+
+            identify(file).isUncertain().shouldBeTrue()
+            showOf(file) shouldBe chosen
+        }
+
         test("retrying a failed file keeps all of its episodes") {
             seedSeasons()
             val file = seedEpisodeFile("/tv/Dark/Dark.S01E01-E02.mkv")
@@ -2040,5 +2108,211 @@ class IdentifierTest :
             payload.encode().decodeJobPayload<JobPayload.Identify>() shouldBe payload
             payload.episode shouldBe EpisodeFile(airDate = LocalDate(2024, 3, 8))
             JobPayload.Identify(RemoteId.parseOrThrow("wire:movie:1")).episode shouldBe null
+        }
+
+        // ---- episodes by their titles ------------------------------------------
+
+        suspend fun setTitles(
+            showId: MetadataId,
+            season: Int,
+            vararg titles: String,
+        ) = titles.forEachIndexed { index, title ->
+            db
+                .update(METADATA)
+                .set(METADATA.TITLE, title)
+                .where(METADATA.ROOT_ID.eq(showId), METADATA.PARENT_INDEX.eq(season), METADATA.INDEX.eq(index + 1))
+                .execute()
+        }
+
+        test("titles in the names of files tell episodes that have other numbers") {
+            val show = seedShow("Long", "wire:tv:12", episodes = 1..6)
+            setTitles(show, 1, "Romance Dawn", "The Great Swordsman", "Morgan versus Luffy", "Luffy's Past", "Fear", "Desperate Situation")
+            val names = mapOf(
+                "S01E01 - Romance Dawn" to "1x01",
+                "S01E02 - The Great Swordsman" to "1x02",
+                "S02E01 - Morgan versus Luffy" to "1x03",
+                "S02E02 - Luffys Past" to "1x04",
+                // Its title was translated differently.
+                "S02E03 - Terrifying" to "1x05",
+                "S02E04 - Desperate Situation" to "1x06",
+            )
+            val files = names.mapKeys { (name) -> seedEpisodeFile("/tv/Long/Season ${name[2]}/Long - $name.mkv") }
+            files.forEach { (file, episode) ->
+                identify(file).isUncertain() shouldBe false
+                episodesOf(file) shouldBe episode
+            }
+        }
+
+        test("files that got the wrong episode by their number are corrected once the titles are known, unless the user chose it") {
+            val show = seedShow("Long", "wire:tv:12", episodes = 1..4)
+            setTitles(show, 1, "Pilot Light", "Broken Arrow", "Silver Lining", "Golden Hour")
+            val files = listOf("Broken Arrow", "Silver Lining", "Golden Hour").mapIndexed { index, title ->
+                seedEpisodeFile("/tv/Long/Season 1/Long - S01E0${index + 1} - $title.mkv")
+            }
+            linkTo(files[0], show, episode = 1)
+            linkTo(files[1], show, episode = 2)
+            db
+                .update(MEDIA_LINK)
+                .set(MEDIA_LINK.CHOSEN_AT, 1L)
+                .where(MEDIA_LINK.ID.eq(files[1]))
+                .execute()
+
+            identify(files[2])
+
+            episodesOf(files[2]) shouldBe "1x04"
+            val corrected = SqliteJobDao(db).listByTarget(TargetKind.MEDIA_LINK.name, files[0].value).single { it.stage == Stage.IDENTIFY }
+            corrected.payload.decodeJobPayload<JobPayload.Identify>()?.replaces shouldBe true
+            SqliteJobDao(db).listByTarget(TargetKind.MEDIA_LINK.name, files[1].value).none { it.stage == Stage.IDENTIFY } shouldBe true
+        }
+
+        test("a show with the titles of the files is certain, whatever its name") {
+            val show = seedShow("Entirely Different", "wire:tv:12")
+            setTitles(show, 1, "Romance Dawn", "The Great Swordsman", "Morgan versus Luffy")
+            inexactResult = "Entirely Different"
+            val files = listOf("Romance Dawn", "The Great Swordsman").mapIndexed { index, title ->
+                seedEpisodeFile("/tv/Long/Long - S01E0${index + 1} - $title.mkv")
+            }
+            identify(files[0]).isUncertain() shouldBe false
+            showOf(files[0]) shouldBe show
+        }
+
+        test("a show is loaded again once for all of its files with a missing episode") {
+            seedShow("Dark", "wire:tv:1")
+            val match = ProviderMatch(ProviderId("wire"), RemoteId.parseOrThrow("wire:tv:1"), MediaKind.TV, "Dark")
+            val (identifier, jobDao, queue) = makeIdentifier(SearchOnlyProvider(listOf(match)))
+            val files = (7..9).map { seedEpisodeFile("/tv/Dark/S01E0$it.mkv") }
+
+            suspend fun submit(file: MediaLinkId) =
+                queue.submit(testNewJobRow(Stage.IDENTIFY, TargetKind.MEDIA_LINK, file.value, "/x/${file.value}", nextAttemptAt = 0))
+
+            suspend fun runNext(): WorkerOutcome<JobResult>? {
+                val job = queue.claimNext(Stage.IDENTIFY, "test") ?: return null
+                return identifier.run(job).also { outcome ->
+                    when (outcome) {
+                        is WorkerOutcome.Success -> jobDao.complete(job.row.id, 1, outcome.value)
+                        is WorkerOutcome.Failure -> jobDao.fail(job.row.id, "", 1, terminal = true)
+                    }
+                }
+            }
+            // It isn't loaded when its run is cancelled.
+            submit(files.first())
+            runNext().shouldBeInstanceOf<WorkerOutcome.Success<JobResult>>()
+            val cancelled = queue.claimNext(Stage.REFRESH_METADATA, "test").shouldNotBeNull()
+            jobDao.cancelRun(cancelled.rootJobIdForChildren, 1)
+            jobDao.fail(cancelled.row.id, "", 1)
+
+            files.take(2).forEach { submit(it) }
+            repeat(2) { runNext().shouldBeInstanceOf<WorkerOutcome.Success<JobResult>>() }
+            runNext() shouldBe null
+            jobDao.complete(
+                queue
+                    .claimNext(Stage.REFRESH_METADATA, "test")
+                    .shouldNotBeNull()
+                    .row.id,
+                1,
+            )
+            db
+                .update(METADATA)
+                .set(METADATA.METADATA_REVISION, 1)
+                .where(METADATA.REMOTE_ID.eq("wire:tv:1"))
+                .execute()
+            queue.claimNext(Stage.REFRESH_METADATA, "test") shouldBe null
+            repeat(2) { runNext().shouldBeInstanceOf<WorkerOutcome.Failure.Problem>().code shouldBe ProblemCode.NEEDS_EPISODE }
+
+            submit(files.last())
+            runNext().shouldBeInstanceOf<WorkerOutcome.Failure.Problem>().code shouldBe ProblemCode.NEEDS_EPISODE
+            queue.claimNext(Stage.REFRESH_METADATA, "test") shouldBe null
+        }
+
+        test("the title of a file is enough in a show that the user chose, even when the files around it are from another one") {
+            val chosen = seedShow("Justice League", "wire:tv:2", episodes = 1..3)
+            setTitles(chosen, 1, "The Savage Time (1)", "The Savage Time (2)", "The Savage Time (3)")
+            val file = seedEpisodeFile("/tv/Justice League/Season 1/Justice League - S01E25 - The Savage Time (2).mkv")
+            val others = listOf(
+                "Initiation",
+                "Kid Stuff",
+                "Hawk and Dove",
+                "Fearful Symmetry",
+                "The Return",
+                "Ultimatum",
+                "Dark Heart",
+                "Wake the Dead",
+                "The Balance",
+                "Double Date",
+                "Clash",
+            )
+            others.forEachIndexed { index, title ->
+                val number = (index + 1).toString().padStart(2, '0')
+                seedEpisodeFile("/tv/Justice League/Season 3/Justice League - S03E$number - $title.mkv")
+            }
+            identifyReloaded(file, chosen = "wire:tv:2").shouldBeInstanceOf<WorkerOutcome.Success<JobResult>>()
+            episodesOf(file) shouldBe "1x02"
+        }
+
+        listOf(false, true).forEach { isChosen ->
+            test("a show that contradicts the titles of its files is replaced unless the user chose it, chosen: $isChosen") {
+                val series = "Battlestar Galactica"
+                val wrong = seedShow(series, "wire:tv:71365", episodes = 1..2, year = 2003)
+                setTitles(wrong, 1, "Night 1", "Night 2")
+                val right = seedShow(series, "wire:tv:1972", episodes = 1..5, year = 2004)
+                val names = listOf("33", "Water", "Bastille Day", "Act of Contrition", "You Can't Go Home Again")
+                setTitles(right, 1, *names.toTypedArray())
+                val files = names.mapIndexed { index, title ->
+                    seedEpisodeFile("/tv/$series (2003)/Season 1/$series (2003) - S01E0${index + 1} - $title.mkv")
+                }
+                files.take(2).forEachIndexed { index, file -> linkTo(file, wrong, index + 1) }
+                if (isChosen) {
+                    db
+                        .update(MEDIA_LINK)
+                        .set(MEDIA_LINK.CHOSEN_AT, 1L)
+                        .where(MEDIA_LINK.ID.eq(files.first()))
+                        .execute()
+                }
+                var searchCount = 0
+                val match = ProviderMatch(
+                    providerId = ProviderId("wire"),
+                    remoteId = RemoteId.parseOrThrow("wire:tv:1972"),
+                    mediaKind = MediaKind.TV,
+                    title = series,
+                    year = 2004,
+                    isConfirmed = true,
+                )
+                val (identifier, jobDao, queue) = makeIdentifier(SearchOnlyProvider(listOf(match), onSearchInvoked = { searchCount++ }))
+                val root = queue.submit(testNewJobRow(Stage.DISCOVER, TargetKind.DIRECTORY, "x", "/x", nextAttemptAt = 0))
+                files.drop(2).forEach { file ->
+                    queue.submit(
+                        testNewJobRow(Stage.IDENTIFY, TargetKind.MEDIA_LINK, file.value, "/x", nextAttemptAt = 0, rootJobId = root),
+                    )
+                }
+                while (true) {
+                    val job = queue.claimNext(Stage.IDENTIFY, "test") ?: break
+                    val outcome = identifier.run(job).shouldBeInstanceOf<WorkerOutcome.Success<JobResult>>()
+                    jobDao.complete(job.row.id, 1, outcome.value)
+                }
+
+                if (isChosen) {
+                    files.map { showOf(it) } shouldBe listOf(wrong, wrong, null, null, null)
+                    searchCount shouldBe 0
+                } else {
+                    files.map { showOf(it) }.toSet() shouldBe setOf(right)
+                    files.map { episodesOf(it) } shouldBe (1..5).map { "1x0$it" }
+                    searchCount shouldBe 1
+                }
+            }
+        }
+
+        test("the files of a show ask the provider only once") {
+            var searches = 0
+            val provider = SearchOnlyProvider(emptyList(), onSearchInvoked = { searches++ })
+            val (identifier, _, queue) = makeIdentifier(provider)
+            val files = (1..3).map { seedEpisodeFile("/tv/Dark/S01E0$it.mkv") }
+            val root = queue.submit(testNewJobRow(Stage.DISCOVER, TargetKind.DIRECTORY, "x", "/x", nextAttemptAt = 0))
+            for (file in files) {
+                queue.submit(
+                    testNewJobRow(Stage.IDENTIFY, TargetKind.MEDIA_LINK, file.value, "/x", nextAttemptAt = 0, rootJobId = root),
+                )
+                identifier.run(queue.claimNext(Stage.IDENTIFY, "test")!!)
+            }
+            searches shouldBe 1
         }
     })

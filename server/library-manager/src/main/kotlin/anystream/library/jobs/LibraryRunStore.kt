@@ -319,6 +319,10 @@ internal class LibraryRunStore(
         now: Long,
     ) {
         if (!fileExists(file)) return
+        // After the last retry by itself, a manual one starts from the beginning.
+        val isSame = MEDIA_LINK_PROBLEM.CODE
+            .eq(problem.code.name)
+            .and(if (problem.code == ProblemCode.PROVIDER_UNAVAILABLE) MEDIA_LINK_PROBLEM.RETRY_AT.isNotNull else DSL.noCondition())
         db
             .insertInto(MEDIA_LINK_PROBLEM)
             .set(MEDIA_LINK_PROBLEM.MEDIA_LINK_ID, file)
@@ -336,11 +340,29 @@ internal class LibraryRunStore(
             .set(MEDIA_LINK_PROBLEM.CODE, problem.code.name)
             .set(MEDIA_LINK_PROBLEM.MESSAGE, problem.message)
             .set(MEDIA_LINK_PROBLEM.RETRY_AT, retryAt)
+            .set(MEDIA_LINK_PROBLEM.FIRST_AT, DSL.`when`(isSame, MEDIA_LINK_PROBLEM.FIRST_AT).otherwise(now))
             .set(MEDIA_LINK_PROBLEM.LAST_AT, now)
             .set(MEDIA_LINK_PROBLEM.CAUSE, (actor?.cause ?: RunCause.SYSTEM).name)
             .set(MEDIA_LINK_PROBLEM.RUN_ID, actor?.runId?.value?.toInt())
             .awaitFirstOrNull()
     }
+
+    /** Since when a [file] can't reach the provider, null when this is the first time. */
+    suspend fun unavailableSince(
+        file: MediaLinkId,
+        stage: Stage,
+        target: String,
+    ): Long? =
+        db
+            .select(MEDIA_LINK_PROBLEM.FIRST_AT)
+            .from(MEDIA_LINK_PROBLEM)
+            .where(MEDIA_LINK_PROBLEM.MEDIA_LINK_ID.eq(file))
+            .and(MEDIA_LINK_PROBLEM.STAGE.eq(stage.name))
+            .and(MEDIA_LINK_PROBLEM.TARGET.eq(target))
+            .and(MEDIA_LINK_PROBLEM.CODE.eq(ProblemCode.PROVIDER_UNAVAILABLE.name))
+            .and(MEDIA_LINK_PROBLEM.RETRY_AT.isNotNull)
+            .awaitFirstOrNull()
+            ?.value1()
 
     suspend fun clearProblem(
         file: MediaLinkId,

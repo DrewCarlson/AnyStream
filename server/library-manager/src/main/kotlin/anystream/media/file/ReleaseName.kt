@@ -84,7 +84,8 @@ internal fun withoutTags(name: String): String = TAG.replace(name, "").ifBlank {
 
 /** Without accents, "&" and "and", which file names often lack. */
 internal fun String.normalizedTitle(): String {
-    val title = Normalizer.normalize(lowercase(), Normalizer.Form.NFD)
+    // Also turns "Alien³" into "Alien3".
+    val title = Normalizer.normalize(lowercase(), Normalizer.Form.NFKD)
     return title.replace(AND, "").filter(Char::isLetterOrDigit).ifEmpty { title.filter(Char::isLetterOrDigit) }
 }
 

@@ -23,6 +23,7 @@ import anystream.db.isBroken
 import anystream.db.isPresent
 import anystream.db.isUnmatched
 import anystream.db.tables.records.JobRecord
+import anystream.db.tables.records.MediaLinkChangeRecord
 import anystream.db.tables.records.MediaLinkProblemRecord
 import anystream.db.tables.references.DIRECTORY
 import anystream.db.tables.references.JOB
@@ -36,6 +37,7 @@ import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.SETTING
 import anystream.db.util.awaitFirstOrNullInto
 import anystream.db.util.awaitInto
+import anystream.db.util.fetchCountAsync
 import anystream.db.util.intoType
 import anystream.di.ServerScope
 import anystream.models.Descriptor
@@ -231,11 +233,23 @@ class SqliteJobDao(
                 }
             }
 
+        private suspend fun isHeldAgain(job: JobRow): Boolean =
+            tx.fetchCountAsync(
+                JOB,
+                JOB.TARGET_KIND.eq(job.targetKind.name),
+                JOB.TARGET_ID.eq(job.targetId),
+                JOB.STAGE.eq(job.stage.name),
+                JOB.STATE.eq(JobState.PENDING.name),
+                JOB.PARENT_JOB_ID.isNotNull,
+            ) > 0
+
         suspend fun succeeded(
             job: JobRow,
             result: JobResult,
             now: Long,
         ) {
+            // The file waits for its title to be loaded, so nothing is solved yet.
+            if (result == JobResult.None && job.stage == Stage.IDENTIFY && isHeldAgain(job)) return
             val actor = runs.actor(job.runId)
             val target = problemTarget(job)
             for (file in filesOf(job)) {
@@ -263,7 +277,14 @@ class SqliteJobDao(
             val target = problemTarget(job)
             for (file in filesOf(job)) {
                 touchedFiles += file
-                runs.raiseProblem(file, job.stage, problem.target ?: target, problem, retryAt, actor, now)
+                val problemTarget = problem.target ?: target
+                // The job is over, ProviderRetries starts another one at this time.
+                val nextAt = retryAt ?: if (problem.isRetriedLater(job)) {
+                    laterRetry(since = runs.unavailableSince(file, job.stage, problemTarget) ?: now, now)
+                } else {
+                    null
+                }
+                runs.raiseProblem(file, job.stage, problemTarget, problem, nextAt, actor, now)
                 if (retryAt == null && job.targetKind == TargetKind.MEDIA_LINK && problem.code.blocking) {
                     val links = anystream.db.MediaLinkDao(tx)
                     // Renamed files can be played with their old title, or are identified again by the scan that found them.
@@ -321,6 +342,168 @@ class SqliteJobDao(
                 .await()
                 .mapNotNull { it.value1() }
             orphanedParents.forEach { id -> job(JobId(id.toLong()))?.let { failDependents(it, null, now) } }
+        }
+
+        private suspend fun activeJobs(
+            rows: List<NewJobRow>,
+            condition: Condition = DSL.noCondition(),
+        ): List<JobRow> =
+            tx
+                .selectFrom(JOB)
+                .where(
+                    JOB.TARGET_KIND.`in`(rows.map { it.targetKind.name }.distinct()),
+                    JOB.TARGET_ID.`in`(rows.map { it.targetId }),
+                    JOB.STATE.`in`(JobState.PENDING.name, JobState.RUNNING.name),
+                    condition,
+                ).fetchAsync()
+                .await()
+                .map { it.toJobRow() }
+
+        /** The user accepted the titles of [files], so they are only changed by the user from now on. */
+        suspend fun chooseTitles(
+            files: Collection<MediaLinkId>,
+            now: Long,
+        ) {
+            tx
+                .update(MEDIA_LINK)
+                .set(MEDIA_LINK.CHOSEN_AT, now)
+                .where(MEDIA_LINK.ID.`in`(files), MEDIA_LINK.METADATA_ID.isNotNull)
+                .awaitFirstOrNull()
+        }
+
+        /** Returns the [rows] without any work, and adds the targets that are being processed to [skipped]. */
+        suspend fun startWaiting(
+            rows: List<NewJobRow>,
+            now: Long,
+            skipped: MutableSet<String>,
+        ): List<NewJobRow> {
+            val active = activeJobs(rows)
+            // Files can also wait for the next attempt to load their show.
+            val parentIds = active.filter { it.state == JobState.PENDING }.mapNotNull { it.parentJobId?.value?.toInt() }.distinct()
+            val parents = if (parentIds.isEmpty()) {
+                emptyList()
+            } else {
+                tx
+                    .selectFrom(JOB)
+                    .where(JOB.ID.`in`(parentIds))
+                    .fetchAsync()
+                    .await()
+                    .map { it.toJobRow() }
+            }
+            val waiting = (active + parents).filter { it.state == JobState.PENDING && it.nextAttemptAt > now }.associateBy { it.id }
+            if (waiting.isNotEmpty()) {
+                tx
+                    .update(JOB)
+                    .set(JOB.NEXT_ATTEMPT_AT, now)
+                    .set(JOB.UPDATED_AT, now)
+                    .where(JOB.ID.`in`(waiting.keys.map { it.value.toInt() }))
+                    .awaitFirstOrNull()
+                touchedRuns += waiting.values.map { it.runId }
+            }
+            val started = active.filter { it.id in waiting || it.parentJobId in waiting }.map { it.targetId }.toSet()
+            val known = active.map { it.targetId }.toSet()
+            skipped += known - started
+            return rows.filter { it.targetId !in known }
+        }
+
+        /** Returns the [rows] without the same work, and adds the targets that are being identified to [skipped]. */
+        suspend fun replaceWaiting(
+            rows: List<NewJobRow>,
+            now: Long,
+            skipped: MutableSet<String>,
+        ): List<NewJobRow> {
+            val payloads = rows.associate { it.targetId to it.payload }
+            val (same, other) = activeJobs(rows, JOB.STAGE.eq(Stage.IDENTIFY.name)).partition { it.payload == payloads[it.targetId] }
+            val done = same.map { it.targetId }.toSet()
+            val running = other.filter { it.state == JobState.RUNNING }.map { it.targetId }.toSet() - done
+            cancelWaiting(other.filter { it.state == JobState.PENDING && it.targetId !in running }, now)
+            skipped += running
+            return rows.filter { it.targetId !in done && it.targetId !in running }
+        }
+
+        private suspend fun cancelWaiting(
+            jobs: List<JobRow>,
+            now: Long,
+        ) {
+            if (jobs.isEmpty()) return
+            val isCancelled = JOB.ID.`in`(jobs.map { it.id.value.toInt() })
+            tx
+                .update(JOB)
+                .set(JOB.STATE, JobState.CANCELLED.name)
+                .set(JOB.SHOULD_CANCEL, 1)
+                .set(JOB.UPDATED_AT, now)
+                .set(JOB.COMPLETED_AT, now)
+                .where(isCancelled)
+                .awaitFirstOrNull()
+            jobs.groupingBy { it.runId to it.stage }.eachCount().forEach { (key, count) ->
+                runs.countJob(key.first, key.second, JobState.PENDING, JobState.CANCELLED, count)
+            }
+            failOrphans(now, isCancelled)
+            jobs.groupBy { it.runId }.forEach { (runId, ofRun) ->
+                runs.finishFiles(runId, ofRun.map { MediaLinkId(it.targetId) }, cancelled = true)
+                runs.checkSettle(runId, now)
+                touchedRuns += runId
+            }
+        }
+
+        /**
+         * Adds [rows] to [root], or to a new run whose first job only starts after [HOLD_TIME]. Otherwise the run
+         * could end before all of its jobs are added.
+         */
+        suspend fun addJobs(
+            rows: List<NewJobRow>,
+            root: JobId?,
+            now: Long,
+        ): JobId {
+            val firstId = tx
+                .update(JOB_SEQUENCE)
+                .set(JOB_SEQUENCE.NEXT_ID, JOB_SEQUENCE.NEXT_ID.plus(rows.size))
+                .where(JOB_SEQUENCE.ID.eq(1))
+                .returningResult(JOB_SEQUENCE.NEXT_ID.minus(rows.size))
+                .fetchAsync()
+                .await()
+                .single()
+                .value1()!!
+            val runId = root ?: JobId(firstId.toLong())
+            val records = rows.mapIndexed { index, row ->
+                val startsAt = if (root == null && index == 0) now + HOLD_TIME else now
+                jobRecord(row.copy(nextAttemptAt = startsAt), firstId + index, runId.value.toInt(), JobState.PENDING, now)
+            }
+            tx.insertInto(JOB).set(records).awaitFirstOrNull()
+            if (root == null) runs.createRun(runId, rows.first().copy(nextAttemptAt = now))
+            rows.groupingBy { it.stage }.eachCount().forEach { (stage, count) ->
+                runs.countJob(runId, stage, null, JobState.PENDING, count)
+            }
+            runs.addFiles(runId, rows.filter { it.targetKind == TargetKind.MEDIA_LINK }.map { MediaLinkId(it.targetId) })
+            if (root == null) runs.deleteReplacedRuns()
+            touchedRuns += runId
+            return runId
+        }
+
+        /** Otherwise [ProviderRetries] would start the files of a cancelled run again within a minute. */
+        suspend fun postponeRetries(
+            runId: JobId,
+            now: Long,
+        ) {
+            val retryAt = now + CANCELLED_RETRY_DELAY
+            val isOfRun = JOB.ROOT_JOB_ID.eq(runId.value.toInt())
+            val files = select(JOB.TARGET_ID.coerce(MEDIA_LINK_PROBLEM.MEDIA_LINK_ID))
+                .from(JOB)
+                .where(isOfRun, JOB.TARGET_KIND.eq(TargetKind.MEDIA_LINK.name))
+            val titles = select(JOB.TARGET_ID.coerce(METADATA.ID))
+                .from(JOB)
+                .where(isOfRun, JOB.TARGET_KIND.eq(TargetKind.METADATA.name))
+            val filesOfTitles = select(MEDIA_LINK.ID)
+                .from(MEDIA_LINK)
+                .where(MEDIA_LINK.ROOT_METADATA_ID.`in`(titles).or(MEDIA_LINK.METADATA_ID.`in`(titles)))
+            tx
+                .update(MEDIA_LINK_PROBLEM)
+                .set(MEDIA_LINK_PROBLEM.RETRY_AT, retryAt)
+                .where(
+                    MEDIA_LINK_PROBLEM.CODE.eq(ProblemCode.PROVIDER_UNAVAILABLE.name),
+                    MEDIA_LINK_PROBLEM.RETRY_AT.lt(retryAt),
+                    MEDIA_LINK_PROBLEM.MEDIA_LINK_ID.`in`(files).or(MEDIA_LINK_PROBLEM.MEDIA_LINK_ID.`in`(filesOfTitles)),
+                ).awaitFirstOrNull()
         }
 
         suspend fun finish(
@@ -402,6 +585,7 @@ class SqliteJobDao(
             }
             // Those of the run itself are cancelled by now.
             failOrphans(now, isOfRun)
+            postponeRetries(rootJobId, now)
             runs.finishFiles(rootJobId, cancelled = true)
             runs.checkSettle(rootJobId, now)
             touchedRuns += rootJobId
@@ -421,31 +605,7 @@ class SqliteJobDao(
                 .value1()!!
             val cancelled = row.rootJobId?.let { runs.isCancelRequested(it) } == true
             val state = if (cancelled) JobState.CANCELLED else JobState.PENDING
-            val record = JobRecord(
-                id = allocated,
-                stage = row.stage.name,
-                targetKind = row.targetKind.name,
-                targetId = row.targetId,
-                targetPath = row.targetPath,
-                libraryId = row.libraryId,
-                directoryId = row.directoryId,
-                trigger = row.trigger.name,
-                payload = row.payload,
-                state = state.name,
-                parentJobId = row.parentJobId?.value?.toInt(),
-                rootJobId = row.rootJobId?.value?.toInt() ?: allocated,
-                priority = row.priority,
-                shouldCancel = if (cancelled) 1 else 0,
-                attemptCount = 0,
-                maxAttempts = row.maxAttempts,
-                nextAttemptAt = row.nextAttemptAt,
-                claimedAt = null,
-                claimedBy = null,
-                lastError = null,
-                createdAt = row.nextAttemptAt,
-                updatedAt = row.nextAttemptAt,
-                completedAt = row.nextAttemptAt.takeIf { cancelled },
-            )
+            val record = jobRecord(row, allocated, row.rootJobId?.value?.toInt() ?: allocated, state, row.nextAttemptAt)
             tx
                 .insertInto(JOB)
                 .set(record)
@@ -468,6 +628,40 @@ class SqliteJobDao(
             if (row.rootJobId == null) runs.deleteReplacedRuns()
             id
         }
+    }
+
+    override suspend fun enqueueRun(
+        rows: List<NewJobRow>,
+        existing: ExistingWork,
+        now: Long,
+    ): Set<String> {
+        val skipped = mutableSetOf<String>()
+        var root: JobId? = null
+        rows.chunked(FILE_BATCH_SIZE).forEach { batch ->
+            transaction {
+                val runId = root
+                if (runId != null && job(runId)?.state != JobState.PENDING) {
+                    skipped += batch.map { it.targetId }
+                    return@transaction
+                }
+                val new = when (existing) {
+                    ExistingWork.START -> startWaiting(batch, now, skipped)
+                    ExistingWork.REPLACE -> replaceWaiting(batch, now, skipped)
+                }
+                if (new.isNotEmpty()) root = addJobs(new, runId, now)
+            }
+        }
+        root?.let { runId ->
+            transaction {
+                tx
+                    .update(JOB)
+                    .set(JOB.NEXT_ATTEMPT_AT, now)
+                    .where(JOB.ID.eq(runId.value.toInt()), JOB.STATE.eq(JobState.PENDING.name))
+                    .awaitFirstOrNull()
+                touchedRuns += runId
+            }
+        }
+        return skipped
     }
 
     override suspend fun claim(
@@ -579,6 +773,8 @@ class SqliteJobDao(
         problem: JobProblem?,
     ) {
         val reported = problem ?: JobProblem(ProblemCode.INTERNAL, error)
+        // More attempts follow later, when its run is finished.
+        val maxAttempts = if (reported.code == ProblemCode.PROVIDER_UNAVAILABLE) QUICK_ATTEMPTS else Int.MAX_VALUE
         transaction {
             val job = job(jobId)?.takeUnless { it.state.terminal } ?: return@transaction
             if (job.shouldCancel) {
@@ -587,7 +783,7 @@ class SqliteJobDao(
                 val cancelled = job.copy(state = JobState.CANCELLED)
                 failDependents(cancelled, null, now)
                 finish(cancelled, now)
-            } else if (!terminal && job.attemptCount < job.maxAttempts) {
+            } else if (!terminal && job.attemptCount < minOf(job.maxAttempts, maxAttempts)) {
                 // attemptCount is 1-based (incremented at claim). First retry
                 // uses schedule[0], so index by (attemptCount - 1).
                 val next = retryAt ?: (now + computeBackoffMs((job.attemptCount - 1).coerceAtLeast(0)))
@@ -1044,11 +1240,56 @@ class SqliteJobDao(
                 .deleteFrom(MEDIA_LINK_PROBLEM)
                 .where(MEDIA_LINK_PROBLEM.ID.eq(id.toInt()))
                 .awaitFirstOrNull()
+            if (problem.code == ProblemCode.UNCERTAIN_MATCH) chooseTitles(listOf(problem.mediaLinkId), now)
             val actor = userId?.let { RunActor(problem.runId ?: JobId(0), RunCause.USER, it) }
             runs.recordChange(problem.mediaLinkId, ItemChange(ItemChangeKind.RESOLVED), actor, now)
             touchedFiles += problem.mediaLinkId
             true
         }
+
+    override suspend fun acceptMatches(
+        files: List<MediaLinkId>,
+        userId: UserId?,
+        now: Long,
+    ): Int =
+        files
+            .chunked(FILE_BATCH_SIZE)
+            .map { batch ->
+                transaction(wakesWorkers = false) {
+                    val isAccepted = MEDIA_LINK_PROBLEM.CODE
+                        .eq(ProblemCode.UNCERTAIN_MATCH.name)
+                        .and(MEDIA_LINK_PROBLEM.MEDIA_LINK_ID.`in`(batch))
+                    val runIds = tx
+                        .select(MEDIA_LINK_PROBLEM.MEDIA_LINK_ID, MEDIA_LINK_PROBLEM.RUN_ID)
+                        .from(MEDIA_LINK_PROBLEM)
+                        .where(isAccepted)
+                        .fetchAsync()
+                        .await()
+                        .associate { it.value1()!! to it.value2() }
+                    if (runIds.isEmpty()) return@transaction 0
+                    tx.deleteFrom(MEDIA_LINK_PROBLEM).where(isAccepted).awaitFirstOrNull()
+                    chooseTitles(runIds.keys, now)
+                    val changes = runIds.map { (file, runId) ->
+                        MediaLinkChangeRecord(
+                            mediaLinkId = file,
+                            change = ItemChangeKind.RESOLVED.name,
+                            at = now,
+                            cause = (if (userId == null) RunCause.SYSTEM else RunCause.USER).name,
+                            userId = userId,
+                            runId = runId,
+                        )
+                    }
+                    tx
+                        .insertInto(MEDIA_LINK_CHANGE)
+                        .set(changes)
+                        .onConflict(MEDIA_LINK_CHANGE.MEDIA_LINK_ID)
+                        .doUpdate()
+                        .setNonKeyToExcluded()
+                        .awaitFirstOrNull()
+                    touchedFiles += runIds.keys
+                    runIds.size
+                }
+            }.sum()
 
     override suspend fun listOperations(
         libraryId: LibraryId?,
@@ -1168,6 +1409,41 @@ class SqliteJobDao(
         }
     }
 
+    private fun jobRecord(
+        row: NewJobRow,
+        id: Int,
+        runId: Int,
+        state: JobState,
+        now: Long,
+    ): JobRecord {
+        val cancelled = state == JobState.CANCELLED
+        return JobRecord(
+            id = id,
+            stage = row.stage.name,
+            targetKind = row.targetKind.name,
+            targetId = row.targetId,
+            targetPath = row.targetPath,
+            libraryId = row.libraryId,
+            directoryId = row.directoryId,
+            trigger = row.trigger.name,
+            payload = row.payload,
+            state = state.name,
+            parentJobId = row.parentJobId?.value?.toInt(),
+            rootJobId = runId,
+            priority = row.priority,
+            shouldCancel = if (cancelled) 1 else 0,
+            attemptCount = 0,
+            maxAttempts = row.maxAttempts,
+            nextAttemptAt = row.nextAttemptAt,
+            claimedAt = null,
+            claimedBy = null,
+            lastError = null,
+            createdAt = now,
+            updatedAt = now,
+            completedAt = now.takeIf { cancelled },
+        )
+    }
+
     private fun JobRecord.toJobRow(): JobRow =
         JobRow(
             id = JobId(id!!.toLong()),
@@ -1239,6 +1515,12 @@ class SqliteJobDao(
         /** How many files and jobs are written in one transaction, others wait for that long. */
         private const val FILE_BATCH_SIZE = 500
         private const val DELETE_BATCH_SIZE = 5000
+
+        /** Long enough to add all jobs of a run, and how late it starts when the server was stopped meanwhile. */
+        private const val HOLD_TIME = 10 * 60_000L
+
+        /** Whoever cancels a run doesn't expect the same work again soon. */
+        private const val CANCELLED_RETRY_DELAY = 24 * 60 * 60_000L
 
         /** Stages that count as the "root" of each user-visible operation kind. */
         private val STAGES_FOR_KIND: Map<OperationKind, List<Stage>> = mapOf(

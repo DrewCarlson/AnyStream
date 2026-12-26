@@ -76,6 +76,25 @@ interface JobDao {
     suspend fun enqueue(row: NewJobRow): JobId
 
     /**
+     * Inserts [rows] as one run that belongs to the first of them. It takes several transactions, so that others can
+     * write in between. Work for the same targets is handled like [existing] says, which makes it safe to repeat.
+     *
+     * @return The targets without a new or earlier job, because they are being processed or the run was cancelled.
+     */
+    suspend fun enqueueRun(
+        rows: List<NewJobRow>,
+        existing: ExistingWork,
+        now: Long,
+    ): Set<String> {
+        var root: JobId? = null
+        rows.forEach { row ->
+            val id = enqueue(row.copy(rootJobId = root))
+            if (root == null) root = id
+        }
+        return emptySet()
+    }
+
+    /**
      * Atomically pick the next eligible PENDING row for [stage], set it
      * RUNNING, stamp `claimed_at` / `claimed_by`, increment `attempt_count`,
      * and return the row.
@@ -235,6 +254,16 @@ interface JobDao {
         userId: UserId?,
         now: Long,
     ): Boolean = false
+
+    /**
+     * Accepts the uncertain matches of [files] like [dismissProblem], and returns how many there were. Their titles count
+     * as chosen by the user then.
+     */
+    suspend fun acceptMatches(
+        files: List<MediaLinkId>,
+        userId: UserId?,
+        now: Long,
+    ): Int = 0
 
     /**
      * Page of operations matching the filters, newest-first by `started_at`.
@@ -598,6 +627,15 @@ data class NewJobRow(
     val cause: RunCause = if (trigger == JobTrigger.MANUAL) RunCause.USER else RunCause.SYSTEM,
     val requestedBy: UserId? = null,
 )
+
+/** What [JobDao.enqueueRun] does with targets that have work already. */
+enum class ExistingWork {
+    /** Work that waits for its next attempt starts now, nothing is added to it. */
+    START,
+
+    /** Only the same IDENTIFY job is kept, others that didn't start yet are cancelled. */
+    REPLACE,
+}
 
 /** Default pickup priority used when a caller doesn't override it. */
 const val DEFAULT_JOB_PRIORITY: Int = 100

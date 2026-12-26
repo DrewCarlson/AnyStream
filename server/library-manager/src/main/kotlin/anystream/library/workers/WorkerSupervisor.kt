@@ -22,6 +22,7 @@ import anystream.di.ServerScope
 import anystream.library.jobs.ClaimedJob
 import anystream.library.jobs.JobDao
 import anystream.library.jobs.JobQueue
+import anystream.library.jobs.ProviderRetries
 import anystream.models.Stage
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -97,6 +98,7 @@ class WorkerSupervisor(
                 }
             }
             logger.info("WorkerSupervisor started ${launched.size} loops")
+            launched += scope.launch(Dispatchers.IO) { ProviderRetries(db, jobDao).run() }
         }
 
     /** Cancel all launched loops and wait a moment for them to end. Safe to call repeatedly. */

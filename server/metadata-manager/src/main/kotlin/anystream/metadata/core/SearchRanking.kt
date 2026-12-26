@@ -22,6 +22,8 @@ import kotlinx.coroutines.ensureActive
 import java.text.Normalizer
 import kotlin.math.abs
 
+private val LAST_NUMBER = Regex("""^(.*\S)\s+([23])$""")
+
 /** Worse than any wrong year, which file names often have. */
 private const val UNRELATED = 10
 
@@ -120,6 +122,24 @@ internal suspend fun <T, D : Any> List<T>.findByOtherTitle(
     return named.singleOrNull().takeIf { failure == null }
 }
 
+/** "Alien³" is called "Alien 3" in the names of files, but isn't found by that. Null when [title] doesn't end in such a number. */
+internal fun withSuperscript(title: String): String? =
+    LAST_NUMBER.matchEntire(title.trim())?.let { match ->
+        match.groupValues[1] + if (match.groupValues[2] == "2") "²" else "³"
+    }
+
+/** Whether both titles are the same apart from their spelling. */
+internal fun hasSameWords(
+    title: String,
+    other: String,
+): Boolean = titleDistance(title, other) == 0
+
+/** Whether one of the titles has all words of the other one. */
+internal fun hasSimilarWords(
+    title: String,
+    other: String,
+): Boolean = titleDistance(title, other) < UNRELATED
+
 private fun titleDistance(
     expected: String,
     actual: String,
@@ -157,7 +177,7 @@ private fun yearDistance(
 
 internal fun String.toWords(): List<String> {
     return Normalizer
-        .normalize(lowercase().replace("&", " and "), Normalizer.Form.NFD)
+        .normalize(lowercase().replace("&", " and "), Normalizer.Form.NFKD)
         .replace(COMBINING_MARKS, "")
         .replace("'", "")
         .replace("’", "")

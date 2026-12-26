@@ -111,8 +111,10 @@ class MetadataRefresher(
             )
         val metadataId = record?.id ?: targetIdInput
 
+        val payload = job.row.payload.decodeJobPayload<JobPayload.RefreshMetadata>()
+
         val outcome = try {
-            coreMetadataService.import(remoteId)
+            coreMetadataService.import(remoteId, isCurrent = payload?.isCurrent == true)
         } catch (e: CancellationException) {
             throw e
         } catch (t: Throwable) {
@@ -125,9 +127,7 @@ class MetadataRefresher(
                 val mutation = outcome.value
                 enqueueImageJobs(
                     mutation,
-                    job.row.payload
-                        .decodeJobPayload<JobPayload.RefreshMetadata>()
-                        ?.refetchImages == true,
+                    payload?.refetchImages == true,
                     job.rootJobIdForChildren,
                     JobScope(job.row.libraryId, job.row.directoryId),
                     job.row.trigger,

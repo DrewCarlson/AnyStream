@@ -57,11 +57,14 @@ sealed interface JobPayload {
     /**
      * REFRESH_METADATA: how deep to fan out child refreshes, and whether images
      * that were fetched before are fetched again.
+     *
+     * @property isCurrent Whether the provider has to look for changes, because an episode is missing.
      */
     @Serializable
     data class RefreshMetadata(
         val depth: RefreshDepth,
         val refetchImages: Boolean = false,
+        val isCurrent: Boolean = false,
     ) : JobPayload
 
     /** FETCH_IMAGE: the queued image descriptor. */
@@ -76,8 +79,12 @@ sealed interface JobPayload {
      * skips the search and links the media link directly. For movies the
      * fields of [EpisodeFile] are null.
      *
+     * @property uncertain Whether the user should check the match. With [replaces], this is the old title when the new one doesn't
+     * have the episode.
      * @property filePath The file whose name was searched, null when the title was chosen.
-     * @property replaces Whether the file can have another title until now, which an NFO file contradicts.
+     * @property replaces Whether the file can have another title until now, which an NFO file or its name contradicts.
+     * @property isReloaded Whether the show was loaded again because the episode is missing.
+     * @property isNumberFromName Whether only the show was chosen, so that the names of its files tell the episodes.
      */
     @Serializable
     data class Identify(
@@ -91,6 +98,8 @@ sealed interface JobPayload {
         val airDate: LocalDate? = null,
         val filePath: String? = null,
         val replaces: Boolean = false,
+        val isReloaded: Boolean = false,
+        val isNumberFromName: Boolean = false,
     ) : JobPayload {
         constructor(
             rootRemoteId: RemoteId,
@@ -99,6 +108,8 @@ sealed interface JobPayload {
             uncertain: Boolean = false,
             filePath: String? = null,
             replaces: Boolean = false,
+            isReloaded: Boolean = false,
+            isNumberFromName: Boolean = false,
         ) : this(
             rootRemoteId = rootRemoteId,
             seasonNumber = episode?.seasonNumber,
@@ -110,6 +121,8 @@ sealed interface JobPayload {
             airDate = episode?.airDate,
             filePath = filePath,
             replaces = replaces,
+            isReloaded = isReloaded,
+            isNumberFromName = isNumberFromName,
         )
 
         val episode: EpisodeFile?

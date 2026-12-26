@@ -25,6 +25,8 @@ import io.ktor.client.HttpClient
 import io.ktor.client.plugins.defaultRequest
 import wire.client.WireApiClient
 
+internal const val WIRE_URL = "https://wire.anystream.dev"
+
 @ContributesTo(ServerScope::class)
 @BindingContainer
 object MetadataBindings {
@@ -35,7 +37,7 @@ object MetadataBindings {
                 // Titles that don't exist are answered with an error.
                 expectSuccess = true
                 defaultRequest {
-                    url("https://wire.anystream.dev")
+                    url(WIRE_URL)
                 }
             },
         )

@@ -42,6 +42,15 @@ data class ProviderQuery(
     val firstResultOnly: Boolean = false,
     val seasonNumber: Int? = null,
     val episodeNumber: Int? = null,
+    /** What the names of the files of a show tell about their episodes. Of several shows with one name, it is the one that has them. */
+    val episodes: List<QueriedEpisode> = emptyList(),
+)
+
+@Serializable
+data class QueriedEpisode(
+    val seasonNumber: Int?,
+    val episodeNumber: Int?,
+    val title: String? = null,
 )
 
 /** What other services call a title. */
@@ -67,6 +76,10 @@ data class ProviderMatch(
     val images: List<ProviderImageSource> = emptyList(),
     /** The original title and those of other countries, which files can also have. */
     val otherTitles: List<String> = emptyList(),
+    /** Whether the provider found no other title of the same name. */
+    val isOnlyOfName: Boolean = false,
+    /** Whether the show has the titles of the [ProviderQuery.episodes], which is more than a similar name can tell. */
+    val isConfirmed: Boolean = false,
 )
 
 @Serializable

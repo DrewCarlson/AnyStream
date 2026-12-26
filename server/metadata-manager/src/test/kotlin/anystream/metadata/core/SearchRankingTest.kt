@@ -45,6 +45,13 @@ class SearchRankingTest :
                 ("Fast and Furious" to 2009)
         }
 
+        test("a sequel can have its number as a superscript") {
+            hasSameWords("Alien 3", "Alien³") shouldBe true
+            withSuperscript("Alien 3") shouldBe "Alien³"
+            withSuperscript("Alien").shouldBeNull()
+            withSuperscript("Apollo 13").shouldBeNull()
+        }
+
         test("a wrong year doesn't lead to another title") {
             listOf("The Crown" to 2016, "Crown Lake" to 2019).best("The Crown", 2019) shouldBe ("The Crown" to 2016)
         }

@@ -24,6 +24,7 @@ import anystream.media.file.FolderKind
 import anystream.media.file.ParsedFileNameResult.Tv.EpisodeFile
 import anystream.media.file.ReleaseName
 import anystream.media.file.TvFileNameParser
+import anystream.media.file.episodeTitle
 import anystream.media.file.folderLabel
 import anystream.media.file.foldersBelow
 import anystream.media.file.normalizedTitle
@@ -31,6 +32,7 @@ import anystream.media.file.parseEpisode
 import anystream.media.file.parseShowName
 import anystream.media.file.seasonBehindTitle
 import anystream.media.file.titleFile
+import anystream.metadata.core.api.ProviderMatch
 import anystream.models.ContentAccess
 import anystream.models.Descriptor
 import anystream.models.Directory
@@ -56,11 +58,15 @@ internal sealed interface ShowLocation {
     /**
      * Other files of the show are linked to [show] already.
      *
+     * @property folder Null when the root of the library is the folder of the show.
      * @property wasThere Whether these files were there before the file was moved to them.
+     * @property isChosen Whether the user chose the title of one of these files.
      */
     data class Linked(
         val show: Metadata,
+        val folder: ShowFolder?,
         val wasThere: Boolean,
+        val isChosen: Boolean,
         override val isCertain: Boolean,
     ) : ShowLocation
 
@@ -86,8 +92,7 @@ internal data class ShowFolder(
     fun isNamed(
         title: String,
         titleYear: Int?,
-        otherTitles: List<String> = emptyList(),
-    ): Boolean = (listOf(title) + otherTitles).any { isSameTitle(name, year, it, titleYear) }
+    ): Boolean = isSameTitle(name, year, title, titleYear)
 }
 
 /** Finds the folder of the show an episode belongs to, going by the names of the file and its folders. */
@@ -155,10 +160,50 @@ internal class ShowLocator(
             val isCertain = linked.any { (link, other) ->
                 link.id !in toReview && (place.isCertain || !other.isCertain)
             }
-            return ShowLocation.Linked(show, wasThere = showOfResidents != null, isCertain)
+            return ShowLocation.Linked(
+                show = show,
+                folder = folder,
+                wasThere = showOfResidents != null,
+                isChosen = settled.any { it.chosenAt != null },
+                isCertain = isCertain,
+            )
         }
         val renamedShow = findLinkedShow(folder, siblings.map { (link, _) -> link })
         return folder?.let { ShowLocation.Named(it, place.parent, place.isCertain, renamedShow) }
+    }
+
+    /** The folder with all files of the show that the [file] in [directory] belongs to. */
+    suspend fun folderOfShow(
+        directory: Directory,
+        file: Path,
+    ): Path? {
+        val root = rootOf(directory) ?: return null
+        val rootPath = fs.getPath(root.filePath)
+        return placeOf(file, rootPath).folder?.path ?: rootPath.takeIf { hasOnlySeasons(root, file) }
+    }
+
+    /** What the names of the [file] in [directory] and the other files of its show tell about their episodes. */
+    suspend fun findEpisodeNames(
+        directory: Directory,
+        file: Path,
+    ): List<Pair<MediaLink, NamedEpisode>> {
+        val root = rootOf(directory) ?: return emptyList()
+        val rootPath = fs.getPath(root.filePath)
+        val place = placeOf(file, rootPath)
+        return mediaLinkDao
+            .findByBasePathAndDescriptors((place.folder?.path ?: rootPath).toString(), listOf(Descriptor.VIDEO, Descriptor.AUDIO))
+            .filter { it.extraType == null }
+            .mapNotNull { link ->
+                val path = fs.getPath(link.filePath ?: return@mapNotNull null).titleFile()
+                if (path != file && !placeOf(path, rootPath).isSameShow(place)) return@mapNotNull null
+                val episode = tvParser.parseEpisode(path, path.foldersBelow(rootPath)) ?: return@mapNotNull null
+                link to NamedEpisode(
+                    path = link.filePath!!,
+                    folder = path.parent.toString(),
+                    episode = episode,
+                    title = tvParser.episodeTitle(path.nameWithoutExtension),
+                )
+            }
     }
 
     private suspend fun rootOf(directory: Directory): Directory? {
@@ -314,6 +359,48 @@ internal fun List<ReleaseName>.fitOf(
         }
     } ?: TitleFit.UNCERTAIN
 
+/** Years in the names of files are often wrong, which doesn't matter when the provider has a single title of this name. */
+private const val MAX_YEAR_DISTANCE = 5
+
+/** The fit of what a provider found, which knows whether there are others with the same name. */
+internal fun List<ReleaseName>.fitOf(match: ProviderMatch): TitleFit {
+    if (match.isConfirmed) return TitleFit.SAME
+    val fit = fitOf(match.title, match.year, match.otherTitles)
+    val titles = listOf(match.title) + match.otherTitles
+    val named = filter { name -> titles.any { hasSameName(name.title, it) || hasSameNameWithoutCountry(name.title, it) } }
+    if (match.isOnlyOfName) {
+        val isYearLikely = named.any { it.year == null || match.year == null || abs(it.year - match.year!!) <= MAX_YEAR_DISTANCE }
+        return if (isYearLikely) TitleFit.SAME else fit
+    }
+    // There can be one of each country.
+    val isOfOtherCountry = named.isNotEmpty() && named.all { name -> titles.none { name.title.comparableTitle() == it.comparableTitle() } }
+    return if (isOfOtherCountry) TitleFit.UNCERTAIN else fit
+}
+
+private val COUNTRY = Regex("""(?<=\S)\s+(?:\((?i:US|UK|AU|CA|NZ|IE|JP|KR)\)|US|UK)$""")
+private val BRAND = Regex("""^(?:DC|Marvel|Disney)['’`]?s\s+(?=\S)""", RegexOption.IGNORE_CASE)
+private val LATER_WORD = Regex("""(?<=[\s:-])[ivx]{1,5}(?![\p{L}\p{N}])""", RegexOption.IGNORE_CASE)
+private val ROMAN_NUMBERS = listOf("ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x", "xi", "xii", "xiii", "xiv", "xv")
+    .withIndex()
+    .associate { (index, number) -> number to "${index + 2}" }
+
+/** [normalizedTitle] without the brand in "Marvel's Daredevil", and with the same spelling of "Rocky II" and "Rocky 2". */
+internal fun String.comparableTitle(): String {
+    val title = trim().replace(BRAND, "")
+    return LATER_WORD.replace(title) { ROMAN_NUMBERS[it.value.lowercase()] ?: it.value }.normalizedTitle()
+}
+
+private fun hasSameName(
+    name: String,
+    title: String,
+): Boolean = name.comparableTitle().let { it.isNotEmpty() && it == title.comparableTitle() }
+
+/** Whether only one of them ends in a country, like "Shameless (US)", which can be another show than "Shameless". */
+private fun hasSameNameWithoutCountry(
+    name: String,
+    title: String,
+): Boolean = hasSameName(name.trim().replace(COUNTRY, ""), title) || hasSameName(name, title.trim().replace(COUNTRY, ""))
+
 /** Unlike [isUncertainMatch], this doesn't accept titles that only contain the other one. */
 internal fun isSameTitle(
     parsedName: String,
@@ -323,7 +410,7 @@ internal fun isSameTitle(
 ): Boolean {
     val name = parsedName.normalizedTitle()
     // The year in "Blade Runner 1982" could also be part of the title.
-    val isSameName = name == title.normalizedTitle() || isTitleWithYear(title, titleYear, parsedName)
+    val isSameName = hasSameName(parsedName, title) || isTitleWithYear(title, titleYear, parsedName)
     return name.isNotEmpty() && (isTitleWithYear(parsedName, parsedYear, title) || isSameName) &&
         !isUncertainMatch(parsedName, parsedYear, title, titleYear)
 }
@@ -334,13 +421,39 @@ internal fun isUncertainMatch(
     matchTitle: String,
     matchYear: Int?,
 ): Boolean {
-    if (isTitleWithYear(parsedName, parsedYear, matchTitle)) return false
-    val yearsDiffer = parsedYear != null && matchYear != null && abs(parsedYear - matchYear) > 1
-    val parsed = parsedName.normalizedTitle()
-    val found = matchTitle.normalizedTitle()
-    val namesDiffer = parsed.isNotEmpty() && found.isNotEmpty() && !parsed.contains(found) && !found.contains(parsed)
-    return yearsDiffer || namesDiffer
+    if (isTitleWithYear(parsedName, parsedYear, matchTitle) || isTitleWithYear(matchTitle, matchYear, parsedName)) return false
+    if (parsedYear != null && matchYear != null && abs(parsedYear - matchYear) > 1) return true
+    if (hasSameName(parsedName, matchTitle)) return false
+    // Many titles contain the words of another one.
+    if (parsedYear != null && matchYear == null) return true
+    val parsed = parsedName.comparableTitle()
+    val found = matchTitle.comparableTitle()
+    if (parsedYear == null && isSequelOf(parsed, found)) return true
+    if (parsed.isEmpty() || found.isEmpty() || parsed in found || found in parsed) return false
+    return parsedYear == null || !hasAllWords(parsedName, matchTitle)
 }
+
+/** Whether one of two titles is the other one with a number, like "Mission: Impossible" and "Mission: Impossible II". */
+private fun isSequelOf(
+    title: String,
+    other: String,
+): Boolean {
+    val (shorter, longer) = listOf(title, other).sortedBy { it.length }
+    return shorter.isNotEmpty() && longer != shorter && longer.startsWith(shorter) && longer.drop(shorter.length).all(Char::isDigit)
+}
+
+/** "Bleach Hell Verse" is "Bleach the Movie: Hell Verse". Fewer words say little. */
+private fun hasAllWords(
+    name: String,
+    title: String,
+): Boolean {
+    val words = name.toWords()
+    return words.size >= 3 && title.toWords().containsAll(words)
+}
+
+private fun String.toWords(): List<String> = split(NO_WORD).map { it.normalizedTitle() }.filter { it.isNotEmpty() && it != "and" }
+
+private val NO_WORD = Regex("""[^\p{L}\p{N}\p{M}'’]+""")
 
 /** The year in "Wonder.Woman.1984" belongs to its title. */
 private fun isTitleWithYear(

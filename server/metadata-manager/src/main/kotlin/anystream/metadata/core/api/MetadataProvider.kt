@@ -38,5 +38,8 @@ interface MetadataProvider {
 
     suspend fun fetch(remoteId: RemoteId): WorkerOutcome<ProviderRecord>
 
+    /** Like [fetch], for a provider that would otherwise answer with an older copy. */
+    suspend fun fetchCurrent(remoteId: RemoteId): WorkerOutcome<ProviderRecord> = fetch(remoteId)
+
     suspend fun fetchImageBytes(source: ProviderImageSource): WorkerOutcome<ProviderImageBytes>
 }

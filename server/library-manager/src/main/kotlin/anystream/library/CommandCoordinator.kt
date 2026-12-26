@@ -73,6 +73,7 @@ class CommandCoordinator(
      *  by this command lands under the same Scan in the Activity view.
      *  Top-level callers (e.g. HTTP routes) leave this null and the new
      *  job self-roots.
+     * @param isCurrent Whether a refresh of metadata has to load the latest state.
      */
     suspend fun submit(
         command: LibraryCommand,
@@ -81,6 +82,7 @@ class CommandCoordinator(
         trigger: JobTrigger = JobTrigger.AUTO,
         cause: RunCause = if (trigger == JobTrigger.MANUAL) RunCause.USER else RunCause.SYSTEM,
         requestedBy: UserId? = null,
+        isCurrent: Boolean = false,
     ): CommandAcceptance =
         submitLock.withLock {
             val stage = stageFor(command)
@@ -92,7 +94,7 @@ class CommandCoordinator(
 
             val outcome = policyResolver.resolve(command, target, path, stage)
             val now = System.currentTimeMillis()
-            val payload = payloadFor(command)
+            val payload = payloadFor(command, isCurrent)
 
             when (outcome) {
                 is PolicyOutcome.ProceedAsNew -> {
@@ -212,10 +214,13 @@ class CommandCoordinator(
         val requestedBy: UserId?,
     )
 
-    private fun payloadFor(command: LibraryCommand): String? =
+    private fun payloadFor(
+        command: LibraryCommand,
+        isCurrent: Boolean,
+    ): String? =
         when (command) {
             is LibraryCommand.RematchMediaLink -> JobPayload.ManualMatch(command.remoteId).encode()
-            is LibraryCommand.RefreshMetadata -> JobPayload.RefreshMetadata(command.depth).encode()
+            is LibraryCommand.RefreshMetadata -> JobPayload.RefreshMetadata(command.depth, isCurrent = isCurrent).encode()
             is LibraryCommand.RefetchImages -> JobPayload.RefreshMetadata(RefreshDepth.SELF_ONLY, refetchImages = true).encode()
             is LibraryCommand.AddLibraryRoot -> JobPayload.AddLibraryRoot(command.path).encode()
             is LibraryCommand.RemoveLibraryRoot -> JobPayload.RemoveLibraryRoot.encode()

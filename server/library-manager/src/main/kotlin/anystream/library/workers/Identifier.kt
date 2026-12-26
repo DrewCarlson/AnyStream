@@ -41,6 +41,7 @@ import anystream.library.jobs.JobQueue
 import anystream.library.jobs.JobResult
 import anystream.library.jobs.JobRow
 import anystream.library.jobs.JobScope
+import anystream.library.jobs.JobState
 import anystream.library.jobs.JobTrigger
 import anystream.library.jobs.NewJobRow
 import anystream.library.jobs.TargetKind
@@ -59,7 +60,9 @@ import anystream.media.scanner.MediaFileScanner
 import anystream.metadata.core.CoreMetadataService
 import anystream.metadata.core.api.ProviderMatch
 import anystream.metadata.core.api.ProviderQuery
+import anystream.metadata.core.api.QueriedEpisode
 import anystream.models.ContentAccess
+import anystream.models.Directory
 import anystream.models.DirectoryId
 import anystream.models.ItemChangeKind
 import anystream.models.LifecycleState
@@ -87,7 +90,10 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.slf4j.LoggerFactory
 import java.nio.file.FileSystem
+import java.nio.file.Path
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.io.path.nameWithoutExtension
+import kotlin.time.Duration.Companion.hours
 
 /**
  * `IDENTIFY` stage worker. Resolves a [MediaLink] to a metadata row and
@@ -120,6 +126,15 @@ class Identifier(
     private val extrasLock = Mutex()
     private val showLocator = ShowLocator(libraryDao, mediaLinkDao, metadataDao, fs, TvFileNameParser())
     private val nfoMatcher = NfoMatcher(libraryDao, mediaLinkDao, metadataDao, core, fs, showLocator)
+    private val showSearch = ShowSearch(core)
+    private val episodeOrders = EpisodeOrders(libraryDao, metadataDao, showLocator, fs)
+
+    /** Shows that were loaded again lately because an episode is missing. */
+    private val reloads = HashMap<MetadataId, Reload.Running>()
+    private val reloadLock = Mutex()
+
+    /** The runs, shows and folders whose files with the wrong show get the right one. */
+    private val replacedShows = ConcurrentHashMap.newKeySet<Triple<JobId, MetadataId, Path>>()
 
     override val stage: Stage = Stage.IDENTIFY
     override val workerId: String = "identifier-1"
@@ -163,20 +178,15 @@ class Identifier(
                 return matchFailed(link, ProblemCode.WRONG_MEDIA_TYPE, "The selected match has the wrong media type")
             }
             val episode = if (link.mediaKind == MediaKind.TV) {
-                val chosenEpisode = chooseEpisode(link, remote.extras as? RemoteIdExtras.TvShowExtras)
-                if (chosenEpisode == null &&
-                    link.extraType == null
-                ) {
-                    return matchFailed(link, ProblemCode.NEEDS_EPISODE, "Choose a season and episode for this file")
-                }
-                chosenEpisode
+                chooseEpisode(link, remote.extras as? RemoteIdExtras.TvShowExtras)
             } else {
                 null
             }
             val rootRemote = if (link.mediaKind == MediaKind.TV) RemoteId("${remote.provider}:tv:${remote.id}") else remote
-            val resume = JobPayload.Identify(rootRemote, episode, force = true)
+            val isNumberFromName = link.mediaKind == MediaKind.TV && (remote.extras as? RemoteIdExtras.TvShowExtras)?.seasonNumber == null
+            val resume = JobPayload.Identify(rootRemote, episode, force = true, isNumberFromName = isNumberFromName)
             if (metadataDao.findByRemoteId(rootRemote.canonical) != null) {
-                return resumeAfterRefresh(link, resume, rootJobId, scope, trigger)
+                return resumeAfterRefresh(link, resume, null, rootJobId, scope, trigger)
             }
             val target = if (link.mediaKind == MediaKind.TV) {
                 MetadataTarget.Show(MetadataId(rootRemote.canonical))
@@ -212,6 +222,13 @@ class Identifier(
             return keepTitle(link, rootJobId, scope, trigger)
         }
 
+        if (link.isShowChosen && resume?.force != true) {
+            val show = metadataDao.find(checkNotNull(link.rootMetadataId))
+            if (show != null && resume?.rootRemoteId?.canonical != show.remoteId) {
+                return identifyInChosenShow(link, show, rootJobId, scope, trigger)
+            }
+        }
+
         // It can be played with the old title until the new name is looked up.
         if (link.isRenamed && resume?.force != true && link.lifecycleState !in IDENTIFIED_LIFECYCLE_STATES) {
             mediaLinkDao.setLifecycleState(link.id, LifecycleState.MATCHED, link.filePath)
@@ -222,7 +239,7 @@ class Identifier(
         if (resume?.filePath != null && resume.filePath != link.filePath) return WorkerOutcome.Success(JobResult.None)
         val outcome = if (resume != null) {
             // Resume path: a held job just unblocked and carries the resolved id.
-            resumeAfterRefresh(link, resume, rootJobId, scope, trigger)
+            resumeAfterRefresh(link, resume, jobRow.parentJobId, rootJobId, scope, trigger)
         } else {
             identifyByNfo(link, rootJobId, scope, trigger) ?: identifyByName(link, rootJobId, scope, trigger)
         }
@@ -408,6 +425,53 @@ class Identifier(
         return linkByNfo(link, show, episode, replaces = true, rootJobId, scope, trigger)
     }
 
+    /** Whether the user chose a show that didn't have the episode, see [chooseShow]. */
+    private val MediaLink.isShowChosen: Boolean
+        get() = mediaKind == MediaKind.TV && chosenAt != null && rootMetadataId != null && metadataId == null && extraType == null
+
+    /** Like the choice of the user that failed before. */
+    private suspend fun identifyInChosenShow(
+        link: MediaLink,
+        show: Metadata,
+        rootJobId: JobId,
+        scope: JobScope,
+        trigger: JobTrigger,
+    ): WorkerOutcome<JobResult> {
+        val named = chooseEpisode(link, null)
+        val problem = mediaLinkDao.findProblemMessage(link.id, ProblemCode.NEEDS_EPISODE)
+        val chosen = problem?.let { findMissingEpisode(it, show, named) }
+        val episode = chosen ?: named ?: return matchFailed(link, ProblemCode.NEEDS_EPISODE, CHOOSE_EPISODE)
+        // Without the problem, for example when the provider couldn't be reached since, the user can have chosen another number.
+        val isKnown = problem != null
+        val resume = show.remoteId?.let { RemoteId.parse(it) }?.let {
+            JobPayload.Identify(it, episode, force = isKnown, isNumberFromName = chosen == null, uncertain = !isKnown)
+        }
+        return linkEpisodesOrFail(
+            link = link,
+            show = show,
+            file = episode,
+            rootJobId = rootJobId,
+            scope = scope,
+            trigger = trigger,
+            manual = isKnown,
+            uncertain = !isKnown,
+            resume = resume,
+        )
+    }
+
+    /** The episode in the [message] of a problem, null when it is the one that the name of the file tells. */
+    private fun findMissingEpisode(
+        message: String,
+        show: Metadata,
+        named: EpisodeFile?,
+    ): EpisodeFile? {
+        val showId = show.remoteId ?: show.id.value
+        if (named != null && message == formatEpisodeMissingError(showId, named)) return null
+        val (season, episode) = EPISODE_NUMBER.matchEntire(message.removeSuffix(missingEpisodeSuffix(showId)))?.destructured ?: return null
+        val number = episode.toInt()
+        return EpisodeFile(season.toInt(), number, named?.lastEpisodeNumber?.takeIf { named.episodeNumber == number })
+    }
+
     /** @param replaces whether [link] has a title already, which it keeps when [title] doesn't have the [episode]. */
     private suspend fun linkByNfo(
         link: MediaLink,
@@ -417,14 +481,25 @@ class Identifier(
         rootJobId: JobId,
         scope: JobScope,
         trigger: JobTrigger,
+        resume: JobPayload.Identify? = null,
     ): WorkerOutcome<JobResult> {
-        val targets = if (episode == null) listOf(title) else findEpisodes(title, episode)?.episodes
+        val targets = if (episode == null) {
+            listOf(title)
+        } else {
+            findEpisodesByName(link, title, episode, null, rootJobId, scope, trigger).episodes?.episodes
+        }
         if (replaces) {
             val current = listOfNotNull(link.metadataId) + mediaLinkDao.findAdditionalEpisodeIds(link.id)
             if (link.isRenamed && targets == null) return keepTitle(link, rootJobId, scope, trigger)
+            if (targets == null && resume?.uncertain == true) return keepTitle(link, rootJobId, scope, trigger, TitleFit.UNCERTAIN)
             if (targets == null || (!link.isRenamed && targets.map(Metadata::id) == current)) return WorkerOutcome.Success(JobResult.None)
         }
-        if (episode != null) return linkEpisodesOrFail(link, title, episode, rootJobId, scope, trigger)
+        if (episode != null) {
+            val payload = resume ?: title.remoteId?.let { RemoteId.parse(it) }?.let {
+                JobPayload.Identify(it, episode, filePath = link.filePath, replaces = replaces)
+            }
+            return linkEpisodesOrFail(link, title, episode, rootJobId, scope, trigger, resume = payload)
+        }
         return linkAndAnalyze(link, listOf(title.id), title.id, rootJobId, scope, trigger)
     }
 
@@ -484,7 +559,7 @@ class Identifier(
             is WorkerOutcome.Failure -> return search
             is WorkerOutcome.Success -> search.value.firstOrNull()
         }
-        val fit = match?.let { names.fitOf(it.title, it.year, it.otherTitles) } ?: TitleFit.UNCERTAIN
+        val fit = match?.let { names.fitOf(it) } ?: TitleFit.UNCERTAIN
         val uncertain = fit == TitleFit.UNCERTAIN
         if (kept != null) {
             if (kept.isSameAs(match)) return keepTitle(link, rootJobId, scope, trigger, maxOf(fit, kept.fit))
@@ -555,6 +630,11 @@ class Identifier(
                     val foundOther = show.id != kept.title.id || !location.isCertain
                     return keepTitle(link, rootJobId, scope, trigger, kept.fit, foundOther)
                 }
+                val other = if (kept == null) findOtherShow(link, directory, file, location, rootJobId) else null
+                if (other != null) {
+                    val replaced = findFilesToReplace(link, directory, file, location, rootJobId)
+                    return linkToMatch(link, other, episode, uncertain = false, replaced, rootJobId, scope, trigger)
+                }
                 return linkEpisodesOrFail(link, show, episode, rootJobId, scope, trigger, uncertain = !location.isCertain)
             }
 
@@ -564,29 +644,24 @@ class Identifier(
         }
         if (kept?.fit == TitleFit.SAME) return keepTitle(link, rootJobId, scope, trigger, kept.fit)
         val matches = listOfNotNull(folder, parent).mapNotNull { showFolder ->
-            val search = core.search(
-                ProviderQuery(
-                    mediaKind = MediaKind.TV,
-                    text = showFolder.name,
-                    year = showFolder.year,
-                    firstResultOnly = true,
-                ),
-            )
-            when (search) {
+            when (val search = searchShow(showFolder, directory, file, rootJobId)) {
                 is WorkerOutcome.Failure -> return search
                 is WorkerOutcome.Success -> search.value.firstOrNull()?.let { showFolder to it }
             }
         }
-        val exact = matches.filter { (showFolder, found) -> showFolder.isNamed(found.title, found.year, found.otherTitles) }
-        val found = exact.firstOrNull() ?: matches.firstOrNull()
+        val exact = matches.filter { (showFolder, found) ->
+            listOf(ReleaseName(showFolder.name, showFolder.year)).fitOf(found) == TitleFit.SAME
+        }
+        val confirmed = matches.firstOrNull { (_, found) -> found.isConfirmed }
+        val found = confirmed ?: exact.firstOrNull() ?: matches.firstOrNull()
         // A category and an unknown season can have the name of another show.
-        val uncertain = !location.isCertain || exact.size != 1 || found?.first != folder
+        val uncertain = confirmed == null && (!location.isCertain || exact.size != 1 || found?.first != folder)
         val match = found?.second
         // New files stay with the others of a renamed folder.
         val known = kept ?: location.renamedShow?.let { KeptTitle(it, names.fitOfKept(it)) }
         if (known != null) {
             val isSame = known.isSameAs(match)
-            val fit = if (match == null || uncertain) TitleFit.UNCERTAIN else names.fitOf(match.title, match.year, match.otherTitles)
+            val fit = if (match == null || uncertain) TitleFit.UNCERTAIN else names.fitOf(match)
             if (isSame || fit <= known.fit) {
                 val knownFit = if (isSame) maxOf(fit, known.fit) else known.fit
                 val foundOther = match != null && !isSame
@@ -596,9 +671,85 @@ class Identifier(
             }
         }
         if (match == null) return unmatched(link)
+        return linkToMatch(link, match, episode, uncertain, replaced = emptyList(), rootJobId, scope, trigger)
+    }
+
+    private suspend fun searchShow(
+        folder: ShowFolder,
+        directory: Directory,
+        file: Path,
+        rootJobId: JobId,
+    ): WorkerOutcome<List<ProviderMatch>> =
+        showSearch.find(folder, rootJobId) {
+            showLocator.findEpisodeNames(directory, file).map { (_, name) ->
+                QueriedEpisode(name.episode.seasonNumber, name.episode.episodeNumber, name.title)
+            }
+        }
+
+    /** Another show of this name that has the titles of the files, when the one they are linked to contradicts them. */
+    private suspend fun findOtherShow(
+        link: MediaLink,
+        directory: Directory,
+        file: Path,
+        location: ShowLocation.Linked,
+        rootJobId: JobId,
+    ): ProviderMatch? {
+        val folder = location.folder?.takeUnless { location.isChosen } ?: return null
+        if (!episodeOrders.isShowContradicted(link, location.show.id)) return null
+        val search = searchShow(folder, directory, file, rootJobId) as? WorkerOutcome.Success ?: return null
+        return search.value.firstOrNull()?.takeIf { it.isConfirmed && it.remoteId.canonical != location.show.remoteId }
+    }
+
+    /** The other files that were linked to the wrong show, only for the first file of a run that notices it. */
+    private suspend fun findFilesToReplace(
+        link: MediaLink,
+        directory: Directory,
+        file: Path,
+        location: ShowLocation.Linked,
+        rootJobId: JobId,
+    ): List<Pair<MediaLink, EpisodeFile>> {
+        val showId = location.show.id
+        val folder = location.folder?.path ?: return emptyList()
+        if (replacedShows.size >= MAX_REPLACED_SHOWS) replacedShows.clear()
+        if (!replacedShows.add(Triple(rootJobId, showId, folder))) return emptyList()
+        return showLocator
+            .findEpisodeNames(directory, file)
+            .filter { (other, _) ->
+                other.id != link.id && other.metadataId != null && other.rootMetadataId == showId &&
+                    other.chosenAt == null && other.renamedAt == null
+            }.map { (other, name) -> other to (nfoMatcher.findEpisode(fs.getPath(name.path)) ?: name.episode) }
+    }
+
+    /**
+     * Links [link] to the show that was found, which is loaded first when it is new.
+     *
+     * @param replaced files that get this show too. Those without an episode in it keep their title with a notice.
+     */
+    private suspend fun linkToMatch(
+        link: MediaLink,
+        match: ProviderMatch,
+        episode: EpisodeFile,
+        uncertain: Boolean,
+        replaced: List<Pair<MediaLink, EpisodeFile>>,
+        rootJobId: JobId,
+        scope: JobScope,
+        trigger: JobTrigger,
+    ): WorkerOutcome<JobResult> {
+        suspend fun replaceOthers(refreshJob: JobId?) =
+            replaced.forEach { (other, otherEpisode) ->
+                val payload = JobPayload.Identify(
+                    rootRemoteId = match.remoteId,
+                    episode = otherEpisode,
+                    uncertain = true,
+                    filePath = other.filePath,
+                    replaces = true,
+                )
+                reEnqueueWithParent(other, refreshJob, payload, rootJobId, scope, trigger)
+            }
 
         val existingShow = metadataDao.findByRemoteId(match.remoteId.canonical)
         if (existingShow != null) {
+            replaceOthers(refreshJob = null)
             return linkEpisodesOrFail(link, existingShow, episode, rootJobId, scope, trigger, uncertain = uncertain)
         }
 
@@ -616,11 +767,12 @@ class Identifier(
         reEnqueueWithParent(
             link = link,
             parentJobId = refreshJob,
-            payload = JobPayload.Identify(match.remoteId, episode, uncertain = uncertain, filePath = filePath),
+            payload = JobPayload.Identify(match.remoteId, episode, uncertain = uncertain, filePath = link.filePath),
             rootJobId = rootJobId,
             scope = scope,
             trigger = trigger,
         )
+        replaceOthers(refreshJob)
         return WorkerOutcome.Success(JobResult.None)
     }
 
@@ -732,12 +884,46 @@ class Identifier(
         trigger: JobTrigger,
         manual: Boolean = false,
         uncertain: Boolean = false,
+        resume: JobPayload.Identify? = null,
+        refresh: JobId? = null,
     ): WorkerOutcome<JobResult> {
-        val found = findEpisodes(show, file) ?: return matchFailed(
-            link,
-            ProblemCode.NEEDS_EPISODE,
-            formatEpisodeMissingError(show.remoteId ?: show.id.value, file),
-        )
+        val isByName = !manual || resume?.isNumberFromName == true
+        val remoteId = show.remoteId?.let { RemoteId.parse(it) }
+
+        suspend fun findName(loadedBy: JobId?): EpisodesByName =
+            if (isByName) {
+                findEpisodesByName(link, show, file, loadedBy, rootJobId, scope, trigger)
+            } else {
+                EpisodesByName(findEpisodes(show, file))
+            }
+
+        var name = findName(refresh)
+        if (name.episodes?.canBeOutdated != false && resume?.isReloaded != true && remoteId != null) {
+            when (val state = reload(show, rootJobId, scope, trigger)) {
+                is Reload.Running -> {
+                    val payload = resume ?: JobPayload.Identify(remoteId, file, uncertain = uncertain, filePath = link.filePath)
+                    // Loading it can fail, after which only the file knows the choice.
+                    if (manual && isByName) markFailed(chooseShow(link, show))
+                    reEnqueueWithParent(link, state.jobId, payload.copy(isReloaded = true), rootJobId, scope, trigger)
+                    return WorkerOutcome.Success(JobResult.None)
+                }
+
+                is Reload.Finished -> {
+                    name = findName(state.jobId)
+                }
+
+                is Reload.Failed -> {
+                    if (name.episodes == null && !manual) return WorkerOutcome.Failure.ProviderFailure(show.providerId.orEmpty())
+                }
+
+                null -> {
+                    Unit
+                }
+            }
+        }
+        // The user would believe that it is the right one.
+        val found = name.episodes?.takeIf { !manual || !it.isByTitle || it.isCertain || it.hasSameTitle }
+            ?: return missingEpisode(link, show, formatEpisodeMissingError(show.remoteId ?: show.id.value, file), manual)
         return linkAndAnalyze(
             link,
             targetIds = found.episodes.map(Metadata::id),
@@ -746,9 +932,118 @@ class Identifier(
             scope = scope,
             trigger = trigger,
             manual = manual,
-            uncertain = uncertain || !found.isCertain,
+            uncertain = (uncertain && !name.isShowConfirmed) || !found.isCertain,
         )
     }
+
+    /** Replaces the old title of [link] with a show that the user chose, so that the next attempt looks for the episode in it too. */
+    private suspend fun chooseShow(
+        link: MediaLink,
+        show: Metadata,
+    ): MediaLink {
+        mediaLinkDao.updateMetadataIds(MediaLinkMetadataUpdate(link.id, rootMetadataId = show.id, isChosen = true))
+        return mediaLinkDao.findById(link.id) ?: link
+    }
+
+    private suspend fun missingEpisode(
+        link: MediaLink,
+        show: Metadata,
+        reason: String,
+        manual: Boolean,
+    ): WorkerOutcome.Failure = matchFailed(if (manual) chooseShow(link, show) else link, ProblemCode.NEEDS_EPISODE, reason)
+
+    private class EpisodesByName(
+        val episodes: FoundEpisodes?,
+        val isShowConfirmed: Boolean = false,
+    )
+
+    /** @param refresh the job that loaded [show] for this file. */
+    private suspend fun findEpisodesByName(
+        link: MediaLink,
+        show: Metadata,
+        file: EpisodeFile,
+        refresh: JobId?,
+        rootJobId: JobId,
+        scope: JobScope,
+        trigger: JobTrigger,
+    ): EpisodesByName {
+        // The numbers of an NFO file are those of the database.
+        val isFromNfo = link.filePath?.let { nfoMatcher.findEpisode(fs.getPath(it)) } != null
+        val ordered = if (isFromNfo) null else episodeOrders.find(link, show.id, file, refresh)
+        ordered?.let { correctEpisodes(it.toCorrect, show, rootJobId, scope, trigger) }
+        return EpisodesByName(ordered?.episodes ?: findEpisodes(show, file), ordered?.isShowConfirmed == true)
+    }
+
+    /** Files that got an episode by their numbers, before the others showed that this show has a different order. */
+    private suspend fun correctEpisodes(
+        files: List<Pair<MediaLink, EpisodeFile>>,
+        show: Metadata,
+        rootJobId: JobId,
+        scope: JobScope,
+        trigger: JobTrigger,
+    ) {
+        val remoteId = show.remoteId?.let { RemoteId.parse(it) } ?: return
+        for ((link, episode) in files) {
+            // Its NFO file has the right number.
+            if (nfoMatcher.findEpisode(fs.getPath(link.filePath ?: continue)) != null) continue
+            val payload = JobPayload.Identify(remoteId, episode, filePath = link.filePath, replaces = true)
+            submit(Stage.IDENTIFY, link, rootJobId, scope, trigger, payload)
+        }
+    }
+
+    private sealed interface Reload {
+        val jobId: JobId
+
+        /** @property revision of the show before. */
+        data class Running(
+            override val jobId: JobId,
+            val startedAt: Long,
+            val revision: Int?,
+        ) : Reload
+
+        data class Finished(
+            override val jobId: JobId,
+        ) : Reload
+
+        data class Failed(
+            override val jobId: JobId,
+        ) : Reload
+    }
+
+    /**
+     * Loads [show] again in case the provider has newer episodes, but only once an hour however many files need it.
+     * Null when it can't be loaded.
+     */
+    private suspend fun reload(
+        show: Metadata,
+        rootJobId: JobId,
+        scope: JobScope,
+        trigger: JobTrigger,
+    ): Reload? =
+        reloadLock.withLock {
+            val now = System.currentTimeMillis()
+            reloads.values.removeIf { now - it.startedAt >= RELOAD_INTERVAL }
+            val revision = metadataDao.find(show.id)?.metadataRevision
+            val last = reloads[show.id]
+            if (last != null) {
+                when (queue.get(last.jobId)?.state) {
+                    JobState.PENDING, JobState.RUNNING -> return@withLock last
+
+                    JobState.FAILED -> return@withLock Reload.Failed(last.jobId)
+
+                    JobState.DONE -> return@withLock Reload.Finished(last.jobId)
+
+                    JobState.CANCELLED -> Unit
+
+                    // Its run is over, which can also have been cancelled.
+                    null -> if (revision != last.revision) return@withLock Reload.Finished(last.jobId)
+                }
+            }
+            val command = LibraryCommand.RefreshMetadata(MetadataTarget.Show(show.id), RefreshDepth.SELF_AND_DESCENDANTS)
+            enqueueRefresh(command, rootJobId, scope, trigger, isCurrent = true)
+                ?.let { Reload.Running(it, now, revision) }
+                ?.also { reloads[show.id] = it }
+        }
 
     private suspend fun findEpisodes(
         show: Metadata,
@@ -766,6 +1061,7 @@ class Identifier(
     private suspend fun resumeAfterRefresh(
         link: MediaLink,
         resume: JobPayload.Identify,
+        refresh: JobId?,
         rootJobId: JobId,
         scope: JobScope,
         trigger: JobTrigger,
@@ -778,9 +1074,23 @@ class Identifier(
             return matchFailed(link, ProblemCode.INTERNAL, "metadata ${resume.rootRemoteId} still missing after refresh")
         }
         val episode = resume.episode
-        if (resume.replaces) return linkByNfo(link, rootRecord, episode, replaces = true, rootJobId, scope, trigger)
+        if (resume.replaces) return linkByNfo(link, rootRecord, episode, replaces = true, rootJobId, scope, trigger, resume)
         if (episode != null) {
-            return linkEpisodesOrFail(link, rootRecord, episode, rootJobId, scope, trigger, resume.force, resume.uncertain)
+            return linkEpisodesOrFail(
+                link = link,
+                show = rootRecord,
+                file = episode,
+                rootJobId = rootJobId,
+                scope = scope,
+                trigger = trigger,
+                manual = resume.force,
+                uncertain = resume.uncertain,
+                resume = resume,
+                refresh = refresh,
+            )
+        }
+        if (link.mediaKind == MediaKind.TV && link.extraType == null) {
+            return missingEpisode(link, rootRecord, CHOOSE_EPISODE, manual = resume.force)
         }
         if (link.extraType != null && !isMovie(link, rootRecord)) {
             return extrasLock.withLock { linkExtra(link, rootRecord.id, rootJobId, scope, trigger, manual = true) }
@@ -824,8 +1134,16 @@ class Identifier(
         rootJobId: JobId,
         scope: JobScope,
         trigger: JobTrigger,
-    ): JobId? =
-        when (val acceptance = coordinator.submit(command, rootJobId = rootJobId, scopeOverride = scope, trigger = trigger)) {
+        isCurrent: Boolean = false,
+    ): JobId? {
+        val acceptance = coordinator.submit(
+            command = command,
+            rootJobId = rootJobId,
+            scopeOverride = scope,
+            trigger = trigger,
+            isCurrent = isCurrent,
+        )
+        return when (acceptance) {
             is CommandAcceptance.Accepted -> {
                 acceptance.jobId
             }
@@ -843,10 +1161,11 @@ class Identifier(
                 null
             }
         }
+    }
 
     private suspend fun reEnqueueWithParent(
         link: MediaLink,
-        parentJobId: JobId,
+        parentJobId: JobId?,
         payload: JobPayload.Identify,
         rootJobId: JobId,
         scope: JobScope,
@@ -945,6 +1264,7 @@ class Identifier(
         rootJobId: JobId,
         scope: JobScope,
         trigger: JobTrigger,
+        payload: JobPayload? = null,
     ) {
         queue.submit(
             NewJobRow(
@@ -955,6 +1275,7 @@ class Identifier(
                 libraryId = scope.libraryId,
                 directoryId = scope.directoryId,
                 trigger = trigger,
+                payload = payload?.encode(),
                 rootJobId = rootJobId,
                 nextAttemptAt = System.currentTimeMillis(),
             ),
@@ -1034,6 +1355,10 @@ class Identifier(
 
     private companion object {
         const val UNCERTAIN_TARGET = "match"
+        const val CHOOSE_EPISODE = "Choose a season and episode for this file"
+        const val MAX_REPLACED_SHOWS = 1000
+        val EPISODE_NUMBER = Regex("""S(\d+)E(\d+)""")
+        val RELOAD_INTERVAL = 1.hours.inWholeMilliseconds
 
         /** Lifecycle states that mean a successful match is already persisted. */
         val IDENTIFIED_LIFECYCLE_STATES: Set<String> = setOf(
