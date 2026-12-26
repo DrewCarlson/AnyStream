@@ -78,7 +78,8 @@ They must never run a script. Three things prevent that, keep all of them:
 - `EpubFile.readResource` only returns chapters, styles, pictures and fonts.
 
 The web client asks the frame twice a second for its position, as not all browsers tell a page about events in a frame
-without scripts.
+without scripts. `EpubFrame.hasEvents` is false in those. The reader then takes the focus back from the frame to get the keys,
+and swipes don't turn the pages.
 
 The apps show the same addresses in a web view of the system, which also never runs a script and has no access to files.
 So `EpubPages` can't look into a chapter, and does everything from outside:

@@ -28,16 +28,26 @@ import androidx.compose.ui.viewinterop.UIKitInteropProperties
 import androidx.compose.ui.viewinterop.UIKitView
 import anystream.presentation.books.EpubPages
 import anystream.presentation.books.EpubView
+import kotlinx.cinterop.BetaInteropApi
+import kotlinx.cinterop.ObjCAction
 import kotlinx.cinterop.ObjCSignatureOverride
 import kotlinx.cinterop.useContents
 import platform.CoreGraphics.CGPointMake
 import platform.CoreGraphics.CGRectMake
 import platform.Foundation.NSError
 import platform.Foundation.NSHTTPURLResponse
+import platform.Foundation.NSSelectorFromString
 import platform.Foundation.NSURL
 import platform.Foundation.NSURLErrorCancelled
 import platform.Foundation.NSURLRequest
+import platform.UIKit.UIAccessibilityIsReduceMotionEnabled
 import platform.UIKit.UIColor
+import platform.UIKit.UIGestureRecognizer
+import platform.UIKit.UIGestureRecognizerDelegateProtocol
+import platform.UIKit.UISwipeGestureRecognizer
+import platform.UIKit.UISwipeGestureRecognizerDirectionLeft
+import platform.UIKit.UISwipeGestureRecognizerDirectionRight
+import platform.UIKit.UIView
 import platform.WebKit.WKNavigation
 import platform.WebKit.WKNavigationAction
 import platform.WebKit.WKNavigationActionPolicy
@@ -86,6 +96,9 @@ private class ChapterWebView(
 ) : EpubView {
     /** The view doesn't keep it. */
     private val delegate = ChapterDelegate(pages)
+
+    /** The recognizers don't keep it either. */
+    private val swipes = SwipeTarget(pages)
     val webView = WKWebView(
         frame = CGRectMake(0.0, 0.0, 0.0, 0.0),
         configuration = WKWebViewConfiguration().apply {
@@ -95,6 +108,7 @@ private class ChapterWebView(
     ).apply {
         navigationDelegate = delegate
         allowsLinkPreview = false
+        swipes.addTo(this)
     }
 
     override val fullHeight: Int get() = webView.scrollView.contentSize.useContents { height.toInt() }
@@ -103,10 +117,45 @@ private class ChapterWebView(
         get() = webView.scrollView.contentOffset.useContents { y.toInt() }
         set(value) = webView.scrollView.setContentOffset(CGPointMake(0.0, value.toDouble()), animated = false)
 
+    override fun slideTo(offset: Int) =
+        webView.scrollView.setContentOffset(CGPointMake(0.0, offset.toDouble()), animated = !UIAccessibilityIsReduceMotionEnabled())
+
     override fun load(url: String) {
         val address = NSURL.URLWithString(url) ?: return
         delegate.requested = webView.loadRequest(NSURLRequest.requestWithURL(address))
     }
+}
+
+@OptIn(BetaInteropApi::class)
+private class SwipeTarget(
+    private val pages: EpubPages,
+) : NSObject(),
+    UIGestureRecognizerDelegateProtocol {
+    fun addTo(view: UIView) {
+        fun add(
+            direction: ULong,
+            action: String,
+        ) = view.addGestureRecognizer(
+            UISwipeGestureRecognizer(target = this, action = NSSelectorFromString(action)).also {
+                it.direction = direction
+                it.delegate = this
+            },
+        )
+        add(UISwipeGestureRecognizerDirectionLeft, "turnForward")
+        add(UISwipeGestureRecognizerDirectionRight, "turnBack")
+    }
+
+    @ObjCAction
+    fun turnForward() = pages.turn(isForward = true)
+
+    @ObjCAction
+    fun turnBack() = pages.turn(isForward = false)
+
+    /** The view scrolls with one of its own. */
+    override fun gestureRecognizer(
+        gestureRecognizer: UIGestureRecognizer,
+        shouldRecognizeSimultaneouslyWithGestureRecognizer: UIGestureRecognizer,
+    ): Boolean = true
 }
 
 private class ChapterDelegate(

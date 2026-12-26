@@ -23,14 +23,22 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import anystream.presentation.books.ReadingPosition
 import io.ktor.http.decodeURLPart
+import kotlinx.browser.window
 import org.w3c.dom.Document
 import org.w3c.dom.Element
 import org.w3c.dom.HTMLIFrameElement
 import org.w3c.dom.asList
+import org.w3c.dom.events.Event
+import org.w3c.dom.events.KeyboardEvent
 import org.w3c.dom.url.URL
+import kotlin.js.json
 
 private const val XHTML = "http://www.w3.org/1999/xhtml"
 private const val XLINK = "http://www.w3.org/1999/xlink"
+private const val CHECK_EVENT = "anystream-check"
+
+/** The last lines are still there on the next page. */
+private const val PAGE_SHARE = 0.9
 private const val STYLE_ID = "anystream-reader"
 
 /** Shows the chapters at the addresses [urls] in a frame, which has the same origin but can't run scripts. */
@@ -64,6 +72,14 @@ internal class EpubFrame(
     private var requested: String? = null
     private var isLoaded = false
 
+    /** Called for what happens in the frame, where the events don't reach this page. */
+    var onKey: (KeyboardEvent) -> Unit = {}
+    var onSwipe: (isForward: Boolean) -> Unit = {}
+
+    /** Some browsers never call listeners in a frame without scripts. */
+    var hasEvents = true
+        private set
+
     fun attach(element: HTMLIFrameElement) {
         frame = element
         element.onload = {
@@ -83,10 +99,11 @@ internal class EpubFrame(
     fun open(
         chapter: Int,
         anchor: String? = null,
+        part: Float = 0f,
     ) {
         val url = urls.getOrNull(chapter) ?: return
         val location = frame?.contentWindow?.location ?: return
-        target = Target(0f, anchor)
+        target = Target(part, anchor)
         val document = document()
         if (isLoaded && document != null && chapterOf(document) == chapter) return scrollToTarget(document)
         isLoaded = false
@@ -94,6 +111,33 @@ internal class EpubFrame(
         this.chapter = chapter
         requested = URL(url).href
         location.replace(url)
+    }
+
+    /**
+     * Moves by what is visible, and on to the next or previous chapter at the end of one.
+     *
+     * @param staysInChapter while a key is held.
+     */
+    fun turn(
+        isForward: Boolean,
+        staysInChapter: Boolean = false,
+    ) {
+        val document = document()?.takeIf { isLoaded } ?: return
+        val element = document.scrollingElement ?: return
+        val hidden = element.scrollHeight - element.clientHeight
+        val isAtEdge = if (isForward) element.scrollTop >= hidden - 2 else element.scrollTop <= 2
+        when {
+            !isAtEdge -> scrollBy(element.clientHeight * if (isForward) PAGE_SHARE else -PAGE_SHARE)
+            staysInChapter -> Unit
+            isForward -> open(chapter + 1)
+            else -> open(chapter - 1, part = 1f)
+        }
+    }
+
+    /** @param distance in pixels, downwards. */
+    fun scrollBy(distance: Double) {
+        val behavior = if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) "auto" else "smooth"
+        document()?.scrollingElement?.asDynamic()?.scrollBy(json("top" to distance, "behavior" to behavior))
     }
 
     fun setStyle(css: String) {
@@ -123,6 +167,16 @@ internal class EpubFrame(
         applyStyle(document)
         removeOtherLinks(document)
         scrollToTarget(document)
+        listen(document)
+    }
+
+    private fun listen(document: Document) {
+        hasEvents = false
+        document.addEventListener(CHECK_EVENT, { hasEvents = true })
+        document.dispatchEvent(Event(CHECK_EVENT))
+        // Events of the frame have other classes than those of this page.
+        document.addEventListener("keydown", { onKey(it.unsafeCast<KeyboardEvent>()) })
+        document.onSwipe { onSwipe(it) }
     }
 
     /** Of another site it isn't available. */
@@ -170,12 +224,12 @@ private val Document.isEmpty: Boolean
 /** From 0 to 1. A chapter that is completely visible is read. */
 private var Document.scrolledPart: Float
     get() {
-        val element = asDynamic().scrollingElement?.unsafeCast<Element>() ?: return 1f
+        val element = scrollingElement ?: return 1f
         val hidden = element.scrollHeight - element.clientHeight
         return if (hidden <= 0) 1f else (element.scrollTop / hidden).toFloat().coerceIn(0f, 1f)
     }
     set(value) {
-        val element = asDynamic().scrollingElement?.unsafeCast<Element>() ?: return
+        val element = scrollingElement ?: return
         element.scrollTop = value.toDouble() * (element.scrollHeight - element.clientHeight)
     }
 

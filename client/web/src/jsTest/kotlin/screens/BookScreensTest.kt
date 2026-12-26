@@ -158,6 +158,20 @@ class BookScreensTest {
         }
 
     @Test
+    fun theKeysAlsoWorkInTheTextOfAChapter() =
+        runTest {
+            renderEpub()
+            waitUntil { positions.isNotEmpty() }
+            press("ArrowRight")
+            waitUntil { positions.last().position == 1 }
+            val text = (root.querySelector("iframe") as HTMLIFrameElement).contentDocument!!
+            text.dispatchEvent(KeyboardEvent("keydown", KeyboardEventInit(key = "ArrowRight", repeat = true)))
+            text.dispatchEvent(KeyboardEvent("keydown", KeyboardEventInit(key = " ", shiftKey = true)))
+            waitUntil { positions.last().position == 0 }
+            assertEquals("Chapter 1 of 3", place())
+        }
+
+    @Test
     fun aBookWithoutAnAuthorShowsItsSeriesInstead() =
         runTest {
             render { BookCard(book.copy(author = null), rememberContextMenuState()) }

@@ -17,10 +17,14 @@
  */
 package anystream.ui.books
 
+import android.animation.Animator
+import android.animation.ObjectAnimator
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
+import android.view.GestureDetector
+import android.view.MotionEvent
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -42,6 +46,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import anystream.presentation.books.EpubPages
 import anystream.presentation.books.EpubView
 import anystream.ui.util.isTelevision
+import kotlin.math.abs
 
 @Composable
 internal actual fun epubContent(): EpubContent? {
@@ -79,7 +84,7 @@ private fun ChapterView(
     }
 }
 
-@SuppressLint("ViewConstructor")
+@SuppressLint("ViewConstructor", "ClickableViewAccessibility")
 private class ChapterWebView(
     context: Context,
     pages: EpubPages,
@@ -90,7 +95,30 @@ private class ChapterWebView(
     override val visibleHeight: Int get() = height
     override var scrollOffset: Int
         get() = scrollY
-        set(value) = scrollTo(0, value)
+        set(value) {
+            slide?.cancel()
+            scrollTo(0, value)
+        }
+    private var slide: Animator? = null
+    private val minSwipe = 48 * resources.displayMetrics.density
+    private val swipes = GestureDetector(
+        context,
+        object : GestureDetector.SimpleOnGestureListener() {
+            override fun onFling(
+                start: MotionEvent?,
+                end: MotionEvent,
+                velocityX: Float,
+                velocityY: Float,
+            ): Boolean {
+                val distance = end.x - (start ?: return false).x
+                val isSwipe = abs(distance) > minSwipe && abs(distance) > 2 * abs(end.y - start.y) && distance * velocityX > 0
+                // Wide pictures and tables are moved instead.
+                if (!isSwipe || end.pointerCount > 1 || canScrollHorizontally(if (distance < 0) 1 else -1)) return false
+                pages.turn(isForward = distance < 0)
+                return true
+            }
+        },
+    )
 
     init {
         settings.javaScriptEnabled = false
@@ -101,6 +129,20 @@ private class ChapterWebView(
     }
 
     override fun load(url: String) = loadUrl(url)
+
+    override fun slideTo(offset: Int) {
+        slide?.cancel()
+        // Takes no time when the user has turned off animations.
+        slide = ObjectAnimator.ofInt(this, "scrollY", offset).apply { start() }
+    }
+
+    override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (event.actionMasked == MotionEvent.ACTION_DOWN) slide?.cancel()
+        // The view would go on scrolling a little.
+        val isUsed = swipes.onTouchEvent(event)
+        if (isUsed && event.actionMasked == MotionEvent.ACTION_UP) event.action = MotionEvent.ACTION_CANCEL
+        return super.onTouchEvent(event)
+    }
 }
 
 private class ChapterClient(

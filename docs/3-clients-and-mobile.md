@@ -48,15 +48,20 @@ If a button is focused, `Space` presses it instead. In the small player, the key
 Open books and comics with **Read**. They continue where you stopped, even if that was on another device.
 
 - **EPUB** books show one chapter at a time. The browser remembers your text size and colors, and you can jump to a
-  chapter from the table of contents. Links to websites don't work, and books can't run scripts or load anything else.
+  chapter from the table of contents. The left and right arrow keys, `Page Up` and `Page Down`, and the space bar move by
+  one page and on to the next chapter, `Home` and `End` go to the start and end of the chapter, and `+` and `-` change the
+  text size. Links to websites don't work, and books can't run scripts or load anything else.
 - **Comics** show one page at a time. Turn pages with the arrow keys, `Page Up` and `Page Down`, the space bar, or by
-  clicking the edges of the page. **Read right to left** changes the direction for manga and is remembered for each
+  clicking the edges of the page or swiping. **Read right to left** changes the direction for manga and is remembered for each
   comic. **Fit to width** makes tall pages larger.
 - **PDF** files open in the browser's viewer, which doesn't tell AnyStream what page you're on. To continue there later, enter
   the page number at the top before you close the book.
 
+`Esc` closes the book, except while you're using the browser's PDF viewer.
+
 The apps have the same comic reader, where you can zoom by pinching or double-tapping. On phones and tablets, they can
-also read EPUB files, with the same table of contents, text sizes, and colors. Links to websites open in the browser
+also read EPUB files, with the same table of contents, text sizes, and colors. Swipe to the left or right to move by one
+page. Links to websites open in the browser
 there. PDF files, and EPUB files on a TV or in the desktop app, open in the browser or another app, so AnyStream doesn't
 know where you stopped. **Open in another app** is also in the EPUB reader's menu. The address of an open book works
 without a login for a day, so don't share it.

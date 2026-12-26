@@ -54,6 +54,10 @@ private class FakeView : EpubView {
     override val visibleHeight = 100
     override var scrollOffset = 0
 
+    override fun slideTo(offset: Int) {
+        scrollOffset = offset
+    }
+
     override fun load(url: String) {
         loaded += url
     }
@@ -84,6 +88,37 @@ private fun TestScope.finishLoading(
 
 class EpubPagesTest :
     FunSpec({
+        test("pages are turned from one chapter to the next and back to its end") {
+            runTest {
+                val view = FakeView()
+                val pages = EpubPages(opened, ReadingPosition(0, 0f))
+                pages.turn(isForward = true)
+                show(pages, view)
+                pages.turn(isForward = false)
+                pages.chapter shouldBe 0
+                pages.turn(isForward = true)
+                view.scrollOffset shouldBe 90
+                view.scrollOffset = 960
+                pages.turn(isForward = true)
+                view.scrollOffset shouldBe 1_000
+                pages.chapter shouldBe 0
+                pages.turn(isForward = true)
+                pages.chapter shouldBe 1
+                finishLoading(pages, view)
+                view.scrollOffset shouldBe 0
+                pages.turn(isForward = false)
+                pages.chapter shouldBe 0
+                finishLoading(pages, view)
+                view.scrollOffset shouldBe 1_000
+
+                pages.open(2)
+                finishLoading(pages, view, height = 80)
+                pages.turn(isForward = true)
+                pages.chapter shouldBe 2
+                pages.isShown shouldBe true
+            }
+        }
+
         test("a chapter continues where the user was") {
             runTest {
                 val view = FakeView()

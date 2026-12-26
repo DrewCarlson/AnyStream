@@ -40,6 +40,12 @@ import kotlin.time.Duration.Companion.seconds
 private val POSITION_INTERVAL = 500.milliseconds
 private val LAYOUT_INTERVAL = 100.milliseconds
 private val LAYOUT_TIMEOUT = 2.seconds
+
+/** The last lines are still there on the next page. */
+private const val PAGE_SHARE = 0.9f
+
+/** The sizes of a view are rounded. */
+private const val EDGE_SHARE = 0.01f
 private val OUTSIDE_SCHEMES = setOf("http", "https", "mailto")
 
 /** The web view of an app. Nothing in it runs scripts, so only its sizes, in any unit, tell the position. */
@@ -48,6 +54,9 @@ interface EpubView {
     val fullHeight: Int
     val visibleHeight: Int
     var scrollOffset: Int
+
+    /** Like a change of [scrollOffset], but it can be seen. */
+    fun slideTo(offset: Int)
 
     fun load(url: String)
 }
@@ -82,6 +91,7 @@ class EpubPages(
     private val decodedPaths = paths.map { it.decoded() }
     private var place = Place(paths.getOrNull(start.position) ?: paths.firstOrNull().orEmpty(), start.part)
     private val returns = mutableStateListOf<Place>()
+    private var view: EpubView? = null
 
     var style by mutableStateOf(style)
         private set
@@ -110,9 +120,28 @@ class EpubPages(
         chapter: Int,
         anchor: String? = null,
     ) {
-        val path = paths.getOrNull(chapter) ?: return
+        open(Place(paths.getOrNull(chapter) ?: return, anchor = anchor))
+    }
+
+    private fun open(place: Place) {
         returns.clear()
-        show(Place(path, anchor = anchor))
+        show(place)
+    }
+
+    /** Moves by what is visible, and on to the next or previous chapter at the end of one. */
+    fun turn(isForward: Boolean) {
+        val view = view?.takeIf { isShown && it.fullHeight > 0 && it.visibleHeight > 0 } ?: return
+        val end = (view.fullHeight - view.visibleHeight).coerceAtLeast(0)
+        val edge = (view.visibleHeight * EDGE_SHARE).roundToInt()
+        val isAtEdge = if (isForward) view.scrollOffset >= end - edge else view.scrollOffset <= edge
+        if (!isAtEdge) {
+            val step = (view.visibleHeight * PAGE_SHARE).roundToInt()
+            return view.slideTo((view.scrollOffset + if (isForward) step else -step).coerceIn(0, end))
+        }
+        // Notes can be pages of their own, which nothing follows.
+        val current = chapterOf(place.path) ?: return
+        val next = if (isForward) current + 1 else current - 1
+        open(Place(paths.getOrNull(next) ?: return, part = if (isForward) 0f else 1f))
     }
 
     /** Goes back to where the last link was. */
@@ -174,7 +203,8 @@ class EpubPages(
     fun onProcessGone() = if (isShown) reload() else onFailed()
 
     /** Shows what is asked for in [view] and follows its position, until it is cancelled. */
-    suspend fun showIn(view: EpubView): Nothing =
+    suspend fun showIn(view: EpubView): Nothing {
+        this.view = view
         requests.collectLatest { request ->
             if (hasFailed) return@collectLatest
             val anchor = request.place.anchor
@@ -187,6 +217,7 @@ class EpubPages(
                 if (isShown) view.scrolledPart?.let(::onScrolled)
             }
         }
+    }
 
     private fun onScrolled(part: Float) {
         place = Place(place.path, part)

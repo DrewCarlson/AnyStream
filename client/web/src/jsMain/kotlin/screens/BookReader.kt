@@ -30,6 +30,7 @@ import anystream.models.api.ReaderTheme
 import anystream.presentation.books.BookReaderScreenModel
 import anystream.presentation.books.ReadingPosition
 import anystream.util.EpubFrame
+import anystream.util.onSwipe
 import app.softwork.routingcompose.Router
 import kotlinx.browser.document
 import kotlinx.browser.window
@@ -41,11 +42,15 @@ import org.jetbrains.compose.web.attributes.disabled
 import org.jetbrains.compose.web.attributes.target
 import org.jetbrains.compose.web.dom.*
 import org.w3c.dom.Element
+import org.w3c.dom.HTMLElement
 import org.w3c.dom.Image
 import org.w3c.dom.events.Event
 import org.w3c.dom.events.KeyboardEvent
 
 private const val POSITION_INTERVAL_MS = 500L
+
+/** For the arrow keys, in pixels. */
+private const val LINE_DISTANCE = 80.0
 
 /** Pages that are loaded before they are needed. */
 private const val PRELOADED_PAGES = 3
@@ -81,21 +86,30 @@ private fun BookReader(model: BookReaderScreenModel.Loaded) {
     }
 }
 
+/** @param isInHistory whether one step back in the history leaves the book. */
+@Composable
+private fun closeBookAction(
+    model: BookReaderScreenModel.Loaded,
+    isInHistory: () -> Boolean = { true },
+): () -> Unit {
+    val router = Router.current
+    return {
+        if (isInHistory() && window.history.length > 1) {
+            window.history.back()
+        } else {
+            router.navigate("/book/${model.opened.book.id}", replace = true)
+        }
+    }
+}
+
 @Composable
 private fun ReaderBar(
     model: BookReaderScreenModel.Loaded,
-    isInHistory: () -> Boolean = { true },
+    onClose: () -> Unit,
     controls: @Composable () -> Unit,
 ) {
-    val router = Router.current
     Header({ classes("as-reader-bar") }) {
-        IconButton("bi-chevron-left", "Close book", tooltipPlacement = "bottom") {
-            if (isInHistory() && window.history.length > 1) {
-                window.history.back()
-            } else {
-                router.navigate("/book/${model.opened.book.id}", replace = true)
-            }
-        }
+        IconButton("bi-chevron-left", "Close book", tooltipPlacement = "bottom") { onClose() }
         H1 { Text(model.opened.book.title) }
         Div({ classes("as-reader-controls") }) { controls() }
     }
@@ -116,11 +130,46 @@ private fun EpubReader(model: BookReaderScreenModel.Loaded) {
         }
     }
     LaunchedEffect(look) { frame.setStyle(look.css) }
-    ReaderBar(model, isInHistory = { !frame.hasFollowedLinks }) {
+    val close = closeBookAction(model, isInHistory = { !frame.hasFollowedLinks })
+    ReaderBar(model, close) {
         if (opened.contents.isNotEmpty()) PanelButton(EpubPanel.CONTENTS, panel) { panel = it }
         PanelButton(EpubPanel.TEXT, panel) { panel = it }
     }
-    ReaderKeys { key -> (key == "Escape" && panel != null).also { if (it) panel = null } }
+    val onKey = readerKeys { event ->
+        // The browser scrolls the text itself while it has the focus.
+        val isInText = event.view != window
+        when (event.key) {
+            "Escape" -> if (panel == null) close() else panel = null
+            "ArrowRight" -> frame.turn(isForward = true, staysInChapter = event.repeat)
+            "ArrowLeft" -> frame.turn(isForward = false, staysInChapter = event.repeat)
+            "PageDown" -> frame.turn(isForward = true, staysInChapter = event.repeat)
+            "PageUp" -> frame.turn(isForward = false, staysInChapter = event.repeat)
+            " " -> frame.turn(isForward = !event.shiftKey, staysInChapter = event.repeat)
+            "ArrowDown" -> if (isInText) return@readerKeys false else frame.scrollBy(LINE_DISTANCE)
+            "ArrowUp" -> if (isInText) return@readerKeys false else frame.scrollBy(-LINE_DISTANCE)
+            "Home" -> frame.open(frame.chapter)
+            "End" -> frame.open(frame.chapter, part = 1f)
+            "+", "=" -> if (look.canGrow) model.onStyleChange(look.resized(1))
+            "-" -> if (look.canShrink) model.onStyleChange(look.resized(-1))
+            else -> return@readerKeys false
+        }
+        true
+    }
+    DisposableEffect(frame) {
+        frame.onKey = onKey
+        frame.onSwipe = { frame.turn(isForward = it) }
+        // Where the keys of a frame can't be heard, the reader gets the focus back.
+        val listener: (Event) -> Unit = {
+            window.setTimeout({
+                val focused = document.activeElement
+                if (!frame.hasEvents && focused?.classList?.contains("as-reader-frame") == true) {
+                    (focused.closest(".as-reader") as? HTMLElement)?.focus()
+                }
+            }, 0)
+        }
+        window.addEventListener("blur", listener)
+        onDispose { window.removeEventListener("blur", listener) }
+    }
     Div({ classes("as-reader-content") }) {
         when (panel) {
             EpubPanel.CONTENTS -> Contents(opened.contents, frame.chapter) { entry ->
@@ -259,15 +308,18 @@ private fun ComicReader(model: BookReaderScreenModel.Loaded) {
 
     fun url(number: Int) = "${model.opened.pageUrl}$number"
     val forward = if (isRightToLeft) -1 else 1
-    ReaderKeys { key ->
-        when (key) {
+    val close = closeBookAction(model)
+    readerKeys { event ->
+        when (event.key) {
+            "Escape" -> close()
             "ArrowRight" -> show(page + forward)
             "ArrowLeft" -> show(page - forward)
-            "PageDown", " " -> show(page + 1)
+            "PageDown" -> show(page + 1)
+            " " -> show(if (event.shiftKey) page - 1 else page + 1)
             "PageUp" -> show(page - 1)
             "Home" -> show(0)
             "End" -> show(pageCount - 1)
-            else -> return@ReaderKeys false
+            else -> return@readerKeys false
         }
         true
     }
@@ -277,7 +329,7 @@ private fun ComicReader(model: BookReaderScreenModel.Loaded) {
         preloaded.keys.retainAll(pages.toSet())
         (pages - preloaded.keys).forEach { number -> preloaded[number] = Image().apply { src = url(number) } }
     }
-    ReaderBar(model) {
+    ReaderBar(model, close) {
         IconButton(
             icon = if (fitsWidth) "bi-arrows-vertical" else "bi-arrows",
             label = if (fitsWidth) "Fit to page" else "Fit to width",
@@ -289,7 +341,14 @@ private fun ComicReader(model: BookReaderScreenModel.Loaded) {
             tooltipPlacement = "bottom",
         ) { model.onRightToLeftChange(!isRightToLeft) }
     }
-    Div({ classes("as-reader-content") }) {
+    val currentTurn by rememberUpdatedState { isToTheLeft: Boolean -> show(if (isToTheLeft) page + forward else page - forward) }
+    Div({
+        classes("as-reader-content")
+        ref {
+            it.onSwipe { isToTheLeft -> currentTurn(isToTheLeft) }
+            onDispose { }
+        }
+    }) {
         // Another element for every page, so it starts at the top.
         key(page) { ComicPage(url(page), page, fitsWidth) }
         val left = if (isRightToLeft) page + 1 else page - 1
@@ -364,7 +423,9 @@ private fun PdfReader(model: BookReaderScreenModel.Loaded) {
     val file = model.opened.file
     val url = model.opened.fileUrl
     val address = remember { "$url#page=${model.start.position + 1}" }
-    ReaderBar(model) {
+    val close = closeBookAction(model)
+    readerKeys { event -> (event.key == "Escape").also { if (it) close() } }
+    ReaderBar(model, close) {
         Label(attrs = { classes("as-reader-place") }) {
             Text("I'm on page ")
             Input(InputType.Number) {
@@ -416,19 +477,27 @@ private fun ReaderError(
     }
 }
 
-/** @param onKey returns whether it used the key. */
+/**
+ * @param onKey returns whether it used the key.
+ * @return handles the keys of other documents.
+ */
 @Composable
-private fun ReaderKeys(onKey: (key: String) -> Boolean) {
+private fun readerKeys(onKey: (event: KeyboardEvent) -> Boolean): (KeyboardEvent) -> Unit {
     val currentOnKey by rememberUpdatedState(onKey)
-    DisposableEffect(Unit) {
-        val listener: (Event) -> Unit = listener@{ event ->
-            event as KeyboardEvent
-            if (event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey) return@listener
+    val handle = remember {
+        handle@{ event: KeyboardEvent ->
+            if (event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey) return@handle
+            // The others select text.
+            if (event.shiftKey && event.key.length > 1) return@handle
             val control = (event.target as? Element)?.tagName?.lowercase()
-            if (control == "input" || (control == "button" && event.key == " ")) return@listener
-            if (currentOnKey(event.key)) event.preventDefault()
+            if (event.key != "Escape" && (control == "input" || (control == "button" && event.key == " "))) return@handle
+            if (currentOnKey(event)) event.preventDefault()
         }
+    }
+    DisposableEffect(Unit) {
+        val listener: (Event) -> Unit = { handle(it as KeyboardEvent) }
         document.addEventListener("keydown", listener)
         onDispose { document.removeEventListener("keydown", listener) }
     }
+    return handle
 }
