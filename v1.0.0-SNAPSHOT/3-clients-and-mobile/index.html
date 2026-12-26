@@ -2131,15 +2131,19 @@ account on your server can open it.</p>
 <p>Open books and comics with <strong>Read</strong>. They continue where you stopped, even if that was on another device.</p>
 <ul>
 <li><strong>EPUB</strong> books show one chapter at a time. The browser remembers your text size and colors, and you can jump to a
-  chapter from the table of contents. Links to websites don't work, and books can't run scripts or load anything else.</li>
+  chapter from the table of contents. The left and right arrow keys, <code>Page Up</code> and <code>Page Down</code>, and the space bar move by
+  one page and on to the next chapter, <code>Home</code> and <code>End</code> go to the start and end of the chapter, and <code>+</code> and <code>-</code> change the
+  text size. Links to websites don't work, and books can't run scripts or load anything else.</li>
 <li><strong>Comics</strong> show one page at a time. Turn pages with the arrow keys, <code>Page Up</code> and <code>Page Down</code>, the space bar, or by
-  clicking the edges of the page. <strong>Read right to left</strong> changes the direction for manga and is remembered for each
+  clicking the edges of the page or swiping. <strong>Read right to left</strong> changes the direction for manga and is remembered for each
   comic. <strong>Fit to width</strong> makes tall pages larger.</li>
 <li><strong>PDF</strong> files open in the browser's viewer, which doesn't tell AnyStream what page you're on. To continue there later, enter
   the page number at the top before you close the book.</li>
 </ul>
+<p><code>Esc</code> closes the book, except while you're using the browser's PDF viewer.</p>
 <p>The apps have the same comic reader, where you can zoom by pinching or double-tapping. On phones and tablets, they can
-also read EPUB files, with the same table of contents, text sizes, and colors. Links to websites open in the browser
+also read EPUB files, with the same table of contents, text sizes, and colors. Swipe to the left or right to move by one
+page. Links to websites open in the browser
 there. PDF files, and EPUB files on a TV or in the desktop app, open in the browser or another app, so AnyStream doesn't
 know where you stopped. <strong>Open in another app</strong> is also in the EPUB reader's menu. The address of an open book works
 without a login for a day, so don't share it.</p>
@@ -2409,11 +2413,23 @@ play and delete your downloads. If the server can't be reached, <strong>Open dow
 <h3 id="device-pairing">Device Pairing</h3>
 <p>Pairing lets you sign in on devices where typing is inconvenient, such as a TV:</p>
 <ol>
-<li>Open the AnyStream app on the device you want to pair, and enter your server's address.</li>
-<li>A QR code appears next to the form. On phones and in small windows, choose <strong>Sign in with a QR code</strong> first.</li>
+<li>Open the AnyStream app on the device you want to pair. A QR code appears next to the form. On phones and in small
+   windows, choose <strong>Sign in with a QR code</strong> first.</li>
 <li>On a phone where you're already signed in, open <strong>Profile</strong>, choose <strong>Pair a device</strong>, and scan the code.</li>
-<li>The new device signs in automatically with the permissions of the device that approved it.</li>
+<li>Your phone asks whether to sign in the device. Choose <strong>Sign in</strong>.</li>
+<li>The new device gets the server's address from your phone, and signs in with the permissions of your phone.</li>
 </ol>
+<p>You don't have to enter the server's address if both devices are on the same network:</p>
+<ul>
+<li>The devices connect to each other directly. Your phone only sends the server's address, never your password or anything
+  else that could be used to sign in.</li>
+<li>The new device uses the same address as your phone, so it has to be able to reach the server there.</li>
+<li>Only scan codes on devices in front of you. Whoever has the device can use your account.</li>
+<li>If your phone can't reach the device, for example because of a guest network, a VPN, or a firewall, enter the server's
+  address on the device. The code then comes from the server, and works from any network. Your phone doesn't ask again
+  before it signs in the device.</li>
+</ul>
+<p>In browsers, the code always comes from the server.</p>
 <p>Codes expire after a short time. Select <strong>New code</strong> if yours has expired, or <strong>Try again</strong> if it couldn't be loaded,
 for example because a proxy in front of the server doesn't forward WebSockets.</p>
 <h2 id="desktop">Desktop</h2>
