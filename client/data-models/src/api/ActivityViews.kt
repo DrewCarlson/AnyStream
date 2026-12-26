@@ -18,9 +18,11 @@
 package anystream.models.api
 
 import anystream.models.DISC_FOLDERS
+import anystream.models.DirectoryId
 import anystream.models.ItemChangeKind
 import anystream.models.LibraryId
 import anystream.models.LifecycleState
+import anystream.models.MediaKind
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.ProblemCode
@@ -108,10 +110,13 @@ data class ItemSummaryView(
 
 /** Discs are named after the folder around them, like [anystream.models.filename]. */
 val ItemSummaryView.fileName: String
-    get() {
-        val name = filePath.lastSegment()
-        return if (name.uppercase() in DISC_FOLDERS) filePath.dropLast(name.length + 1).lastSegment().ifEmpty { name } else name
-    }
+    get() = fileNameOf(filePath)
+
+/** See [ItemSummaryView.fileName]. */
+fun fileNameOf(filePath: String): String {
+    val name = filePath.lastSegment()
+    return if (name.uppercase() in DISC_FOLDERS) filePath.dropLast(name.length + 1).lastSegment().ifEmpty { name } else name
+}
 
 @Serializable
 data class ItemDetailView(
@@ -150,6 +155,136 @@ data class ItemChangeView(
 @Serializable
 data class ProblemCountsView(
     val counts: Map<ProblemCode, Int>,
+)
+
+/**
+ * The files with a problem in one folder of a library, usually those of a show. Files next to these folders are on
+ * their own.
+ *
+ * @property directoryId Null for a file without a folder.
+ * @property mediaLinkId The file when it is the only one with a problem.
+ * @property problems The number of files with each problem. A file can have several.
+ * @property processing How many of the [files] are being processed right now.
+ * @property seasons The affected ones, going by the names of their folders.
+ * @property title What the files were matched with, null when that is unknown or not the same for all.
+ * @property retryAt When the server tries again on its own.
+ */
+@Serializable
+data class ProblemGroupView(
+    val name: String,
+    val libraryId: LibraryId,
+    val libraryName: String,
+    val mediaKind: MediaKind,
+    val files: Int,
+    val problems: Map<ProblemCode, Int>,
+    val directoryId: DirectoryId? = null,
+    val mediaLinkId: MediaLinkId? = null,
+    val processing: Int = 0,
+    val seasons: List<Int> = emptyList(),
+    val title: ProblemGroupTitle? = null,
+    val retryAt: Long? = null,
+)
+
+@Serializable
+data class ProblemGroupTitle(
+    val metadataId: MetadataId,
+    val title: String,
+    val year: Int? = null,
+    val remoteId: String? = null,
+)
+
+/**
+ * @property total The number of all groups.
+ * @property files The number of files in all groups.
+ */
+@Serializable
+data class ProblemGroupListView(
+    val groups: List<ProblemGroupView>,
+    val total: Int = 0,
+    val files: Int = 0,
+    val nextOffset: Int? = null,
+)
+
+/** @property filesTotal All files in the folder, also those without a problem. */
+@Serializable
+data class ProblemGroupDetailView(
+    val group: ProblemGroupView,
+    val path: String,
+    val filesTotal: Int,
+    val sections: List<ProblemSectionView> = emptyList(),
+)
+
+/**
+ * The files of a season or another folder in a group.
+ *
+ * @property files Those with a problem.
+ * @property unfinished Those that can be tried again, which files with an uncertain match only don't need.
+ * @property isOneSeason Whether all files belong to the same season, going by the names of the files and their folders.
+ */
+@Serializable
+data class ProblemSectionView(
+    val key: String,
+    val name: String,
+    val files: Int,
+    val unfinished: Int,
+    val filesTotal: Int,
+    val problems: Map<ProblemCode, Int>,
+    val processing: Int = 0,
+    val isOneSeason: Boolean = false,
+)
+
+/** @property episode What the file was matched with, if that is an episode. */
+@Serializable
+data class ProblemFileView(
+    val mediaLinkId: MediaLinkId,
+    val fileName: String,
+    val problems: List<ProblemCode>,
+    val title: String? = null,
+    val message: String? = null,
+    val isProcessing: Boolean = false,
+    val episode: ProblemFileEpisode? = null,
+)
+
+@Serializable
+data class ProblemFileEpisode(
+    val seasonNumber: Int,
+    val number: Int,
+    val title: String?,
+)
+
+/** @property section The [ProblemSectionView.key], or null for all files of the group. */
+@Serializable
+data class ProblemGroupBody(
+    val section: String? = null,
+)
+
+/** All files with this [problem], or only those in a library or library folder. */
+@Serializable
+data class ProblemRetryBody(
+    val problem: ProblemCode,
+    val libraryId: LibraryId? = null,
+    val directoryId: DirectoryId? = null,
+)
+
+/**
+ * @property remoteId Of a movie or show, or with a season that the files are in, like `wire:tv:1399-2`.
+ * @property includesAllFiles Whether files without a problem get this title too.
+ */
+@Serializable
+data class ProblemGroupMatchBody(
+    val remoteId: String,
+    val section: String? = null,
+    val includesAllFiles: Boolean = false,
+)
+
+/**
+ * @property files How many files are changed or processed again.
+ * @property skipped How many were left out, as they are being processed at the moment.
+ */
+@Serializable
+data class ProblemGroupResult(
+    val files: Int,
+    val skipped: Int = 0,
 )
 
 @Serializable

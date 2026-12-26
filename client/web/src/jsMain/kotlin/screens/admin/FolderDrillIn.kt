@@ -18,7 +18,6 @@
 package anystream.screens.admin
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -26,20 +25,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import anystream.LocalAnyStreamClient
 import anystream.client.util.CommandAction
-import anystream.client.util.CursorPage
-import anystream.client.util.matches
 import anystream.components.EmptyState
 import anystream.components.ErrorState
 import anystream.components.LocalToaster
 import anystream.components.ToastLevel
 import anystream.components.activity.BiIcon
-import anystream.components.activity.PageControls
 import anystream.components.activity.SectionTitle
-import anystream.components.activity.rememberActivityPager
 import anystream.components.submit
 import anystream.models.DirectoryId
-import anystream.models.MediaLinkId
-import anystream.models.api.ItemSummaryView
 import anystream.models.api.ItemVerbState
 import anystream.models.api.OperationSummaryView
 import anystream.screens.settings.sections.LoadingText
@@ -69,24 +62,7 @@ fun FolderDrillIn(
     }
 
     var problem by remember(directoryId) { mutableStateOf<anystream.models.ProblemCode?>(null) }
-    val itemsPager = rememberActivityPager<ItemSummaryView, Pair<Long, MediaLinkId>>(
-        "items",
-        directoryId,
-        problem,
-        itemFilter = { it.matches(ItemVerbState.ATTENTION, problem, folder?.path) },
-    ) { cursor ->
-        val page = client.activity.listItems(
-            directoryId = directoryId,
-            verbState = ItemVerbState.ATTENTION.takeIf { problem == null },
-            problem = problem,
-            limit = 25,
-            beforeUpdatedAt = cursor?.first,
-            beforeMediaLinkId = cursor?.second,
-        )
-        CursorPage(page.items, page.nextBefore?.let { it to checkNotNull(page.nextBeforeId) })
-    }
-    val itemsPage by itemsPager.state.collectAsState()
-    val folderItems = itemsPage.items
+    var isGrouped by remember(directoryId) { mutableStateOf(true) }
 
     Button({
         classes("as-back-btn")
@@ -145,22 +121,14 @@ fun FolderDrillIn(
 
     SectionTitle("Needs attention")
     anystream.components.activity.ProblemGroups(directoryId = directoryId, selected = problem, onSelect = { problem = it })
-    if (folderItems.isNotEmpty() || (!itemsPage.loading && !itemsPage.failed)) {
-        ItemsInFolderSection(folderItems) { mediaLinkId ->
-            router.navigate("/settings/library/items/${mediaLinkId.value}")
-        }
+    Div({ classes("as-activity-toolbar") }) {
+        Div({ classes("as-activity-toolbar-spacer") })
+        GroupingButton(isGrouped) { isGrouped = it }
     }
-    PageControls(itemsPager, itemsPage)
-}
-
-@Composable
-private fun ItemsInFolderSection(
-    items: List<ItemSummaryView>,
-    onOpen: (MediaLinkId) -> Unit,
-) {
-    if (items.isEmpty()) {
-        EmptyState("bi-check-circle", "No files need attention")
-        return
+    val from = "folders/${directoryId.value}"
+    if (isGrouped) {
+        ProblemFolders(directoryId, problem, from)
+    } else {
+        FileList(ItemVerbState.ATTENTION, problem, directoryId, from, folder.path)
     }
-    ItemTable(items, onOpen = onOpen)
 }

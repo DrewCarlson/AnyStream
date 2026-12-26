@@ -25,7 +25,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import anystream.LocalAnyStreamClient
-import anystream.client.AnyStreamClient
 import anystream.client.util.CursorPage
 import anystream.client.util.ProblemFix
 import anystream.client.util.filesLabel
@@ -33,11 +32,13 @@ import anystream.client.util.label
 import anystream.client.util.text
 import anystream.components.LocalToaster
 import anystream.components.ToastLevel
+import anystream.components.media.count
 import anystream.models.DirectoryId
 import anystream.models.LibraryId
 import anystream.models.ProblemCode
 import anystream.models.api.ItemProblemView
 import anystream.models.api.ProblemCountsView
+import anystream.models.api.ProblemGroupResult
 import anystream.util.relativeTimeAgo
 import anystream.util.relativeTimeUntil
 import kotlinx.coroutines.CancellationException
@@ -89,7 +90,14 @@ fun ProblemGroups(
                     Span({ classes("as-problem-group-title") }) { Text(code.filesLabel(count)) }
                     Span({ classes("as-problem-group-explanation") }) { Text(text.explanation) }
                 }
-                if (text.fix == ProblemFix.Retry) {
+                if (text.fix != ProblemFix.Retry) {
+                    Button({
+                        classes("as-btn-secondary")
+                        onClick { onSelect(code) }
+                    }) { Text("Review files") }
+                }
+                // A later look up can find what was missing, but uncertain matches only have to be confirmed.
+                if (text.fix == ProblemFix.Retry || text.fix == ProblemFix.Match) {
                     Button({
                         classes("as-btn-secondary")
                         if (busy != null) disabled()
@@ -97,8 +105,9 @@ fun ProblemGroups(
                             scope.launch {
                                 busy = code
                                 try {
-                                    val retried = retryAll(client, code, libraryId, directoryId)
-                                    toaster.show("Retrying $retried ${if (retried == 1) "file" else "files"}", ToastLevel.Info, text.title)
+                                    val result = client.activity.retryProblems(code, libraryId, directoryId)
+                                    val details = result.skippedLabel() ?: text.title
+                                    toaster.show("Retrying ${count(result.files, "file")}", ToastLevel.Info, details)
                                 } catch (e: CancellationException) {
                                     throw e
                                 } catch (_: Exception) {
@@ -112,32 +121,14 @@ fun ProblemGroups(
                         BiIcon("bi-arrow-clockwise")
                         Text(if (count == 1) "Retry" else "Retry all $count")
                     }
-                } else {
-                    Button({
-                        classes("as-btn-secondary")
-                        onClick { onSelect(code) }
-                    }) { Text("Review files") }
                 }
             }
         }
     }
 }
 
-private suspend fun retryAll(
-    client: AnyStreamClient,
-    code: ProblemCode,
-    libraryId: LibraryId?,
-    directoryId: DirectoryId?,
-): Int {
-    val problems = client.activity
-        .listItems(libraryId = libraryId, directoryId = directoryId, problem = code, limit = RETRY_ALL_LIMIT)
-        .items
-        .flatMap { item -> item.problems.filter { it.code == code } }
-    problems.forEach { client.activity.retryProblem(it.id) }
-    return problems.size
-}
-
-private const val RETRY_ALL_LIMIT = 200
+internal fun ProblemGroupResult.skippedLabel(): String? =
+    skipped.takeIf { it > 0 }?.let { "${count(it, "file")} skipped, still being processed" }
 
 /** One open problem on a file, with its explanation and its own fix. */
 @Composable

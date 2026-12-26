@@ -18,10 +18,13 @@
 package anystream.client.util
 
 import anystream.models.ItemChangeKind
+import anystream.models.LibraryId
+import anystream.models.MediaKind
 import anystream.models.ProblemCode
 import anystream.models.RunCause
 import anystream.models.UserId
 import anystream.models.api.ItemChangeView
+import anystream.models.api.ProblemGroupView
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 
@@ -41,5 +44,24 @@ class ActivityTextTest :
             }
             ProblemCode.NO_MATCH.filesLabel(4) shouldBe "4 files not matched"
             ProblemCode.NO_MATCH.filesLabel(1) shouldBe "1 file not matched"
+        }
+
+        test("a retry is only announced with its time, as chosen titles aren't tried again automatically") {
+            ("automatically" in ProblemCode.PROVIDER_UNAVAILABLE.text().explanation) shouldBe false
+        }
+
+        test("folders say which seasons are affected and what to do") {
+            seasonsLabel(emptyList()) shouldBe null
+            seasonsLabel(listOf(2)) shouldBe "Season 2"
+            seasonsLabel(listOf(0)) shouldBe "Specials"
+            seasonsLabel(listOf(5, 1, 2, 3, 0)) shouldBe "Seasons 1–3, 5 · Specials"
+
+            fun group(
+                kind: MediaKind,
+                vararg problems: Pair<ProblemCode, Int>,
+            ) = ProblemGroupView("Dark", LibraryId("library"), "Library", kind, files = 9, problems = mapOf(*problems))
+            group(MediaKind.TV, ProblemCode.UNCERTAIN_MATCH to 1, ProblemCode.NO_MATCH to 8).nextStep() shouldBe "Choose the show"
+            group(MediaKind.MOVIE, ProblemCode.UNCERTAIN_MATCH to 9).nextStep() shouldBe "Keep the matches or choose another title"
+            group(MediaKind.TV, ProblemCode.PROVIDER_UNAVAILABLE to 9).nextStep() shouldBe "Try again"
         }
     })

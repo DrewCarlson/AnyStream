@@ -24,6 +24,48 @@ and artwork downloads do not increase file totals.
 A metadata refresh never changes the lifecycle state of files: titles without a READY
 file are hidden.
 
+Needs attention groups files by the folder directly below their root folder, which is
+the show in a TV library (`ProblemGroupQueries`). Files next to these folders are on
+their own. The query starts from `media_link_problem` and walks up the directories by
+primary key, so its cost depends on the number of files with a problem and not on the size
+of the library. The sections of a group are its subfolders, or the seasons in the names of
+files without one. Actions for a group or section (`ProblemGroupActions`) are a single
+request and run. `JobDao.enqueueRun` adds the jobs in batches with a transaction each.
+The first job only becomes due after the last batch, as the run could settle before all
+jobs are added otherwise. Repeating a request doesn't add jobs twice: trying again only
+starts jobs that wait for their next attempt, and choosing a title replaces jobs that
+haven't started. Files that are being processed are skipped and counted in the response.
+A season can only be chosen when all files belong to one, otherwise episodes with the same
+number would be mixed up. Retrying a problem for all files is one request too, with a run for
+each root folder. Accepting an uncertain match sets `media_link.chosen_at`, so that later
+corrections leave the file alone.
+
+Files without a problem can still not be READY, for example when their run was cancelled. They
+are only in the list of single files, which is also shown when there are no groups.
+
+An episode that a stored show doesn't have can be new, or missing because the show was loaded
+too early. The show is loaded again before `NEEDS_EPISODE` is raised, but only once an hour
+however many files need it. All of them wait for that one refresh and keep their earlier
+problem until it is done.
+
+When the numbers of the files differ from those of the provider, episodes are found by the
+titles in the file names (`EpisodeOrder`). All files of a show folder are compared at once, as
+their neighbours tell how a season is numbered. Results without enough evidence are linked with
+`UNCERTAIN_MATCH`. Files that got the wrong episode by their number are corrected, unless their
+title was chosen by a user or their NFO file has the number. When the titles contradict the show
+that a folder is linked to, trying its files again looks for another show with these titles.
+
+A show that a user chose for a file without the episode is kept in `root_metadata_id` with
+`chosen_at`, while `metadata_id` is null. Later attempts only look for the episode in that show.
+
+A job that can't reach the provider makes 3 quick attempts, then its run ends with
+`PROVIDER_UNAVAILABLE`. The `retry_at` of the problem holds the time of the next attempt, so it
+survives a restart: after 15 minutes, 1 hour, 6 hours, then daily for about a week.
+`ProviderRetries` starts what is due every minute. `first_at` is the time of the first failure,
+which these pauses depend on. It starts again when the code of the problem changes, or when the
+last automatic attempt is over. Titles chosen by a user aren't tried again, as only the finished
+job knew the choice. Cancelling a run postpones the attempts of its files by a day.
+
 Discovery has no percentage. After discovery, the UI reports processed files
 against discovered files. For scans and identification runs, background artwork
 can continue after the file result completes. The run settles only when every

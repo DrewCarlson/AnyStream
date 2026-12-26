@@ -895,6 +895,55 @@
         },
         "response": "ProblemCountsView"
       },
+      "GET /api/activity/problems/groups": {
+        "summary": "Files with a problem by show or folder, those with the most files first",
+        "query": {
+          "libraryId": "string: Limit to this library",
+          "directoryId": "string: Limit to this library folder",
+          "problem": "string: Limit to this ProblemCode",
+          "limit": "integer: Maximum number to return, 25 by default",
+          "offset": "integer: How many to skip"
+        },
+        "response": "ProblemGroupListView"
+      },
+      "GET /api/activity/problems/groups/{directoryId}": {
+        "summary": "The files with a problem in a folder, by season",
+        "response": "ProblemGroupDetailView"
+      },
+      "GET /api/activity/problems/groups/{directoryId}/files": {
+        "summary": "The files with a problem in a season",
+        "query": {
+          "section": "string: The key of the season, all files by default"
+        },
+        "response": "List<ProblemFileView>"
+      },
+      "GET /api/activity/problems/groups/{directoryId}/matches": {
+        "summary": "Search for titles that match a folder",
+        "query": {
+          "query": "string: The name to search for"
+        },
+        "response": "List<ItemMatchCandidate>"
+      },
+      "POST /api/activity/problems/groups/{directoryId}/retry": {
+        "summary": "Process the files with a problem in a folder or season again",
+        "body": "ProblemGroupBody",
+        "response": "ProblemGroupResult"
+      },
+      "POST /api/activity/problems/groups/{directoryId}/match": {
+        "summary": "Choose the title of the files in a folder or season",
+        "body": "ProblemGroupMatchBody",
+        "response": "ProblemGroupResult"
+      },
+      "POST /api/activity/problems/groups/{directoryId}/keep": {
+        "summary": "Keep the uncertain matches in a folder or season",
+        "body": "ProblemGroupBody",
+        "response": "ProblemGroupResult"
+      },
+      "POST /api/activity/problems/retry": {
+        "summary": "Process all files with a problem again",
+        "body": "ProblemRetryBody",
+        "response": "ProblemGroupResult"
+      },
       "POST /api/activity/problems/{problemId}/retry": {
         "summary": "Retry a failed job",
         "response": "CommandAcceptance"

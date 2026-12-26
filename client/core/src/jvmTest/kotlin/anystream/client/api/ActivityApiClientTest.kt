@@ -19,7 +19,10 @@ package anystream.client.api
 
 import anystream.models.DirectoryId
 import anystream.models.MediaLinkId
+import anystream.models.ProblemCode
 import anystream.models.api.ItemVerbState
+import anystream.models.api.ProblemGroupMatchBody
+import anystream.models.api.ProblemGroupResult
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import io.ktor.http.HttpMethod
@@ -63,6 +66,50 @@ class ActivityApiClientTest :
                 )
                 page.nextBefore shouldBe 90
                 page.nextBeforeId shouldBe MediaLinkId("next")
+            } finally {
+                core.http.close()
+                core.scope.cancel()
+            }
+        }
+        test("files with a problem are listed by folder and changed with one request") {
+            val (core, _) = fakeCore { request ->
+                when (request.url.encodedPath) {
+                    "/api/activity/problems/groups" -> {
+                        request.url.parameters["directoryId"] shouldBe "root"
+                        request.url.parameters["problem"] shouldBe "NO_MATCH"
+                        request.url.parameters["offset"] shouldBe "25"
+                        respondJson(
+                            """{"groups":[{"name":"Dark","libraryId":"tv","libraryName":"TV","mediaKind":"TV","files":2,
+"problems":{"NO_MATCH":2},"directoryId":"dark"}],"total":26,"files":300}""",
+                        )
+                    }
+
+                    "/api/activity/problems/groups/dark/files" -> {
+                        request.url.parameters["section"] shouldBe "Season 1/"
+                        respondJson("[]")
+                    }
+
+                    "/api/activity/problems/retry" -> {
+                        request.method shouldBe HttpMethod.Post
+                        respondJson("""{"files":300}""")
+                    }
+
+                    else -> {
+                        request.url.encodedPath shouldBe "/api/activity/problems/groups/dark/match"
+                        request.method shouldBe HttpMethod.Post
+                        respondJson("""{"files":2,"skipped":1}""")
+                    }
+                }
+            }
+            try {
+                val activity = ActivityApiClient(core)
+                val page = activity.problemGroups(directoryId = DirectoryId("root"), problem = ProblemCode.NO_MATCH, offset = 25)
+                page.nextOffset shouldBe null
+                val group = page.groups.single()
+                group.problems shouldBe mapOf(ProblemCode.NO_MATCH to 2)
+                activity.problemGroupFiles(group.directoryId!!, "Season 1/") shouldBe emptyList()
+                activity.matchProblemGroup(group.directoryId!!, ProblemGroupMatchBody("wire:tv:1")) shouldBe ProblemGroupResult(2, 1)
+                activity.retryProblems(ProblemCode.PROBE_FAILED).files shouldBe 300
             } finally {
                 core.http.close()
                 core.scope.cancel()

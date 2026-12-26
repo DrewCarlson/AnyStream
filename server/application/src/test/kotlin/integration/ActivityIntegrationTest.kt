@@ -25,8 +25,13 @@ import anystream.models.ProblemCode
 import anystream.models.api.CreateUserBody
 import anystream.models.api.ItemListView
 import anystream.models.api.ProblemCountsView
+import anystream.models.api.ProblemFileView
+import anystream.models.api.ProblemGroupDetailView
+import anystream.models.api.ProblemGroupListView
+import anystream.models.api.ProblemGroupResult
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
 import io.ktor.client.call.body
@@ -90,6 +95,56 @@ class ActivityIntegrationTest :
             }
         }
 
+        test("files with a problem are grouped by show, with actions for all of them") {
+            integrationTest(libraryFileTree = MIXED_LAYOUT) {
+                val session = signupAdmin()
+                val groups = "/api/activity/problems/groups"
+                val group = awaitValue("a show with a problem") {
+                    client
+                        .get(groups) { withSession(session) }
+                        .body<ProblemGroupListView>()
+                        .groups
+                        .firstOrNull { it.name == UNMATCHED && it.processing == 0 }
+                }
+                group.files shouldBe 1
+                group.seasons shouldBe listOf(1)
+                val path = "$groups/${group.directoryId.shouldNotBeNull().value}"
+
+                suspend fun change(
+                    action: String,
+                    body: String,
+                ) = client.post("$path/$action") {
+                    withSession(session)
+                    contentType(ContentType.Application.Json)
+                    setBody(body)
+                }
+
+                val detail = client.get(path) { withSession(session) }.body<ProblemGroupDetailView>()
+                val section = detail.sections.single()
+                section.name shouldBe "Season 1"
+                val files = client
+                    .get("$path/files") {
+                        withSession(session)
+                        url.parameters.append("section", section.key)
+                    }.body<List<ProblemFileView>>()
+                files.single().mediaLinkId shouldBe group.mediaLinkId
+                client.get("$path/matches") { withSession(session) }.status shouldBe HttpStatusCode.UnprocessableEntity
+
+                change("match", """{"remoteId":"wire:movie:1"}""").status shouldBe HttpStatusCode.UnprocessableEntity
+                change("match", """{"remoteId":"wire:tv:1-1-1"}""").status shouldBe HttpStatusCode.UnprocessableEntity
+                change("keep", "{}").body<ProblemGroupResult>().files shouldBe 0
+                change("retry", """{"section":"Season 1/"}""").body<ProblemGroupResult>().files shouldBe 1
+                client
+                    .post("/api/activity/problems/retry") {
+                        withSession(session)
+                        contentType(ContentType.Application.Json)
+                        setBody("""{"problem":"UNCERTAIN_MATCH"}""")
+                    }.body<ProblemGroupResult>()
+                    .files shouldBe 0
+                client.get("$groups/gone") { withSession(session) }.status shouldBe HttpStatusCode.NotFound
+            }
+        }
+
         test("activity routes are limited to admins") {
             integrationTest {
                 val admin = signupAdmin()
@@ -106,6 +161,7 @@ class ActivityIntegrationTest :
                 val viewer = checkNotNull(signup.headers[IntegrationTestScope.SESSION_HEADER])
 
                 client.get("/api/activity/problems") { withSession(viewer) }.status shouldBe HttpStatusCode.Forbidden
+                client.get("/api/activity/problems/groups") { withSession(viewer) }.status shouldBe HttpStatusCode.Forbidden
                 client.get("/api/activity/items") { withSession(viewer) }.status shouldBe HttpStatusCode.Forbidden
                 client.post("/api/activity/problems/1/dismiss") { withSession(viewer) }.status shouldBe HttpStatusCode.Forbidden
                 client.get("/api/activity/problems") { withSession(admin) }.status shouldBe HttpStatusCode.OK

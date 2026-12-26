@@ -1387,6 +1387,7 @@ $tone-inflight:  #5ec8ff;
 
 .as-problem-group {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 12px;
   padding: 10px 12px;
@@ -1403,7 +1404,7 @@ $tone-inflight:  #5ec8ff;
 }
 
 .as-problem-group-main {
-  flex: 1;
+  flex: 1 1 240px;
   display: flex;
   flex-direction: column;
   align-items: flex-start;

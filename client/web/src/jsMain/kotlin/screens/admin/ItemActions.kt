@@ -185,56 +185,28 @@ fun ItemActions(
                     P({ classes("as-match-empty") }) { Text("No matches found. Check the spelling or try another title.") }
                 }
                 candidates.orEmpty().forEach { candidate ->
-                    Button({
-                        classes("as-match-candidate")
-                        attr("aria-label", "Select ${candidate.title}" + (candidate.year?.let { " ($it)" } ?: ""))
-                        if (busy) disabled()
-                        onClick {
-                            var remote = candidate.remoteId
-                            if (candidate.mediaKind == MediaKind.TV && (season.isNotBlank() || episode.isNotBlank())) {
-                                val s = season.toIntOrNull()?.takeIf { it >= 0 }
-                                val e = episode.toIntOrNull()?.takeIf { it > 0 }
-                                if (s == null || e == null) {
-                                    error = "Enter both the season and the episode, or neither."
-                                    return@onClick
-                                }
-                                remote += "-$s-$e"
+                    MatchCandidate(candidate, isEnabled = !busy) {
+                        var remote = candidate.remoteId
+                        if (candidate.mediaKind == MediaKind.TV && (season.isNotBlank() || episode.isNotBlank())) {
+                            val s = season.toIntOrNull()?.takeIf { it >= 0 }
+                            val e = episode.toIntOrNull()?.takeIf { it > 0 }
+                            if (s == null || e == null) {
+                                error = "Enter both the season and the episode, or neither."
+                                return@MatchCandidate
                             }
-                            run {
-                                if (toaster.submit(
-                                        CommandAction.Match,
-                                        candidate.title,
-                                        ToastAction("View file status", "/settings/library/items/${item.mediaLinkId.value}"),
-                                    ) { client.activity.matchItem(item.mediaLinkId, remote) }
-                                ) {
-                                    onMatchingChange(false)
-                                }
-                                onChanged()
-                            }
+                            remote += "-$s-$e"
                         }
-                    }) {
-                        MatchPoster(candidate)
-                        Span({ classes("as-match-copy") }) {
-                            Span({ classes("as-match-title") }) { Text(candidate.title) }
-                            Span({ classes("as-match-meta") }) {
-                                Text(
-                                    listOfNotNull(
-                                        if (candidate.mediaKind ==
-                                            MediaKind.TV
-                                        ) {
-                                            "Show"
-                                        } else {
-                                            "Movie"
-                                        },
-                                        candidate.year,
-                                    ).joinToString(" · "),
-                                )
+                        run {
+                            if (toaster.submit(
+                                    CommandAction.Match,
+                                    candidate.title,
+                                    ToastAction("View file status", "/settings/library/items/${item.mediaLinkId.value}"),
+                                ) { client.activity.matchItem(item.mediaLinkId, remote) }
+                            ) {
+                                onMatchingChange(false)
                             }
-                            Span(
-                                { classes("as-match-overview") },
-                            ) { Text(candidate.overview?.takeIf { it.isNotBlank() } ?: "No summary available.") }
+                            onChanged()
                         }
-                        BiIcon("bi-chevron-right")
                     }
                 }
             }
@@ -243,7 +215,7 @@ fun ItemActions(
 }
 
 @Composable
-private fun MatchPoster(candidate: ItemMatchCandidate) {
+internal fun MatchPoster(candidate: ItemMatchCandidate) {
     var failed by remember(candidate.posterUrl) { mutableStateOf(false) }
     val posterUrl = candidate.posterUrl
     Span({ classes("as-match-poster") }) {

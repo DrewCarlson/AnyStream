@@ -64,8 +64,12 @@ fun RouteBuilder.ActivityRoutes() {
         }
         noMatch { ActivityHome("activity", state) { drawerOp = it } }
     }
+    route("problems") {
+        string { directoryId -> ProblemFolderScreen(DirectoryId(directoryId)) }
+        noMatch { ActivityHome("items", state) { drawerOp = it } }
+    }
     route("items") {
-        string { mediaLinkId -> ItemDrillIn(MediaLinkId(mediaLinkId)) }
+        string { mediaLinkId -> ItemDrillIn(MediaLinkId(mediaLinkId), remember(mediaLinkId) { folderPageOf(window.location.href) }) }
         noMatch { ActivityHome("items", state) { drawerOp = it } }
     }
     route("storage") { ActivityHome("storage", state) { drawerOp = it } }

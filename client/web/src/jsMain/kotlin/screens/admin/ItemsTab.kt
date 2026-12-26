@@ -79,12 +79,12 @@ private val VERB_CATEGORIES = listOf(
 
 @Composable
 fun ItemsTab() {
-    val client = LocalAnyStreamClient.current
     val router = Router.current
     val link = remember { Url(window.location.href).parameters }
     val folder = remember { link["directoryId"]?.let(::DirectoryId) }
     var problem by remember { mutableStateOf(link["problem"]?.let { code -> ProblemCode.entries.firstOrNull { it.name == code } }) }
     var filter by remember { mutableStateOf("attention") }
+    var isGrouped by remember { mutableStateOf(link["view"] != "files") }
 
     val category = when (filter) {
         "attention" -> ItemVerbState.ATTENTION
@@ -94,24 +94,6 @@ fun ItemsTab() {
         "ok" -> ItemVerbState.HEALTHY
         else -> null
     }
-    val pager = rememberActivityPager<ItemSummaryView, Pair<Long, MediaLinkId>>(
-        "items",
-        category,
-        problem,
-        folder,
-        itemFilter = { it.matches(category, problem) },
-    ) { cursor ->
-        val page = client.activity.listItems(
-            verbState = category.takeIf { problem == null },
-            problem = problem,
-            directoryId = folder,
-            limit = 25,
-            beforeUpdatedAt = cursor?.first,
-            beforeMediaLinkId = cursor?.second,
-        )
-        CursorPage(page.items, page.nextBefore?.let { it to checkNotNull(page.nextBeforeId) })
-    }
-    val page by pager.state.collectAsState()
     val active = VERB_CATEGORIES.first { it.key == filter }
 
     H3({ classes("as-attention-title") }) { Text("Review library files") }
@@ -136,29 +118,94 @@ fun ItemsTab() {
             }
         }
         Div({ classes("as-activity-toolbar-spacer") })
-        Span({ classes("as-activity-toolbar-count") }) { Text("${count(page.items.size, "file")} loaded") }
+        if (filter == "attention") {
+            GroupingButton(isGrouped) { isGrouped = it }
+        }
     }
+    if (filter == "attention" && isGrouped) {
+        ProblemFolders(folder, problem)
+    } else {
+        FileList(category, problem, folder)
+    }
+}
 
+@Composable
+internal fun GroupingButton(
+    isGrouped: Boolean,
+    onChange: (Boolean) -> Unit,
+) {
+    Button({
+        classes("as-btn-ghost")
+        onClick { onChange(!isGrouped) }
+    }) { Text(if (isGrouped) "Show single files" else "Group by folder") }
+}
+
+private val FOLDER_PAGE = Regex("(?:folders|problems)/[^/]+")
+
+/** @param from The page of a folder below the settings of the libraries, like `problems/id`, which the file leads back to. */
+internal fun fileAddress(
+    id: MediaLinkId,
+    from: String? = null,
+): String = "/settings/library/items/${id.value}" + from?.let { "?from=$it" }.orEmpty()
+
+/** The page that was given to [fileAddress]. */
+internal fun folderPageOf(address: String): String? = Url(address).parameters["from"]?.takeIf(FOLDER_PAGE::matches)
+
+/**
+ * @param folderPath of [folder], so that the list isn't loaded again when files change elsewhere.
+ * @param from See [fileAddress].
+ */
+@Composable
+internal fun FileList(
+    category: ItemVerbState?,
+    problem: ProblemCode?,
+    folder: DirectoryId?,
+    from: String? = null,
+    folderPath: String? = null,
+) {
+    val client = LocalAnyStreamClient.current
+    val router = Router.current
+    val pager = rememberActivityPager<ItemSummaryView, Pair<Long, MediaLinkId>>(
+        "items",
+        category,
+        problem,
+        folder,
+        itemFilter = { it.matches(category, problem, folderPath) },
+    ) { cursor ->
+        val page = client.activity.listItems(
+            verbState = category.takeIf { problem == null },
+            problem = problem,
+            directoryId = folder,
+            limit = 25,
+            beforeUpdatedAt = cursor?.first,
+            beforeMediaLinkId = cursor?.second,
+        )
+        CursorPage(page.items, page.nextBefore?.let { it to checkNotNull(page.nextBeforeId) })
+    }
+    val page by pager.state.collectAsState()
     if (page.loading && page.items.isEmpty()) ItemLoading()
     if (page.items.isNotEmpty() || (!page.loading && !page.failed)) {
-        ItemTable(page.items) { mediaLinkId ->
-            router.navigate("/settings/library/items/${mediaLinkId.value}")
-        }
+        ItemTable(
+            items = page.items,
+            isAttention = category == ItemVerbState.ATTENTION,
+        ) { router.navigate(fileAddress(it, from)) }
+        Div({ classes("as-activity-toolbar-count") }) { Text("${count(page.items.size, "file")} loaded") }
     }
     PageControls(pager, page, showLoading = page.items.isNotEmpty())
 }
 
 @Composable
-fun ItemTable(
+private fun ItemTable(
     items: List<ItemSummaryView>,
-    onOpen: ((MediaLinkId) -> Unit)? = null,
+    isAttention: Boolean,
+    onOpen: (MediaLinkId) -> Unit,
 ) {
     Div({ classes("as-item-table") }) {
         if (items.isEmpty()) {
             Div({ classes("as-attention-empty") }) {
                 anystream.components.activity.BiIcon("bi-check2-circle")
-                H3 { Text("No files to show") }
-                P { Text("Files appear here after a library scan.") }
+                H3 { Text(if (isAttention) "No files need attention" else "No files to show") }
+                if (!isAttention) P { Text("Files appear here after a library scan.") }
             }
             return@Div
         }
@@ -166,15 +213,13 @@ fun ItemTable(
             Div({
                 classes("as-item-row")
                 if (i < items.size - 1) classes("with-divider")
-                if (onOpen != null) {
-                    attr("role", "link")
-                    attr("tabindex", "0")
-                    onKeyDown {
-                        if (it.key == "Enter") onOpen(item.mediaLinkId)
-                    }
-                    classes("clickable")
-                    onClick { onOpen(item.mediaLinkId) }
+                attr("role", "link")
+                attr("tabindex", "0")
+                onKeyDown {
+                    if (it.key == "Enter") onOpen(item.mediaLinkId)
                 }
+                classes("clickable")
+                onClick { onOpen(item.mediaLinkId) }
             }) {
                 Div {
                     Div({
@@ -223,8 +268,12 @@ fun ItemTable(
     }
 }
 
+/** @param from See [fileAddress]. */
 @Composable
-fun ItemDrillIn(mediaLinkId: MediaLinkId) {
+fun ItemDrillIn(
+    mediaLinkId: MediaLinkId,
+    from: String? = null,
+) {
     val client = LocalAnyStreamClient.current
     val router = Router.current
     val pager = rememberActivityPager<ItemDetailView, Unit>("item", mediaLinkId, itemFilter = { it.mediaLinkId == mediaLinkId }) {
@@ -234,10 +283,10 @@ fun ItemDrillIn(mediaLinkId: MediaLinkId) {
 
     Button({
         classes("as-back-btn")
-        onClick { router.navigate("/settings/library/items") }
+        onClick { router.navigate("/settings/library/${from ?: "items"}") }
     }) {
         anystream.components.activity.BiIcon("bi-chevron-left")
-        Text("Needs attention")
+        Text(if (from == null) "Needs attention" else "Folder")
     }
 
     val view = page.items.firstOrNull()
@@ -322,7 +371,7 @@ fun ItemDrillIn(mediaLinkId: MediaLinkId) {
 }
 
 @Composable
-private fun ItemLoading() {
+internal fun ItemLoading() {
     Div({
         classes("as-item-loading")
         attr("role", "status")

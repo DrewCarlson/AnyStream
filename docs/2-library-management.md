@@ -636,6 +636,32 @@ to it in the calendar app on your phone or computer. The app must be able to rea
 checks for changes. Anyone with the link can see your upcoming episodes, but nothing else. "Replace link" and "Remove
 link" disable the old link.
 
+## Files That Need Attention
+
+The server can't always tell what a file is, or whether it found the right title. Administrators can find these files under
+**Settings > Libraries > Needs attention** in the web client. They're listed by show, or by the folder directly below your
+library folder, with the most files first. You'll see the show they were matched with, how many files have which problem,
+and the seasons they're in. Select a problem at the top to see only the folders with it.
+
+Open a folder to see its seasons and files. You can fix all files of the folder or a single season at once:
+
+- **Choose show** or **Choose movie:** Search for the correct title. The episodes still come from the file names. If the show
+  counts its seasons differently than your files, open the season and enter the season of the show. For example, season 3
+  of "Justice League" is season 1 of "Justice League Unlimited". You can only do this when the files belong to a single
+  season. Files without a matching episode stay in the list.
+- **Keep matches:** Confirm all matches the server wasn't sure about. It won't change them on its own afterwards.
+- **Try again:** Process the files again, for example after you renamed them or fixed the permissions of a folder.
+
+**Retry all** at the top looks up all files with a problem again, for example after an update of the server.
+
+The server tells you how many files change before you confirm, and shows the progress in the overview of your libraries.
+To choose an episode for a single file, open the file. **Show single files** lists all of them without folders, including
+files that aren't ready because their processing was canceled.
+
+If the metadata provider can't be reached, the server tries again after 15 minutes, then less and less often for about a
+week. The list shows when the next attempt starts. A title that you chose yourself isn't tried again, so choose it again
+later.
+
 ## Problem Reports
 
 If something is wrong with a title, you can let the people who manage the libraries know. "Report a problem" is in the

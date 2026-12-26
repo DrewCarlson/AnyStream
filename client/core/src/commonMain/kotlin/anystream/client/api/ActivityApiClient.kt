@@ -21,6 +21,7 @@ import anystream.models.DirectoryId
 import anystream.models.LibraryId
 import anystream.models.LifecycleState
 import anystream.models.MediaLinkId
+import anystream.models.ProblemCode
 import anystream.models.api.ActiveActivityView
 import anystream.models.api.FolderListView
 import anystream.models.api.ItemDetailView
@@ -30,6 +31,13 @@ import anystream.models.api.ItemMatchRequest
 import anystream.models.api.OperationDetailView
 import anystream.models.api.OperationListView
 import anystream.models.api.OperationTasksPageView
+import anystream.models.api.ProblemFileView
+import anystream.models.api.ProblemGroupBody
+import anystream.models.api.ProblemGroupDetailView
+import anystream.models.api.ProblemGroupListView
+import anystream.models.api.ProblemGroupMatchBody
+import anystream.models.api.ProblemGroupResult
+import anystream.models.api.ProblemRetryBody
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
 import io.ktor.client.request.post
@@ -75,7 +83,7 @@ class ActivityApiClient(
         beforeMediaLinkId: MediaLinkId? = null,
         verbState: anystream.models.api.ItemVerbState? = null,
         directoryId: DirectoryId? = null,
-        problem: anystream.models.ProblemCode? = null,
+        problem: ProblemCode? = null,
     ): ItemListView =
         core.http
             .get("/api/activity/items") {
@@ -105,6 +113,80 @@ class ActivityApiClient(
     suspend fun dismissProblem(id: Long) {
         core.http.post("/api/activity/problems/$id/dismiss").orThrow()
     }
+
+    /** Tries all files with this [problem] again. */
+    suspend fun retryProblems(
+        problem: ProblemCode,
+        libraryId: LibraryId? = null,
+        directoryId: DirectoryId? = null,
+    ): ProblemGroupResult =
+        core.http
+            .post("/api/activity/problems/retry") {
+                contentType(ContentType.Application.Json)
+                setBody(ProblemRetryBody(problem, libraryId, directoryId))
+            }.bodyOrThrow()
+
+    /** Files with a problem by folder, those with the most files first. */
+    suspend fun problemGroups(
+        libraryId: LibraryId? = null,
+        directoryId: DirectoryId? = null,
+        problem: ProblemCode? = null,
+        limit: Int? = null,
+        offset: Int? = null,
+    ): ProblemGroupListView =
+        core.http
+            .get("/api/activity/problems/groups") {
+                if (libraryId != null) parameter("libraryId", libraryId.value)
+                if (directoryId != null) parameter("directoryId", directoryId.value)
+                if (problem != null) parameter("problem", problem.name)
+                if (limit != null) parameter("limit", limit)
+                if (offset != null) parameter("offset", offset)
+            }.bodyOrThrow()
+
+    suspend fun problemGroup(id: DirectoryId): ProblemGroupDetailView = core.http.get(problemGroupPath(id)).bodyOrThrow()
+
+    suspend fun problemGroupFiles(
+        id: DirectoryId,
+        section: String,
+    ): List<ProblemFileView> = core.http.get("${problemGroupPath(id)}/files") { parameter("section", section) }.bodyOrThrow()
+
+    suspend fun problemGroupMatches(
+        id: DirectoryId,
+        query: String,
+    ): List<ItemMatchCandidate> = core.http.get("${problemGroupPath(id)}/matches") { parameter("query", query) }.bodyOrThrow()
+
+    suspend fun retryProblemGroup(
+        id: DirectoryId,
+        section: String? = null,
+    ): ProblemGroupResult =
+        core.http
+            .post("${problemGroupPath(id)}/retry") {
+                contentType(ContentType.Application.Json)
+                setBody(ProblemGroupBody(section))
+            }.bodyOrThrow()
+
+    suspend fun matchProblemGroup(
+        id: DirectoryId,
+        match: ProblemGroupMatchBody,
+    ): ProblemGroupResult =
+        core.http
+            .post("${problemGroupPath(id)}/match") {
+                contentType(ContentType.Application.Json)
+                setBody(match)
+            }.bodyOrThrow()
+
+    /** Keeps all uncertain matches. */
+    suspend fun keepProblemGroupMatches(
+        id: DirectoryId,
+        section: String? = null,
+    ): ProblemGroupResult =
+        core.http
+            .post("${problemGroupPath(id)}/keep") {
+                contentType(ContentType.Application.Json)
+                setBody(ProblemGroupBody(section))
+            }.bodyOrThrow()
+
+    private fun problemGroupPath(id: DirectoryId) = "/api/activity/problems/groups/${id.value}"
 
     suspend fun itemDetail(mediaLinkId: MediaLinkId): ItemDetailView =
         core.http.get("/api/activity/items/${mediaLinkId.value}").bodyOrThrow()

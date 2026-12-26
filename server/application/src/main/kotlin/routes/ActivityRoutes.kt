@@ -19,6 +19,7 @@ package anystream.routes
 
 import anystream.commands.CommandAcceptance
 import anystream.commands.JobId
+import anystream.commands.WorkerOutcome
 import anystream.data.UserSession
 import anystream.db.LibraryDao
 import anystream.di.ServerScope
@@ -38,12 +39,20 @@ import anystream.library.observability.ActivityQueries
 import anystream.library.observability.FolderRow
 import anystream.library.observability.LibraryFoldersRow
 import anystream.library.observability.toView
+import anystream.library.problems.ProblemFolder
+import anystream.library.problems.ProblemGroupActions
+import anystream.library.problems.ProblemGroupQueries
+import anystream.metadata.core.api.ProviderQuery
 import anystream.models.DirectoryId
+import anystream.models.ImageType
 import anystream.models.LibraryId
 import anystream.models.LifecycleState
+import anystream.models.MediaKind
 import anystream.models.MediaLinkId
 import anystream.models.Permission
 import anystream.models.ProblemCode
+import anystream.models.RemoteId
+import anystream.models.RemoteIdExtras
 import anystream.models.UserId
 import anystream.models.api.ActiveActivityView
 import anystream.models.api.FolderListView
@@ -65,12 +74,16 @@ import anystream.models.api.OperationStateView
 import anystream.models.api.OperationSummaryView
 import anystream.models.api.OperationTasksPageView
 import anystream.models.api.ProblemCountsView
+import anystream.models.api.ProblemGroupBody
+import anystream.models.api.ProblemGroupMatchBody
+import anystream.models.api.ProblemRetryBody
 import anystream.models.api.StageProgressView
 import anystream.models.api.TriggerView
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
+import io.ktor.http.HttpStatusCode.Companion.BadGateway
 import io.ktor.http.HttpStatusCode.Companion.NotFound
 import io.ktor.http.HttpStatusCode.Companion.UnprocessableEntity
 import io.ktor.server.auth.authenticate
@@ -94,6 +107,8 @@ import anystream.library.jobs.JobState as DaoJobState
  * - `/items`                 media-link triage queue with lifecycle state
  * - `/items/{id}`            one item with its open problems and last change
  * - `/problems`              files per open problem code
+ * - `/problems/retry`        tries all files with a problem again
+ * - `/problems/groups`       files with a problem by show or folder, and actions for all of them
  */
 @SingleIn(ServerScope::class)
 @ContributesIntoSet(
@@ -109,6 +124,8 @@ class ActivityRoutes(
     private val coordinator: anystream.library.LibraryCoordinator,
     private val metadata: anystream.metadata.core.CoreMetadataService,
     private val userDao: anystream.db.UserDao,
+    private val problemGroups: ProblemGroupQueries,
+    private val problemGroupActions: ProblemGroupActions,
 ) : RoutingController {
     override fun init(parent: Route) {
         parent.route("/activity") {
@@ -135,32 +152,7 @@ class ActivityRoutes(
                         get("/{mediaLinkId}/matches") {
                             val id = call.parameters["mediaLinkId"]?.let(::MediaLinkId) ?: return@get call.respond(UnprocessableEntity)
                             val item = mediaLinkDao.findById(id) ?: return@get call.respond(NotFound)
-                            val query =
-                                call.parameters["query"]?.trim()?.takeIf { it.isNotEmpty() } ?: return@get call.respond(UnprocessableEntity)
-                            when (
-                                val result = metadata.search(
-                                    anystream.metadata.core.api
-                                        .ProviderQuery(item.mediaKind, text = query),
-                                )
-                            ) {
-                                is anystream.commands.WorkerOutcome.Success -> call.respond(
-                                    result.value.take(20).map {
-                                        ItemMatchCandidate(
-                                            remoteId = it.remoteId.canonical,
-                                            title = it.title,
-                                            year = it.year,
-                                            overview = it.overview?.take(500),
-                                            posterUrl = it.images
-                                                .firstOrNull { image ->
-                                                    image.imageType == anystream.models.ImageType.POSTER
-                                                }?.remoteUrl,
-                                            mediaKind = it.mediaKind,
-                                        )
-                                    },
-                                )
-
-                                else -> call.respond(io.ktor.http.HttpStatusCode.BadGateway)
-                            }
+                            searchMatches(item.mediaKind)
                         }
                         post("/{mediaLinkId}/match") {
                             val id = call.parameters["mediaLinkId"]?.let(::MediaLinkId) ?: return@post call.respond(UnprocessableEntity)
@@ -176,6 +168,16 @@ class ActivityRoutes(
                             val libraryId = call.parameters["libraryId"]?.takeIf { it.isNotBlank() }?.let(::LibraryId)
                             val directoryId = call.parameters["directoryId"]?.takeIf { it.isNotBlank() }?.let(::DirectoryId)
                             call.respond(ProblemCountsView(activityQueries.problemCounts(libraryId, directoryId)))
+                        }
+                        route("/groups") {
+                            get { listProblemGroups() }
+                            route("/{directoryId}") { problemGroup() }
+                        }
+                        post("/retry") {
+                            val body = call.receive<ProblemRetryBody>()
+                            call.respond(
+                                problemGroupActions.retryAll(body.problem, body.libraryId, body.directoryId, currentUserId()),
+                            )
                         }
                         post("/{problemId}/retry") { retryProblem() }
                         post("/{problemId}/dismiss") {
@@ -280,6 +282,71 @@ class ActivityRoutes(
             ?.let { userDao.fetchUser(it) }
             ?.displayName
         call.respond(detail.toView(libraryNames, userName))
+    }
+
+    private suspend fun RoutingContext.searchMatches(kind: MediaKind) {
+        val query = call.parameters["query"]?.trim()?.takeIf { it.isNotEmpty() } ?: return call.respond(UnprocessableEntity)
+        when (val result = metadata.search(ProviderQuery(kind, text = query))) {
+            is WorkerOutcome.Success -> call.respond(
+                result.value.take(20).map {
+                    ItemMatchCandidate(
+                        remoteId = it.remoteId.canonical,
+                        title = it.title,
+                        year = it.year,
+                        overview = it.overview?.take(500),
+                        posterUrl = it.images.firstOrNull { image -> image.imageType == ImageType.POSTER }?.remoteUrl,
+                        mediaKind = it.mediaKind,
+                    )
+                },
+            )
+
+            else -> call.respond(BadGateway)
+        }
+    }
+
+    private suspend fun RoutingContext.listProblemGroups() {
+        call.respond(
+            problemGroups.list(
+                libraryId = call.parameters["libraryId"]?.takeIf { it.isNotBlank() }?.let(::LibraryId),
+                rootId = call.parameters["directoryId"]?.takeIf { it.isNotBlank() }?.let(::DirectoryId),
+                problem = call.parameters["problem"]?.let { runCatching { ProblemCode.valueOf(it) }.getOrNull() },
+                limit = call.parameters["limit"]?.toIntOrNull()?.coerceIn(1, 100) ?: 25,
+                offset = call.parameters["offset"]?.toIntOrNull()?.coerceAtLeast(0) ?: 0,
+            ),
+        )
+    }
+
+    private fun Route.problemGroup() {
+        get { withProblemFolder { call.respond(problemGroups.detail(it)) } }
+        get("/files") { withProblemFolder { call.respond(problemGroups.files(it, call.parameters["section"])) } }
+        get("/matches") { withProblemFolder { searchMatches(it.library.mediaKind) } }
+        post("/retry") {
+            withProblemFolder { call.respond(problemGroupActions.retry(it, call.receive<ProblemGroupBody>().section, currentUserId())) }
+        }
+        post("/match") {
+            withProblemFolder { folder ->
+                val match = call.receive<ProblemGroupMatchBody>()
+                // An episode would get all of the files.
+                val remoteId = RemoteId
+                    .parse(match.remoteId)
+                    ?.takeIf { it.kind == folder.library.mediaKind }
+                    ?.takeIf { (it.extras as? RemoteIdExtras.TvShowExtras)?.episodeNumber == null }
+                    ?: return@withProblemFolder call.respond(UnprocessableEntity)
+                val result = problemGroupActions.match(folder, match.section, remoteId, match.includesAllFiles, currentUserId())
+                    ?: return@withProblemFolder call.respond(UnprocessableEntity)
+                call.respond(result)
+            }
+        }
+        post("/keep") {
+            withProblemFolder { folder ->
+                call.respond(problemGroupActions.keepMatches(folder, call.receive<ProblemGroupBody>().section, currentUserId()))
+            }
+        }
+    }
+
+    private suspend fun RoutingContext.withProblemFolder(block: suspend (ProblemFolder) -> Unit) {
+        val folder = call.parameters["directoryId"]?.let { problemGroups.findFolder(DirectoryId(it)) } ?: return call.respond(NotFound)
+        block(folder)
     }
 
     /** Re-runs the stage behind one problem; the file's other problems are left alone. */

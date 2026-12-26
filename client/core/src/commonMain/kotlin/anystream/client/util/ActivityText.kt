@@ -18,9 +18,11 @@
 package anystream.client.util
 
 import anystream.models.ItemChangeKind
+import anystream.models.MediaKind
 import anystream.models.ProblemCode
 import anystream.models.RunCause
 import anystream.models.api.ItemChangeView
+import anystream.models.api.ProblemGroupView
 
 /** What a problem means for the file and the one thing that fixes it. */
 data class ProblemText(
@@ -61,7 +63,11 @@ fun ProblemCode.text(): ProblemText =
         }
 
         ProblemCode.NEEDS_EPISODE -> {
-            ProblemText("Episode not identified", "Couldn't find the season and episode. Choose them for this file.", ProblemFix.Match)
+            ProblemText(
+                "Episode not found",
+                "The show has no episode with the number or title in the file name. Choose the episode or another show.",
+                ProblemFix.Match,
+            )
         }
 
         ProblemCode.WRONG_MEDIA_TYPE -> {
@@ -71,7 +77,7 @@ fun ProblemCode.text(): ProblemText =
         ProblemCode.PROVIDER_UNAVAILABLE -> {
             ProblemText(
                 "Metadata provider unavailable",
-                "Couldn't reach the metadata provider. The server will try again automatically.",
+                "Couldn't load the title from the metadata provider. Check the server's internet connection, or retry later.",
                 ProblemFix.Retry,
             )
         }
@@ -115,6 +121,37 @@ fun ProblemCode.filesLabel(count: Int): String {
         ProblemCode.IMAGE_FAILED -> "$files missing artwork"
         else -> "$files: ${text().title.lowercase()}"
     }
+}
+
+/** What an administrator can do for a show or folder in Needs attention. */
+fun ProblemGroupView.nextStep(): String {
+    val title = if (mediaKind == MediaKind.TV) "show" else "title"
+    return when (problems.maxByOrNull { it.value }?.key) {
+        ProblemCode.NO_MATCH, ProblemCode.WRONG_MEDIA_TYPE -> "Choose the $title"
+        ProblemCode.NEEDS_EPISODE -> "Check the $title and season"
+        ProblemCode.UNCERTAIN_MATCH -> "Keep the matches or choose another $title"
+        ProblemCode.PATH_UNAVAILABLE, ProblemCode.FILE_UNREADABLE, ProblemCode.PROBE_FAILED -> "Check the files, then try again"
+        ProblemCode.UNSUPPORTED -> "These files aren't supported"
+        else -> "Try again"
+    }
+}
+
+/** Like "Seasons 1–3, 5 · Specials", null when there are none. */
+fun seasonsLabel(seasons: List<Int>): String? {
+    val sorted = seasons.distinct().sorted()
+    val numbered = sorted.filter { it > 0 }
+    val ranges = numbered
+        .fold(emptyList<IntRange>()) { ranges, season ->
+            val last = ranges.lastOrNull()
+            if (last?.last == season - 1) ranges.dropLast(1) + listOf(last.first..season) else ranges + listOf(season..season)
+        }.joinToString { if (it.first == it.last) "${it.first}" else "${it.first}–${it.last}" }
+    val specials = "Specials".takeIf { 0 in sorted }
+    val label = when (numbered.size) {
+        0 -> null
+        1 -> "Season $ranges"
+        else -> "Seasons $ranges"
+    }
+    return listOfNotNull(label, specials).joinToString(" · ").ifEmpty { null }
 }
 
 fun RunCause.label(): String =
