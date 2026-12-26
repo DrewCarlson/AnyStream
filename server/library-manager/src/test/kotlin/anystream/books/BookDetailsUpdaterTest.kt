@@ -50,6 +50,7 @@ import anystream.metadata.core.api.ProviderImageBytes
 import anystream.metadata.providers.openlibrary.OpenLibraryAuthor
 import anystream.metadata.providers.openlibrary.OpenLibraryBook
 import anystream.metadata.providers.wire.BookCatalog
+import anystream.metadata.providers.wire.BookNotReadyException
 import anystream.models.ContentAccess
 import anystream.models.ImageType
 import anystream.models.MetadataId
@@ -60,6 +61,7 @@ import anystream.models.api.MediaField
 import anystream.music.CoverImages
 import anystream.music.MusicCoverReader
 import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.comparables.shouldBeGreaterThan
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
@@ -74,6 +76,7 @@ import java.nio.file.Path
 import kotlin.io.path.deleteExisting
 import kotlin.io.path.readBytes
 import kotlin.io.path.readText
+import kotlin.time.Duration.Companion.seconds
 
 private val USER = UserId("user")
 
@@ -260,9 +263,13 @@ class BookDetailsUpdaterTest :
             nextLookup(id).shouldBeNull()
             details.find(id).shouldBeNull()
 
+            coEvery { catalog.findBook(any(), any(), any()) } throws BookNotReadyException(20.seconds)
+            update(id).shouldBeNull()
+            val soon = nextLookup(id).shouldNotBeNull()
+
             coEvery { catalog.findBook(any(), any(), any()) } returns null
             update(id).shouldBeNull()
-            nextLookup(id).shouldNotBeNull()
+            nextLookup(id).shouldNotBeNull() shouldBeGreaterThan soon
             book(id).detailsUrl.shouldBeNull()
         }
 

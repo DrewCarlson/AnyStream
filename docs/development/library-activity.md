@@ -58,7 +58,16 @@ that a folder is linked to, trying its files again looks for another show with t
 A show that a user chose for a file without the episode is kept in `root_metadata_id` with
 `chosen_at`, while `metadata_id` is null. Later attempts only look for the episode in that show.
 
-A job that can't reach the provider makes 3 quick attempts, then its run ends with
+Often nothing is wrong and the provider only has to load a title first, or doesn't answer for a while.
+Such a job gets the time of the next request from `WireWaits`, which remembers it for all files of a
+title: at least as long as the provider asked for (`Retry-After`), otherwise 5 seconds that double up
+to 5 minutes. The files have the problem `WAITING_FOR_DETAILS` meanwhile, which needs no attention and
+doesn't change the result of the run. The job stays in its run for 10 minutes, then the run ends and
+`ProviderRetries` starts another one after half of the time that was waited so far, at least 15 minutes
+and at most 2 hours. After 12 hours the problem becomes `PROVIDER_UNAVAILABLE` with the daily attempts
+below. A title chosen by a user keeps its job for the whole 12 hours, as only the job knows the choice.
+
+A job with another error of the provider makes 3 quick attempts, then its run ends with
 `PROVIDER_UNAVAILABLE`. The `retry_at` of the problem holds the time of the next attempt, so it
 survives a restart: after 15 minutes, 1 hour, 6 hours, then daily for about a week.
 `ProviderRetries` starts what is due every minute. `first_at` is the time of the first failure,

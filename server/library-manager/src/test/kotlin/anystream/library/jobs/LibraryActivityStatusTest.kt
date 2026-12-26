@@ -21,6 +21,7 @@ import anystream.commands.JobId
 import anystream.db.*
 import anystream.db.pojos.toMediaLink
 import anystream.models.*
+import anystream.models.api.ItemVerbState
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.nulls.shouldNotBeNull
@@ -77,6 +78,8 @@ class LibraryActivityStatusTest :
             parentJobId = parent,
             maxAttempts = 2,
         )
+
+        fun loading(retryAt: Long) = JobProblem(ProblemCode.WAITING_FOR_DETAILS, "loading", retryAt = retryAt)
 
         test("incremental run counters always match a rebuild from job rows") {
             repeat(25) { seed ->
@@ -216,6 +219,113 @@ class LibraryActivityStatusTest :
             // Another attempt of the user starts from the beginning.
             dao.enqueue(folder.row(Stage.IDENTIFY, file, at = next).copy(maxAttempts = 5))
             fail(next) shouldBe next + 15 * minute
+        }
+
+        test("a file waits for a title that is still loading, without failing") {
+            val folder = folder()
+            val file = folder.file("dune")
+            val dao = SqliteJobDao(db)
+            val run = dao.enqueue(folder.row(Stage.IDENTIFY, file, at = 1))
+            var now = 1L
+            // More often than a job is tried after errors.
+            repeat(6) {
+                dao.claim(Stage.IDENTIFY, "worker", now).shouldNotBeNull()
+                dao.fail(run, "loading", now, problem = loading(now + 60_000))
+                now += 60_000
+                dao.claim(Stage.IDENTIFY, "worker", now - 1) shouldBe null
+            }
+            val problem = dao.findItemSummary(file)!!.problems.single()
+            problem.code shouldBe ProblemCode.WAITING_FOR_DETAILS
+            problem.retryAt shouldBe now
+            folder.links.getLifecycleState(file) shouldBe LifecycleState.SCANNED
+            dao.listItems(verbState = ItemVerbState.WAITING).map { it.mediaLinkId } shouldBe listOf(file)
+            dao.listItems(verbState = ItemVerbState.ATTENTION).size shouldBe 0
+
+            // A restart doesn't lose it.
+            val restarted = SqliteJobDao(db)
+            restarted.claim(Stage.IDENTIFY, "worker", now)!!.row.id shouldBe run
+            restarted.complete(run, now, JobResult(ItemChange(ItemChangeKind.MATCHED, "Dune")))
+            restarted.findItemSummary(file)!!.problems.size shouldBe 0
+        }
+
+        test("a title that takes long is asked for in later runs, and is a problem after half a day") {
+            val folder = folder()
+            fs.getPath("/movies").createDirectory()
+            val file = folder.file("movies/dune")
+            val dao = SqliteJobDao(db)
+            val minute = 60_000L
+            val first = dao.enqueue(folder.row(Stage.IDENTIFY, file, at = 1))
+            dao.claim(Stage.IDENTIFY, "worker", 1).shouldNotBeNull()
+            dao.fail(first, "loading", 1, problem = loading(11 * minute))
+            dao.operationSummary(first)!!.state shouldBe ScanState.Completed
+            dao.activeOperations().size shouldBe 0
+
+            var now = 1L
+            val pauses = mutableListOf<Long>()
+            while (true) {
+                val problem = dao.findItemSummary(file)!!.problems.single()
+                if (problem.code != ProblemCode.WAITING_FOR_DETAILS) {
+                    problem.code shouldBe ProblemCode.PROVIDER_UNAVAILABLE
+                    folder.links.getLifecycleState(file) shouldBe LifecycleState.FAILED
+                    break
+                }
+                folder.links.getLifecycleState(file) shouldBe LifecycleState.SCANNED
+                val next = problem.retryAt.shouldNotBeNull()
+                pauses += (next - now) / minute
+                now = next
+                ProviderRetries(db, SqliteJobDao(db)).tick(now - 1)
+                dao.claim(Stage.IDENTIFY, "worker", now) shouldBe null
+                ProviderRetries(db, SqliteJobDao(db)).tick(now)
+                val job = dao.claim(Stage.IDENTIFY, "worker", now).shouldNotBeNull()
+                dao.fail(job.row.id, "loading", now, problem = loading(now + 11 * minute))
+            }
+            pauses.first() shouldBe 15L
+            pauses.max() shouldBe 120L
+            (now / minute in 12 * 60L..14 * 60L) shouldBe true
+        }
+
+        test("all files of a show wait for one job, and continue when it has the show") {
+            val folder = folder()
+            val files = List(3) { folder.file("episode-$it") }
+            val dao = SqliteJobDao(db)
+            val refresh = dao.enqueue(
+                testNewJobRow(Stage.REFRESH_METADATA, TargetKind.METADATA, "wire:tv:1", "/metadata", 0, folder.library, folder.directory),
+            )
+            files.forEach { dao.enqueue(folder.row(Stage.IDENTIFY, it, parent = refresh)) }
+            dao.claim(Stage.REFRESH_METADATA, "worker", 1).shouldNotBeNull()
+            dao.fail(refresh, "loading", 1, problem = loading(5_000))
+            for (file in files) {
+                val problem = dao.findItemSummary(file)!!.problems.single()
+                problem.code shouldBe ProblemCode.WAITING_FOR_DETAILS
+                problem.retryAt shouldBe 5_000L
+            }
+            dao.claim(Stage.IDENTIFY, "worker", 5_000) shouldBe null
+
+            dao.claim(Stage.REFRESH_METADATA, "worker", 5_000).shouldNotBeNull()
+            dao.complete(refresh, 5_001)
+            repeat(files.size) {
+                val job = dao.claim(Stage.IDENTIFY, "worker", 5_002).shouldNotBeNull()
+                dao.complete(job.row.id, 5_003, JobResult(ItemChange(ItemChangeKind.MATCHED, "Show")))
+            }
+            files.forEach { dao.findItemSummary(it)!!.problems.size shouldBe 0 }
+        }
+
+        test("a choice of the user stays while its title is loading") {
+            val folder = folder()
+            val file = folder.file("dune")
+            val dao = SqliteJobDao(db)
+            val hour = 60 * 60_000L
+            val payload = JobPayload.ManualMatch(RemoteId.parseOrThrow("wire:movie:1")).encode()
+            val job = dao.enqueue(folder.row(Stage.IDENTIFY, file, at = 1).copy(payload = payload))
+            for (hours in 0L..11L) {
+                dao.claim(Stage.IDENTIFY, "worker", 1 + hours * hour)!!.row.id shouldBe job
+                dao.fail(job, "loading", 1 + hours * hour, problem = loading(1 + (hours + 1) * hour))
+            }
+            dao.claim(Stage.IDENTIFY, "worker", 1 + 12 * hour).shouldNotBeNull()
+            dao.fail(job, "loading", 1 + 12 * hour, problem = loading(1 + 13 * hour))
+            val problem = dao.findItemSummary(file)!!.problems.single()
+            problem.code shouldBe ProblemCode.PROVIDER_UNAVAILABLE
+            problem.retryAt shouldBe null
         }
 
         test("a cancelled run isn't started again soon while a provider can't be reached") {

@@ -43,12 +43,25 @@ import kotlin.time.Duration.Companion.minutes
 /** Attempts of one job while a provider doesn't answer. Its run would stay active for hours with more of them. */
 internal const val QUICK_ATTEMPTS = 3
 
+/** How long a job stays in its run while the provider is still loading its title. */
+internal val QUICK_WAIT = 10.minutes.inWholeMilliseconds
+
+/** After this time a title that is still loading or a provider that can't be reached is a problem that the user should know of. */
+internal val MAX_WAIT = 12.hours.inWholeMilliseconds
+
+/** Both have the same retries, so that waiting for one after the other isn't endless. */
+internal val WAITING_CODES = listOf(ProblemCode.PROVIDER_UNAVAILABLE, ProblemCode.WAITING_FOR_DETAILS)
+
 /** When the next attempt follows after the quick ones failed, null when that was tried for a week. */
-internal fun laterRetry(
+internal fun JobProblem.laterRetry(
     since: Long,
     now: Long,
 ): Long? {
     val waited = (now - since).milliseconds
+    if (code == ProblemCode.WAITING_FOR_DETAILS) {
+        val next = now + (waited / 2).coerceIn(15.minutes, 2.hours).inWholeMilliseconds
+        return maxOf(next, retryAt ?: next)
+    }
     val pause = when {
         waited < 15.minutes -> 15.minutes
         waited < 1.hours -> 1.hours
@@ -59,18 +72,28 @@ internal fun laterRetry(
     return now + pause.inWholeMilliseconds
 }
 
+/** Only the job knows what the user chose. */
+internal val JobRow.isChoice: Boolean
+    get() = stage == Stage.IDENTIFY &&
+        (payload.decodeJobPayload<JobPayload.ManualMatch>() != null || payload.decodeJobPayload<JobPayload.Identify>()?.force == true)
+
+/** Whether the job ended because the provider was still loading its title. */
+internal val JobRow.wasWaiting: Boolean
+    get() = state == JobState.FAILED && lastError?.startsWith(WAITING_ERROR) == true
+
+/** How the errors of these jobs start. They didn't fail, so they don't count for the result of their run. */
+internal val WAITING_ERROR = ProblemCode.WAITING_FOR_DETAILS.name
+
 /** Choices of the user aren't repeated later, as only the job knows them. */
 internal fun JobProblem.isRetriedLater(job: JobRow): Boolean =
-    code == ProblemCode.PROVIDER_UNAVAILABLE &&
+    code in WAITING_CODES &&
         when (job.stage) {
             Stage.REFRESH_METADATA -> {
                 true
             }
 
             Stage.IDENTIFY -> {
-                job.targetKind == TargetKind.MEDIA_LINK &&
-                    job.payload.decodeJobPayload<JobPayload.ManualMatch>() == null &&
-                    job.payload.decodeJobPayload<JobPayload.Identify>()?.force != true
+                job.targetKind == TargetKind.MEDIA_LINK && !job.isChoice
             }
 
             else -> {
@@ -79,8 +102,8 @@ internal fun JobProblem.isRetriedLater(job: JobRow): Boolean =
         }
 
 /**
- * Starts work again that failed because a provider couldn't be reached. The times are kept with the problems of the files, so
- * that they survive a restart and no job stays active until then.
+ * Starts work again that ended because a provider couldn't be reached or wasn't ready. The times are kept with the problems
+ * of the files, so that they survive a restart and no job stays active until then.
  */
 internal class ProviderRetries(
     private val db: DSLContext,
@@ -178,7 +201,7 @@ internal class ProviderRetries(
         now: Long,
     ): Condition =
         MEDIA_LINK_PROBLEM.CODE
-            .eq(ProblemCode.PROVIDER_UNAVAILABLE.name)
+            .`in`(WAITING_CODES.map { it.name })
             .and(MEDIA_LINK_PROBLEM.STAGE.eq(stage.name))
             .and(MEDIA_LINK_PROBLEM.RETRY_AT.le(now))
             .and(isPresent())

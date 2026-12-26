@@ -116,6 +116,12 @@ internal class NfoMatcher(
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Nfo, RemoteId>?): Boolean = size > MAX_REMEMBERED_SHOWS
     }
 
+    /** Those that the provider is still loading. */
+    private val notReadyShows = object : LinkedHashMap<Nfo, WorkerOutcome.Failure.NotReady>() {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Nfo, WorkerOutcome.Failure.NotReady>?): Boolean =
+            size > MAX_REMEMBERED_SHOWS
+    }
+
     /** Null when no NFO file tells the title of [link]. */
     suspend fun find(link: MediaLink): WorkerOutcome<NfoMatch?> {
         val file = link.filePath?.let(fs::getPath) ?: return NOT_FOUND
@@ -189,9 +195,13 @@ internal class NfoMatcher(
             ?: return NOT_FOUND
         val outcome = showsLock.withLock {
             shows[nfo]?.let { WorkerOutcome.Success(NfoMatch(it, episode)) }
+                ?: notReadyShows[nfo]?.takeIf { System.currentTimeMillis() < it.retryAt }
                 ?: resolve(nfo, NfoKind.SHOW, name = null) { remoteId ->
                     shows[nfo] = remoteId
                     NfoMatch(remoteId, episode)
+                }.also { found ->
+                    notReadyShows.remove(nfo)
+                    if (found is WorkerOutcome.Failure.NotReady) notReadyShows.put(nfo, found)
                 }
         }
         return when (outcome) {

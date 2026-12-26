@@ -48,6 +48,7 @@ import anystream.models.api.ItemSummaryView
 import anystream.models.api.ItemVerbState
 import anystream.models.api.fileName
 import anystream.util.relativeTimeAgo
+import anystream.util.relativeTimeUntil
 import app.softwork.routingcompose.Router
 import io.ktor.http.Url
 import kotlinx.browser.window
@@ -74,6 +75,7 @@ private val VERB_CATEGORIES = listOf(
     VerbCategory("broken", "Broken", "broken", "Files with processing errors. Check the details, fix the cause, then retry."),
     VerbCategory("unmatched", "Unmatched", "unmatched", "Files without a matching title. Choose a movie or show to continue."),
     VerbCategory("inflight", "Processing", "inflight", "Files currently being processed"),
+    VerbCategory("waiting", "Waiting", "inflight", "Files whose details aren't available yet. They're added automatically."),
     VerbCategory("ok", "Ready", "ok", "Files ready to watch"),
 )
 
@@ -90,6 +92,7 @@ fun ItemsTab() {
         "broken" -> ItemVerbState.BROKEN
         "unmatched" -> ItemVerbState.UNMATCHED
         "inflight" -> ItemVerbState.IN_FLIGHT
+        "waiting" -> ItemVerbState.WAITING
         "ok" -> ItemVerbState.HEALTHY
         else -> null
     }
@@ -248,6 +251,11 @@ private fun ItemTable(
 
                                 ItemVerbState.IN_FLIGHT -> {
                                     "Processing this file…"
+                                }
+
+                                ItemVerbState.WAITING -> {
+                                    val next = item.problems.firstNotNullOfOrNull { it.retryAt }
+                                    if (next == null) "Waiting for details" else "Next attempt ${relativeTimeUntil(next)}"
                                 }
 
                                 else -> {

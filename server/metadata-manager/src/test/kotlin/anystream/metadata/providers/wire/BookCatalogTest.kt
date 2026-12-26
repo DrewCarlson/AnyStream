@@ -24,6 +24,7 @@ import anystream.metadata.providers.openlibrary.OpenLibraryAuthor
 import anystream.metadata.providers.openlibrary.OpenLibraryBook
 import anystream.metadata.providers.openlibrary.OpenLibraryCover
 import anystream.metadata.providers.openlibrary.OpenLibraryMatch
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import io.ktor.client.HttpClient
@@ -162,6 +163,17 @@ class BookCatalogTest :
                 catalog.findBook("The Sand Planet", "Ann Writer", "9780441013593") shouldBe other
             }
             coVerify(exactly = 2) { openLibrary.getAuthor("OL7A") }
+        }
+
+        test("a book that Wire is still loading isn't missing when Open Library doesn't know it") {
+            coEvery { openLibrary.findBook(any(), any(), any()) } returns null
+            coEvery { openLibrary.getBook(any()) } returns null
+            failure = HttpStatusCode.Accepted
+            shouldThrow<BookNotReadyException> { catalog.findBook("The Sand Planet", "Ann Writer", "9780441013593") }
+            shouldThrow<BookNotReadyException> { catalog.getBook("OL100W") }
+            failure = null
+            answers.clear()
+            catalog.getBook("OL100W") shouldBe null
         }
 
         test("authors are not asked for after a book had no answer") {

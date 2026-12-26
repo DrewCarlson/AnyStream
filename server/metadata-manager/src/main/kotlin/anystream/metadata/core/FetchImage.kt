@@ -24,6 +24,7 @@ import anystream.models.api.MAX_IMAGE_BYTES
 import io.ktor.client.HttpClient
 import io.ktor.client.request.prepareGet
 import io.ktor.client.statement.bodyAsChannel
+import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import io.ktor.utils.io.readBuffer
@@ -35,6 +36,8 @@ import org.slf4j.LoggerFactory
 private val logger = LoggerFactory.getLogger("anystream.metadata.core.FetchImage")
 
 private val WEB_ADDRESS = Regex("https?://.+", RegexOption.IGNORE_CASE)
+
+private val TEMPORARY_ERRORS = setOf(HttpStatusCode.RequestTimeout, HttpStatusCode.TooEarly, HttpStatusCode.TooManyRequests)
 
 fun isWebAddress(address: String): Boolean = WEB_ADDRESS.matches(address)
 
@@ -53,7 +56,13 @@ suspend fun HttpClient.fetchImage(source: ProviderImageSource): WorkerOutcome<Pr
                     WorkerOutcome.Success(ProviderImageBytes(bytes = bytes, mimeType = mime))
                 }
             } else {
-                WorkerOutcome.Failure.IoFailure(cause = IllegalStateException("HTTP ${response.status.value} for ${source.remoteUrl}"))
+                val error = "HTTP ${response.status.value} for ${source.remoteUrl}"
+                if (response.status.value in 400..499 && response.status !in TEMPORARY_ERRORS) {
+                    // The image doesn't exist, which another attempt doesn't change.
+                    WorkerOutcome.Failure.ParserFailure(error)
+                } else {
+                    WorkerOutcome.Failure.IoFailure(cause = IllegalStateException(error))
+                }
             }
         }
     } catch (e: Throwable) {

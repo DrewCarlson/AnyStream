@@ -1347,14 +1347,22 @@ fun isUnmatched(): Condition =
         MEDIA_LINK.LIFECYCLE_STATE
             .eq(LifecycleState.SCANNED.name)
             .and(MEDIA_LINK.METADATA_ID.isNull)
-            .and(MEDIA_LINK.ROOT_METADATA_ID.isNull),
+            .and(MEDIA_LINK.ROOT_METADATA_ID.isNull)
+            .andNot(isWaitingForDetails()),
     )
 
 /** Stopped by anything other than a missing match. */
 fun isBroken(): Condition =
     hasProblem(ProblemCode.entries.filter { it.needsAttention && it != ProblemCode.NO_MATCH })
-        .or(MEDIA_LINK.LIFECYCLE_STATE.eq(LifecycleState.FAILED.name))
+        .or(MEDIA_LINK.LIFECYCLE_STATE.eq(LifecycleState.FAILED.name).andNot(isWaitingForDetails()))
         .and(isUnmatched().not())
+
+/** Can't be played yet because the provider is still loading its title, but nobody has to do anything. */
+fun isWaitingForDetails(): Condition =
+    MEDIA_LINK.LIFECYCLE_STATE
+        .ne(LifecycleState.READY.name)
+        .and(hasProblem(listOf(ProblemCode.WAITING_FOR_DETAILS)))
+        .andNot(hasProblem(ProblemCode.entries.filter { it.needsAttention }))
 
 /** Others failed or are still being processed. */
 internal val MediaLink.isReady: Boolean

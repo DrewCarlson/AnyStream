@@ -212,6 +212,40 @@ class MetadataWriterTest :
             scheduled shouldContainExactlyInAnyOrder listOf("wire:movie:77", "wire:tv:1")
         }
 
+        test("a title that was saved without its images or episodes is refreshed soon") {
+            val now = Clock.System.now()
+            val images = listOf(ProviderImageSource("https://image.test/1.jpg", ImageType.POSTER))
+            val showId = RemoteId.parseOrThrow("wire:tv:1")
+            val seasonId = RemoteId.parseOrThrow("wire:tv:1-1")
+            val episode = ProviderRecord.TvEpisode(
+                remoteId = RemoteId.parseOrThrow("wire:tv:1-1-1"),
+                showRemoteId = showId,
+                seasonNumber = 1,
+                episodeNumber = 1,
+                title = "Pilot",
+            )
+            val season = ProviderRecord.TvSeason(seasonId, showRemoteId = showId, seasonNumber = 1, episodes = listOf(episode))
+            val movie = movieRecord().copy(releaseDate = now - 3000.days)
+            val show = ProviderRecord.TvShow(showId, title = "Show", status = "Ended", images = images)
+
+            suspend fun isRefreshedSoon(record: ProviderRecord): Boolean {
+                writer.write(record, wireProvider).shouldBeInstanceOf<WorkerOutcome.Success<MetadataMutation>>()
+                val next = db
+                    .select(METADATA.NEXT_REFRESH_AT)
+                    .from(METADATA)
+                    .where(METADATA.REMOTE_ID.eq(record.remoteId.canonical))
+                    .fetchAsync()
+                    .await()
+                    .single()
+                    .value1()
+                return Instant.fromEpochMilliseconds(next!!) < now + 4.days
+            }
+            isRefreshedSoon(movie) shouldBe true
+            isRefreshedSoon(movie.copy(images = images)) shouldBe false
+            isRefreshedSoon(show) shouldBe true
+            isRefreshedSoon(show.copy(seasons = listOf(season))) shouldBe false
+        }
+
         test("a refresh corrects the release date") {
             suspend fun writeDate(date: String): Instant? {
                 val record = movieRecord().copy(releaseDate = Instant.parse(date))

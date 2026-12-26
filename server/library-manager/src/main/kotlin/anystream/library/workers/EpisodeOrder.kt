@@ -324,7 +324,10 @@ private class EpisodePool(
     ): Boolean {
         if (title == null) return false
         // The name of the part comes first in "Night 1 - Brothers in Arms".
-        val end = file.name.title?.substringAfterLast(" - ", "")?.let(::episodeTitleKey)?.let(::TitleKey)
+        val end = file.name.title
+            ?.substringAfterLast(" - ", "")
+            ?.let(::episodeTitleKey)
+            ?.let(::TitleKey)
         return title.similarityTo(key) >= SAME_TITLE || (end != null && title.similarityTo(end) >= SAME_TITLE) || isWhole(key) ||
             (file.similarities[position] ?: 0.0) >= SAME_WORDS
     }
@@ -451,10 +454,14 @@ private class EpisodePool(
 
     /** Seasons can be named by their year, and only count the episodes of it. */
     private fun matchInYear(file: File): Match? {
-        val year = file.name.episode.seasonNumber?.takeIf { it >= FIRST_YEAR } ?: return null
+        val year = file.name.episode.seasonNumber
+            ?.takeIf { it >= FIRST_YEAR } ?: return null
         val aired = entries
-            .filter { it.metadata.firstAvailableAt?.toLocalDateTime(TimeZone.UTC)?.year == year }
-            .sortedBy { it.metadata.firstAvailableAt }
+            .filter {
+                it.metadata.firstAvailableAt
+                    ?.toLocalDateTime(TimeZone.UTC)
+                    ?.year == year
+            }.sortedBy { it.metadata.firstAvailableAt }
         val numbered = file.first?.let { aired.getOrNull(it - 1) }
         val similarity = numbered?.let { file.similarities[it.position] } ?: 0.0
         val related = aired.filter { (file.similarities[it.position] ?: 0.0) >= maxOf(RELATED_WORDS, similarity) }
@@ -466,7 +473,10 @@ private class EpisodePool(
 
     /** "The Trial (2)" has no number of its own when "The Trial" is the last episode and contains both parts. */
     private fun matchDoubleEpisode(file: File) {
-        val title = file.title?.text?.takeIf { it.last() == '2' }?.dropLast(1) ?: return
+        val title = file.title
+            ?.text
+            ?.takeIf { it.last() == '2' }
+            ?.dropLast(1) ?: return
         val season = entries.filter { it.metadata.parentIndex == file.name.episode.seasonNumber }
         val last = season.lastOrNull()?.takeIf { it.title?.text == title && it.metadata.index == file.first?.minus(1) } ?: return
         matches[file] = Match(listOf(last), Evidence.NUMBER_AND_TITLE, isCertain = true)

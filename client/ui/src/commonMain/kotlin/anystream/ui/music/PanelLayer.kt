@@ -92,7 +92,7 @@ private val MusicPlayerState.tabs: List<PlayerTab>
  * The tabs at the end of the player, and what they show once they are pulled up. Then the cover and title are above them.
  *
  * @param background of the cover, only read while drawing.
- * @param slide pulls the panel up and down.
+ * @param slideModifier pulls the panel up and down.
  */
 @Composable
 internal fun PanelLayer(
@@ -101,8 +101,8 @@ internal fun PanelLayer(
     state: MusicPlayerState,
     insets: PlayerInsets,
     background: () -> Color,
-    slide: Modifier,
     modifier: Modifier = Modifier,
+    slideModifier: Modifier = Modifier,
 ) {
     val panel = sheet.panel
     val isVisible by remember(panel) { derivedStateOf { panel.progress > 0.001f } }
@@ -114,7 +114,7 @@ internal fun PanelLayer(
                 player = player,
                 state = state,
                 onClose = { panel.isOpen = false },
-                modifier = slide.graphicsLayer { alpha = panel.progress },
+                modifier = slideModifier.graphicsLayer { alpha = panel.progress },
             )
         } else {
             Spacer(Modifier.height(PLAYER_TOOLBAR_HEIGHT))
@@ -132,7 +132,7 @@ internal fun PanelLayer(
                 }.drawBehind { drawRect(background(), alpha = (panel.progress * 2).coerceAtMost(1f)) }
                 .padding(bottom = insets.bottom),
         ) {
-            PlayerTabs(state.tabs, selected = tab.takeIf { panel.isOpen }, onSelect = sheet::openTab, modifier = slide)
+            PlayerTabs(state.tabs, selected = tab.takeIf { panel.isOpen }, onSelect = sheet::openTab, modifier = slideModifier)
             Box(
                 contentAlignment = Alignment.TopCenter,
                 modifier = Modifier

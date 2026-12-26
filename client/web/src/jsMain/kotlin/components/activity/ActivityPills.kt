@@ -92,6 +92,7 @@ fun ItemStatePill(state: anystream.models.api.ItemVerbState) {
         anystream.models.api.ItemVerbState.UNMATCHED -> "Unmatched" to "partial"
         anystream.models.api.ItemVerbState.BROKEN -> "Broken" to "failed"
         anystream.models.api.ItemVerbState.IN_FLIGHT -> "Processing" to "running"
+        anystream.models.api.ItemVerbState.WAITING -> "Waiting for details" to "running"
         anystream.models.api.ItemVerbState.HEALTHY -> "Ready" to "completed"
     }
     Span({ classes("as-activity-pill", "tone-$tone") }) { Text(label) }

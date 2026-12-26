@@ -19,7 +19,6 @@ package anystream.metadata.providers.wire
 
 import anystream.commands.WorkerOutcome
 import anystream.di.ServerScope
-import anystream.metadata.WIRE_URL
 import anystream.metadata.core.api.ExternalIds
 import anystream.metadata.core.api.MetadataProvider
 import anystream.metadata.core.api.ProviderId
@@ -40,6 +39,7 @@ import anystream.metadata.core.toWords
 import anystream.metadata.core.withSuperscript
 import anystream.metadata.providers.wire.WireMappers.otherTitles
 import anystream.metadata.providers.wire.WireMappers.toRecord
+import anystream.models.ImageType
 import anystream.models.MediaKind
 import anystream.models.RemoteId
 import dev.zacsweers.metro.ContributesIntoSet
@@ -48,16 +48,17 @@ import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.ResponseException
-import io.ktor.client.request.get
-import io.ktor.client.request.parameter
-import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpStatusCode
-import io.ktor.http.isSuccess
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withTimeout
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
-import kotlinx.serialization.json.Json
 import org.slf4j.LoggerFactory
 import wire.client.WireApiClient
 import wire.models.WireMovie
@@ -65,6 +66,7 @@ import wire.models.WireTvShow
 import wire.models.api.WireMovieSearchResult
 import wire.models.api.WireTvShowSearchResult
 import kotlin.math.abs
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * DTO-only [MetadataProvider] backed by the AnyStream Wire metadata service.
@@ -80,6 +82,8 @@ class WireMetadataProvider(
     private val httpClient: HttpClient,
 ) : MetadataProvider {
     private val logger = LoggerFactory.getLogger(this::class.java)
+
+    private val waits = WireWaits()
 
     override val id: ProviderId = ProviderId(WireMappers.PROVIDER)
 
@@ -103,25 +107,16 @@ class WireMetadataProvider(
         val tmdbId = remoteId.id.toIntOrNull()
             ?: return WorkerOutcome.Failure.ParserFailure("Non-numeric tmdbId in RemoteId: ${remoteId.canonical}")
         return when (remoteId.kind) {
-            MediaKind.MOVIE -> wireCall { wireApi.getMovie(tmdbId).toRecord() }
-            MediaKind.TV -> wireCall { wireApi.getTvShow(tmdbId).toRecord() }
+            MediaKind.MOVIE -> wireCall { getMovie(tmdbId).toRecord() }
+            MediaKind.TV -> wireCall { getTvShow(tmdbId).toRecord() }
             else -> WorkerOutcome.Failure.UnsupportedMediaKind
         }
     }
 
-    /** The published client can't ask for a current record. Older versions of the service ignore the parameter. */
     override suspend fun fetchCurrent(remoteId: RemoteId): WorkerOutcome<ProviderRecord> {
         val tmdbId = remoteId.id.toIntOrNull()
         if (remoteId.provider != WireMappers.PROVIDER || remoteId.kind != MediaKind.TV || tmdbId == null) return fetch(remoteId)
-        val show = try {
-            val response = httpClient.get("$WIRE_URL/tv/$tmdbId") { parameter("refresh", true) }
-            if (response.status.isSuccess()) json.decodeFromString(WireTvShow.serializer(), response.bodyAsText()) else null
-        } catch (e: Exception) {
-            currentCoroutineContext().ensureActive()
-            logger.debug("Couldn't get the current record of {}", remoteId, e)
-            null
-        }
-        return if (show == null) fetch(remoteId) else wireCall { show.toRecord() }
+        return wireCall { getTvShow(tmdbId, isCurrent = true).toRecord() }
     }
 
     override suspend fun fetchImageBytes(source: ProviderImageSource): WorkerOutcome<ProviderImageBytes> {
@@ -132,6 +127,12 @@ class WireMetadataProvider(
 
     private suspend fun searchMovie(query: ProviderQuery): WorkerOutcome<List<ProviderMatch>> =
         wireCall {
+            if (query.isByUser) {
+                return@wireCall searchMovies(query.text.orEmpty(), isByUser = true).toMatches(
+                    load = { safeGetMovie(it.tmdbId, isByUser = true)?.toMatch() },
+                    toMatch = { createMatch(WireMappers.movieRemoteId(it.tmdbId), MediaKind.MOVIE, it.title, it.year, it.posterUrl) },
+                )
+            }
             // Only a title that was found by another name may count as certain because of it.
             var otherTitles = emptyList<String>()
             var isOnlyOfName = false
@@ -146,40 +147,29 @@ class WireMetadataProvider(
                 }
 
                 query.text != null -> {
-                    val results = wireApi.searchMovies(query.text).movies
-                    if (query.firstResultOnly) {
-                        val named = results.findMovieByOtherTitle(query.text, query.year)
-                        otherTitles = named?.otherTitles.orEmpty()
-                        val movie = named ?: results.findMovie(query.text, query.year)
-                        isOnlyOfName = movie != null && results.count { hasSameWords(it.title, movie.title) } == 1
-                        listOfNotNull(movie)
-                    } else {
-                        results.mapNotNull { safeGetMovie(it.tmdbId) }
-                    }
+                    val results = searchMovies(query.text)
+                    val named = results.findMovieByOtherTitle(query.text, query.year)
+                    otherTitles = named?.otherTitles.orEmpty()
+                    val movie = named ?: results.findMovie(query.text, query.year)
+                    isOnlyOfName = movie != null && results.count { hasSameWords(it.title, movie.title) } == 1
+                    listOfNotNull(movie)
                 }
 
                 else -> {
                     emptyList()
                 }
             }
-            movies.map { wireMovie ->
-                val record = wireMovie.toRecord()
-                ProviderMatch(
-                    providerId = id,
-                    remoteId = record.remoteId,
-                    mediaKind = MediaKind.MOVIE,
-                    title = record.title,
-                    year = record.year,
-                    overview = record.overview,
-                    images = record.images,
-                    otherTitles = otherTitles,
-                    isOnlyOfName = isOnlyOfName,
-                )
-            }
+            movies.map { it.toMatch().copy(otherTitles = otherTitles, isOnlyOfName = isOnlyOfName) }
         }
 
     private suspend fun searchTv(query: ProviderQuery): WorkerOutcome<List<ProviderMatch>> =
         wireCall {
+            if (query.isByUser) {
+                return@wireCall searchTv(query.text.orEmpty(), isByUser = true).toMatches(
+                    load = { safeGetTvShow(it.tmdbId, isByUser = true)?.toMatch() },
+                    toMatch = { createMatch(WireMappers.showRemoteId(it.tmdbId), MediaKind.TV, it.title, it.year, it.posterUrl) },
+                )
+            }
             var otherTitles = emptyList<String>()
             var isOnlyOfName = false
             var isConfirmed = false
@@ -198,39 +188,71 @@ class WireMetadataProvider(
                 }
 
                 query.text != null -> {
-                    val results = wireApi.searchTv(query.text).tvShows
-                    if (query.firstResultOnly) {
-                        val named = results.findShowByOtherTitle(query.text, query.year)
-                        val likeliest = named ?: results.findShow(query.text, query.year)
-                        val show = likeliest?.let { results.findShowWithEpisodes(it, query) }
-                        if (show?.tmdbId == named?.tmdbId) otherTitles = named?.otherTitles.orEmpty()
-                        isOnlyOfName = show != null && results.count { hasSameWords(it.title, show.title) } == 1
-                        isConfirmed = show != null && WireEpisodes(show).confirm(query.episodes)
-                        listOfNotNull(show)
-                    } else {
-                        results.mapNotNull { safeGetTvShow(it.tmdbId) }
-                    }
+                    val results = searchTv(query.text)
+                    val named = results.findShowByOtherTitle(query.text, query.year)
+                    val likeliest = named ?: results.findShow(query.text, query.year)
+                    val show = likeliest?.let { results.findShowWithEpisodes(it, query) }
+                    if (show?.tmdbId == named?.tmdbId) otherTitles = named?.otherTitles.orEmpty()
+                    isOnlyOfName = show != null && results.count { hasSameWords(it.title, show.title) } == 1
+                    isConfirmed = show != null && WireEpisodes(show).confirm(query.episodes)
+                    listOfNotNull(show)
                 }
 
                 else -> {
                     emptyList()
                 }
             }
-            shows.map { wireShow ->
-                val record = wireShow.toRecord()
-                ProviderMatch(
-                    providerId = id,
-                    remoteId = record.remoteId,
-                    mediaKind = MediaKind.TV,
-                    title = record.title,
-                    year = record.firstAirDate?.toLocalDateTime(TimeZone.UTC)?.year,
-                    overview = record.overview,
-                    images = record.images,
-                    otherTitles = otherTitles,
-                    isOnlyOfName = isOnlyOfName,
-                    isConfirmed = isConfirmed,
-                )
-            }
+            shows.map { it.toMatch().copy(otherTitles = otherTitles, isOnlyOfName = isOnlyOfName, isConfirmed = isConfirmed) }
+        }
+
+    /** Whoever searches wants to see all results soon, and can't wait for titles that Wire has to load first. */
+    private val ProviderQuery.isByUser: Boolean
+        get() = remoteId == null && externalIds == null && text != null && !firstResultOnly
+
+    /** Titles have an id of their own. */
+    private val provider: ProviderId get() = id
+
+    private fun WireMovie.toMatch(): ProviderMatch =
+        toRecord().run { ProviderMatch(provider, remoteId, MediaKind.MOVIE, title, year, overview, images) }
+
+    private fun WireTvShow.toMatch(): ProviderMatch =
+        toRecord().run {
+            ProviderMatch(provider, remoteId, MediaKind.TV, title, firstAirDate?.toLocalDateTime(TimeZone.UTC)?.year, overview, images)
+        }
+
+    private fun createMatch(
+        remoteId: RemoteId,
+        mediaKind: MediaKind,
+        title: String,
+        year: Int?,
+        posterUrl: String?,
+    ) = ProviderMatch(
+        providerId = provider,
+        remoteId = remoteId,
+        mediaKind = mediaKind,
+        title = title,
+        year = year,
+        images = listOfNotNull(posterUrl?.let { ProviderImageSource(it, ImageType.POSTER) }),
+    )
+
+    /** With the details of all results that can be loaded in a few seconds, and only what the search tells about the others. */
+    private suspend fun <T> List<T>.toMatches(
+        load: suspend (T) -> ProviderMatch?,
+        toMatch: (T) -> ProviderMatch,
+    ): List<ProviderMatch> =
+        coroutineScope {
+            val permits = Semaphore(MAX_PARALLEL_RESULTS)
+            map { result ->
+                async {
+                    try {
+                        withTimeout(MAX_RESULTS_TIME) { permits.withPermit { load(result) } }
+                    } catch (e: Exception) {
+                        currentCoroutineContext().ensureActive()
+                        logger.debug("The details of a search result aren't available", e)
+                        toMatch(result)
+                    }
+                }
+            }.awaitAll().filterNotNull()
         }
 
     /**
@@ -270,7 +292,7 @@ class WireMetadataProvider(
         episodes: List<QueriedEpisode>,
     ): WireTvShow? {
         val tmdbId = relatedTo.id.toIntOrNull()?.takeIf { relatedTo.provider == WireMappers.PROVIDER } ?: return null
-        return wireApi.searchTv(name).tvShows.othersThan(tmdbId, name).firstNotNullOfOrNull { result ->
+        return searchTv(name).othersThan(tmdbId, name).firstNotNullOfOrNull { result ->
             safeGetTvShow(result.tmdbId)?.takeIf { WireEpisodes(it).isRelated(name, episodes) }
         }
     }
@@ -349,10 +371,10 @@ class WireMetadataProvider(
     ): WireMovie? {
         val superscript = withSuperscript(title)?.takeIf { none { result -> hasSameWords(title, result.title) } }
         val found = superscript
-            ?.let { wireApi.searchMovies(it).movies }
+            ?.let { searchMovies(it) }
             ?.firstOrNull { hasSameWords(title, it.title) && (year == null || abs((it.year ?: 0) - year) <= 1) }
             ?: findBestMatch(title, year, WireMovieSearchResult::title, WireMovieSearchResult::year) {
-                if (it == title) this else wireApi.searchMovies(it).movies
+                if (it == title) this else searchMovies(it)
             }
         return found?.let { safeGetMovie(it.tmdbId) }
     }
@@ -382,9 +404,7 @@ class WireMetadataProvider(
     ): WireMovie? {
         ids.tmdb?.let { id -> safeGetMovie(id)?.let { return it } }
         if (ids.imdb == null || query.text == null) return null
-        return wireApi
-            .searchMovies(query.text)
-            .movies
+        return searchMovies(query.text)
             .sortedBy { it.year != query.year }
             .take(MAX_CANDIDATES)
             .firstNotNullOfOrNull { result -> safeGetMovie(result.tmdbId)?.takeIf { it.imdbId == ids.imdb } }
@@ -396,9 +416,7 @@ class WireMetadataProvider(
     ): WireTvShow? {
         ids.tmdb?.let { id -> safeGetTvShow(id)?.let { return it } }
         if ((ids.imdb == null && ids.tvdb == null) || query.text == null) return null
-        return wireApi
-            .searchTv(query.text)
-            .tvShows
+        return searchTv(query.text)
             .sortedBy { it.year != query.year }
             .take(MAX_CANDIDATES)
             .firstNotNullOfOrNull { result ->
@@ -408,16 +426,41 @@ class WireMetadataProvider(
             }
     }
 
-    private suspend fun safeGetMovie(tmdbId: Int): WireMovie? =
-        try {
-            wireApi.getMovie(tmdbId)
-        } catch (e: ResponseException) {
-            if (e.response.status == HttpStatusCode.NotFound) null else throw e
-        }
+    private suspend fun searchMovies(
+        text: String,
+        isByUser: Boolean = false,
+    ): List<WireMovieSearchResult> = waits.ask("movies?$text", isByUser) { wireApi.searchMovies(text) }.movies
 
-    private suspend fun safeGetTvShow(tmdbId: Int): WireTvShow? =
+    private suspend fun searchTv(
+        text: String,
+        isByUser: Boolean = false,
+    ): List<WireTvShowSearchResult> = waits.ask("shows?$text", isByUser) { wireApi.searchTv(text) }.tvShows
+
+    private suspend fun getMovie(
+        tmdbId: Int,
+        isByUser: Boolean = false,
+    ): WireMovie = waits.ask("movie/$tmdbId", isByUser) { wireApi.getMovie(tmdbId) }
+
+    /** @param isCurrent whether Wire looks for new episodes first. */
+    private suspend fun getTvShow(
+        tmdbId: Int,
+        isByUser: Boolean = false,
+        isCurrent: Boolean = false,
+    ): WireTvShow = waits.ask("show/$tmdbId", isByUser) { wireApi.getTvShow(tmdbId, refresh = isCurrent) }
+
+    private suspend fun safeGetMovie(
+        tmdbId: Int,
+        isByUser: Boolean = false,
+    ): WireMovie? = nullIfMissing { getMovie(tmdbId, isByUser) }
+
+    private suspend fun safeGetTvShow(
+        tmdbId: Int,
+        isByUser: Boolean = false,
+    ): WireTvShow? = nullIfMissing { getTvShow(tmdbId, isByUser) }
+
+    private inline fun <T> nullIfMissing(load: () -> T): T? =
         try {
-            wireApi.getTvShow(tmdbId)
+            load()
         } catch (e: ResponseException) {
             if (e.response.status == HttpStatusCode.NotFound) null else throw e
         }
@@ -428,7 +471,11 @@ class WireMetadataProvider(
         } catch (e: Throwable) {
             currentCoroutineContext().ensureActive()
             logger.debug("Wire provider call failed", e)
-            WorkerOutcome.Failure.ProviderFailure(providerId = id.value, cause = e)
+            if (e is WireWaitingException) {
+                WorkerOutcome.Failure.NotReady(id.value, e.retryAt.toEpochMilliseconds(), e.message.orEmpty())
+            } else {
+                WorkerOutcome.Failure.ProviderFailure(providerId = id.value, cause = e)
+            }
         }
 
     private companion object {
@@ -441,9 +488,7 @@ class WireMetadataProvider(
 
         /** Shorter titles are more often used by several shows. */
         const val UNUSUAL_LENGTH = 12
-        val json = Json {
-            ignoreUnknownKeys = true
-            coerceInputValues = true
-        }
+        const val MAX_PARALLEL_RESULTS = 10
+        val MAX_RESULTS_TIME = 5.seconds
     }
 }

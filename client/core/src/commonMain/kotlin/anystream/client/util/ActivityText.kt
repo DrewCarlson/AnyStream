@@ -82,6 +82,14 @@ fun ProblemCode.text(): ProblemText =
             )
         }
 
+        ProblemCode.WAITING_FOR_DETAILS -> {
+            ProblemText(
+                "Waiting for details",
+                "The details of this title aren't available yet. They're added automatically as soon as they are.",
+                ProblemFix.Retry,
+            )
+        }
+
         ProblemCode.UNCERTAIN_MATCH -> {
             ProblemText(
                 "Match may be wrong",
@@ -117,6 +125,7 @@ fun ProblemCode.filesLabel(count: Int): String {
     return when (this) {
         ProblemCode.NO_MATCH -> "$files not matched"
         ProblemCode.PROVIDER_UNAVAILABLE -> "$files waiting on the metadata provider"
+        ProblemCode.WAITING_FOR_DETAILS -> "$files waiting for details"
         ProblemCode.UNCERTAIN_MATCH -> "$files with a match to review"
         ProblemCode.IMAGE_FAILED -> "$files missing artwork"
         else -> "$files: ${text().title.lowercase()}"

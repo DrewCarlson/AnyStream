@@ -22,6 +22,7 @@ import anystream.db.hasProblem
 import anystream.db.isBroken
 import anystream.db.isPresent
 import anystream.db.isUnmatched
+import anystream.db.isWaitingForDetails
 import anystream.db.tables.records.JobRecord
 import anystream.db.tables.records.MediaLinkChangeRecord
 import anystream.db.tables.records.MediaLinkProblemRecord
@@ -280,7 +281,7 @@ class SqliteJobDao(
                 val problemTarget = problem.target ?: target
                 // The job is over, ProviderRetries starts another one at this time.
                 val nextAt = retryAt ?: if (problem.isRetriedLater(job)) {
-                    laterRetry(since = runs.unavailableSince(file, job.stage, problemTarget) ?: now, now)
+                    problem.laterRetry(since = runs.waitingSince(listOf(file), job.stage, problemTarget) ?: now, now)
                 } else {
                     null
                 }
@@ -294,8 +295,103 @@ class SqliteJobDao(
                     if (job.stage != Stage.IDENTIFY || !keepsTitle) links.setLifecycleState(file, LifecycleState.FAILED)
                 }
             }
-            if (retryAt == null) runs.recordLastProblem(job.runId, problem)
+            if (retryAt == null && problem.code != ProblemCode.WAITING_FOR_DETAILS) runs.recordLastProblem(job.runId, problem)
         }
+
+        /**
+         * Tries [job] again when its provider wants to be asked. After [QUICK_WAIT] the run ends without it and
+         * [ProviderRetries] goes on, but a choice of the user would be lost then.
+         */
+        suspend fun postpone(
+            job: JobRow,
+            problem: JobProblem,
+            now: Long,
+        ) {
+            val held = heldBy(job)
+            val since = listOfNotNull(
+                job.createdAt,
+                runs.waitingSince(filesOf(job), job.stage, problemTarget(job)),
+                runs.waitingSince(held.flatMap { filesOf(it) }, Stage.IDENTIFY, target = ""),
+            ).min()
+            val retryAt = maxOf(problem.retryAt ?: 0, now + MIN_WAIT)
+            when {
+                now - since >= MAX_WAIT -> {
+                    end(job, problem.message.orEmpty(), problem.copy(code = ProblemCode.PROVIDER_UNAVAILABLE), now)
+                }
+
+                retryAt <= job.createdAt + QUICK_WAIT || job.isChoice || held.any { it.isChoice } -> {
+                    // It can take as many attempts as it needs.
+                    retry(job, problem, problem.message.orEmpty(), retryAt, (job.attemptCount - 1).coerceAtLeast(0), now)
+                    held.forEach { failed(it, problem, retryAt, now) }
+                }
+
+                else -> {
+                    end(job, "$WAITING_ERROR: ${problem.message.orEmpty()}", problem, now)
+                }
+            }
+        }
+
+        suspend fun retry(
+            job: JobRow,
+            problem: JobProblem,
+            error: String,
+            retryAt: Long,
+            attemptCount: Int,
+            now: Long,
+        ) {
+            tx
+                .update(JOB)
+                .set(JOB.STATE, JobState.PENDING.name)
+                .set(JOB.ATTEMPT_COUNT, attemptCount)
+                .set(JOB.NEXT_ATTEMPT_AT, retryAt)
+                .set(JOB.LAST_ERROR, error)
+                .setNull(JOB.CLAIMED_AT)
+                .setNull(JOB.CLAIMED_BY)
+                .set(JOB.UPDATED_AT, now)
+                .where(JOB.ID.eq(job.id.value.toInt()))
+                .awaitFirstOrNull()
+            count(job, JobState.PENDING)
+            failed(job, problem, retryAt, now)
+        }
+
+        /** Without another attempt in the same run. */
+        suspend fun end(
+            job: JobRow,
+            error: String,
+            problem: JobProblem,
+            now: Long,
+        ) {
+            setState(job, JobState.FAILED, now, error = error)
+            val failedJob = job.copy(state = JobState.FAILED)
+            failed(failedJob, problem, null, now)
+            failDependents(failedJob, problem, now)
+            finish(failedJob, now)
+        }
+
+        /** Its other images are complete, so the whole title would only be loaded again after months. */
+        suspend fun refreshSoon(
+            job: JobRow,
+            now: Long,
+        ) {
+            val nextAt = now + IMAGE_AGAIN_AFTER
+            val title = select(DSL.coalesce(METADATA.ROOT_ID, METADATA.ID))
+                .from(METADATA)
+                .where(METADATA.ID.eq(MetadataId(job.targetId)))
+            tx
+                .update(METADATA)
+                .set(METADATA.NEXT_REFRESH_AT, nextAt)
+                .where(METADATA.ID.`in`(title), METADATA.NEXT_REFRESH_AT.gt(nextAt))
+                .awaitFirstOrNull()
+        }
+
+        private suspend fun heldBy(job: JobRow): List<JobRow> =
+            tx
+                .selectFrom(JOB)
+                .where(JOB.PARENT_JOB_ID.eq(job.id.value.toInt()))
+                .and(JOB.STATE.eq(JobState.PENDING.name))
+                .fetchAsync()
+                .await()
+                .map { it.toJobRow() }
 
         /** Fails work held under [parent]; files waiting on another file's job keep only that file's problem. */
         suspend fun failDependents(
@@ -303,21 +399,16 @@ class SqliteJobDao(
             problem: JobProblem?,
             now: Long,
         ) {
-            val children = tx
-                .selectFrom(JOB)
-                .where(JOB.PARENT_JOB_ID.eq(parent.id.value.toInt()))
-                .and(JOB.STATE.eq(JobState.PENDING.name))
-                .fetchAsync()
-                .await()
-                .map { it.toJobRow() }
-            for (child in children) {
+            for (child in heldBy(parent)) {
                 val sameFile = parent.targetKind == TargetKind.MEDIA_LINK && parent.targetId == child.targetId
                 val inherited = when {
                     sameFile -> null
-                    problem?.code == ProblemCode.PROVIDER_UNAVAILABLE -> problem.copy(target = null)
+                    problem != null && problem.code in WAITING_CODES -> problem.copy(target = null)
                     else -> JobProblem(ProblemCode.DEPENDENCY_FAILED, problem?.message ?: DEPENDENCY_CANCELLED)
                 }
-                setState(child, JobState.FAILED, now, error = inherited?.message ?: problem?.message ?: DEPENDENCY_CANCELLED)
+                val message = inherited?.message ?: problem?.message ?: DEPENDENCY_CANCELLED
+                val isWaiting = problem?.code == ProblemCode.WAITING_FOR_DETAILS
+                setState(child, JobState.FAILED, now, error = if (isWaiting) "$WAITING_ERROR: $message" else message)
                 val failedChild = child.copy(state = JobState.FAILED)
                 if (inherited != null) failed(failedChild, inherited, null, now)
                 failDependents(failedChild, inherited ?: problem, now)
@@ -500,7 +591,7 @@ class SqliteJobDao(
                 .update(MEDIA_LINK_PROBLEM)
                 .set(MEDIA_LINK_PROBLEM.RETRY_AT, retryAt)
                 .where(
-                    MEDIA_LINK_PROBLEM.CODE.eq(ProblemCode.PROVIDER_UNAVAILABLE.name),
+                    MEDIA_LINK_PROBLEM.CODE.`in`(WAITING_CODES.map { it.name }),
                     MEDIA_LINK_PROBLEM.RETRY_AT.lt(retryAt),
                     MEDIA_LINK_PROBLEM.MEDIA_LINK_ID.`in`(files).or(MEDIA_LINK_PROBLEM.MEDIA_LINK_ID.`in`(filesOfTitles)),
                 ).awaitFirstOrNull()
@@ -783,28 +874,16 @@ class SqliteJobDao(
                 val cancelled = job.copy(state = JobState.CANCELLED)
                 failDependents(cancelled, null, now)
                 finish(cancelled, now)
+            } else if (reported.code == ProblemCode.WAITING_FOR_DETAILS) {
+                postpone(job, reported, now)
             } else if (!terminal && job.attemptCount < minOf(job.maxAttempts, maxAttempts)) {
                 // attemptCount is 1-based (incremented at claim). First retry
                 // uses schedule[0], so index by (attemptCount - 1).
                 val next = retryAt ?: (now + computeBackoffMs((job.attemptCount - 1).coerceAtLeast(0)))
-                tx
-                    .update(JOB)
-                    .set(JOB.STATE, JobState.PENDING.name)
-                    .set(JOB.NEXT_ATTEMPT_AT, next)
-                    .set(JOB.LAST_ERROR, error)
-                    .setNull(JOB.CLAIMED_AT)
-                    .setNull(JOB.CLAIMED_BY)
-                    .set(JOB.UPDATED_AT, now)
-                    .where(JOB.ID.eq(jobId.value.toInt()))
-                    .awaitFirstOrNull()
-                count(job, JobState.PENDING)
-                failed(job, reported, next, now)
+                retry(job, reported, error, next, job.attemptCount, now)
             } else {
-                setState(job, JobState.FAILED, now, error = error)
-                val failedJob = job.copy(state = JobState.FAILED)
-                failed(failedJob, reported, null, now)
-                failDependents(failedJob, reported, now)
-                finish(failedJob, now)
+                end(job, error, reported, now)
+                if (!terminal && job.stage == Stage.FETCH_IMAGE) refreshSoon(job, now)
             }
         }
     }
@@ -1097,13 +1176,15 @@ class SqliteJobDao(
         val healthy = MEDIA_LINK.LIFECYCLE_STATE.eq(LifecycleState.READY.name)
         val unmatched = isUnmatched()
         val broken = isBroken()
-        val attention = healthy.not().or(hasProblem(ATTENTION_CODES))
+        val waiting = isWaitingForDetails()
+        val attention = healthy.not().or(hasProblem(ATTENTION_CODES)).andNot(waiting)
         condition = when (verbState) {
             anystream.models.api.ItemVerbState.ATTENTION -> condition.and(attention.and(itemProcessing().not()))
             anystream.models.api.ItemVerbState.BROKEN -> condition.and(broken.and(itemProcessing().not()))
-            anystream.models.api.ItemVerbState.HEALTHY -> condition.and(attention.not().and(itemProcessing().not()))
+            anystream.models.api.ItemVerbState.HEALTHY -> condition.and(attention.or(waiting).not().and(itemProcessing().not()))
             anystream.models.api.ItemVerbState.UNMATCHED -> condition.and(unmatched.and(itemProcessing().not()))
-            anystream.models.api.ItemVerbState.IN_FLIGHT -> condition.and(itemProcessing())
+            anystream.models.api.ItemVerbState.IN_FLIGHT -> condition.and(itemProcessing()).andNot(waiting)
+            anystream.models.api.ItemVerbState.WAITING -> condition.and(waiting)
             null -> condition
         }
         if (beforeUpdatedAt != null) {
@@ -1521,6 +1602,12 @@ class SqliteJobDao(
 
         /** Whoever cancels a run doesn't expect the same work again soon. */
         private const val CANCELLED_RETRY_DELAY = 24 * 60 * 60_000L
+
+        /** Between two attempts, also when the provider asks for none. */
+        private const val MIN_WAIT = 1_000L
+
+        /** When a title is refreshed because one of its images couldn't be loaded. */
+        private const val IMAGE_AGAIN_AFTER = 24 * 60 * 60_000L
 
         /** Stages that count as the "root" of each user-visible operation kind. */
         private val STAGES_FOR_KIND: Map<OperationKind, List<Stage>> = mapOf(

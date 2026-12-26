@@ -21,6 +21,7 @@ import anystream.audiobook.AudiobookFileResult
 import anystream.audiobook.AudiobookLibrary
 import anystream.books.BookFileResult
 import anystream.books.BookLibrary
+import anystream.commands.JobId
 import anystream.commands.WorkerOutcome
 import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
@@ -896,6 +897,45 @@ class IdentifierTest :
                     .run(queue.claimNext(Stage.IDENTIFY, "test")!!)
                     .shouldBeInstanceOf<WorkerOutcome.Failure.ProviderFailure>()
                 mediaLinkDao.getLifecycleState(link.id) shouldBe LifecycleState.SCANNED
+            }
+
+        test("episodes of a show that is still loading wait together after one request")
+            .config(timeout = testTimeout) {
+                libraryDao.insertDefaultLibraries().shouldBeTrue()
+                val library = libraryDao.fetchLibraries().first { it.mediaKind == MediaKind.TV }
+                val season = fs.getPath("/tv/My Show (2020)/Season 1").createDirectories()
+                val root = libraryDao.insertDirectory(null, library.id, "/tv")
+                val show = libraryDao.insertDirectory(root.id, library.id, season.parent.absolutePathString())
+                val directory = libraryDao.insertDirectory(show.id, library.id, season.absolutePathString())
+                var searches = 0
+                val notReady = WorkerOutcome.Failure.NotReady("wire", System.currentTimeMillis() + 60_000, "loading")
+                val (identifier, _, queue) = makeIdentifier(
+                    SearchOnlyProvider(emptyList(), onSearchInvoked = { searches++ }, searchFailure = notReady),
+                )
+                var run: JobId? = null
+                val links = (1..5).map { number ->
+                    val path = season.resolve("My Show - S01E0$number.mkv").createFile()
+                    path.toMediaLink(MediaKind.TV, Descriptor.VIDEO, directory.id).also { link ->
+                        mediaLinkDao.insertLink(link)
+                        mediaLinkDao.setLifecycleState(link.id, LifecycleState.SCANNED)
+                        val job = queue.submit(
+                            testNewJobRow(
+                                stage = Stage.IDENTIFY,
+                                targetKind = TargetKind.MEDIA_LINK,
+                                targetId = link.id.value,
+                                targetPath = "/${link.directoryId.value}/${link.id.value}",
+                                nextAttemptAt = 0,
+                                rootJobId = run,
+                            ),
+                        )
+                        run = run ?: job
+                    }
+                }
+                repeat(links.size) {
+                    identifier.run(queue.claimNext(Stage.IDENTIFY, "test")!!) shouldBe notReady
+                }
+                searches shouldBe 1
+                links.forEach { mediaLinkDao.getLifecycleState(it.id) shouldBe LifecycleState.SCANNED }
             }
 
         test("full round-trip: first claim enqueues refresh + holds; once parent DONE the held job links")

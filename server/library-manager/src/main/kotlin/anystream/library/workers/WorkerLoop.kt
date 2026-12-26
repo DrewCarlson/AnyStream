@@ -136,6 +136,7 @@ internal fun WorkerOutcome.Failure.describe(): String =
         WorkerOutcome.Failure.NoProcessorForMediaKind -> "NoProcessorForMediaKind"
         WorkerOutcome.Failure.UnsupportedMediaKind -> "UnsupportedMediaKind"
         is WorkerOutcome.Failure.ProviderFailure -> "ProviderFailure(provider=$providerId, cause=${cause?.message})"
+        is WorkerOutcome.Failure.NotReady -> "NotReady(provider=$providerId, $message)"
         is WorkerOutcome.Failure.ParserFailure -> "ParserFailure($reason)"
         is WorkerOutcome.Failure.IoFailure -> "IoFailure(${message ?: cause?.message})"
         is WorkerOutcome.Failure.DatabaseFailure -> "DatabaseFailure(${message ?: cause?.message})"
@@ -164,6 +165,10 @@ private fun WorkerOutcome.Failure.toStageProblem(stage: Stage): JobProblem =
 
         is WorkerOutcome.Failure.ProviderFailure -> {
             JobProblem(ProblemCode.PROVIDER_UNAVAILABLE, cause?.message ?: "Couldn't reach the metadata provider $providerId")
+        }
+
+        is WorkerOutcome.Failure.NotReady -> {
+            JobProblem(ProblemCode.WAITING_FOR_DETAILS, message, retryAt = retryAt)
         }
 
         is WorkerOutcome.Failure.IoFailure -> {

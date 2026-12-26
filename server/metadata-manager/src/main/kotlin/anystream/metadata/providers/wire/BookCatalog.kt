@@ -36,6 +36,7 @@ import wire.models.WireBook
 import wire.models.WireBookEdition
 import wire.models.WirePicture
 import kotlin.time.Clock
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
@@ -44,6 +45,11 @@ private const val MAX_GENRES = 5
 private val AUTHORS_AGAIN_AFTER = 1.minutes
 private val WORK_ID = Regex("OL\\d+W")
 private val PICTURE_ID = Regex("https://covers\\.openlibrary\\.org/[ab]/id/(\\d+)-.*")
+
+/** Wire is still loading the answer or can't be reached for a while, and Open Library doesn't know the book. */
+class BookNotReadyException(
+    val retryAfter: Duration,
+) : Exception()
 
 /**
  * Books and their authors from Wire if that is turned on, or from Open Library when Wire doesn't know them or can't be
@@ -62,14 +68,20 @@ class BookCatalog(
     @Volatile
     private var failedAt = Instant.DISTANT_PAST
 
-    /** Null when no book certainly is the same one. */
+    /**
+     * Null when no book certainly is the same one.
+     *
+     * @throws BookNotReadyException
+     */
     suspend fun findBook(
         title: String,
         author: String,
         isbn: String?,
     ): OpenLibraryBook? =
-        askWire { isbn?.let { findByIsbn(it) } ?: findByName(title, author) }
-            ?: openLibrary.findBook(title, author, isbn)
+        askBoth(
+            wire = { isbn?.let { findByIsbn(it) } ?: findByName(title, author) },
+            openLibrary = { openLibrary.findBook(title, author, isbn) },
+        )
 
     /**
      * What could be meant, the best one first.
@@ -96,8 +108,13 @@ class BookCatalog(
                 }.ifEmpty { null }
         } ?: openLibrary.search(title, author)
 
-    /** Null when it doesn't exist anymore. */
-    suspend fun getBook(workId: String): OpenLibraryBook? = askWire { wire.getBook(workId)?.toBook() } ?: openLibrary.getBook(workId)
+    /**
+     * Null when it doesn't exist anymore.
+     *
+     * @throws BookNotReadyException
+     */
+    suspend fun getBook(workId: String): OpenLibraryBook? =
+        askBoth(wire = { wire.getBook(workId)?.toBook() }, openLibrary = { openLibrary.getBook(workId) })
 
     suspend fun getAuthor(authorId: String): OpenLibraryAuthor? {
         // A book can have several, that would take too long.
@@ -139,13 +156,28 @@ class BookCatalog(
         return wire.getBook(match.key)?.toBook()
     }
 
-    private suspend fun <T> askWire(question: suspend () -> T?): T? {
+    private suspend fun askBoth(
+        wire: suspend () -> OpenLibraryBook?,
+        openLibrary: suspend () -> OpenLibraryBook?,
+    ): OpenLibraryBook? {
+        var retryAfter: Duration? = null
+        val book = askWire(onFailure = { retryAfter = it.lookUpAgainAfter() }, question = wire) ?: openLibrary()
+        // Wire can still know it.
+        if (book == null) retryAfter?.let { throw BookNotReadyException(it) }
+        return book
+    }
+
+    private suspend fun <T> askWire(
+        onFailure: (Exception) -> Unit = {},
+        question: suspend () -> T?,
+    ): T? {
         if (!settings.getBoolean(ASK_WIRE_FOR_BOOKS_SETTING, default = false)) return null
         return try {
             question()
         } catch (e: Exception) {
             currentCoroutineContext().ensureActive()
             failedAt = Clock.System.now()
+            onFailure(e)
             logger.debug("Wire has no answer, asking Open Library", e)
             null
         }

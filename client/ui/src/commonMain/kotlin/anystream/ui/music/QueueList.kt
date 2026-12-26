@@ -285,7 +285,7 @@ internal fun QueueList(
                     actions = queueActions(index, queue.position, items.list.lastIndex, onRemove, onMove),
                     onPlay = { onPlay(items.indexOf(item.id)) },
                     onDismiss = { items.remove(item.id)?.let(onRemove) },
-                    handle = Modifier.pointerInput(item.id) {
+                    handleModifier = Modifier.pointerInput(item.id) {
                         detectDragGestures(
                             onDragStart = { drag.start(item.id) },
                             onDrag = { change, amount ->
@@ -347,8 +347,8 @@ private fun QueueRow(
     actions: List<MenuAction>,
     onPlay: () -> Unit,
     onDismiss: () -> Unit,
-    handle: Modifier,
     modifier: Modifier = Modifier,
+    handleModifier: Modifier = Modifier,
 ) {
     val threshold = SwipeToDismissBoxDefaults.positionalThreshold
     // Not saved, as the numbers of the tracks start again when the app does.
@@ -399,7 +399,7 @@ private fun QueueRow(
                     imageVector = Icons.Rounded.DragHandle,
                     contentDescription = null,
                     tint = SecondaryLabelColor,
-                    modifier = Modifier.then(handle).size(48.dp).padding(Space.s),
+                    modifier = Modifier.then(handleModifier).size(48.dp).padding(Space.s),
                 )
             }
             if (isMenuOpen) ActionMenu(listOf(MenuGroup(actions)), onDismiss = { isMenuOpen = false }, title = item.track.title)

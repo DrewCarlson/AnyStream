@@ -44,6 +44,7 @@ class ActivityTextTest :
             }
             ProblemCode.NO_MATCH.filesLabel(4) shouldBe "4 files not matched"
             ProblemCode.NO_MATCH.filesLabel(1) shouldBe "1 file not matched"
+            ProblemCode.WAITING_FOR_DETAILS.filesLabel(2) shouldBe "2 files waiting for details"
         }
 
         test("the types of files that were left out are named, the most frequent ones first") {

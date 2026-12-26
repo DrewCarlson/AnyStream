@@ -70,6 +70,10 @@ class WorkerOutcomeTest :
             chained.shouldBeInstanceOf<WorkerOutcome.Failure.ParserFailure>().reason shouldBe "nope"
         }
 
+        test("a provider that isn't ready is asked again") {
+            WorkerOutcome.Failure.NotReady("wire", retryAt = 1, message = "loading").isRetriable shouldBe true
+        }
+
         test("ProviderFailure carries provider id even when cause is dropped") {
             val outcome: WorkerOutcome<Nothing> = WorkerOutcome.Failure.ProviderFailure(
                 providerId = "wire",

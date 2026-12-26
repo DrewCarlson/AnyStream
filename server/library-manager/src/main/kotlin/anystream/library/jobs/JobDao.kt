@@ -133,6 +133,9 @@ interface JobDao {
      * is re-queued (state → PENDING, `next_attempt_at = retryAt ?: backoff`)
      * and a `RETRY` log entry is written. Otherwise the row is FAILED and a
      * `FAILED` log entry is written.
+     *
+     * With [ProblemCode.WAITING_FOR_DETAILS] the job isn't failed: it waits until the time in [problem], for as many
+     * attempts as it needs.
      */
     suspend fun fail(
         jobId: JobId,

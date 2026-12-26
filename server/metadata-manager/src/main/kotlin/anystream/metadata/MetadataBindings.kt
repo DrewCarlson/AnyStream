@@ -26,7 +26,7 @@ import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.plugins.defaultRequest
 import wire.client.WireApiClient
 
-internal const val WIRE_URL = "https://wire.anystream.dev"
+private const val WIRE_URL = "https://wire.anystream.dev"
 
 /** Wire waits up to 30 seconds for others before it answers that something isn't ready. */
 private const val WIRE_TIMEOUT_MILLIS = 45_000L

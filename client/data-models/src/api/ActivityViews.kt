@@ -85,6 +85,9 @@ enum class ItemVerbState {
     /** Currently moving through the pipeline (matched / analyzed / enriched). */
     IN_FLIGHT,
 
+    /** The metadata provider is still loading the title, which is tried again automatically. */
+    WAITING,
+
     /** Finished cleanly, READY. */
     HEALTHY,
 }

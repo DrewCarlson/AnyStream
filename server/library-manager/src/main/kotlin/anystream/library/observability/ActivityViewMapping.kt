@@ -99,6 +99,7 @@ fun ItemSummaryRow.toView(libraryNames: Map<LibraryId, String>): ItemSummaryView
         metadataId = metadataId,
         metadataTitle = metadataTitle,
         verbState = when {
+            isWaitingForDetails -> anystream.models.api.ItemVerbState.WAITING
             processing -> anystream.models.api.ItemVerbState.IN_FLIGHT
             problems.any { it.code == ProblemCode.NO_MATCH } -> anystream.models.api.ItemVerbState.UNMATCHED
             problems.any { it.code.needsAttention } -> anystream.models.api.ItemVerbState.BROKEN
@@ -107,6 +108,12 @@ fun ItemSummaryRow.toView(libraryNames: Map<LibraryId, String>): ItemSummaryView
         },
         problems = problems.map(ItemProblemRow::toView),
     )
+
+/** Like the condition of the same name for the database. */
+private val ItemSummaryRow.isWaitingForDetails: Boolean
+    get() = lifecycleState != LifecycleState.READY &&
+        problems.any { it.code == ProblemCode.WAITING_FOR_DETAILS } &&
+        problems.none { it.code.needsAttention }
 
 fun ItemProblemRow.toView(): ItemProblemView =
     ItemProblemView(

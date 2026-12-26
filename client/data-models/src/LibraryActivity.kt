@@ -31,6 +31,9 @@ enum class ProblemCode(
     NEEDS_EPISODE(blocking = true, retriable = false),
     WRONG_MEDIA_TYPE(blocking = true, retriable = false),
     PROVIDER_UNAVAILABLE(blocking = true, retriable = true),
+
+    /** The provider is still loading the title. The server asks again by itself, only then it becomes a real problem. */
+    WAITING_FOR_DETAILS(blocking = false, retriable = true),
     UNCERTAIN_MATCH(blocking = false, retriable = false),
     UNSUPPORTED(blocking = true, retriable = false),
     DEPENDENCY_FAILED(blocking = true, retriable = true),
@@ -39,7 +42,7 @@ enum class ProblemCode(
     ;
 
     /** Shown in Needs attention; background problems only appear on the file and its run. */
-    val needsAttention: Boolean get() = this != IMAGE_FAILED
+    val needsAttention: Boolean get() = this != IMAGE_FAILED && this != WAITING_FOR_DETAILS
 }
 
 @Serializable

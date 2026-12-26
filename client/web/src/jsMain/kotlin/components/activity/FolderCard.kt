@@ -23,6 +23,7 @@ import anystream.client.util.label
 import anystream.client.util.skippedFilesLabel
 import anystream.client.util.text
 import anystream.components.media.count
+import anystream.models.ProblemCode
 import anystream.models.api.FolderView
 import anystream.models.api.OperationStateView
 import anystream.models.api.OperationSummaryView
@@ -109,6 +110,9 @@ fun FolderCard(
                     onClick { onOpenProblem(code) }
                 }) { Text(code.filesLabel(count)) }
             }
+        folder.problemCounts[ProblemCode.WAITING_FOR_DETAILS]?.let { count ->
+            Div({ classes("as-folder-status-result") }) { Text(ProblemCode.WAITING_FOR_DETAILS.filesLabel(count)) }
+        }
         folder.operationErrors.forEach { operation ->
             Div({ classes("as-folder-status-error") }) {
                 Text("${operation.kind.label()}: ${runProblem(operation.lastProblemCode, operation.lastError.orEmpty())}")
@@ -156,6 +160,7 @@ fun LibraryReadiness(folders: List<FolderView>) {
         .mapValues { it.value.sum() }
     val cancelled = folders.count { it.latestScan?.state == OperationStateView.Cancelled }
     val pending = (total - ready - issues).coerceAtLeast(0)
+    val waiting = minOf(pending, folders.sumOf { it.problemCounts[ProblemCode.WAITING_FOR_DETAILS] ?: 0 })
     val title = when {
         folders.isEmpty() -> "Add a folder to get started"
         active > 0 -> "Processing $active of ${folders.size} folders"
@@ -163,6 +168,7 @@ fun LibraryReadiness(folders: List<FolderView>) {
         failed > 0 -> if (failed == 1) "1 folder needs a new scan" else "$failed folders need a new scan"
         cancelled > 0 -> "Scan canceled · some folders still need checking"
         checked < folders.size -> "Waiting for a scan"
+        waiting > 0 -> ProblemCode.WAITING_FOR_DETAILS.filesLabel(waiting)
         pending > 0 -> if (pending == 1) "1 file is not ready" else "$pending files are not ready"
         total == 0 -> "No media files found"
         else -> "Library ready"

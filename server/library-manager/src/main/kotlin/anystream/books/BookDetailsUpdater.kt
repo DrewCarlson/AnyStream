@@ -34,6 +34,7 @@ import anystream.metadata.providers.openlibrary.OpenLibraryBook
 import anystream.metadata.providers.openlibrary.OpenLibraryMatch
 import anystream.metadata.providers.openlibrary.coverUrl
 import anystream.metadata.providers.wire.BookCatalog
+import anystream.metadata.providers.wire.BookNotReadyException
 import anystream.models.ImageType
 import anystream.models.MediaKind
 import anystream.models.Metadata
@@ -48,9 +49,11 @@ import kotlinx.coroutines.CancellationException
 import org.slf4j.LoggerFactory
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.minutes
 
 private val FOUND_AGAIN_AFTER = 180.days
 private val MISSING_AGAIN_AFTER = 30.days
+private val NOT_READY_AGAIN_AFTER = 10.minutes
 private val AUTHOR_AGAIN_AFTER = 90.days
 
 /** Open Library knows few single issues, and would answer with other books of that name. */
@@ -78,6 +81,9 @@ class BookDetailsUpdater(
         if (!settings.getBoolean(LOOK_UP_BOOKS_SETTING, default = false)) return null
         return try {
             lookUp(book)
+            null
+        } catch (e: BookNotReadyException) {
+            dao.setNextLookup(book.id, Clock.System.now() + maxOf(e.retryAfter, NOT_READY_AGAIN_AFTER))
             null
         } catch (e: CancellationException) {
             throw e

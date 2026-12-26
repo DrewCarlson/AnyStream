@@ -27,9 +27,10 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.UserAgent
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeoutOrNull
 import wire.client.WireApiClient
-import wire.client.WireNotReadyException
 import wire.models.WIRE_CERTAIN_SCORE
 import wire.models.WireAlbum
 import wire.models.WirePicture
@@ -84,7 +85,7 @@ data class FoundPicture(
     val credit: String?,
 )
 
-/** The answer is still loaded by Wire. */
+/** Wire is still loading the answer, or can't be reached for a while. */
 class MusicNotReadyException(
     val retryAfter: Duration,
     cause: Throwable,
@@ -174,8 +175,9 @@ class MusicCatalog(
     private suspend fun <T> ask(question: suspend () -> T): T =
         try {
             question()
-        } catch (e: WireNotReadyException) {
-            throw MusicNotReadyException(e.retryAfter, e)
+        } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
+            throw e.lookUpAgainAfter()?.let { MusicNotReadyException(it, e) } ?: e
         }
 }
 

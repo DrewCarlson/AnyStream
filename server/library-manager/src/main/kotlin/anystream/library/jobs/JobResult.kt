@@ -20,10 +20,12 @@ package anystream.library.jobs
 import anystream.models.ItemChangeKind
 import anystream.models.ProblemCode
 
+/** @property retryAt when a provider wants to be asked again. */
 data class JobProblem(
     val code: ProblemCode,
     val message: String? = null,
     val target: String? = null,
+    val retryAt: Long? = null,
 )
 
 data class ItemChange(

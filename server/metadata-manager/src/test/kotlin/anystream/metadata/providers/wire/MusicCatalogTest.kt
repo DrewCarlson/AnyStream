@@ -31,6 +31,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import wire.client.WireApiClient
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.seconds
 
 private const val RELEASE_ID = "11111111-1111-1111-1111-111111111111"
@@ -185,7 +186,9 @@ class MusicCatalogTest :
             failure = HttpStatusCode.Accepted
             shouldThrow<MusicNotReadyException> { catalog.findAlbum(query) }.retryAfter shouldBe 20.seconds
             failure = HttpStatusCode.InternalServerError
+            shouldThrow<MusicNotReadyException> { catalog.findAlbum(query) }.retryAfter shouldBe 1.hours
+            shouldThrow<MusicNotReadyException> { catalog.getArtist(ARTIST_ID) }
+            failure = HttpStatusCode.BadRequest
             shouldThrow<ResponseException> { catalog.findAlbum(query) }
-            shouldThrow<ResponseException> { catalog.getArtist(ARTIST_ID) }
         }
     })

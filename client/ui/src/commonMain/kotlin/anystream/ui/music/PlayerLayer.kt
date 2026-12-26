@@ -105,7 +105,7 @@ internal fun PlayerLayer(
             Box(Modifier.weight(1f).fillMaxHeight().then(coverModifier)) { CloseButton("Close player", onClose) }
             Box(Modifier.weight(1f)) {
                 // Low windows need all of the height, so the menu is next to it.
-                Controls(Modifier.fillMaxHeight().padding(end = PLAYER_TOOLBAR_HEIGHT - PLAYER_MARGIN), Arrangement.Center, controls)
+                Controls(Arrangement.Center, Modifier.fillMaxHeight().padding(end = PLAYER_TOOLBAR_HEIGHT - PLAYER_MARGIN), controls)
                 PlayerToolbar(Modifier.align(Alignment.TopEnd)) { menu() }
             }
         }
@@ -118,7 +118,7 @@ internal fun PlayerLayer(
             }
             val coverEnd = cover.top + cover.size - insets.top - PLAYER_TOOLBAR_HEIGHT
             Spacer(Modifier.fillMaxWidth().height(coverEnd).then(coverModifier))
-            Controls(Modifier.weight(1f).padding(top = Space.xl), Arrangement.Top, controls)
+            Controls(Arrangement.Top, Modifier.weight(1f).padding(top = Space.xl), controls)
         }
     }
 }
@@ -155,8 +155,8 @@ private enum class ControlSizes(
 /** Only scrolls when the window is too small, otherwise dragging closes the player. */
 @Composable
 private fun Controls(
-    modifier: Modifier,
     arrangement: Arrangement.Vertical,
+    modifier: Modifier = Modifier,
     content: @Composable ColumnScope.(ControlSizes) -> Unit,
 ) = BoxWithConstraints(modifier.fillMaxWidth()) {
     val sizes = if (maxWidth < 352.dp || maxHeight < 288.dp) ControlSizes.SMALL else ControlSizes.LARGE

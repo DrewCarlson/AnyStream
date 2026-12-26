@@ -392,7 +392,7 @@ private fun Sheet(
                 state = state,
                 insets = insets,
                 background = background,
-                slide = Modifier.slides(sheet.panel, places.panelDistance, fling, isEnabled = sheet.player.isOpen),
+                slideModifier = Modifier.slides(sheet.panel, places.panelDistance, fling, isEnabled = sheet.player.isOpen),
                 modifier = Modifier.fillsWindow(places),
             )
         }
@@ -474,8 +474,8 @@ private fun BarLayer(
     shownTracks: List<MusicTrack>,
     swipe: TrackSwipe,
     onClick: () -> Unit,
-    titleModifier: Modifier,
     modifier: Modifier = Modifier,
+    titleModifier: Modifier = Modifier,
 ) {
     Box(modifier.fillMaxWidth().height(MUSIC_BAR_HEIGHT)) {
         BarProgress(player)

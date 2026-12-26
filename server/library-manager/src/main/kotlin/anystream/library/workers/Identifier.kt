@@ -49,6 +49,7 @@ import anystream.library.jobs.NewJobRow
 import anystream.library.jobs.TargetKind
 import anystream.library.jobs.decodeJobPayload
 import anystream.library.jobs.encode
+import anystream.library.jobs.wasWaiting
 import anystream.media.file.ExtraClassifier
 import anystream.media.file.MovieFileNameParser
 import anystream.media.file.ParsedFileNameResult
@@ -262,7 +263,6 @@ class Identifier(
         return if (isRenamedMeanwhile) WorkerOutcome.Success(JobResult.None) else outcome
     }
 
-    /** Extras are never looked up, they belong to the title of the files around them. */
     /** Whether [link] is an extra by the current rules, which can have changed since it was found. */
     private suspend fun updateExtraType(link: MediaLink): Boolean {
         if (link.extraType != null) return false
@@ -275,6 +275,7 @@ class Identifier(
         return true
     }
 
+    /** Extras are never looked up, they belong to the title of the files around them. */
     private suspend fun identifyExtra(
         link: MediaLink,
         rootJobId: JobId,
@@ -1260,10 +1261,12 @@ class Identifier(
             val revision = metadataDao.find(show.id)?.metadataRevision
             val last = reloads[show.id]
             if (last != null) {
-                when (queue.get(last.jobId)?.state) {
+                val job = queue.get(last.jobId)
+                when (job?.state) {
                     JobState.PENDING, JobState.RUNNING -> return@withLock last
 
-                    JobState.FAILED -> return@withLock Reload.Failed(last.jobId)
+                    // The provider wasn't ready then, but can be now.
+                    JobState.FAILED -> if (!job.wasWaiting) return@withLock Reload.Failed(last.jobId)
 
                     JobState.DONE -> return@withLock Reload.Finished(last.jobId)
 

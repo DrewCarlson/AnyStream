@@ -18,6 +18,7 @@
 package anystream.metadata.providers.wire
 
 import anystream.commands.WorkerOutcome
+import anystream.commands.isRetriable
 import anystream.metadata.core.api.ExternalIds
 import anystream.metadata.core.api.ProviderCollection
 import anystream.metadata.core.api.ProviderMatch
@@ -30,6 +31,7 @@ import anystream.models.MediaKind
 import anystream.models.RemoteId
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldHaveSize
+import io.kotest.matchers.comparables.shouldBeGreaterThanOrEqualTo
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
 import io.ktor.client.HttpClient
@@ -49,6 +51,7 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import wire.client.WireApiClient
 import java.io.IOException
+import kotlin.time.Clock
 import kotlin.time.Instant
 
 /**
@@ -62,6 +65,17 @@ class WireMetadataProviderTest :
 
         val imageHttp = HttpClient(MockEngine { _ -> respond(byteArrayOf(), HttpStatusCode.OK, headersOf()) })
         val provider = WireMetadataProvider(WireFixtures.mockWireApi(), imageHttp)
+
+        fun providerWith(engine: MockEngine) =
+            WireMetadataProvider(
+                WireApiClient(
+                    HttpClient(engine) {
+                        expectSuccess = true
+                        defaultRequest { url("http://wire.test/") }
+                    },
+                ),
+                imageHttp,
+            )
 
         fun providerWithFixture(
             name: String,
@@ -307,31 +321,85 @@ class WireMetadataProviderTest :
             find("Whose Line Is It Anyway?", 64978, *names.reversedArray()) shouldBe null
         }
 
-        test("the current record of a show is requested, or the usual one when that fails") {
+        test("the current record of a show is requested, and waited for when Wire is still loading it") {
             val requested = mutableListOf<String>()
-
-            suspend fun fetchCurrent(status: HttpStatusCode): ProviderRecord.TvShow {
-                val current = HttpClient(
-                    MockEngine { request ->
-                        requested += request.url.toString()
-                        respond(show(1, "Current", 2020, mapOf(1 to listOf("New"))), status, headersOf())
-                    },
+            var status = HttpStatusCode.OK
+            val current = MockEngine { request ->
+                requested += request.url.encodedPathAndQuery
+                respond(
+                    show(1, "Current", 2020, mapOf(1 to listOf("New"))),
+                    status,
+                    headersOf(HttpHeaders.ContentType, "application/json"),
                 )
-                val older = HttpClient(
-                    MockEngine {
-                        val body = show(1, "Older", 2020, emptyMap())
-                        respond(body, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
-                    },
-                ) { defaultRequest { url("http://wire.test/") } }
-                return WireMetadataProvider(WireApiClient(older), current)
-                    .fetchCurrent(RemoteId.parseOrThrow("wire:tv:1"))
-                    .shouldBeInstanceOf<WorkerOutcome.Success<ProviderRecord>>()
-                    .value
-                    .shouldBeInstanceOf<ProviderRecord.TvShow>()
             }
-            fetchCurrent(HttpStatusCode.OK).title shouldBe "Current"
-            requested shouldBe listOf("https://wire.anystream.dev/tv/1?refresh=true")
-            fetchCurrent(HttpStatusCode.ServiceUnavailable).title shouldBe "Older"
+            val showId = RemoteId.parseOrThrow("wire:tv:1")
+            providerWith(current)
+                .fetchCurrent(showId)
+                .shouldBeInstanceOf<WorkerOutcome.Success<ProviderRecord>>()
+                .value
+                .shouldBeInstanceOf<ProviderRecord.TvShow>()
+                .title shouldBe "Current"
+            requested shouldBe listOf("/tv/1?refresh=true")
+            for (notNow in listOf(HttpStatusCode.Accepted, HttpStatusCode.ServiceUnavailable)) {
+                status = notNow
+                providerWith(current).fetchCurrent(showId).shouldBeInstanceOf<WorkerOutcome.Failure.NotReady>()
+            }
+        }
+
+        test("a title that is still loading is asked for again at the given time, and found then") {
+            var isReady = false
+            val requested = mutableListOf<String>()
+            val waiting = providerWith(
+                MockEngine { request ->
+                    requested += request.url.encodedPath
+                    if (isReady) {
+                        val json = headersOf(HttpHeaders.ContentType, "application/json")
+                        respond(show(1, "Ready", 2020, emptyMap()), HttpStatusCode.OK, json)
+                    } else {
+                        respond("", HttpStatusCode.Accepted, headersOf(HttpHeaders.RetryAfter, "60"))
+                    }
+                },
+            )
+            val showId = RemoteId.parseOrThrow("wire:tv:1")
+            val before = Clock.System.now().toEpochMilliseconds()
+            val outcome = waiting.fetch(showId).shouldBeInstanceOf<WorkerOutcome.Failure.NotReady>()
+            (outcome.retryAt - before) shouldBeGreaterThanOrEqualTo 60_000
+            outcome.isRetriable shouldBe true
+
+            isReady = true
+            // Until then nobody asks, also not with the search for another file.
+            repeat(20) {
+                waiting.fetch(showId).shouldBeInstanceOf<WorkerOutcome.Failure.NotReady>().retryAt shouldBe outcome.retryAt
+                waiting.search(ProviderQuery(MediaKind.TV, remoteId = showId)).shouldBeInstanceOf<WorkerOutcome.Failure.NotReady>()
+            }
+            requested shouldBe listOf("/tv/1")
+        }
+
+        test("a user sees all results of a search, also those that Wire hasn't loaded yet") {
+            val results = """{"query": "Movie", "movies": [
+                {"tmdbId": 1, "title": "Ready", "year": 2001},
+                {"tmdbId": 2, "title": "Loading", "year": 2002, "posterUrl": "http://image.test/2.jpg"},
+                {"tmdbId": 3, "title": "Missing", "year": 2003}
+            ]}"""
+            val json = headersOf(HttpHeaders.ContentType, "application/json")
+            val movie = WireFixtures::class.java.getResource("/wire/movie-memento.json")!!.readText()
+            val searched = providerWith(
+                MockEngine { request ->
+                    when (request.url.encodedPath) {
+                        "/search" -> respond(results, HttpStatusCode.OK, json)
+                        "/movie/1" -> respond(movie, HttpStatusCode.OK, json)
+                        "/movie/2" -> respond("{}", HttpStatusCode.Accepted, json)
+                        else -> respond("", HttpStatusCode.NotFound)
+                    }
+                },
+            )
+            val query = ProviderQuery(MediaKind.MOVIE, text = "Movie")
+            val matches = searched.search(query).shouldBeInstanceOf<WorkerOutcome.Success<List<ProviderMatch>>>().value
+            matches.map { it.title } shouldBe listOf("Memento", "Loading")
+            val loading = matches.last()
+            loading.remoteId shouldBe RemoteId.parseOrThrow("wire:movie:2")
+            loading.year shouldBe 2002
+            loading.images.map { it.remoteUrl } shouldBe listOf("http://image.test/2.jpg")
         }
 
         test("fetch returns ProviderRecord.Movie with no DB side effects") {
@@ -454,10 +522,13 @@ class WireMetadataProviderTest :
                 .seasonNumber shouldBe 0
         }
 
-        test("fetch returns ProviderFailure when wire client throws") {
-            val throwing = WireMetadataProvider(WireFixtures.wireApiThrowing(IOException("boom")), imageHttp)
-            throwing
-                .fetch(RemoteId.parseOrThrow("wire:movie:77"))
+        test("fetch waits when Wire can't be reached, and fails when it doesn't know the title") {
+            val memento = RemoteId.parseOrThrow("wire:movie:77")
+            WireMetadataProvider(WireFixtures.wireApiThrowing(IOException("boom")), imageHttp)
+                .fetch(memento)
+                .shouldBeInstanceOf<WorkerOutcome.Failure.NotReady>()
+            providerWith(MockEngine { respond("", HttpStatusCode.NotFound) })
+                .fetch(memento)
                 .shouldBeInstanceOf<WorkerOutcome.Failure.ProviderFailure>()
         }
 

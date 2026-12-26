@@ -55,6 +55,18 @@ sealed interface WorkerOutcome<out T> {
             @Transient val cause: Throwable? = null,
         ) : Failure
 
+        /**
+         * Nothing is wrong with the title: the provider is still loading it, or can't be reached for a while.
+         *
+         * @property retryAt when to ask again, in milliseconds since the epoch. Earlier requests aren't sent.
+         */
+        @Serializable
+        data class NotReady(
+            val providerId: String,
+            val retryAt: Long,
+            val message: String,
+        ) : Failure
+
         @Serializable
         data class ParserFailure(
             val reason: String,
@@ -103,6 +115,7 @@ val WorkerOutcome.Failure.isRetriable: Boolean
 
             is WorkerOutcome.Failure.Cancelled,
             is WorkerOutcome.Failure.ProviderFailure,
+            is WorkerOutcome.Failure.NotReady,
             is WorkerOutcome.Failure.IoFailure,
             is WorkerOutcome.Failure.DatabaseFailure,
             -> true

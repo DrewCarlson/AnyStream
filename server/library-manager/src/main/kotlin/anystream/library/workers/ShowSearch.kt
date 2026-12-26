@@ -47,6 +47,8 @@ internal class ShowSearch(
         val at: Long,
     ) {
         fun isCurrent(now: Long): Boolean {
+            // All files of the show wait for the same time.
+            if (outcome is WorkerOutcome.Failure.NotReady) return now < outcome.retryAt
             // The files of a show fail together, their next attempts are later.
             val maxAge = if (outcome is WorkerOutcome.Success) 10.minutes else 20.seconds
             return now - at < maxAge.inWholeMilliseconds

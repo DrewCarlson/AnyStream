@@ -46,6 +46,7 @@ import org.jooq.Field
 import org.slf4j.LoggerFactory
 import kotlin.time.Clock
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.days
 import kotlin.time.Instant
 
 /**
@@ -121,6 +122,16 @@ class MetadataWriter(
             WorkerOutcome.Failure.DatabaseFailure(cause = e)
         }
 
+    /** A title can be saved before the provider has its images or episodes. */
+    private suspend fun nextRefresh(
+        record: ProviderRecord,
+        isComplete: Boolean,
+        now: Instant,
+    ): Long {
+        val next = refreshCadence.computeNextRefreshAt(record, now)
+        return (if (isComplete) next else minOf(next, now + INCOMPLETE_AGAIN_AFTER)).toEpochMilliseconds()
+    }
+
     // ---- Movie --------------------------------------------------------------
 
     private suspend fun writeMovie(
@@ -133,7 +144,7 @@ class MetadataWriter(
         val existingRevision = currentRevisionByRemoteId(remoteIdString)
         val nextRevision = (existingRevision ?: 0) + 1
         val inserted = existingRevision == null
-        val nextRefreshAt = refreshCadence.computeNextRefreshAt(provided, now).toEpochMilliseconds()
+        val nextRefreshAt = nextRefresh(provided, isComplete = provided.images.isNotEmpty(), now)
         val locked = db.findLockedFields(provisionalId)
         val record = provided.withNfo(db.findNfoTitles(provisionalId)[provisionalId])
 
@@ -217,7 +228,8 @@ class MetadataWriter(
         val existingRevision = currentRevisionByRemoteId(showRemote)
         val nextRevision = (existingRevision ?: 0) + 1
         val inserted = existingRevision == null
-        val nextRefreshAt = refreshCadence.computeNextRefreshAt(provided, now).toEpochMilliseconds()
+        val hasEpisodes = provided.seasons.any { it.episodes.isNotEmpty() }
+        val nextRefreshAt = nextRefresh(provided, isComplete = hasEpisodes && provided.images.isNotEmpty(), now)
         val locked = db.findLockedFields(provisionalShowId)
         val record = provided.withNfo(db.findNfoTitles(provisionalShowId)[provisionalShowId])
 
@@ -713,6 +725,8 @@ class MetadataWriter(
         )
 
     companion object {
+        private val INCOMPLETE_AGAIN_AFTER = 3.days
+
         private fun epochSeconds(instant: Instant): Long = instant.toEpochMilliseconds()
     }
 }

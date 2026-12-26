@@ -218,7 +218,11 @@ class EpisodeOrderTest :
             val episodes = show(6 to titles).mapIndexed { index, episode ->
                 episode.copy(firstAvailableAt = Instant.parse("${dates[index]}T00:00:00Z"))
             }
-            episodes.solve("S2008E01 - James Bond Special - Part 1", "S2008E02 - Lead Balloon", "S2008E03 - Airplane on a Conveyor Belt") shouldBe
+            episodes.solve(
+                "S2008E01 - James Bond Special - Part 1",
+                "S2008E02 - Lead Balloon",
+                "S2008E03 - Airplane on a Conveyor Belt",
+            ) shouldBe
                 "6x02 6x03 6x04"
         }
 

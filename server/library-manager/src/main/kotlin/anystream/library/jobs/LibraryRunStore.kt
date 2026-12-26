@@ -28,6 +28,7 @@ import anystream.db.tables.references.LIBRARY_RUN_STAGE
 import anystream.db.tables.references.MEDIA_LINK
 import anystream.db.tables.references.MEDIA_LINK_CHANGE
 import anystream.db.tables.references.MEDIA_LINK_PROBLEM
+import anystream.db.util.fetchCountAsync
 import anystream.models.DirectoryId
 import anystream.models.ItemChangeKind
 import anystream.models.LibraryId
@@ -39,6 +40,7 @@ import anystream.models.Stage
 import anystream.models.UserId
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.reactive.awaitFirstOrNull
+import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.Field
 import org.jooq.TableField
@@ -46,6 +48,7 @@ import org.jooq.impl.DSL
 import org.jooq.impl.DSL.exists
 import org.jooq.impl.DSL.inline
 import org.jooq.impl.DSL.max
+import org.jooq.impl.DSL.min
 import org.jooq.impl.DSL.notExists
 import org.jooq.impl.DSL.selectOne
 
@@ -320,9 +323,7 @@ internal class LibraryRunStore(
     ) {
         if (!fileExists(file)) return
         // After the last retry by itself, a manual one starts from the beginning.
-        val isSame = MEDIA_LINK_PROBLEM.CODE
-            .eq(problem.code.name)
-            .and(if (problem.code == ProblemCode.PROVIDER_UNAVAILABLE) MEDIA_LINK_PROBLEM.RETRY_AT.isNotNull else DSL.noCondition())
+        val isSame = if (problem.code in WAITING_CODES) isWaiting() else MEDIA_LINK_PROBLEM.CODE.eq(problem.code.name)
         db
             .insertInto(MEDIA_LINK_PROBLEM)
             .set(MEDIA_LINK_PROBLEM.MEDIA_LINK_ID, file)
@@ -347,20 +348,22 @@ internal class LibraryRunStore(
             .awaitFirstOrNull()
     }
 
-    /** Since when a [file] can't reach the provider, null when this is the first time. */
-    suspend fun unavailableSince(
-        file: MediaLinkId,
+    private fun isWaiting(): Condition =
+        MEDIA_LINK_PROBLEM.CODE.`in`(WAITING_CODES.map { it.name }).and(MEDIA_LINK_PROBLEM.RETRY_AT.isNotNull)
+
+    /** Since when the first of the [files] waits for the provider, null when this is the first time. */
+    suspend fun waitingSince(
+        files: Collection<MediaLinkId>,
         stage: Stage,
         target: String,
     ): Long? =
         db
-            .select(MEDIA_LINK_PROBLEM.FIRST_AT)
+            .select(min(MEDIA_LINK_PROBLEM.FIRST_AT))
             .from(MEDIA_LINK_PROBLEM)
-            .where(MEDIA_LINK_PROBLEM.MEDIA_LINK_ID.eq(file))
+            .where(MEDIA_LINK_PROBLEM.MEDIA_LINK_ID.`in`(files))
             .and(MEDIA_LINK_PROBLEM.STAGE.eq(stage.name))
             .and(MEDIA_LINK_PROBLEM.TARGET.eq(target))
-            .and(MEDIA_LINK_PROBLEM.CODE.eq(ProblemCode.PROVIDER_UNAVAILABLE.name))
-            .and(MEDIA_LINK_PROBLEM.RETRY_AT.isNotNull)
+            .and(isWaiting())
             .awaitFirstOrNull()
             ?.value1()
 
@@ -449,7 +452,14 @@ internal class LibraryRunStore(
         val run = db.selectFrom(LIBRARY_RUN).where(LIBRARY_RUN.ID.eq(id)).awaitFirstOrNull() ?: return
         val kind = OperationKind.valueOf(run.kind)
         val fileRun = kind.isFileRun
-        val foregroundFailed = run.jobsFailed!! - if (fileRun) run.backgroundFailed!! else 0
+        // They are continued in another run, nothing went wrong in this one.
+        val waiting = db.fetchCountAsync(
+            JOB,
+            JOB.ROOT_JOB_ID.eq(id),
+            JOB.STATE.eq(JobState.FAILED.name),
+            JOB.LAST_ERROR.startsWith(WAITING_ERROR),
+        )
+        val foregroundFailed = run.jobsFailed!! - waiting - if (fileRun) run.backgroundFailed!! else 0
         val issues = run.issues!!
         val state = when {
             run.cancelRequested == 1 || run.jobsCancelled!! > 0 -> {
