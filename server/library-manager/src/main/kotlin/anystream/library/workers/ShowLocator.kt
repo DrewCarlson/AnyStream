@@ -86,7 +86,8 @@ internal data class ShowFolder(
     fun isNamed(
         title: String,
         titleYear: Int?,
-    ): Boolean = isSameTitle(name, year, title, titleYear)
+        otherTitles: List<String> = emptyList(),
+    ): Boolean = (listOf(title) + otherTitles).any { isSameTitle(name, year, it, titleYear) }
 }
 
 /** Finds the folder of the show an episode belongs to, going by the names of the file and its folders. */
@@ -299,14 +300,15 @@ internal val Metadata.releaseYear: Int?
 /** How well a title fits a name, the best comes last. */
 internal enum class TitleFit { UNCERTAIN, PARTIAL, SAME }
 
-/** The fit of the name that has the most in common with [title]. */
+/** The fit of the name that has the most in common with [title]. The [otherTitles] only count when they are the same. */
 internal fun List<ReleaseName>.fitOf(
     title: String,
     year: Int?,
+    otherTitles: List<String> = emptyList(),
 ): TitleFit =
     maxOfOrNull {
         when {
-            isSameTitle(it.title, it.year, title, year) -> TitleFit.SAME
+            (listOf(title) + otherTitles).any { known -> isSameTitle(it.title, it.year, known, year) } -> TitleFit.SAME
             isUncertainMatch(it.title, it.year, title, year) -> TitleFit.UNCERTAIN
             else -> TitleFit.PARTIAL
         }

@@ -32,6 +32,8 @@ object MetadataBindings {
     fun provideWireApiClient(http: HttpClient): WireApiClient {
         return WireApiClient(
             http.config {
+                // Titles that don't exist are answered with an error.
+                expectSuccess = true
                 defaultRequest {
                     url("https://wire.anystream.dev")
                 }

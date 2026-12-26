@@ -30,12 +30,14 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.toLocalDateTime
+import wire.models.WireAlternativeTitle
 import wire.models.WireCertification
 import wire.models.WireCoverType
 import wire.models.WireCredits
 import wire.models.WireImage
 import wire.models.WireMovie
 import wire.models.WireRating
+import wire.models.WireTranslation
 import wire.models.WireTvEpisode
 import wire.models.WireTvSeason
 import wire.models.WireTvShow
@@ -49,6 +51,29 @@ import kotlin.time.Instant
  */
 internal object WireMappers {
     const val PROVIDER = "wire"
+
+    private val SEASON_TYPE = Regex("\\b(seasons?|parts?|arcs?|cours?)\\b", RegexOption.IGNORE_CASE)
+
+    val WireMovie.otherTitles: List<String> get() = otherTitles(title, originalTitle, alternativeTitles, translations)
+
+    /** Without the names of single seasons, as their files are numbered differently. */
+    val WireTvShow.otherTitles: List<String>
+        get() {
+            val names = alternativeTitles.filterNot { SEASON_TYPE.containsMatchIn(it.type.orEmpty()) }
+            return otherTitles(title, originalTitle, names, translations)
+                .filterNot { it.startsWith("$title ", ignoreCase = true) || it.startsWith("$title:", ignoreCase = true) }
+        }
+
+    private fun otherTitles(
+        title: String,
+        originalTitle: String?,
+        alternativeTitles: List<WireAlternativeTitle>,
+        translations: List<WireTranslation>,
+    ): List<String> =
+        (listOf(originalTitle) + alternativeTitles.map { it.title } + translations.map { it.title })
+            .filterNotNull()
+            .filter { it.isNotBlank() && it != title }
+            .distinct()
 
     fun WireMovie.toRecord(): ProviderRecord.Movie =
         ProviderRecord.Movie(

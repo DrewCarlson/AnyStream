@@ -17,9 +17,11 @@
  */
 package anystream.metadata.core
 
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
+import java.io.IOException
 
 class SearchRankingTest :
     FunSpec({
@@ -71,6 +73,88 @@ class SearchRankingTest :
                 ("Godzilla 2000" to 1999)
             find("Godzilla", 2000, mapOf("Godzilla" to godzilla, "Godzilla 2000" to listOf("Other" to 2000))) shouldBe
                 godzilla.single()
+        }
+
+        test("a title can have another name in other countries") {
+            val otherTitles = mapOf(
+                "The 47 Masterless Samurai" to listOf("47 Samurai"),
+                "Chûshingura" to listOf("47 Ronin", "47 Samurai"),
+                "47 Ronin" to listOf("47 Samurai"),
+                "Aliens" to listOf("Alien 2"),
+            )
+            val loaded = mutableListOf<String>()
+
+            suspend fun List<Pair<String, Int?>>.find(
+                title: String,
+                year: Int?,
+            ): String? {
+                loaded.clear()
+                return findByOtherTitle(
+                    title,
+                    year,
+                    { it.first },
+                    { it.second },
+                    { it.first.also(loaded::add) },
+                    { otherTitles[it].orEmpty() },
+                )
+            }
+
+            val samurai = listOf("The 47 Masterless Samurai" to 1959, "47 Ronin" to 2013, "Chûshingura" to 1962, "The 47 Ronin" to 1941)
+            samurai.find("47 Samurai", 1962) shouldBe "Chûshingura"
+            loaded shouldBe listOf("Chûshingura")
+            samurai.find("47 Samurai", 1963) shouldBe "Chûshingura"
+            samurai.find("47 Samurai", 1980).shouldBeNull()
+            samurai.find("Something Else", 1962).shouldBeNull()
+            // Several films have this name.
+            samurai.find("47 Samurai", null).shouldBeNull()
+            listOf("Chûshingura" to 1962, "Other" to 2000).find("47 Samurai", null) shouldBe "Chûshingura"
+
+            samurai.find("47 Ronin", 2013).shouldBeNull()
+            samurai.find("Chushingura", 1961).shouldBeNull()
+            listOf("Wonder Woman 1984" to 2020, "Other" to 1984).find("Wonder Woman", 1984).shouldBeNull()
+            loaded shouldBe emptyList()
+
+            List(10) { "Title $it" to 2000 }.find("Other", 2000).shouldBeNull()
+            loaded.size shouldBe 3
+        }
+
+        test("a part of a film isn't taken for the one of the year before") {
+            val parts = listOf("Kill Bill: Vol. 1" to 2003, "Kill Bill: Vol. 2" to 2004)
+            val load: suspend (Pair<String, Int?>) -> String = { it.first }
+            parts
+                .findByOtherTitle("Kill Bill", 2004, { it.first }, { it.second }, load) {
+                    if ("1" in
+                        it
+                    ) {
+                        listOf("Kill Bill")
+                    } else {
+                        emptyList()
+                    }
+                }.shouldBeNull()
+            parts.best("Kill Bill", 2004) shouldBe parts.last()
+        }
+
+        test("the exact title of the year before wins over an unrelated one") {
+            listOf("Other" to 2007, "The Host" to 2006).best("The Host", 2007) shouldBe ("The Host" to 2006)
+        }
+
+        test("titles that can't be loaded are skipped, unless they may be the right one") {
+            suspend fun List<Pair<String, Int?>>.find(title: String) =
+                findByOtherTitle(title, 1962, { it.first }, { it.second }, {
+                    if (it.first ==
+                        "Broken"
+                    ) {
+                        throw IOException()
+                    } else {
+                        it.first
+                    }
+                }) {
+                    if (it == "Chûshingura") listOf("47 Samurai") else emptyList()
+                }
+            val broken = "Broken" to 1962
+            listOf(broken, "Chûshingura" to 1962).find("47 Samurai") shouldBe "Chûshingura"
+            listOf(broken, "Some Film Extended" to 1962).find("Some Film").shouldBeNull()
+            shouldThrow<IOException> { listOf(broken, "Other" to 1962).find("47 Samurai") }
         }
 
         test("unclear results keep the order of the provider") {

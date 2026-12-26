@@ -30,6 +30,8 @@ import anystream.metadata.core.api.ProviderRecord
 import anystream.metadata.core.bestMatch
 import anystream.metadata.core.fetchImage
 import anystream.metadata.core.findBestMatch
+import anystream.metadata.core.findByOtherTitle
+import anystream.metadata.providers.wire.WireMappers.otherTitles
 import anystream.metadata.providers.wire.WireMappers.toRecord
 import anystream.models.MediaKind
 import anystream.models.RemoteId
@@ -102,6 +104,8 @@ class WireMetadataProvider(
 
     private suspend fun searchMovie(query: ProviderQuery): WorkerOutcome<List<ProviderMatch>> =
         wireCall {
+            // Only a title that was found by another name may count as certain because of it.
+            var otherTitles = emptyList<String>()
             val movies: List<WireMovie> = when {
                 query.remoteId != null -> {
                     val tmdbId = query.remoteId.id.toIntOrNull() ?: return@wireCall emptyList()
@@ -113,18 +117,14 @@ class WireMetadataProvider(
                 }
 
                 query.text != null -> {
-                    val results = if (query.firstResultOnly) {
-                        listOfNotNull(
-                            findBestMatch(query.text, query.year, WireMovieSearchResult::title, WireMovieSearchResult::year) {
-                                wireApi.searchMovies(it).movies
-                            },
-                        )
+                    val results = wireApi.searchMovies(query.text).movies
+                    if (query.firstResultOnly) {
+                        val named = results.findMovieByOtherTitle(query.text, query.year)
+                        otherTitles = named?.otherTitles.orEmpty()
+                        listOfNotNull(named ?: results.findMovie(query.text, query.year))
                     } else {
-                        wireApi.searchMovies(query.text).movies
+                        results.mapNotNull { safeGetMovie(it.tmdbId) }
                     }
-                    results
-                        .map(WireMovieSearchResult::tmdbId)
-                        .mapNotNull { safeGetMovie(it) }
                 }
 
                 else -> {
@@ -141,12 +141,14 @@ class WireMetadataProvider(
                     year = record.year,
                     overview = record.overview,
                     images = record.images,
+                    otherTitles = otherTitles,
                 )
             }
         }
 
     private suspend fun searchTv(query: ProviderQuery): WorkerOutcome<List<ProviderMatch>> =
         wireCall {
+            var otherTitles = emptyList<String>()
             val shows: List<WireTvShow> = when {
                 query.remoteId != null -> {
                     val tmdbId = query.remoteId.id.toIntOrNull() ?: return@wireCall emptyList()
@@ -158,17 +160,14 @@ class WireMetadataProvider(
                 }
 
                 query.text != null -> {
-                    val response = wireApi.searchTv(query.text)
-                    val results = if (query.firstResultOnly) {
-                        listOfNotNull(
-                            response.tvShows.bestMatch(query.text, query.year, WireTvShowSearchResult::title, WireTvShowSearchResult::year),
-                        )
+                    val results = wireApi.searchTv(query.text).tvShows
+                    if (query.firstResultOnly) {
+                        val named = results.findShowByOtherTitle(query.text, query.year)
+                        otherTitles = named?.otherTitles.orEmpty()
+                        listOfNotNull(named ?: results.findShow(query.text, query.year))
                     } else {
-                        response.tvShows
+                        results.mapNotNull { safeGetTvShow(it.tmdbId) }
                     }
-                    results
-                        .map(WireTvShowSearchResult::tmdbId)
-                        .mapNotNull { safeGetTvShow(it) }
                 }
 
                 else -> {
@@ -185,9 +184,49 @@ class WireMetadataProvider(
                     year = record.firstAirDate?.toLocalDateTime(TimeZone.UTC)?.year,
                     overview = record.overview,
                     images = record.images,
+                    otherTitles = otherTitles,
                 )
             }
         }
+
+    private suspend fun List<WireMovieSearchResult>.findMovieByOtherTitle(
+        title: String,
+        year: Int?,
+    ): WireMovie? =
+        findByOtherTitle(
+            title = title,
+            year = year,
+            titleOf = WireMovieSearchResult::title,
+            yearOf = WireMovieSearchResult::year,
+            load = { safeGetMovie(it.tmdbId) },
+            otherTitlesOf = { it.otherTitles },
+        )
+
+    private suspend fun List<WireMovieSearchResult>.findMovie(
+        title: String,
+        year: Int?,
+    ): WireMovie? =
+        findBestMatch(title, year, WireMovieSearchResult::title, WireMovieSearchResult::year) {
+            if (it == title) this else wireApi.searchMovies(it).movies
+        }?.let { safeGetMovie(it.tmdbId) }
+
+    private suspend fun List<WireTvShowSearchResult>.findShowByOtherTitle(
+        title: String,
+        year: Int?,
+    ): WireTvShow? =
+        findByOtherTitle(
+            title = title,
+            year = year,
+            titleOf = WireTvShowSearchResult::title,
+            yearOf = WireTvShowSearchResult::year,
+            load = { safeGetTvShow(it.tmdbId) },
+            otherTitlesOf = { it.otherTitles },
+        )
+
+    private suspend fun List<WireTvShowSearchResult>.findShow(
+        title: String,
+        year: Int?,
+    ): WireTvShow? = bestMatch(title, year, WireTvShowSearchResult::title, WireTvShowSearchResult::year)?.let { safeGetTvShow(it.tmdbId) }
 
     /** The service only knows its own ids, others are compared with those of the likeliest search results. */
     private suspend fun findMovie(

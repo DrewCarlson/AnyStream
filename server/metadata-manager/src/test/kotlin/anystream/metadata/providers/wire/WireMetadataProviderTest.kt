@@ -111,6 +111,63 @@ class WireMetadataProviderTest :
             search(ExternalIds(tmdb = 250307), MediaKind.TV) shouldBe listOf(RemoteId.parseOrThrow("wire:tv:250307"))
         }
 
+        test("a movie is found by its name in another country") {
+            val memento = WireFixtures::class.java.getResource("/wire/movie-memento.json")!!.readText()
+
+            fun movie(
+                id: Int,
+                title: String,
+                year: Int,
+                alternativeTitles: String = "[]",
+                translations: String = "[]",
+            ): String {
+                val changes = mapOf(
+                    "tmdbId" to JsonPrimitive(id),
+                    "title" to JsonPrimitive(title),
+                    "originalTitle" to JsonPrimitive(title),
+                    "year" to JsonPrimitive(year),
+                    "alternativeTitles" to Json.parseToJsonElement(alternativeTitles),
+                    "translations" to Json.parseToJsonElement(translations),
+                )
+                return JsonObject(Json.parseToJsonElement(memento).jsonObject + changes).toString()
+            }
+
+            val results =
+                """{"query":"","movies":[{"tmdbId":389865,"title":"The 47 Masterless Samurai","year":1959},
+                {"tmdbId":64686,"title":"47 Ronin","year":2013},{"tmdbId":44662,"title":"Chûshingura","year":1962}]}"""
+
+            suspend fun search(chushingura: String): ProviderMatch {
+                val client = HttpClient(
+                    MockEngine { request ->
+                        val body = when (val path = request.url.encodedPath) {
+                            "/search" -> results
+                            "/movie/44662" -> chushingura
+                            "/movie/389865" -> movie(389865, "The 47 Masterless Samurai", 1959)
+                            else -> error("Unexpected request of $path")
+                        }
+                        respond(body, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+                    },
+                ) { defaultRequest { url("http://wire.test/") } }
+                return WireMetadataProvider(WireApiClient(client), imageHttp)
+                    .search(ProviderQuery(MediaKind.MOVIE, text = "47 Samurai", year = 1962, firstResultOnly = true))
+                    .shouldBeInstanceOf<WorkerOutcome.Success<List<ProviderMatch>>>()
+                    .value
+                    .single()
+            }
+
+            val name = """[{"title":"47 Samurai","type":"Variation","language":"en"}]"""
+            val translation = """[{"title":"47 Samurai","language":"it-IT"},{"title":null,"language":"de-DE"}]"""
+            listOf(
+                movie(44662, "Chûshingura", 1962, alternativeTitles = name),
+                movie(44662, "Chûshingura", 1962, translations = translation),
+            ).forEach { json ->
+                val match = search(json)
+                match.title shouldBe "Chûshingura"
+                match.otherTitles shouldBe listOf("47 Samurai")
+            }
+            search(movie(44662, "Chûshingura", 1962)).title shouldBe "The 47 Masterless Samurai"
+        }
+
         test("fetch returns ProviderRecord.Movie with no DB side effects") {
             val outcome = provider.fetch(RemoteId.parseOrThrow("wire:movie:77"))
             val movie = outcome

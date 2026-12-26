@@ -17,11 +17,13 @@
  */
 package anystream.media.file
 
+import java.text.Normalizer
 import java.time.Year
 
 /** The first films were made in the 1880s. */
 private const val FIRST_YEAR = 1888
 
+private val AND = Regex("""\band\b""")
 private val BRACKETED_YEAR = Regex("""\s*[(\[](\d{4})[)\]]""")
 
 /** The dots of initials, like in "S.W.A.T.2003", are part of the title. */
@@ -80,7 +82,11 @@ internal fun textBehindYear(taggedName: String): String {
 
 internal fun withoutTags(name: String): String = TAG.replace(name, "").ifBlank { name }
 
-internal fun String.normalizedTitle(): String = lowercase().filter(Char::isLetterOrDigit)
+/** Without accents, "&" and "and", which file names often lack. */
+internal fun String.normalizedTitle(): String {
+    val title = Normalizer.normalize(lowercase(), Normalizer.Form.NFD)
+    return title.replace(AND, "").filter(Char::isLetterOrDigit).ifEmpty { title.filter(Char::isLetterOrDigit) }
+}
 
 internal fun Int.isReleaseYear(): Boolean = this in FIRST_YEAR..Year.now().value + 1
 

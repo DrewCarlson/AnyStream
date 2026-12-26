@@ -65,6 +65,8 @@ data class ProviderMatch(
     val year: Int? = null,
     val overview: String? = null,
     val images: List<ProviderImageSource> = emptyList(),
+    /** The original title and those of other countries, which files can also have. */
+    val otherTitles: List<String> = emptyList(),
 )
 
 @Serializable

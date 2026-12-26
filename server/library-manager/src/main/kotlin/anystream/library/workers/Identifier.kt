@@ -484,7 +484,7 @@ class Identifier(
             is WorkerOutcome.Failure -> return search
             is WorkerOutcome.Success -> search.value.firstOrNull()
         }
-        val fit = match?.let { names.fitOf(it.title, it.year) } ?: TitleFit.UNCERTAIN
+        val fit = match?.let { names.fitOf(it.title, it.year, it.otherTitles) } ?: TitleFit.UNCERTAIN
         val uncertain = fit == TitleFit.UNCERTAIN
         if (kept != null) {
             if (kept.isSameAs(match)) return keepTitle(link, rootJobId, scope, trigger, maxOf(fit, kept.fit))
@@ -577,7 +577,7 @@ class Identifier(
                 is WorkerOutcome.Success -> search.value.firstOrNull()?.let { showFolder to it }
             }
         }
-        val exact = matches.filter { (showFolder, found) -> showFolder.isNamed(found.title, found.year) }
+        val exact = matches.filter { (showFolder, found) -> showFolder.isNamed(found.title, found.year, found.otherTitles) }
         val found = exact.firstOrNull() ?: matches.firstOrNull()
         // A category and an unknown season can have the name of another show.
         val uncertain = !location.isCertain || exact.size != 1 || found?.first != folder
@@ -586,7 +586,7 @@ class Identifier(
         val known = kept ?: location.renamedShow?.let { KeptTitle(it, names.fitOfKept(it)) }
         if (known != null) {
             val isSame = known.isSameAs(match)
-            val fit = if (match == null || uncertain) TitleFit.UNCERTAIN else names.fitOf(match.title, match.year)
+            val fit = if (match == null || uncertain) TitleFit.UNCERTAIN else names.fitOf(match.title, match.year, match.otherTitles)
             if (isSame || fit <= known.fit) {
                 val knownFit = if (isSame) maxOf(fit, known.fit) else known.fit
                 val foundOther = match != null && !isSame

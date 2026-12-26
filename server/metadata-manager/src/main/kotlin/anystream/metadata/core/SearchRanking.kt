@@ -17,11 +17,16 @@
  */
 package anystream.metadata.core
 
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import java.text.Normalizer
 import kotlin.math.abs
 
 /** Worse than any wrong year, which file names often have. */
 private const val UNRELATED = 10
+
+/** How many results are loaded to look at their other titles. */
+private const val MAX_LOADED = 3
 
 private val COMBINING_MARKS = Regex("\\p{M}+")
 
@@ -41,7 +46,11 @@ fun <T> List<T>.bestMatch(
 
     val first = firstOrNull() ?: return null
     // Files are often named by the original title, which providers find but don't return.
-    val hasExactMatch = any { if (year == null) titleDistance(title, titleOf(it).orEmpty()) == 0 else distance(it) == 0 }
+    val hasExactMatch = any { result ->
+        val found = yearOf(result)
+        val isYearLikely = year == null || (found != null && abs(found - year) <= 1)
+        distance(result) == 0 || (isYearLikely && titleDistance(title, titleOf(result).orEmpty()) == 0)
+    }
     val isFirstLikely = year == null || yearOf(first) == year
     return if (isFirstLikely && !hasExactMatch) first else minBy(::distance)
 }
@@ -66,6 +75,49 @@ internal suspend fun <T> findBestMatch(
     if (hasYearInTitle || foundYear == year || (isExact && foundYear != null && abs(foundYear - year) <= 1)) return best
     val yearWords = setOf("$year", "${year % 100}")
     return search("$title $year").firstOrNull()?.takeIf { titleOf(it).orEmpty().toWords().any(yearWords::contains) } ?: best
+}
+
+/**
+ * The result that is also called [title], as "Chûshingura" is "47 Samurai" in some countries, unless another one fits as well.
+ * Results don't have these names, so the likeliest are loaded when none of them is called [title] itself.
+ */
+internal suspend fun <T, D : Any> List<T>.findByOtherTitle(
+    title: String,
+    year: Int?,
+    titleOf: (T) -> String?,
+    yearOf: (T) -> Int?,
+    load: suspend (T) -> D?,
+    otherTitlesOf: (D) -> List<String>,
+): D? {
+    fun distance(result: T): Int = titleDistance(title, titleOf(result).orEmpty())
+
+    fun isOfYear(result: T): Boolean = yearOf(result) == year
+
+    val hasYearInTitle = year != null && any { titleDistance("$title $year", titleOf(it).orEmpty()) == 0 }
+    val likely = filter { result ->
+        val found = yearOf(result)
+        year == null || (found != null && abs(found - year) <= 1)
+    }
+    if (hasYearInTitle || likely.any { distance(it) == 0 }) return null
+    // "Kill Bill" of 2004 is the second volume, also when only the one of 2003 has this name.
+    val hasLongerTitle = likely.any { isOfYear(it) && distance(it) < UNRELATED }
+    val named = mutableListOf<D>()
+    var failure: Exception? = null
+    for (result in likely.filter { isOfYear(it) || !hasLongerTitle }.sortedBy { yearDistance(year, yearOf(it)) }.take(MAX_LOADED)) {
+        val details = try {
+            load(result)
+        } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
+            failure = failure ?: e
+            null
+        }
+        if (details == null || otherTitlesOf(details).none { titleDistance(title, it) == 0 }) continue
+        if (year != null) return details
+        named += details
+    }
+    // The one that couldn't be loaded may be the right one, so it is better to try again than to take an unrelated title.
+    if (named.isEmpty() && likely.none { distance(it) < UNRELATED }) failure?.let { throw it }
+    return named.singleOrNull().takeIf { failure == null }
 }
 
 private fun titleDistance(

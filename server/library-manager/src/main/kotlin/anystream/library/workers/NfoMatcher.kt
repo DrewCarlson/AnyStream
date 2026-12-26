@@ -246,7 +246,7 @@ internal class NfoMatcher(
 
             is WorkerOutcome.Success -> {
                 val match = search.value.firstOrNull()?.takeIf {
-                    listOf(ReleaseName(title, year)).fitOf(it.title, it.year) != TitleFit.UNCERTAIN
+                    listOf(ReleaseName(title, year)).fitOf(it.title, it.year, it.otherTitles) != TitleFit.UNCERTAIN
                 }
                 WorkerOutcome.Success(match?.let { toMatch(it.remoteId) })
             }
