@@ -126,6 +126,16 @@ class OpenLibraryTest :
             requests shouldBe emptyList()
         }
 
+        test("a work has the covers of its editions with their languages") {
+            answers["/works/OL100W/editions.json"] = """{"entries": [
+                {"title": "Der Sandplanet", "covers": [50, -1], "languages": [{"key": "/languages/ger"}]},
+                {"title": "The Sand Planet", "covers": [42], "languages": [{"key": "/languages/eng"}]},
+                {"title": "Sand"}
+            ]}"""
+            openLibrary().findCovers("OL100W") shouldBe listOf(OpenLibraryCover(42, "eng"), OpenLibraryCover(50, "ger"))
+            openLibrary().findCovers("OL404W") shouldBe emptyList()
+        }
+
         test("merged works and authors lead to the other one") {
             answers["/works/OL1W.json"] = """{"type": {"key": "/type/redirect"}, "location": "/works/OL100W"}"""
             answers["/authors/OL1A.json"] = """{"type": {"key": "/type/redirect"}, "location": "/authors/OL7A"}"""

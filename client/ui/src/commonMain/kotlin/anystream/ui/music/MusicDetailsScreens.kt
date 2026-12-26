@@ -210,8 +210,11 @@ private fun ArtistHeader(
         emptyIcon = Icons.Rounded.Person,
         isRound = true,
         hasMargins = false,
-    ) {
+    ) { textAlign ->
         Text(albumCountLabel(content.albums.size), color = SecondaryTextColor, style = MaterialTheme.typography.bodyMedium)
+        content.pictureCredit?.let {
+            Text("Photo: $it", color = SecondaryTextColor, style = MaterialTheme.typography.bodySmall, textAlign = textAlign)
+        }
         Row(
             modifier = Modifier.padding(top = Space.s),
             horizontalArrangement = Arrangement.spacedBy(Space.s),

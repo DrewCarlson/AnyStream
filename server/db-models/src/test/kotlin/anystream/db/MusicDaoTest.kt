@@ -106,6 +106,36 @@ class MusicDaoTest :
             find("adult", MediaType.MUSIC_TRACK).shouldBeEmpty()
         }
 
+        test("an artist has the picture that was chosen for it") {
+            val album = library.addAlbum("album", artist = "artist")
+            val artist = MetadataId("artist")
+
+            suspend fun addPicture(
+                id: MetadataId,
+                isSelected: Boolean,
+            ) = db.execute(
+                "INSERT INTO metadata_image (metadata_id, source, image_type, content_hash, fetched_at, selected, credit) " +
+                    "VALUES (?, 'user', 'POSTER', ?, 1, ?, 'Bob')",
+                id.value,
+                id.value,
+                isSelected,
+            )
+
+            suspend fun find() = music.findArtist(artist, ContentAccess.All).shouldNotBeNull()
+            addPicture(album, isSelected = false)
+            addPicture(artist, isSelected = false)
+            find().let { it.artist.coverId to it.pictureCredit } shouldBe (album to null)
+            db.execute("UPDATE metadata_image SET selected = 1 WHERE metadata_id = 'artist'")
+            find().let { it.artist.coverId to it.pictureCredit } shouldBe (artist to "Bob")
+        }
+
+        test("artists are visible with one of their albums") {
+            library.addAlbum("album", artist = "artist", minAge = 12)
+            val id = library.libraryId(MediaKind.MUSIC)
+            music.findTitle(MetadataId("artist"), ContentAccess(setOf(id), maxAge = 12))?.id shouldBe MetadataId("artist")
+            music.findTitle(MetadataId("artist"), ContentAccess(setOf(id), maxAge = 6)).shouldBeNull()
+        }
+
         test("the tracks of an album have their order and their best file") {
             val album = library.addAlbum("album", tracks = 12)
             db.execute("UPDATE metadata SET parent_index = 2 WHERE id = 'album-1'")

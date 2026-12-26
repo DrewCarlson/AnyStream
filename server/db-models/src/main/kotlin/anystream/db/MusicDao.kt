@@ -27,6 +27,7 @@ import anystream.models.LibraryId
 import anystream.models.LibraryQuery
 import anystream.models.LifecycleState
 import anystream.models.MediaType
+import anystream.models.Metadata
 import anystream.models.MetadataId
 import anystream.models.api.MusicAlbum
 import anystream.models.api.MusicAlbumResponse
@@ -136,7 +137,7 @@ class MusicDao(
             .sortedWith(compareByDescending<MusicAlbum, Int?>(nullsFirst()) { it.year }.thenBy { it.title.toSortText() })
         val artist = findArtistsById(listOf(artistId), access).firstOrNull() ?: return null
         val libraryId = albums.firstOrNull()?.let { mediaLinkDao.findLibraryId(it.id, access) }
-        return MusicArtistResponse(artist, albums, libraryId)
+        return MusicArtistResponse(artist, albums, libraryId, findOwnPictures(listOf(artistId))[artistId])
     }
 
     /** Null when the user can't see it. */
@@ -161,6 +162,16 @@ class MusicDao(
         access: ContentAccess,
     ): List<MusicAlbum> = findAlbumsById(metadataDao.findRecentlyAdded(MediaType.MUSIC_ALBUM, limit, access).map { it.id })
 
+    /** Any title, null when the user can't see it. Artists have no files of their own, but are visible with one of their albums. */
+    suspend fun findTitle(
+        id: MetadataId,
+        access: ContentAccess,
+    ): Metadata? =
+        metadataDao.find(id, access)
+            ?: metadataDao
+                .find(id)
+                ?.takeIf { it.mediaType == MediaType.MUSIC_ARTIST && findArtistsById(listOf(id), access).isNotEmpty() }
+
     /** In the order of [ids], those that don't exist are left out. */
     suspend fun findArtistsById(
         ids: List<MetadataId>,
@@ -168,12 +179,26 @@ class MusicDao(
     ): List<MusicArtist> {
         if (ids.isEmpty()) return emptyList()
         val albums = findAlbums(METADATA.PARENT_ID.`in`(ids).and(hasTitleFile(access))).groupBy(MusicAlbum::artistId)
+        val pictures = findOwnPictures(ids)
         return ids.mapNotNull { id ->
             val ownAlbums = albums[id] ?: return@mapNotNull null
             val cover = ownAlbums.filter { it.coverId != null }.maxWithOrNull(compareBy(nullsFirst()) { it.year })
-            MusicArtist(id, ownAlbums.first().artist, ownAlbums.size, cover?.coverId)
+            MusicArtist(id, ownAlbums.first().artist, ownAlbums.size, if (id in pictures) id else cover?.coverId)
         }
     }
+
+    /** The artists with a picture that somebody chose for them, and its credit. */
+    private suspend fun findOwnPictures(artistIds: List<MetadataId>): Map<MetadataId, String?> =
+        db
+            .select(METADATA_IMAGE.METADATA_ID, METADATA_IMAGE.CREDIT)
+            .from(METADATA_IMAGE)
+            .where(
+                METADATA_IMAGE.METADATA_ID.`in`(artistIds),
+                METADATA_IMAGE.IMAGE_TYPE.eq(ImageType.POSTER.name),
+                METADATA_IMAGE.SELECTED.isTrue,
+            ).fetchAsync()
+            .await()
+            .associate { (id, credit) -> id!! to credit }
 
     /** In the order of [ids], those that don't exist are left out. */
     suspend fun findAlbumsById(ids: List<MetadataId>): List<MusicAlbum> {

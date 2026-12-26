@@ -75,7 +75,7 @@ enum class ImageOrigin {
     /** From the metadata provider. */
     PROVIDER,
 
-    /** Next to the files. */
+    /** Next to or inside of the files. */
     LOCAL,
     UPLOAD,
 }
@@ -87,10 +87,16 @@ data class ImageOption(
     val origin: ImageOrigin,
     /** Null when the server didn't load it yet. */
     val id: String? = null,
-    /** Where the provider has it. */
+    /** Where the provider has it. Starts with [LOCAL_IMAGE_PREFIX] when it is next to the files. */
     val url: String? = null,
+    /** A smaller version of the one at the [url]. */
+    val thumbnailUrl: String? = null,
     val width: Int? = null,
     val height: Int? = null,
+    /** An ISO 639 code, null when it has no text or nobody knows. */
+    val language: String? = null,
+    /** Has to be shown with the picture. */
+    val credit: String? = null,
     /** Whether it is the one that is shown. */
     val isShown: Boolean = false,
 )
@@ -112,6 +118,9 @@ data class ChooseImageBody(
     val id: String? = null,
     val url: String? = null,
 )
+
+/** The rest of such an [ImageOption.url] is the key of a file, which only means something for the server. */
+const val LOCAL_IMAGE_PREFIX = "file:"
 
 /** The largest picture that can be uploaded. */
 const val MAX_IMAGE_BYTES = 20 * 1024 * 1024

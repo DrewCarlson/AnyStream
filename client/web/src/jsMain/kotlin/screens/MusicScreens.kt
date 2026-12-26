@@ -18,15 +18,22 @@
 package anystream.screens
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import anystream.components.CardImage
 import anystream.components.CardLink
 import anystream.components.ContextMenuState
 import anystream.components.LocalToaster
 import anystream.components.OverflowMenu
 import anystream.components.PosterCard
+import anystream.components.media.ArtworkDialog
+import anystream.components.media.ArtworkFormat
 import anystream.components.media.MediaBackButton
 import anystream.components.media.MediaPageError
 import anystream.components.media.MediaPageLoading
+import anystream.components.media.changeArtwork
 import anystream.components.rememberContextMenuState
 import anystream.models.Genre
 import anystream.models.api.MusicAlbum
@@ -108,6 +115,8 @@ private fun AlbumPage(
     val player = LocalMusicPlayer.current
     val toaster = LocalToaster.current
     val album = content.album
+    var isChangingArtwork by remember { mutableStateOf(false) }
+    if (isChangingArtwork) ArtworkDialog(album.id, onClose = { isChangingArtwork = false }, format = ArtworkFormat.SQUARE_COVER)
     Section({ classes("as-media-hero") }) {
         MediaBackButton()
         Div({ classes("as-music-header") }) {
@@ -121,6 +130,7 @@ private fun AlbumPage(
                         listOf(
                             player.queueItems(content.tracks, toaster) + mix.menuItem(album.id, player),
                             listOf(adding.menuItem(album.id)),
+                            listOfNotNull(changeArtwork { isChangingArtwork = true }),
                         ),
                     )
                 }
@@ -195,6 +205,8 @@ private fun ArtistPage(
     adding: AddToMusicPlaylistModel,
     mix: MusicMixModel,
 ) {
+    var isChangingArtwork by remember { mutableStateOf(false) }
+    if (isChangingArtwork) ArtworkDialog(content.artist.id, onClose = { isChangingArtwork = false }, format = ArtworkFormat.PHOTO)
     Section({ classes("as-media-hero") }) {
         MediaBackButton()
         Div({ classes("as-music-header", "is-artist") }) {
@@ -202,9 +214,15 @@ private fun ArtistPage(
             Div {
                 H1 { Text(content.artist.name) }
                 P({ classes("as-media-muted") }) { Text(albumCountLabel(content.albums.size)) }
+                content.pictureCredit?.let { P({ classes("as-media-muted", "as-picture-credit") }) { Text("Photo: $it") } }
                 Div({ classes("as-music-actions") }) {
                     PlayMixButton(mix, content.artist.id)
-                    OverflowMenu(listOf(listOf(adding.menuItem(content.artist.id))))
+                    OverflowMenu(
+                        listOf(
+                            listOf(adding.menuItem(content.artist.id)),
+                            listOfNotNull(changeArtwork { isChangingArtwork = true }),
+                        ),
+                    )
                 }
             }
         }

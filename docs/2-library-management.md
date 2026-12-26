@@ -364,8 +364,9 @@ values from the metadata provider. "Undo edit" restores a single detail from the
 - **Age rating** also determines who can see the title. See [Limiting Users](#limiting-users).
 - If you rename the files, AnyStream still recognizes them by the original title.
 
-**More > Change artwork** lets you choose another poster or background from the metadata provider, or upload your own
-image. Images can be JPEG, PNG, or WebP files up to 20 MB, 12,000 pixels per side, and 40 megapixels. "Automatic"
+**More > Change artwork** lets you choose another poster or background from the metadata provider or next to the title's
+files, or upload your own image. Albums, artists, audiobooks, and books have it in their menu (⋮). For them, you can choose
+from the covers of all editions if the server looks up music or [books](#look-up-books-online) online. Images can be JPEG, PNG, or WebP files up to 20 MB, 12,000 pixels per side, and 40 megapixels. "Automatic"
 restores the image the title would have without your choice. The web client shows changes immediately. The apps can take
 longer, until you restart them after 10 minutes. While you choose an image, your browser loads the options that aren't
 on the server yet directly from the metadata provider.

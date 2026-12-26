@@ -133,6 +133,28 @@ class MusicCatalogTest :
             }
         }
 
+        test("the covers of all editions can be chosen, each once") {
+            fun edition(id: String) =
+                """{"musicBrainzId": "$id", "title": "Album", "pictures": [{
+                    "type": "Cover",
+                    "url": "https://coverartarchive.org/release/$id/front",
+                    "thumbnailUrl": "https://coverartarchive.org/release/$id/front-500",
+                    "source": {"provider": "coverartarchive"}
+                }]}"""
+            answers["/music/album/$ALBUM_ID"] = ALBUM
+                .replace("org/front.jpg", "org/release/first/1.jpg")
+                .replace("\"year\": 1999,", "\"year\": 1999, \"releases\": [${edition("first")}, ${edition("second")}],")
+            catalog.findCovers(ALBUM_ID).map { it.remoteUrl to it.thumbnailUrl } shouldBe listOf(
+                "https://coverartarchive.org/release/first/1.jpg" to "https://coverartarchive.org/front-500.jpg",
+                "https://coverartarchive.org/release/second/front" to "https://coverartarchive.org/release/second/front-500",
+            )
+        }
+
+        test("only a picture of the same artist can be chosen") {
+            catalog.findArtistPictures(ARTIST_ID, "artist").single().credit?.startsWith("Bob") shouldBe true
+            catalog.findArtistPictures(ARTIST_ID, "Somebody else") shouldBe emptyList()
+        }
+
         test("various artists are nobody") {
             answers["/music/album/$ALBUM_ID"] = ALBUM.replace(ARTIST_ID, "89ad4ac3-39f7-470e-963a-56509c546377")
             catalog.getAlbum(ALBUM_ID)?.artistId shouldBe null

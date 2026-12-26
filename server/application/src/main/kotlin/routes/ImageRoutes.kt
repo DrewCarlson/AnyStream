@@ -21,17 +21,19 @@ import anystream.books.BookAuthorImages
 import anystream.data.UserSession
 import anystream.db.BookDetailsDao
 import anystream.db.MediaLinkDao
-import anystream.db.MetadataDao
+import anystream.db.MusicDao
 import anystream.db.TagsDao
 import anystream.db.UserAccessDao
 import anystream.di.ServerScope
 import anystream.jobs.PreviewStore
+import anystream.library.workers.LocalPictures
 import anystream.metadata.core.ImageScaler
 import anystream.metadata.core.MetadataImageStore
 import anystream.metadata.core.PersonImageStore
 import anystream.models.ContentAccess
 import anystream.models.ImageType
 import anystream.models.MediaLinkId
+import anystream.models.Metadata
 import anystream.models.MetadataId
 import anystream.models.SessionId
 import anystream.models.TagId
@@ -78,7 +80,6 @@ private const val EXACT_IMAGE_CACHING = "private, max-age=31536000, immutable"
 class ImageRoutes(
     val previewStore: PreviewStore,
     val imageStore: MetadataImageStore,
-    val metadataDao: MetadataDao,
     val personImages: PersonImageStore,
     private val imageScaler: ImageScaler,
     private val mediaLinkDao: MediaLinkDao,
@@ -89,6 +90,8 @@ class ImageRoutes(
     private val bookDetailsDao: BookDetailsDao,
     private val authorImages: BookAuthorImages,
     private val podcastCovers: PodcastCovers,
+    private val musicDao: MusicDao,
+    private val localPictures: LocalPictures,
 ) : RoutingController {
     override fun init(parent: Route) {
         parent.route("/image") {
@@ -174,10 +177,11 @@ class ImageRoutes(
         val imageType = ImageType.fromLegacyString(imageTypeRaw)
             ?: return call.respond(UnprocessableEntity, "unknown imageType '$imageTypeRaw'")
         // The path has either the id or the remote id, but `metadata_image` only the id.
-        val metadataId = accesses.firstNotNullOfOrNull { metadataDao.find(MetadataId(imageKey), it) }?.id
+        val title = accesses.firstNotNullOfOrNull { musicDao.findTitle(MetadataId(imageKey), it) }
             ?: return if (imageType == ImageType.POSTER) respondPodcastCover(MetadataId(imageKey), accesses, width) else respondNotFound()
+        call.parameters["file"]?.let { return respondLocalPicture(title, it, width) }
         val hash = call.parameters["image"]
-        val image = imageStore.get(metadataId, imageType, hash) ?: return respondNotFound()
+        val image = imageStore.get(title.id, imageType, hash) ?: return respondNotFound()
         val file = imageScaler.scale(image.path, width)
         val type = when {
             file == image.path -> ContentType.parse(image.mimeType)
@@ -195,6 +199,18 @@ class ImageRoutes(
         } catch (_: ClosedByteChannelException) {
             // request was cancelled while reading file
         }
+    }
+
+    /** One of those that can be chosen for a title. The [key] changes together with the file. */
+    private suspend fun RoutingContext.respondLocalPicture(
+        title: Metadata,
+        key: String,
+        width: Int,
+    ) {
+        val picture = localPictures.load(title, key)?.let { imageScaler.scale(it, width) } ?: return respondNotFound()
+        call.response.header(HttpHeaders.CacheControl, EXACT_IMAGE_CACHING)
+        call.response.header("X-Content-Type-Options", "nosniff")
+        call.respondBytes(picture.bytes, ContentType.parse(picture.mimeType))
     }
 
     private suspend fun RoutingContext.respondPodcastCover(

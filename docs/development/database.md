@@ -128,7 +128,10 @@ titles are written to NFO files.
 All pictures of a title are in `metadata_image`. `MetadataImageStore.shown()` decides which one is shown: the `selected`
 one, the one next to the files (with a `local_path`), or the newest one of a provider. Those that a user uploaded or picked
 from the provider have the source `user`, those that are only next to the files `local`. A picture that a provider has as
-well keeps the source of the provider. Check pictures from anywhere but the provider with `readPicture()`.
+well keeps the source of the provider. Free pictures have a `credit`, which has to be shown with them. Check pictures from anywhere but the provider with `readPicture()`.
+
+What can be chosen comes from every `ArtworkSource`: the provider (`MetadataProvider.findImages()`), the catalogs of music
+and books, and `LocalPictures` for files. Clients only send back an address from that list, the server never opens another one.
 
 ## Using jOOQ
 

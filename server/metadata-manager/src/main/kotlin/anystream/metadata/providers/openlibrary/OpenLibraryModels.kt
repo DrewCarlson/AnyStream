@@ -48,7 +48,16 @@ internal data class Reference(
 internal data class Edition(
     val works: List<Reference> = emptyList(),
     val covers: List<Int?> = emptyList(),
+    val languages: List<Reference> = emptyList(),
     @SerialName("publish_date") val publishDate: String? = null,
+) {
+    /** From a key like `/languages/eng`. */
+    fun findLanguage(): String? = languages.singleOrNull()?.key?.substringAfterLast('/')
+}
+
+@Serializable
+internal data class EditionsAnswer(
+    val entries: List<Edition> = emptyList(),
 )
 
 /** Works and authors that were merged with others only have the [location] of the other one. */

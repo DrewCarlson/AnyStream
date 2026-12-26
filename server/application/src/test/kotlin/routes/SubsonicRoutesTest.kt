@@ -192,7 +192,6 @@ class SubsonicRoutesTest :
                     PlaylistNotifier(PlaylistShareDao(db), NotificationBus()),
                 ),
                 musicDao = musicDao,
-                metadataDao = metadataDao,
                 mediaLinkDao = links,
                 downloads = DownloadProvider(queries, mockk(), mockk(), mockk(), fs),
                 streamQueries = queries,

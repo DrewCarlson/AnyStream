@@ -213,6 +213,29 @@ class MediaEditIntegrationTest :
             }
         }
 
+        test("albums, artists and books can have another picture, but are not edited") {
+            integrationTest {
+                val admin = signupAdmin()
+                val library = TestLibrary(db)
+                library.addAlbum("album", artist = "artist")
+                library.addBook("book")
+                listOf("album", "artist", "book").forEach { id ->
+                    withClue(id) {
+                        send(HttpMethod.Post, "media/$id/images/poster", admin) { setBody(testPicture()) }.status shouldBe
+                            HttpStatusCode.NoContent
+                        send(HttpMethod.Get, "media/$id/images", admin).body<ImageOptionsResponse>().run {
+                            types shouldBe listOf(ImageType.POSTER)
+                            options.single().isShown shouldBe true
+                        }
+                        send(HttpMethod.Get, "image/$id/poster.jpg", admin).status shouldBe HttpStatusCode.OK
+                        send(HttpMethod.Get, "image/$id/poster.jpg?file=unknown", admin).status shouldBe HttpStatusCode.NotFound
+                        send(HttpMethod.Get, "media/$id/edit", admin).status shouldBe HttpStatusCode.NotFound
+                    }
+                }
+                send(HttpMethod.Get, "media/album-1/images", admin).status shouldBe HttpStatusCode.NotFound
+            }
+        }
+
         test("pictures are sent in the size that is needed, and kept by browsers") {
             integrationTest {
                 val admin = signupAdmin()

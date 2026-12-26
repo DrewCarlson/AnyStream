@@ -18,6 +18,7 @@
 package anystream.metadata.core.api
 
 import anystream.commands.WorkerOutcome
+import anystream.commands.map
 import anystream.models.MediaKind
 import anystream.models.RemoteId
 
@@ -41,5 +42,25 @@ interface MetadataProvider {
     /** Like [fetch], for a provider that would otherwise answer with an older copy. */
     suspend fun fetchCurrent(remoteId: RemoteId): WorkerOutcome<ProviderRecord> = fetch(remoteId)
 
+    /**
+     * The pictures to choose from for a title, whose id is [remoteId] and that of its movie or show [rootId].
+     * A provider that has more than those in its [ProviderRecord] can return all of them here.
+     */
+    suspend fun findImages(
+        remoteId: RemoteId,
+        rootId: RemoteId = remoteId,
+    ): WorkerOutcome<List<ProviderImageSource>> = fetch(rootId).map { it.imagesOf(remoteId) }
+
     suspend fun fetchImageBytes(source: ProviderImageSource): WorkerOutcome<ProviderImageBytes>
 }
+
+private fun ProviderRecord.imagesOf(id: RemoteId): List<ProviderImageSource> =
+    when (this) {
+        is ProviderRecord.Movie -> images
+        is ProviderRecord.TvShow -> if (remoteId == id) images else seasons.findImagesOf(id)
+        is ProviderRecord.TvSeason -> if (remoteId == id) images else episodes.findImagesOf(id)
+        is ProviderRecord.TvEpisode -> if (remoteId == id) images else emptyList()
+    }
+
+private fun List<ProviderRecord>.findImagesOf(id: RemoteId): List<ProviderImageSource> =
+    firstNotNullOfOrNull { record -> record.imagesOf(id).ifEmpty { null } }.orEmpty()

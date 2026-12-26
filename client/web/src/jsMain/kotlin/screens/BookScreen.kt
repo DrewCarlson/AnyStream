@@ -19,6 +19,10 @@ package anystream.screens
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import anystream.components.CardImage
 import anystream.components.CardLink
 import anystream.components.ContextMenuItem
@@ -29,7 +33,10 @@ import anystream.components.OverflowMenu
 import anystream.components.PosterImage
 import anystream.components.ToastLevel
 import anystream.components.activity.BiIcon
+import anystream.components.media.ArtworkDialog
+import anystream.components.media.ArtworkFormat
 import anystream.components.media.MediaBackButton
+import anystream.components.media.changeArtwork
 import anystream.components.rememberContextMenuState
 import anystream.models.api.Book
 import anystream.models.api.BookFile
@@ -110,6 +117,8 @@ private fun BookActions(
     val file = content.files.firstOrNull() ?: return
     val progress = content.book.progress
     val isFinished = progress?.isFinished == true
+    var isChangingArtwork by remember { mutableStateOf(false) }
+    if (isChangingArtwork) ArtworkDialog(content.book.id, onClose = { isChangingArtwork = false }, format = ArtworkFormat.COVER)
     Div({ classes("as-music-actions") }) {
         CardLink("/read/${content.book.id}", { classes("as-btn-primary") }) {
             BiIcon("bi-book")
@@ -128,7 +137,8 @@ private fun BookActions(
             IconButton("bi-download", "Download") { model.onOpenFile(file.mediaLinkId, ::download) }
         }
         val forget = if (progress != null && !isFinished) resetProgress("Mark as unread") { model.onFinishedChange(false) } else null
-        OverflowMenu(listOf(listOfNotNull(forget), listOfNotNull(refreshBookDetails(content.book.id, content.book.title))))
+        val managing = listOfNotNull(changeArtwork { isChangingArtwork = true }, refreshBookDetails(content.book.id, content.book.title))
+        OverflowMenu(listOf(listOfNotNull(forget), managing))
     }
 }
 

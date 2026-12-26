@@ -9,6 +9,6 @@ what is missing when `music.look_up_details` is on, which it isn't by default.
 - `RefreshScheduler` submits albums as `MetadataTarget.Book`, where only the id matters. It keeps at most five lookups open, with
   a lower priority than everything else, so new movies and shows don't wait for them.
 - An answer that isn't ready yet is asked for again after ten minutes or more. Nothing waits for it.
-- Artists can be looked up too, but nothing calls it yet. The apps have no place for the text, the picture and its credit, and
-  free pictures may only be shown with their credit. Once they have, artists have to wait for their albums, because an artist
+- A picture for an artist is only looked up when somebody opens its artwork. The chosen one is shown with its credit.
+- Artists can be looked up too, but nothing calls it yet. The apps have no place for the text. Once they have, artists have to wait for their albums, because an artist
   is found by them and not only by a name.

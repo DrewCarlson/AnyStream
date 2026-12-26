@@ -172,12 +172,15 @@
 .as-edit-field { margin-bottom: 18px; }
 .as-edit-note { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 8px; color: var(--as-color-text-secondary); font-size: 13px; .as-btn-secondary { flex: none; } }
 .as-artwork { margin-bottom: 28px; h3 { font-size: 16px; margin: 0 0 12px; } }
-.as-artwork-options { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 12px; max-height: 340px; padding: 4px; overflow: auto;
+.as-picture-credit { max-width: 60ch; font-size: var(--as-text-detail); overflow-wrap: anywhere; }
+.as-dialog.as-artwork-dialog { max-width: 820px; }
+.as-artwork-options { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 12px; max-height: 420px; padding: 4px; overflow: auto;
   img { display: block; width: 100%; aspect-ratio: 2 / 3; border-radius: 6px; object-fit: contain; background: #ffffff0a; }
+  &.is-square img { aspect-ratio: 1; }
   &.is-backdrop { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); img { aspect-ratio: 16 / 9; } }
 }
-.as-artwork-option { min-width: 0; padding: 4px 4px 6px; border: 2px solid transparent; border-radius: var(--as-radius-small); background: none; color: #c8c9cd; font-size: 12px;
-  span { display: block; margin-top: 6px; }
+.as-artwork-option { min-width: 0; padding: 4px 4px 6px; border: 2px solid transparent; border-radius: var(--as-radius-small); background: none; color: #c8c9cd; font-size: 12px; transition: background-color .15s, border-color .15s;
+  span { display: block; margin-top: 6px; overflow-wrap: anywhere; &:empty { display: none; } }
   &:hover { background: #ffffff14; }
   &:focus-visible { outline: 2px solid var(--as-color-focus); }
   &[aria-pressed="true"] { border-color: $primary; color: #fff; }

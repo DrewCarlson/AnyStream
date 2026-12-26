@@ -63,6 +63,13 @@ private class PictureProvider : MetadataProvider {
     }
 }
 
+private class PictureFiles : ArtworkSource {
+    var pictures = emptyList<Artwork>()
+    var failure: Exception? = null
+
+    override suspend fun find(title: Metadata): List<Artwork> = failure?.let { throw it } ?: pictures
+}
+
 class ImageEditorTest :
     FunSpec({
         val db by bindTestDatabase()
@@ -71,7 +78,8 @@ class ImageEditorTest :
         val titles by bindForTest({ TestLibrary(db) })
         val store by bindForTest({ MetadataImageStore(fs.getPath("/data"), db) })
         val provider by bindForTest({ PictureProvider() })
-        val editor by bindForTest({ ImageEditor(store, ProviderChain(setOf(provider)), metadataDao) })
+        val files by bindForTest({ PictureFiles() })
+        val editor by bindForTest({ ImageEditor(store, setOf(ProviderArtwork(ProviderChain(setOf(provider)), metadataDao), files)) })
 
         fun poster(url: String) = ProviderImageSource(url, ImageType.POSTER)
 
@@ -152,6 +160,55 @@ class ImageEditorTest :
                 isComplete shouldBe false
                 options.map { it.type to it.origin } shouldBe listOf(ImageType.BACKDROP to ImageOrigin.UPLOAD)
                 options.single().isShown shouldBe true
+            }
+        }
+
+        test("pictures are sorted by language and rating, those next to the files first") {
+            val movie = addMovie()
+
+            fun picture(
+                url: String,
+                language: String?,
+                rating: Double?,
+            ) = ProviderImageSource(url, ImageType.POSTER, language = language, rating = rating)
+            val posters = listOf(
+                picture("french", "fr", 9.0),
+                picture("plain", null, 8.0),
+                picture("good", "eng", 5.0),
+                picture("best", "en", 6.0),
+                picture("german", "de", 1.0),
+            )
+            val backdrops = posters.map { it.copy(imageType = ImageType.BACKDROP) }
+            provider.record = (provider.record as ProviderRecord.Movie).copy(images = posters + backdrops)
+            files.pictures = listOf(Artwork(poster("file:key"), "/movies/movie/cover.jpg") { null })
+            val options = editor.findOptions(movie, listOf("de-DE", "en-US")).options.groupBy({ it.type }, { it.url })
+            options[ImageType.POSTER] shouldBe listOf("file:key", "german", "best", "good", "plain", "french")
+            options[ImageType.BACKDROP]?.first() shouldBe "plain"
+        }
+
+        test("a picture next to the files can be chosen, also when the provider is away") {
+            val movie = addMovie()
+            provider.record = null
+            val bytes = testPicture(3)
+            files.pictures = listOf(Artwork(poster("file:key").copy(credit = "Bob"), "/movies/movie/cover.jpg") { bytes })
+            editor.findOptions(movie).run {
+                isComplete shouldBe false
+                options shouldBe listOf(ImageOption(ImageType.POSTER, ImageOrigin.LOCAL, url = "file:key", credit = "Bob"))
+            }
+            editor.choose(movie, ImageType.POSTER, ChooseImageBody(url = "file:other")) shouldBe false
+            editor.choose(movie, ImageType.POSTER, ChooseImageBody(url = "file:key")) shouldBe true
+            editor.findOptions(movie).options.single().run {
+                id shouldBe MetadataImageStore.sha256Hex(bytes)
+                listOf(origin, credit, isShown) shouldBe listOf(ImageOrigin.LOCAL, "Bob", true)
+            }
+        }
+
+        test("a source that fails doesn't hide the others") {
+            val movie = addMovie()
+            files.failure = IllegalStateException()
+            editor.findOptions(movie).run {
+                isComplete shouldBe false
+                options.map { it.url } shouldBe listOf("https://x/1", "https://x/2")
             }
         }
 

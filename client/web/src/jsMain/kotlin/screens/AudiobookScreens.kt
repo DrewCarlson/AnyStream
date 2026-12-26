@@ -22,7 +22,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import anystream.LocalAnyStreamClient
 import anystream.components.CardImage
 import anystream.components.CardLink
@@ -37,7 +39,10 @@ import anystream.components.PosterCard
 import anystream.components.PosterGridSkeleton
 import anystream.components.ToastLevel
 import anystream.components.activity.BiIcon
+import anystream.components.media.ArtworkDialog
+import anystream.components.media.ArtworkFormat
 import anystream.components.media.MediaBackButton
+import anystream.components.media.changeArtwork
 import anystream.components.rememberContextMenuState
 import anystream.models.Library
 import anystream.models.LibraryId
@@ -285,6 +290,8 @@ private fun BookPage(
     val book = content.book
     val isInPlayer = player.book?.book?.id == book.id
     ReloadAfterPlaying(isInPlayer, onPlayed)
+    var isChangingArtwork by remember { mutableStateOf(false) }
+    if (isChangingArtwork) ArtworkDialog(book.id, onClose = { isChangingArtwork = false }, format = ArtworkFormat.SQUARE_COVER)
     Section({ classes("as-media-hero") }) {
         MediaBackButton()
         Div({ classes("as-music-header") }) {
@@ -321,7 +328,8 @@ private fun BookPage(
                     } else {
                         null
                     }
-                    OverflowMenu(listOf(listOfNotNull(forget), listOfNotNull(refreshBookDetails(book.id, book.title))))
+                    val managing = listOfNotNull(changeArtwork { isChangingArtwork = true }, refreshBookDetails(book.id, book.title))
+                    OverflowMenu(listOf(listOfNotNull(forget), managing))
                 }
             }
         }

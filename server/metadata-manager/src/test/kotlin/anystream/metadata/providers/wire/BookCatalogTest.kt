@@ -22,6 +22,7 @@ import anystream.db.SettingsDao
 import anystream.metadata.providers.openlibrary.OpenLibrary
 import anystream.metadata.providers.openlibrary.OpenLibraryAuthor
 import anystream.metadata.providers.openlibrary.OpenLibraryBook
+import anystream.metadata.providers.openlibrary.OpenLibraryCover
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import io.ktor.client.HttpClient
@@ -128,6 +129,18 @@ class BookCatalogTest :
             catalog.getBook("OL100W") shouldBe found
             coVerify(exactly = 0) { openLibrary.findBook(any(), any(), any()) }
             coVerify(exactly = 0) { openLibrary.getBook(any()) }
+        }
+
+        test("the covers of all editions can be chosen, each once") {
+            fun edition(cover: Int) =
+                """{"title": "Sand", "language": "de", "pictures": [
+                    {"type": "Cover", "url": "https://covers.openlibrary.org/b/id/$cover-L.jpg", "source": {"provider": "openlibrary"}}
+                ]}"""
+            answers["/book/OL100W"] =
+                BOOK.replace("\"year\": 1965,", "\"year\": 1965, \"editions\": [${edition(42)}, ${edition(45)}],")
+            catalog.findCovers("OL100W") shouldBe listOf(OpenLibraryCover(42), OpenLibraryCover(45, "de"))
+            coEvery { openLibrary.findCovers("OL1W") } returns listOf(OpenLibraryCover(1))
+            catalog.findCovers("OL1W") shouldBe listOf(OpenLibraryCover(1))
         }
 
         test("an author has no picture that needs a credit") {

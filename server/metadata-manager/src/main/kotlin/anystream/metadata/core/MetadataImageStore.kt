@@ -27,6 +27,7 @@ import anystream.metadata.core.api.ProviderId
 import anystream.metadata.core.api.ProviderImageBytes
 import anystream.models.ImageType
 import anystream.models.MetadataId
+import anystream.models.api.LOCAL_IMAGE_PREFIX
 import anystream.util.RemovedFiles
 import anystream.util.StoredFiles
 import anystream.util.removeUnusedFiles
@@ -61,6 +62,9 @@ val USER_IMAGE = ProviderId("user")
 /** Pictures that are only next to the files. Those with a [StoredImage.localPath] are shown instead of others of a provider. */
 val LOCAL_IMAGE = ProviderId("local")
 
+/** Those that are read from the files of music and books. */
+private val FILE_SOURCES = setOf(ProviderId("music"), ProviderId("book"))
+
 class StoredImage(
     val metadataId: MetadataId,
     /** Of its content. */
@@ -79,7 +83,12 @@ class StoredImage(
     val fetchedAt: Long,
     /** By a user. */
     val isSelected: Boolean,
-)
+    /** Has to be shown with it. */
+    val credit: String?,
+) {
+    val isFromFiles: Boolean
+        get() = localPath != null || source in FILE_SOURCES || sourceUrl?.startsWith(LOCAL_IMAGE_PREFIX) == true
+}
 
 @SingleIn(ServerScope::class)
 @Inject
@@ -106,6 +115,7 @@ class MetadataImageStore(
         bytes: ProviderImageBytes,
         source: ProviderId,
         sourceUrl: String?,
+        credit: String? = null,
     ): WorkerOutcome<Path> =
         fileMutex.withLock {
             try {
@@ -144,6 +154,7 @@ class MetadataImageStore(
                     .set(METADATA_IMAGE.FETCHED_AT, now)
                     .set(METADATA_IMAGE.LOCAL_PATH, localPath)
                     .set(METADATA_IMAGE.LOCAL_READ_AT, localReadAt)
+                    .set(METADATA_IMAGE.CREDIT, credit)
                     .onConflict(METADATA_IMAGE.METADATA_ID, METADATA_IMAGE.IMAGE_TYPE, METADATA_IMAGE.CONTENT_HASH)
                     .doUpdate()
                     // The newest image of a provider is the one that is shown.
@@ -152,6 +163,7 @@ class MetadataImageStore(
                     .set(METADATA_IMAGE.SOURCE_URL, DSL.`when`(isNewSource, remoteUrl).otherwise(METADATA_IMAGE.SOURCE_URL))
                     .set(METADATA_IMAGE.LOCAL_PATH, DSL.coalesce(DSL.value(localPath), METADATA_IMAGE.LOCAL_PATH))
                     .set(METADATA_IMAGE.LOCAL_READ_AT, DSL.coalesce(DSL.value(localReadAt), METADATA_IMAGE.LOCAL_READ_AT))
+                    .set(METADATA_IMAGE.CREDIT, DSL.coalesce(DSL.value(credit), METADATA_IMAGE.CREDIT))
                     .executeAsync()
                     .await()
                 WorkerOutcome.Success(path)
@@ -334,6 +346,7 @@ class MetadataImageStore(
             bytes = bytes,
             fetchedAt = fetchedAt,
             isSelected = selected == true,
+            credit = credit,
         )
     }
 

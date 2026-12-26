@@ -213,6 +213,40 @@ class MediaEditDialogsTest {
         }
 
     @Test
+    fun optionsAreDescribedAndLoadedSmall() =
+        runTest {
+            val path = "/api/media/movie/images"
+            show { ArtworkDialog(id, onClose = { closed++ }, format = ArtworkFormat.SQUARE_COVER) }
+            waitUntil { root.all("button").any { it.textContent == "Try again" } }
+            server.bodies[path] = json.encodeToString(
+                ImageOptionsResponse(
+                    types = listOf(ImageType.POSTER),
+                    options = listOf(
+                        ImageOption(ImageType.POSTER, ImageOrigin.LOCAL, url = "file:key"),
+                        ImageOption(
+                            type = ImageType.POSTER,
+                            origin = ImageOrigin.PROVIDER,
+                            url = "data:,large",
+                            thumbnailUrl = "data:,small",
+                            width = 600,
+                            height = 500,
+                            language = "de",
+                            credit = "Bob",
+                        ),
+                    ),
+                ),
+            )
+            press("Try again")
+            waitUntil { root.all(".as-artwork-option").size == 2 }
+            val (local, provided) = root.all(".as-artwork-option")
+            assertEquals("Cover 2 of 2, Provider, German, 600 × 500", provided.getAttribute("aria-label"))
+            assertEquals(listOf("German · 600 × 500", "Bob"), provided.all("span").map { it.textContent })
+            assertEquals("data:,small", provided.all("img").single().getAttribute("src"))
+            assertEquals("Local file", local.textContent)
+            assertTrue("&file=key" in local.all("img").single().getAttribute("src")!!)
+        }
+
+    @Test
     fun aPictureThatGoesAwayLeavesNoBrokenImage() =
         runTest {
             lateinit var versions: MediaImageVersions

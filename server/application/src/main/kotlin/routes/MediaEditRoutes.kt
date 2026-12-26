@@ -19,6 +19,7 @@ package anystream.routes
 
 import anystream.db.MediaLinkDao
 import anystream.db.MetadataDao
+import anystream.db.MusicDao
 import anystream.db.UserAccessDao
 import anystream.di.ServerScope
 import anystream.library.observability.NotificationBus
@@ -28,7 +29,9 @@ import anystream.metadata.core.ImageEditor
 import anystream.metadata.core.MetadataEditor
 import anystream.models.ContentAccess
 import anystream.models.ImageType
+import anystream.models.LibraryId
 import anystream.models.MediaKind
+import anystream.models.MediaType
 import anystream.models.Metadata
 import anystream.models.MetadataId
 import anystream.models.Permission
@@ -50,6 +53,7 @@ import io.ktor.http.HttpStatusCode.Companion.PayloadTooLarge
 import io.ktor.http.HttpStatusCode.Companion.UnprocessableEntity
 import io.ktor.http.HttpStatusCode.Companion.UnsupportedMediaType
 import io.ktor.server.auth.authenticate
+import io.ktor.server.request.acceptLanguageItems
 import io.ktor.server.request.contentLength
 import io.ktor.server.request.receive
 import io.ktor.server.request.receiveChannel
@@ -70,6 +74,7 @@ import org.drewcarlson.ktor.permissions.withPermission
 class MediaEditRoutes(
     private val metadataDao: MetadataDao,
     private val mediaLinkDao: MediaLinkDao,
+    private val musicDao: MusicDao,
     private val userAccessDao: UserAccessDao,
     private val metadataEditor: MetadataEditor,
     private val imageEditor: ImageEditor,
@@ -86,7 +91,7 @@ class MediaEditRoutes(
                         patch { edit() }
                     }
                     route("/images") {
-                        get { findTitle()?.let { call.respond(imageEditor.findOptions(it)) } }
+                        get { findImages() }
                         route("/{imageType}") {
                             put { chooseImage() }
                             post { uploadImage() }
@@ -134,6 +139,12 @@ class MediaEditRoutes(
         nfoExporter.writeEdited(title)
     }
 
+    private suspend fun RoutingContext.findImages() {
+        val title = findTitleWithImages() ?: return
+        val languages = call.request.acceptLanguageItems().map { it.value }.filter { it != "*" }
+        call.respond(imageEditor.findOptions(title, languages))
+    }
+
     private suspend fun RoutingContext.chooseImage() {
         val choice = runCatching { call.receive<ChooseImageBody>() }.getOrNull() ?: return call.respond(UnprocessableEntity)
         changeImage(refused = UnprocessableEntity) { title, type -> imageEditor.choose(title, type, choice) }
@@ -156,24 +167,41 @@ class MediaEditRoutes(
         refused: HttpStatusCode,
         change: (Metadata, ImageType) -> Boolean,
     ) {
-        val title = findTitle() ?: return
+        val title = findTitleWithImages() ?: return
         val type = ImageType
             .fromLegacyString(call.parameters["imageType"]!!)
             ?.takeIf { it in imageEditor.typesOf(title) } ?: return call.respond(NotFound)
         if (!change(title, type)) return call.respond(refused)
         withContext(NonCancellable) {
             notificationBus.emit(Notification.MediaImageChanged(title.id, type, System.currentTimeMillis()))
+            // Their pages and lists only ask for a cover when there is one.
+            if (title.mediaKind in FILE_KINDS) findLibraryId(title)?.let { notificationBus.emit(Notification.MediaChanged(it)) }
         }
         call.respond(NoContent)
     }
 
+    private suspend fun findLibraryId(title: Metadata): LibraryId? =
+        if (title.mediaType == MediaType.MUSIC_ARTIST) {
+            musicDao.findArtist(title.id, ContentAccess.All)?.libraryId
+        } else {
+            mediaLinkDao.findLibraryId(title.id, ContentAccess.All)
+        }
+
     /** Null when it was answered that there is no such title. */
-    private suspend fun RoutingContext.findTitle(): Metadata? {
+    private suspend fun RoutingContext.findTitle(): Metadata? = findTitle { it.mediaKind !in FILE_KINDS }
+
+    private suspend fun RoutingContext.findTitleWithImages(): Metadata? = findTitle { imageEditor.typesOf(it).isNotEmpty() }
+
+    private suspend fun RoutingContext.findTitle(isUsable: (Metadata) -> Boolean): Metadata? {
         val title = metadataDao
             .find(MetadataId(call.parameters["metadataId"]!!), contentAccess(userAccessDao))
-            // They get everything from their files.
-            ?.takeIf { it.mediaKind !in listOf(MediaKind.MUSIC, MediaKind.AUDIOBOOK, MediaKind.BOOK) }
+            ?.takeIf(isUsable)
         if (title == null) call.respond(NotFound)
         return title
+    }
+
+    private companion object {
+        /** Their details come from the files. */
+        val FILE_KINDS = setOf(MediaKind.MUSIC, MediaKind.AUDIOBOOK, MediaKind.BOOK)
     }
 }

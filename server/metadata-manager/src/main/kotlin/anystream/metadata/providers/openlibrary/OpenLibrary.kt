@@ -46,6 +46,7 @@ private const val SITE = "https://openlibrary.org"
 private const val COVERS = "https://covers.openlibrary.org"
 private const val MAX_RESULTS = 20
 private const val MAX_AUTHORS = 5
+private const val MAX_EDITIONS = 200
 private const val TIMEOUT_MILLIS = 30_000L
 private val YEARS = 1000..2100
 private val WORK_KEY = Regex("/works/(OL\\d+W)")
@@ -70,6 +71,17 @@ data class OpenLibraryAuthor(
     val biography: String?,
     val pictureId: Int?,
 )
+
+data class OpenLibraryCover(
+    val id: Int,
+    /** An ISO 639 code. */
+    val language: String? = null,
+)
+
+fun coverUrl(
+    id: Int,
+    size: Char = 'L',
+): String = "$COVERS/b/id/$id-$size.jpg"
 
 /** Reads public data of Open Library, with at most one request in every [interval] as it asks for. */
 @SingleIn(ServerScope::class)
@@ -152,8 +164,21 @@ class OpenLibrary(
         return OpenLibraryAuthor(current.name, current.bio.toPlainText(), current.photos.firstPicture())
     }
 
+    /** The covers of a work and of its editions. */
+    suspend fun findCovers(workId: String): List<OpenLibraryCover> {
+        val covers = load<Work>("/works/$workId.json")?.covers.orEmpty().map { OpenLibraryCover(it ?: 0) }
+        val editions = load<EditionsAnswer>("/works/$workId/editions.json", "limit" to "$MAX_EDITIONS")?.entries.orEmpty()
+        val ofEditions = editions.flatMap { edition -> edition.covers.map { OpenLibraryCover(it ?: 0, edition.findLanguage()) } }
+        // Those of the work come first, the editions know their languages.
+        val languages = ofEditions.filter { it.language != null }.associate { it.id to it.language }
+        return (covers + ofEditions)
+            .filter { it.id > 0 }
+            .distinctBy(OpenLibraryCover::id)
+            .map { it.copy(language = languages[it.id]) }
+    }
+
     /** Null when it can't be loaded. */
-    suspend fun loadCover(id: Int): ByteArray? = loadPicture("$COVERS/b/id/$id-L.jpg", ImageType.POSTER)
+    suspend fun loadCover(id: Int): ByteArray? = loadPicture(coverUrl(id), ImageType.POSTER)
 
     suspend fun loadAuthorPicture(id: Int): ByteArray? = loadPicture("$COVERS/a/id/$id-L.jpg", ImageType.PROFILE)
 

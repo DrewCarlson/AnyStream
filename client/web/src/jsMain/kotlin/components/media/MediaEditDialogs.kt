@@ -19,6 +19,7 @@ package anystream.components.media
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -27,17 +28,23 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import anystream.LocalAnyStreamClient
 import anystream.client.AnyStreamClientException
+import anystream.client.api.ImagesApiClient
+import anystream.components.ContextMenuItem
 import anystream.components.Dialog
 import anystream.components.DialogError
+import anystream.components.DialogFrame
 import anystream.models.ImageType
 import anystream.models.MetadataId
+import anystream.models.Permission
 import anystream.models.api.EditedField
 import anystream.models.api.ImageOption
 import anystream.models.api.ImageOptionsResponse
 import anystream.models.api.ImageOrigin
+import anystream.models.api.LOCAL_IMAGE_PREFIX
 import anystream.models.api.MAX_IMAGE_BYTES
 import anystream.models.api.MediaField
 import anystream.models.api.Notification
+import anystream.models.languageName
 import anystream.screens.CancelButton
 import anystream.state.LocalMediaImageVersions
 import io.ktor.http.HttpStatusCode
@@ -53,6 +60,7 @@ import org.jetbrains.compose.web.attributes.type
 import org.jetbrains.compose.web.dom.Button
 import org.jetbrains.compose.web.dom.Div
 import org.jetbrains.compose.web.dom.Form
+import org.jetbrains.compose.web.dom.H2
 import org.jetbrains.compose.web.dom.H3
 import org.jetbrains.compose.web.dom.Img
 import org.jetbrains.compose.web.dom.Input
@@ -227,11 +235,37 @@ private fun EditField(
     }
 }
 
+/** What the main picture of a title is called and looks like. */
+internal enum class ArtworkFormat(
+    val label: String,
+    val className: String,
+) {
+    POSTER("Poster", "is-poster"),
+    SCENE("Image", "is-backdrop"),
+    COVER("Cover", "is-poster"),
+    SQUARE_COVER("Cover", "is-square"),
+    PHOTO("Photo", "is-square"),
+}
+
+/** Whether the user can edit titles and refresh their details. */
+@Composable
+internal fun canManageCollection(): Boolean {
+    val client = LocalAnyStreamClient.current
+    val permissions by client.user.permissions.collectAsState(client.user.userPermissions())
+    return Permission.check(Permission.ManageCollection, permissions.orEmpty())
+}
+
+/** Null for those who can't change it. */
+@Composable
+internal fun changeArtwork(onClick: () -> Unit): ContextMenuItem? =
+    if (canManageCollection()) ContextMenuItem.action("Change artwork", icon = "bi-image", onClick = onClick) else null
+
 /** Lets the user choose or upload the pictures of a title. */
 @Composable
 internal fun ArtworkDialog(
     id: MetadataId,
     onClose: () -> Unit,
+    format: ArtworkFormat = ArtworkFormat.POSTER,
 ) {
     val client = LocalAnyStreamClient.current
     val versions = LocalMediaImageVersions.current
@@ -241,6 +275,7 @@ internal fun ArtworkDialog(
     var message by remember { mutableStateOf<String?>(null) }
 
     suspend fun load() {
+        message = null
         try {
             images = client.mediaEdit.findImages(id)
         } catch (e: CancellationException) {
@@ -278,13 +313,14 @@ internal fun ArtworkDialog(
         }
     }
 
-    Dialog("Change artwork", onClose) {
+    ArtworkFrame(onClose) {
         val loaded = images
         if (loaded == null && message == null) MediaLoading("Loading artwork")
         loaded?.types?.forEach { type ->
             ArtworkSection(
                 id = id,
                 type = type,
+                format = format,
                 images = loaded,
                 isBusy = isBusy,
                 onChoose = { option -> change(type) { client.mediaEdit.chooseImage(id, option) } },
@@ -306,10 +342,31 @@ internal fun ArtworkDialog(
             attr("role", "status")
         }) { message?.let { Text(it) } }
         Div({ classes("as-dialog-actions") }) {
+            if (loaded == null && message != null) {
+                Button({
+                    classes("as-btn-secondary")
+                    onClick { scope.launch { load() } }
+                }) { Text("Try again") }
+            }
             Button({
                 classes("as-btn-secondary")
                 onClick { onClose() }
             }) { Text("Close") }
+        }
+    }
+}
+
+/** Wider than other dialogs, since there can be many pictures. */
+@Composable
+private fun ArtworkFrame(
+    onClose: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val title = "Change artwork"
+    DialogFrame(title, onClose, { classes("as-artwork-dialog") }) {
+        Div({ classes("as-dialog-content") }) {
+            H2 { Text(title) }
+            content()
         }
     }
 }
@@ -320,6 +377,7 @@ private const val TOO_LARGE = "This file is too large. Choose an image up to 20 
 private fun ArtworkSection(
     id: MetadataId,
     type: ImageType,
+    format: ArtworkFormat,
     images: ImageOptionsResponse,
     isBusy: Boolean,
     onChoose: (ImageOption) -> Unit,
@@ -327,7 +385,8 @@ private fun ArtworkSection(
     onUpload: (File) -> Unit,
 ) {
     val client = LocalAnyStreamClient.current
-    val name = if (type == ImageType.BACKDROP) "Background" else "Poster"
+    val name = if (type == ImageType.BACKDROP) "Background" else format.label
+    val shape = if (type == ImageType.BACKDROP) "is-backdrop" else format.className
     val options = images.options.filter { it.type == type }
     var input by remember { mutableStateOf<HTMLInputElement?>(null) }
     Section({
@@ -337,27 +396,29 @@ private fun ArtworkSection(
     }) {
         H3 { Text(name) }
         if (options.isEmpty()) P({ classes("as-media-muted") }) { Text("No artwork yet") }
-        Div({ classes("as-artwork-options", "is-${type.name.lowercase()}") }) {
+        Div({ classes("as-artwork-options", shape) }) {
             options.forEachIndexed { index, option ->
                 val origin = when (option.origin) {
                     ImageOrigin.PROVIDER -> "Provider"
                     ImageOrigin.LOCAL -> "Local file"
                     ImageOrigin.UPLOAD -> "Uploaded"
                 }
+                val details = option.describe()
                 Button({
                     classes("as-artwork-option")
                     attr("aria-pressed", option.isShown.toString())
-                    attr("aria-label", "$name ${index + 1} of ${options.size}, $origin")
+                    attr("aria-label", (listOf("$name ${index + 1} of ${options.size}", origin) + details).joinToString())
                     onClick { if (!option.isShown) onChoose(option) }
                 }) {
-                    val address =
-                        option.id?.let { client.images.buildImageUrl(type.name.lowercase(), id) + "&image=$it" } ?: option.url.orEmpty()
-                    Img(address, "") {
+                    Img(client.images.thumbnailUrl(id, option), "") {
                         attr("loading", "lazy")
                         // The provider doesn't have to know where the server is.
                         attr("referrerpolicy", "no-referrer")
                     }
-                    Span { Text(origin) }
+                    // Most are from a provider.
+                    val caption = if (option.origin == ImageOrigin.PROVIDER) details else listOf(origin) + details
+                    Span { Text(caption.joinToString(" · ")) }
+                    option.credit?.let { Span { Text(it) } }
                 }
             }
         }
@@ -391,6 +452,30 @@ private fun ArtworkSection(
                 onClick { if (type in images.chosenTypes) onReset() }
             }) { Text("Automatic") }
         }
+    }
+}
+
+/** Its language and size, as far as they are known. */
+private fun ImageOption.describe(): List<String> {
+    val width = width
+    val height = height
+    return listOfNotNull(
+        language?.let(::languageName),
+        if (width != null && height != null) "$width × $height" else null,
+    )
+}
+
+/** The server only has the pictures that were chosen before and those next to the files. */
+private fun ImagesApiClient.thumbnailUrl(
+    titleId: MetadataId,
+    option: ImageOption,
+): String {
+    val onServer = buildImageUrl(option.type.name.lowercase(), titleId, if (option.type == ImageType.BACKDROP) 640 else 300)
+    val url = option.url.orEmpty()
+    return when {
+        option.id != null -> "$onServer&image=${option.id}"
+        url.startsWith(LOCAL_IMAGE_PREFIX) -> "$onServer&file=${url.removePrefix(LOCAL_IMAGE_PREFIX)}"
+        else -> option.thumbnailUrl ?: url
     }
 }
 

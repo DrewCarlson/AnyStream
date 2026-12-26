@@ -18,17 +18,15 @@
 package anystream.screens
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import anystream.LocalAnyStreamClient
 import anystream.client.util.CommandAction
 import anystream.components.ContextMenuItem
 import anystream.components.LocalToaster
 import anystream.components.media.PersonImage
+import anystream.components.media.canManageCollection
 import anystream.components.submit
 import anystream.models.MetadataId
-import anystream.models.Permission
 import anystream.models.Person
 import anystream.models.RefreshDepth
 import anystream.models.api.BookAuthor
@@ -73,8 +71,7 @@ internal fun refreshBookDetails(
     val client = LocalAnyStreamClient.current
     val toaster = LocalToaster.current
     val scope = rememberCoroutineScope()
-    val permissions by client.user.permissions.collectAsState(client.user.userPermissions())
-    if (!Permission.check(Permission.ManageCollection, permissions.orEmpty())) return null
+    if (!canManageCollection()) return null
     return ContextMenuItem.action("Refresh details", icon = "bi-arrow-repeat") {
         scope.launch {
             toaster.submit(CommandAction.RefreshMetadata, title) { client.library.refreshMetadata(bookId, RefreshDepth.SELF_ONLY) }

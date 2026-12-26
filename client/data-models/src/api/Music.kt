@@ -30,7 +30,7 @@ data class MusicArtist(
     val id: MetadataId,
     val name: String,
     val albumCount: Int = 0,
-    /** The album with the picture for this artist, null without any. */
+    /** The artist, or the album with the picture for it. Null without any. */
     val coverId: MetadataId? = null,
 )
 
@@ -80,6 +80,8 @@ data class MusicArtistResponse(
     val artist: MusicArtist,
     val albums: List<MusicAlbum>,
     val libraryId: LibraryId? = null,
+    /** Has to be shown with the picture of the artist. */
+    val pictureCredit: String? = null,
 )
 
 @Serializable

@@ -21,11 +21,13 @@ import anystream.commands.WorkerOutcome
 import anystream.di.ServerScope
 import anystream.metadata.core.api.ProviderImageSource
 import anystream.metadata.core.fetchImage
+import anystream.metadata.core.readPicture
 import anystream.models.ImageType
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import io.ktor.client.HttpClient
 import io.ktor.client.plugins.UserAgent
+import kotlinx.coroutines.withTimeoutOrNull
 import wire.client.WireApiClient
 import wire.client.WireNotReadyException
 import wire.models.WIRE_CERTAIN_SCORE
@@ -33,8 +35,10 @@ import wire.models.WireAlbum
 import wire.models.WirePicture
 import wire.models.WirePictureType
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.seconds
 
 private const val MAX_GENRES = 5
+private val ORIGINAL_TIMEOUT = 15.seconds
 
 /** MusicBrainz has an artist for albums of many. */
 private const val VARIOUS_ARTISTS_ID = "89ad4ac3-39f7-470e-963a-56509c546377"
@@ -111,6 +115,30 @@ class MusicCatalog(
 
     suspend fun getAlbum(id: String): FoundAlbum? = ask { wire.getAlbum(id)?.toFoundAlbum() }
 
+    /** The covers of all editions of an album, that of the album first. */
+    suspend fun findCovers(albumId: String): List<ProviderImageSource> =
+        ask {
+            val album = wire.getAlbum(albumId) ?: return@ask emptyList()
+            val covers = album.pictures.filter { it.type == WirePictureType.Cover }
+            // The one of the album is that of one of its editions.
+            val others = album.releases.filterNot { release -> covers.any { "/release/${release.musicBrainzId}/" in it.url } }
+            (covers + others.flatMap { release -> release.pictures.filter { it.type == WirePictureType.Cover } })
+                .map { it.toSource() }
+                .distinctBy(ProviderImageSource::remoteUrl)
+        }
+
+    /** The pictures of an artist who is called [name]. */
+    suspend fun findArtistPictures(
+        artistId: String,
+        name: String,
+    ): List<ProviderImageSource> =
+        ask {
+            val artist = wire.getArtist(artistId) ?: return@ask emptyList()
+            // An album can also be by somebody else, like a mix by a DJ.
+            if ((listOf(artist.name) + artist.aliases).none { it.equals(name, ignoreCase = true) }) return@ask emptyList()
+            artist.pictures.filter { it.type == WirePictureType.Photo }.map { it.toSource() }
+        }
+
     /** Null when no artist certainly is the same one, many share their name. */
     suspend fun findArtist(name: String): FoundArtist? {
         val match = ask { wire.searchArtists(name) }.results.firstOrNull()?.takeIf { it.score >= WIRE_CERTAIN_SCORE }
@@ -131,10 +159,17 @@ class MusicCatalog(
         }
 
     /** Null when it can't be loaded. */
-    suspend fun loadPicture(picture: FoundPicture): ByteArray? {
-        val image = http.fetchImage(ProviderImageSource(picture.url, ImageType.POSTER)) as? WorkerOutcome.Success
-        return image?.value?.bytes?.takeIf(ByteArray::isNotEmpty)
+    suspend fun loadPicture(picture: FoundPicture): ByteArray? = load(ProviderImageSource(picture.url, ImageType.POSTER))
+
+    /** One of [findCovers] or [findArtistPictures]. Null when it can't be loaded. */
+    suspend fun loadArtwork(source: ProviderImageSource): ByteArray? {
+        val original = withTimeoutOrNull(ORIGINAL_TIMEOUT) { load(source) }
+        // Scans can be too large, and their archive is often slow.
+        return original?.takeIf { readPicture(it) != null } ?: source.thumbnailUrl?.let { load(source.copy(remoteUrl = it)) }
     }
+
+    private suspend fun load(source: ProviderImageSource): ByteArray? =
+        (http.fetchImage(source) as? WorkerOutcome.Success)?.value?.bytes?.takeIf(ByteArray::isNotEmpty)
 
     private suspend fun <T> ask(question: suspend () -> T): T =
         try {
@@ -160,6 +195,16 @@ private fun WireAlbum.toFoundAlbum() =
 
 private fun List<WirePicture>.find(type: WirePictureType): FoundPicture? =
     firstOrNull { it.type == type }?.let { FoundPicture(it.thumbnailUrl ?: it.url, it.source.toCredit()) }
+
+private fun WirePicture.toSource() =
+    ProviderImageSource(
+        remoteUrl = url,
+        imageType = ImageType.POSTER,
+        thumbnailUrl = thumbnailUrl,
+        width = width,
+        height = height,
+        credit = source.toCredit(),
+    )
 
 /** MusicBrainz writes them like `hip hop`. */
 private fun List<String>.toGenreNames(): List<String> = take(MAX_GENRES).map { name -> name.replace(WORD_START) { it.value.uppercase() } }

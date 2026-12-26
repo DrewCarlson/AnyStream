@@ -30,6 +30,7 @@ import anystream.di.ServerScope
 import anystream.metadata.core.MetadataImageStore
 import anystream.metadata.core.api.ProviderId
 import anystream.metadata.core.api.ProviderImageBytes
+import anystream.metadata.providers.openlibrary.coverUrl
 import anystream.metadata.providers.wire.BookCatalog
 import anystream.models.ImageType
 import anystream.models.MediaKind
@@ -131,7 +132,7 @@ class BookDetailsUpdater(
     ) {
         if (images.findWithImage(listOf(bookId), ImageType.POSTER).isNotEmpty()) return
         val image = catalog.loadCover(coverId)?.let { coverReader.convert(it) } ?: return
-        images.save(bookId, ImageType.POSTER, ProviderImageBytes(image, "image/jpeg"), OPEN_LIBRARY, sourceUrl = null)
+        images.save(bookId, ImageType.POSTER, ProviderImageBytes(image, "image/jpeg"), OPEN_LIBRARY, coverUrl(coverId))
     }
 
     private companion object {

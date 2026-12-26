@@ -137,7 +137,10 @@ private fun MediaDetailsPage(
     var isEditingDetails by remember { mutableStateOf(false) }
     var isEditingArtwork by remember { mutableStateOf(false) }
     if (isEditingDetails) EditDetailsDialog(id, onChanged = { reloads++ }, onClose = { isEditingDetails = false })
-    if (isEditingArtwork) ArtworkDialog(id, onClose = { isEditingArtwork = false })
+    if (isEditingArtwork) {
+        val format = if (response is EpisodeResponse) ArtworkFormat.SCENE else ArtworkFormat.POSTER
+        ArtworkDialog(id, onClose = { isEditingArtwork = false }, format = format)
+    }
     model.subtitleFinder?.let { SubtitleFinder(it, model.onSubtitleFinderClosed) }
     model.preparedVersions?.let { PreparedVersionsDialog(it) }
     model.problemForm?.let { ProblemDialog(it) }

@@ -18,6 +18,7 @@
 package anystream.metadata.core
 
 import anystream.di.ServerScope
+import anystream.metadata.core.api.ProviderImageBytes
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CancellationException
@@ -45,6 +46,8 @@ import kotlin.io.path.extension
 import kotlin.io.path.inputStream
 import kotlin.io.path.nameWithoutExtension
 import kotlin.io.path.outputStream
+import kotlin.io.path.readBytes
+import kotlin.io.path.writeBytes
 
 /** Only these are created, so that nobody can fill the disk. */
 private val WIDTHS = listOf(180, 300, 640, 1280, 1920)
@@ -103,6 +106,27 @@ class ImageScaler {
             }
         }
     }
+
+    /** Like the other one, for a picture that isn't stored. */
+    suspend fun scale(
+        picture: ProviderImageBytes,
+        width: Int,
+    ): ProviderImageBytes =
+        withContext(Dispatchers.IO) {
+            val folder = Files.createTempDirectory("picture")
+            try {
+                val file = folder.resolve("picture.${MetadataImageStore.extensionFor(picture.mimeType)}")
+                file.writeBytes(picture.bytes)
+                val scaled = scale(file, width)
+                when {
+                    scaled == file -> picture
+                    scaled.extension == "png" -> ProviderImageBytes(scaled.readBytes(), "image/png")
+                    else -> ProviderImageBytes(scaled.readBytes(), "image/jpeg")
+                }
+            } finally {
+                folder.toFile().deleteRecursively()
+            }
+        }
 
     private fun findScaled(
         picture: Path,

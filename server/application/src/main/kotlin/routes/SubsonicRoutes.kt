@@ -18,7 +18,6 @@
 package anystream.routes
 
 import anystream.db.MediaLinkDao
-import anystream.db.MetadataDao
 import anystream.db.MusicDao
 import anystream.di.ServerScope
 import anystream.metadata.core.ImageScaler
@@ -100,7 +99,6 @@ class SubsonicRoutes(
     private val library: SubsonicLibrary,
     private val playlists: SubsonicPlaylists,
     private val musicDao: MusicDao,
-    private val metadataDao: MetadataDao,
     private val mediaLinkDao: MediaLinkDao,
     private val downloads: DownloadProvider,
     private val streamQueries: StreamServiceQueries,
@@ -229,9 +227,9 @@ class SubsonicRoutes(
         coroutineScope { call.respond(OriginalFileContent(original, file.audioType, coroutineContext.job)) }
     }
 
-    /** Of an album, or of the album of a track. Playlists and artists have the id of an album as their picture. */
+    /** Of an album, or of the album of a track. Playlists and most artists have the id of an album as their picture. */
     private suspend fun RoutingContext.getCoverArt(request: SubsonicRequest) {
-        val title = metadataDao.find(request.requireId(), request.access)?.takeIf { it.mediaKind == MediaKind.MUSIC } ?: notFound()
+        val title = musicDao.findTitle(request.requireId(), request.access)?.takeIf { it.mediaKind == MediaKind.MUSIC } ?: notFound()
         val image = listOfNotNull(title.id, title.rootId).firstNotNullOfOrNull { imageStore.get(it, ImageType.POSTER) } ?: notFound()
         val file = imageScaler.scale(image.path, request.number("size") ?: 0)
         val type = when {

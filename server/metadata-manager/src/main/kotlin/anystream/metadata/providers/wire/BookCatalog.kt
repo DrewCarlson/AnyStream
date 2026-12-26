@@ -23,6 +23,7 @@ import anystream.di.ServerScope
 import anystream.metadata.providers.openlibrary.OpenLibrary
 import anystream.metadata.providers.openlibrary.OpenLibraryAuthor
 import anystream.metadata.providers.openlibrary.OpenLibraryBook
+import anystream.metadata.providers.openlibrary.OpenLibraryCover
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.currentCoroutineContext
@@ -31,6 +32,7 @@ import org.slf4j.LoggerFactory
 import wire.client.WireApiClient
 import wire.models.WIRE_CERTAIN_SCORE
 import wire.models.WireBook
+import wire.models.WireBookEdition
 import wire.models.WirePicture
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.minutes
@@ -75,6 +77,14 @@ class BookCatalog(
         val isWireSlow = Clock.System.now() - failedAt < AUTHORS_AGAIN_AFTER
         val author = if (isWireSlow) null else askWire { wire.getAuthor(authorId) }
         return author?.run { OpenLibraryAuthor(name, biographies.toPlainText(), pictures.findId()) } ?: openLibrary.getAuthor(authorId)
+    }
+
+    /** The covers of a book and of its editions. */
+    suspend fun findCovers(workId: String): List<OpenLibraryCover> {
+        val covers = askWire { wire.getBook(workId) }?.run {
+            (pictures.findIds().map { OpenLibraryCover(it) } + editions.flatMap { it.toCovers() }).ifEmpty { null }
+        }
+        return covers?.distinctBy(OpenLibraryCover::id) ?: openLibrary.findCovers(workId)
     }
 
     /** Null when it can't be loaded. */
@@ -129,8 +139,12 @@ private fun WireBook.toBook(): OpenLibraryBook? =
     }
 
 /** Only of pictures at Open Library. Apps can't show the credit yet that others need. */
-private fun List<WirePicture>.findId(): Int? =
-    firstNotNullOfOrNull { picture ->
+private fun List<WirePicture>.findId(): Int? = findIds().firstOrNull()
+
+private fun WireBookEdition.toCovers(): List<OpenLibraryCover> = pictures.findIds().map { OpenLibraryCover(it, language) }
+
+private fun List<WirePicture>.findIds(): List<Int> =
+    mapNotNull { picture ->
         PICTURE_ID
             .matchEntire(picture.url)
             ?.groupValues

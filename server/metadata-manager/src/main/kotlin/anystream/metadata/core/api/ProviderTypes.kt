@@ -207,6 +207,16 @@ data class ProviderImageSource(
     val remoteUrl: String,
     val imageType: ImageType,
     val hint: String? = null,
+    /** A smaller version, for those who choose between several. */
+    val thumbnailUrl: String? = null,
+    val width: Int? = null,
+    val height: Int? = null,
+    /** Of the text in it, an ISO 639 code. Null when it has none or nobody knows. */
+    val language: String? = null,
+    /** Higher is better, in the scale of the provider. */
+    val rating: Double? = null,
+    /** Has to be shown with it. */
+    val credit: String? = null,
 )
 
 class ProviderImageBytes(
