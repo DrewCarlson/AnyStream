@@ -41,21 +41,29 @@ import com.github.kokorin.jaffree.ffprobe.Stream
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers.IO
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.slf4j.LoggerFactory
 import java.io.IOException
 import java.nio.file.Path
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.io.path.extension
+import kotlin.math.abs
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.ZERO
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.DurationUnit.SECONDS
+import kotlin.time.TimeSource
 import anystream.models.AudioTrack as MediaAudioTrack
 
 private val PICTURE_CODECS = setOf("mjpeg", "png", "gif", "bmp", "webp")
@@ -82,8 +90,17 @@ private const val MAX_TITLE_LENGTH = 200
 
 private val TIME_TOLERANCE = 50.milliseconds
 
-/** At least as long as the longest segment. */
-private val AUDIO_TAIL = 30.seconds
+/** Where to look for the end of the sound. The last is at least as long as the longest segment, and slow for large files. */
+private val AUDIO_TAILS = listOf(3.seconds, 30.seconds)
+
+/** How many keyframes of an index are compared with the file. */
+private const val CHECKED_KEYFRAMES = 5
+
+/** Times are rounded to milliseconds, and cuts have to be more accurate than a frame. */
+private const val INDEX_TOLERANCE = 0.002
+
+/** Only files without a usable index need longer. A player gets the video in another way then. */
+private val SEARCH_TIMEOUT = 10.seconds
 
 /** Each one takes up to some hundred kilobytes. */
 private const val MAX_REMEMBERED_FILES = 50
@@ -180,7 +197,15 @@ private data class PacketQuery(
     val file: ProbedFile,
     val streamIndex: Int,
     val intervals: String,
+    /** Whether ffprobe also reads all other streams. Most files only have an index for the video, which it needs to jump. */
+    val readsAll: Boolean = false,
 )
+
+private class PacketSearch(
+    val packets: Deferred<List<PacketTime>>,
+) {
+    val startedAt = TimeSource.Monotonic.markNow()
+}
 
 /** Much smaller than what ffprobe returns. */
 private class PacketTime(
@@ -195,11 +220,18 @@ class MediaFileProbe(
 ) {
     private val logger = LoggerFactory.getLogger(this::class.java)
 
+    internal var searchTimeout = SEARCH_TIMEOUT
+
     /** Every start, and most changes during playback, need the same again. */
     private val streamCache = AnalysisCache<ProbedFile, FFprobeResult>(MAX_REMEMBERED_FILES) { it.streams.isNotEmpty() }
     private val packetCache = AnalysisCache<PacketQuery, List<PacketTime>>(MAX_REMEMBERED_PACKET_LISTS) {
         it.size in 1..MAX_REMEMBERED_PACKETS
     }
+    private val canvasCache = AnalysisCache<Pair<ProbedFile, Int>, ImageSubtitle>(MAX_REMEMBERED_FILES)
+    private val scope = CoroutineScope(SupervisorJob() + IO)
+
+    /** Those that can read a lot. */
+    private val searches = ConcurrentHashMap<PacketQuery, PacketSearch>()
 
     /**
      * Returns null when the file can't be read or has no playable streams.
@@ -263,30 +295,39 @@ class MediaFileProbe(
         path: Path,
         info: MediaInfo,
         track: SubtitleTrack,
-    ): ImageSubtitle = findImageSubtitle(ffprobe, info.discScript ?: path, info, checkNotNull(track.streamIndex()), track.codec)
+    ): ImageSubtitle {
+        val streamIndex = checkNotNull(track.streamIndex())
+        val file = if (info.discScript == null) openFile(path) else ProbedFile(info.discScript, version = null)
+        // Every change during playback needs it again.
+        return canvasCache.find((file to streamIndex).takeIf { file.version != null }) {
+            findImageSubtitle(ffprobe, file.path, info, streamIndex, track.codec)
+        }
+    }
 
     /**
-     * Find a keyframe near every [interval] by seeking, without reading the whole file.
+     * Find a keyframe near every [interval] without reading the whole file.
      * Returns null when the file can't be cut reliably on its keyframes.
+     *
+     * @param mustFind false when it may also return null because it isn't known yet.
      */
     suspend fun findKeyframes(
         path: Path,
         info: MediaInfo,
         interval: Duration,
+        mustFind: Boolean = true,
     ): List<Duration>? {
         val video = info.video ?: return null
         if (!info.hasIndex) return null
-        val intervals = generateSequence(ZERO) { it + interval }
+        val positions = generateSequence(ZERO) { it + interval }
             .takeWhile { it < info.runtime }
-            .joinToString(",") { "${(it + info.start).inWholeSeconds}%+#1" }
+            .map { (it + info.start).inWholeSeconds }
+            .toList()
         return try {
             val file = openFile(path)
-            val keyframes = readPackets(file, video.index, intervals)
-                .filter { it.isKeyframe }
-                .mapNotNull { it.time }
-                .map { it.toDouble().seconds - info.start }
-                .distinct()
-                .sorted()
+            val times = findIndexedKeyframes(file, info, video, positions)
+                ?: seekKeyframes(file, video, positions, if (mustFind) Duration.INFINITE else searchTimeout)
+                ?: return null
+            val keyframes = times.map { it.seconds - info.start }
             // Trimmed files can start between keyframes, and seeking them is unreliable.
             val startsWithKeyframe = keyframes.isNotEmpty() &&
                 (keyframes.first() - video.start).absoluteValue <= TIME_TOLERANCE
@@ -301,6 +342,48 @@ class MediaFileProbe(
             logger.error("Failed to find keyframes: ${path.fileName}", e)
             null
         }
+    }
+
+    /** Reads at each of the [positions], which are thousands in a long film. */
+    private suspend fun seekKeyframes(
+        file: ProbedFile,
+        video: MediaInfo.VideoTrack,
+        positions: List<Long>,
+        timeout: Duration,
+    ): List<Double>? =
+        search(PacketQuery(file, video.index, positions.joinToString(",") { "$it%+#1" }), timeout)
+            ?.filter { it.isKeyframe }
+            ?.mapNotNull { it.time?.toDouble() }
+            ?.distinct()
+            ?.sorted()
+
+    /** The same as [seekKeyframes] from the index of the file, null when it has none that fits to the video. */
+    private suspend fun findIndexedKeyframes(
+        file: ProbedFile,
+        info: MediaInfo,
+        video: MediaInfo.VideoTrack,
+        positions: List<Long>,
+    ): List<Double>? {
+        val index = runInterruptible(IO) {
+            try {
+                readKeyframeIndex(file.path, info.formats, video.index)
+            } catch (e: IOException) {
+                logger.debug("Failed to read the index of {}", file.path.fileName, e)
+                null
+            }
+        } ?: return null
+        val keyframes = positions
+            .map { position -> index[index.binarySearch(position.toDouble()).let { if (it < 0) -it - 2 else it }.coerceAtLeast(0)] }
+            .distinct()
+        val checked = (0..<CHECKED_KEYFRAMES).map { keyframes[it * keyframes.lastIndex / (CHECKED_KEYFRAMES - 1)] }.distinct()
+        val found = readPackets(file, video.index, checked.joinToString(",") { "%.3f%%+#1".format(Locale.ROOT, it + 0.01) })
+        if (found.size != checked.size || !found.all { it.isKeyframe }) return null
+        val differences = found.zip(checked) { packet, time -> (packet.time ?: return null) - time }
+        // ffmpeg moves all times of some files by a frame.
+        val shift = differences.first()
+        val isCorrect = abs(shift) <= TIME_TOLERANCE.toDouble(SECONDS) && differences.all { abs(it - shift) <= INDEX_TOLERANCE }
+        if (!isCorrect) return null
+        return if (abs(shift) <= INDEX_TOLERANCE) keyframes else keyframes.map { it + shift }
     }
 
     /** Some fragmented mp4 files are seeked to an earlier keyframe than requested. */
@@ -319,19 +402,48 @@ class MediaFileProbe(
         file: ProbedFile,
         streamIndex: Int,
         intervals: String,
-    ): List<PacketTime> =
-        packetCache.find(PacketQuery(file, streamIndex, intervals).takeIf { file.version != null }) {
+    ): List<PacketTime> = readPackets(PacketQuery(file, streamIndex, intervals))
+
+    private suspend fun readPackets(query: PacketQuery): List<PacketTime> =
+        packetCache.find(query.takeIf { it.file.version != null }) {
             val result = runInterruptible(IO) {
                 ffprobe()
                     .setLogLevel(LogLevel.QUIET)
-                    .setMediaInput(file.path)
-                    .setSelectStreams(streamIndex.toString())
-                    .setReadIntervals(intervals)
-                    .setShowEntries("packet=pts_time,flags")
+                    .setMediaInput(query.file.path)
+                    .apply { if (!query.readsAll) setSelectStreams(query.streamIndex.toString()) }
+                    .setReadIntervals(query.intervals)
+                    .setShowEntries("packet=pts_time,flags,stream_index")
                     .execute()
             }
-            result.packets.map { PacketTime(it.ptsTime, isKeyframe = it.flags.orEmpty().startsWith("K")) }
+            result.packets
+                .filter { it.streamIndex == query.streamIndex }
+                .map { PacketTime(it.ptsTime, isKeyframe = it.flags.orEmpty().startsWith("K")) }
         }
+
+    /**
+     * For what can take minutes in files without a usable index. It goes on after the [timeout] and is remembered.
+     * Everybody who needs it meanwhile shares the time.
+     *
+     * @return null when it isn't known yet.
+     */
+    private suspend fun search(
+        query: PacketQuery,
+        timeout: Duration,
+    ): List<PacketTime>? {
+        val search = searches.computeIfAbsent(query) {
+            val packets = scope.async {
+                try {
+                    readPackets(query)
+                } finally {
+                    searches.remove(query)
+                }
+            }
+            PacketSearch(packets)
+        }
+        return withTimeoutOrNull(timeout - search.startedAt.elapsedNow()) { search.packets.await() }.also {
+            if (it == null) logger.warn("Playing {} without waiting any longer for its analysis", query.file.path.fileName)
+        }
+    }
 
     private suspend fun FFprobeResult.toMediaInfo(
         file: ProbedFile,
@@ -449,15 +561,23 @@ class MediaFileProbe(
                 MediaInfo.Chapter(start.seconds, end.seconds, title)
             }.sortedBy { it.start }
 
-    /** The times of the first packet and of the last one, or the first twice when there is none near the end. */
+    /** The times of the first packet and of the last one, or the first twice when there is none near the end. Null when it isn't known. */
     private suspend fun findRange(
         file: ProbedFile,
         streamIndex: Int,
         fileEnd: Double,
     ): Pair<Double, Double>? {
-        val tail = "%.3f".format(Locale.ROOT, (fileEnd - AUDIO_TAIL.toDouble(SECONDS)).coerceAtLeast(0.0))
-        val times = readPackets(file, streamIndex, "%+#1,$tail%").mapNotNull { it.time?.toDouble() }
-        return if (times.isEmpty()) null else times.min() to times.max()
+        val first = readPackets(file, streamIndex, "%+#1").firstNotNullOfOrNull { it.time?.toDouble() } ?: return null
+        val last = AUDIO_TAILS.firstNotNullOfOrNull { length ->
+            val start = (fileEnd - length.toDouble(SECONDS)).coerceAtLeast(0.0)
+            // ffprobe would read the whole file to find the start of the sound alone.
+            val packets = search(PacketQuery(file, streamIndex, "%.3f%%".format(Locale.ROOT, start), readsAll = true), searchTimeout)
+                ?: return null
+            packets
+                .mapNotNull { it.time?.toDouble() }
+                .maxOrNull()
+        }
+        return first to maxOf(first, last ?: first)
     }
 
     private fun FFprobeResult.findContainer(

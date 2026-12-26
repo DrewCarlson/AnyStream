@@ -124,7 +124,7 @@ class SessionQualities internal constructor(
     info: MediaInfo,
     wanted: VideoQuality?,
     maxBitrate: Int? = null,
-    allowsEncoding: Boolean = true,
+    internal val allowsEncoding: Boolean = true,
 ) {
     /** What encoded video has to fit into because of the allowed bitrate. */
     internal val limit: VideoQuality? = maxBitrate?.takeIf { info.video != null }?.let { bitrate ->

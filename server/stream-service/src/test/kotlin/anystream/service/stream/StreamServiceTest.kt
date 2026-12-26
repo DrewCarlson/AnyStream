@@ -557,7 +557,7 @@ class StreamServiceTest :
                         container = "mkv",
                     )
                 }
-                coEvery { findKeyframes(any(), any(), any()) } returns List(1000) { (it * 6).seconds }
+                coEvery { findKeyframes(any(), any(), any(), any()) } returns List(1000) { (it * 6).seconds }
             }
             val service = serviceFor(FakeEncoder().apply { writesMp4 = true }, fileProbe = videoProbe)
             val aac = listOf(AudioFormat("aac"))
@@ -584,7 +584,7 @@ class StreamServiceTest :
             service.getDashSegment(linkId, fallback.token, "video-0", 50).shouldBeNull()
 
             // Without keyframes the video is encoded, which HLS is good enough for.
-            coEvery { videoProbe.findKeyframes(any(), any(), any()) } returns null
+            coEvery { videoProbe.findKeyframes(any(), any(), any(), any()) } returns null
             startWith(PlaybackRequest(capabilities = capabilities)).second shouldBe StreamFormat.HLS
             codec = "h264"
             startWith(PlaybackRequest(capabilities = capabilities)).second shouldBe StreamFormat.HLS
@@ -1507,7 +1507,7 @@ class StreamServiceTest :
             )
             val videoProbe = mockk<MediaFileProbe> {
                 coEvery { probeFile(any(), any()) } returns info
-                coEvery { findKeyframes(any(), any(), any()) } returns List(1000) { 6.seconds * it }
+                coEvery { findKeyframes(any(), any(), any(), any()) } returns List(1000) { 6.seconds * it }
             }
             val encoder = FakeEncoder()
             val service = serviceFor(encoder, storage, videoProbe)
@@ -1571,7 +1571,7 @@ class StreamServiceTest :
             val fileProbe = mockk<MediaFileProbe> {
                 coEvery { probeFile(file, any()) } returns info
                 coEvery { probeFile(prepared, any()) } returns preparedInfo
-                coEvery { findKeyframes(any(), any(), any()) } returns List(1000) { 6.seconds * it }
+                coEvery { findKeyframes(any(), any(), any(), any()) } returns List(1000) { 6.seconds * it }
             }
             val encoder = FakeEncoder()
             val service = serviceFor(encoder, storage, fileProbe)
@@ -1854,7 +1854,7 @@ class StreamServiceTest :
             )
             val videoProbe = mockk<MediaFileProbe> {
                 coEvery { probeFile(any(), any()) } answers { info }
-                coEvery { findKeyframes(any(), any(), any()) } returns List(3000) { (it * 2).seconds }
+                coEvery { findKeyframes(any(), any(), any(), any()) } returns List(3000) { (it * 2).seconds }
                 coEvery { findImageSubtitle(any(), any(), any()) } returns ImageSubtitle(3, FrameSize(1920, 1080))
             }
             val service = serviceFor(FakeEncoder(), FakeQueries(createMediaLink(file.path)), videoProbe)

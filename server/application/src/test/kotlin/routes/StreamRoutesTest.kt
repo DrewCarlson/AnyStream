@@ -250,7 +250,7 @@ class StreamRoutesTest :
                     bitrate = 9_000_000,
                     chapters = listOf(MediaInfo.Chapter(8.seconds, 12.seconds, "Credits")),
                 )
-                coEvery { findKeyframes(any(), any(), any()) } returns listOf(0.seconds, 6.seconds)
+                coEvery { findKeyframes(any(), any(), any(), any()) } returns listOf(0.seconds, 6.seconds)
                 coEvery { findImageSubtitle(any(), any(), SUBTITLES[1]) } returns ImageSubtitle(2, FrameSize(1920, 1080))
             }
             val encoder = SegmentEncoder { job ->

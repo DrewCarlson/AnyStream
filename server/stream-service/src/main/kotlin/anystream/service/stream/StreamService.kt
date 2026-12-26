@@ -67,8 +67,12 @@ import kotlin.time.Duration.Companion.ZERO
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 
 private val SEGMENT_DURATION = 6.seconds
+
+/** Players have to wait longer than they should. */
+private val SLOW_START = 5.seconds
 
 /** The required playback seconds to store PlaybackStates. */
 private val REMEMBER_STATE_THRESHOLD = 60.seconds
@@ -223,6 +227,7 @@ class StreamService(
         failed: PlayerSession?,
     ): PlayerSession {
         val startNumber = failed?.startNumber ?: startCount.incrementAndGet()
+        val startedAt = TimeSource.Monotonic.markNow()
         val access = queries.fetchAccess(userId, permissions)
         val mediaLink = queries.fetchMediaLink(mediaLinkId, access)
         val file = mediaLink?.filePath?.run(fs::getPath)
@@ -245,6 +250,7 @@ class StreamService(
         } catch (e: DiscException) {
             throw StreamStartException(e.message.orEmpty())
         } ?: throw StreamStartException("The file is missing or can't be read")
+        val analysisTime = startedAt.elapsedNow()
         val limits = queries.fetchLimits(userId, isAtHome)
         if (isRemembered) limits.viewingMessage?.let { throw StreamStartException(it) }
         val qualities = SessionQualities(info, request.quality, limits.maxBitrate, limits.allowsEncoding)
@@ -305,6 +311,7 @@ class StreamService(
         val method = plan?.method ?: PlaybackMethod.DIRECT
         val reasons = prepared?.reasons ?: plan?.reasons.orEmpty()
         logger.debug("Playing {} as {}, reasons: {}", playedFile, method, reasons)
+        val planTime = startedAt.elapsedNow() - analysisTime
         if (limits.maxStreams != null) awaitFreeStream(userId, request, limits, isMusic)
         val previousSessions: List<PlayerSession>
         val conversionStart: Duration
@@ -442,6 +449,18 @@ class StreamService(
         } catch (e: Throwable) {
             endSession(session)
             throw e
+        }
+        val startTime = startedAt.elapsedNow()
+        if (startTime >= SLOW_START) {
+            logger.warn(
+                "Starting {} as {} took {}: {} to analyze the file, {} to plan the stream, {} until it was ready",
+                playedFile.fileName,
+                session.method,
+                startTime.inWholeMilliseconds.milliseconds,
+                analysisTime.inWholeMilliseconds.milliseconds,
+                planTime.inWholeMilliseconds.milliseconds,
+                (startTime - analysisTime - planTime).inWholeMilliseconds.milliseconds,
+            )
         }
         return session
     }
@@ -605,7 +624,7 @@ class StreamService(
                 encoders = encoders,
                 format = format,
             ) {
-                mediaFileProbe.findKeyframes(file, info, SEGMENT_DURATION)
+                mediaFileProbe.findKeyframes(file, info, SEGMENT_DURATION, mustFind = !qualities.allowsEncoding)
             }
 
         val inHls = choose(StreamFormat.HLS)
