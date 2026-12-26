@@ -311,6 +311,7 @@ private fun Sheet(
     val tracks = remember(shownQueue) { SwipedTracks(shownQueue) }
     // The files of a book aren't tracks.
     val shownTracks = if (state.book == null) tracks.all else listOf(tracks.current)
+    val content = remember { PanelContent() }
     var barWidth by remember { mutableFloatStateOf(1f) }
     val hasBar by remember(sheet) { derivedStateOf { sheet.player.progress < 0.999f } }
     val hasPlayer by remember(sheet) { derivedStateOf { sheet.player.progress > 0.001f } }
@@ -388,6 +389,7 @@ private fun Sheet(
                 sheet = sheet,
                 player = player,
                 state = state,
+                content = content,
                 insets = insets,
                 background = background,
                 slideModifier = Modifier.slides(sheet.panel, places.panelDistance, fling, isEnabled = sheet.player.isOpen),

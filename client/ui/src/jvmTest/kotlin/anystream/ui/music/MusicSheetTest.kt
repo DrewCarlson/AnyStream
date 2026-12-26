@@ -37,6 +37,8 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.unit.dp
 import anystream.client.AnyStreamClient
 import anystream.client.SessionManager
+import anystream.models.Lyrics
+import anystream.models.LyricsLine
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.api.Audiobook
@@ -45,6 +47,8 @@ import anystream.models.api.AudiobookPart
 import anystream.models.api.AudiobookResponse
 import anystream.models.api.MusicTrack
 import anystream.presentation.music.AddToMusicPlaylistModel
+import anystream.presentation.music.LyricsState
+import anystream.presentation.music.RelatedTracks
 import anystream.ui.ScreenFixture
 import anystream.ui.video.StubPlayerHandle
 import io.kotest.core.spec.style.FunSpec
@@ -59,6 +63,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlin.time.Duration.Companion.ZERO
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
 private val tracks = listOf("First", "Second", "Third").map {
@@ -213,6 +218,62 @@ class MusicSheetTest :
                 it.sheet.panel.progress shouldBe 0f
                 it.sheet.player.progress shouldBe 1f
             }
+        }
+
+        test("the tabs are swiped, while tracks of the queue only move to the right") {
+            SheetFixture().use {
+                it.player.play(tracks)
+                it.sheet.open()
+                it.screen.advance(500.milliseconds)
+                it.screen.click("Up next")
+                val row = it.screen
+                    .boundsOf("Second")
+                    .center.y
+                it.screen.swipe(Offset(300f, row), Offset(20f, row))
+                it.sheet.tab shouldBe PlayerTab.LYRICS
+                it.player.state.value
+                    ?.queue
+                    ?.tracks
+                    ?.size shouldBe 3
+                it.screen.swipe(Offset(350f, 500f), Offset(50f, 500f))
+                it.sheet.tab shouldBe PlayerTab.RELATED
+                it.screen.click("Up next")
+                it.screen.advance(1.seconds)
+                it.sheet.tab shouldBe PlayerTab.UP_NEXT
+                it.screen.boundsOf("Queue").left shouldBeLessThan 100f
+                it.sheet.panel.isOpen shouldBe true
+            }
+        }
+
+        test("the bar and the player have a button that stops the music") {
+            for (isOpen in listOf(false, true)) {
+                SheetFixture().use {
+                    it.player.play(tracks)
+                    if (isOpen) it.sheet.open()
+                    it.screen.advance(500.milliseconds)
+                    it.screen.click("Stop music")
+                    it.player.state.value shouldBe null
+                }
+            }
+        }
+
+        test("what the tabs have loaded is kept until another track plays") {
+            val content = PanelContent()
+            val loads = mutableListOf<String>()
+
+            suspend fun update(id: String) {
+                content.updateLyrics(MediaLinkId(id)) {
+                    loads += "lyrics $id"
+                    LyricsState.Loaded(Lyrics(listOf(LyricsLine(id))))
+                }
+                content.updateRelated(MetadataId(id)) {
+                    loads += "related $id"
+                    if (id == "c") RelatedTracks.Failed else RelatedTracks.Loaded(tracks)
+                }
+            }
+            listOf("a", "a", "b", "c", "c").forEach { update(it) }
+            loads shouldBe listOf("lyrics a", "related a", "lyrics b", "related b", "lyrics c", "related c", "related c")
+            content.relatedOf shouldBe MetadataId("c")
         }
 
         test("the player opens again after a restart, unless its music is gone") {

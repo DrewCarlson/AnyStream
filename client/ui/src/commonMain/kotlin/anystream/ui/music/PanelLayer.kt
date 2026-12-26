@@ -18,7 +18,6 @@
 package anystream.ui.music
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -28,11 +27,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
@@ -44,16 +46,23 @@ import androidx.compose.material.icons.automirrored.rounded.QueueMusic
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -65,12 +74,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import anystream.models.api.AudiobookResponse
+import anystream.models.api.MusicTrack
 import anystream.presentation.audiobook.chapterTitle
+import anystream.presentation.music.LyricsState
 import anystream.presentation.music.RelatedTracks
 import anystream.presentation.music.message
-import anystream.presentation.music.rememberLyrics
-import anystream.presentation.music.rememberRelatedTracks
-import anystream.ui.LocalAppGraph
 import anystream.ui.audiobook.ChapterRow
 import anystream.ui.audiobook.SleepChoice
 import anystream.ui.audiobook.playingChapter
@@ -80,6 +88,12 @@ import anystream.ui.theme.Corners
 import anystream.ui.theme.Space
 import anystream.ui.theme.colors
 import anystream.ui.util.listWidth
+import anystream.ui.util.prefersReducedMotion
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
+
+/** Below the name of the open tab. */
+private val LINE_WIDTH = 24.dp
 
 /** The tabs that there are for what is playing. */
 private val MusicPlayerState.tabs: List<PlayerTab>
@@ -92,6 +106,7 @@ private val MusicPlayerState.tabs: List<PlayerTab>
 /**
  * The tabs at the end of the player, and what they show once they are pulled up. Then the cover and title are above them.
  *
+ * @param content is loaded when the panel opens.
  * @param background of the cover, only read while drawing.
  * @param slideModifier pulls the panel up and down.
  */
@@ -100,6 +115,7 @@ internal fun PanelLayer(
     sheet: MusicSheetState,
     player: MusicPlayer,
     state: MusicPlayerState,
+    content: PanelContent,
     insets: PlayerInsets,
     background: () -> Color,
     modifier: Modifier = Modifier,
@@ -107,7 +123,8 @@ internal fun PanelLayer(
 ) {
     val panel = sheet.panel
     val isVisible by remember(panel) { derivedStateOf { panel.progress > 0.001f } }
-    val tab = sheet.tab.takeIf { it in state.tabs } ?: state.tabs.first()
+    val tabs = state.tabs
+    if (isVisible && state.book == null) LoadEffects(content, player, state.queue.current)
     Column(modifier.padding(start = insets.left, top = insets.top, end = insets.right)) {
         // Hidden buttons would still take the touches for those of the player.
         if (isVisible) {
@@ -133,18 +150,51 @@ internal fun PanelLayer(
                 }.drawBehind { drawRect(background(), alpha = (panel.progress * 2).coerceAtMost(1f)) }
                 .padding(bottom = insets.bottom),
         ) {
-            PlayerTabs(state.tabs, selected = tab.takeIf { panel.isOpen }, onSelect = sheet::openTab, modifier = slideModifier)
-            Box(
-                contentAlignment = Alignment.TopCenter,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer { alpha = panel.progress }
-                    .then(if (panel.isOpen) Modifier else Modifier.clearAndSetSemantics {}),
-            ) {
-                TabContent(tab, player, state, background, isShown = isVisible)
+            // A book has other tabs than music.
+            key(tabs) {
+                val pager = rememberPagerState(initialPage = tabs.indexOf(sheet.tab).coerceAtLeast(0)) { tabs.size }
+                val scope = rememberCoroutineScope()
+                val isReduced = prefersReducedMotion()
+                LaunchedEffect(pager) { snapshotFlow { pager.settledPage }.drop(1).collect { sheet.select(tabs[it]) } }
+                PlayerTabs(
+                    tabs = tabs,
+                    pager = pager,
+                    openShare = { panel.progress },
+                    isOpen = panel.isOpen,
+                    onSelect = { page ->
+                        val slides = panel.isOpen && !isReduced
+                        sheet.openTab(tabs[page])
+                        scope.launch { if (slides) pager.animateScrollToPage(page) else pager.scrollToPage(page) }
+                    },
+                    modifier = slideModifier,
+                )
+                HorizontalPager(
+                    state = pager,
+                    // They keep their place in the list.
+                    beyondViewportPageCount = tabs.size,
+                    userScrollEnabled = tabs.size > 1,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { alpha = panel.progress }
+                        .then(if (panel.isOpen) Modifier else Modifier.clearAndSetSemantics {}),
+                ) { page ->
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                        TabContent(tabs[page], player, state, content, background, isShown = isVisible)
+                    }
+                }
             }
         }
     }
+}
+
+@Composable
+private fun LoadEffects(
+    content: PanelContent,
+    player: MusicPlayer,
+    track: MusicTrack,
+) {
+    LaunchedEffect(content, track.mediaLinkId) { content.updateLyrics(track.mediaLinkId, player::findLyrics) }
+    LaunchedEffect(content, track.id) { content.updateRelated(track.id, player::findRelated) }
 }
 
 @Composable
@@ -181,30 +231,42 @@ private fun PanelToolbar(
 @Composable
 private fun PlayerTabs(
     tabs: List<PlayerTab>,
-    selected: PlayerTab?,
-    onSelect: (PlayerTab) -> Unit,
+    pager: PagerState,
+    openShare: () -> Float,
+    isOpen: Boolean,
+    onSelect: (page: Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val lineColor = colors.onSurface
     Row(
-        modifier = modifier.fillMaxWidth().height(PLAYER_TABS_HEIGHT).selectableGroup(),
-        horizontalArrangement = Arrangement.SpaceEvenly,
+        modifier = modifier
+            .fillMaxWidth()
+            .height(PLAYER_TABS_HEIGHT)
+            .drawBehind {
+                // Moves with the finger.
+                val tabWidth = size.width / tabs.size
+                val line = Size(LINE_WIDTH.toPx(), 2.dp.toPx())
+                val center = (pager.currentPage + pager.currentPageOffsetFraction + 0.5f) * tabWidth
+                val place = Offset(center - line.width / 2, size.height - 10.dp.toPx())
+                drawRoundRect(lineColor, place, line, CornerRadius(line.height / 2), alpha = openShare())
+            }.selectableGroup(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        tabs.forEach { tab ->
+        tabs.forEachIndexed { page, tab ->
+            val isSelected = isOpen && page == pager.targetPage
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
+                    .weight(1f)
                     .clip(Corners.small)
-                    .selectable(selected = tab == selected, role = Role.Tab, onClick = { onSelect(tab) })
-                    .fillMaxHeight()
-                    .widthIn(min = 88.dp)
-                    .padding(horizontal = Space.s),
+                    .selectable(selected = isSelected, role = Role.Tab, onClick = { onSelect(page) })
+                    .fillMaxHeight(),
             ) {
                 Text(
                     text = tab.label,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold,
-                    color = if (tab == selected) colors.onSurface else SecondaryLabelColor,
+                    color = if (isSelected) colors.onSurface else SecondaryLabelColor,
                     maxLines = 1,
                 )
             }
@@ -217,6 +279,7 @@ private fun TabContent(
     tab: PlayerTab,
     player: MusicPlayer,
     state: MusicPlayerState,
+    content: PanelContent,
     background: () -> Color,
     isShown: Boolean,
 ) {
@@ -233,13 +296,13 @@ private fun TabContent(
             )
         }
 
-        // Only loaded when somebody looks at them.
+        // They follow the music all the time.
         PlayerTab.LYRICS -> {
-            if (isShown) PlayerLyrics(player, state)
+            if (isShown) PlayerLyrics(player, content.lyrics)
         }
 
         PlayerTab.RELATED -> {
-            if (isShown) RelatedList(player, state)
+            RelatedList(player, content)
         }
 
         PlayerTab.CHAPTERS -> {
@@ -255,11 +318,11 @@ private fun TabContent(
 @Composable
 private fun PlayerLyrics(
     player: MusicPlayer,
-    state: MusicPlayerState,
+    state: LyricsState,
 ) {
     val progress = player.progress.collectAsState()
     LyricsView(
-        state = rememberLyrics(LocalAppGraph.current.client.music, state.queue.current.mediaLinkId, player::findStoredLyrics),
+        state = state,
         progress = { progress.value.position },
         onSeek = player::seekTo,
         modifier = Modifier.listWidth().fillMaxHeight().padding(horizontal = PLAYER_MARGIN),
@@ -282,9 +345,10 @@ private fun ChapterList(
 @Composable
 private fun RelatedList(
     player: MusicPlayer,
-    state: MusicPlayerState,
+    content: PanelContent,
 ) {
-    val related = rememberRelatedTracks(LocalAppGraph.current.client.musicListens, state.queue.current.id)
+    val related = content.related
+    val list = remember(content.relatedOf) { LazyListState() }
     var added by remember { mutableStateOf<String?>(null) }
     val message = related.message
     if (message != null) {
@@ -292,7 +356,7 @@ private fun RelatedList(
             Text(message, color = SecondaryLabelColor, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
         }
     } else if (related is RelatedTracks.Loaded) {
-        LazyColumn(Modifier.listWidth()) {
+        LazyColumn(Modifier.listWidth(), list) {
             items(related.tracks, key = { it.id.value }) { track ->
                 TrackLine(
                     track = track,

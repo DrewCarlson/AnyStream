@@ -201,8 +201,12 @@ internal class MusicSheetState(
     }
 
     fun openTab(tab: PlayerTab) {
-        this.tab = tab
+        select(tab)
         panel.isOpen = true
+    }
+
+    fun select(tab: PlayerTab) {
+        this.tab = tab
     }
 
     fun close() {

@@ -17,10 +17,6 @@
  */
 package anystream.presentation.music
 
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
-import androidx.compose.runtime.produceState
 import anystream.client.api.MusicListensApiClient
 import anystream.models.MetadataId
 import anystream.models.api.MusicTrack
@@ -46,26 +42,20 @@ val RelatedTracks.message: String?
         is RelatedTracks.Loaded -> "No related music found.".takeIf { tracks.isEmpty() }
     }
 
-@Composable
-fun rememberRelatedTracks(
+suspend fun loadRelatedTracks(
     listens: MusicListensApiClient,
     trackId: MetadataId,
 ): RelatedTracks =
-    key(trackId) {
-        val state by produceState<RelatedTracks>(RelatedTracks.Loading) {
-            value = try {
-                RelatedTracks.Loaded(
-                    listens
-                        .getMix(trackId)
-                        .tracks
-                        .filter { it.id != trackId }
-                        .distinctBy { it.id },
-                )
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Throwable) {
-                RelatedTracks.Failed
-            }
-        }
-        state
+    try {
+        RelatedTracks.Loaded(
+            listens
+                .getMix(trackId)
+                .tracks
+                .filter { it.id != trackId }
+                .distinctBy { it.id },
+        )
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Throwable) {
+        RelatedTracks.Failed
     }

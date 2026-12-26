@@ -49,6 +49,23 @@ val LyricsState.message: String?
     }
 
 /** @param findStored those on this device, null when there are none. */
+suspend fun loadLyrics(
+    music: MusicApiClient,
+    mediaLinkId: MediaLinkId,
+    findStored: suspend (MediaLinkId) -> Lyrics?,
+): LyricsState {
+    val stored = findStored(mediaLinkId)
+    return try {
+        // They can have been added later.
+        LyricsState.Loaded(stored?.takeIf { it.lines.isNotEmpty() } ?: music.getLyrics(mediaLinkId))
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Throwable) {
+        stored?.let(LyricsState::Loaded) ?: LyricsState.Failed
+    }
+}
+
+/** @param findStored see [loadLyrics]. */
 @Composable
 fun rememberLyrics(
     music: MusicApiClient,
@@ -58,15 +75,7 @@ fun rememberLyrics(
     val currentFindStored by rememberUpdatedState(findStored)
     return key(mediaLinkId) {
         val state by produceState<LyricsState>(LyricsState.Loading) {
-            val stored = currentFindStored(mediaLinkId)
-            value = try {
-                // They can have been added later.
-                LyricsState.Loaded(stored?.takeIf { it.lines.isNotEmpty() } ?: music.getLyrics(mediaLinkId))
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Throwable) {
-                stored?.let(LyricsState::Loaded) ?: LyricsState.Failed
-            }
+            value = loadLyrics(music, mediaLinkId, currentFindStored)
         }
         state
     }

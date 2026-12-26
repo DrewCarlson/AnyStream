@@ -196,10 +196,16 @@ internal fun RowScope.BarButtons(
     } else {
         SkipButton(player, isForward = false)
         PlayPauseButton(player, state)
-        SkipButton(player, isForward = true)
+        if (isWide) SkipButton(player, isForward = true)
     }
-    if (isWide) ControlButton(Icons.Rounded.Close, if (isMusic) "Stop music" else "Close player", onClick = player::stop)
+    StopButton(player, state)
 }
+
+@Composable
+internal fun StopButton(
+    player: MusicPlayer,
+    state: MusicPlayerState,
+) = ControlButton(Icons.Rounded.Close, if (state.book == null) "Stop music" else "Stop playing", onClick = player::stop)
 
 /** Only drawn again when the position changes. */
 @Composable

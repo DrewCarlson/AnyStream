@@ -22,13 +22,16 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -42,18 +45,14 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DragHandle
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SwipeToDismissBox
-import androidx.compose.material3.SwipeToDismissBoxDefaults
-import androidx.compose.material3.SwipeToDismissBoxState
-import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -70,7 +69,11 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.input.pointer.util.addPointerInputChange
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
@@ -91,6 +94,7 @@ import anystream.ui.theme.Space
 import anystream.ui.util.prefersReducedMotion
 import anystream.ui.util.screenMargin
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -337,7 +341,57 @@ private fun queueActions(
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+/** A track that is moved to the right to remove it. */
+@Stable
+private class RowRemoval(
+    private val scope: CoroutineScope,
+) {
+    var offset by mutableFloatStateOf(0f)
+        private set
+    val isMoved by derivedStateOf { offset > 0f }
+    private var job: Job? = null
+
+    fun moveBy(distance: Float) {
+        job?.cancel()
+        offset = (offset + distance).coerceAtLeast(0f)
+    }
+
+    fun release(
+        width: Int,
+        velocity: Float,
+        fling: Float,
+        onDismiss: () -> Unit,
+    ) {
+        val isRemoved = velocity > fling || (offset > width / 2 && velocity > -fling)
+        job = scope.launch {
+            animate(offset, if (isRemoved) width.toFloat() else 0f) { value, _ -> offset = value }
+            if (isRemoved) onDismiss()
+        }
+    }
+}
+
+/** The other direction leads to the next tab. */
+private suspend fun PointerInputScope.swipeRight(
+    removal: RowRemoval,
+    onDismiss: () -> Unit,
+) = awaitEachGesture {
+    val down = awaitFirstDown(requireUnconsumed = false)
+    val start = awaitHorizontalTouchSlopOrCancellation(down.id) { change, distance ->
+        if (change.positionChange().x > 0) {
+            change.consume()
+            removal.moveBy(distance)
+        }
+    } ?: return@awaitEachGesture
+    val velocity = VelocityTracker()
+    velocity.addPointerInputChange(start)
+    val isReleased = horizontalDrag(start.id) {
+        velocity.addPointerInputChange(it)
+        removal.moveBy(it.positionChange().x)
+        it.consume()
+    }
+    removal.release(size.width, if (isReleased) velocity.calculateVelocity().x else -Float.MAX_VALUE, FLING.toPx(), onDismiss)
+}
+
 @Composable
 private fun QueueRow(
     item: QueueItem,
@@ -350,17 +404,13 @@ private fun QueueRow(
     modifier: Modifier = Modifier,
     handleModifier: Modifier = Modifier,
 ) {
-    val threshold = SwipeToDismissBoxDefaults.positionalThreshold
-    // Not saved, as the numbers of the tracks start again when the app does.
-    val swipe = remember { SwipeToDismissBoxState(SwipeToDismissBoxValue.Settled, threshold) }
+    val scope = rememberCoroutineScope()
+    val removal = remember(scope) { RowRemoval(scope) }
+    val currentOnDismiss by rememberUpdatedState(onDismiss)
     var isMenuOpen by remember { mutableStateOf(false) }
-    SwipeToDismissBox(
-        state = swipe,
-        backgroundContent = {
-            Box(
-                contentAlignment = Alignment.CenterStart,
-                modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.errorContainer),
-            ) {
+    Box(modifier.then(if (isCurrent) Modifier else Modifier.pointerInput(removal) { swipeRight(removal) { currentOnDismiss() } })) {
+        if (removal.isMoved) {
+            Box(Modifier.matchParentSize().background(MaterialTheme.colorScheme.errorContainer), contentAlignment = Alignment.CenterStart) {
                 Icon(
                     imageVector = Icons.Rounded.Close,
                     contentDescription = null,
@@ -368,13 +418,8 @@ private fun QueueRow(
                     modifier = Modifier.padding(start = 20.dp).size(24.dp),
                 )
             }
-        },
-        modifier = modifier,
-        enableDismissFromStartToEnd = !isCurrent,
-        enableDismissFromEndToStart = false,
-        onDismiss = { onDismiss() },
-    ) {
-        Box(Modifier.drawBehind { drawRect(background()) }) {
+        }
+        Box(Modifier.graphicsLayer { translationX = removal.offset }.drawBehind { drawRect(background()) }) {
             TrackLine(
                 track = item.track,
                 isCurrent = isCurrent,

@@ -43,7 +43,6 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
-import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -89,7 +88,7 @@ internal fun PlayerLayer(
     modifier: Modifier = Modifier,
     coverModifier: Modifier = Modifier,
 ) {
-    val menu = @Composable { PlayerMenu(player, state, onClose, onAlbumClick, onBookClick) }
+    val menu = @Composable { PlayerMenu(state, onAlbumClick, onBookClick) }
     val controls: @Composable ColumnScope.(ControlSizes) -> Unit = { sizes ->
         val book = state.book
         if (book == null) {
@@ -106,7 +105,10 @@ internal fun PlayerLayer(
             Box(Modifier.weight(1f)) {
                 // Low windows need all of the height, so the menu is next to it.
                 Controls(Arrangement.Center, Modifier.fillMaxHeight().padding(end = PLAYER_TOOLBAR_HEIGHT - PLAYER_MARGIN), controls)
-                PlayerToolbar(Modifier.align(Alignment.TopEnd)) { menu() }
+                Column(Modifier.align(Alignment.TopEnd).padding(top = Space.xxs, end = Space.xxs)) {
+                    StopButton(player, state)
+                    menu()
+                }
             }
         }
     } else {
@@ -115,6 +117,7 @@ internal fun PlayerLayer(
                 CloseButton("Close player", onClose)
                 Spacer(Modifier.weight(1f))
                 menu()
+                StopButton(player, state)
             }
             val coverEnd = cover.top + cover.size - insets.top - PLAYER_TOOLBAR_HEIGHT
             Spacer(Modifier.fillMaxWidth().height(coverEnd).then(coverModifier))
@@ -175,9 +178,7 @@ private fun Controls(
 
 @Composable
 private fun PlayerMenu(
-    player: MusicPlayer,
     state: MusicPlayerState,
-    onClose: () -> Unit,
     onAlbumClick: (MetadataId) -> Unit,
     onBookClick: (MetadataId) -> Unit,
 ) {
@@ -190,12 +191,6 @@ private fun PlayerMenu(
                     MenuAction("Go to album", Icons.Rounded.Album) { onAlbumClick(track.albumId) }
                 } else {
                     MenuAction("Open details", Icons.Rounded.Info) { onBookClick(track.id) }
-                },
-            ),
-            MenuGroup(
-                MenuAction(if (isMusic) "Stop music" else "Stop playing", Icons.Rounded.Stop) {
-                    onClose()
-                    player.stop()
                 },
             ),
         ),

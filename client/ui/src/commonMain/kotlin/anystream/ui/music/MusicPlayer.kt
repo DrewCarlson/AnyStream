@@ -32,10 +32,14 @@ import anystream.presentation.audiobook.nextChapterStart
 import anystream.presentation.audiobook.previousChapterStart
 import anystream.presentation.audiobook.resumePosition
 import anystream.presentation.audiobook.toQueue
+import anystream.presentation.music.LyricsState
 import anystream.presentation.music.MusicQueue
 import anystream.presentation.music.MusicQueueKeeper
+import anystream.presentation.music.RelatedTracks
 import anystream.presentation.music.RepeatMode
 import anystream.presentation.music.findCrossfade
+import anystream.presentation.music.loadLyrics
+import anystream.presentation.music.loadRelatedTracks
 import anystream.presentation.player.SleepTime
 import anystream.presentation.player.SleepTimer
 import anystream.ui.video.PlayerHandle
@@ -324,6 +328,10 @@ class MusicPlayer(
 
     /** Null when the track isn't on this device. */
     suspend fun findStoredLyrics(mediaLinkId: MediaLinkId): Lyrics? = downloads?.findLyrics(mediaLinkId)
+
+    suspend fun findLyrics(mediaLinkId: MediaLinkId): LyricsState = loadLyrics(client.music, mediaLinkId, ::findStoredLyrics)
+
+    suspend fun findRelated(trackId: MetadataId): RelatedTracks = loadRelatedTracks(client.musicListens, trackId)
 
     private fun show(queue: MusicQueue) {
         _state.update { it?.copy(queue = queue) }
