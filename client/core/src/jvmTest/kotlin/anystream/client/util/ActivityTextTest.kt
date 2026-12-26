@@ -24,7 +24,11 @@ import anystream.models.ProblemCode
 import anystream.models.RunCause
 import anystream.models.UserId
 import anystream.models.api.ItemChangeView
+import anystream.models.api.OperationKindView
+import anystream.models.api.OperationStateView
+import anystream.models.api.OperationSummaryView
 import anystream.models.api.ProblemGroupView
+import anystream.models.api.TriggerView
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 
@@ -57,6 +61,45 @@ class ActivityTextTest :
 
         test("a retry is only announced with its time, as chosen titles aren't tried again automatically") {
             ("automatically" in ProblemCode.PROVIDER_UNAVAILABLE.text().explanation) shouldBe false
+        }
+
+        test("problems of files aren't problems of the scan, which can be long ago") {
+            fun scan(
+                code: ProblemCode?,
+                itemsFailed: Int = 0,
+                state: OperationStateView = OperationStateView.Partial,
+            ) = OperationSummaryView(
+                rootJobId = 1,
+                kind = OperationKindView.SCAN,
+                trigger = TriggerView.MANUAL,
+                libraryId = LibraryId("library"),
+                libraryName = "Movies",
+                directoryId = null,
+                targetPath = "/movies",
+                state = state,
+                startedAt = 1,
+                completedAt = 2,
+                totalDescendants = 9,
+                pendingCount = 0,
+                runningCount = 0,
+                doneCount = 9,
+                failedCount = itemsFailed,
+                cancelledCount = 0,
+                perStageProgress = emptyMap(),
+                dominantStage = null,
+                itemsAdded = 0,
+                itemsFailed = itemsFailed,
+                itemsSkipped = 0,
+                lastError = code?.name,
+                lastProblemCode = code,
+            )
+            scan(ProblemCode.PROVIDER_UNAVAILABLE, itemsFailed = 5).hasOwnProblem shouldBe false
+            scan(ProblemCode.NO_MATCH, itemsFailed = 1, OperationStateView.Failed).hasOwnProblem shouldBe false
+            scan(ProblemCode.IMAGE_FAILED).hasOwnProblem shouldBe false
+            scan(null, state = OperationStateView.Completed).hasOwnProblem shouldBe false
+            scan(null, state = OperationStateView.Failed).hasOwnProblem shouldBe true
+            scan(ProblemCode.PATH_UNAVAILABLE, itemsFailed = 5).hasOwnProblem shouldBe true
+            scan(ProblemCode.INTERNAL).hasOwnProblem shouldBe true
         }
 
         test("folders say which seasons are affected and what to do") {

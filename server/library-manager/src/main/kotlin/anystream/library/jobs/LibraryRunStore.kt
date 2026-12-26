@@ -169,6 +169,7 @@ internal class LibraryRunStore(
             .awaitFirstOrNull()
     }
 
+    /** A folder that can't be read is more important than the files of the others. */
     suspend fun recordLastProblem(
         runId: JobId,
         problem: JobProblem,
@@ -179,6 +180,7 @@ internal class LibraryRunStore(
             .set(LIBRARY_RUN.LAST_PROBLEM_MESSAGE, problem.message ?: problem.code.name)
             .where(LIBRARY_RUN.ID.eq(runId.value.toInt()))
             .and(LIBRARY_RUN.SETTLED_AT.isNull)
+            .and(LIBRARY_RUN.LAST_PROBLEM_CODE.isDistinctFrom(ProblemCode.PATH_UNAVAILABLE.name))
             .awaitFirstOrNull()
     }
 

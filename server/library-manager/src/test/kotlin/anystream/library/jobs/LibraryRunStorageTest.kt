@@ -17,9 +17,11 @@
  */
 package anystream.library.jobs
 
+import anystream.commands.JobId
 import anystream.db.*
 import anystream.db.pojos.toMediaLink
 import anystream.models.*
+import anystream.models.ProblemCode
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
@@ -462,6 +464,26 @@ class LibraryRunStorageTest :
             dao.complete(legacy, 10)
             dao.operationSummary(legacy).shouldBeNull()
             dao.listOperations().size shouldBe 2
+        }
+
+        test("a folder that can't be read stays the last problem of a run") {
+            val libraries = LibraryDao(db)
+            libraries.insertDefaultLibraries()
+            val library = libraries.fetchLibraries().first()
+            val folder = libraries.insertDirectory(null, library.id, "/movies")
+            val dao = SqliteJobDao(db)
+
+            suspend fun enqueue(
+                stage: Stage,
+                target: String,
+                root: JobId? = null,
+            ) = dao.enqueue(testNewJobRow(stage, TargetKind.DIRECTORY, target, "/movies", 0, library.id, folder.id, rootJobId = root))
+            val root = enqueue(Stage.DISCOVER, folder.id.value)
+            val (first, second, last) = List(3) { enqueue(Stage.DISCOVER, "folder$it", root) }
+            dao.fail(first, "timeout", 1, terminal = true, problem = JobProblem(ProblemCode.PROVIDER_UNAVAILABLE, "timeout"))
+            dao.fail(second, "gone", 2, terminal = true, problem = JobProblem(ProblemCode.PATH_UNAVAILABLE, "gone"))
+            dao.fail(last, "unknown", 3, terminal = true, problem = JobProblem(ProblemCode.NO_MATCH, "unknown"))
+            dao.operationSummary(root)!!.lastProblemCode shouldBe ProblemCode.PATH_UNAVAILABLE
         }
 
         test("folder status retains current non-scan errors until that operation succeeds") {

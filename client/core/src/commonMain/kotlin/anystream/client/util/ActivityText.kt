@@ -22,6 +22,8 @@ import anystream.models.MediaKind
 import anystream.models.ProblemCode
 import anystream.models.RunCause
 import anystream.models.api.ItemChangeView
+import anystream.models.api.OperationStateView
+import anystream.models.api.OperationSummaryView
 import anystream.models.api.ProblemGroupView
 
 /** What a problem means for the file and the one thing that fixes it. */
@@ -181,6 +183,17 @@ fun RunCause.label(): String =
         RunCause.SCHEDULE -> "scheduled refresh"
         RunCause.STARTUP -> "startup"
         RunCause.SYSTEM -> "automatic"
+    }
+
+/**
+ * Whether the run itself failed, like for a folder that can't be read. Problems of its files are only shown with the
+ * files, as they can be solved since then.
+ */
+val OperationSummaryView.hasOwnProblem: Boolean
+    get() = when (lastProblemCode) {
+        ProblemCode.IMAGE_FAILED, ProblemCode.WAITING_FOR_DETAILS -> false
+        null, ProblemCode.PATH_UNAVAILABLE, ProblemCode.INTERNAL -> state == OperationStateView.Failed || lastError != null
+        else -> itemsFailed == 0
     }
 
 /** A one-line description of a file's last change, e.g. "Matched to Dune · folder watcher". */

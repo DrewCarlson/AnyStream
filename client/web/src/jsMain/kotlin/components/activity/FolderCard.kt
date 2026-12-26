@@ -19,6 +19,7 @@ package anystream.components.activity
 
 import androidx.compose.runtime.Composable
 import anystream.client.util.filesLabel
+import anystream.client.util.hasOwnProblem
 import anystream.client.util.label
 import anystream.client.util.skippedFilesLabel
 import anystream.client.util.text
@@ -96,7 +97,9 @@ fun FolderCard(
                 scan?.let { Text(" · ${it.cause.label()}") }
                 if (result.isNotEmpty()) Text(" · " + result.joinToString(" · "))
             }
-            scan?.lastError?.let { error -> Div({ classes("as-folder-status-error") }) { Text(runProblem(scan.lastProblemCode, error)) } }
+            scan?.takeIf { it.hasOwnProblem }?.lastError?.let { error ->
+                Div({ classes("as-folder-status-error") }) { Text(runProblem(scan.lastProblemCode, error)) }
+            }
         }
         skippedFilesLabel(folder.skippedTypes)?.let { Div({ classes("as-folder-status-result") }) { Text(it) } }
         folder.problemCounts
@@ -113,7 +116,7 @@ fun FolderCard(
         folder.problemCounts[ProblemCode.WAITING_FOR_DETAILS]?.let { count ->
             Div({ classes("as-folder-status-result") }) { Text(ProblemCode.WAITING_FOR_DETAILS.filesLabel(count)) }
         }
-        folder.operationErrors.forEach { operation ->
+        folder.operationErrors.filter { it.hasOwnProblem }.forEach { operation ->
             Div({ classes("as-folder-status-error") }) {
                 Text("${operation.kind.label()}: ${runProblem(operation.lastProblemCode, operation.lastError.orEmpty())}")
             }
@@ -152,7 +155,7 @@ fun LibraryReadiness(folders: List<FolderView>) {
     val checked = folders.count {
         it.lastScanCompletedAt != null && it.latestScan?.state !in setOf(OperationStateView.Failed, OperationStateView.Cancelled)
     }
-    val failed = folders.count { it.latestScan?.state == OperationStateView.Failed || it.latestScan?.lastError != null }
+    val failed = folders.count { it.latestScan?.hasOwnProblem == true }
     val problems = folders
         .flatMap { it.problemCounts.entries }
         .filter { it.key.needsAttention }
