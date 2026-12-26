@@ -199,7 +199,11 @@ class Downloads(
 
     /** Albums, playlists and audiobooks, the last one that was added is first. Null like [items]. */
     val audio: StateFlow<List<AudioDownloadItem>?> =
-        combine(content, transfers.states, startingAudio) { content, states, starting ->
+        combine(content, transfers.states, startingAudio) { _, _, _ ->
+            // Each can be older than the others here, and a download that has just started would look like a failed one.
+            val starting = startingAudio.value
+            val content = content.value
+            val states = transfers.states.value
             if (content == null || states == null) {
                 null
             } else {
