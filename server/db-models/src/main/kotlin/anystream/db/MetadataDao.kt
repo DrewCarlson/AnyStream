@@ -588,7 +588,7 @@ class MetadataDao(
             mediaType = MediaType.TV_EPISODE,
             providerId = FILE_PROVIDER,
         )
-        val seasonId = findAllByRootIdAndType(show.id, MediaType.TV_SEASON).firstOrNull { it.index == season }?.id
+        val seasonId = findAllByParentIdAndType(show.id, MediaType.TV_SEASON).firstOrNull { it.index == season }?.id
             ?: insertMetadata(
                 episode.copy(
                     id = MetadataId(ObjectId.next()),

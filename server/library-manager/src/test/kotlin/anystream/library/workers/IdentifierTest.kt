@@ -784,7 +784,10 @@ class IdentifierTest :
                 // Deliberately do NOT seed metadata — simulates a refresh that
                 // failed (e.g. provider returned no record) leaving the resume
                 // job to find nothing.
-                val (identifier, _, queue) = makeIdentifier(SearchOnlyProvider(emptyList()))
+                val (identifier, jobDao, queue) = makeIdentifier(SearchOnlyProvider(emptyList()))
+                val refresh = queue.submit(
+                    testNewJobRow(Stage.REFRESH_METADATA, TargetKind.METADATA, remoteId.canonical, "/metadata", nextAttemptAt = 0),
+                )
                 queue.submit(
                     testNewJobRow(
                         stage = Stage.IDENTIFY,
@@ -792,9 +795,11 @@ class IdentifierTest :
                         targetId = link.id.value,
                         targetPath = "/${link.directoryId.value}/${link.id.value}",
                         payload = JobPayload.Identify(rootRemoteId = remoteId).encode(),
+                        parentJobId = refresh,
                         nextAttemptAt = 0,
                     ),
                 )
+                jobDao.complete(queue.claimNext(Stage.REFRESH_METADATA, "test")!!.row.id, 1)
                 identifier
                     .run(queue.claimNext(Stage.IDENTIFY, "test")!!)
                     .shouldBeInstanceOf<WorkerOutcome.Failure.Problem>()
@@ -2552,6 +2557,55 @@ class IdentifierTest :
             metadataDao.find(episode.parentId!!) shouldBe null
             db.fetchCount(WATCHED_MEDIA, WATCHED_MEDIA.METADATA_ID.eq(mediaLinkDao.findById(file)!!.metadataId)) shouldBe 1
             episodesOf(certain) shouldBe "1x01"
+        }
+
+        test("all episodes of a file stay watched when the provider knows them") {
+            val show = seedShow("Dark", "wire:tv:1")
+            val user = TestLibrary(db).addUser("user")
+            seedEpisodeFile("/tv/Dark/Season 1/Dark - S01E01.mkv").also { linkTo(it, show) }
+            val file = seedEpisodeFile("/tv/Dark/Season 10/Dark - S10E01-E02 - The Trial.mkv")
+            runAll(SearchOnlyProvider(emptyList()), listOf(file), payload = null)
+            episodesOf(file) shouldBe "10x01 10x02"
+            val own = listOfNotNull(mediaLinkDao.findById(file)!!.metadataId) + mediaLinkDao.findAdditionalEpisodeIds(file)
+            own.forEach {
+                db.execute(
+                    "INSERT INTO watched_media (user_id, metadata_id, watched_at) VALUES (?, ?, 5)",
+                    user.value,
+                    it.value,
+                )
+            }
+
+            (1..2).forEach { addEpisode(show, season = 10, it) }
+            setTitles(show, 10, "Judgement Day", "Aftermath")
+            val payload = JobPayload.Identify(RemoteId.parseOrThrow("wire:tv:1"), 10, 1, lastEpisodeNumber = 2, replaces = true)
+            runAll(SearchOnlyProvider(emptyList()), listOf(file), payload)
+            episodesOf(file) shouldBe "10x01 10x02"
+            val episodes = listOfNotNull(mediaLinkDao.findById(file)!!.metadataId) + mediaLinkDao.findAdditionalEpisodeIds(file)
+            episodes.intersect(own.toSet()) shouldBe emptySet()
+            db.fetchCount(WATCHED_MEDIA, WATCHED_MEDIA.METADATA_ID.`in`(episodes)) shouldBe 2
+        }
+
+        test("a title that couldn't be loaded before is loaded when the match is tried again") {
+            val old = seedShow("Dark", "wire:tv:1")
+            val file = seedEpisodeFile("/tv/Dark/Season 1/Dark - S01E02.mkv").also { linkTo(it, old, 2) }
+            val (identifier, jobDao, queue) = makeIdentifier(SearchOnlyProvider(emptyList()))
+            val path = mediaLinkDao.findById(file)!!.filePath
+            val payload = JobPayload.Identify(RemoteId.parseOrThrow("wire:tv:2"), 1, 2, filePath = path, replaces = true).encode()
+            queue.submit(
+                testNewJobRow(Stage.IDENTIFY, TargetKind.MEDIA_LINK, file.value, "/x", nextAttemptAt = 0, payload = payload),
+            )
+            val retry = queue.claimNext(Stage.IDENTIFY, "test").shouldNotBeNull()
+            jobDao.complete(retry.row.id, 1, identifier.run(retry).shouldBeInstanceOf<WorkerOutcome.Success<JobResult>>().value)
+            val refresh = queue.claimNext(Stage.REFRESH_METADATA, "test").shouldNotBeNull()
+            refresh.row.targetId shouldBe "wire:tv:2"
+
+            val show = seedShow("Dark", "wire:tv:2")
+            jobDao.complete(refresh.row.id, 1)
+            val held = queue.claimNext(Stage.IDENTIFY, "test").shouldNotBeNull()
+            held.row.payload shouldBe payload
+            identifier.run(held).shouldBeInstanceOf<WorkerOutcome.Success<JobResult>>()
+            showOf(file) shouldBe show
+            episodesOf(file) shouldBe "1x02"
         }
 
         test("openings that were seen as unknown episodes become extras") {

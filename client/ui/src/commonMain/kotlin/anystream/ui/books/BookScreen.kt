@@ -33,6 +33,7 @@ import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
@@ -221,6 +222,11 @@ private fun BookHeader(
                 isFilled = false,
                 isFirst = file == null,
             )
+            val forget = if (book.progress == null || isFinished) {
+                null
+            } else {
+                MenuAction("Mark as unread", Icons.Rounded.RestartAlt) { model.onFinishedChange(false) }
+            }
             // Opening another file already gives it to an app.
             val openFile = onlyFile?.takeIf(canRead)?.let {
                 val isComic = it.format == BookFormat.COMIC
@@ -230,7 +236,7 @@ private fun BookHeader(
                     onClick = { onOutsideClick(it) },
                 )
             }
-            BookOptionsMenu(book.title, model.options, MenuGroup(openFile))
+            BookOptionsMenu(book.title, model.options, MenuGroup(forget, openFile))
         }
     }
 }

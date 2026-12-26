@@ -214,7 +214,7 @@ private fun AddProfileDialog(
                     onAdd()
                 }
             }
-            SettingsRow("Someone with an account", listOf("It keeps its own password, history and permissions.")) {
+            SettingsRow("Someone with an account", listOf("It keeps its own password and history. It can only watch on your devices.")) {
                 SettingsButton("Add existing account") {
                     onClose()
                     onAddAccount()
@@ -261,7 +261,7 @@ private fun AddAccountDialog(model: AddAccountModel) {
                 model.onDraftChange { it.copy(password = password) }
             }
             if (model.needsPin) {
-                P { Text("This account can do more than watch. Choose a PIN that others need to switch to it.") }
+                P { Text("Choose a PIN that others in the household need to switch to this account.") }
                 PinField(NEW_PIN, draft.pin) { pin -> model.onDraftChange { it.copy(pin = pin) } }
             }
             if (model.needsCode) {

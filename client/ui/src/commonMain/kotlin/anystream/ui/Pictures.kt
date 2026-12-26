@@ -27,6 +27,7 @@ import anystream.ui.util.ChangedPictures
 import anystream.ui.util.PictureChecks
 import anystream.ui.util.RevalidatingCacheStrategy
 import anystream.ui.util.asImageInterceptor
+import anystream.ui.util.findStoredPicture
 import coil3.ImageLoader
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
@@ -64,7 +65,7 @@ class Pictures(
         return ImageLoader
             .Builder(context)
             .components {
-                add(client.asImageInterceptor(downloads))
+                add(client.asImageInterceptor(findStored = { downloads?.findStoredPicture(it) }, onSlow = checks::start))
                 add(KtorNetworkFetcherFactory(httpClient = { httpClient }, cacheStrategy = { cacheStrategy }))
             }.build()
     }

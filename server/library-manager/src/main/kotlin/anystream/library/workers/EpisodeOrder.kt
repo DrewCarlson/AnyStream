@@ -56,6 +56,9 @@ private val COMMON_TITLES = setOf(
     "thanksgiving",
 )
 
+/** Whether [this] key of a title is enough to tell the show. */
+internal fun String.isDistinctiveTitle(): Boolean = length >= DISTINCTIVE_LENGTH && this !in COMMON_TITLES
+
 private val DIGITS = Regex("""\d+""")
 private const val FIRST_YEAR = 1900
 
@@ -105,7 +108,7 @@ internal class EpisodeOrder(
         confirmedGroups = pools.flatMap { it.confirmedGroups }.toSet()
         foreignGroups = regularPool.foreignGroups
         isShowConfirmed = if (known.size == 1) {
-            titled.size == 1 && known.single().run { length >= DISTINCTIVE_LENGTH && this !in COMMON_TITLES }
+            titled.size == 1 && known.single().isDistinctiveTitle()
         } else {
             known.isNotEmpty() && known.size * 2 >= titled.size
         }
@@ -157,7 +160,7 @@ private class EpisodePool(
         val count = (last ?: 0) - (first ?: 0) + 1
         val numberedEntries: List<Entry>? = numbered?.episodes?.map { entriesById.getValue(it.id) }
         val titled: List<Entry>? by lazy { findByTitle(this) }
-        val hasDistinctiveTitle = title != null && title.text.length >= DISTINCTIVE_LENGTH && title.text !in COMMON_TITLES
+        val hasDistinctiveTitle = title?.text?.isDistinctiveTitle() == true
         val similarities: Map<Int, Double> by lazy { words.compare(name.title) }
     }
 

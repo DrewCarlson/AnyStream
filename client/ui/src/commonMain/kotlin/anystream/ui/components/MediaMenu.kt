@@ -60,10 +60,12 @@ import anystream.ui.util.menuKeys
 import anystream.ui.util.scrollsVertically
 import anystream.ui.util.takesFocus
 
+/** @param header stays above the [content], which can be scrolled. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun BottomSheet(
     onDismiss: () -> Unit,
+    header: @Composable ColumnScope.() -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
     ModalBottomSheet(
@@ -73,6 +75,7 @@ internal fun BottomSheet(
         sheetState = rememberBottomSheetState(SheetValue.Hidden, setOf(SheetValue.Hidden, SheetValue.Expanded)),
         containerColor = colors.surfaceContainer,
     ) {
+        header()
         Column(
             modifier = Modifier
                 .fillMaxWidth()

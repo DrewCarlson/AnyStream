@@ -25,11 +25,13 @@ import anystream.models.api.ApiKeyInfo
 import anystream.models.api.CreateApiKeyBody
 import anystream.models.api.CreateApiKeyResponse
 import anystream.service.user.ApiKeys
+import anystream.service.user.HouseholdService
 import anystream.util.DEVICE_ONLY
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
+import io.ktor.http.HttpStatusCode.Companion.Forbidden
 import io.ktor.http.HttpStatusCode.Companion.NotFound
 import io.ktor.http.HttpStatusCode.Companion.OK
 import io.ktor.http.HttpStatusCode.Companion.UnprocessableEntity
@@ -54,6 +56,7 @@ import kotlin.time.Clock
 @Inject
 class ApiKeyRoutes(
     private val apiKeys: ApiKeys,
+    private val householdService: HouseholdService,
 ) : RoutingController {
     override fun init(parent: Route) {
         parent.authenticate(DEVICE_ONLY) {
@@ -70,6 +73,7 @@ class ApiKeyRoutes(
     private fun RoutingContext.session() = checkNotNull(call.principal<UserSession>())
 
     private suspend fun RoutingContext.createKey() {
+        if (householdService.isBorrowed(session())) return call.respond(Forbidden, "Sign in with your password to create a key.")
         val body = runCatching { call.receive<CreateApiKeyBody>() }.getOrNull() ?: return call.respond(UnprocessableEntity)
         val name = body.name.trim()
         if (name.length !in 1..API_KEY_NAME_LENGTH_MAX) return call.respond(UnprocessableEntity, "The name is missing or too long")

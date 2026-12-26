@@ -116,9 +116,9 @@ class BookDetailsUpdater(
     ): Boolean {
         if (match == null) {
             dao.save(book.id, BookDetails(lookedUp = ""), emptyList())
+            images.remove(book.id, ImageType.POSTER, OPEN_LIBRARY)
             refresh(book)
-            val current = metadataDao.find(book.id) ?: return false
-            if (settings.getBoolean(LOOK_UP_BOOKS_SETTING, default = false)) lookUp(current, replacesCover = true)
+            lookUpAgain(metadataDao.find(book.id) ?: return false)
             return true
         }
         val found = catalog.getBook(match.workId) ?: return false
@@ -136,10 +136,12 @@ class BookDetailsUpdater(
         return true
     }
 
-    private suspend fun lookUp(
-        book: Metadata,
-        replacesCover: Boolean = false,
-    ) {
+    /** The match is reset already, so it is only tried again later when nobody answers. */
+    private suspend fun lookUpAgain(book: Metadata) {
+        if (update(book) != null) dao.setNextLookup(book.id, Clock.System.now() + NOT_READY_AGAIN_AFTER)
+    }
+
+    private suspend fun lookUp(book: Metadata) {
         val now = Clock.System.now()
         val files = if (book.mediaKind == MediaKind.BOOK) bookFiles.findFiles(book.id).map { (_, info) -> info } else emptyList()
         val stored = dao.find(book.id)
@@ -165,7 +167,7 @@ class BookDetailsUpdater(
             title = known?.title,
             authors = known?.authors.orEmpty(),
         )
-        store(book, details, found, replacesCover)
+        store(book, details, found, replacesCover = false)
     }
 
     private suspend fun store(

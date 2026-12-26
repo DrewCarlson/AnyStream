@@ -29,6 +29,7 @@ import anystream.json
 import anystream.models.*
 import anystream.models.api.*
 import anystream.service.stream.StreamService
+import anystream.service.user.HouseholdService
 import anystream.service.user.LoginResult
 import anystream.service.user.ManageUserResult
 import anystream.service.user.OidcLoginResult
@@ -85,6 +86,7 @@ class UserRoutes(
     private val oidcProviderService: OidcProviderService,
     private val userAccessDao: UserAccessDao,
     private val householdDao: HouseholdDao,
+    private val householdService: HouseholdService,
     private val userLimitsDao: UserLimitsDao,
     private val streamService: StreamService,
 ) : RoutingController {
@@ -393,11 +395,13 @@ class UserRoutes(
 
     suspend fun RoutingContext.endDevice() {
         val session = call.sessions.get<UserSession>()!!
+        if (householdService.isBorrowed(session)) return call.respond(Forbidden)
         call.respond(if (sessionStorage.endSession(session.userId, call.parameters["id"]!!)) OK else NotFound)
     }
 
     suspend fun RoutingContext.endOtherDevices() {
         val session = call.sessions.get<UserSession>()!!
+        if (householdService.isBorrowed(session)) return call.respond(Forbidden)
         sessionStorage.endOthers(session.userId, checkNotNull(currentSessionId()))
         call.respond(OK)
     }

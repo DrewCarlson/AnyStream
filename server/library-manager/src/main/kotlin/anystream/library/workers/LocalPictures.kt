@@ -44,18 +44,29 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.nio.file.FileSystem
 import java.nio.file.Path
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.io.path.extension
 import kotlin.io.path.fileSize
 import kotlin.io.path.name
 import kotlin.io.path.nameWithoutExtension
 import kotlin.io.path.readBytes
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 private const val MAX_PICTURES = 40
 private const val KEY_LENGTH = 32
+
+/** How long and for how many titles the pictures that were found are kept. */
+private val MAX_AGE = 1.minutes
+private const val MAX_TITLES = 100
+
 private val PICTURE_EXTENSIONS = setOf("jpg", "jpeg", "png", "webp")
 
 /** Folders of a movie or show that only have backgrounds. */
@@ -89,7 +100,21 @@ class LocalPictures(
         val isEmbedded: Boolean = false,
     )
 
-    override suspend fun find(title: Metadata): List<Artwork> {
+    private class Found(
+        val pictures: Map<String, Picture>,
+        val time: TimeMark,
+    )
+
+    /** The pictures that were found lately by the rest of their addresses, because all of them are loaded one by one. */
+    private val found = ConcurrentHashMap<MetadataId, Found>()
+    private val findLock = Mutex()
+
+    override suspend fun find(title: Metadata): List<Artwork> =
+        findByKey(title).map { (key, picture) ->
+            Artwork(ProviderImageSource(LOCAL_IMAGE_PREFIX + key, picture.type), localPath = picture.file.toString()) { load(picture) }
+        }
+
+    private suspend fun findByKey(title: Metadata): Map<String, Picture> {
         // Covers that are shown already are stored, see CoverImages.
         val (pictures, shown) = when (title.mediaType) {
             MediaType.MOVIE -> findForMovie(title) to null
@@ -102,23 +127,41 @@ class LocalPictures(
             MediaType.AUDIOBOOK -> findForAudiobook(title) to audiobookFiles.findCover(title.id)
             MediaType.BOOK -> findForBook(title) to null
         }
-        return pictures
+        val byKey = pictures
             .distinctBy { it.file to it.isEmbedded }
             .take(MAX_PICTURES)
             .mapNotNull { picture ->
                 val version = covers.versionOf(picture.file)?.takeIf { it != shown } ?: return@mapNotNull null
-                val key = MetadataImageStore.sha256Hex(version.encodeToByteArray()).take(KEY_LENGTH)
-                Artwork(ProviderImageSource(LOCAL_IMAGE_PREFIX + key, picture.type), localPath = picture.file.toString()) { load(picture) }
-            }
+                keyOf(version) to picture
+            }.toMap()
+        if (found.size >= MAX_TITLES) found.clear()
+        found[title.id] = Found(byKey, TimeSource.Monotonic.markNow())
+        return byKey
     }
+
+    private fun keyOf(version: String): String = MetadataImageStore.sha256Hex(version.encodeToByteArray()).take(KEY_LENGTH)
+
+    /** Null when the file was changed since. */
+    private suspend fun findLately(
+        title: Metadata,
+        key: String,
+    ): Picture? =
+        found[title.id]
+            ?.takeIf { it.time.elapsedNow() < MAX_AGE }
+            ?.pictures
+            ?.get(key)
+            ?.takeIf { picture -> covers.versionOf(picture.file)?.let(::keyOf) == key }
 
     /** One of [find] by the rest of its address. */
     suspend fun load(
         title: Metadata,
         key: String,
     ): ProviderImageBytes? {
-        val picture = find(title).firstOrNull { it.image.remoteUrl == LOCAL_IMAGE_PREFIX + key }?.load() ?: return null
-        return withContext(Dispatchers.IO) { readPicture(picture) }
+        val picture = findLately(title, key)
+            ?: findLock.withLock { findLately(title, key) ?: findByKey(title)[key] }
+            ?: return null
+        val bytes = load(picture) ?: return null
+        return withContext(Dispatchers.IO) { readPicture(bytes) }
     }
 
     private suspend fun load(picture: Picture): ByteArray? {

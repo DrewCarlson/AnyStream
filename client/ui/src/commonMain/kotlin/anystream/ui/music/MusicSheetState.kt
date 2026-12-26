@@ -227,8 +227,13 @@ internal class MusicSheetState(
     }
 }
 
+/** @param hasMusic false closes the player. After a restart it can be open, but a book doesn't come back. */
 @Composable
-internal fun rememberMusicSheetState(): MusicSheetState = rememberSaveable(saver = MusicSheetState.Saver) { MusicSheetState() }
+internal fun rememberMusicSheetState(hasMusic: Boolean): MusicSheetState {
+    val sheet = rememberSaveable(saver = MusicSheetState.Saver) { MusicSheetState() }
+    LaunchedEffect(sheet, hasMusic) { if (!hasMusic) sheet.reset() }
+    return sheet
+}
 
 /** A track and those next to it, which a swipe leads to. */
 internal class SwipedTracks(

@@ -23,6 +23,7 @@ import anystream.db.tables.references.HIDDEN_NEXT_UP
 import anystream.db.tables.references.MEDIA_LINK
 import anystream.db.tables.references.MEDIA_LINK_EPISODE
 import anystream.db.tables.references.METADATA
+import anystream.db.tables.references.PLAYBACK_HISTORY
 import anystream.db.tables.references.PLAYBACK_STATE
 import anystream.db.tables.references.WATCHED_MEDIA
 import anystream.db.util.awaitInto
@@ -43,6 +44,7 @@ import org.jooq.impl.DSL.`val`
 import org.jooq.kotlin.coroutines.transactionCoroutine
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Instant
 
 /** Who only returns for the credits hasn't watched it again. */
@@ -242,3 +244,59 @@ class WatchedMediaDao(
             .and(PLAYBACK_STATE.METADATA_ID.`in`(metadataIds).or(PLAYBACK_STATE.MEDIA_LINK_ID.`in`(files)))
     }
 }
+
+/**
+ * A file belongs to other episodes than before, so the marks that come from playing it do too. All files of a show can change
+ * one after another, in any order. A mark stays when another file of the old episode was watched as well.
+ */
+internal suspend fun DSLContext.moveWatchedMarks(
+    mediaLinkId: MediaLinkId,
+    before: List<MetadataId>,
+    now: List<MetadataId>,
+) {
+    if (before.isEmpty() || before.toSet() == now.toSet()) return
+    for ((userId, play) in findLastPlays(PLAYBACK_HISTORY.MEDIA_LINK_ID.eq(mediaLinkId))) {
+        val marked = select(WATCHED_MEDIA.METADATA_ID)
+            .from(WATCHED_MEDIA)
+            .where(
+                WATCHED_MEDIA.USER_ID.eq(userId),
+                WATCHED_MEDIA.METADATA_ID.`in`(before),
+                WATCHED_MEDIA.WATCHED_AT.ge(play.start),
+            ).awaitInto<MetadataId>()
+        if (marked.isEmpty()) continue
+        for (id in now - before.toSet()) {
+            insertInto(WATCHED_MEDIA)
+                .set(WATCHED_MEDIA.USER_ID, userId)
+                .set(WATCHED_MEDIA.METADATA_ID, id)
+                .set(WATCHED_MEDIA.WATCHED_AT, play.endInclusive)
+                .onConflict(WATCHED_MEDIA.USER_ID, WATCHED_MEDIA.METADATA_ID)
+                .doUpdate()
+                .set(WATCHED_MEDIA.WATCHED_AT, play.endInclusive)
+                .where(WATCHED_MEDIA.WATCHED_AT.lt(play.endInclusive))
+                .awaitFirstOrNull()
+        }
+        for (id in marked - now.toSet()) {
+            val isMark = WATCHED_MEDIA.USER_ID.eq(userId).and(WATCHED_MEDIA.METADATA_ID.eq(id))
+            val others = select(MEDIA_LINK.ID)
+                .from(MEDIA_LINK)
+                .where(MEDIA_LINK.METADATA_ID.eq(id))
+                .union(select(MEDIA_LINK_EPISODE.MEDIA_LINK_ID).from(MEDIA_LINK_EPISODE).where(MEDIA_LINK_EPISODE.METADATA_ID.eq(id)))
+            val other = findLastPlays(PLAYBACK_HISTORY.USER_ID.eq(userId).and(PLAYBACK_HISTORY.MEDIA_LINK_ID.`in`(others)))[userId]
+            if (other == null) {
+                deleteFrom(WATCHED_MEDIA).where(isMark).awaitFirstOrNull()
+            } else {
+                update(WATCHED_MEDIA).set(WATCHED_MEDIA.WATCHED_AT, other.endInclusive).where(isMark).awaitFirstOrNull()
+            }
+        }
+    }
+}
+
+/** When each user watched something to the end the last time. */
+private suspend fun DSLContext.findLastPlays(condition: Condition): Map<UserId, ClosedRange<Instant>> =
+    select(PLAYBACK_HISTORY.USER_ID, PLAYBACK_HISTORY.STARTED_AT, PLAYBACK_HISTORY.WATCHED_MS)
+        .from(PLAYBACK_HISTORY)
+        .where(condition, PLAYBACK_HISTORY.IS_COMPLETE.isTrue)
+        .orderBy(PLAYBACK_HISTORY.STARTED_AT)
+        .fetchAsync()
+        .await()
+        .associate { (userId, startedAt, watched) -> userId!! to startedAt!!..startedAt + watched!!.milliseconds }

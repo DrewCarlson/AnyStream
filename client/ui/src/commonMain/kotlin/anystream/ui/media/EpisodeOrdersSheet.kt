@@ -17,7 +17,10 @@
  */
 package anystream.ui.media
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Refresh
@@ -43,11 +46,7 @@ import anystream.ui.util.takesFocus
 /** Lets the user choose how the episodes of a show are arranged. */
 @Composable
 internal fun EpisodeOrdersSheet(model: EpisodeOrdersModel) {
-    BottomSheet(model.onDismiss) {
-        SheetTitle("Episode order", "Choose how episodes are sorted into seasons.")
-        val status = if (model.isUpdating) "Updating episodes…" else model.message
-        status?.let { Line(it, MaterialTheme.typography.bodyMedium, Modifier.semantics { liveRegion = LiveRegionMode.Polite }) }
-        if (model.isUpdating) LinearProgressIndicator(Modifier.fillMaxWidth().padding(horizontal = Space.l, vertical = Space.xs))
+    BottomSheet(model.onDismiss, header = { Header(model) }) {
         // The focus stays where it is when another one gets selected.
         val firstFocus = remember { (model.choices.find { it.isSelected } ?: model.choices.first()).option?.id }
         model.choices.forEach { choice ->
@@ -58,13 +57,36 @@ internal fun EpisodeOrdersSheet(model: EpisodeOrdersModel) {
                 modifier = Modifier.takesFocus(choice.option?.id == firstFocus),
                 isSelected = choice.isSelected,
                 detail = choice.detail,
+                isEnabled = !model.isUpdating,
             )
         }
         model.onMatchFiles?.let {
             HorizontalDivider(Modifier.padding(vertical = Space.xxs))
-            MenuRow("Match files again", Icons.Rounded.Refresh, it, detail = "If your file names are numbered in this order")
+            MenuRow(
+                label = "Match files again",
+                icon = Icons.Rounded.Refresh,
+                onClick = it,
+                detail = if (model.isMatched) "Your files use this order now" else "If your file names are numbered in this order",
+                isEnabled = !model.isUpdating && !model.isMatched,
+            )
         }
         model.sources.forEach { Line(it.credit, MaterialTheme.typography.bodySmall) }
+    }
+}
+
+/** What happens takes the place of the description, so that nothing moves and it is never scrolled away. */
+@Composable
+private fun Header(model: EpisodeOrdersModel) {
+    Column {
+        SheetTitle("Episode order")
+        Line(
+            text = if (model.isUpdating) "Updating episodes…" else model.message ?: "Choose how episodes are sorted into seasons.",
+            style = MaterialTheme.typography.bodyMedium,
+            modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+        )
+        Box(Modifier.fillMaxWidth().height(Space.s).padding(horizontal = Space.l)) {
+            if (model.isUpdating) LinearProgressIndicator(Modifier.fillMaxWidth())
+        }
     }
 }
 

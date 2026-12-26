@@ -198,8 +198,8 @@ private val screens = mapOf<String, @Composable () -> Unit>(
     "movie" to { MediaScreen(movieModel, {}, {}, {}, {}) },
     "season" to { MediaScreen(seasonModel, {}, {}, {}, {}) },
     "library" to { LibraryScreen(libraryModel, {}, {}, {}, libraries = otherLibraries + libraryModel.library) },
-    "libraries" to { LibrariesScreen(librariesModel, {}, emptyFlow()) },
-    "only library" to { LibrariesScreen(librariesModel.copy(onlyLibrary = libraryModel), {}, emptyFlow()) },
+    "libraries" to { LibrariesScreen(librariesModel, null, {}, emptyFlow()) },
+    "only library" to { LibrariesScreen(librariesModel.copy(onlyLibrary = libraryModel), null, {}, emptyFlow()) },
     "watchlist" to { WatchlistScreen(WatchlistScreenModel.Loaded(libraryModel.cards.take(3)), {}, {}, {}) },
     "search start" to {
         val libraries = listOf(BrowsedLibrary(libraryModel.library, listOf(Genre(TagId("drama"), "Drama", null))))
@@ -307,7 +307,7 @@ private val screens = mapOf<String, @Composable () -> Unit>(
     },
     "audiobook library" to {
         val state = MusicState.Loaded(AudiobooksResponse(listOf(audiobook)))
-        AudiobookLibraryScreen(AudiobookLibraryScreenModel("Books", LibraryId("books"), state = state), {}, {}, {}, {})
+        AudiobookLibraryScreen(AudiobookLibraryScreenModel("Books", LibraryId("books"), state = state), null, {}, {}, {}, {})
     },
     "audiobook" to {
         val content = AudiobookResponse(
@@ -341,7 +341,7 @@ private val screens = mapOf<String, @Composable () -> Unit>(
     "book author" to {
         val about = BookAuthor(TagId("a"), "Author", "Writes comics.", hasPicture = true)
         val content = BookAuthorResponse("Author", about, books = listOf(comic), audiobooks = listOf(audiobook))
-        BookAuthorScreen(BookAuthorScreenModel("Author", MusicState.Loaded(content)), {}, {}, {})
+        BookAuthorScreen(BookAuthorScreenModel("Author", MusicState.Loaded(content)), null, {}, {}, {})
     },
     "book reader" to {
         val opened = OpenBookResponse(comic, comicFile, "file:///missing", pageUrl = "file:///missing/")

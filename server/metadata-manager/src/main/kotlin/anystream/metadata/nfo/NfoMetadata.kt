@@ -26,6 +26,7 @@ import anystream.db.tables.references.METADATA_CREDIT
 import anystream.db.tables.references.METADATA_GENRE
 import anystream.db.tables.references.METADATA_NFO
 import anystream.db.tables.references.METADATA_RATING
+import anystream.db.tables.references.SHOW_ORDER
 import anystream.db.tables.references.TAG
 import anystream.db.util.isWithinPath
 import anystream.di.ServerScope
@@ -198,7 +199,12 @@ class NfoMetadata(
                 .toList()
                 .map { ProviderRating(it.source, it.value, it.votes) }
                 .ifEmpty { listOfNotNull(percent?.let { ProviderRating("tmdb", it / 10.0) }) }
-            val number = if (kind == NfoKind.EPISODE) findDefaultNumber(row.remoteId, row.parentIndex, row.index) else null
+            val number = if (kind == NfoKind.EPISODE) {
+                val order = db.fetchOne(SHOW_ORDER, SHOW_ORDER.METADATA_ID.eq(row.rootId))?.appliedOrder
+                findDefaultNumber(row.remoteId, row.parentIndex, row.index, order)
+            } else {
+                null
+            }
             NfoEntry(
                 kind = kind,
                 title = NfoTitle(

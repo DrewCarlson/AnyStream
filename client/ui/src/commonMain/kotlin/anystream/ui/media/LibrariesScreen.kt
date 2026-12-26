@@ -106,11 +106,13 @@ private val COVERS_WIDTH = 88.dp
 /**
  * The root of the Library tab: all libraries with the lists of the user below them, or the only library.
  *
+ * @param playingId the audiobook in the player.
  * @param onPlayTracks for what was listened to in the only library.
  */
 @Composable
 internal fun LibrariesScreen(
     model: LibrariesScreenModel,
+    playingId: MetadataId?,
     onOpen: (Routes) -> Unit,
     scrollToTopRequests: Flow<Unit>,
     modifier: Modifier = Modifier,
@@ -120,7 +122,7 @@ internal fun LibrariesScreen(
     if (onlyLibrary == null) {
         AllLibraries(model, onOpen, scrollToTopRequests, modifier)
     } else {
-        OnlyLibrary(onlyLibrary, model.lists, onOpen, onPlayTracks, scrollToTopRequests, modifier)
+        OnlyLibrary(onlyLibrary, model.lists, playingId, onOpen, onPlayTracks, scrollToTopRequests, modifier)
     }
 }
 
@@ -128,6 +130,7 @@ internal fun LibrariesScreen(
 private fun OnlyLibrary(
     model: ScreenModel,
     lists: List<LibraryListModel>,
+    playingId: MetadataId?,
     onOpen: (Routes) -> Unit,
     onPlayTracks: (tracks: List<MusicTrack>, startIndex: Int) -> Unit,
     scrollToTopRequests: Flow<Unit>,
@@ -166,6 +169,7 @@ private fun OnlyLibrary(
 
         is AudiobookLibraryScreenModel -> AudiobookLibraryScreen(
             model = model,
+            playingId = playingId,
             onBookClick = { onOpen(Routes.Audiobook(it)) },
             onGroupClick = { onOpen(Routes.AudiobookGroup(it.libraryId, it.name, it.isSeries)) },
             onPodcastsClick = { onOpen(Routes.Podcasts) },

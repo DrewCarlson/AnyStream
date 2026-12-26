@@ -94,13 +94,14 @@ class HouseholdDaoTest :
             val other = insertOwner(1)
             val friend = insertOwner(2)
             val limitsDao = UserLimitsDao(db)
-            dao.addAccount(owner.id, friend.copy(loginVersion = 5), "pin", null) shouldBe AddAccountResult.NOT_FOUND
-            dao.addAccount(owner.id, friend, "pin", null) shouldBe AddAccountResult.ADDED
-            dao.addAccount(other.id, friend, "pin", null) shouldBe AddAccountResult.IN_HOUSEHOLD
-            dao.addAccount(friend.id, other, "pin", null) shouldBe AddAccountResult.NOT_FOUND
-            dao.addAccount(other.id, owner, "pin", null) shouldBe AddAccountResult.HAS_PROFILES
+            dao.addAccount(owner.id, friend.copy(loginVersion = 5), "pin", "own") shouldBe AddAccountResult.NOT_FOUND
+            dao.addAccount(owner.id, friend, "pin", "own") shouldBe AddAccountResult.ADDED
+            dao.addAccount(other.id, friend, "pin", "own") shouldBe AddAccountResult.IN_HOUSEHOLD
+            dao.addAccount(friend.id, other, "pin", "own") shouldBe AddAccountResult.NOT_FOUND
+            dao.addAccount(other.id, owner, "pin", "own") shouldBe AddAccountResult.HAS_PROFILES
             userDao.fetchUser(owner.id)?.pinHash shouldBe "pin"
             userDao.fetchUser(other.id)?.pinHash.shouldBeNull()
+            userDao.fetchUser(friend.id)?.pinHash shouldBe "own"
             dao.fetchMembers(owner.id).map { it.id } shouldBe listOf(owner.id, friend.id)
 
             accessDao.save(owner.id, ContentAccess(maxAge = 6))
@@ -108,9 +109,8 @@ class HouseholdDaoTest :
             limitsDao.fetchAccountId(friend.id) shouldBe friend.id
             ViewingTimeDao(db).findLimits(friend.id).shouldBeNull()
 
-            dao.removePin(owner.id, isManager = false) shouldBe false
-            dao.removePin(friend.id, isManager = true) shouldBe false
-            dao.removePin(friend.id, isManager = false) shouldBe true
+            dao.removePin(owner.id) shouldBe false
+            dao.removePin(friend.id) shouldBe false
 
             userDao.deleteUser(owner.id) shouldBe DeleteUserResult.DELETED
             userDao
@@ -118,6 +118,20 @@ class HouseholdDaoTest :
                 .shouldNotBeNull()
                 .joinedHouseholdId
                 .shouldBeNull()
+            dao.removePin(friend.id) shouldBe true
+        }
+
+        test("a switch to an account that leaves the household in the meantime is refused") {
+            val owner = insertOwner(0)
+            val friend = insertOwner(1)
+            dao.addAccount(owner.id, friend, "pin", "own") shouldBe AddAccountResult.ADDED
+            insertSession("friend", friend)
+            val switching = userDao.fetchUser(friend.id).shouldNotBeNull()
+
+            dao.removeAccount(owner.id, friend.id) shouldBe true
+
+            sessions.insert(session("switched", friend), switching.loginVersion ?: 0) shouldBe false
+            sessionIds(friend) shouldBe setOf("friend")
         }
 
         test("the limits for streaming are those of the user who manages the profile") {

@@ -49,6 +49,9 @@ import kotlin.time.Duration.Companion.seconds
 private val REFRESH_INTERVAL = 2.seconds
 private val MAX_UPDATE_TIME = 3.minutes
 
+/** A provider that isn't ready after so many attempts can be asked again when the show is opened the next time. */
+private const val MAX_ATTEMPTS = 10
+
 /** The ways to arrange the episodes of a show in seasons, to choose from. */
 @Immutable
 data class EpisodeOrdersModel(
@@ -56,13 +59,15 @@ data class EpisodeOrdersModel(
     val choices: List<EpisodeOrderChoice>,
     /** Have to be shown with the [choices]. */
     val sources: List<EpisodeOrderSource> = emptyList(),
-    /** While the episodes are moved. Nothing else can be chosen then. */
+    /** While the episodes are moved and the files are matched again. Nothing else can be chosen then. */
     val isUpdating: Boolean = false,
     /** What came of the last change. */
     val message: String? = null,
     val onChoose: (EpisodeOrderChoice) -> Unit = {},
-    /** Matches the files by the numbers of the chosen order, null when they are already. */
+    /** Matches the files by the numbers of the chosen order, null when they were already. */
     val onMatchFiles: (() -> Unit)? = null,
+    /** Whether [onMatchFiles] was just used. It does nothing then, but keeps the focus. */
+    val isMatched: Boolean = false,
     val onDismiss: () -> Unit = {},
 )
 
@@ -99,6 +104,7 @@ internal fun produceEpisodeOrders(
     var isOpen by remember(showId) { mutableStateOf(false) }
     var isUpdating by remember(showId) { mutableStateOf(false) }
     var message by remember(showId) { mutableStateOf<String?>(null) }
+    var wasMatched by remember(showId) { mutableStateOf(false) }
     LaunchedEffect(showId) { orders = showId?.let { client.mediaEdit.awaitEpisodeOrders(it) } }
     val loaded = orders
     if (showId == null || loaded == null) return EpisodeOrders(model = null, onOpen = null)
@@ -128,23 +134,23 @@ internal fun produceEpisodeOrders(
         isUpdating = true
         message = null
         scope.launch(start = CoroutineStart.UNDISPATCHED) {
-            val failure = try {
+            val problem = try {
                 // Closing it doesn't take it back.
                 withContext(NonCancellable) { request() }
                 val isDone = awaitUpdate()
                 currentOnMove()
-                message = if (isDone) doneMessage else "This is taking longer than usual. Reload the page later to see the new order."
-                null
+                if (isDone) message = doneMessage
+                "This is taking longer than usual. Open the show again later to see the new order.".takeUnless { isDone }
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Throwable) {
                 "Couldn't change the episode order. Check your connection and try again."
             }
-            if (failure != null) {
+            if (problem != null) {
                 if (isOpen) {
-                    message = failure
+                    message = problem
                 } else {
-                    currentOnFail(failure)
+                    currentOnFail(problem)
                 }
             }
             isUpdating = false
@@ -160,30 +166,38 @@ internal fun produceEpisodeOrders(
         isUpdating = isUpdating,
         message = message,
         onChoose = { choice ->
-            if (!choice.isSelected) {
+            if (!choice.isSelected && !isUpdating) {
+                wasMatched = false
                 change {
                     val option = choice.option
                     if (option == null) client.mediaEdit.resetEpisodeOrder(showId) else client.mediaEdit.chooseEpisodeOrder(showId, option)
                 }
             }
         },
-        onMatchFiles = chosen?.takeIf { it.id != loaded.fileOrder }?.let {
-            { change("The files are being matched again.") { client.mediaEdit.chooseEpisodeOrder(showId, it, matchFiles = true) } }
+        onMatchFiles = chosen?.takeIf { it.id != loaded.fileOrder || wasMatched }?.let {
+            {
+                if (it.id != loaded.fileOrder && !isUpdating) {
+                    wasMatched = true
+                    change("The files were matched again.") { client.mediaEdit.chooseEpisodeOrder(showId, it, matchFiles = true) }
+                }
+            }
         },
+        isMatched = wasMatched && chosen?.id == loaded.fileOrder,
         onDismiss = { isOpen = false },
     )
     return EpisodeOrders(
         model = model.takeIf { isOpen },
         onOpen = {
             message = null
+            wasMatched = false
             isOpen = true
         }.takeIf { loaded.options.size > 1 || loaded.isChosen },
     )
 }
 
-/** Waits until the provider is ready. Null when the server can't tell the orders. */
+/** Waits a while until the provider is ready. Null when the server can't tell the orders. */
 private suspend fun MediaEditApiClient.awaitEpisodeOrders(showId: MetadataId): EpisodeOrdersResponse? {
-    while (true) {
+    repeat(MAX_ATTEMPTS) {
         val response = try {
             return findEpisodeOrders(showId)
         } catch (e: CancellationException) {
@@ -194,6 +208,7 @@ private suspend fun MediaEditApiClient.awaitEpisodeOrders(showId: MetadataId): E
         if (response?.status != HttpStatusCode.ServiceUnavailable) return null
         delay((response.headers[HttpHeaders.RetryAfter]?.toLongOrNull() ?: 10).coerceIn(2, 60).seconds)
     }
+    return null
 }
 
 private fun EpisodeOrdersResponse.toChoices(): List<EpisodeOrderChoice> {

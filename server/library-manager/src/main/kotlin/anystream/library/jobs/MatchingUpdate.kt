@@ -86,7 +86,7 @@ internal class MatchingUpdate(
                     kind = TargetKind.MEDIA_LINK,
                     targetId = id!!.value,
                     path = "/${directoryId!!.value}/${id.value}",
-                    payload = JobPayload.Recheck.takeIf { metadataId != null && renamedAt == null },
+                    payload = JobPayload.Recheck.takeIf { metadataId != null && renamedAt == null }?.encode(),
                     now = now,
                     cause = RunCause.STARTUP,
                     priority = LOOKUP_JOB_PRIORITY,

@@ -312,6 +312,7 @@ internal class LibraryRunStore(
 
     private suspend fun fileExists(file: MediaLinkId): Boolean = anyRow(selectOne().from(MEDIA_LINK).where(MEDIA_LINK.ID.eq(file)))
 
+    /** @param payload of the job that has to be done again. */
     suspend fun raiseProblem(
         file: MediaLinkId,
         stage: Stage,
@@ -320,6 +321,7 @@ internal class LibraryRunStore(
         retryAt: Long?,
         actor: RunActor?,
         now: Long,
+        payload: String? = null,
     ) {
         if (!fileExists(file)) return
         // After the last retry by itself, a manual one starts from the beginning.
@@ -332,6 +334,7 @@ internal class LibraryRunStore(
             .set(MEDIA_LINK_PROBLEM.CODE, problem.code.name)
             .set(MEDIA_LINK_PROBLEM.MESSAGE, problem.message)
             .set(MEDIA_LINK_PROBLEM.RETRY_AT, retryAt)
+            .set(MEDIA_LINK_PROBLEM.PAYLOAD, payload)
             .set(MEDIA_LINK_PROBLEM.FIRST_AT, now)
             .set(MEDIA_LINK_PROBLEM.LAST_AT, now)
             .set(MEDIA_LINK_PROBLEM.CAUSE, (actor?.cause ?: RunCause.SYSTEM).name)
@@ -341,6 +344,7 @@ internal class LibraryRunStore(
             .set(MEDIA_LINK_PROBLEM.CODE, problem.code.name)
             .set(MEDIA_LINK_PROBLEM.MESSAGE, problem.message)
             .set(MEDIA_LINK_PROBLEM.RETRY_AT, retryAt)
+            .set(MEDIA_LINK_PROBLEM.PAYLOAD, payload)
             .set(MEDIA_LINK_PROBLEM.FIRST_AT, DSL.`when`(isSame, MEDIA_LINK_PROBLEM.FIRST_AT).otherwise(now))
             .set(MEDIA_LINK_PROBLEM.LAST_AT, now)
             .set(MEDIA_LINK_PROBLEM.CAUSE, (actor?.cause ?: RunCause.SYSTEM).name)

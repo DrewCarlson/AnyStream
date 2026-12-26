@@ -25,12 +25,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import anystream.LocalAnyStreamClient
+import anystream.client.AnyStreamClientException
 import anystream.components.LocalToaster
 import anystream.components.ToastLevel
 import anystream.models.api.API_KEY_NAME_LENGTH_MAX
 import anystream.models.api.CreateApiKeyBody
 import anystream.presentation.account.AccountScreenModel
 import anystream.presentation.account.details
+import io.ktor.http.HttpStatusCode
 import kotlinx.browser.window
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -99,8 +101,10 @@ internal fun ApiKeyList(model: AccountScreenModel) {
                 model.onRetry()
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Throwable) {
-                toaster.show("Couldn't create the key", ToastLevel.Error)
+            } catch (e: Throwable) {
+                // The server tells why nobody can create one here.
+                val reason = (e as? AnyStreamClientException)?.takeIf { it.response?.status == HttpStatusCode.Forbidden }?.message
+                toaster.show("Couldn't create the key", ToastLevel.Error, reason)
             } finally {
                 isCreating = false
             }

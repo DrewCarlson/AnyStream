@@ -23,6 +23,7 @@ curl -H "Authorization: Bearer ask_0123…" https://media.example.com/api/home
 - A key has the same access as its user. It gets the permissions you have when you create it, and never gains more. If you lose
   permissions, or your account is disabled or deleted, the key is affected immediately. The key of a managed profile also stops
   working if the user who manages the profile can no longer watch.
+- You can't create a key after switching to an [added account](3-clients-and-mobile.md#household-profiles) with its PIN.
 - A read-only key gets status 403 for any request that would change something, including starting a scan.
 - API keys can't create or revoke keys, manage users, invites, profiles, or devices, switch profiles, download for offline use,
   change passwords or two-step login, connect Trakt, Last.fm, or ListenBrainz, approve a new device, import from another

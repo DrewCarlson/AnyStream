@@ -41,6 +41,7 @@ import kotlinx.coroutines.future.await
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.impl.DSL
 import org.slf4j.LoggerFactory
@@ -266,23 +267,15 @@ class MetadataImageStore(
     /** Forgets that [image] is next to the files. One that a provider has or a user chose stays. */
     suspend fun removeLocal(image: StoredImage) =
         fileMutex.withLock {
-            val isImage = listOf(
-                METADATA_IMAGE.METADATA_ID.eq(image.metadataId),
-                METADATA_IMAGE.IMAGE_TYPE.eq(image.type.name),
-                METADATA_IMAGE.CONTENT_HASH.eq(image.hash),
-            )
             val deleted = db
                 .deleteFrom(METADATA_IMAGE)
-                .where(isImage)
+                .where(isImage(image))
                 .and(METADATA_IMAGE.SOURCE.eq(LOCAL_IMAGE.value))
                 .and(METADATA_IMAGE.SELECTED.isFalse)
                 .executeAsync()
                 .await()
             if (deleted > 0) {
-                withContext(Dispatchers.IO) {
-                    image.path.deleteIfExists()
-                    deleteScaled(image.path)
-                }
+                deleteFiles(image)
             } else {
                 db
                     .update(METADATA_IMAGE)
@@ -291,10 +284,40 @@ class MetadataImageStore(
                         DSL.`when`(METADATA_IMAGE.SOURCE.eq(LOCAL_IMAGE.value), USER_IMAGE.value).otherwise(METADATA_IMAGE.SOURCE),
                     ).setNull(METADATA_IMAGE.LOCAL_PATH)
                     .setNull(METADATA_IMAGE.LOCAL_READ_AT)
-                    .where(isImage)
+                    .where(isImage(image))
                     .executeAsync()
                     .await()
             }
+        }
+
+    /** Deletes the pictures of a title that [source] has. One that a user chose or that is also next to the files stays. */
+    suspend fun remove(
+        metadataId: MetadataId,
+        imageType: ImageType,
+        source: ProviderId,
+    ) = fileMutex.withLock {
+        findAll(metadataId, imageType)
+            .filter { it.source == source && !it.isSelected && it.localPath == null }
+            .forEach { image ->
+                db
+                    .deleteFrom(METADATA_IMAGE)
+                    .where(isImage(image))
+                    .executeAsync()
+                    .await()
+                deleteFiles(image)
+            }
+    }
+
+    private fun isImage(image: StoredImage): Condition =
+        METADATA_IMAGE.METADATA_ID
+            .eq(image.metadataId)
+            .and(METADATA_IMAGE.IMAGE_TYPE.eq(image.type.name))
+            .and(METADATA_IMAGE.CONTENT_HASH.eq(image.hash))
+
+    private suspend fun deleteFiles(image: StoredImage) =
+        withContext(Dispatchers.IO) {
+            image.path.deleteIfExists()
+            deleteScaled(image.path)
         }
 
     /**

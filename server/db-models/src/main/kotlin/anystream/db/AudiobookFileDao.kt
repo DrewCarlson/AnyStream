@@ -47,6 +47,9 @@ import org.jooq.kotlin.coroutines.transactionCoroutine
 import kotlin.time.Clock
 import kotlin.time.Duration
 
+/** Has to be raised when more is read from the files, so that those of existing libraries are read again. */
+private const val READER_VERSION = 1
+
 internal val audiobookJson = Json { ignoreUnknownKeys = true }
 
 /** Where a chapter starts in its file. */
@@ -173,12 +176,25 @@ class AudiobookFileDao(
             .set(AUDIOBOOK_FILE.PLACE, 0)
             .set(AUDIOBOOK_FILE.DURATION_MS, duration)
             .set(AUDIOBOOK_FILE.TAGS, tags)
+            .set(AUDIOBOOK_FILE.READER_VERSION, READER_VERSION)
             .onConflict(AUDIOBOOK_FILE.MEDIA_LINK_ID)
             .doUpdate()
             .set(AUDIOBOOK_FILE.DURATION_MS, duration)
             .set(AUDIOBOOK_FILE.TAGS, tags)
+            .set(AUDIOBOOK_FILE.READER_VERSION, READER_VERSION)
             .awaitFirstOrNull()
     }
+
+    /** The files that an older version of the server has read. */
+    suspend fun findOutdated(): List<MediaLinkId> =
+        db
+            .select(MEDIA_LINK.ID)
+            .from(AUDIOBOOK_FILE)
+            .join(MEDIA_LINK)
+            .on(MEDIA_LINK.ID.eq(AUDIOBOOK_FILE.MEDIA_LINK_ID))
+            .where(AUDIOBOOK_FILE.READER_VERSION.lt(READER_VERSION), MEDIA_LINK.METADATA_ID.isNotNull, isPresent())
+            .orderBy(MEDIA_LINK.FILE_PATH)
+            .awaitInto()
 
     /** Store the order of the [files] and what they tell about the book. */
     suspend fun update(

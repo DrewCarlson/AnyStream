@@ -176,8 +176,8 @@ class Downloads(
     /** By session, as a file can start again before its last one has ended. They are not removed meanwhile, except by the user. */
     private val playing = MutableStateFlow<Map<Deferred<Unit>, MediaLinkId>>(emptyMap())
 
-    /** Whose extras are loaded at the moment. */
-    private val loadingExtras = MutableStateFlow<Set<DownloadKey>>(emptySet())
+    /** Whose extras are loaded at the moment, and whether they were requested again since. */
+    private val loadingExtras = MutableStateFlow<Map<DownloadKey, Boolean>>(emptyMap())
     private val extraRequests = Semaphore(MAX_EXTRA_REQUESTS)
     private val artworkLock = Mutex()
 
@@ -1021,12 +1021,14 @@ class Downloads(
     ) {
         val record = contentOf(userId)?.records?.get(mediaLinkId)?.takeUnless { it.hasExtras(revision) } ?: return
         val key = record.keyOf(userId)
-        if (key in loadingExtras.getAndUpdate { it + key }) return
+        if (key in loadingExtras.getAndUpdate { it + (key to (key in it)) }) return
         scope.launch {
             try {
                 loadExtras(key, revision)
             } finally {
-                loadingExtras.update { it - key }
+                val isRequested = loadingExtras.getAndUpdate { it - key }[key] == true
+                // What couldn't be loaded before can be possible now, like pictures with another connection.
+                if (isRequested) loadExtrasLater(userId, mediaLinkId)
             }
         }
     }

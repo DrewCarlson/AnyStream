@@ -108,8 +108,9 @@ internal fun scrobblingModel(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                // The server tells what is wrong with the token or the service.
-                val isExplained = (e as? AnyStreamClientException)?.response?.status == HttpStatusCode.BadRequest
+                // The server tells what is wrong with the token or the service, or that somebody has to sign in for it.
+                val isExplained =
+                    (e as? AnyStreamClientException)?.response?.status in setOf(HttpStatusCode.BadRequest, HttpStatusCode.Forbidden)
                 error = if (isExplained) e.message else failure
             } finally {
                 isBusy = false

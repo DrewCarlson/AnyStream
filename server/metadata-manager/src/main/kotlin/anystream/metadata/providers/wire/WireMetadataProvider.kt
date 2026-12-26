@@ -143,7 +143,7 @@ class WireMetadataProvider(
 
     override suspend fun findOrders(showId: RemoteId): WorkerOutcome<ProviderOrders?> {
         val tmdbId = findTmdbId(showId) ?: return WorkerOutcome.Success(null)
-        return wireCall { waits.ask("orders/$tmdbId") { wireApi.getTvShowOrders(tmdbId) }?.toProviderOrders() }
+        return wireCall { waits.ask("orders/$tmdbId", isOptional = true) { wireApi.getTvShowOrders(tmdbId) }?.toProviderOrders() }
     }
 
     private fun findTmdbId(showId: RemoteId): Int? =

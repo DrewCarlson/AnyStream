@@ -28,6 +28,7 @@ import anystream.models.MediaKind
 import anystream.models.MediaType
 import anystream.models.MetadataId
 import anystream.models.RemoteId
+import anystream.models.api.DEFAULT_EPISODE_ORDER
 import anystream.util.ObjectId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -43,9 +44,13 @@ internal class ArrangedShow(
     val keptSeasons: Set<RemoteId>,
 )
 
+/** Behind it follows the order in the id of a season that the show doesn't have now. */
+private const val ORDER_SEPARATOR = '@'
+
 /**
  * Moves the episodes of a show to their place in another order. They keep their ids, so that files, watched states, edits and
- * pictures stay with them. Seasons stay by their number, and those without episodes are removed.
+ * pictures stay with them. Every order has its own seasons, which are kept without a parent while the show has another one. So
+ * their edits and pictures are there again when it comes back.
  */
 internal class ShowOrderWriter(
     private val db: DSLContext,
@@ -55,12 +60,14 @@ internal class ShowOrderWriter(
         val remoteId: String?,
         val number: Int?,
         val isFromFile: Boolean,
+        val isShown: Boolean,
     )
 
     private class Episode(
         val id: MetadataId,
         val remoteId: String?,
         val number: EpisodeNumber?,
+        val seasonId: MetadataId?,
     )
 
     /** Has to be called before the seasons are written, and with the lock of the show. */
@@ -99,12 +106,16 @@ internal class ShowOrderWriter(
         val numbers = record.seasons
             .flatMap { it.episodes }
             .associate { it.remoteId.canonical to EpisodeNumber(it.seasonNumber, it.episodeNumber) }
-        val moved = episodes.filter { it.remoteId in numbers && it.number != numbers[it.remoteId] }
-        if (moved.isNotEmpty() || applied != record.order) {
+        val isOtherOrder = applied != record.order
+        val moved = episodes.filter { it.remoteId in numbers && (isOtherOrder || it.number != numbers[it.remoteId]) }
+        val known = if (isOtherOrder) replaceSeasons(record, seasons, episodes, applied, showId) else seasons
+        if (moved.isNotEmpty() || isOtherOrder) {
             val seasonIds = HashMap<Int, MetadataId>()
+
+            fun idOf(season: ProviderRecord.TvSeason): MetadataId =
+                seasonIds.getOrPut(season.seasonNumber) { findOrAddSeason(season, known, showId, providerId, now) }
             for (episode in moved) {
-                val season = targets.getValue(episode.remoteId!!)
-                val seasonId = seasonIds.getOrPut(season.seasonNumber) { findOrAddSeason(season, seasons, showId, providerId, now) }
+                val seasonId = idOf(targets.getValue(episode.remoteId!!))
                 val number = numbers.getValue(episode.remoteId)
                 update(METADATA)
                     .set(METADATA.PARENT_ID, seasonId)
@@ -113,11 +124,64 @@ internal class ShowOrderWriter(
                     .where(METADATA.ID.eq(episode.id))
                     .execute()
             }
-            deleteEmptySeasons(showId, seasons, record.seasons.map { it.remoteId.canonical }.toSet())
+            if (isOtherOrder) {
+                // Those that the provider doesn't have can only stay by their number.
+                episodes.filter { it.remoteId !in numbers }.forEach { episode ->
+                    val season = record.seasons.find { it.seasonNumber == episode.number?.season && it.episodes.isNotEmpty() }
+                    if (season == null) return@forEach
+                    update(METADATA).set(METADATA.PARENT_ID, idOf(season)).where(METADATA.ID.eq(episode.id)).execute()
+                }
+            }
+        }
+        if (moved.isNotEmpty() && !isOtherOrder) {
+            deleteEmptySeasons(showId, seasons.filter { it.isShown }, record.seasons.map { it.remoteId.canonical }.toSet())
         }
         if (stored != null || record.order != null) saveAppliedOrder(showId, record.order, record.orderSources)
         return ArrangedShow(record.seasons, keptSeasons = emptySet())
     }
+
+    /**
+     * Puts the seasons of the [old] order away and takes those of the new one back. A season of the old one stays when it has an
+     * episode that has no other place.
+     */
+    private fun DSLContext.replaceSeasons(
+        record: ProviderRecord.TvShow,
+        seasons: List<Season>,
+        episodes: List<Episode>,
+        old: String?,
+        showId: MetadataId,
+    ): List<Season> {
+        val newNumbers = record.seasons
+            .filter { it.episodes.isNotEmpty() }
+            .map { it.seasonNumber }
+            .toSet()
+        val provided = record.seasons.flatMap { season -> season.episodes.map { it.remoteId.canonical } }.toSet()
+        val needed = episodes.filter { it.remoteId !in provided && it.number?.season !in newNumbers }.map { it.seasonId }.toSet()
+        val remoteIds = record.seasons.associate { it.remoteId.canonical.inOrder(record.order) to it.remoteId.canonical }
+        return seasons
+            .map { season ->
+                val isOfOldOrder = season.isShown && season.remoteId?.contains(ORDER_SEPARATOR) == false && !season.isFromFile
+                val remoteId = if (isOfOldOrder) season.remoteId.inOrder(old) else season.remoteId
+                val isShown = remoteId in remoteIds || season.isFromFile || season.id in needed || remoteId == null
+                Season(season.id, remoteIds[remoteId] ?: remoteId, season.number, season.isFromFile, isShown)
+            }.also { replaced ->
+                val changed = replaced.zip(seasons).filter { (new, old) -> new.remoteId != old.remoteId || new.isShown != old.isShown }
+                // A season of each order can have the same id.
+                changed.forEach { (season) ->
+                    update(METADATA).setNull(METADATA.REMOTE_ID).where(METADATA.ID.eq(season.id)).execute()
+                }
+                changed.forEach { (season) ->
+                    update(METADATA)
+                        .set(METADATA.REMOTE_ID, season.remoteId)
+                        .set(METADATA.PARENT_ID, showId.takeIf { season.isShown })
+                        .where(METADATA.ID.eq(season.id))
+                        .execute()
+                }
+            }
+    }
+
+    /** The id that a season has while the show has another order than its own. */
+    private fun String.inOrder(order: String?): String = "$this$ORDER_SEPARATOR${order ?: DEFAULT_EPISODE_ORDER}"
 
     private fun DSLContext.findSeasonsAndEpisodes(showId: MetadataId): Pair<List<Season>, List<Episode>> {
         val rows = select(
@@ -127,18 +191,19 @@ internal class ShowOrderWriter(
             METADATA.PARENT_INDEX,
             METADATA.INDEX,
             METADATA.PROVIDER_ID,
+            METADATA.PARENT_ID,
         ).from(METADATA)
             .where(METADATA.ROOT_ID.eq(showId))
             .fetch()
             .toList()
         val seasons = rows.filter { it.value3() == MediaType.TV_SEASON }.map { row ->
-            Season(row.value1()!!, row.value2(), row.value5(), isFromFile = row.value6() == FILE_PROVIDER)
+            Season(row.value1()!!, row.value2(), row.value5(), row.value6() == FILE_PROVIDER, isShown = row.value7() != null)
         }
         val episodes = rows.filter { it.value3() == MediaType.TV_EPISODE }.map { row ->
             val season = row.value4()
             val number = row.value5()
             val episodeNumber = if (season != null && number != null) EpisodeNumber(season, number) else null
-            Episode(row.value1()!!, row.value2(), episodeNumber)
+            Episode(row.value1()!!, row.value2(), episodeNumber, row.value7())
         }
         return seasons to episodes
     }
@@ -216,7 +281,7 @@ internal class ShowOrderWriter(
                 arranged += episode.copy(seasonNumber = number.season, episodeNumber = number.episode)
             }
         }
-        val stored = seasons.filter { it.remoteId != null }.associateBy { it.number }
+        val stored = seasons.filter { it.remoteId != null && it.isShown }.associateBy { it.number }
         val kept = HashSet<RemoteId>()
         val result = arranged.groupBy { it.seasonNumber }.toSortedMap().map { (number, found) ->
             val remoteId = stored[number]?.remoteId?.let(RemoteId::parse)?.also { kept += it }

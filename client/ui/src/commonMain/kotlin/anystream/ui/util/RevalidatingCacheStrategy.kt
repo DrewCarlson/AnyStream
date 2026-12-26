@@ -54,9 +54,10 @@ private val ShownAge = 7.days
 private val CheckDelay = 2.seconds
 private const val MAX_CHECKS = 2
 
-private val IsCheck = Extras.Key(default = false)
+/** For requests of [PictureChecks]. */
+internal val IsCheck = Extras.Key(default = false)
 
-/** Asks for newer versions of stored pictures, which are shown from the next time on. */
+/** Asks for pictures in the background, which are shown from the next time on. */
 internal class PictureChecks(
     private val scope: CoroutineScope,
     private val loader: () -> ImageLoader,

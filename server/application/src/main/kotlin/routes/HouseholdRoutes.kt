@@ -150,6 +150,7 @@ class HouseholdRoutes(
     }
 
     private suspend fun RoutingContext.removeAccount() {
+        if (householdService.isBorrowed(session())) return call.respond(Forbidden)
         val isRemoved = householdService.removeAccount(session(), UserId(call.parameters["userId"]!!))
         call.respond(if (isRemoved) OK else NotFound)
     }
@@ -166,6 +167,7 @@ class HouseholdRoutes(
 
     private suspend fun RoutingContext.updatePin() {
         val profile = findProfile() ?: return
+        if (householdService.isBorrowed(session())) return call.respond(Forbidden)
         val body = runCatching { call.receive<PinBody>() }.getOrNull()
         if (body == null || body.pin?.let(::isValidPin) == false) return call.respond(UnprocessableEntity)
         call.respond(if (householdService.updatePin(profile, body.pin)) OK else PreconditionFailed)

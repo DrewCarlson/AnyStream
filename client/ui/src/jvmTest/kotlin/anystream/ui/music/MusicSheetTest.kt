@@ -24,8 +24,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.saveable.LocalSaveableStateRegistry
+import androidx.compose.runtime.saveable.SaveableStateRegistry
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -209,6 +212,35 @@ class MusicSheetTest :
                 it.screen.click("Back to player")
                 it.sheet.panel.progress shouldBe 0f
                 it.sheet.player.progress shouldBe 1f
+            }
+        }
+
+        test("the player opens again after a restart, unless its music is gone") {
+            for (hasMusic in listOf(true, false)) {
+                lateinit var sheet: MusicSheetState
+
+                /** @param saved what the system has kept. */
+                fun open(
+                    hasMusic: Boolean,
+                    saved: Map<String, List<Any?>>?,
+                    use: () -> Unit = {},
+                ): Map<String, List<Any?>> {
+                    val registry = SaveableStateRegistry(saved) { true }
+                    return ScreenFixture(isTelevision = false, hasTabs = false) {
+                        CompositionLocalProvider(LocalSaveableStateRegistry provides registry) { sheet = rememberMusicSheetState(hasMusic) }
+                    }.use {
+                        use()
+                        registry.performSave()
+                    }
+                }
+                val saved = open(hasMusic = true, saved = null) {
+                    sheet.open()
+                    sheet.openTab(PlayerTab.CHAPTERS)
+                }
+                open(hasMusic, saved)
+                sheet.player.isOpen shouldBe hasMusic
+                sheet.panel.isOpen shouldBe hasMusic
+                sheet.player.progress shouldBe if (hasMusic) 1f else 0f
             }
         }
 

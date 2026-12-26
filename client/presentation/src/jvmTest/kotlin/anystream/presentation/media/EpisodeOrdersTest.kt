@@ -45,6 +45,7 @@ import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.seconds
 
 private const val PATH = "/api/media/a/episode-order"
@@ -145,10 +146,14 @@ class EpisodeOrdersTest :
                 done.message.shouldBeNull()
                 done.choices.first().detail shouldBe "Based on your file names"
 
+                server.ordersAre(chosen.copy(fileOrder = dvd.id, isUpdating = true))
                 done.onMatchFiles.shouldNotBeNull()()
-                models.awaitOrders { it.message == "The files are being matched again." }
+                models.awaitOrders { it.isUpdating && it.isMatched }.message.shouldBeNull()
                 server.ordersAre(chosen.copy(fileOrder = dvd.id))
-                done.onChoose(done.choices.first())
+                val matched = models.awaitOrders { it.message == "The files were matched again." }
+                // It is still there, but does nothing.
+                matched.onMatchFiles.shouldNotBeNull()()
+                matched.onChoose(matched.choices.first())
                 models.awaitOrders { !it.isUpdating && it.message == null }.onMatchFiles.shouldBeNull()
             }
             val sent = server.requests.filter { it.method != HttpMethod.Get }
@@ -188,7 +193,23 @@ class EpisodeOrdersTest :
                 models.awaitOrders { it.isUpdating }
                 delay(200.seconds)
                 models.awaitOrders { !it.isUpdating }.message shouldBe
-                    "This is taking longer than usual. Reload the page later to see the new order."
+                    "This is taking longer than usual. Open the show again later to see the new order."
+
+                // Also when it was closed meanwhile.
+                val opened = models.awaitOrders { true }
+                opened.onChoose(opened.choices.first())
+                opened.onDismiss()
+                delay(200.seconds)
+                models.awaitModel<MediaScreenModel.Loaded> { it.feedback != null }.feedback?.title shouldBe
+                    "This is taking longer than usual. Open the show again later to see the new order."
             }
+        }
+
+        test("nobody asks for the orders forever") {
+            val server = FakeServer()
+            server.ordersAre(automatic)
+            server.statuses[PATH] = HttpStatusCode.ServiceUnavailable
+            openShow(server) { delay(1.hours) }
+            server.requests.count { it.url.encodedPath == PATH } shouldBe 10
         }
     })

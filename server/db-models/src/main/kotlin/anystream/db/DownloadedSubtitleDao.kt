@@ -42,14 +42,17 @@ import kotlin.time.Instant
 class DownloadedSubtitleDao(
     private val db: DSLContext,
 ) {
-    suspend fun find(mediaLinkId: MediaLinkId): List<DownloadedSubtitle> =
+    suspend fun find(mediaLinkId: MediaLinkId): List<DownloadedSubtitle> = find(listOf(mediaLinkId))[mediaLinkId].orEmpty()
+
+    /** By [mediaLinkIds], without files that have none. */
+    suspend fun find(mediaLinkIds: Collection<MediaLinkId>): Map<MediaLinkId, List<DownloadedSubtitle>> =
         db
             .selectFrom(DOWNLOADED_SUBTITLE)
-            .where(DOWNLOADED_SUBTITLE.MEDIA_LINK_ID.eq(mediaLinkId))
+            .where(DOWNLOADED_SUBTITLE.MEDIA_LINK_ID.`in`(mediaLinkIds))
             .orderBy(DOWNLOADED_SUBTITLE.CREATED_AT, DOWNLOADED_SUBTITLE.ID)
             .fetchAsync()
             .await()
-            .map { record ->
+            .groupBy({ it.mediaLinkId }) { record ->
                 DownloadedSubtitle(
                     id = record.id,
                     provider = record.provider,

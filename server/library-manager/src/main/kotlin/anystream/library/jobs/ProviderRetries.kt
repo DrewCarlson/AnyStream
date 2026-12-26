@@ -72,11 +72,6 @@ internal fun JobProblem.laterRetry(
     return now + pause.inWholeMilliseconds
 }
 
-/** Only the job knows what the user chose. */
-internal val JobRow.isChoice: Boolean
-    get() = stage == Stage.IDENTIFY &&
-        (payload.decodeJobPayload<JobPayload.ManualMatch>() != null || payload.decodeJobPayload<JobPayload.Identify>()?.force == true)
-
 /** Whether the job ended because the provider was still loading its title. */
 internal val JobRow.wasWaiting: Boolean
     get() = state == JobState.FAILED && lastError?.startsWith(WAITING_ERROR) == true
@@ -84,26 +79,20 @@ internal val JobRow.wasWaiting: Boolean
 /** How the errors of these jobs start. They didn't fail, so they don't count for the result of their run. */
 internal val WAITING_ERROR = ProblemCode.WAITING_FOR_DETAILS.name
 
-/** Choices of the user aren't repeated later, as only the job knows them. */
 internal fun JobProblem.isRetriedLater(job: JobRow): Boolean =
     code in WAITING_CODES &&
-        when (job.stage) {
-            Stage.REFRESH_METADATA -> {
-                true
-            }
+        (job.stage == Stage.REFRESH_METADATA || (job.stage == Stage.IDENTIFY && job.targetKind == TargetKind.MEDIA_LINK))
 
-            Stage.IDENTIFY -> {
-                job.targetKind == TargetKind.MEDIA_LINK && !job.isChoice
-            }
-
-            else -> {
-                false
-            }
-        }
+/** What the job has to do when it is started again. */
+internal fun JobRow.retryPayload(): String? {
+    // Loading the show again is what failed.
+    val identify = payload.decodeJobPayload<JobPayload.Identify>()?.takeIf { it.isReloaded } ?: return payload
+    return identify.copy(isReloaded = false).encode()
+}
 
 /**
- * Starts work again that ended because a provider couldn't be reached or wasn't ready. The times are kept with the problems
- * of the files, so that they survive a restart and no job stays active until then.
+ * Starts work again that ended because a provider couldn't be reached or wasn't ready. The times and payloads are kept with
+ * the problems of the files, so that they survive a restart and no job stays active until then.
  */
 internal class ProviderRetries(
     private val db: DSLContext,
@@ -146,8 +135,14 @@ internal class ProviderRetries(
     private suspend fun findFiles(now: Long): List<NewJobRow> {
         val roots = libraryDao.fetchLibraryRootDirectories()
         return db
-            .select(MEDIA_LINK.ID, MEDIA_LINK.DIRECTORY_ID, MEDIA_LINK.FILE_PATH, MEDIA_LINK.METADATA_ID, MEDIA_LINK.RENAMED_AT)
-            .from(MEDIA_LINK_PROBLEM)
+            .select(
+                MEDIA_LINK.ID,
+                MEDIA_LINK.DIRECTORY_ID,
+                MEDIA_LINK.FILE_PATH,
+                MEDIA_LINK.METADATA_ID,
+                MEDIA_LINK.RENAMED_AT,
+                MEDIA_LINK_PROBLEM.PAYLOAD,
+            ).from(MEDIA_LINK_PROBLEM)
             .join(MEDIA_LINK)
             .on(MEDIA_LINK.ID.eq(MEDIA_LINK_PROBLEM.MEDIA_LINK_ID))
             .where(isDue(Stage.IDENTIFY, now))
@@ -155,10 +150,11 @@ internal class ProviderRetries(
             .limit(MAX_FILES)
             .fetchAsync()
             .await()
-            .mapNotNull { (id, directoryId, filePath, metadataId, renamedAt) ->
+            .mapNotNull { (id, directoryId, filePath, metadataId, renamedAt, kept) ->
                 val root = roots.containing(filePath) ?: return@mapNotNull null
-                // Files with a title only fail when the one in their NFO file is looked up.
-                val payload = JobPayload.NfoMatch.takeIf { metadataId != null && renamedAt == null }
+                // Without one, a file with a title has a problem of an older version of the server.
+                val payload = kept?.takeUnless { metadataId == null && it.replacesTitle() }
+                    ?: JobPayload.Recheck.takeIf { metadataId != null && renamedAt == null }?.encode()
                 root.newJob(
                     stage = Stage.IDENTIFY,
                     kind = TargetKind.MEDIA_LINK,
@@ -173,7 +169,7 @@ internal class ProviderRetries(
     private suspend fun findTitles(now: Long): List<NewJobRow> {
         val roots = libraryDao.fetchLibraryRootDirectories()
         return db
-            .select(MEDIA_LINK.ROOT_METADATA_ID, MEDIA_LINK.METADATA_ID, MEDIA_LINK.FILE_PATH)
+            .select(MEDIA_LINK.ROOT_METADATA_ID, MEDIA_LINK.METADATA_ID, MEDIA_LINK.FILE_PATH, MEDIA_LINK_PROBLEM.PAYLOAD)
             .from(MEDIA_LINK_PROBLEM)
             .join(MEDIA_LINK)
             .on(MEDIA_LINK.ID.eq(MEDIA_LINK_PROBLEM.MEDIA_LINK_ID))
@@ -182,14 +178,14 @@ internal class ProviderRetries(
             .limit(MAX_FILES)
             .fetchAsync()
             .await()
-            .mapNotNull { (rootId, metadataId, filePath) ->
+            .mapNotNull { (rootId, metadataId, filePath, kept) ->
                 val titleId = rootId ?: metadataId ?: return@mapNotNull null
                 roots.containing(filePath)?.newJob(
                     stage = Stage.REFRESH_METADATA,
                     kind = TargetKind.METADATA,
                     targetId = titleId.value,
                     path = "/metadata/${titleId.value}",
-                    payload = JobPayload.RefreshMetadata(RefreshDepth.SELF_ONLY),
+                    payload = kept ?: JobPayload.RefreshMetadata(RefreshDepth.SELF_ONLY).encode(),
                     now = now,
                 )
             }.distinctBy { it.targetId }
@@ -224,7 +220,7 @@ internal fun Directory.newJob(
     kind: TargetKind,
     targetId: String,
     path: String,
-    payload: JobPayload?,
+    payload: String?,
     now: Long,
     cause: RunCause = RunCause.SCHEDULE,
     priority: Int = DEFAULT_JOB_PRIORITY,
@@ -235,7 +231,7 @@ internal fun Directory.newJob(
     targetPath = path,
     libraryId = libraryId,
     directoryId = id,
-    payload = payload?.encode(),
+    payload = payload,
     nextAttemptAt = now,
     priority = priority,
     cause = cause,

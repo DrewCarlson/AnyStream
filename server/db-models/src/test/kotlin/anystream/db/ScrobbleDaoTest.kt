@@ -103,6 +103,12 @@ class ScrobbleDaoTest :
             dao.connect(user, TRAKT, "Lea", "secret")
             watched.markWatched(user, MetadataId("show-s1e1"), now)
             waiting(user, TRAKT).single().title shouldBe ScrobbleTitle.Episode(ScrobbleTitle.Movie("show"), season = 3, number = 4)
+
+            // Nobody knows the default number of one that only a file tells.
+            library.addShow("other", mapOf(1 to 1))
+            db.execute("INSERT INTO show_order (metadata_id, applied_order) VALUES ('other', 'dvd')")
+            watched.markWatched(user, MetadataId("other-s1e1"), now)
+            waiting(user, TRAKT).size shouldBe 1
         }
 
         test("a listen waits once for each service for music") {

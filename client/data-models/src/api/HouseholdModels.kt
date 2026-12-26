@@ -69,7 +69,7 @@ class AddAccountBody(
     val password: String,
     /** Like [CreateSessionBody.code]. */
     val code: String? = null,
-    /** For the account, when it has none. */
+    /** For the account, which needs one when it has none. */
     val pin: String? = null,
     /** Like [ProfileBody.ownerPin]. */
     val ownerPin: String? = null,
@@ -87,7 +87,7 @@ class HouseholdError(
         /** The user needs a PIN to switch back to themself. */
         OWNER_PIN_REQUIRED,
 
-        /** The account can do more than watch, so others in the household need a PIN to switch to it. */
+        /** The account has none, and others in the household need one to switch to it. */
         PIN_REQUIRED,
         LOGIN_REFUSED,
         TOO_MANY_PROFILES,

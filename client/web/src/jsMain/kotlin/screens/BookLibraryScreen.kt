@@ -183,6 +183,7 @@ internal fun BookLibraryScreen(library: Library) {
         }
         if (total != null && shown.hasFailed) ErrorBar("Some titles couldn't be loaded.", refresh)
         titles.books?.let { books -> if (total != null) SelectionBar(selection, books.loaded.map(Book::id), total, states) }
+        menu.Render()
     }
 }
 

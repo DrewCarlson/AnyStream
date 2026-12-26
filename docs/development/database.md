@@ -101,16 +101,22 @@ Books are described in [Books](books.md).
 
 - `display_order` is the one that the show is meant to have, and `applied_order` the one that the numbers in `metadata` are in.
   They differ until a refresh moved the episodes. `ShowOrderWriter` does that in one transaction: it only changes the season and
-  numbers of the existing rows, so everything that belongs to an episode stays.
+  numbers of the existing rows, so everything that belongs to an episode stays. Each order has its own seasons. Those of the
+  others have no `parent_id`, and their order behind the `remote_id`.
 - `file_order` is the one that the names of the files are in. It is independent, because files with absolute numbers or in a
   single season shouldn't put the whole show in one season. `FileOrders` and `OrderFinder` find it out, and `Identifier` matches
   files by it. A show has only one, but files with absolute numbers that don't fit are always looked up in an absolute order.
+- `file_places` has the season and number of each episode in `file_order`. The stored numbers can be different ones, also when it
+  is applied: the provider puts episodes that the order leaves out, and all but the first of those that share a number, in a
+  season behind the last one. Files never belong to them just because of their number.
+- `is_rematch_due` is set together with a new `file_order`, until `Identifier` has added the jobs that match all files again. When
+  a file gets another episode, `MediaLinkDao` moves the watched marks that come from playing it.
 - `is_chosen` is set when an administrator chose the order. The server doesn't change any of them then.
 - `sources` has the attribution of the order, which has to be shown with it.
 
 The `remote_id` of an episode always has the numbers of the default order. Everything that exchanges numbers with others, like NFO
-files, scrobbling, imports and the search for subtitles, has to use `Metadata.defaultNumber` instead of `parent_index` and
-`index`. When the provider doesn't have the order anymore or doesn't support orders, the numbers stay as they are.
+files, scrobbling, imports and the search for subtitles, has to use `ShowOrderDao.findDefaultNumber` instead of `parent_index`
+and `index`. It is null for episodes that only a file tells while another order is applied. When the provider doesn't have the order anymore or doesn't support orders, the numbers stay as they are.
 
 The orders are only requested when at least three files don't fit. `EpisodeOrders` and `FileOrders` keep the answer while the
 files of a show are identified. While the provider prepares them, files without a certain match wait, the others go on.

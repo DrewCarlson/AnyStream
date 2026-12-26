@@ -238,8 +238,11 @@ class DownloadRoutesTest :
                 coEvery { fetchMediaLink(any(), any()) } answers { mediaLink.takeUnless { test.access.isLimited } }
                 coEvery { fetchMediaLinksById(any(), any()) } answers { listOf(mediaLink).filterNot { test.access.isLimited } }
                 coEvery { fetchRelatedFiles(any(), any()) } returns listOf(subtitleLink)
+                coEvery { fetchAllRelatedFiles(any(), any()) } returns mapOf(MediaLinkId("link") to listOf(subtitleLink))
                 coEvery { fetchDetectedMarkers(any(), any()) } answers { test.markers }
-                coEvery { fetchDownloadedSubtitles(any()) } returns emptyMap()
+                coEvery { fetchDetectedMarkers(any()) } answers { mapOf(MediaLinkId("link") to test.markers) }
+                coEvery { fetchDownloadedSubtitles(any<MediaLinkId>()) } returns emptyMap()
+                coEvery { fetchDownloadedSubtitles(any<Collection<MediaLinkId>>()) } returns emptyMap()
                 coEvery { fetchLimits(any(), any()) } answers { StreamLimits(user, test.limits) }
                 coEvery { fetchTrackPreferences(any()) } returns TrackPreferences()
                 coEvery { fetchTitleTracks(any(), any()) } returns TitleTracks()

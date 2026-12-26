@@ -57,6 +57,12 @@ interface StreamServiceQueries {
         access: ContentAccess,
     ): List<MediaLink>
 
+    /** Like [fetchRelatedFiles] by the ids of [mediaLinks]. */
+    suspend fun fetchAllRelatedFiles(
+        mediaLinks: List<MediaLink>,
+        access: ContentAccess,
+    ): Map<MediaLinkId, List<MediaLink>>
+
     /** Files that the user can see, also missing ones. */
     suspend fun fetchMediaLinksById(
         mediaLinkIds: List<MediaLinkId>,
@@ -66,11 +72,17 @@ interface StreamServiceQueries {
     /** Subtitles from online providers, which are not next to the video. */
     suspend fun fetchDownloadedSubtitles(mediaLinkId: MediaLinkId): Map<SubtitleTrack, Path>
 
+    /** By [mediaLinkIds], without files that have none. */
+    suspend fun fetchDownloadedSubtitles(mediaLinkIds: Collection<MediaLinkId>): Map<MediaLinkId, Map<SubtitleTrack, Path>>
+
     /** What was found by analyzing this version of a file, see [fileVersion]. */
     suspend fun fetchDetectedMarkers(
         mediaLinkId: MediaLinkId,
         fileVersion: String,
     ): List<MediaMarker>
+
+    /** By the ids of [fileVersions], without files that have none. */
+    suspend fun fetchDetectedMarkers(fileVersions: Map<MediaLinkId, String>): Map<MediaLinkId, List<MediaMarker>>
 
     /** The files that were converted from this version of a file in advance, with the quality that they were ordered in. */
     suspend fun fetchPreparedFiles(

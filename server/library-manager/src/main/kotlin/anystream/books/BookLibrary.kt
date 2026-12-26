@@ -95,6 +95,24 @@ class BookLibrary(
         return BookFileResult.Added(bookId)
     }
 
+    /** Read [link] again after an update of the server. It stays with its book, and nothing changes when it can't be read. */
+    suspend fun reread(link: MediaLink) {
+        val path = link.filePath?.let(fs::getPath) ?: return
+        val directory = libraryDao.fetchDirectory(link.directoryId) ?: return
+        val book = try {
+            reader.read(path, libraryDao.findFolderNames(path, directory))
+        } catch (_: BookException) {
+            return
+        }
+        lock.withLock {
+            withContext(NonCancellable) {
+                val bookId = mediaLinkDao.findById(link.id)?.takeIf { it.filePath == link.filePath }?.metadataId ?: return@withContext
+                dao.save(link.id, book.info)
+                describe(bookId, directory.libraryId)
+            }
+        }
+    }
+
     /** Describe a book again after more was found out about it. */
     suspend fun refresh(bookId: MetadataId) {
         val libraryId = mediaLinkDao.findLibraryId(bookId, ContentAccess.All) ?: return

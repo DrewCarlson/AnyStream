@@ -310,22 +310,81 @@ class LibraryActivityStatusTest :
             files.forEach { dao.findItemSummary(it)!!.problems.size shouldBe 0 }
         }
 
+        test("work is started again as what it was") {
+            val folder = folder()
+            fs.getPath("/movies").createDirectory()
+            val dao = SqliteJobDao(db)
+            val id = RemoteId.parseOrThrow("wire:movie:1")
+            val title = TestLibrary(db).addMovie("title")
+            val replaces = JobPayload.Identify(id, replaces = true, filePath = "/movies/dune.mkv")
+            val payloads = mapOf(
+                JobPayload.Recheck to JobPayload.Recheck,
+                JobPayload.NfoMatch to JobPayload.NfoMatch,
+                JobPayload.ManualMatch(id) to JobPayload.ManualMatch(id),
+                JobPayload.Identify(id, force = true) to JobPayload.Identify(id, force = true),
+                // The show has to be loaded again.
+                replaces.copy(isReloaded = true) to replaces,
+                null to JobPayload.Recheck,
+            )
+            var now = 1L
+            for ((payload, expected) in payloads) {
+                for (isHeld in listOf(false, true)) {
+                    val file = folder.file("movies/$now")
+                    folder.links.updateMetadataIds(MediaLinkMetadataUpdate(file, title, title))
+                    val refresh = testNewJobRow(
+                        stage = Stage.REFRESH_METADATA,
+                        targetKind = TargetKind.METADATA,
+                        targetId = "wire:movie:$now",
+                        targetPath = "/metadata",
+                        nextAttemptAt = now,
+                        libraryId = folder.library,
+                        directoryId = folder.directory,
+                    )
+                    val parent = if (isHeld) dao.enqueue(refresh) else null
+                    val job = dao.enqueue(folder.row(Stage.IDENTIFY, file, parent = parent, at = now).copy(payload = payload?.encode()))
+                    dao.claim(if (isHeld) Stage.REFRESH_METADATA else Stage.IDENTIFY, "worker", now).shouldNotBeNull()
+                    dao.fail(parent ?: job, "loading", now, problem = loading(now + QUICK_WAIT + 1))
+                    dao.activeOperations().size shouldBe 0
+                    dao.findRetryPayloads(listOf(file))[file] shouldBe payload?.let { expected.encode() }
+
+                    now = dao
+                        .findItemSummary(file)!!
+                        .problems
+                        .single()
+                        .retryAt
+                        .shouldNotBeNull()
+                    ProviderRetries(db, SqliteJobDao(db)).tick(now)
+                    val retry = dao.claim(Stage.IDENTIFY, "worker", now).shouldNotBeNull().row
+                    retry.targetId shouldBe file.value
+                    retry.payload shouldBe expected.encode()
+                    dao.complete(retry.id, now)
+                    now++
+                }
+            }
+        }
+
         test("a choice of the user stays while its title is loading") {
             val folder = folder()
-            val file = folder.file("dune")
+            fs.getPath("/movies").createDirectory()
+            val file = folder.file("movies/dune")
             val dao = SqliteJobDao(db)
             val hour = 60 * 60_000L
             val payload = JobPayload.ManualMatch(RemoteId.parseOrThrow("wire:movie:1")).encode()
-            val job = dao.enqueue(folder.row(Stage.IDENTIFY, file, at = 1).copy(payload = payload))
-            for (hours in 0L..11L) {
-                dao.claim(Stage.IDENTIFY, "worker", 1 + hours * hour)!!.row.id shouldBe job
-                dao.fail(job, "loading", 1 + hours * hour, problem = loading(1 + (hours + 1) * hour))
+            dao.enqueue(folder.row(Stage.IDENTIFY, file, at = 1).copy(payload = payload))
+            var now = 1L
+            while (now < 12 * hour) {
+                val job = dao.claim(Stage.IDENTIFY, "worker", now).shouldNotBeNull().row
+                job.payload shouldBe payload
+                dao.fail(job.id, "loading", now, problem = loading(now + hour))
+                dao.activeOperations().size shouldBe 0
+                now = dao
+                    .findItemSummary(file)!!
+                    .problems
+                    .single()
+                    .retryAt
+                    .shouldNotBeNull()
+                ProviderRetries(db, dao).tick(now)
             }
-            dao.claim(Stage.IDENTIFY, "worker", 1 + 12 * hour).shouldNotBeNull()
-            dao.fail(job, "loading", 1 + 12 * hour, problem = loading(1 + 13 * hour))
-            val problem = dao.findItemSummary(file)!!.problems.single()
-            problem.code shouldBe ProblemCode.PROVIDER_UNAVAILABLE
-            problem.retryAt shouldBe null
         }
 
         test("a cancelled run isn't started again soon while a provider can't be reached") {
@@ -351,18 +410,19 @@ class LibraryActivityStatusTest :
             dao.claim(Stage.IDENTIFY, "worker", 26 * hour) shouldBe null
         }
 
-        test("a choice of the user isn't repeated later") {
+        test("another title of a file isn't looked for while a later stage has to run again") {
             val folder = folder()
-            val file = folder.file("dune")
             val dao = SqliteJobDao(db)
-            val payload = JobPayload.ManualMatch(RemoteId.parseOrThrow("wire:movie:1")).encode()
-            val job = dao.enqueue(folder.row(Stage.IDENTIFY, file).copy(payload = payload))
-            dao.fail(job, "down", 1, terminal = true, problem = JobProblem(ProblemCode.PROVIDER_UNAVAILABLE))
-            dao
-                .findItemSummary(file)!!
-                .problems
-                .single()
-                .retryAt shouldBe null
+            val choice = JobPayload.ManualMatch(RemoteId.parseOrThrow("wire:movie:1"))
+            val files = listOf(JobPayload.Recheck, choice).associateWith { payload ->
+                val file = folder.file("dune-${payload is JobPayload.Recheck}")
+                val identify = dao.enqueue(folder.row(Stage.IDENTIFY, file).copy(payload = payload.encode()))
+                dao.fail(identify, "down", 1, terminal = true, problem = JobProblem(ProblemCode.PROVIDER_UNAVAILABLE))
+                val analyze = dao.enqueue(folder.row(Stage.ANALYZE, file))
+                dao.fail(analyze, "probe", 1, terminal = true, problem = JobProblem(ProblemCode.PROBE_FAILED))
+                file
+            }
+            dao.findRetryPayloads(files.values) shouldBe mapOf(files.getValue(choice) to choice.encode())
         }
 
         test("a problem isn't solved while the file waits for its title") {

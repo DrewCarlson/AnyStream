@@ -25,6 +25,7 @@ import anystream.db.tables.references.MEDIA_LINK
 import anystream.db.tables.references.MEDIA_LINK_EPISODE
 import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.PLAYBACK_STATE
+import anystream.db.tables.references.SHOW_ORDER
 import anystream.db.tables.references.USER_LIST
 import anystream.db.tables.references.USER_LIST_ITEM
 import anystream.db.tables.references.USER_RATING
@@ -107,19 +108,23 @@ class ImportDao(
     /** By season and number of the default order, which other servers use. */
     suspend fun findEpisodes(showId: MetadataId): Map<Pair<Int, Int>, MetadataId> =
         db
-            .select(METADATA.REMOTE_ID, METADATA.PARENT_INDEX, METADATA.INDEX, METADATA.ID)
+            .select(METADATA.REMOTE_ID, METADATA.PARENT_INDEX, METADATA.INDEX, METADATA.ID, SHOW_ORDER.APPLIED_ORDER)
             .from(METADATA)
+            .leftJoin(SHOW_ORDER)
+            .on(SHOW_ORDER.METADATA_ID.eq(METADATA.ROOT_ID))
             .where(
                 METADATA.ROOT_ID.eq(showId),
                 METADATA.MEDIA_TYPE.eq(MediaType.TV_EPISODE),
                 METADATA.PARENT_INDEX.isNotNull,
                 METADATA.INDEX.isNotNull,
-            ).fetchAsync()
+            )
+            // The last one stays, which shouldn't be an episode that only a file tells.
+            .orderBy(METADATA.REMOTE_ID.isNotNull)
+            .fetchAsync()
             .await()
-            .associate { (remoteId, season, number, id) ->
-                val (defaultSeason, defaultNumber) = findDefaultNumber(remoteId, season, number)!!
-                (defaultSeason to defaultNumber) to id!!
-            }
+            .mapNotNull { (remoteId, season, number, id, order) ->
+                findDefaultNumber(remoteId, season, number, order)?.let { (it.season to it.episode) to id!! }
+            }.toMap()
 
     suspend fun findFiles(): List<ImportableFile> =
         db

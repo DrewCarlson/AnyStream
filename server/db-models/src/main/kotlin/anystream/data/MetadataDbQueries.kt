@@ -295,7 +295,8 @@ class MetadataDbQueries(
         includePlaybackStateForUser: UserId? = null,
     ): SeasonResponse? {
         val seasonRecord = metadataDao.find(seasonId, access)?.takeIf { it.mediaType == MediaType.TV_SEASON } ?: return null
-        val tvShowId = checkNotNull(seasonRecord.parentId)
+        // The season of an order that the show doesn't have now.
+        val tvShowId = seasonRecord.parentId ?: return null
         val tvShowRecord = metadataDao.findByIdAndType(tvShowId, MediaType.TV_SHOW) ?: return null
         val episodeRecords = metadataDao.findAllByParentIdAndType(seasonId, MediaType.TV_EPISODE)
         val mediaLinks = if (includeLinks) {

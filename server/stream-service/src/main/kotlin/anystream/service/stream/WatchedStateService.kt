@@ -85,7 +85,9 @@ class WatchedStateService(
                     listOf(bookId),
                     access,
                     userId = null,
-                ).isNotEmpty() -> audiobookDao.setFinished(userId, bookId, isFinished)
+                ).isNotEmpty() -> streamService.changeWatched(userId, listOf(bookId), isFinished) {
+                audiobookDao.setFinished(userId, bookId, isFinished)
+            }
 
             else -> return false
         }

@@ -153,9 +153,19 @@ class StreamServiceQueriesJooq(
     override suspend fun fetchRelatedFiles(
         mediaLink: MediaLink,
         access: ContentAccess,
-    ): List<MediaLink> {
-        mediaLink.metadataId?.let { return mediaLinkDao.findByMetadataId(it, access) }
-        return mediaLink.rootMetadataId?.let { mediaLinkDao.findExtras(it, access) }.orEmpty()
+    ): List<MediaLink> = fetchAllRelatedFiles(listOf(mediaLink), access).getValue(mediaLink.id)
+
+    override suspend fun fetchAllRelatedFiles(
+        mediaLinks: List<MediaLink>,
+        access: ContentAccess,
+    ): Map<MediaLinkId, List<MediaLink>> {
+        val titleIds = mediaLinks.mapNotNull { it.metadataId }.distinct()
+        val rootIds = mediaLinks.filter { it.metadataId == null }.mapNotNull { it.rootMetadataId }.distinct()
+        val files = mediaLinkDao.findByMetadataIds(titleIds, access).groupBy { it.metadataId }
+        val extras = if (rootIds.isEmpty()) emptyMap() else mediaLinkDao.findExtras(rootIds, access).groupBy { it.rootMetadataId }
+        return mediaLinks.associate { link ->
+            link.id to (if (link.metadataId != null) files[link.metadataId] else extras[link.rootMetadataId]).orEmpty()
+        }
     }
 
     override suspend fun fetchMediaLinksById(
@@ -166,12 +176,18 @@ class StreamServiceQueriesJooq(
     override suspend fun fetchDownloadedSubtitles(mediaLinkId: MediaLinkId): Map<SubtitleTrack, Path> =
         subtitleStore.findTracks(mediaLinkId)
 
+    override suspend fun fetchDownloadedSubtitles(mediaLinkIds: Collection<MediaLinkId>): Map<MediaLinkId, Map<SubtitleTrack, Path>> =
+        subtitleStore.findTracks(mediaLinkIds)
+
     override suspend fun fetchDetectedMarkers(
         mediaLinkId: MediaLinkId,
         fileVersion: String,
     ): List<MediaMarker> {
         return markerDao.findMarkers(mediaLinkId, fileVersion)
     }
+
+    override suspend fun fetchDetectedMarkers(fileVersions: Map<MediaLinkId, String>): Map<MediaLinkId, List<MediaMarker>> =
+        markerDao.findMarkers(fileVersions)
 
     override suspend fun fetchPreparedFiles(
         mediaLinkId: MediaLinkId,

@@ -473,6 +473,32 @@ class DownloadsPresenterTest :
             listOf(last).findAdjacentEpisodes(last.mediaLinkId) shouldBe AdjacentEpisodes()
         }
 
+        test("what was added to the server after a download is found too") {
+            fun known(
+                item: DownloadItem,
+                previous: String? = null,
+                next: String? = null,
+            ): DownloadItem {
+                val extras = StoredExtras(previousEpisode = previous?.let(::MediaLinkId), nextEpisode = next?.let(::MediaLinkId))
+                return item.copy(record = item.record.copy(extras = extras))
+            }
+            val added = listOf(
+                known(item(9), next = "1-11"),
+                known(item(10), previous = "1-9", next = "1-11"),
+                known(item(11), previous = "1-9"),
+            )
+            added.findAdjacentEpisodes(MediaLinkId("1-9")).next?.mediaLinkId shouldBe MediaLinkId("1-10")
+            added.findAdjacentEpisodes(MediaLinkId("1-11")).previous?.mediaLinkId shouldBe MediaLinkId("1-10")
+            // Without it the server still knew that nothing was missing.
+            (added - added[1]).findAdjacentEpisodes(MediaLinkId("1-9")).next?.mediaLinkId shouldBe MediaLinkId("1-11")
+
+            val finale = item(5)
+            val premiere = known(item(1, season = 2), previous = "1-5")
+            listOf(finale, premiere).findAdjacentEpisodes(finale.mediaLinkId).next?.mediaLinkId shouldBe premiere.mediaLinkId
+            val special = known(item(1, season = 0), next = "1-5")
+            listOf(finale, special).findAdjacentEpisodes(finale.mediaLinkId).previous?.mediaLinkId shouldBe special.mediaLinkId
+        }
+
         test("the player knows the title and only the episodes that follow without a gap") {
             val items = listOf(item(1, last = 2), item(3), item(5), item(1, season = 2), item(4, status = DownloadStatus.Running))
             items.findAdjacentEpisodes(MediaLinkId("1-3")) shouldBe

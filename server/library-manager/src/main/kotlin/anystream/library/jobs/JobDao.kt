@@ -181,6 +181,12 @@ interface JobDao {
         targetId: String,
     ): List<JobRow>
 
+    /** Whether files of the show [showId] that have an episode are being matched again, or are next. */
+    suspend fun isMatchingAgain(
+        showId: MetadataId,
+        now: Long,
+    ): Boolean = false
+
     /**
      * Fetch jobs whose `target_path` is, or descends from, [pathPrefix].
      * Optionally filter by [stage] and / or [states]. Used by Step 5's
@@ -250,6 +256,9 @@ interface JobDao {
     ): Map<ProblemCode, Int> = emptyMap()
 
     suspend fun findProblem(id: Long): ItemProblemRow? = null
+
+    /** What the IDENTIFY jobs of those [files] that wait for their provider have to do, so that a user can start them again. */
+    suspend fun findRetryPayloads(files: Collection<MediaLinkId>): Map<MediaLinkId, String> = emptyMap()
 
     /** Accepts a non-blocking problem, such as an uncertain match the user confirmed. */
     suspend fun dismissProblem(

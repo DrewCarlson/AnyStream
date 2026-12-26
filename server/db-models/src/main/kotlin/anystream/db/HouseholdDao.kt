@@ -37,7 +37,6 @@ import org.jooq.DSLContext
 import org.jooq.Record1
 import org.jooq.Select
 import org.jooq.impl.DSL.exists
-import org.jooq.impl.DSL.noCondition
 import org.jooq.impl.DSL.select
 import org.jooq.impl.DSL.selectOne
 import org.jooq.kotlin.coroutines.transactionCoroutine
@@ -104,7 +103,7 @@ class HouseholdDao(
         ownerId: UserId,
         account: User,
         ownerPinHash: String?,
-        accountPinHash: String?,
+        accountPinHash: String,
     ): AddAccountResult =
         db.transactionCoroutine { configuration ->
             val tx = configuration.dsl()
@@ -133,7 +132,7 @@ class HouseholdDao(
 
                 else -> {
                     if (ownerPinHash != null) tx.setMissingPin(ownerId, ownerPinHash)
-                    if (accountPinHash != null) tx.setMissingPin(current.id, accountPinHash)
+                    tx.setMissingPin(current.id, accountPinHash)
                     tx
                         .update(USER)
                         .set(USER.JOINED_HOUSEHOLD_ID, ownerId)
@@ -157,7 +156,10 @@ class HouseholdDao(
             .awaitFirstOrNull()
     }
 
-    /** Also ends the sessions of the account on devices where the owner signed in. Nothing else of it is deleted. */
+    /**
+     * Also ends the sessions of the account on devices where the owner signed in, and refuses those that are being created.
+     * Nothing else of it is deleted.
+     */
     suspend fun removeAccount(
         ownerId: UserId,
         accountId: UserId,
@@ -167,6 +169,7 @@ class HouseholdDao(
             val isRemoved = tx
                 .update(USER)
                 .setNull(USER.JOINED_HOUSEHOLD_ID)
+                .set(USER.LOGIN_VERSION, USER.LOGIN_VERSION.plus(1))
                 .where(USER.ID.eq(accountId), USER.JOINED_HOUSEHOLD_ID.eq(ownerId))
                 .awaitFirstOrNull() == 1
             if (isRemoved) tx.deleteFrom(SESSION).where(SESSION.USER_ID.eq(accountId), isStartedBy(ownerId)).awaitFirstOrNull()
@@ -206,14 +209,10 @@ class HouseholdDao(
     }
 
     /**
-     * @param isManager whether the user can do more than watch.
      * @return false when it stays: a user who shares their device needs it to get back to themself, and others in the
-     * household must not get to a manager without one.
+     * household must not get to an added account without one.
      */
-    suspend fun removePin(
-        userId: UserId,
-        isManager: Boolean,
-    ): Boolean {
+    suspend fun removePin(userId: UserId): Boolean {
         val member = USER.`as`("member")
         val hasProfiles =
             exists(selectOne().from(member).where(member.HOUSEHOLD_ID.eq(userId).or(member.JOINED_HOUSEHOLD_ID.eq(userId))))
@@ -221,7 +220,7 @@ class HouseholdDao(
             .update(USER)
             .setNull(USER.PIN_HASH)
             .set(USER.UPDATED_AT, Clock.System.now())
-            .where(USER.ID.eq(userId), if (isManager) USER.JOINED_HOUSEHOLD_ID.isNull else noCondition())
+            .where(USER.ID.eq(userId), USER.JOINED_HOUSEHOLD_ID.isNull)
             .andNot(hasProfiles)
             .awaitFirstOrNull() == 1
     }

@@ -18,19 +18,25 @@
 package anystream.db
 
 import anystream.db.tables.references.SHOW_ORDER
+import anystream.db.util.fetchCountAsync
 import anystream.di.ServerScope
+import anystream.models.Metadata
 import anystream.models.MetadataId
 import anystream.models.api.EpisodeOrderSource
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.reactive.awaitFirstOrNull
+import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
 import org.jooq.DSLContext
+import org.jooq.impl.DSL.value
+import org.jooq.impl.DSL.`when`
 
 private val json = Json { ignoreUnknownKeys = true }
 private val sourcesSerializer = ListSerializer(EpisodeOrderSource.serializer())
+private val placesSerializer = ListSerializer(EpisodePlace.serializer())
 
 /**
  * The ids of the orders that a show has for different things, null for the default one.
@@ -45,6 +51,14 @@ data class ShowOrder(
     val applied: String? = null,
     val files: String? = null,
     val isChosen: Boolean = false,
+)
+
+/** Where an order has the episode [remoteId]. Several episodes can share a place. */
+@Serializable
+data class EpisodePlace(
+    val season: Int,
+    val episode: Int,
+    val remoteId: String,
 )
 
 @SingleIn(ServerScope::class)
@@ -63,6 +77,23 @@ class ShowOrderDao(
             ?.let { (display, applied, files, isChosen) -> ShowOrder(display, applied, files, isChosen == true) }
             ?: ShowOrder()
 
+    /** What the [ShowOrder.files] order has, null while it is the default one. */
+    suspend fun findFilePlaces(showId: MetadataId): List<EpisodePlace>? =
+        db
+            .select(SHOW_ORDER.FILE_PLACES)
+            .from(SHOW_ORDER)
+            .where(SHOW_ORDER.METADATA_ID.eq(showId), SHOW_ORDER.FILE_ORDER.isNotNull)
+            .fetchAsync()
+            .await()
+            .firstOrNull()
+            ?.let { (places) -> places?.let { json.decodeFromString(placesSerializer, it) }.orEmpty() }
+
+    /** The number that other services and NFO files use for the [episode], null when nobody knows it. */
+    suspend fun findDefaultNumber(episode: Metadata): EpisodeNumber? {
+        val order = episode.rootId?.takeIf { episode.remoteId == null }?.let { find(it).applied }
+        return findDefaultNumber(episode.remoteId, episode.parentIndex, episode.index, order)
+    }
+
     /** What has to be shown with the seasons and episodes of the show. */
     suspend fun findSources(showId: MetadataId): List<EpisodeOrderSource> =
         db
@@ -76,43 +107,87 @@ class ShowOrderDao(
             ?.let { json.decodeFromString(sourcesSerializer, it) }
             .orEmpty()
 
-    /** Without the [ShowOrder.applied] one, which only changes together with the episodes. */
+    /**
+     * Without the [ShowOrder.applied] one, which only changes together with the episodes.
+     *
+     * @param places of the [ShowOrder.files] order, null when it stays the same.
+     */
     suspend fun save(
         showId: MetadataId,
         order: ShowOrder,
+        places: List<EpisodePlace>? = null,
     ) {
+        val text = places?.let { json.encodeToString(placesSerializer, it) }
+        val current = `when`(SHOW_ORDER.FILE_ORDER.eq(order.files), SHOW_ORDER.FILE_PLACES)
         db
             .insertInto(SHOW_ORDER)
             .set(SHOW_ORDER.METADATA_ID, showId)
             .set(SHOW_ORDER.DISPLAY_ORDER, order.display)
             .set(SHOW_ORDER.FILE_ORDER, order.files)
+            .set(SHOW_ORDER.FILE_PLACES, text)
             .set(SHOW_ORDER.IS_CHOSEN, order.isChosen)
             .onConflict(SHOW_ORDER.METADATA_ID)
             .doUpdate()
             .set(SHOW_ORDER.DISPLAY_ORDER, order.display)
             .set(SHOW_ORDER.FILE_ORDER, order.files)
+            .set(SHOW_ORDER.FILE_PLACES, if (text == null) current else value(text))
             .set(SHOW_ORDER.IS_CHOSEN, order.isChosen)
             .awaitFirstOrNull()
     }
 
-    /** What the files tell about their order. Returns false when an administrator chose one meanwhile. */
+    /** The provider can add episodes to the order that the files have. */
+    suspend fun saveFilePlaces(
+        showId: MetadataId,
+        order: String,
+        places: List<EpisodePlace>,
+    ) {
+        db
+            .update(SHOW_ORDER)
+            .set(SHOW_ORDER.FILE_PLACES, json.encodeToString(placesSerializer, places))
+            .where(SHOW_ORDER.METADATA_ID.eq(showId), SHOW_ORDER.FILE_ORDER.eq(order))
+            .awaitFirstOrNull()
+    }
+
+    /**
+     * What the files tell about their order, after which all of them have to be matched again. Returns false when an
+     * administrator chose one meanwhile.
+     */
     suspend fun saveFound(
         showId: MetadataId,
         display: String?,
         files: String?,
+        places: List<EpisodePlace>,
     ): Boolean {
+        val text = places.takeIf { files != null }?.let { json.encodeToString(placesSerializer, it) }
         db
             .insertInto(SHOW_ORDER)
             .set(SHOW_ORDER.METADATA_ID, showId)
             .set(SHOW_ORDER.DISPLAY_ORDER, display)
             .set(SHOW_ORDER.FILE_ORDER, files)
+            .set(SHOW_ORDER.FILE_PLACES, text)
+            .set(SHOW_ORDER.IS_REMATCH_DUE, true)
             .onConflict(SHOW_ORDER.METADATA_ID)
             .doUpdate()
             .set(SHOW_ORDER.DISPLAY_ORDER, display)
             .set(SHOW_ORDER.FILE_ORDER, files)
+            .set(SHOW_ORDER.FILE_PLACES, text)
+            .set(SHOW_ORDER.IS_REMATCH_DUE, true)
             .where(SHOW_ORDER.IS_CHOSEN.isFalse)
             .awaitFirstOrNull()
         return !find(showId).isChosen
+    }
+
+    /** Whether the files still have to be matched in the order that was found for them, see [finishRematch]. */
+    suspend fun isRematchDue(showId: MetadataId): Boolean =
+        db.fetchCountAsync(SHOW_ORDER, SHOW_ORDER.METADATA_ID.eq(showId), SHOW_ORDER.IS_REMATCH_DUE.isTrue) > 0
+
+    /** Has to be called when the jobs of all files are there. */
+    suspend fun finishRematch(showId: MetadataId) {
+        db
+            .update(SHOW_ORDER)
+            .set(SHOW_ORDER.IS_REMATCH_DUE, false)
+            .where(SHOW_ORDER.METADATA_ID.eq(showId))
+            .awaitFirstOrNull()
     }
 }
 

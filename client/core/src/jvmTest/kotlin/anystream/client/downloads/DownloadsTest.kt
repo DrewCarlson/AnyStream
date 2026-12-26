@@ -775,6 +775,23 @@ class DownloadsTest :
             downloads.start(MediaLinkId("other"), title)
         }
 
+        downloadsTest("pictures are loaded once the file is there, also when the server was still reading the subtitles") {
+            transfers.hasWifi = false
+            subtitleStatus = HttpStatusCode.Accepted
+            downloads.start(file, title)
+            eventually(5.seconds) { loaded shouldBe listOf("/subtitles/1") }
+            transfers.hasWifi = true
+            transfers.set(key(), TransferState(DownloadStatus.Complete, 1f, GIB))
+            awaitItems { it!!.single().status == DownloadStatus.Complete }
+            delay(100.milliseconds)
+            subtitleStatus = HttpStatusCode.OK
+            eventually(15.seconds) {
+                val item = downloads.items.value!!.single()
+                item.record.hasExtras(revision = null) shouldBe true
+            }
+            downloads.findArtworkUrl("poster", title.mediaId).shouldNotBeNull()
+        }
+
         downloadsTest("downloads and positions are still there after a restart") {
             download()
             subtitleStatus = HttpStatusCode.Accepted

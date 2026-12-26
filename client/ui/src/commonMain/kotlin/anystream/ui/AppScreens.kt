@@ -433,8 +433,10 @@ internal fun AppScreen(
         }
 
         is LibrariesScreenModel -> {
+            val music by musicPlayer.state.collectAsState()
             LibrariesScreen(
                 model = screenModel,
+                playingId = music?.book?.book?.id,
                 onOpen = appUiModel.navigate,
                 scrollToTopRequests = scrollToTopRequests,
                 modifier = Modifier
@@ -548,8 +550,10 @@ internal fun AppScreen(
         }
 
         is AudiobookLibraryScreenModel -> {
+            val music by musicPlayer.state.collectAsState()
             AudiobookLibraryScreen(
                 model = screenModel,
+                playingId = music?.book?.book?.id,
                 modifier = Modifier
                     .padding(topPadding)
                     .consumeWindowInsets(topPadding),
@@ -658,8 +662,10 @@ internal fun AppScreen(
         }
 
         is BookAuthorScreenModel -> {
+            val music by musicPlayer.state.collectAsState()
             BookAuthorScreen(
                 model = screenModel,
+                playingId = music?.book?.book?.id,
                 modifier = Modifier
                     .padding(topPadding)
                     .consumeWindowInsets(topPadding),

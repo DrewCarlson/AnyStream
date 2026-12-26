@@ -47,7 +47,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -203,7 +202,6 @@ internal fun MusicSheet(
     sheet.panel.SettleEffect()
     SheetBackHandler(sheet)
     HideKeyboardEffect(sheet)
-    DisposableEffect(sheet) { onDispose { sheet.reset() } }
     val scheme = MaterialTheme.colorScheme
     val playerScheme = remember(scheme, coverColors) {
         if (coverColors == CoverColors.Default) scheme else scheme.copy(primary = coverColors.accent, onPrimary = Color.Black)

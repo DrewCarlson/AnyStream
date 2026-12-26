@@ -64,9 +64,13 @@ class SubtitleStore(
     suspend fun find(mediaLinkId: MediaLinkId): List<DownloadedSubtitle> = dao.find(mediaLinkId)
 
     /** What players can choose, without subtitles whose files are gone. */
-    suspend fun findTracks(mediaLinkId: MediaLinkId): Map<SubtitleTrack, Path> {
-        val subtitles = dao.find(mediaLinkId).ifEmpty { return emptyMap() }
-        return withContext(IO) { subtitles.associate { it.toTrack() to it.file }.filterValues { it.exists() } }
+    suspend fun findTracks(mediaLinkId: MediaLinkId): Map<SubtitleTrack, Path> = findTracks(listOf(mediaLinkId))[mediaLinkId].orEmpty()
+
+    suspend fun findTracks(mediaLinkIds: Collection<MediaLinkId>): Map<MediaLinkId, Map<SubtitleTrack, Path>> {
+        val subtitles = dao.find(mediaLinkIds).ifEmpty { return emptyMap() }
+        return withContext(IO) {
+            subtitles.mapValues { (_, found) -> found.associate { it.toTrack() to it.file }.filterValues { it.exists() } }
+        }
     }
 
     fun findFile(subtitle: DownloadedSubtitle): Path = subtitle.file

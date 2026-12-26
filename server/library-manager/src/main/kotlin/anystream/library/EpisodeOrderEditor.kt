@@ -31,8 +31,9 @@ import anystream.library.jobs.JobPayload
 import anystream.library.jobs.JobTrigger
 import anystream.library.jobs.TargetKind
 import anystream.library.jobs.containing
+import anystream.library.jobs.encode
 import anystream.library.jobs.newJob
-import anystream.library.workers.withFiles
+import anystream.library.workers.places
 import anystream.metadata.core.CoreMetadataService
 import anystream.metadata.core.api.ProviderOrder
 import anystream.metadata.core.api.ProviderOrders
@@ -72,13 +73,22 @@ class EpisodeOrderEditor(
                 current = orders.idOf(stored.display),
                 fileOrder = orders.idOf(stored.files),
                 isChosen = stored.isChosen,
-                isUpdating = stored.display != stored.applied &&
-                    (stored.display == null || orders?.find(stored.display!!) != null) &&
-                    // Nothing is refreshed until the show has a file.
-                    mediaLinkDao.findByRootMetadataIds(listOf(show.id), ContentAccess.All).isNotEmpty(),
+                isUpdating = isMoving(show, stored, orders) || jobDao.isMatchingAgain(show.id, System.currentTimeMillis()),
                 sources = orders?.sources.orEmpty(),
             )
         }
+
+    /** Whether the episodes still have to be moved to the chosen order. */
+    private suspend fun isMoving(
+        show: Metadata,
+        stored: ShowOrder,
+        orders: ProviderOrders?,
+    ): Boolean {
+        val display = stored.display
+        return display != stored.applied && (display == null || orders?.find(display) != null) &&
+            // Nothing is refreshed until the show has a file.
+            mediaLinkDao.findByRootMetadataIds(listOf(show.id), ContentAccess.All).isNotEmpty()
+    }
 
     /** False when the [show] has no such order. Files only get other episodes when the [choice] says so. */
     suspend fun choose(
@@ -91,25 +101,25 @@ class EpisodeOrderEditor(
             if (order == null) return@map false
             val id = order.id.takeIf { it != DEFAULT_EPISODE_ORDER }
             val stored = showOrderDao.find(show.id)
-            showOrderDao.save(show.id, ShowOrder(display = id, files = if (choice.matchFiles) id else stored.files, isChosen = true))
+            showOrderDao.save(
+                showId = show.id,
+                order = ShowOrder(display = id, files = if (choice.matchFiles) id else stored.files, isChosen = true),
+                places = order.places.takeIf { choice.matchFiles },
+            )
             refresh(show, userId)
-            matchAgain(if (choice.matchFiles) findMatchedFiles(show) else emptyList(), show, userId)
+            matchAgain(if (choice.matchFiles) mediaLinkDao.findFilesToRenumber(show.id) else emptyList(), show, userId)
             true
         }
 
-    /** The [show] gets the order of its files again. */
+    /** The [show] gets the order of its files again, which is found while they are matched from the start. */
     suspend fun reset(
         show: Metadata,
         userId: UserId?,
-    ): WorkerOutcome<Unit> =
-        findOrders(show).map { orders ->
-            val stored = showOrderDao.find(show.id).copy(display = null, isChosen = false)
-            val files = stored.files?.let { orders?.find(it) }
-            showOrderDao.save(show.id, if (files == null) stored.copy(files = null) else stored.withFiles(files, orders!!))
-            refresh(show, userId)
-            // One of them is enough to compare all of them with the orders again.
-            matchAgain(findMatchedFiles(show).take(1), show, userId)
-        }
+    ) {
+        showOrderDao.save(show.id, ShowOrder())
+        refresh(show, userId)
+        matchAgain(mediaLinkDao.findFilesToRenumber(show.id), show, userId)
+    }
 
     private suspend fun findOrders(show: Metadata): WorkerOutcome<ProviderOrders?> {
         val remoteId = show.remoteId?.let(RemoteId::parse) ?: return WorkerOutcome.Success(null)
@@ -127,18 +137,14 @@ class EpisodeOrderEditor(
         )
     }
 
-    private suspend fun findMatchedFiles(show: Metadata): List<MediaLink> =
-        mediaLinkDao
-            .findByRootMetadataIds(listOf(show.id), ContentAccess.All)
-            .filter { it.metadataId != null && it.descriptor.isMediaFileLink() && it.chosenAt == null }
-
     /** Also looks for the episodes of the files that had none in the order before. */
     private suspend fun matchAgain(
         matched: List<MediaLink>,
         show: Metadata,
         userId: UserId?,
     ) {
-        val files = matched.associateWith { JobPayload.Renumber } + mediaLinkDao.findFilesMissingEpisode(show.id).associateWith { null }
+        val files =
+            matched.associateWith { JobPayload.Renumber.encode() } + mediaLinkDao.findFilesMissingEpisode(show.id).associateWith { null }
         if (files.isEmpty()) return
         val now = System.currentTimeMillis()
         val roots = libraryDao.fetchLibraryRootDirectories()

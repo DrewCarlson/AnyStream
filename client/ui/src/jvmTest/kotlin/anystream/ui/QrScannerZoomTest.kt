@@ -93,8 +93,18 @@ class QrScannerZoomTest :
 
         test("a code at the edge stays in the image") {
             val zoom = zoom()
-            zoom.advance(1.seconds, Rect(0.02f, 0.4f, 0.2f, 0.6f))
+            zoom.advance(5.seconds, Rect(0.02f, 0.4f, 0.2f, 0.6f))
             zoom.ratio shouldBe 1f
+        }
+
+        test("a code that is large enough isn't enlarged, and the search goes on after it is gone") {
+            val zoom = zoom()
+            zoom.advance(5.seconds, code(0.6f))
+            zoom.ratio shouldBe 1f
+            zoom.advance(2.seconds)
+            zoom.ratio shouldBe 1f
+            zoom.advance(500.milliseconds)
+            zoom.ratio shouldBe 2f
         }
 
         test("the search starts again without zoom after a code was lost") {

@@ -47,8 +47,10 @@ import anystream.ui.login.OutlineTextField
 import anystream.ui.settings.SettingsMessage
 import anystream.ui.settings.SettingsRow
 import anystream.ui.settings.SettingsScreen
+import anystream.ui.theme.Corners
 import anystream.ui.theme.Space
 import anystream.ui.util.arrowKeys
+import anystream.ui.util.focusShape
 import anystream.ui.util.keepsFocus
 import anystream.ui.util.takesFocus
 
@@ -69,16 +71,16 @@ internal fun AddProfileDialog(
                     label = "New profile",
                     description = "Has no password. You choose what it can see.",
                     isEnabled = true,
-                    modifier = Modifier.takesFocus().clickable(role = Role.Button) {
+                    modifier = Modifier.takesFocus().focusShape(Corners.medium).clickable(role = Role.Button) {
                         onDismiss()
                         onAdd()
                     },
                 ) {}
                 SettingsRow(
                     label = "Add existing account",
-                    description = "Keeps its own password, history and permissions.",
+                    description = "Keeps its own password and history. Can only watch on your devices.",
                     isEnabled = true,
-                    modifier = Modifier.clickable(role = Role.Button) {
+                    modifier = Modifier.focusShape(Corners.medium).clickable(role = Role.Button) {
                         onDismiss()
                         onAddAccount()
                     },
@@ -118,7 +120,7 @@ internal fun AddAccountScreen(
                 onChange = { password -> model.onDraftChange { it.copy(password = password) } },
             )
             if (model.needsPin) {
-                SettingsMessage("This account can do more than watch. Choose a PIN that others need to switch to it.")
+                SettingsMessage("Choose a PIN that others in the household need to switch to this account.")
                 AccountField(
                     label = "New PIN with $PIN_LENGTH_MIN to $PIN_LENGTH_MAX digits",
                     value = draft.pin,

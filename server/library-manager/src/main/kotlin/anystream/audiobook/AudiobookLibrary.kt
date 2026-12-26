@@ -78,6 +78,20 @@ class AudiobookLibrary(
         return AudiobookFileResult.Added(bookId)
     }
 
+    /** Read [link] again after an update of the server. It stays with its book, and nothing changes when it can't be read. */
+    suspend fun reread(link: MediaLink) {
+        val path = link.filePath?.let(fs::getPath) ?: return
+        val directory = libraryDao.fetchDirectory(link.directoryId) ?: return
+        val tags = reader.read(path, libraryDao.findFolderNames(path, directory)) ?: return
+        lock.withLock {
+            withContext(NonCancellable) {
+                val bookId = mediaLinkDao.findById(link.id)?.takeIf { it.filePath == link.filePath }?.metadataId ?: return@withContext
+                dao.save(AudiobookFile(link.id, path.toString(), tags))
+                update(bookId)
+            }
+        }
+    }
+
     /** Describe a book again after more was found out about it. */
     suspend fun refresh(bookId: MetadataId) =
         lock.withLock {

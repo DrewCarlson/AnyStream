@@ -390,12 +390,15 @@ looks for a better order:
   listed under [Files That Need Attention](#files-that-need-attention).
 - Files with absolute numbers, like `Show - 0123.mkv`, are matched by the absolute order, but the show keeps its seasons. The
   same applies to files that are all in one season while the show has several.
-- The show's other files are matched again after a switch. Files that you matched yourself are kept.
+- All of the show's other files are matched again after a switch, and what you watched moves with them. Files that you matched
+  yourself are kept.
+- Episodes that an order leaves out are in a season called *Other episodes* behind its last one. Files are only matched to them
+  by their titles.
 
 Users who can manage libraries can choose the order of a show themselves with **More > Change episode order** on its page, or go
 back to the automatic one. The entry is only there if the show has several orders. A chosen order never
 changes on its own. Only the seasons and numbers change: watched states, ratings, playlists, edited details, and artwork stay with
-their episodes. Your files keep their episodes too, unless you choose to match them again because their names use the new order.
+their episodes. Each order has its own seasons, whose edits and artwork are kept while the show has another one. Your files keep their episodes too, unless you choose to match them again because their names use the new order.
 
 [NFO files](#nfo-files) and [connected accounts](3-clients-and-mobile.md#connected-accounts) always use the numbers of the default order.
 
@@ -460,8 +463,8 @@ of them. Search finds books by title and author.
 
 Each user and profile has one position per book, so you can continue where you stopped on any device. Books you've
 started appear in "Continue watching" with everything else. A book is finished when less than a minute is left, or less
-than 5% of a short book. Use **Mark as finished** on the book's page to do this yourself. In the web client, **Mark as
-not started** in the book's menu resets it to the beginning.
+than 5% of a short book. Use **Mark as finished** on the book's page or in the menu of its card to do this yourself.
+**Mark as not started** resets it to the beginning. Neither is available for the book that's in the player.
 
 The player can skip back or forward by 30 seconds or a chapter, and plays at 0.5 to 3 times the normal speed. It
 remembers the speed for each book. The sleep timer pauses after a set time or at the end of the chapter. Like music,
@@ -497,7 +500,8 @@ page shows the others in its series.
 
 The server remembers each user's and profile's position on all devices. Books you've started appear on the home screen
 in "Continue reading" until you reach the last page or the end of the last chapter. You can also use **Mark as read**
-and **Mark as unread**. See [Reading](3-clients-and-mobile.md#reading) for more about the readers.
+and **Mark as unread** on the book's page or in the menu of its card. See [Reading](3-clients-and-mobile.md#reading) for
+more about the readers.
 
 ### NFO Files
 
@@ -707,8 +711,8 @@ To choose an episode for a single file, open the file. **Show single files** lis
 files that aren't ready because their processing was canceled.
 
 If the metadata provider can't be reached, the server tries again after 15 minutes, then less and less often for about a
-week. The list shows when the next attempt starts. A title that you chose yourself isn't tried again, so choose it again
-later.
+week. The list shows when the next attempt starts. If you chose the title yourself, the server keeps your choice for the
+next attempt.
 
 ## Problem Reports
 

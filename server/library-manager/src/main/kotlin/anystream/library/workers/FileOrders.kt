@@ -25,6 +25,7 @@ import anystream.db.isFromFile
 import anystream.metadata.core.CoreMetadataService
 import anystream.metadata.core.api.ProviderOrder
 import anystream.metadata.core.api.ProviderOrders
+import anystream.metadata.core.episodeTitleKey
 import anystream.models.MediaType
 import anystream.models.Metadata
 import anystream.models.MetadataId
@@ -39,34 +40,32 @@ import kotlin.time.Duration.Companion.seconds
  *
  * @property order What the show has for each of the files.
  * @property absolute The same only for the files with absolute numbers, when they have an order of their own.
+ * @property others Episodes that the order of the files doesn't have.
  * @property ofFiles Episodes that the provider doesn't have, but only the names of files.
  * @property waiting Why the episodes that aren't certain can't be told now.
- * @property waitsForAll Whether that includes all others.
- * @property hasChanged Whether the files turned out to be in another order than before.
  */
 internal class SolvedShow(
     val stored: ShowOrder,
     private val order: EpisodeOrder,
     private val absolute: Map<NamedEpisode, FoundEpisodes>,
+    private val others: Map<NamedEpisode, FoundEpisodes>,
     val ofFiles: Set<MetadataId>,
     val waiting: WorkerOutcome.Failure?,
-    private val waitsForAll: Boolean,
-    val hasChanged: Boolean,
 ) {
     val isShowContradicted: Boolean get() = waiting == null && order.isShowContradicted
 
-    operator fun get(file: NamedEpisode): FoundEpisodes? = absolute[file] ?: order[file]
+    operator fun get(file: NamedEpisode): FoundEpisodes? = absolute[file] ?: others[file] ?: order[file]
 
     /** Whether the provider can be asked again by now. */
     fun isOutdated(now: Long): Boolean = waiting != null && (waiting !is WorkerOutcome.Failure.NotReady || now >= waiting.retryAt)
 
     fun isAbsolute(file: NamedEpisode): Boolean = file in absolute
 
-    fun waitingFor(file: NamedEpisode): WorkerOutcome.Failure? = waiting?.takeIf { waitsForAll || get(file)?.isCertain != true }
+    fun waitingFor(file: NamedEpisode): WorkerOutcome.Failure? = waiting?.takeIf { get(file)?.isCertain != true }
 
     fun isConfirmed(file: NamedEpisode): Boolean = order.isConfirmed(file)
 
-    fun isForeign(file: NamedEpisode): Boolean = file !in absolute && order.isForeign(file)
+    fun isForeign(file: NamedEpisode): Boolean = file !in absolute && file !in others && order.isForeign(file)
 }
 
 /**
@@ -81,9 +80,15 @@ internal class FileOrders(
     private class Answer(
         val outcome: WorkerOutcome<ProviderOrders?>,
         val at: Long,
+        /** Of the show. A new one can have new episodes, which the orders have as well. */
+        val revision: Int?,
     ) {
-        fun isCurrent(now: Long): Boolean {
+        fun isCurrent(
+            now: Long,
+            revision: Int?,
+        ): Boolean {
             if (outcome is WorkerOutcome.Failure.NotReady) return now < outcome.retryAt
+            if (revision != this.revision) return false
             val maxAge = if (outcome is WorkerOutcome.Success) 10.minutes else 20.seconds
             return now - at < maxAge.inWholeMilliseconds
         }
@@ -91,7 +96,6 @@ internal class FileOrders(
 
     private val logger = LoggerFactory.getLogger(this::class.java)
 
-    /** Only used with the lock of [EpisodeOrders]. */
     private val answers = LinkedHashMap<MetadataId, Answer>()
 
     suspend fun solve(
@@ -114,25 +118,27 @@ internal class FileOrders(
             return orders
         }
 
+        // The show can be arranged differently, or still have to be moved to the order of the files.
+        val places = showOrderDao.findFilePlaces(show.id)
+        var numbered = if (places == null) episodes.inDefaultOrder() else episodes.inOrder(places)
         val fileOrder = stored.files
-        // The show can still have to be moved to it.
-        var numbered = when {
-            fileOrder == null -> episodes.inDefaultOrder()
-            fileOrder == stored.applied -> episodes
-            else -> loadOrders()?.find(fileOrder)?.let { episodes.inOrder(it) } ?: episodes.inDefaultOrder()
+        if (fileOrder != null && files.any { numbered.findEpisodes(it.episode) == null }) {
+            // The order can have got new episodes. The places stay when the provider doesn't have it anymore.
+            val current = loadOrders()?.find(fileOrder)?.places
+            if (current != null && current != places) {
+                showOrderDao.saveFilePlaces(show.id, fileOrder, current)
+                numbered = episodes.inOrder(current)
+            }
         }
-        val waitsForAll = failure != null
 
-        var hasChanged = false
-        if (!waitsForAll && !stored.isChosen && finder.hasMisfits(numbered)) {
+        if (!stored.isChosen && finder.hasMisfits(numbered)) {
             val better = (orders ?: loadOrders())?.let { finder.findBetter(it, stored.files, episodes) }
             if (better != null) {
                 val changed = stored.withFiles(better, orders!!)
-                if (showOrderDao.saveFound(show.id, changed.display, changed.files)) {
+                if (showOrderDao.saveFound(show.id, changed.display, changed.files, better.places)) {
                     logger.info("The files of {} are in the order {}", show.title, better.name)
                     order = changed
-                    numbered = episodes.inOrder(better)
-                    hasChanged = true
+                    numbered = episodes.inOrder(better.places)
                 }
             }
         }
@@ -140,18 +146,25 @@ internal class FileOrders(
         var solved = EpisodeOrder(files, numbered, titles, orders.findOtherTitles(episodes))
         val absolute = HashMap<NamedEpisode, FoundEpisodes>()
         val open = files.filter { it.episode.isAbsolute && solved[it]?.isCertain != true }
-        if (!waitsForAll && open.isNotEmpty() && numbered
-                .mapNotNull { it.parentIndex }
-                .filter { it > 0 }
-                .toSet()
-                .size > 1
-        ) {
+        val hasSeasons = numbered
+            .mapNotNull { it.parentIndex }
+            .filter { it > 0 }
+            .distinct()
+            .size > 1
+        if (open.isNotEmpty() && hasSeasons) {
             val wasLoaded = orders != null
-            val found = (orders ?: loadOrders())?.let { finder.findAbsolute(it, episodes) }
+            val found = (orders ?: loadOrders())?.let { finder.findAbsolute(it, episodes, numbered) }
             if (found != null) {
+                val seasons = numbered.groupBy({ it.id }, { it.parentIndex })
                 val inOneSeason = open.associateBy { it.copy(episode = it.episode.copy(seasonNumber = null)) }
-                val ordered = EpisodeOrder(inOneSeason.keys.toList(), episodes.inOrder(found), titles, orders.findOtherTitles(episodes))
-                inOneSeason.forEach { (name, file) -> ordered[name]?.let { absolute[file] = it } }
+                val regular = episodes.inOrder(found.places).filter { it.parentIndex != 0 }
+                val ordered = EpisodeOrder(inOneSeason.keys.toList(), regular, titles, orders.findOtherTitles(episodes))
+                inOneSeason.forEach { (name, file) ->
+                    val season = file.episode.seasonNumber
+                    val match = ordered[name] ?: return@forEach
+                    // The folder of a season doesn't have the episodes of others.
+                    if (season == null || match.episodes.all { season in seasons[it.id].orEmpty() }) absolute[file] = match
+                }
             }
             if (!wasLoaded && orders != null) solved = EpisodeOrder(files, numbered, titles, orders.findOtherTitles(episodes))
         }
@@ -159,12 +172,52 @@ internal class FileOrders(
             stored = order,
             order = solved,
             absolute = absolute,
+            others = if (order.files == null) emptyMap() else findOthers(files, episodes, numbered, solved),
             ofFiles = ofFiles.map { it.id }.toSet(),
             // Without other orders, files are matched as well as possible.
-            waiting = failure?.takeIf { waitsForAll || it is WorkerOutcome.Failure.NotReady },
-            waitsForAll = waitsForAll,
-            hasChanged = hasChanged,
+            waiting = failure?.takeIf { it is WorkerOutcome.Failure.NotReady },
         )
+    }
+
+    /**
+     * What the open [files] are among the [episodes] that aren't [numbered] in their order. Only a title is certain. A season that
+     * the order doesn't have yet is probably numbered like the default one.
+     */
+    private fun findOthers(
+        files: List<NamedEpisode>,
+        episodes: List<Metadata>,
+        numbered: List<Metadata>,
+        solved: EpisodeOrder,
+    ): Map<NamedEpisode, FoundEpisodes> {
+        val placed = numbered.map { it.id }.toSet()
+        val others = episodes.filter { it.id !in placed }.inDefaultOrder()
+        if (others.isEmpty()) return emptyMap()
+        val knownTitles = numbered.mapNotNull { episodeTitleKey(it.title) }.toSet()
+        val byTitle = others.groupBy { episodeTitleKey(it.title) }.filterKeys { it != null && it !in knownTitles }
+        val filesByTitle = files.groupBy { episodeTitleKey(it.title) }
+        val lastSeason = numbered.maxOfOrNull { it.parentIndex ?: 0 } ?: 0
+
+        fun findByTitle(file: NamedEpisode): FoundEpisodes? {
+            val title = episodeTitleKey(file.title)?.takeIf { it.isDistinctiveTitle() || solved.isConfirmed(file) } ?: return null
+            // A title of several numbers isn't the one of an episode.
+            if (filesByTitle.getValue(title).distinctBy { it.episode }.size > 1) return null
+            return byTitle[title]?.singleOrNull()?.let {
+                FoundEpisodes(listOf(it), isCertain = true, isByTitle = true, hasSameTitle = true)
+            }
+        }
+
+        fun findByNumber(file: NamedEpisode): FoundEpisodes? {
+            val season = file.episode.seasonNumber?.takeIf { it == 0 || it > lastSeason } ?: return null
+            return others
+                .takeIf { solved[file] == null && file.episode.episodeNumber != null }
+                ?.filter { it.parentIndex == season }
+                ?.findEpisodes(file.episode)
+                ?.copy(isCertain = false, canBeOutdated = true)
+        }
+        return files
+            .filter { solved[it]?.isCertain != true }
+            .mapNotNull { file -> (findByTitle(file) ?: findByNumber(file))?.let { file to it } }
+            .toMap()
     }
 
     /** They can be moved to another order meanwhile. */
@@ -179,13 +232,13 @@ internal class FileOrders(
     private suspend fun findOrders(show: Metadata): WorkerOutcome<ProviderOrders?> {
         val remoteId = show.remoteId?.let(RemoteId::parse) ?: return WorkerOutcome.Success(null)
         val now = System.currentTimeMillis()
-        answers.remove(show.id)?.takeIf { it.isCurrent(now) }?.let {
-            answers[show.id] = it
-            return it.outcome
-        }
+        synchronized(answers) { answers[show.id] }?.takeIf { it.isCurrent(now, show.metadataRevision) }?.let { return it.outcome }
         return core.findOrders(remoteId).also { outcome ->
-            answers[show.id] = Answer(outcome, System.currentTimeMillis())
-            if (answers.size > MAX_ANSWERS) answers.remove(answers.keys.first())
+            synchronized(answers) {
+                answers.remove(show.id)
+                answers[show.id] = Answer(outcome, System.currentTimeMillis(), show.metadataRevision)
+                if (answers.size > MAX_ANSWERS) answers.remove(answers.keys.first())
+            }
         }
     }
 

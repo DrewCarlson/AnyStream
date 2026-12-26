@@ -45,10 +45,15 @@ import anystream.ui.theme.Space
 import anystream.ui.util.screenMargin
 import anystream.ui.util.windowSize
 
-/** Everything of an author, to read and to listen to. */
+/**
+ * Everything of an author, to read and to listen to.
+ *
+ * @param playingId the audiobook in the player.
+ */
 @Composable
 internal fun BookAuthorScreen(
     model: BookAuthorScreenModel,
+    playingId: MetadataId?,
     onBookClick: (MetadataId) -> Unit,
     onAudiobookClick: (MetadataId) -> Unit,
     onBackClick: () -> Unit,
@@ -70,8 +75,14 @@ internal fun BookAuthorScreen(
         }
         if (author.audiobooks.isNotEmpty()) {
             item(key = "audiobooks") {
-                SectionRow("Audiobooks", author.audiobooks, key = { it.id.value }) {
-                    AudiobookCard(it, onAudiobookClick, width = windowSize.posterWidth, subtitle = it.seriesLabel, marks = model.marks)
+                SectionRow("Audiobooks", author.audiobooks, key = { it.id.value }) { book ->
+                    AudiobookCard(
+                        book = book,
+                        onClick = onAudiobookClick,
+                        width = windowSize.posterWidth,
+                        subtitle = book.seriesLabel,
+                        marks = model.marks.takeIf { book.id != playingId },
+                    )
                 }
             }
         }

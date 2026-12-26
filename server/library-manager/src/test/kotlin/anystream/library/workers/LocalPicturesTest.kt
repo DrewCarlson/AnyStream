@@ -145,4 +145,18 @@ class LocalPicturesTest :
             pictures.load(movie, "/movies/Alien/poster.jpg").shouldBeNull()
             pictures.load(movie, "").shouldBeNull()
         }
+
+        test("the pictures that were found are loaded without looking for them again, unless their file changes") {
+            titles.addMovie("alien", hasFile = false)
+            addFile("/movies/Alien/Alien.mkv", MetadataId("alien"))
+            draw("/movies/Alien/poster.jpg", "/movies/Alien/fanart.jpg")
+            val movie = metadataDao.find(MetadataId("alien")).shouldNotBeNull()
+            val (fanart, poster) = pictures.find(movie).map { it.image.remoteUrl.removePrefix(LOCAL_IMAGE_PREFIX) }
+            // Only a search notices this.
+            db.execute("DELETE FROM media_link")
+            pictures.load(movie, poster).shouldNotBeNull()
+            fs.getPath("/movies/Alien/poster.jpg").writeBytes(testPicture() + 0)
+            pictures.load(movie, poster).shouldBeNull()
+            pictures.load(movie, fanart).shouldBeNull()
+        }
     })

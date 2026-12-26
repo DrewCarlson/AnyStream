@@ -24,12 +24,14 @@ import anystream.models.api.ScrobbleService
 import anystream.models.api.ScrobbleTokenBody
 import anystream.service.scrobble.ScrobbleException
 import anystream.service.scrobble.Scrobbling
+import anystream.service.user.HouseholdService
 import anystream.util.DEVICE_ONLY
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
 import io.ktor.http.HttpStatusCode.Companion.BadRequest
+import io.ktor.http.HttpStatusCode.Companion.Forbidden
 import io.ktor.http.HttpStatusCode.Companion.NotFound
 import io.ktor.http.HttpStatusCode.Companion.OK
 import io.ktor.http.HttpStatusCode.Companion.UnprocessableEntity
@@ -55,24 +57,33 @@ import io.ktor.server.util.getOrFail
 @Inject
 class ScrobblingRoutes(
     private val scrobbling: Scrobbling,
+    private val householdService: HouseholdService,
 ) : RoutingController {
     override fun init(parent: Route) {
         parent.authenticate(DEVICE_ONLY) {
             route("/scrobbling") {
                 get { call.respond(scrobbling.findConnections(userId())) }
                 route("/{service}") {
-                    put { connect() }
+                    put { if (canConnect()) connect() }
                     delete { disconnect() }
-                    post("/login") { startLogin() }
+                    post("/login") { if (canConnect()) startLogin() }
                     post("/login/{id}") { checkLogin() }
                 }
             }
         }
     }
 
-    private fun RoutingContext.userId() = checkNotNull(call.principal<UserSession>()).userId
+    private fun RoutingContext.session() = checkNotNull(call.principal<UserSession>())
+
+    private fun RoutingContext.userId() = session().userId
 
     private fun RoutingContext.service() = ScrobbleService.entries.find { it.name == call.parameters["service"] }
+
+    /** Answers the request when not. */
+    private suspend fun RoutingContext.canConnect(): Boolean =
+        !householdService.isBorrowed(session()).also {
+            if (it) call.respond(Forbidden, "Sign in with your password to connect an account.")
+        }
 
     private suspend fun RoutingContext.connect() {
         val service = service() ?: return call.respond(NotFound)

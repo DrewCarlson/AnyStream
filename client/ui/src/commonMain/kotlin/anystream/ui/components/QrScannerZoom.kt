@@ -135,6 +135,9 @@ internal class QrScannerZoom(
             // Without a readable code there, the search starts again without zoom.
             searchStep = -1
             change(closer, isAnimated = true)
+        } else if (code != null) {
+            // It could leave the image, only the user can hold the phone in another way.
+            changedAt = timeSource.markNow()
         } else if (changedAt.elapsedNow() >= SEARCH_INTERVAL) {
             searchStep = (searchStep + 1) % SEARCH_ZOOMS.size
             change(SEARCH_ZOOMS[searchStep], isAnimated = true)

@@ -72,15 +72,15 @@ class MusicSettingsTest :
             server.bodies["/api/music/tracks/known/lyrics"] = { json.encodeToString(lyrics) }
             server.bodies["/api/music/tracks/silent/lyrics"] = { json.encodeToString(Lyrics()) }
             val music = server.client().music
-            present({ rememberLyrics(music, MediaLinkId("known")) }) { models ->
+            present({ rememberLyrics(music, MediaLinkId("known")) { null } }) { models ->
                 val state = models.awaitModel<LyricsState.Loaded>()
                 state.lyrics shouldBe lyrics
                 state.message shouldBe null
             }
-            present({ rememberLyrics(music, MediaLinkId("silent")) }) { models ->
+            present({ rememberLyrics(music, MediaLinkId("silent")) { null } }) { models ->
                 models.awaitModel<LyricsState.Loaded>().message shouldBe "This track has no lyrics."
             }
-            present({ rememberLyrics(music, MediaLinkId("broken")) }) { models -> models.awaitModel<LyricsState.Failed>() }
+            present({ rememberLyrics(music, MediaLinkId("broken")) { null } }) { models -> models.awaitModel<LyricsState.Failed>() }
             present({ rememberLyrics(music, MediaLinkId("broken")) { lyrics } }) { models ->
                 models.awaitModel<LyricsState.Loaded>().lyrics shouldBe lyrics
             }

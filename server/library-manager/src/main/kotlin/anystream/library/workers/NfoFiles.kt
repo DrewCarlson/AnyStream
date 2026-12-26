@@ -22,7 +22,7 @@ import anystream.commands.LibraryCommand
 import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
 import anystream.db.MetadataDao
-import anystream.db.defaultNumber
+import anystream.db.ShowOrderDao
 import anystream.di.ServerScope
 import anystream.library.CommandCoordinator
 import anystream.library.jobs.JobPayload
@@ -75,6 +75,7 @@ class NfoFiles(
     private val libraryDao: LibraryDao,
     private val mediaLinkDao: MediaLinkDao,
     private val metadataDao: MetadataDao,
+    private val showOrderDao: ShowOrderDao,
     private val nfoMetadata: NfoMetadata,
     private val exporter: NfoExporter,
     private val localArtwork: LocalArtwork,
@@ -190,6 +191,8 @@ class NfoFiles(
             val owner = localArtwork.findOwner(folder)?.let { metadataDao.find(it) } ?: return
             val isShow = owner.mediaType == MediaType.TV_SHOW
             val file = (if (isShow) showFile else seasonFile) ?: return
+            // The file is about a season of the default order.
+            if (!isShow && showOrderDao.find(owner.rootId ?: return).applied != null) return
             val current = nfoMetadata.findAll(listOf(owner.id))[owner.id]
             readTitle(file, current) { nfo, version ->
                 if (isShow && nfo.idsOf(NfoKind.SHOW).contradict(owner)) {
@@ -234,7 +237,7 @@ class NfoFiles(
                 if (entries.isEmpty()) return@readTitle
                 val ids = listOf(link.metadataId!!) + mediaLinkDao.findAdditionalEpisodeIds(link.id)
                 val titles = metadataDao.findAllByIds(ids).mapNotNull { episode ->
-                    val number = episode.defaultNumber
+                    val number = showOrderDao.findDefaultNumber(episode)
                     val entry = entries.firstOrNull { it.seasonNumber == number?.season && it.episodeNumber == number?.episode }
                         ?: entries.singleOrNull()?.takeIf { it.seasonNumber == null || it.episodeNumber == null }
                     entry?.let { episode to it.title }

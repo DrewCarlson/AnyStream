@@ -57,7 +57,9 @@ and users only see those that they have subscribed to, see `PodcastDao`.
   user can limit their own. Apps that are old enough to need it don't know profiles.
 - API keys see what their user can see, as `authenticate` accepts both. Use `authenticate(DEVICE_ONLY)` for routes that
   give or change access, and `authenticateChange` for a `GET` that changes something, which read only keys must not do.
-  Changing a setting of the server counts as access too, as some let TVs or a network in without a login.
+  Changing a setting of the server counts as access too, as some let TVs or a network in without a login. Whatever keeps
+  working without the session must also be refused when `HouseholdService.isBorrowed` is true, see
+  [household profiles](household-profiles.md).
 - `/api/calendar/{token}.ics` replaces the login with a secret in the address, as calendar apps can't send a header. It only
   returns upcoming episodes, with `findCurrentAccess` of its user at the time of the request.
 - Webhooks get the names of all titles, also of hidden ones. Only those who may configure the server can add them.

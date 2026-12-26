@@ -32,7 +32,7 @@ import anystream.presentation.books.BookMarks
 import anystream.ui.books.BookMarksSheet
 import anystream.ui.components.PosterCard
 
-/** @param marks null for a card without a menu. */
+/** @param marks null for a card without a menu, also for the book in the player, which would store its own position again. */
 @Composable
 internal fun AudiobookCard(
     book: Audiobook,

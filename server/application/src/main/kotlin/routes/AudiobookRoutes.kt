@@ -29,6 +29,7 @@ import anystream.models.api.AudiobooksResponse
 import anystream.models.api.MAX_AUDIOBOOK_SPEED
 import anystream.models.api.MIN_AUDIOBOOK_SPEED
 import anystream.service.podcast.Podcasts
+import anystream.service.stream.WatchedStateService
 import anystream.util.contentAccess
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
@@ -53,6 +54,7 @@ class AudiobookRoutes(
     private val userAccessDao: UserAccessDao,
     private val podcasts: Podcasts,
     private val podcastDao: PodcastDao,
+    private val watchedStateService: WatchedStateService,
 ) : RoutingController {
     override fun init(parent: Route) {
         parent.route("/audiobooks") {
@@ -95,7 +97,7 @@ class AudiobookRoutes(
             return call.respond(checkNotNull(podcastDao.findAsBook(userId, bookId, access)))
         }
         body.speed?.let { audiobookDao.saveSpeed(userId, bookId, it) }
-        body.isFinished?.let { audiobookDao.setFinished(userId, bookId, it) }
+        body.isFinished?.let { watchedStateService.setWatched(userId, bookId, access, it) }
         call.respond(checkNotNull(audiobookDao.find(bookId, access, userId)))
     }
 }

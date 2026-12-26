@@ -189,7 +189,7 @@ fun App(
     val isWatching = appUiModel.screen is VideoPlayerModel
     // It goes on while a book is open, where the tabs are hidden.
     val shownMusic = music.takeUnless { isWatching || appUiModel.screen is PairingScannerScreenModel }
-    val musicSheet = rememberMusicSheetState()
+    val musicSheet = rememberMusicSheetState(hasMusic = shownMusic != null)
     val hasMusicSheet = hasMusicSheet
     LaunchedEffect(isWatching) { if (isWatching) appGraph.musicPlayer.release() }
     val onTabClick = { tab: Routes ->
@@ -215,7 +215,7 @@ fun App(
             ) {
                 HandleBack(appUiModel, onScrollToTop = { scrollToTopRequests.tryEmit(Unit) })
                 val sheetMusic = shownMusic?.takeIf { hasMusicSheet }
-                // After a restart the player can be open before its music is back.
+                // The player can still be open for a moment.
                 val behindPlayer = if (sheetMusic == null) Modifier else Modifier.behindPlayer(musicSheet)
                 sheetMusic?.let {
                     PhonePlayer(client, musicSheet, appGraph.musicPlayer, it, appUiModel, Modifier.zIndex(2f).overRow())

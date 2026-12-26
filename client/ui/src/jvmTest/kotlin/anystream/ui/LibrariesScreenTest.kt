@@ -64,7 +64,7 @@ class LibrariesScreenTest :
     FunSpec({
         test("libraries come first, with the lists below them") {
             val opened = mutableListOf<Routes>()
-            ScreenFixture { LibrariesScreen(librariesModel, { opened += it }, emptyFlow()) }.use { screen ->
+            ScreenFixture { LibrariesScreen(librariesModel, null, { opened += it }, emptyFlow()) }.use { screen ->
                 screen.focused shouldBe "Movies"
                 screen.press(Key.DirectionCenter)
                 opened shouldBe listOf(Routes.Library(libraryModel.library.id))
@@ -80,7 +80,7 @@ class LibrariesScreenTest :
             var refreshes = 0
             val opened = mutableListOf<Routes>()
             val model = librariesModel.copy(libraries = null, hasFailed = true, onRefresh = { refreshes += 1 })
-            ScreenFixture { LibrariesScreen(model, { opened += it }, emptyFlow()) }.use { screen ->
+            ScreenFixture { LibrariesScreen(model, null, { opened += it }, emptyFlow()) }.use { screen ->
                 screen.focused shouldBe "Try again"
                 screen.press(Key.DirectionCenter)
                 refreshes shouldBe 1
@@ -93,7 +93,7 @@ class LibrariesScreenTest :
             val model = librariesModel.copy(onlyLibrary = libraryModel)
             ScreenFixture(
                 screens = mapOf(
-                    "library" to { LibrariesScreen(model, {}, emptyFlow()) },
+                    "library" to { LibrariesScreen(model, null, {}, emptyFlow()) },
                     "watchlist" to { WatchlistScreen(WatchlistScreenModel.Loaded(emptyList()), {}, {}, {}) },
                 ),
             ).use { screen ->
@@ -109,7 +109,7 @@ class LibrariesScreenTest :
             val opened = mutableListOf<Routes>()
             val requests = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
             val model = librariesModel.copy(onlyLibrary = libraryModel)
-            ScreenFixture { LibrariesScreen(model, { opened += it }, requests) }.use { screen ->
+            ScreenFixture { LibrariesScreen(model, null, { opened += it }, requests) }.use { screen ->
                 screen.focused shouldStartWith "Film 1"
                 screen.press(Key.DirectionDown, times = 6)
                 screen.names.none(::isFirstTitle) shouldBe true

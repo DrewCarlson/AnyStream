@@ -81,6 +81,15 @@ class ImportDaoTest :
             dao.findEpisodes(show) shouldBe mapOf((2 to 5) to MetadataId("show-s1e1"), (1 to 2) to MetadataId("show-s1e2"))
         }
 
+        test("episodes that only a file tells aren't found by a number of another order") {
+            val show = library.addShow("show", mapOf(1 to 3))
+            db.execute("UPDATE metadata SET remote_id = 'wire:tv:1-1-2' WHERE id = 'show-s1e1'")
+            // The one of the provider is right when both have the number.
+            dao.findEpisodes(show) shouldBe mapOf((1 to 2) to MetadataId("show-s1e1"), (1 to 3) to MetadataId("show-s1e3"))
+            db.execute("INSERT INTO show_order (metadata_id, applied_order) VALUES ('show', 'dvd')")
+            dao.findEpisodes(show) shouldBe mapOf((1 to 2) to MetadataId("show-s1e1"))
+        }
+
         test("the newest time that something was watched stays") {
             val user = library.addUser("user")
             val (older, newer, unknown) = listOf("older", "newer", "unknown").map { library.addMovie(it) }

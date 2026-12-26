@@ -23,6 +23,7 @@ import anystream.client.api.PlaylistsApiClient
 import anystream.client.downloads.DownloadItem
 import anystream.client.downloads.DownloadStatus
 import anystream.client.downloads.DownloadTitle
+import anystream.client.downloads.StoredExtras
 import anystream.models.Episode
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
@@ -131,19 +132,31 @@ fun List<DownloadItem>.findAdjacentEpisodes(mediaLinkId: MediaLinkId): AdjacentE
     }
     return AdjacentEpisodes(
         previous = episodes
-            .findFile(record.extras.previousEpisode) { it.isBefore(current) }
+            .findFile(record.extras.previousEpisode, { it.nextEpisode == mediaLinkId }) { it.isBefore(current) }
             ?.let { (episode, item) -> PlayNext(item.mediaLinkId, episode.label) },
         next = episodes
-            .findFile(record.extras.nextEpisode) { current.isBefore(it) }
+            .findFile(record.extras.nextEpisode, { it.previousEpisode == mediaLinkId }) { current.isBefore(it) }
             ?.let { (episode, item) -> PlayNext(item.mediaLinkId, episode.label, card = item.toCard(episode)) },
     )
 }
 
-/** @param id as the server knew it, which can also be in another season. */
+/**
+ * What the server knew about the files can be older than some of them, so an episode without a gap comes first.
+ *
+ * @param id as the server knew it, which can also be in another season.
+ * @param leadsBack whether the server knew it for the other file, when that was downloaded later.
+ */
 private fun List<Pair<DownloadTitle.Episode, DownloadItem>>.findFile(
     id: MediaLinkId?,
+    leadsBack: (StoredExtras) -> Boolean,
     isAdjacent: (DownloadTitle.Episode) -> Boolean,
-) = find { (_, item) -> item.mediaLinkId == id } ?: find { (episode) -> isAdjacent(episode) }
+): Pair<DownloadTitle.Episode, DownloadItem>? {
+    val known = find { (_, item) -> item.mediaLinkId == id }
+    return known?.takeIf { (episode) -> isAdjacent(episode) }
+        ?: find { (episode) -> isAdjacent(episode) }
+        ?: known
+        ?: find { (_, item) -> leadsBack(item.record.extras) }
+}
 
 private fun DownloadItem.toCard(episode: DownloadTitle.Episode): MediaCardModel {
     val runtime = record.info.runtime

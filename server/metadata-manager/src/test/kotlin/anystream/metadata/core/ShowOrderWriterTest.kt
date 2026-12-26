@@ -126,7 +126,7 @@ class ShowOrderWriterTest :
             episodes(showId).associate { it.remoteId!!.removePrefix("wire:tv:1-") to "${it.parentIndex}x${it.index}" }
 
         suspend fun seasons(showId: MetadataId): Map<Int?, Metadata> =
-            metadataDao.findAllByRootIdAndType(showId, MediaType.TV_SEASON).associateBy { it.index }
+            metadataDao.findAllByParentIdAndType(showId, MediaType.TV_SEASON).associateBy { it.index }
 
         suspend fun choose(
             showId: MetadataId,
@@ -168,6 +168,48 @@ class ShowOrderWriterTest :
             metadataDao.find(first)?.title shouldBe "Mine"
             orderDao.find(show).applied.shouldBeNull()
             orderDao.findSources(show).shouldBeEmpty()
+        }
+
+        test("each order keeps its own seasons with their edits") {
+            val show = import()
+            val editor = MetadataEditor(db, MetadataWriter(db, RefreshCadence(DatabaseSettingsLookup(db))))
+            val default = seasons(show)
+            editor.edit(default.getValue(2), mapOf(MediaField.TITLE to "Mine")) shouldBe EditResult.Changed
+            choose(show, "dvd")
+            import()
+            val dvd = seasons(show)
+            dvd.values.map { it.title } shouldBe listOf("dvd 1", "dvd 2", "dvd 3")
+            dvd.values.none { season -> season.id in default.values.map { it.id } } shouldBe true
+            editor.edit(dvd.getValue(3), mapOf(MediaField.TITLE to "Last")) shouldBe EditResult.Changed
+
+            choose(show, null)
+            import()
+            seasons(show).run {
+                mapValues { it.value.id } shouldBe default.mapValues { it.value.id }
+                values.map { it.title } shouldBe listOf("Default 1", "Mine")
+            }
+            episodes(show).forEach { it.parentId shouldBe default.getValue(it.parentIndex).id }
+            choose(show, "dvd")
+            import()
+            seasons(show).values.map { it.title } shouldBe listOf("dvd 1", "dvd 2", "Last")
+            seasons(show).mapValues { it.value.id } shouldBe dvd.mapValues { it.value.id }
+        }
+
+        test("a season with an episode of a file stays when the next order doesn't have it") {
+            val show = import()
+            choose(show, "dvd")
+            import()
+            val own = metadataDao.findOrAddEpisodeOfFile(metadataDao.find(show)!!, season = 3, number = 7, title = "Own")
+            choose(show, null)
+            import()
+            seasons(show).getValue(3).id shouldBe own.parentId
+            choose(show, "dvd")
+            import()
+            seasons(show).getValue(3).run {
+                id shouldBe own.parentId
+                remoteId shouldBe "wire:tv:1-3"
+            }
+            seasons(show).keys shouldBe setOf(1, 2, 3)
         }
 
         test("episodes stay where they are while the provider doesn't have the order") {

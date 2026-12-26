@@ -142,6 +142,7 @@
   border: 0; border-radius: var(--as-radius-small); background: none; color: #f4f4f5; text-align: start; text-decoration: none;
   &:hover { background: #ffffff14; }
   &:focus-visible { outline: 2px solid var(--as-color-focus); outline-offset: -2px; }
+  &[aria-disabled="true"] { opacity: .5; cursor: default; }
 }
 .as-dialog {
   max-width: 480px; margin: auto; padding: 0; color: #f4f4f5;
@@ -153,6 +154,8 @@
   h3 { font-size: 16px; font-weight: 600; margin: var(--as-space-24) 0 var(--as-space-8); }
   p { font-size: var(--as-text-item); line-height: 1.5; }
 }
+// Stays in sight above content that scrolls.
+.as-dialog-content .as-dialog-status { position: sticky; top: calc(-1 * var(--as-space-24)); z-index: 1; margin: 0; padding: var(--as-space-8) 0; background: var(--as-surface-solid); }
 .as-dialog-error { margin: var(--as-space-16) 0 0; color: var(--as-color-danger); }
 .as-rating-stars { display: flex;
   button { flex: 1; min-width: 0; height: 48px; padding: 0; border: 0; background: none; color: #ffffff38; font-size: 22px; border-radius: 6px; }

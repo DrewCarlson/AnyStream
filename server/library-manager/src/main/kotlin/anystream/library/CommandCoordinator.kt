@@ -96,7 +96,8 @@ class CommandCoordinator(
 
             val outcome = policyResolver.resolve(command, target, path, stage)
             val now = System.currentTimeMillis()
-            val payload = payloadFor(command, isCurrent)
+            val file = (command as? LibraryCommand.IdentifyTarget)?.target as? LibraryTarget.MediaLink
+            val payload = file?.let { jobDao.findRetryPayloads(listOf(it.id))[it.id] } ?: payloadFor(command, isCurrent)
             val priority = priorityFor(command, trigger)
 
             when (outcome) {

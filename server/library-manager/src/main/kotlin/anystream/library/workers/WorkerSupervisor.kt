@@ -17,6 +17,7 @@
  */
 package anystream.library.workers
 
+import anystream.books.BookTagsUpdate
 import anystream.db.tables.references.SETTING
 import anystream.di.ServerScope
 import anystream.library.jobs.ClaimedJob
@@ -57,6 +58,7 @@ class WorkerSupervisor(
     private val workers: Set<Worker>,
     private val db: DSLContext,
     private val scope: CoroutineScope,
+    private val bookTags: BookTagsUpdate,
 ) {
     private val logger = LoggerFactory.getLogger(this::class.java)
     private val lock = Mutex()
@@ -101,6 +103,7 @@ class WorkerSupervisor(
             logger.info("WorkerSupervisor started ${launched.size} loops")
             launched += scope.launch(Dispatchers.IO) { ProviderRetries(db, jobDao).run() }
             launched += scope.launch(Dispatchers.IO) { MatchingUpdate(db, jobDao).run() }
+            launched += scope.launch(Dispatchers.IO) { bookTags.run() }
         }
 
     /** Cancel all launched loops and wait a moment for them to end. Safe to call repeatedly. */

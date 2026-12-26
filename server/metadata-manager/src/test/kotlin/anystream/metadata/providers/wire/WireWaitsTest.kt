@@ -115,6 +115,16 @@ class WireWaitsTest :
             }
         }
 
+        test("nothing else waits for what titles can do without") {
+            val waits = createWaits()
+            repeat(10) { number ->
+                shouldThrow<WireWaitingException> {
+                    waits.ask("orders/$number", isOptional = true) { throw IOException("No connection") }
+                }
+            }
+            waits.ask("show/1") { "Show" } shouldBe "Show"
+        }
+
         test("files of one title send one request, also when they ask together") {
             coroutineScope {
                 val waits = createWaits()

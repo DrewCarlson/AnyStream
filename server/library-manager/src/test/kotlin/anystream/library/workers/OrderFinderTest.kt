@@ -128,6 +128,9 @@ class OrderFinderTest :
             find(files, halves, halves.copy(id = "copy")) shouldBe "halves"
             // Nothing tells which one it is.
             find(files, halves, reversed).shouldBeNull()
+            // Episodes of another version, which the show doesn't have.
+            val version = order("version", EpisodeOrderKind.OTHER, (1..6).toList(), listOf(null, null, null) + (10..12))
+            find(files, version, halves) shouldBe "halves"
             // It has only one of the seasons.
             find(files + file(3, 1), halves).shouldBeNull()
         }
@@ -171,7 +174,8 @@ class OrderFinderTest :
             fun findAbsolute(
                 files: List<NamedEpisode>,
                 vararg others: ProviderOrder,
-            ) = OrderFinder(files, emptyList()).findAbsolute(ProviderOrders(default, others.toList()), episodes)
+                numbered: List<Metadata> = episodes,
+            ) = OrderFinder(files, emptyList()).findAbsolute(ProviderOrders(default, others.toList()), episodes, numbered)
 
             findAbsolute(listOf(file(null, 5)), halves).shouldBeNull()
             findAbsolute(listOf(file(null, 5)), halves, absolute)?.id shouldBe "absolute"
@@ -185,6 +189,34 @@ class OrderFinderTest :
             findAbsolute(listOf(file(null, 8)), seasons)?.episodes?.map { it.seasonNumber }?.toSet() shouldBe setOf(1)
             // They start again.
             findAbsolute(listOf(file(null, 2)), halves.copy(kind = EpisodeOrderKind.ABSOLUTE)).shouldBeNull()
+        }
+
+        test("only the absolute numbers that orders disagree about stay open") {
+            val absolute = order("absolute", EpisodeOrderKind.ABSOLUTE, (1..40).toList())
+            val swapped = order("swapped", EpisodeOrderKind.ABSOLUTE, listOf(1, 3, 2) + (4..40))
+            val files = (1..4).map { file(null, it) }
+            val found = OrderFinder(files, emptyList()).findAbsolute(ProviderOrders(default, listOf(absolute, swapped)), episodes, episodes)
+            found?.episodes?.map { it.episodeNumber } shouldBe listOf(1) + (4..40)
+        }
+
+        test("absolute numbers in the folder of a season only speak for an order with its episodes") {
+            fun inSeason(
+                season: Int,
+                number: Int,
+            ) = file(
+                null,
+                number,
+            ).copy(path = "/tv/Show/Season $season/Show - $number.mkv", episode = EpisodeFile(season, absoluteNumber = number))
+            val absolute = order("absolute", EpisodeOrderKind.ABSOLUTE, (1..12).toList())
+            val shown = episodes.inOrder(halves.places)
+
+            fun findAbsolute(vararg files: NamedEpisode) =
+                OrderFinder(files.toList(), emptyList()).findAbsolute(ProviderOrders(default, listOf(absolute)), episodes, shown)?.id
+            findAbsolute(inSeason(2, 8)) shouldBe "absolute"
+            // It is in the second one.
+            findAbsolute(inSeason(1, 8)).shouldBeNull()
+            // The numbers of the season start again.
+            findAbsolute(inSeason(2, 3)).shouldBeNull()
         }
 
         test("one giant season isn't shown instead of several") {

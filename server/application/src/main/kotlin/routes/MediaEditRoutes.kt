@@ -18,7 +18,6 @@
 package anystream.routes
 
 import anystream.commands.WorkerOutcome
-import anystream.commands.map
 import anystream.db.MediaLinkDao
 import anystream.db.MetadataDao
 import anystream.db.MusicDao
@@ -160,19 +159,16 @@ class MediaEditRoutes(
     private suspend fun RoutingContext.chooseEpisodeOrder() {
         val show = findShow() ?: return
         val choice = runCatching { call.receive<ChooseEpisodeOrderBody>() }.getOrNull() ?: return call.respond(UnprocessableEntity)
-        changeEpisodeOrder { episodeOrderEditor.choose(show, choice, currentUserId()) }
+        when (val result = withContext(NonCancellable) { episodeOrderEditor.choose(show, choice, currentUserId()) }) {
+            is WorkerOutcome.Success -> call.respond(if (result.value) NoContent else UnprocessableEntity)
+            is WorkerOutcome.Failure -> respondProviderFailure(result)
+        }
     }
 
     private suspend fun RoutingContext.resetEpisodeOrder() {
         val show = findShow() ?: return
-        changeEpisodeOrder { episodeOrderEditor.reset(show, currentUserId()).map { true } }
-    }
-
-    private suspend fun RoutingContext.changeEpisodeOrder(change: suspend () -> WorkerOutcome<Boolean>) {
-        when (val result = withContext(NonCancellable) { change() }) {
-            is WorkerOutcome.Success -> call.respond(if (result.value) NoContent else UnprocessableEntity)
-            is WorkerOutcome.Failure -> respondProviderFailure(result)
-        }
+        withContext(NonCancellable) { episodeOrderEditor.reset(show, currentUserId()) }
+        call.respond(NoContent)
     }
 
     private suspend fun RoutingContext.findShow(): Metadata? = findTitle { it.mediaType == MediaType.TV_SHOW }

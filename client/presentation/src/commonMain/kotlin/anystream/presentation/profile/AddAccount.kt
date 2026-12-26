@@ -49,7 +49,7 @@ data class AddAccountModel(
     val draft: AccountDraft = AccountDraft(),
     /** The password was right, and the account has two-step login. */
     val needsCode: Boolean = false,
-    /** The password was right, and others may only switch to the account with a PIN. */
+    /** The password was right, and the account has no PIN yet. */
     val needsPin: Boolean = false,
     val error: String? = null,
     val isBusy: Boolean = false,

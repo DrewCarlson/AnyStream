@@ -163,19 +163,44 @@ class DownloadProvider(
         )
     }
 
-    /** Cheap enough for all files of a device, so it doesn't read them. */
     private suspend fun findRevision(
         mediaLink: MediaLink,
         version: String,
         access: ContentAccess,
-    ): String {
-        if (mediaLink.descriptor != Descriptor.VIDEO) return ""
-        val markers = queries.fetchDetectedMarkers(mediaLink.id, version).map {
-            "${it.type.name} ${it.start.inWholeMilliseconds}-${it.end.inWholeMilliseconds}"
+    ): String = findRevisions(listOf(mediaLink), mapOf(mediaLink.id to version), access).getValue(mediaLink.id)
+
+    /**
+     * Cheap enough for all files of a device, so it doesn't read them.
+     *
+     * @param versions of all [mediaLinks].
+     */
+    private suspend fun findRevisions(
+        mediaLinks: List<MediaLink>,
+        versions: Map<MediaLinkId, String>,
+        access: ContentAccess,
+    ): Map<MediaLinkId, String> {
+        val videos = mediaLinks.filter { it.descriptor == Descriptor.VIDEO }
+        val videoIds = videos.map { it.id }.toSet()
+        val markers = queries.fetchDetectedMarkers(versions.filterKeys { it in videoIds })
+        val files = queries.fetchAllRelatedFiles(videos, access)
+        val downloaded = queries.fetchDownloadedSubtitles(videoIds)
+        return mediaLinks.map { it.id }.associateWith { id ->
+            if (id in videoIds) {
+                createRevision(markers[id].orEmpty(), files[id].orEmpty(), downloaded[id].orEmpty().keys)
+            } else {
+                ""
+            }
         }
-        val subtitles = queries.fetchRelatedFiles(mediaLink, access).filter { it.descriptor == Descriptor.SUBTITLE }.map { it.id.value } +
-            queries.fetchDownloadedSubtitles(mediaLink.id).keys.map { it.id }
-        return (markers.sorted() + subtitles.sorted())
+    }
+
+    private fun createRevision(
+        markers: List<MediaMarker>,
+        files: List<MediaLink>,
+        downloadedSubtitles: Set<SubtitleTrack>,
+    ): String {
+        val found = markers.map { "${it.type.name} ${it.start.inWholeMilliseconds}-${it.end.inWholeMilliseconds}" }
+        val subtitles = files.filter { it.descriptor == Descriptor.SUBTITLE }.map { it.id.value } + downloadedSubtitles.map { it.id }
+        return (found.sorted() + subtitles.sorted())
             .joinToString()
             .hashCode()
             .toUInt()
@@ -309,19 +334,22 @@ class DownloadProvider(
         val access = queries.fetchAccess(userId, permissions)
         val links = queries.fetchMediaLinksById(mediaLinkIds, access).associateBy { it.id }
         val positions = queries.fetchPlaybackStates(userId, mediaLinkIds).associateBy { it.mediaLinkId }
-        return withContext(IO) {
-            mediaLinkIds.map { id ->
-                val link = links[id]
-                val version = link?.filePath?.let { runCatching { fs.getPath(it).fileVersion() }.getOrNull() }
-                DownloadCheck(
-                    mediaLinkId = id,
-                    // Nothing tells the rating or library of a file that is gone.
-                    isAllowed = link != null || !access.isLimited,
-                    version = version,
-                    playbackState = positions[id].takeIf { link != null },
-                    extras = if (link == null || version == null) null else findRevision(link, version, access),
-                )
-            }
+        val versions = withContext(IO) {
+            links.values
+                .mapNotNull { link ->
+                    link.filePath?.let { path -> runCatching { link.id to fs.getPath(path).fileVersion() }.getOrNull() }
+                }.toMap()
+        }
+        val revisions = findRevisions(links.values.filter { it.id in versions }, versions, access)
+        return mediaLinkIds.map { id ->
+            DownloadCheck(
+                mediaLinkId = id,
+                // Nothing tells the rating or library of a file that is gone.
+                isAllowed = id in links || !access.isLimited,
+                version = versions[id],
+                playbackState = positions[id].takeIf { id in links },
+                extras = revisions[id],
+            )
         }
     }
 }

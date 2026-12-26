@@ -217,8 +217,11 @@ the other person enter their username and password, and their code if they use t
 them, not even by an administrator.
 
 - The account then appears under "Who's watching?" on devices where you signed in. It keeps its own password, history,
-  permissions, and limits. You can't change them.
-- If the account can do more than watch, it needs a PIN. Without one, you choose it in the same step.
+  and limits. You can't change them.
+- The account needs a PIN, which others enter to switch to it. If it doesn't have one, the other person chooses it in the
+  same step. They can change it at any time, but only remove it after leaving the household.
+- After switching to the account with its PIN, it can only watch, even if it belongs to an administrator. To manage the
+  server, create API keys or a calendar link, or connect Trakt, Last.fm, or ListenBrainz, sign in with its password.
 - On devices where the other person signs in, they only see their own profile.
 - An account can only be in one household, and can't have profiles of its own.
 - To end it, edit the account in your profiles and choose **Remove from household**. The other person can choose **Leave

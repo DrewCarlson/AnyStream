@@ -28,7 +28,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
 import anystream.client.api.SwitchProfileResult
-import anystream.models.Permission
 import anystream.models.api.Profile
 import anystream.presentation.core.Presenter
 import dev.zacsweers.metro.AppScope
@@ -153,7 +152,6 @@ class ProfilesScreenPresenter(
 
         val loaded = profiles
         val owner = loaded?.find { it.user.id == currentUserId && !it.user.isManaged && it.addedTo == null }
-        val canOnlyWatch = remember { client.user.userPermissions().all { it == Permission.ViewCollection } }
 
         fun setOwnPin(
             pin: String,
@@ -202,7 +200,7 @@ class ProfilesScreenPresenter(
                     profile = loaded?.find { it.user.id == id } ?: current.profile,
                     ownPin = current.ownPin,
                     isOwn = id != null && id == currentUserId,
-                    pinReason = current.profile?.let { pinReason(it, loaded.orEmpty().size, canOnlyWatch) },
+                    pinReason = current.profile?.let { pinReason(it, loaded.orEmpty().size) },
                     onChange = { loads += 1 },
                     onFailure = { message = it },
                     // Another one can be open when a change is finished.
@@ -264,7 +262,6 @@ class ProfilesScreenPresenter(
                 editor = editor,
                 onEdit = { editing = Editing(it) },
                 addAccount = addAccount,
-                canOnlyWatch = canOnlyWatch,
                 onAdd = { add { editing = Editing(profile = null, ownPin = it) } },
                 onAddAccount = { add { addingAccount = AddingAccount(it) } },
             )

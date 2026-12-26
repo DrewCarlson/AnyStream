@@ -113,6 +113,7 @@ fun testNfoFiles(
         libraryDao = LibraryDao(db),
         mediaLinkDao = MediaLinkDao(db),
         metadataDao = MetadataDao(db),
+        showOrderDao = ShowOrderDao(db),
         nfoMetadata = testNfoMetadata(db),
         exporter = testNfoExporter(db, fs),
         localArtwork = testLocalArtwork(db, fs),

@@ -179,15 +179,24 @@ class MarkerDao(
     suspend fun findMarkers(
         id: MediaLinkId,
         fileVersion: String,
-    ): List<MediaMarker> =
+    ): List<MediaMarker> = findMarkers(mapOf(id to fileVersion))[id].orEmpty()
+
+    /** By the ids of [fileVersions], without files that have none. */
+    suspend fun findMarkers(fileVersions: Map<MediaLinkId, String>): Map<MediaLinkId, List<MediaMarker>> =
         db
-            .select(DETECTED_MARKER.TYPE, DETECTED_MARKER.START_MS, DETECTED_MARKER.END_MS)
-            .from(DETECTED_MARKER)
+            .select(
+                DETECTED_MARKER.MEDIA_LINK_ID,
+                MARKER_SCAN.FILE_VERSION,
+                DETECTED_MARKER.TYPE,
+                DETECTED_MARKER.START_MS,
+                DETECTED_MARKER.END_MS,
+            ).from(DETECTED_MARKER)
             .join(MARKER_SCAN)
             .on(MARKER_SCAN.MEDIA_LINK_ID.eq(DETECTED_MARKER.MEDIA_LINK_ID))
-            .where(DETECTED_MARKER.MEDIA_LINK_ID.eq(id), MARKER_SCAN.FILE_VERSION.eq(fileVersion))
+            .where(DETECTED_MARKER.MEDIA_LINK_ID.`in`(fileVersions.keys))
             .orderBy(DETECTED_MARKER.START_MS)
             .fetchAsync()
             .await()
-            .map { (type, start, end) -> MediaMarker(type!!, start!!.milliseconds, end!!.milliseconds) }
+            .filter { (id, version) -> fileVersions[id] == version }
+            .groupBy({ it.value1()!! }) { (_, _, type, start, end) -> MediaMarker(type!!, start!!.milliseconds, end!!.milliseconds) }
 }

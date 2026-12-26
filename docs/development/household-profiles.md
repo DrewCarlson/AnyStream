@@ -9,8 +9,13 @@ permissions, limits, API keys and viewing time are its own, and nothing that bel
 `isMember` for everybody in a household, and `isInHousehold` for the user and the profiles they manage. When the household
 is deleted, the account only leaves it.
 
+A PIN only lets others watch as the account: its session gets no more permissions than a profile, because managing the
+server needs the password. Such a session is borrowed, see `HouseholdService.isBorrowed`. It can't create API keys, calendar
+links or connections to other services, which would still work after the account has left. Check this in every route that
+gives lasting access. It can't change the PIN, sign out other devices or take the account out of the household either. Leaving raises `login_version`, so that a switch at the same moment is refused.
+
 `POST /api/household/accounts` checks the password and code with `UserService.checkLogin`, so its attempts count like
-those of a login. An account that can do more than watch needs a PIN, which is asked before a code is used up.
+those of a login. Every account needs a PIN, which is asked before a code is used up.
 
 **Switching**
 

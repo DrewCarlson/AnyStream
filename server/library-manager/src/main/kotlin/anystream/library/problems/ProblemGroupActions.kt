@@ -30,6 +30,7 @@ import anystream.library.jobs.TargetKind
 import anystream.library.jobs.encode
 import anystream.models.DirectoryId
 import anystream.models.LibraryId
+import anystream.models.MediaLinkId
 import anystream.models.ProblemCode
 import anystream.models.RefreshDepth
 import anystream.models.RemoteId
@@ -110,7 +111,8 @@ class ProblemGroupActions(
                 now = now,
             )
         }
-        val fileRows = fileRows(folder, ofFiles.map { it.key }, payload = null, userId, now)
+        val payloads = jobDao.findRetryPayloads(ofFiles.map { it.key.id })
+        val fileRows = fileRows(folder, ofFiles.map { it.key }, userId, now) { payloads[it] }
         val skipped = jobDao.enqueueRun(fileRows + titleRows, ExistingWork.START, now)
         val skippedFiles = ofFiles.count { it.key.id.value in skipped } + ofTitles.count { it.key.titleId!!.value in skipped }
         return ProblemGroupResult(files = open.size - skippedFiles, skipped = skippedFiles)
@@ -134,7 +136,8 @@ class ProblemGroupActions(
             val files = queries.findFiles(folder, section, now).filter { includesAllFiles || it.problems.isNotEmpty() }
             val isSeason = (remoteId.extras as? RemoteIdExtras.TvShowExtras)?.seasonNumber != null
             if (isSeason && files.isNotEmpty() && !queries.isOneSeason(folder, files)) return@withLock null
-            val rows = fileRows(folder, files, JobPayload.ManualMatch(remoteId).encode(), userId, now)
+            val payload = JobPayload.ManualMatch(remoteId).encode()
+            val rows = fileRows(folder, files, userId, now) { payload }
             val skipped = jobDao.enqueueRun(rows, ExistingWork.REPLACE, now).size
             ProblemGroupResult(files = files.size - skipped, skipped = skipped)
         }
@@ -154,9 +157,9 @@ class ProblemGroupActions(
     private suspend fun fileRows(
         folder: ProblemFolder,
         files: List<ProblemFile>,
-        payload: String?,
         userId: UserId?,
         now: Long,
+        payloadOf: (MediaLinkId) -> String?,
     ): List<NewJobRow> {
         if (files.isEmpty()) return emptyList()
         val basePath = jobDao.lookupTargetPath(CommandTarget.Directory(folder.directory.id)) ?: return emptyList()
@@ -176,7 +179,7 @@ class ProblemGroupActions(
                 kind = TargetKind.MEDIA_LINK,
                 targetId = file.id.value,
                 path = "${pathOf(file.directoryId)}/${file.id.value}",
-                payload = payload,
+                payload = payloadOf(file.id),
                 userId = userId,
                 now = now,
             )

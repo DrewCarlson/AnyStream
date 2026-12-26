@@ -53,7 +53,7 @@ val LyricsState.message: String?
 fun rememberLyrics(
     music: MusicApiClient,
     mediaLinkId: MediaLinkId,
-    findStored: suspend (MediaLinkId) -> Lyrics? = { null },
+    findStored: suspend (MediaLinkId) -> Lyrics?,
 ): LyricsState {
     val currentFindStored by rememberUpdatedState(findStored)
     return key(mediaLinkId) {

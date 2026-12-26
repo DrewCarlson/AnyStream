@@ -65,15 +65,16 @@ to 5 minutes. The files have the problem `WAITING_FOR_DETAILS` meanwhile, which 
 doesn't change the result of the run. The job stays in its run for 10 minutes, then the run ends and
 `ProviderRetries` starts another one after half of the time that was waited so far, at least 15 minutes
 and at most 2 hours. After 12 hours the problem becomes `PROVIDER_UNAVAILABLE` with the daily attempts
-below. A title chosen by a user keeps its job for the whole 12 hours, as only the job knows the choice.
+below.
 
 A job with another error of the provider makes 3 quick attempts, then its run ends with
 `PROVIDER_UNAVAILABLE`. The `retry_at` of the problem holds the time of the next attempt, so it
 survives a restart: after 15 minutes, 1 hour, 6 hours, then daily for about a week.
 `ProviderRetries` starts what is due every minute. `first_at` is the time of the first failure,
 which these pauses depend on. It starts again when the code of the problem changes, or when the
-last automatic attempt is over. Titles chosen by a user aren't tried again, as only the finished
-job knew the choice. Cancelling a run postpones the attempts of its files by a day.
+last automatic attempt is over. The `payload` of the job is kept with the problem, so a recheck, a
+corrected episode, or a title chosen by a user is started again as what it was, also when a user
+tries the file again before. Cancelling a run postpones the attempts of its files by a day.
 
 Discovery has no percentage. After discovery, the UI reports processed files
 against discovered files. For scans and identification runs, background artwork

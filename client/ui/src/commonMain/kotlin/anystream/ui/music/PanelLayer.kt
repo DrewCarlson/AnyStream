@@ -259,7 +259,7 @@ private fun PlayerLyrics(
 ) {
     val progress = player.progress.collectAsState()
     LyricsView(
-        state = rememberLyrics(LocalAppGraph.current.client.music, state.queue.current.mediaLinkId),
+        state = rememberLyrics(LocalAppGraph.current.client.music, state.queue.current.mediaLinkId, player::findStoredLyrics),
         progress = { progress.value.position },
         onSeek = player::seekTo,
         modifier = Modifier.listWidth().fillMaxHeight().padding(horizontal = PLAYER_MARGIN),

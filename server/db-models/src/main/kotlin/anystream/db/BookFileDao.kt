@@ -48,6 +48,9 @@ import org.jooq.impl.DSL.notExists
 import org.jooq.kotlin.coroutines.transactionCoroutine
 import kotlin.time.Clock
 
+/** Has to be raised when more is read from the files, so that those of existing libraries are read again. */
+private const val READER_VERSION = 1
+
 private val infoJson = Json { ignoreUnknownKeys = true }
 
 /** What is known about a file, from its metadata or else from its name and folders. */
@@ -90,11 +93,24 @@ class BookFileDao(
             .insertInto(BOOK_LINK)
             .set(BOOK_LINK.MEDIA_LINK_ID, id)
             .set(BOOK_LINK.INFO, json)
+            .set(BOOK_LINK.READER_VERSION, READER_VERSION)
             .onConflict(BOOK_LINK.MEDIA_LINK_ID)
             .doUpdate()
             .set(BOOK_LINK.INFO, json)
+            .set(BOOK_LINK.READER_VERSION, READER_VERSION)
             .awaitFirstOrNull()
     }
+
+    /** The files that an older version of the server has read. */
+    suspend fun findOutdated(): List<MediaLinkId> =
+        db
+            .select(MEDIA_LINK.ID)
+            .from(BOOK_LINK)
+            .join(MEDIA_LINK)
+            .on(MEDIA_LINK.ID.eq(BOOK_LINK.MEDIA_LINK_ID))
+            .where(BOOK_LINK.READER_VERSION.lt(READER_VERSION), MEDIA_LINK.METADATA_ID.isNotNull, isPresent())
+            .orderBy(MEDIA_LINK.FILE_PATH)
+            .awaitInto()
 
     /** The files of a book and what they say about it, the best one to read first. */
     suspend fun findFiles(bookId: MetadataId): List<Pair<MediaLinkId, BookInfo>> =

@@ -79,11 +79,13 @@ internal class WireWaits(
      * Asks the [question], or waits for somebody else who does.
      *
      * @param ignoresPause for users who search, as they don't come back later.
+     * @param isOptional for what titles can do without, so that its errors never stop the others.
      * @throws WireWaitingException when there is no answer yet. Real errors are thrown as they are.
      */
     suspend fun <T> ask(
         key: String,
         ignoresPause: Boolean = false,
+        isOptional: Boolean = false,
         question: suspend () -> T,
     ): T {
         val wait = synchronized(waits) {
@@ -103,7 +105,7 @@ internal class WireWaits(
                     answered(key)
                     throw e
                 }
-                throw postpone(wait, e)
+                throw postpone(wait, e, isOptional)
             }
         }
     }
@@ -124,13 +126,18 @@ internal class WireWaits(
     private fun postpone(
         wait: Wait,
         e: Exception,
+        isOptional: Boolean,
     ): WireWaitingException =
         synchronized(waits) {
             val isLoading = e is WireNotReadyException
             val asked = e.askedDelay(now())
-            failures = if (isLoading) 0 else failures + 1
+            if (isLoading) {
+                failures = 0
+            } else if (!isOptional) {
+                failures++
+            }
             delay(wait, asked, isLoading)
-            if (e.isAboutService() || failures >= MAX_FAILURES) delay(service, asked, isLoading = false)
+            if (!isOptional && (e.isAboutService() || failures >= MAX_FAILURES)) delay(service, asked, isLoading = false)
             WireWaitingException(maxOf(wait.until, service.until), isLoading, e)
         }
 

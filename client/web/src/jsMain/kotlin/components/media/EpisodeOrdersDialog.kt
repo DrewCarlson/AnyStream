@@ -36,7 +36,13 @@ import org.jetbrains.compose.web.dom.Text
 @Composable
 internal fun EpisodeOrdersDialog(model: EpisodeOrdersModel) {
     Dialog("Episode order", model.onDismiss) {
-        P({ classes("as-media-muted") }) { Text("Choose how episodes are sorted into seasons.") }
+        // Screen readers only announce changes of its text. It stays in view with many orders.
+        P({
+            classes("as-media-muted", "as-dialog-status")
+            attr("role", "status")
+        }) {
+            Text(if (model.isUpdating) "Updating episodes…" else model.message ?: "Choose how episodes are sorted into seasons.")
+        }
         Div({ attr("aria-busy", model.isUpdating.toString()) }) {
             model.choices.forEach { choice ->
                 ChoiceButton(
@@ -51,15 +57,13 @@ internal fun EpisodeOrdersDialog(model: EpisodeOrdersModel) {
                 Hr({ classes("my-2") })
                 ChoiceButton(
                     "Match files again",
-                    "If your file names are numbered in this order",
+                    if (model.isMatched) "Your files use this order now" else "If your file names are numbered in this order",
                     "arrow-repeat",
-                    !model.isUpdating,
+                    !model.isUpdating && !model.isMatched,
                     onClick = it,
                 )
             }
         }
-        // Always there, as screen readers only announce changes of its text.
-        Div({ attr("role", "status") }) { Text(if (model.isUpdating) "Updating episodes…" else model.message.orEmpty()) }
         model.sources.forEach { source -> P({ classes("as-media-muted", "mt-3", "mb-0") }) { OrderSourceLink(source) } }
         Div({ classes("as-dialog-actions") }) {
             Button({
@@ -87,7 +91,7 @@ private fun ChoiceButton(
         isSelected?.let { attr("aria-pressed", it.toString()) }
         // It keeps the focus while the episodes are moved.
         if (!isEnabled) attr("aria-disabled", "true")
-        onClick { onClick() }
+        onClick { if (isEnabled) onClick() }
     }) {
         Span {
             Text(name)

@@ -279,13 +279,14 @@ class SqliteJobDao(
             for (file in filesOf(job)) {
                 touchedFiles += file
                 val problemTarget = problem.target ?: target
+                val payload = if (problem.isRetriedLater(job)) job.retryPayload() else null
                 // The job is over, ProviderRetries starts another one at this time.
                 val nextAt = retryAt ?: if (problem.isRetriedLater(job)) {
                     problem.laterRetry(since = runs.waitingSince(listOf(file), job.stage, problemTarget) ?: now, now)
                 } else {
                     null
                 }
-                runs.raiseProblem(file, job.stage, problemTarget, problem, nextAt, actor, now)
+                runs.raiseProblem(file, job.stage, problemTarget, problem, nextAt, actor, now, payload)
                 if (retryAt == null && job.targetKind == TargetKind.MEDIA_LINK && problem.code.blocking) {
                     val links = anystream.db.MediaLinkDao(tx)
                     // Renamed files can be played with their old title, or are identified again by the scan that found them.
@@ -300,7 +301,7 @@ class SqliteJobDao(
 
         /**
          * Tries [job] again when its provider wants to be asked. After [QUICK_WAIT] the run ends without it and
-         * [ProviderRetries] goes on, but a choice of the user would be lost then.
+         * [ProviderRetries] goes on.
          */
         suspend fun postpone(
             job: JobRow,
@@ -319,7 +320,7 @@ class SqliteJobDao(
                     end(job, problem.message.orEmpty(), problem.copy(code = ProblemCode.PROVIDER_UNAVAILABLE), now)
                 }
 
-                retryAt <= job.createdAt + QUICK_WAIT || job.isChoice || held.any { it.isChoice } -> {
+                retryAt <= job.createdAt + QUICK_WAIT -> {
                     // It can take as many attempts as it needs.
                     retry(job, problem, problem.message.orEmpty(), retryAt, (job.attemptCount - 1).coerceAtLeast(0), now)
                     held.forEach { failed(it, problem, retryAt, now) }
@@ -991,6 +992,26 @@ class SqliteJobDao(
         }
     }
 
+    override suspend fun isMatchingAgain(
+        showId: MetadataId,
+        now: Long,
+    ): Boolean =
+        db
+            .select(JOB.PAYLOAD)
+            .from(JOB)
+            .where(JOB.STAGE.eq(Stage.IDENTIFY.name), JOB.TARGET_KIND.eq(TargetKind.MEDIA_LINK.name))
+            .and(
+                JOB.STATE
+                    .eq(JobState.RUNNING.name)
+                    // Others wait until the provider is ready.
+                    .or(JOB.STATE.eq(JobState.PENDING.name).and(JOB.NEXT_ATTEMPT_AT.le(now))),
+            ).and(
+                JOB.TARGET_ID.`in`(
+                    select(MEDIA_LINK.ID.cast(String::class.java)).from(MEDIA_LINK).where(MEDIA_LINK.ROOT_METADATA_ID.eq(showId)),
+                ),
+            ).awaitInto<String?>()
+            .any { it.replacesTitle() }
+
     override suspend fun listByTarget(
         targetKind: String,
         targetId: String,
@@ -1309,6 +1330,26 @@ class SqliteJobDao(
             .where(MEDIA_LINK_PROBLEM.ID.eq(id.toInt()))
             .awaitFirstOrNull()
             ?.toProblemRow()
+
+    override suspend fun findRetryPayloads(files: Collection<MediaLinkId>): Map<MediaLinkId, String> =
+        files
+            .chunked(FILE_BATCH_SIZE)
+            .flatMap { batch ->
+                db
+                    .select(MEDIA_LINK_PROBLEM.MEDIA_LINK_ID, MEDIA_LINK_PROBLEM.STAGE, MEDIA_LINK_PROBLEM.CODE, MEDIA_LINK_PROBLEM.PAYLOAD)
+                    .from(MEDIA_LINK_PROBLEM)
+                    .where(MEDIA_LINK_PROBLEM.MEDIA_LINK_ID.`in`(batch))
+                    .fetchAsync()
+                    .await()
+            }.groupBy { (id) -> id!! }
+            .mapNotNull { (id, problems) ->
+                val payload = problems
+                    .firstOrNull { (_, stage, code) -> stage == Stage.IDENTIFY.name && WAITING_CODES.any { it.name == code } }
+                    ?.value4()
+                    // Looking for another title doesn't start the later stages again when nothing changes.
+                    ?.takeIf { payload -> !payload.replacesTitle() || problems.all { (_, stage) -> stage == Stage.IDENTIFY.name } }
+                payload?.let { id to it }
+            }.toMap()
 
     override suspend fun dismissProblem(
         id: Long,

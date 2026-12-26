@@ -27,6 +27,7 @@ import anystream.LocalAnyStreamClient
 import anystream.components.ActiveFilters
 import anystream.components.CardImage
 import anystream.components.CardLink
+import anystream.components.ContextMenuItem
 import anystream.components.ContextMenuState
 import anystream.components.EmptyState
 import anystream.components.ErrorState
@@ -49,6 +50,7 @@ import anystream.models.Library
 import anystream.models.LibraryId
 import anystream.models.LibraryQuery
 import anystream.models.MediaKind
+import anystream.models.MetadataId
 import anystream.models.api.Audiobook
 import anystream.models.api.AudiobookResponse
 import anystream.models.api.AudiobooksResponse
@@ -153,6 +155,7 @@ private fun Books(
             GroupBooks(group, content.books.find(group), menu, states)
         }
     }
+    menu.Render()
 }
 
 @Composable
@@ -219,7 +222,7 @@ private fun AllBooks(
     }
     when (selection.view) {
         AudiobookView.BOOKS -> {
-            val selected = remember { Selection() }
+            val selected = remember(library.id, query) { Selection() }
             if (query.isFiltered) {
                 Div({ classes("as-library-filters") }) { ActiveFilters(MediaKind.AUDIOBOOK, query, filters, ::setQuery) }
             }
@@ -326,9 +329,18 @@ internal fun AudiobookCard(
         isSquare = true,
         isCurrent = isCurrent,
         status = if (isChanged) "Finished".takeIf { state?.isWatched == true } else book.progressLabel,
-        menuItems = states?.cardMenu(book.id, book.title, wording = WatchWording.AUDIOBOOKS).orEmpty() +
-            listOfNotNull(selection?.menuItem(book.id)),
+        menuItems = states?.audiobookMenu(book.id, book.title).orEmpty() + listOfNotNull(selection?.menuItem(book.id)),
     )
+}
+
+/** Empty for the book in the player, which would store its own position again. */
+@Composable
+internal fun WatchStates.audiobookMenu(
+    id: MetadataId,
+    title: String,
+): List<ContextMenuItem> {
+    val playing = LocalMusicPlayer.current.book?.book
+    return if (id == playing?.id) emptyList() else cardMenu(id, title, wording = WatchWording.AUDIOBOOKS)
 }
 
 @Composable

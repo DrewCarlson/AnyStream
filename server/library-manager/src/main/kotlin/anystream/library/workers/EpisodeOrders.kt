@@ -42,7 +42,6 @@ import kotlin.time.Duration.Companion.seconds
  * @property isForeign Whether the season of the file can be another show.
  * @property toCorrect Other files whose titles belong to another episode than the one they have, and those whose uncertain match
  * is certain by now. Only returned once.
- * @property hasNewOrder Whether the files turned out to be in another order than before. Only returned once.
  * @property isShown Whether the numbers of the files are also those that the show is meant to have.
  * @property waiting Why the episode can't be told now.
  */
@@ -52,7 +51,6 @@ internal class OrderedEpisodes(
     val isForeign: Boolean,
     val isShowContradicted: Boolean,
     val toCorrect: List<Pair<MediaLink, EpisodeFile>>,
-    val hasNewOrder: Boolean,
     val isShown: Boolean,
     val waiting: WorkerOutcome.Failure?,
 )
@@ -67,10 +65,11 @@ internal class EpisodeOrders(
     core: CoreMetadataService,
     private val fs: FileSystem,
 ) {
-    private data class Key(
-        val showId: MetadataId,
-        val folder: String,
-    )
+    /** The entries of a show by the folder. Others don't have to wait while its orders are loaded. */
+    private class ShowEntries {
+        val lock = Mutex()
+        val byFolder = LinkedHashMap<String, Entry>()
+    }
 
     /** @property refreshes The jobs that loaded the episodes, after which files were identified again. */
     private class Entry(
@@ -80,12 +79,10 @@ internal class EpisodeOrders(
         val createdAt: Long,
         val refreshes: Set<JobId>,
         var toCorrect: List<Pair<MediaLink, EpisodeFile>>,
-        var hasNewOrder: Boolean,
     )
 
     private val fileOrders = FileOrders(metadataDao, showOrderDao, core)
-    private val lock = Mutex()
-    private val entries = LinkedHashMap<Key, Entry>()
+    private val shows = LinkedHashMap<MetadataId, ShowEntries>()
 
     /**
      * Null when the name of [link] doesn't say that it is the [episode], or it isn't in the folder of a show.
@@ -102,15 +99,12 @@ internal class EpisodeOrders(
             if (name.episode != episode) return@useEntry null
             val toCorrect = entry.toCorrect.filter { (other, _) -> other.id != link.id }
             entry.toCorrect = emptyList()
-            val hasNewOrder = entry.hasNewOrder
-            entry.hasNewOrder = false
             OrderedEpisodes(
                 episodes = entry.show[name],
                 isShowConfirmed = entry.show.isConfirmed(name),
                 isForeign = entry.show.isForeign(name),
                 isShowContradicted = entry.show.isShowContradicted,
                 toCorrect = toCorrect,
-                hasNewOrder = hasNewOrder,
                 isShown = entry.show.stored.run { files == display },
                 waiting = entry.show.waitingFor(name),
             )
@@ -133,8 +127,15 @@ internal class EpisodeOrders(
         val folder = showLocator.folderOfShow(directory, file) ?: return null
         val show = metadataDao.find(showId) ?: return null
         val showOrder = showOrderDao.find(showId)
-        val key = Key(showId, folder.toString())
-        return lock.withLock {
+        val key = folder.toString()
+        val entriesOfShow = synchronized(shows) {
+            val known = shows.remove(showId) ?: ShowEntries()
+            shows[showId] = known
+            if (shows.size > MAX_SHOWS) shows.remove(shows.keys.first())
+            known
+        }
+        return entriesOfShow.lock.withLock {
+            val entries = entriesOfShow.byFolder
             val now = System.currentTimeMillis()
             val known = entries.remove(key)
             val current = known?.takeIf {
@@ -145,7 +146,7 @@ internal class EpisodeOrders(
             val entry = current
                 ?: load(show, folder, showLocator.findEpisodeNames(directory, file), known, refresh)
             entries[key] = entry
-            if (entries.size > MAX_ENTRIES) entries.remove(entries.keys.first())
+            if (entries.size > MAX_FOLDERS) entries.remove(entries.keys.first())
             entry.files[link.id]?.takeIf { it.path == link.filePath }?.let { use(entry, it) }
         }
     }
@@ -165,7 +166,7 @@ internal class EpisodeOrders(
             val canChange = link.metadataId != null && link.rootMetadataId == show.id && link.chosenAt == null && link.renamedAt == null
             if (!canChange || found == null || !found.isCertain || solved.waitingFor(name) != null) return@filter false
             val isOther = found.episodes.first().id != link.metadataId
-            val isMoved = solved.hasChanged || (link.id in uncertain && solved.isAbsolute(name))
+            val isMoved = link.id in uncertain && (solved.isAbsolute(name) || solved.stored.files != null)
             (isOther && (isMoved || found.isByTitle || link.metadataId in solved.ofFiles)) ||
                 (link.id in uncertain && solved.isConfirmed(name))
         }
@@ -178,12 +179,12 @@ internal class EpisodeOrders(
             createdAt = createdAt,
             refreshes = known?.refreshes.orEmpty() + setOfNotNull(refresh),
             toCorrect = corrected + known?.toCorrect.orEmpty().filter { (link, _) -> link.id !in correctedIds },
-            hasNewOrder = solved.hasChanged || known?.hasNewOrder == true,
         )
     }
 
     private companion object {
-        const val MAX_ENTRIES = 8
+        const val MAX_SHOWS = 8
+        const val MAX_FOLDERS = 8
         val MAX_AGE = 30.seconds.inWholeMilliseconds
     }
 }

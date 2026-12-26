@@ -39,7 +39,6 @@ import anystream.routing.Routes
 import anystream.startOver
 import anystream.state.PlaybackEndEffect
 import anystream.state.WatchStates
-import anystream.state.WatchWording
 import anystream.state.bookStates
 import anystream.state.rememberWatchStates
 import anystream.util.toAddressQuery
@@ -231,7 +230,7 @@ private fun ContinueWatching(
                 progress = card.state?.progress,
                 isWide = true,
                 onPlay = { player.continueBook(card.metadataId, onFailure = { router.navigate("/audiobook/${card.metadataId}") }) },
-                menuItems = states.cardMenu(card.metadataId, card.title, wording = WatchWording.AUDIOBOOKS),
+                menuItems = states.audiobookMenu(card.metadataId, card.title),
             )
             return@MediaShelf
         }

@@ -28,16 +28,22 @@ data class EpisodeNumber(
 
 /**
  * The number of this episode in the default order, which other services and NFO files use. It differs from the shown one when
- * the show has another order.
+ * the show has another order. See [ShowOrderDao.findDefaultNumber] for episodes that only a file tells.
  */
-val Metadata.defaultNumber: EpisodeNumber? get() = findDefaultNumber(remoteId, parentIndex, index)
+val Metadata.defaultNumber: EpisodeNumber? get() = findDefaultNumber(remoteId, parentIndex, index, order = null)
 
-/** The id of the provider always has the default numbers. Episodes without one only have those that are shown. */
+/**
+ * The id of the provider always has the default numbers. Episodes without one only have those that are shown.
+ *
+ * @param order that the show is stored in, null for the default one.
+ */
 fun findDefaultNumber(
     remoteId: String?,
     season: Int?,
     episode: Int?,
+    order: String?,
 ): EpisodeNumber? {
+    if (remoteId == null && order != null) return null
     val extras = remoteId?.let { RemoteId.parse(it) }?.extras as? RemoteIdExtras.TvShowExtras
     val defaultSeason = extras?.seasonNumber
     val defaultEpisode = extras?.episodeNumber

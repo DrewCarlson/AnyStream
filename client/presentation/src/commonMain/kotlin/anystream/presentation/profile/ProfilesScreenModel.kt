@@ -53,8 +53,6 @@ sealed interface ProfilesScreenModel : ScreenModel {
         val editor: ProfileEditorModel? = null,
         /** The account of somebody else that is added. */
         val addAccount: AddAccountModel? = null,
-        /** Whether the user can't change anything on the server. */
-        val canOnlyWatch: Boolean = true,
         /** Only for those with [canEdit]. */
         val onEdit: (Profile) -> Unit = {},
         /** A new profile, only for users with [canAdd] like [onAddAccount]. */
@@ -70,7 +68,7 @@ sealed interface ProfilesScreenModel : ScreenModel {
         /** Accounts that were added only change themselves, but can be removed. */
         fun canEdit(profile: Profile): Boolean = canManage || (profile.addedTo != null && profile.user.id == currentUserId)
 
-        fun pinReason(profile: Profile): String? = pinReason(profile, profiles.size, canOnlyWatch)
+        fun pinReason(profile: Profile): String? = pinReason(profile, profiles.size)
     }
 }
 
@@ -78,11 +76,10 @@ sealed interface ProfilesScreenModel : ScreenModel {
 internal fun pinReason(
     profile: Profile,
     householdSize: Int,
-    canOnlyWatch: Boolean,
 ): String? =
     when {
         profile.user.isManaged -> null
-        profile.addedTo != null -> if (canOnlyWatch) null else "You can do more than watch, so you can change your PIN but not remove it."
+        profile.addedTo != null -> "Others in your household need it to switch to you, so you can change it but not remove it."
         householdSize > 1 -> "You need it to switch back to yourself, so you can change it but not remove it."
         else -> null
     }
@@ -109,7 +106,7 @@ fun SwitchProfileResult.failure(profile: Profile): String? {
         }
 
         SwitchProfileResult.PinRequired -> {
-            "$name can do more than watch and has no PIN, so this device can't switch to them. " +
+            "$name has no PIN, so this device can't switch to them. " +
                 "To set one, $name has to sign in with their password."
         }
 

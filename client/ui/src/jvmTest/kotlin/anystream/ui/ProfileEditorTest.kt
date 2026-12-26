@@ -31,6 +31,7 @@ import anystream.models.MediaKind
 import anystream.models.UserId
 import anystream.models.UserPublic
 import anystream.models.api.Profile
+import anystream.presentation.profile.AddAccountModel
 import anystream.presentation.profile.PinPrompt
 import anystream.presentation.profile.ProfileDraft
 import anystream.presentation.profile.ProfileEditorModel
@@ -101,6 +102,13 @@ class ProfileEditorTest :
                     screen.click(if (isOwn) "Leave" else "Remove")
                     log shouldBe listOf("removed")
                 }
+            }
+        }
+
+        test("the other person learns what the PIN of their account is for") {
+            val model = ProfilesScreenModel.Loaded(listOf(owner), owner.user.id, addAccount = AddAccountModel(needsPin = true))
+            ScreenFixture { ProfilesScreen(model, {}) }.use { screen ->
+                screen.names shouldContain "Choose a PIN that others in the household need to switch to this account."
             }
         }
 

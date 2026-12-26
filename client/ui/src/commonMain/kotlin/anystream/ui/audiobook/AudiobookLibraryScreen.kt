@@ -81,11 +81,13 @@ import kotlinx.coroutines.flow.emptyFlow
  *
  * @param onBackClick null for the root of a tab.
  * @param libraries all of them, to switch to another one.
+ * @param playingId the book in the player.
  * @param links other pages to open from here.
  */
 @Composable
 internal fun AudiobookLibraryScreen(
     model: AudiobookLibraryScreenModel,
+    playingId: MetadataId?,
     onBookClick: (MetadataId) -> Unit,
     onGroupClick: (AudiobookGroupKey) -> Unit,
     onPodcastsClick: () -> Unit,
@@ -153,7 +155,7 @@ internal fun AudiobookLibraryScreen(
                     model.group != null && group == null -> GoneBooks("These books aren't in your library anymore.", onBackClick)
 
                     group != null -> CoverGrid {
-                        bookItems(group.books, onBookClick, model.marks) { it.year?.toString() ?: it.authorNames }
+                        bookItems(group.books, onBookClick, model.marks, playingId) { it.year?.toString() ?: it.authorNames }
                     }
 
                     state.content.books.isEmpty() -> EmptyLibrary(MediaKind.AUDIOBOOK)
@@ -162,7 +164,7 @@ internal fun AudiobookLibraryScreen(
                         changeQuery(selection.query.withoutFilters())
                     }
 
-                    else -> AllBooks(model, state.content.books, shown.orEmpty(), onBookClick, onGroupClick, scrollToTopRequests)
+                    else -> AllBooks(model, state.content.books, shown.orEmpty(), playingId, onBookClick, onGroupClick, scrollToTopRequests)
                 }
             }
         }
@@ -204,6 +206,7 @@ private fun AllBooks(
     books: List<Audiobook>,
     /** Those that fit to the filters, in their order. */
     shown: List<Audiobook>,
+    playingId: MetadataId?,
     onBookClick: (MetadataId) -> Unit,
     onGroupClick: (AudiobookGroupKey) -> Unit,
     scrollToTopRequests: Flow<Unit>,
@@ -216,7 +219,7 @@ private fun AllBooks(
     fun openGroup(name: String) = onGroupClick(AudiobookGroupKey(model.libraryId, name, isSeries = selection.view == AudiobookView.SERIES))
     when (selection.view) {
         AudiobookView.BOOKS -> {
-            CoverGrid(state = gridState) { bookItems(shown, onBookClick, model.marks, Audiobook::authorNames) }
+            CoverGrid(state = gridState) { bookItems(shown, onBookClick, model.marks, playingId, Audiobook::authorNames) }
         }
 
         AudiobookView.AUTHORS -> {
@@ -239,6 +242,7 @@ private fun LazyGridScope.bookItems(
     books: List<Audiobook>,
     onBookClick: (MetadataId) -> Unit,
     marks: BookMarks,
+    playingId: MetadataId?,
     subtitle: (Audiobook) -> String,
 ) = itemsIndexed(books, key = { _, book -> book.id.value }, contentType = { _, _ -> "card" }) { index, book ->
     AudiobookCard(
@@ -247,7 +251,7 @@ private fun LazyGridScope.bookItems(
         modifier = Modifier.cardMotion(),
         isFirst = index == 0,
         subtitle = listOfNotNull(subtitle(book).ifEmpty { null }, book.seriesLabel).joinToString(" · "),
-        marks = marks,
+        marks = marks.takeIf { book.id != playingId },
     )
 }
 

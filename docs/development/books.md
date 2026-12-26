@@ -34,6 +34,11 @@ same path in another format, by its `key` of author, series, number and title, w
 numbers start again, or is the one the file had before when it is its only file. The file with the best format describes
 the book, the others fill the gaps.
 
+A file that has its book isn't read again unless it changes. When a new version of the server reads more from the files, raise
+`READER_VERSION` in `BookFileDao` or `AudiobookFileDao`: `BookTagsUpdate` then reads the files with a lower `reader_version`
+once in the background, one after the other, and goes on where it was after a restart. They stay with their book, and locked
+fields stay as they are.
+
 ## Tables
 
 - `metadata` has the title, the author as `original_title`, and the number in the series as `index`.

@@ -42,8 +42,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -159,6 +161,7 @@ private fun MenuContent(
     }
 }
 
+/** @param isEnabled a disabled row does nothing, but keeps the focus. */
 @Composable
 internal fun MenuRow(
     label: String,
@@ -168,18 +171,22 @@ internal fun MenuRow(
     isSelected: Boolean? = null,
     isDestructive: Boolean = false,
     detail: String? = null,
+    isEnabled: Boolean = true,
 ) {
     val scheme = MaterialTheme.colorScheme
+    val onPress = { if (isEnabled) onClick() }
     val pressable = if (isSelected == null) {
-        Modifier.clickable(role = Role.Button, onClick = onClick)
+        Modifier.clickable(role = Role.Button, onClick = onPress)
     } else {
-        Modifier.selectable(selected = isSelected, role = Role.RadioButton, onClick = onClick)
+        Modifier.selectable(selected = isSelected, role = Role.RadioButton, onClick = onPress)
     }
     Row(
         modifier = modifier
             .fillMaxWidth()
             .focusShape(Corners.small)
             .then(pressable)
+            .semantics { if (!isEnabled) disabled() }
+            .alpha(if (isEnabled) 1f else 0.5f)
             .heightIn(min = 48.dp)
             .padding(horizontal = Space.l, vertical = Space.xs),
         horizontalArrangement = Arrangement.spacedBy(Space.m),

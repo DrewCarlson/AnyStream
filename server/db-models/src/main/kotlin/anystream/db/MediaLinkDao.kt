@@ -211,6 +211,7 @@ class MediaLinkDao(
                     val isSameTitle = MEDIA_LINK.METADATA_ID
                         .isNotDistinctFrom(update.metadataId)
                         .and(MEDIA_LINK.ROOT_METADATA_ID.isNotDistinctFrom(update.rootMetadataId))
+                    val episodesBefore = if (update.isChosen) emptyList() else tx.findEpisodeIds(update.mediaLinkId, update.rootMetadataId)
                     val isUpdated = tx
                         .update(MEDIA_LINK)
                         .set(MEDIA_LINK.METADATA_ID, update.metadataId)
@@ -247,10 +248,28 @@ class MediaLinkDao(
                             .where(PLAYBACK_STATE.MEDIA_LINK_ID.eq(update.mediaLinkId))
                             .awaitFirstOrNull()
                         tx.updateHistoryTitle(update.mediaLinkId)
+                        tx.moveWatchedMarks(update.mediaLinkId, episodesBefore, listOf(update.metadataId) + update.additionalEpisodeIds)
                     }
                     true
                 }.all { it }
         }
+    }
+
+    /** All episodes in the file, none when it isn't one of the show [rootId]. */
+    private suspend fun DSLContext.findEpisodeIds(
+        mediaLinkId: MediaLinkId,
+        rootId: MetadataId?,
+    ): List<MetadataId> {
+        if (rootId == null) return emptyList()
+        val first = select(MEDIA_LINK.METADATA_ID)
+            .from(MEDIA_LINK)
+            .where(MEDIA_LINK.ID.eq(mediaLinkId), MEDIA_LINK.ROOT_METADATA_ID.eq(rootId), MEDIA_LINK.METADATA_ID.isNotNull)
+            .awaitFirstOrNull()
+            ?.value1() ?: return emptyList()
+        val others = select(MEDIA_LINK_EPISODE.METADATA_ID)
+            .from(MEDIA_LINK_EPISODE)
+            .where(MEDIA_LINK_EPISODE.MEDIA_LINK_ID.eq(mediaLinkId))
+        return listOf(first) + others.awaitInto<MetadataId>()
     }
 
     suspend fun updateMetadataIds(update: MediaLinkMetadataUpdate) = updateMetadataIds(listOf(update))
@@ -433,14 +452,24 @@ class MediaLinkDao(
             .awaitInto()
     }
 
+    /** The files with an episode of the show [showId] that nobody chose. */
+    suspend fun findFilesToRenumber(showId: MetadataId): List<MediaLink> =
+        findByRootMetadataIds(listOf(showId), ContentAccess.All)
+            .filter { it.metadataId != null && it.descriptor.isMediaFileLink() && it.chosenAt == null }
+
     /** The extras of the movie or show [titleId], with the subtitles next to them. */
     suspend fun findExtras(
         titleId: MetadataId,
         access: ContentAccess,
+    ): List<MediaLink> = findExtras(listOf(titleId), access)
+
+    suspend fun findExtras(
+        titleIds: Collection<MetadataId>,
+        access: ContentAccess,
     ): List<MediaLink> =
         db
             .selectFrom(MEDIA_LINK)
-            .where(MEDIA_LINK.ROOT_METADATA_ID.eq(titleId), MEDIA_LINK.METADATA_ID.isNull, isPresent(), access.allowsFile())
+            .where(MEDIA_LINK.ROOT_METADATA_ID.`in`(titleIds), MEDIA_LINK.METADATA_ID.isNull, isPresent(), access.allowsFile())
             .awaitInto()
 
     /** The extras at or below [basePath] that don't belong to [titleId], unless their title was chosen. */

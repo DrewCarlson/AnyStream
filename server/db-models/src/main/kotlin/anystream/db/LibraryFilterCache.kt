@@ -43,7 +43,7 @@ private const val MAX_ENTRIES = 200
 
 /** Everything that [MetadataDao.findLibraryFilters] reads. */
 private val TITLE_TABLES =
-    Regex("\\b(metadata|metadata_genre|tag|media_link|directory|library|stream_encoding)\\b", RegexOption.IGNORE_CASE)
+    Regex("\\b(metadata|metadata_genre|book_title|tag|media_link|directory|library|stream_encoding)\\b", RegexOption.IGNORE_CASE)
 private val READING = Regex("[\\s(]*(select|with)\\b", RegexOption.IGNORE_CASE)
 
 /** Notices each statement that can change the filters of a library. */

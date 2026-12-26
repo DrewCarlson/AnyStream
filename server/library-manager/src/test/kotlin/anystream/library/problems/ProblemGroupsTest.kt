@@ -17,6 +17,7 @@
  */
 package anystream.library.problems
 
+import anystream.commands.LibraryCommand
 import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
 import anystream.db.MetadataDao
@@ -24,17 +25,23 @@ import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
 import anystream.db.tables.references.JOB
 import anystream.db.tables.references.MEDIA_LINK_PROBLEM
+import anystream.library.CommandCoordinator
 import anystream.library.jobs.JobPayload
 import anystream.library.jobs.OperationKind
 import anystream.library.jobs.SqliteJobDao
 import anystream.library.jobs.TargetKind
 import anystream.library.jobs.decodeJobPayload
+import anystream.library.jobs.encode
+import anystream.library.jobs.stubJobScopeResolver
 import anystream.library.jobs.testNewJobRow
+import anystream.library.policy.PolicyResolver
+import anystream.library.policy.SqliteCommandPolicyDao
 import anystream.models.Descriptor
 import anystream.models.Directory
 import anystream.models.DirectoryId
 import anystream.models.ItemChangeKind
 import anystream.models.Library
+import anystream.models.LibraryTarget
 import anystream.models.MediaKind
 import anystream.models.MediaLinkId
 import anystream.models.MediaType
@@ -444,6 +451,27 @@ class ProblemGroupsTest :
                 skipped shouldBe 4
             }
             jobDao.activeOperations().size shouldBe 2
+        }
+
+        test("trying a file again keeps what a user chose while the provider can't be reached") {
+            val (_, root) = addRoot(MediaKind.MOVIE)
+            val folder = root.add("Alien")
+            val file = addFile(folder, "Alien.mkv", ProblemCode.PROVIDER_UNAVAILABLE)
+            val choice = JobPayload.ManualMatch(RemoteId.parseOrThrow("wire:movie:1")).encode()
+            db.execute("UPDATE media_link_problem SET payload = ?", choice)
+
+            suspend fun claimPayload(): String? {
+                val job = jobDao.claim(Stage.IDENTIFY, "test", System.currentTimeMillis()).shouldNotBeNull().row
+                jobDao.cancel(job.id, 1)
+                return job.payload
+            }
+            actions.retry(queries.findFolder(folder.id).shouldNotBeNull(), section = null, userId = null).files shouldBe 1
+            claimPayload() shouldBe choice
+
+            val policies = PolicyResolver(jobDao, SqliteCommandPolicyDao(db))
+            val coordinator = CommandCoordinator(jobDao, policies, stubJobScopeResolver())
+            coordinator.submit(LibraryCommand.IdentifyTarget(LibraryTarget.MediaLink(file)))
+            claimPayload() shouldBe choice
         }
 
         test("uncertain matches are kept together") {

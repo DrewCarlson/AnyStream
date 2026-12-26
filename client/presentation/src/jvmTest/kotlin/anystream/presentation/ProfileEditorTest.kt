@@ -259,8 +259,7 @@ class ProfileEditorTest :
             fun loaded(
                 current: Profile,
                 vararg others: Profile,
-                canOnlyWatch: Boolean = true,
-            ) = ProfilesScreenModel.Loaded(listOf(current) + others, current.user.id, canOnlyWatch = canOnlyWatch)
+            ) = ProfilesScreenModel.Loaded(listOf(current) + others, current.user.id)
             loaded(owner).pinReason(owner).shouldBeNull()
             loaded(owner, child).run {
                 pinReason(owner).shouldNotBeNull()
@@ -269,10 +268,9 @@ class ProfileEditorTest :
             loaded(anna).run {
                 canManage shouldBe false
                 canEdit(anna) shouldBe true
-                pinReason(anna).shouldBeNull()
+                pinReason(anna).shouldNotBeNull()
             }
             loaded(anna, owner).canEdit(owner) shouldBe false
-            loaded(anna, canOnlyWatch = false).pinReason(anna).shouldNotBeNull()
         }
 
         test("what a profile can see is described") {

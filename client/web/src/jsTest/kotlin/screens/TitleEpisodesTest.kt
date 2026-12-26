@@ -202,7 +202,14 @@ class TitleEpisodesTest {
             assertContains(server.changes.single(), "\"dvd\"")
             assertEquals(listOf<String?>("1. Part 1"), episodes())
             assertEquals(1, root.all(".as-media-facts a").count { it.textContent == "Thanks" })
-            assertEquals(1, root.all("dialog button").count { "Match files again" in it.textContent!! })
+
+            // It stays, or the focus would be lost.
+            server.bodies[path] = json.encodeToString(orders.copy(current = "dvd", fileOrder = "dvd", isChosen = true))
+
+            fun matchFiles() = root.all("dialog button").single { "Match files again" in it.textContent!! }
+            matchFiles().click()
+            waitUntil { root.all("dialog [role=status]").single().textContent == "The files were matched again." }
+            assertEquals("true", matchFiles().getAttribute("aria-disabled"))
         }
 
     @Test

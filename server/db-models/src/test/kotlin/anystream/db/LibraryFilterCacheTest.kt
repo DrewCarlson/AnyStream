@@ -64,6 +64,25 @@ class LibraryFilterCacheTest :
             find() shouldNotBeSameInstanceAs second
         }
 
+        test("another language of a book changes the filters") {
+            val time = TestTimeSource()
+            val changes = TitleChanges(time)
+            val changed = DSL.using(db.configuration().derive(changes))
+            val library = TestLibrary(changed)
+            val files = BookFileDao(changed)
+            val cache = LibraryFilterCache(MetadataDao(changed), changes)
+            val book = library.addBook("book")
+            val info = files.findFiles(book).single().second
+
+            suspend fun languages() = cache.find(MediaType.BOOK, library.libraryId(MediaKind.BOOK), ContentAccess.All).audioLanguages
+
+            files.update(book, "book", info.copy(language = "deu"))
+            time += 6.seconds
+            languages() shouldBe listOf("deu")
+            changed.execute("UPDATE book_title SET language = 'fra'")
+            languages() shouldBe listOf("fra")
+        }
+
         test("only changes of titles and files count") {
             val changes = TitleChanges()
             val changed = DSL.using(db.configuration().derive(changes))

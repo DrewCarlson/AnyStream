@@ -388,6 +388,17 @@ class MetadataWriter(
         return WrittenSeason(seasonId, episodeIds, newEpisodeIds, pending)
     }
 
+    /** The order that the show is stored in, null for the default one. */
+    private suspend fun findAppliedOrder(showId: MetadataId): String? =
+        db
+            .select(SHOW_ORDER.APPLIED_ORDER)
+            .from(SHOW_ORDER)
+            .where(SHOW_ORDER.METADATA_ID.eq(showId))
+            .fetchAsync()
+            .await()
+            .firstOrNull()
+            ?.value1()
+
     /**
      * Seasons and episodes that were only known from the names of files get the ids of the provider, so that the files and
      * what was watched stay with them.
@@ -420,6 +431,8 @@ class MetadataWriter(
                 .executeAsync()
                 .await()
         }
+        // The show has its other episodes behind the last season of an order, where the number of a file means nothing.
+        val needsTitle = findAppliedOrder(showId) != null
         for ((id, type, index, title) in local) {
             if (type == MediaType.TV_SEASON) {
                 adopt(id, season.remoteId)
@@ -429,6 +442,7 @@ class MetadataWriter(
             season.episodes
                 .firstOrNull { it.episodeNumber == index }
                 ?.takeIf { key == null || (episodeTitleKey(it.title) ?: key) == key }
+                ?.takeIf { !needsTitle || (key != null && episodeTitleKey(it.title) == key) }
                 ?.let { adopt(id, it.remoteId) }
         }
     }

@@ -57,20 +57,25 @@ class ScrobblingModelTest :
             }
         }
 
-        test("the server tells why a token doesn't work") {
-            val server = FakeServer()
-            server.bodies[PATH] = { json.encodeToString(none) }
-            server.bodies["$PATH/LISTENBRAINZ"] = { "ListenBrainz doesn't know this token." }
-            server.statuses["$PATH/LISTENBRAINZ"] = HttpStatusCode.BadRequest
-            val client = server.client()
-            present({ scrobblingModel(client.scrobbling, 0) }) { models ->
-                models.awaitModel<ScrobblingModel> { it.connections == none }.onConnect(LISTENBRAINZ)
-                models.awaitModel<ScrobblingModel> { it.connecting == LISTENBRAINZ }.onEnterToken("wrong")
-                val failed = models.awaitModel<ScrobblingModel> { it.error != null && !it.isBusy }
-                failed.error shouldBe "ListenBrainz doesn't know this token."
-                failed.connecting shouldBe LISTENBRAINZ
-                failed.onCancel()
-                models.awaitModel<ScrobblingModel> { it.connecting == null }.error.shouldBeNull()
+        listOf(
+            HttpStatusCode.BadRequest to "ListenBrainz doesn't know this token.",
+            HttpStatusCode.Forbidden to "Sign in with your password to connect an account.",
+        ).forEach { (status, reason) ->
+            test("the server tells why it can't connect with status ${status.value}") {
+                val server = FakeServer()
+                server.bodies[PATH] = { json.encodeToString(none) }
+                server.bodies["$PATH/LISTENBRAINZ"] = { reason }
+                server.statuses["$PATH/LISTENBRAINZ"] = status
+                val client = server.client()
+                present({ scrobblingModel(client.scrobbling, 0) }) { models ->
+                    models.awaitModel<ScrobblingModel> { it.connections == none }.onConnect(LISTENBRAINZ)
+                    models.awaitModel<ScrobblingModel> { it.connecting == LISTENBRAINZ }.onEnterToken("wrong")
+                    val failed = models.awaitModel<ScrobblingModel> { it.error != null && !it.isBusy }
+                    failed.error shouldBe reason
+                    failed.connecting shouldBe LISTENBRAINZ
+                    failed.onCancel()
+                    models.awaitModel<ScrobblingModel> { it.connecting == null }.error.shouldBeNull()
+                }
             }
         }
 

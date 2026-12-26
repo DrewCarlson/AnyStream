@@ -62,6 +62,7 @@ import anystream.music.CoverImages
 import anystream.music.MusicCoverReader
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.comparables.shouldBeGreaterThan
+import io.kotest.matchers.comparables.shouldBeLessThan
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
@@ -74,8 +75,11 @@ import kotlinx.coroutines.future.await
 import java.io.IOException
 import java.nio.file.Path
 import kotlin.io.path.deleteExisting
+import kotlin.io.path.exists
 import kotlin.io.path.readBytes
 import kotlin.io.path.readText
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.seconds
 
 private val USER = UserId("user")
@@ -293,6 +297,35 @@ class BookDetailsUpdaterTest :
             updater.choose(metadataDao.find(id).shouldNotBeNull(), match = null) shouldBe true
             coVerify { catalog.findBook("Teh Title", "Unknown", null) }
             book(id).book.title shouldBe "Teh Title"
+        }
+
+        test("the cover of a wrong work goes away with it, unless the user chose it too") {
+            lookUpBooks(false)
+            val id = addBook(info)
+            val match = BookMatch("OL1W", "Wrong", emptyList())
+
+            suspend fun reset() = updater.choose(metadataDao.find(id).shouldNotBeNull(), match = null) shouldBe true
+            updater.choose(metadataDao.find(id).shouldNotBeNull(), match) shouldBe true
+            val cover = images.findAll(id, ImageType.POSTER).single()
+            reset()
+            images.findAll(id, ImageType.POSTER) shouldBe emptyList()
+            cover.path.exists() shouldBe false
+
+            updater.choose(metadataDao.find(id).shouldNotBeNull(), match) shouldBe true
+            images.select(id, ImageType.POSTER, cover.hash) shouldBe true
+            reset()
+            images.findAll(id, ImageType.POSTER).single().hash shouldBe cover.hash
+        }
+
+        test("a match is reset when nobody answers, and looked up later") {
+            for (error in listOf(BookNotReadyException(20.seconds), IOException("No connection"))) {
+                val id = library.addBook("$error").also { store(it, info) }
+                updater.choose(metadataDao.find(id).shouldNotBeNull(), BookMatch("OL1W", "Wrong", emptyList())) shouldBe true
+                coEvery { catalog.findBook(any(), any(), any()) } throws error
+                updater.choose(metadataDao.find(id).shouldNotBeNull(), match = null) shouldBe true
+                book(id).book.title shouldBe "The Title"
+                nextLookup(id).shouldNotBeNull() shouldBeLessThan (Clock.System.now() + 1.hours).toEpochMilliseconds()
+            }
         }
 
         test("a book is looked up with the names and the ISBN that a user has entered") {

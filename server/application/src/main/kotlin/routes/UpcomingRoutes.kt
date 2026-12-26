@@ -17,6 +17,7 @@
  */
 package anystream.routes
 
+import anystream.data.UserSession
 import anystream.db.CalendarFeedDao
 import anystream.db.UpcomingEpisodesDao
 import anystream.db.UserAccessDao
@@ -26,6 +27,7 @@ import anystream.models.Permission
 import anystream.models.api.CalendarFeedResponse
 import anystream.models.api.UpcomingEpisodesResponse
 import anystream.service.calendar.toCalendar
+import anystream.service.user.HouseholdService
 import anystream.util.DEVICE_ONLY
 import anystream.util.contentAccess
 import anystream.util.findCurrentAccess
@@ -36,10 +38,12 @@ import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode.Companion.Forbidden
 import io.ktor.http.HttpStatusCode.Companion.NoContent
 import io.ktor.http.HttpStatusCode.Companion.NotFound
 import io.ktor.http.withCharset
 import io.ktor.server.auth.authenticate
+import io.ktor.server.auth.principal
 import io.ktor.server.response.header
 import io.ktor.server.response.respond
 import io.ktor.server.response.respondText
@@ -68,6 +72,7 @@ class UpcomingRoutes(
     private val calendarFeedDao: CalendarFeedDao,
     private val userAccessDao: UserAccessDao,
     private val userDao: UserDao,
+    private val householdService: HouseholdService,
 ) : RoutingController {
     override fun init(parent: Route) {
         parent.route("/new-episodes") {
@@ -80,7 +85,7 @@ class UpcomingRoutes(
             authenticate(DEVICE_ONLY) {
                 withAnyPermission(Permission.ViewCollection) {
                     route("/calendar") {
-                        get { call.respond(CalendarFeedResponse(calendarFeedDao.findToken(userId())?.let(::calendarPath))) }
+                        get { getCalendarFeed() }
                         post { renewCalendar() }
                         delete {
                             calendarFeedDao.delete(userId())
@@ -98,7 +103,15 @@ class UpcomingRoutes(
         call.respond(UpcomingEpisodesResponse(upcomingEpisodesDao.find(userId(), contentAccess(userAccessDao), days)))
     }
 
+    private suspend fun RoutingContext.isBorrowed() = householdService.isBorrowed(checkNotNull(call.principal<UserSession>()))
+
+    private suspend fun RoutingContext.getCalendarFeed() {
+        if (isBorrowed()) return call.respond(Forbidden)
+        call.respond(CalendarFeedResponse(calendarFeedDao.findToken(userId())?.let(::calendarPath)))
+    }
+
     private suspend fun RoutingContext.renewCalendar() {
+        if (isBorrowed()) return call.respond(Forbidden)
         val token = secureRandom.nextBytes(TOKEN_BYTES).toHexString()
         calendarFeedDao.save(userId(), token)
         call.respond(CalendarFeedResponse(calendarPath(token)))

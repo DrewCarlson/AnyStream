@@ -18,6 +18,7 @@
 package anystream.library.workers
 
 import anystream.db.EpisodeNumber
+import anystream.db.EpisodePlace
 import anystream.db.defaultNumber
 import anystream.media.file.ParsedFileNameResult.Tv.EpisodeFile
 import anystream.metadata.core.api.ProviderOrder
@@ -34,13 +35,29 @@ private const val MIN_EVIDENCE = 3
 internal fun List<Metadata>.inDefaultOrder(): List<Metadata> =
     map { episode -> episode.defaultNumber?.let { episode.copy(parentIndex = it.season, index = it.episode) } ?: episode }
 
-/** Only the episodes that the [order] has, with their numbers in it. */
-internal fun List<Metadata>.inOrder(order: ProviderOrder): List<Metadata> {
+/** Where it has the episodes that the show has too. */
+internal val ProviderOrder.places: List<EpisodePlace>
+    get() = episodes.mapNotNull { place -> place.remoteId?.let { EpisodePlace(place.seasonNumber, place.episodeNumber, it.canonical) } }
+
+/** Only the episodes that an order with these [places] has, and the specials when it doesn't have any. */
+internal fun List<Metadata>.inOrder(places: List<EpisodePlace>): List<Metadata> {
     val episodes = associateBy { it.remoteId }
-    return order.episodes.mapNotNull { place ->
-        val remoteId = place.remoteId ?: return@mapNotNull null
-        episodes[remoteId.canonical]?.copy(parentIndex = place.seasonNumber, index = place.episodeNumber)
-    }
+    val placed = places.mapNotNull { place -> episodes[place.remoteId]?.copy(parentIndex = place.season, index = place.episode) }
+    if (places.any { it.season == 0 }) return placed
+    val ids = placed.map { it.id }.toSet()
+    return placed + inDefaultOrder().filter { it.parentIndex == 0 && it.id !in ids }
+}
+
+/**
+ * The season behind the last one of an order, where the show has the episodes that aren't in it. Its numbers mean nothing in
+ * the names of files. Null when the order has all of them.
+ */
+internal fun List<Metadata>.findSeasonOfOthers(places: List<EpisodePlace>): Int? {
+    val regular = places.filter { it.season > 0 }
+    val placed = places.map { it.remoteId }.toSet()
+    val hasOthers = any { it.remoteId != null && it.remoteId !in placed && it.defaultNumber?.season != 0 } ||
+        regular.distinctBy { it.season to it.episode }.size < regular.size
+    return if (hasOthers) (regular.maxOfOrNull { it.season } ?: 0) + 1 else null
 }
 
 /** Whether the seasons of the [order] can be shown. One giant season with everything helps nobody to find an episode. */
@@ -77,6 +94,8 @@ internal class OrderFinder(
 
     private inner class File(
         val numbers: List<EpisodeNumber>,
+        /** Of its folder or name, also when the numbers count through all seasons. */
+        val season: Int?,
         names: List<NamedEpisode>,
     ) {
         /** What the title can stand for: one episode, or all of several. Copies of a file can have different ones. */
@@ -108,7 +127,8 @@ internal class OrderFinder(
             val (season, first) = numberOf(name.episode) ?: return@mapNotNull null
             val last = maxOf(first, name.episode.lastEpisodeNumber ?: first)
             (first..last).map { EpisodeNumber(season, it) } to name
-        }.groupBy({ it.first }, { it.second }).map { (numbers, names) -> File(numbers, names) }
+        }.groupBy({ (numbers, name) -> numbers to name.episode.seasonNumber }, { it.second })
+            .map { (key, names) -> File(key.first, key.second, names) }
 
     /** Whether enough files have a number that isn't there, or the title of another one of the [episodes]. */
     fun hasMisfits(episodes: List<Metadata>): Boolean {
@@ -149,38 +169,65 @@ internal class OrderFinder(
             val most = titled.maxOf { (_, fit) -> fit.confirmed.size }
             return titled.filter { (_, fit) -> fit.confirmed.size == most }.singleOrder()
         }
-        return candidates
-            .filter { (_, fit) ->
-                val gained = current.missing.count { it in fit.found }
-                fit.missing.isEmpty() && gained >= MIN_EVIDENCE && gained * 10 >= numbered.size
-            }.singleOrder()
+        val complete = candidates.filter { (_, fit) ->
+            val gained = current.missing.count { it in fit.found }
+            fit.missing.isEmpty() && gained >= MIN_EVIDENCE && gained * 10 >= numbered.size
+        }
+        // An order with episodes that the show doesn't have is one of another version.
+        val most = complete.maxOfOrNull { (_, fit) -> fit.found.size }
+        return complete.filter { (_, fit) -> fit.found.size == most }.singleOrder()
     }
 
     /**
      * The order that the files with absolute numbers follow, as a single season. Null when there is none, or when several
-     * number these files differently and their titles don't tell which one is right.
+     * number these files differently and their titles don't tell which one is right. Then it only has the episodes that all of
+     * them agree about.
+     *
+     * @param numbered the [episodes] with the numbers that the other files have. A folder of a season only has its episodes.
      */
     fun findAbsolute(
         orders: ProviderOrders,
         episodes: List<Metadata>,
+        numbered: List<Metadata>,
     ): ProviderOrder? {
         val titles = orders.findTitles(episodes)
+        val seasons = numbered.groupBy({ it.remoteId }, { it.parentIndex })
+        val numbers = numbered.map { it.parentIndex to it.index }.toSet()
+        // The numbers of some seasons start again.
+        val files = absolute.filter { file -> file.season == null || (file.season to file.numbers.first().episode) !in numbers }
         val candidates = orders.others
             .filter { it.kind == EpisodeOrderKind.ABSOLUTE }
             .mapNotNull { it.toSingleSeason() }
             .mapNotNull { order ->
                 val numbering = order.toNumbering(titles)
-                val fit = absolute.fit(numbering)
+                val fit = files.filterNot { it.isOfOtherSeason(numbering, seasons) }.fit(numbering)
                 // The newest episodes can be missing.
                 val hasGaps = fit.missing.any { file -> file.numbers.first().episode <= numbering.lastNumber }
                 if (hasGaps || fit.found.isEmpty() || fit.confirmed.size * 2 < fit.known.size) null else order to fit
             }
         candidates.singleOrder()?.let { return it }
         val best = candidates.maxByOrNull { (_, fit) -> fit.confirmed.size } ?: return null
-        return candidates
-            .filter { (_, fit) -> best.second.confirmed.size - fit.confirmed.size < MIN_EVIDENCE }
-            .singleOrder()
+        val alike = candidates.filter { (_, fit) -> best.second.confirmed.size - fit.confirmed.size < MIN_EVIDENCE }
+        return alike.singleOrder() ?: alike.map { it.first }.commonOrder()
     }
+
+    /** What orders that only differ in a few episodes have in common. */
+    private fun List<ProviderOrder>.commonOrder(): ProviderOrder? {
+        val numbers = map { order -> order.episodes.associate { it.episodeNumber to it.remoteId } }
+        val shared = numbers
+            .map { it.entries }
+            .reduce { all, entries -> all.filter { it in entries }.toSet() }
+            .map { it.key }
+            .toSet()
+        if (numbers.any { shared.size * 10 < it.size * 9 }) return null
+        return first().let { order -> order.copy(episodes = order.episodes.filter { it.episodeNumber in shared }) }
+    }
+
+    private fun File.isOfOtherSeason(
+        numbering: Numbering,
+        seasons: Map<String?, List<Int?>>,
+    ): Boolean =
+        season != null && numbers.any { number -> numbering.episodes[number].orEmpty().any { season !in seasons[it.id].orEmpty() } }
 
     /** Files with many titles that this show doesn't have are probably of another one. */
     private fun Fit.isBelievable(): Boolean {

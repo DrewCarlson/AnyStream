@@ -1011,6 +1011,31 @@ class StreamServiceTest :
             service.stopAll()
         }
 
+        test("marks of an audiobook are not undone by a running player") {
+            currentKind = MediaKind.AUDIOBOOK
+            queries.bookPosition = 20.minutes
+            val service = serviceFor()
+            val session = service.start()
+
+            suspend fun mark(
+                isFinished: Boolean,
+                position: Duration,
+            ) = service.changeWatched(userId, listOf(savedState.metadataId), isFinished) { queries.bookPosition = position }
+            service.updatePosition(session, 30.minutes)
+            mark(isFinished = true, 100.minutes)
+            service.updatePosition(session, 31.minutes)
+            service.updatePosition(session, 50.minutes)
+            queries.bookPosition shouldBe 100.minutes
+
+            mark(isFinished = false, Duration.ZERO)
+            service.updatePosition(session, 50.minutes + 5.seconds)
+            queries.bookPosition shouldBe Duration.ZERO
+            // The user goes on with it.
+            service.updatePosition(session, 60.minutes)
+            queries.bookPosition shouldBe 60.minutes
+            service.stopAll()
+        }
+
         test("a book of short files is started in the middle of a file") {
             queries.bookPosition = null
             currentKind = MediaKind.AUDIOBOOK

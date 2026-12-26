@@ -71,8 +71,18 @@ class EpisodeOrdersTest :
                 screen.focused shouldStartWith "DVD"
                 screen.press(Key.DirectionDown)
                 screen.focused shouldStartWith "Match files again"
+                // Nothing else can be done meanwhile.
+                screen.press(Key.DirectionCenter)
+                done shouldBe listOf("DVD")
+                model = model.copy(episodeOrders = orders.copy(choices = moved))
+                screen.advance(600.milliseconds)
                 screen.press(Key.DirectionCenter)
                 done.last() shouldBe "match"
+                model =
+                    model.copy(episodeOrders = orders.copy(choices = moved, message = "The files were matched again.", isMatched = true))
+                screen.advance(600.milliseconds)
+                screen.names shouldContain "The files were matched again."
+                screen.focused shouldStartWith "Match files again"
                 screen.press(Key.DirectionUp, times = 3)
                 screen.focused shouldStartWith "Automatic"
             }

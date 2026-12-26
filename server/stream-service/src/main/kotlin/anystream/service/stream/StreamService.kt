@@ -921,7 +921,7 @@ class StreamService(
             // Players repeat their position when they are closed, that is no new activity.
             if (!isSessionActive(session) || position == session.state.position) return
             session.state = session.state.copy(position = position, updatedAt = Clock.System.now())
-            if (session.isAudiobook) {
+            if (session.isAudiobook && !isForgotten(session)) {
                 val state = session.state
                 val startsBook = startsBook(position, session.mediaFile.info.runtime)
                 queries.saveAudiobookPosition(state.mediaLinkId, state.userId, position, startsBook)
@@ -943,7 +943,7 @@ class StreamService(
     }
 
     /**
-     * Mark movies and episodes with [store], or remove their marks. Players that are open for them neither
+     * Mark movies, episodes and audiobooks with [store], or remove their marks. Players that are open for them neither
      * bring back their positions nor decide about it again when they are closed.
      */
     suspend fun changeWatched(

@@ -18,8 +18,8 @@
 package anystream.service.subtitles
 
 import anystream.db.MetadataDao
+import anystream.db.ShowOrderDao
 import anystream.db.TrackPreferencesDao
-import anystream.db.defaultNumber
 import anystream.di.ServerScope
 import anystream.models.MediaLink
 import anystream.models.MediaLinkId
@@ -50,6 +50,7 @@ class SubtitleService(
     private val providers: SubtitleProviders,
     private val store: SubtitleStore,
     private val metadataDao: MetadataDao,
+    private val showOrderDao: ShowOrderDao,
     private val trackPreferencesDao: TrackPreferencesDao,
     private val streamService: StreamService,
     private val fs: FileSystem,
@@ -85,15 +86,17 @@ class SubtitleService(
         val isEpisode = metadata.mediaType == MediaType.TV_EPISODE
         val title = (if (isEpisode) metadata.rootId?.let { metadataDao.find(it) } else metadata)
             ?: throw SubtitleProviderException("Match this file to a show to search for subtitles.")
-        val number = if (isEpisode) metadata.defaultNumber else null
+        val number = if (isEpisode) showOrderDao.findDefaultNumber(metadata) else null
+        // The ids of a show say nothing without the number.
+        val isKnown = !isEpisode || number != null
         return SubtitleQuery(
             language = language,
             fileName = mediaLink.filename,
             title = title.title.orEmpty(),
             year = title.firstAvailableAt?.run { toLocalDateTime(TimeZone.UTC).year },
             hash = mediaLink.filePath?.let { findMovieHash(fs.getPath(it)) },
-            imdbId = title.imdbId,
-            tmdbId = title.tmdbId?.takeIf { it > 0 },
+            imdbId = title.imdbId?.takeIf { isKnown },
+            tmdbId = title.tmdbId?.takeIf { it > 0 && isKnown },
             season = number?.season,
             episode = number?.episode,
         )

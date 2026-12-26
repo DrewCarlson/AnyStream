@@ -70,7 +70,7 @@ data class EpisodeOrdersResponse(
     val fileOrder: String = DEFAULT_EPISODE_ORDER,
     /** Whether somebody chose the order, instead of the server. */
     val isChosen: Boolean = false,
-    /** Whether the episodes still have to be moved to the [current] order. */
+    /** Whether the episodes still have to be moved to the [current] order, or the files are being matched again. */
     val isUpdating: Boolean = false,
     val sources: List<EpisodeOrderSource> = emptyList(),
 )

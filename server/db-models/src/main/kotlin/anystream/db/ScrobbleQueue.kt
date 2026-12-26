@@ -21,6 +21,7 @@ import anystream.db.tables.references.MEDIA_LINK
 import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.SCROBBLE
 import anystream.db.tables.references.SCROBBLE_ACCOUNT
+import anystream.db.tables.references.SHOW_ORDER
 import anystream.db.tables.references.WATCHED_MEDIA
 import anystream.models.MediaLinkId
 import anystream.models.MediaType
@@ -119,9 +120,12 @@ internal suspend fun DSLContext.queueWatched(
         show.FIRST_AVAILABLE_AT,
         show.TMDB_ID,
         show.IMDB_ID,
+        SHOW_ORDER.APPLIED_ORDER,
     ).from(METADATA)
         .leftJoin(show)
         .on(show.ID.eq(METADATA.ROOT_ID))
+        .leftJoin(SHOW_ORDER)
+        .on(SHOW_ORDER.METADATA_ID.eq(METADATA.ROOT_ID))
         .where(METADATA.ID.`in`(metadataIds), METADATA.ID.notIn(known))
         .orderBy(METADATA.PARENT_INDEX, METADATA.INDEX)
         .fetchAsync()
@@ -133,7 +137,7 @@ internal suspend fun DSLContext.queueWatched(
             }
 
             MediaType.TV_EPISODE -> {
-                val number = findDefaultNumber(row.value7(), row.value8(), row.value9()) ?: return@forEach
+                val number = findDefaultNumber(row.value7(), row.value8(), row.value9(), order = row.value14()) ?: return@forEach
                 val series = ScrobbleTitle.Movie(row.value10().orEmpty(), row.value11()?.year, row.value12(), row.value13())
                 ScrobbleTitle.Episode(series, number.season, number.episode)
             }

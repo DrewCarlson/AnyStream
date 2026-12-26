@@ -61,7 +61,7 @@ sealed class SwitchProfileResult {
 
     data object WrongPin : SwitchProfileResult()
 
-    /** Who can manage the server needs a PIN before others can switch to them. */
+    /** The added account, or the owner who can manage the server, needs a PIN before others can switch to them. */
     data object PinRequired : SwitchProfileResult()
 
     /** Without a PIN of their own, the user couldn't switch back. */
@@ -142,8 +142,12 @@ class HouseholdService(
     private suspend fun findOwner(session: UserSession): User? =
         userDao.fetchUser(session.userId)?.takeIf { it.householdId == null && it.joinedHouseholdId == null }
 
-    /** Whether the user can do more than watch, so that nobody may get to them without a PIN. */
-    private suspend fun isManager(userId: UserId): Boolean = userDao.fetchPermissions(userId).isMoreThanWatching
+    /**
+     * Whether [session] is of an added account whose password wasn't entered. The household only has access until the account
+     * leaves it, so the session must not create any that lasts longer, like an API key, nor change how the account is protected.
+     */
+    suspend fun isBorrowed(session: UserSession): Boolean =
+        session.ownerId != null && userDao.fetchUser(session.userId)?.householdId == null
 
     private val Set<Permission>.isMoreThanWatching: Boolean get() = (this - Permission.ViewCollection).isNotEmpty()
 
@@ -191,16 +195,16 @@ class HouseholdService(
         val login = userService.checkLogin(
             body = CreateSessionBody(body.username.trim(), body.password, body.code),
             clientAddress = clientAddress,
-            accepts = { it.pinHash != null || body.pin != null || !isManager(it.id) },
+            accepts = { it.pinHash != null || body.pin != null },
         )
         if (login is LoginResult.Refused) {
             return AddProfileResult.Refused(HouseholdError(HouseholdError.Reason.LOGIN_REFUSED, login.error))
         }
         val account = (login as? LoginResult.Success)?.login?.user ?: return refuse(HouseholdError.Reason.PIN_REQUIRED)
-        val accountPinHash = account.pinHash ?: body.pin?.let { hashPin(it) }
+        val accountPinHash = account.pinHash ?: hashPin(checkNotNull(body.pin))
         return when (householdDao.addAccount(owner.id, account, ownerPinHash, accountPinHash)) {
             AddAccountResult.ADDED -> AddProfileResult.Added(
-                Profile(account.toPublic(), hasPin = accountPinHash != null, addedTo = owner.displayName),
+                Profile(account.toPublic(), hasPin = true, addedTo = owner.displayName),
             )
 
             AddAccountResult.NOT_FOUND -> refuse(HouseholdError.Reason.NOT_ALLOWED)
@@ -236,7 +240,7 @@ class HouseholdService(
         profile: User,
         pin: String?,
     ): Boolean {
-        if (pin == null) return householdDao.removePin(profile.id, isManager(profile.id))
+        if (pin == null) return householdDao.removePin(profile.id)
         householdDao.updatePin(profile.id, hashPin(pin))
         return true
     }
@@ -269,12 +273,18 @@ class HouseholdService(
 
         val ownerPermissions = session.ownerPermissions?.takeIf { current.id != ownerId } ?: session.permissions
         val login = when {
-            target.id == ownerId -> UserLogin(target, ownerPermissions)
+            target.id == ownerId -> {
+                UserLogin(target, ownerPermissions)
+            }
 
-            // Like a login with their password.
-            target.householdId == null -> UserLogin(target, userDao.fetchPermissions(target.id), ownerPermissions, ownerId)
+            // Only their password gives more, as a PIN is much easier to guess.
+            target.householdId == null -> {
+                UserLogin(target, userDao.fetchPermissions(target.id).limitTo(PROFILE_PERMISSIONS), ownerPermissions, ownerId)
+            }
 
-            else -> UserLogin(target, PROFILE_PERMISSIONS, ownerPermissions, ownerId)
+            else -> {
+                UserLogin(target, PROFILE_PERMISSIONS, ownerPermissions, ownerId)
+            }
         }
         val pinHash = target.pinHash
         if (pinHash != null) {
@@ -282,7 +292,7 @@ class HouseholdService(
             loginThrottle.startPin(target.id)?.let { return SwitchProfileResult.TooManyAttempts(it) }
             if (!withContext(Dispatchers.Default) { isSecretOf(pin, pinHash) }) return SwitchProfileResult.WrongPin
             loginThrottle.succeedPin(target.id)
-        } else if (target.id != current.id && login.permissions.isMoreThanWatching) {
+        } else if (target.id != current.id && (target.joinedHouseholdId != null || login.permissions.isMoreThanWatching)) {
             return SwitchProfileResult.PinRequired
         }
 

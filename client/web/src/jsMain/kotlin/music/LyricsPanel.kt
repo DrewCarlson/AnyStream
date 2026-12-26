@@ -36,7 +36,7 @@ import org.w3c.dom.HTMLElement
 @Composable
 internal fun LyricsPanel(player: MusicPlayer) {
     val track = player.queue?.current ?: return
-    val state = rememberLyrics(LocalAnyStreamClient.current.music, track.mediaLinkId)
+    val state = rememberLyrics(LocalAnyStreamClient.current.music, track.mediaLinkId, findStored = { null })
     Div({
         classes("as-music-lyrics")
         attr("role", "region")
