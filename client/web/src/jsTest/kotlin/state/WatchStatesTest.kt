@@ -207,11 +207,19 @@ class WatchStatesTest {
         runTest {
             val states = states()
             assertEquals(
-                listOf("Mark as watched", "Remove from Continue watching"),
+                listOf("Mark as watched", "Mark as unwatched", "Remove from Continue watching"),
                 states.cardMenu(movie, "Movie", movie, "Continue watching").labels(),
             )
-            assertEquals(listOf("Start over", "Mark as watched"), states.cardMenu(movie, "Movie", onStartOver = {}).labels())
+            assertEquals(
+                listOf("Start over", "Mark as watched", "Mark as unwatched"),
+                states.cardMenu(movie, "Movie", onStartOver = {}).labels(),
+            )
+            assertEquals(listOf("Mark as watched"), states.cardMenu(show, "Show").labels())
+            states.update(mapOf(movie to UserMediaState(), show to UserMediaState(unwatchedCount = 3, isPartlyWatched = true)))
+            assertEquals(listOf("Mark as watched"), states.cardMenu(movie, "Movie").labels())
             assertEquals(listOf("Mark as watched", "Mark as unwatched"), states.cardMenu(show, "Show").labels())
+            states.update(mapOf(show to UserMediaState(unwatchedCount = 0)))
+            assertEquals(listOf("Mark as unwatched"), states.cardMenu(show, "Show").labels())
             // Older servers send no states and can't change them.
             states.update(emptyMap())
             assertEquals(emptyList(), states.cardMenu(movie, "Movie", movie, "Continue watching"))

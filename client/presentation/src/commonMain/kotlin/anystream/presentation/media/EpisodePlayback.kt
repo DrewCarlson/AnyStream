@@ -126,13 +126,17 @@ internal fun SeasonResponse.toEpisodeModels(
         val playbackState = playbackStates[episode.id]
         // Older servers don't send it.
         val userState = userStates[episode.id]
+        val progress = if (userState == null) playbackState?.progress else userState.progress
+        val isWatched = userState?.isWatched ?: playbackState?.isComplete ?: (episode.id in watchedEpisodeIds)
         EpisodeModel(
             episode = episode,
             mediaLinkId = link?.id,
             runtime = (streamEncodings[link?.id]?.videoDuration() ?: playbackState?.runtime)?.takeIf(Duration::isPositive),
-            progress = if (userState == null) playbackState?.progress else userState.progress,
-            isWatched = userState?.isWatched ?: playbackState?.isComplete ?: (episode.id in watchedEpisodeIds),
+            progress = progress,
+            isWatched = isWatched,
             download = downloads[link?.id],
+            canMarkWatched = userState?.canMarkWatched ?: (!isWatched || progress != null),
+            canMarkUnwatched = userState?.canMarkUnwatched ?: (isWatched || progress != null),
         )
     }
 }

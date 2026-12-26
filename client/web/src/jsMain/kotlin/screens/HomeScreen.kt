@@ -30,11 +30,8 @@ import anystream.models.api.WatchlistItem
 import anystream.music.LocalMusicPlayer
 import anystream.playerMediaLinkId
 import anystream.presentation.home.HomeItem
-import anystream.presentation.home.HomeRowChoice
 import anystream.presentation.home.HomeScreenModel
 import anystream.presentation.home.HomeSection
-import anystream.presentation.home.RECENTLY_ADDED_ROW
-import anystream.presentation.home.toChoices
 import anystream.presentation.home.withDefaults
 import anystream.presentation.media.MediaCardAction
 import anystream.presentation.media.MediaCardModel
@@ -90,6 +87,7 @@ private fun HomeContent(model: HomeScreenModel.Loaded) {
     }
     val states = rememberWatchStates(model.userStates, load = loads, onChanged = model.onRefresh)
     val menu = rememberContextMenuState()
+    val router = Router.current
     PlaybackEndEffect(model.onRefresh)
     DisposableEffect(Unit) { onDispose { fadeTopbar(scrollTop = 0.0) } }
     Div({
@@ -97,8 +95,15 @@ private fun HomeContent(model: HomeScreenModel.Loaded) {
         onScroll { fadeTopbar((it.currentTarget as HTMLElement).scrollTop) }
     }) {
         H1({ classes("visually-hidden") }) { Text("Home") }
-        val watching = model.sections.filter(HomeSection::isWatching).flatMap(HomeSection::cards)
-        model.featured?.let { card -> HomeHero(card, isContinued = watching.any { it.metadataId == card.metadataId }) }
+        val continued = model.sections.filter(HomeSection::isWatching).flatMap(HomeSection::cards)
+        // Any change of the show or episode forgets the position.
+        val watching = continued.filter { card -> listOfNotNull(card.metadataId, card.showId).none(states::isChanged) }
+        val isContinued = continued.any { it.metadataId == model.featured?.metadataId }
+        val featured = if (isContinued) watching.firstOrNull { !it.isAudiobook } else model.featured
+        if (featured != null) {
+            val items = if (isContinued) states.watchingMenu(featured, router) else states.cardMenu(featured.metadataId, featured.title)
+            HomeHero(featured, isContinued, menu, items)
+        }
         if (model.sections.isEmpty()) {
             if (model.rows.any(HomeRow::isHidden)) AllRowsHidden() else HomeEmpty()
         }
@@ -106,10 +111,11 @@ private fun HomeContent(model: HomeScreenModel.Loaded) {
             model.rows
                 .ifEmpty { HomeRowType.entries.map { HomeRow(it.id) } }
                 .withDefaults()
-                .toChoices()
         }
-        rows.filterNot(HomeRowChoice::isHidden).forEach { row ->
-            key(row.id) { HomeRowShelves(row.id, model, states, menu) }
+        // The top of the page shows it already.
+        val watchingRow = watching.takeUnless { featured != null && it.singleOrNull()?.metadataId == featured.metadataId }.orEmpty()
+        rows.filterNot(HomeRow::isHidden).forEach { row ->
+            key(row.id) { HomeRowShelves(row.id, model, watchingRow, states, menu) }
         }
         menu.Render()
     }
@@ -130,22 +136,25 @@ private fun AllRowsHidden() {
 private fun HomeRowShelves(
     id: String,
     model: HomeScreenModel.Loaded,
+    watching: List<MediaCardModel>,
     states: WatchStates,
     menu: ContextMenuState,
 ) {
     when (id) {
         HomeRowType.CONTINUE_WATCHING.id -> {
-            val cards = model.sections.filter(HomeSection::isWatching).flatMap(HomeSection::cards)
-            // The top of the page shows it already.
-            val isOnlyFeatured = cards.singleOrNull()?.metadataId == model.featured?.metadataId
-            if (!isOnlyFeatured) ContinueWatching(cards, states, menu)
+            ContinueWatching(watching, states, menu)
         }
 
         HomeRowType.WATCHLIST.id -> {
             Watchlist(model.watchlist, states, menu) { model.onChange(MediaCardAction.SetInWatchlist(it, false)) }
         }
 
-        RECENTLY_ADDED_ROW -> {
+        HomeRowType.RECENTLY_ADDED_MOVIES.id,
+        HomeRowType.RECENTLY_ADDED_TV.id,
+        HomeRowType.RECENTLY_ADDED_MUSIC.id,
+        HomeRowType.RECENTLY_ADDED_AUDIOBOOKS.id,
+        HomeRowType.RECENTLY_ADDED_BOOKS.id,
+        -> {
             val section = model.sections.firstOrNull { it.rowId == id } ?: return
             val movies = model.recentlyAdded.movies.entries
                 .associateBy { (movie, _) -> movie.id }
@@ -156,6 +165,7 @@ private fun HomeRowShelves(
                     is HomeItem.Title -> {
                         movies[item.id]?.let { (movie, link) -> MovieCard(movie, link?.id, states, menu) }
                         shows[item.id]?.let { ShowCard(it, states, menu) }
+                        if (item.card.isAudiobook) NewAudiobookCard(item.card, menu)
                     }
 
                     is HomeItem.Album -> {
@@ -202,9 +212,7 @@ private fun ContinueWatching(
     menu: ContextMenuState,
 ) {
     val router = Router.current
-    // Any change of the show or episode forgets the position.
-    val items = cards.filter { card -> listOfNotNull(card.metadataId, card.showId).none(states::isChanged) }
-    MediaShelf("Continue watching", items, key = { it.metadataId.value }) { card ->
+    MediaShelf("Continue watching", cards, key = { it.metadataId.value }) { card ->
         if (card.isAudiobook) {
             val player = LocalMusicPlayer.current
             PosterCard(
@@ -230,16 +238,25 @@ private fun ContinueWatching(
             progress = card.state?.progress,
             isWide = true,
             onPlay = card.mediaLinkId?.let { { playerMediaLinkId.value = it } },
-            menuItems = states.cardMenu(
-                id = card.metadataId,
-                title = card.subtitle?.takeIf { showId != null } ?: card.title,
-                watchingId = showId ?: card.metadataId,
-                listName = "Continue watching",
-                onStartOver = card.mediaLinkId?.takeIf { card.state?.progress != null }?.let { { startOver(it) } },
-                onOpenShow = showId?.let { { router.navigate("/media/$it") } },
-            ),
+            menuItems = states.watchingMenu(card, router),
         )
     }
+}
+
+/** What can be done with something that is continued. */
+private fun WatchStates.watchingMenu(
+    card: MediaCardModel,
+    router: Router,
+): List<ContextMenuItem> {
+    val showId = card.showId
+    return cardMenu(
+        id = card.metadataId,
+        title = card.subtitle?.takeIf { showId != null } ?: card.title,
+        watchingId = showId ?: card.metadataId,
+        listName = "Continue watching",
+        onStartOver = card.mediaLinkId?.takeIf { card.state?.progress != null }?.let { { startOver(it) } },
+        onOpenShow = showId?.let { { router.navigate("/media/$it") } },
+    )
 }
 
 /** Like "S1 E2 · 24 min left", or the name of an episode that wasn't started. */
@@ -279,6 +296,22 @@ private fun MovieCard(
         state = states[movie.id],
         onPlay = mediaLinkId?.let { { playerMediaLinkId.value = it } },
         menuItems = states.cardMenu(movie.id, movie.title) + menuItems,
+    )
+}
+
+@Composable
+private fun NewAudiobookCard(
+    card: MediaCardModel,
+    menu: ContextMenuState,
+) {
+    PosterCard(
+        title = card.title,
+        url = "/audiobook/${card.metadataId}",
+        images = listOf(CardImage(card.metadataId)),
+        menu = menu,
+        subtitle = card.subtitle,
+        state = card.state,
+        isSquare = true,
     )
 }
 

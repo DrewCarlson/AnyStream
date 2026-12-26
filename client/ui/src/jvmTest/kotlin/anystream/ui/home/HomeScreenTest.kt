@@ -93,14 +93,14 @@ class HomeScreenTest :
         test("cards of different kinds are equally high") {
             val section = HomeSection(
                 title = "Recently added",
-                cards = listOf(card("Film")),
+                cards = listOf(card("Film"), card("Listen").copy(isAudiobook = true)),
                 albums = listOf(MusicAlbum(MetadataId("album"), "Album", MetadataId("artist"), "Artist")),
                 books = listOf(Book(MetadataId("book"), "Book", "Author")),
             )
             // On a TV the one with the focus is larger.
             ScreenFixture(isTelevision = false) { HomeScreen(homeModel.copy(sections = listOf(section)), {}, {}, {}, emptyFlow()) }
                 .use { screen ->
-                    val heights = listOf("Film", "Album, Artist", "Book, Author").map { screen.boundsOf(it).height }
+                    val heights = listOf("Film", "Listen", "Album, Artist", "Book, Author").map { screen.boundsOf(it).height }
                     withClue(heights) { heights.all { abs(it - heights.first()) <= 1f }.shouldBeTrue() }
                 }
         }
@@ -116,21 +116,17 @@ class HomeScreenTest :
             }
         }
 
-        test("the kinds of new titles are chosen below their row") {
+        test("every kind of new titles is hidden on its own") {
             var rows by mutableStateOf(HomeRowType.entries.map { HomeRow(it.id, it.title) })
             ScreenFixture(isTelevision = false) {
                 HomeSettingsScreen(HomeSettingsScreenModel.Loaded(rows, onRowsChange = { rows = it }), onBackClick = {})
             }.use { screen ->
                 fun isHidden(type: HomeRowType) = rows.single { it.id == type.id }.isHidden
-                screen.names shouldNotContain HomeRowType.RECENTLY_ADDED_MOVIES.title
-                screen.click("Music")
+                screen.click(HomeRowType.RECENTLY_ADDED_MUSIC.title)
                 isHidden(HomeRowType.RECENTLY_ADDED_MUSIC) shouldBe true
                 isHidden(HomeRowType.RECENTLY_ADDED_MOVIES) shouldBe false
                 // What was only hidden by default is stored with the first change.
                 isHidden(HomeRowType.UNFINISHED_SHOWS) shouldBe true
-                screen.click("Recently added")
-                screen.names shouldNotContain "Music"
-                isHidden(HomeRowType.RECENTLY_ADDED_MOVIES) shouldBe true
             }
         }
     })

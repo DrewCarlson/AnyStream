@@ -544,9 +544,9 @@ The home screen also helps you find something new. All suggestions come from you
 The first two leave out titles you've started or watched. New titles can take up to 15 minutes to appear.
 
 The home screen starts with what you watched last, books you're reading, everything added recently, your watchlist, and
-the titles you haven't seen. In **Settings > Home screen** in the web client or **Profile > Home screen** in the apps, you can show the other
-rows, hide or reorder them, and choose what "Recently added" includes. The server saves this for each user, so your home
-screen looks the same on all your devices.
+the titles you haven't seen. Recently added movies, shows, music, audiobooks, and books each have their own row. In
+**Settings > Home screen** in the web client or **Profile > Home screen** in the apps, you can show the other rows, and
+hide or reorder them. The server saves this for each user, so your home screen looks the same on all your devices.
 
 ### Your Own Rows
 

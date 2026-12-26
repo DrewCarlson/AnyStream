@@ -87,4 +87,19 @@ class AudiobooksIntegrationTest :
                 client.get("/api/audiobooks/missing") { withSession(admin) }.status shouldBe HttpStatusCode.NotFound
             }
         }
+
+        test("the home screen has the books that were added last, newest first") {
+            integrationTest {
+                val admin = signupAdmin()
+                val library = TestLibrary(db)
+                val books = listOf("first", "second").map { library.addAudiobook(it) }
+                val other = signupInvited(admin, "other", ContentAccess(libraryIds = setOf(library.libraryId(MediaKind.MOVIE))))
+
+                suspend fun recent(session: String) =
+                    client.get("/api/home") { withSession(session) }.body<HomeResponse>().recentAudiobooks.map { it.id }
+
+                recent(admin) shouldBe books.reversed()
+                recent(other) shouldBe emptyList()
+            }
+        }
     })

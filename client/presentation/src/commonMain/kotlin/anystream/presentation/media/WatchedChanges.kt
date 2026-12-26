@@ -209,10 +209,14 @@ internal fun WatchedChanges.Entry.applyTo(state: UserMediaState): UserMediaState
             else -> UserMediaState(watchedAt = time)
         }
 
-        is MediaCardAction.RemoveFromWatching, is MediaCardAction.StartOver -> state.copy(progress = null)
+        is MediaCardAction.RemoveFromWatching, is MediaCardAction.StartOver -> state.withoutPosition()
 
         is MediaCardAction.SetInWatchlist, is MediaCardAction.SetRating -> state
     }
+
+/** Shows still have the episodes that were watched. */
+private fun UserMediaState.withoutPosition(): UserMediaState =
+    copy(progress = null, isPartlyWatched = isPartlyWatched && unwatchedCount != null)
 
 private val MediaCardAction.Change.failureMessage: String
     get() = when (this) {

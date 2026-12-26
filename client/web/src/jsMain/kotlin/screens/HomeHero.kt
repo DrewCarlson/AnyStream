@@ -18,8 +18,15 @@
 package anystream.screens
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import anystream.components.CardImage
 import anystream.components.CardLink
+import anystream.components.ContextMenuItem
+import anystream.components.ContextMenuState
+import anystream.components.IconButton
 import anystream.components.PosterImage
 import anystream.components.TextSkeleton
 import anystream.components.activity.BiIcon
@@ -31,6 +38,7 @@ import org.jetbrains.compose.web.attributes.type
 import org.jetbrains.compose.web.css.percent
 import org.jetbrains.compose.web.css.width
 import org.jetbrains.compose.web.dom.*
+import org.w3c.dom.HTMLElement
 
 private const val TITLE_ID = "home-hero-title"
 
@@ -39,6 +47,8 @@ private const val TITLE_ID = "home-hero-title"
 internal fun HomeHero(
     card: MediaCardModel,
     isContinued: Boolean,
+    menu: ContextMenuState,
+    menuItems: List<ContextMenuItem>,
 ) {
     Section({
         classes("as-home-hero")
@@ -69,13 +79,17 @@ internal fun HomeHero(
                     attr("aria-hidden", "true")
                 }) { Div({ style { width((progress * 100).percent) } }) }
             }
-            HeroActions(card)
+            HeroActions(card, menu, menuItems)
         }
     }
 }
 
 @Composable
-private fun HeroActions(card: MediaCardModel) {
+private fun HeroActions(
+    card: MediaCardModel,
+    menu: ContextMenuState,
+    menuItems: List<ContextMenuItem>,
+) {
     val play = card.play
     Div({ classes("as-home-hero-actions") }) {
         if (play != null) {
@@ -96,6 +110,28 @@ private fun HeroActions(card: MediaCardModel) {
             BiIcon("bi-info-circle")
             Text("Details")
         }
+        if (menuItems.isNotEmpty()) MoreButton(menu, menuItems)
+    }
+}
+
+/** The [menu] is outside of the hero, which would cut it off. */
+@Composable
+private fun MoreButton(
+    menu: ContextMenuState,
+    items: List<ContextMenuItem>,
+) {
+    var button by remember { mutableStateOf<HTMLElement?>(null) }
+    IconButton(
+        icon = "bi-three-dots",
+        label = "More",
+        attrs = {
+            attr("aria-haspopup", "menu")
+            attr("aria-expanded", menu.isOpenFrom(button).toString())
+        },
+    ) { event ->
+        val element = event.currentTarget as HTMLElement
+        button = element
+        if (menu.isOpenFrom(element)) menu.close() else menu.openFrom(element, items)
     }
 }
 

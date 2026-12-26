@@ -44,6 +44,14 @@ private val json = Json { ignoreUnknownKeys = true }
 
 private val USUAL_ROWS = HomeRowType.entries.map { HomeRow(it.id, it.title) }
 
+private val RECENT_ROW_IDS = setOf(
+    HomeRowType.RECENTLY_ADDED_MOVIES.id,
+    HomeRowType.RECENTLY_ADDED_TV.id,
+    HomeRowType.RECENTLY_ADDED_MUSIC.id,
+    HomeRowType.RECENTLY_ADDED_AUDIOBOOKS.id,
+    HomeRowType.RECENTLY_ADDED_BOOKS.id,
+)
+
 /** What the user chose themselves, unlike the rest. */
 private val PERSONAL_ROW_IDS = setOf(HomeRowType.CONTINUE_WATCHING.id, HomeRowType.WATCHLIST.id)
 
@@ -145,10 +153,13 @@ class HomeLayoutDao(
             logger.error("The home layout of {} can't be read", userId, e)
             return USUAL_ROWS
         }
+        // Who has hidden everything that was added recently doesn't want to see new kinds of it either.
+        val recentRows = stored.filter { it.id in RECENT_ROW_IDS }
+        val hidesRecent = recentRows.isNotEmpty() && recentRows.all(StoredRow::isHidden)
         return stored
             .map { row -> HomeRow(row.id, USUAL_ROWS.find { it.id == row.id }?.title.orEmpty(), row.isHidden) }
             .filter { it.title.isNotEmpty() || it.isPinned }
-            .withMissing(USUAL_ROWS)
+            .withMissing(USUAL_ROWS.map { it.copy(isHidden = hidesRecent && it.id in RECENT_ROW_IDS) })
     }
 
     /** Those of [others] that are missing come after the one that they follow there. */

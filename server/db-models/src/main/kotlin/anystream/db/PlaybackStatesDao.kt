@@ -190,5 +190,5 @@ internal suspend fun DSLContext.findPositionsWithShow(
         .await()
         .map { (state, showId) -> state.intoType<PlaybackState>() to showId }
 
-private fun hasPresentFile(access: ContentAccess): Condition =
+internal fun hasPresentFile(access: ContentAccess): Condition =
     exists(selectOne().from(MEDIA_LINK).where(MEDIA_LINK.ID.eq(PLAYBACK_STATE.MEDIA_LINK_ID), isPresent(), access.allowsFile()))

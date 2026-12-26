@@ -26,12 +26,7 @@ import anystream.client.json
 import anystream.models.api.HomeLayout
 import anystream.models.api.HomeRow
 import anystream.models.api.HomeRowType
-import anystream.presentation.home.HomeRowChoice
-import anystream.presentation.home.RECENTLY_ADDED_ROW
-import anystream.presentation.home.kindLabel
 import anystream.presentation.home.move
-import anystream.presentation.home.toChoices
-import anystream.presentation.home.toRows
 import anystream.presentation.home.withDefaults
 import anystream.settle
 import anystream.waitUntil
@@ -52,7 +47,7 @@ class HomeScreenSectionTest {
     private val root = document.createElement("div").also { document.body!!.appendChild(it) }
     private val server = FakeServer()
     private val usualRows = HomeRowType.entries.map { HomeRow(it.id, it.title) }
-    private val shownRows = usualRows.withDefaults().toChoices()
+    private val shownRows = usualRows.withDefaults()
     private var composition: Composition? = null
 
     @AfterTest
@@ -78,48 +73,45 @@ class HomeScreenSectionTest {
     fun aRowIsMovedAndKeepsTheFocus() =
         runTest {
             open(usualRows)
-            assertEquals(shownRows.map(HomeRowChoice::title), titles())
+            assertEquals(shownRows.map(HomeRow::title), titles())
             assertTrue(reset().disabled)
             val label = "Move ${shownRows[1].title} up"
             root.all("[aria-label='$label']").single().click()
             settle()
             val moved = shownRows.move(1, -1)
-            assertEquals(moved.map(HomeRowChoice::title), titles())
+            assertEquals(moved.map(HomeRow::title), titles())
             assertEquals(label, document.activeElement?.getAttribute("aria-label"))
-            assertEquals(listOf(moved.toRows()), changes())
+            assertEquals(listOf(moved), changes())
 
             // It can't go any further.
             root.all("[aria-label='$label']").single().click()
             settle()
-            assertEquals(listOf(moved.toRows()), changes())
+            assertEquals(listOf(moved), changes())
         }
 
     @Test
     fun rowsAreHiddenUntilTheUsualOnesAreRestored() =
         runTest {
             val rows = shownRows.move(1, -1)
-            open(rows.toRows())
+            open(rows)
             root.all("input[role=switch]").first().click()
             settle()
-            val hidden = rows.mapIndexed { index, row -> if (index == 0) row.withShown(false) else row }
-            assertEquals(hidden.toRows(), changes().single())
+            val hidden = rows.mapIndexed { index, row -> if (index == 0) row.copy(isHidden = true) else row }
+            assertEquals(hidden, changes().single())
             reset().click()
             settle()
             assertEquals(usualRows, changes().last())
-            assertEquals(shownRows.map(HomeRowChoice::title), titles())
+            assertEquals(shownRows.map(HomeRow::title), titles())
         }
 
     @Test
-    fun theKindsOfNewTitlesAreChosenBelowTheirRow() =
+    fun everyKindOfNewTitlesIsHiddenOnItsOwn() =
         runTest {
             open(usualRows)
-            val recent = shownRows.single { it.id == RECENTLY_ADDED_ROW }
-            assertEquals(recent.rows.map { it.kindLabel }, root.all(".as-chip").map { it.textContent.orEmpty() })
-            root.all(".as-chip").first().click()
+            val music = shownRows.indexOfFirst { it.id == HomeRowType.RECENTLY_ADDED_MUSIC.id }
+            root.all("input[role=switch]")[music].click()
             settle()
-            val changed = shownRows.map { if (it == recent) it.withToggled(it.rows.first()) else it }
-            assertEquals(changed.toRows(), changes().single())
-            assertEquals("false", root.all(".as-chip").first().getAttribute("aria-pressed"))
+            assertEquals(shownRows.mapIndexed { index, row -> if (index == music) row.copy(isHidden = true) else row }, changes().single())
         }
 
     @Test
@@ -147,7 +139,7 @@ class HomeScreenSectionTest {
             root.all("[aria-label='Move ${shownRows[1].title} up']").single().click()
             waitUntil { "Couldn't save your home screen" in root.textContent.orEmpty() }
             assertTrue("Couldn't save your home screen" in root.textContent.orEmpty())
-            assertEquals(shownRows.map(HomeRowChoice::title), titles())
+            assertEquals(shownRows.map(HomeRow::title), titles())
         }
 
     @Test
@@ -157,6 +149,6 @@ class HomeScreenSectionTest {
             server.bodies[LAYOUT] = json.encodeToString(HomeLayout(usualRows))
             root.all("[role=alert] button").single().click()
             waitUntil { titles().isNotEmpty() }
-            assertEquals(shownRows.map(HomeRowChoice::title), titles())
+            assertEquals(shownRows.map(HomeRow::title), titles())
         }
 }

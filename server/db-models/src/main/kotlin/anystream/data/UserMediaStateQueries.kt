@@ -22,13 +22,16 @@ import anystream.db.PLAYABLE_DESCRIPTORS
 import anystream.db.PlaybackStatesDao
 import anystream.db.WatchedMediaDao
 import anystream.db.allowsFile
+import anystream.db.hasPresentFile
 import anystream.db.isPresent
 import anystream.db.tables.MetadataTable
 import anystream.db.tables.references.MEDIA_LINK
 import anystream.db.tables.references.MEDIA_LINK_EPISODE
 import anystream.db.tables.references.METADATA
+import anystream.db.tables.references.PLAYBACK_STATE
 import anystream.db.tables.references.WATCHED_MEDIA
 import anystream.db.util.awaitInto
+import anystream.db.util.intoType
 import anystream.di.ServerScope
 import anystream.models.ContentAccess
 import anystream.models.MediaType
@@ -143,8 +146,13 @@ class UserMediaStateQueries(
         val watchedAt = watchedMediaDao.findWatchedAt(userId, ids)
         val positions = playbackStatesDao.findByUserIdAndMetadataIds(userId, ids, access).latestByTitle()
         return ids.associateWith { id ->
-            val position = positions[id]?.takeIf { it.runtime.isPositive() && !it.isComplete }
-            UserMediaState(watchedAt = watchedAt[id], progress = position?.completedPercent)
+            val position = positions[id]?.takeUnless(PlaybackState::isComplete)
+            val hasRuntime = position?.runtime?.isPositive() == true
+            UserMediaState(
+                watchedAt = watchedAt[id],
+                progress = position?.completedPercent?.takeIf { hasRuntime },
+                isPartlyWatched = position != null && !hasRuntime,
+            )
         }
     }
 
@@ -159,7 +167,7 @@ class UserMediaStateQueries(
         access: ContentAccess,
     ): Map<MetadataId, UserMediaState> {
         if (ids.isEmpty()) return emptyMap()
-        val unwatched = db
+        val counts = db
             .select(parent, count(), count(WATCHED_MEDIA.METADATA_ID))
             .from(METADATA)
             .leftJoin(WATCHED_MEDIA)
@@ -171,8 +179,46 @@ class UserMediaStateQueries(
             ).groupBy(parent)
             .fetchAsync()
             .await()
-            .associate { (id, episodes, watched) -> id to episodes - watched }
-        return ids.associateWith { UserMediaState(unwatchedCount = unwatched[it]) }
+            .associate { (id, episodes, watched) -> id to (episodes to watched) }
+        val startedIds = findWithStartedEpisode(userId, parent, ids, access)
+        return ids.associateWith { id ->
+            val (episodes, watched) = counts[id] ?: return@associateWith UserMediaState()
+            UserMediaState(
+                unwatchedCount = episodes - watched,
+                isPartlyWatched = watched in 1..<episodes || id in startedIds,
+            )
+        }
+    }
+
+    /** Those of the shows or seasons with an episode that can be continued. */
+    private suspend fun findWithStartedEpisode(
+        userId: UserId,
+        parent: Field<MetadataId?>,
+        ids: List<MetadataId>,
+        access: ContentAccess,
+    ): Set<MetadataId> {
+        val episode = METADATA.`as`("episode")
+        val parentId = checkNotNull(episode.field(parent))
+        val positions = db
+            .select(PLAYBACK_STATE, parentId)
+            .from(PLAYBACK_STATE)
+            .join(episode)
+            .on(episode.ID.eq(PLAYBACK_STATE.METADATA_ID))
+            .where(
+                PLAYBACK_STATE.USER_ID.eq(userId),
+                parentId.`in`(ids),
+                if (parent == METADATA.ROOT_ID) episode.isRegularEpisode() else episode.MEDIA_TYPE.eq(MediaType.TV_EPISODE),
+                hasPresentFile(access),
+            ).fetchAsync()
+            .await()
+            .map { (state, id) -> state.intoType<PlaybackState>() to id }
+        val latestIds = positions
+            .map { (state, _) -> state }
+            .latestByTitle()
+            .values
+            .filterNot(PlaybackState::isComplete)
+            .mapTo(mutableSetOf(), PlaybackState::id)
+        return positions.filter { (state, _) -> state.id in latestIds }.mapNotNullTo(mutableSetOf()) { (_, id) -> id }
     }
 
     /** The episodes of a season or show, or the movie or episode itself. Null for an id that the user doesn't know. */

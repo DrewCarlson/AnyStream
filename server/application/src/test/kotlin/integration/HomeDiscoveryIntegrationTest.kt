@@ -289,6 +289,7 @@ class HomeDiscoveryIntegrationTest :
                     "recently-added-movies",
                     "recently-added-tv",
                     "recently-added-music",
+                    "recently-added-audiobooks",
                     "continue-reading",
                     "recently-added-books",
                     "because-you-watched",

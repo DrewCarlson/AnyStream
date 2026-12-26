@@ -77,6 +77,15 @@
   .bi-play-fill { font-size: 22px; }
   .as-btn-secondary { border-color: transparent; background: rgba(255, 255, 255, .16); }
   .as-btn-secondary:hover { background: rgba(255, 255, 255, .24); }
+  > .as-iconbtn {
+    flex: none;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    background: rgba(255, 255, 255, .16);
+    color: var(--as-color-text);
+    &:hover, &[aria-expanded="true"] { background: rgba(255, 255, 255, .24); }
+  }
 }
 
 @media (min-width: 768px) {
@@ -122,8 +131,7 @@
   padding: 0;
   list-style: none;
   li { display: flex; align-items: center; }
-  li + li:not(.as-chips) { border-top: 1px solid var(--as-border); }
-  .as-chips { padding: 0 0 var(--as-space-12) var(--as-space-12); }
+  li + li { border-top: 1px solid var(--as-border); }
   .as-setting-row { flex: 1; min-width: 0; padding-left: var(--as-space-12); }
   // The switches of all rows are below each other.
   &.has-pinned li:not(:has(.as-home-row-remove)) .as-setting-row { margin-right: var(--as-control-size); }

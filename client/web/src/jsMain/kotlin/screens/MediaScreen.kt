@@ -152,7 +152,7 @@ private fun MediaDetailsPage(
             details = details,
             model = model,
             play = play,
-            isWatched = states[id]?.isWatched == true,
+            watchState = states[id],
             onWatchedChange = { onWatchedChange(id, details.title, it) },
             onSelectFile = {
                 selectedFile = it

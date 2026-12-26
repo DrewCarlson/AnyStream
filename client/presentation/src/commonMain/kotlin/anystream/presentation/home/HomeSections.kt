@@ -18,12 +18,16 @@
 package anystream.presentation.home
 
 import anystream.models.Library
+import anystream.models.MediaKind
 import anystream.models.MetadataId
+import anystream.models.TvShow
 import anystream.models.UserMediaState
+import anystream.models.api.Book
 import anystream.models.api.DiscoveryRow
 import anystream.models.api.HomeResponse
 import anystream.models.api.HomeRow
 import anystream.models.api.HomeRowType
+import anystream.models.api.MusicAlbum
 import anystream.models.api.PinnedRowId
 import anystream.models.api.PinnedRowType
 import anystream.models.asFriendlyString
@@ -32,21 +36,30 @@ import anystream.presentation.media.MediaCardModel
 import anystream.presentation.media.isPartOf
 import kotlin.time.Instant
 
-/** Of everything new, each kind has as many at most. */
-private const val MAX_RECENT = 20
-
 /** Only sections with content that the user wants to see, in the order they are shown. */
 internal fun HomeResponse.toSections(
     libraries: List<Library>,
     userStates: Map<MetadataId, UserMediaState>,
 ): List<HomeSection> {
     val factory = CardFactory(userStates)
-    val choices = layout.withDefaults().toChoices()
-    val hiddenIds = choices.toRows().filter(HomeRow::isHidden).mapTo(mutableSetOf(), HomeRow::id)
+    val rows = layout.withDefaults()
+    val hiddenIds = rows.filter(HomeRow::isHidden).mapTo(mutableSetOf(), HomeRow::id)
 
-    fun <T> List<T>.ifShown(type: HomeRowType) = if (type.id in hiddenIds) emptyList() else this
-    val newMovies = recentlyAdded.movies.map { (movie, link) -> movie.createdAt to factory.movie(movie, link?.id) }
-    val newShows = recentlyAdded.tvShows.map { show -> show.createdAt to factory.show(show) }
+    fun recent(
+        type: HomeRowType,
+        kind: MediaKind,
+        cards: List<MediaCardModel> = emptyList(),
+        albums: List<MusicAlbum> = emptyList(),
+        books: List<Book> = emptyList(),
+    ) = HomeSection(
+        title = type.title,
+        cards = cards,
+        // Several would leave the rest out.
+        library = libraries.singleOrNull { it.mediaKind == kind },
+        albums = albums,
+        books = books,
+        rowId = type.id,
+    )
     val sections = listOf(
         HomeSection(
             title = HomeRowType.CONTINUE_WATCHING.title,
@@ -54,18 +67,21 @@ internal fun HomeResponse.toSections(
             isWatching = true,
             rowId = HomeRowType.CONTINUE_WATCHING.id,
         ),
-        HomeSection(
-            title = "Recently added",
-            cards = (newMovies.ifShown(HomeRowType.RECENTLY_ADDED_MOVIES) + newShows.ifShown(HomeRowType.RECENTLY_ADDED_TV))
-                .sortedByDescending { (addedAt, _) -> addedAt }
-                .map { (_, card) -> card }
-                .take(MAX_RECENT),
-            // Several would leave the rest out.
-            library = libraries.singleOrNull(),
-            albums = recentAlbums.ifShown(HomeRowType.RECENTLY_ADDED_MUSIC),
-            books = recentBooks.ifShown(HomeRowType.RECENTLY_ADDED_BOOKS),
-            rowId = RECENTLY_ADDED_ROW,
+        recent(
+            type = HomeRowType.RECENTLY_ADDED_MOVIES,
+            kind = MediaKind.MOVIE,
+            cards = recentlyAdded.movies.entries
+                .sortedByDescending { (movie, _) -> movie.createdAt }
+                .map { (movie, link) -> factory.movie(movie, link?.id) },
         ),
+        recent(
+            type = HomeRowType.RECENTLY_ADDED_TV,
+            kind = MediaKind.TV,
+            cards = recentlyAdded.tvShows.sortedByDescending(TvShow::createdAt).map { factory.show(it) },
+        ),
+        recent(HomeRowType.RECENTLY_ADDED_MUSIC, MediaKind.MUSIC, albums = recentAlbums),
+        recent(HomeRowType.RECENTLY_ADDED_AUDIOBOOKS, MediaKind.AUDIOBOOK, cards = recentAudiobooks.map(factory::audiobook)),
+        recent(HomeRowType.RECENTLY_ADDED_BOOKS, MediaKind.BOOK, books = recentBooks),
         HomeSection(
             title = HomeRowType.WATCHLIST.title,
             cards = watchlist.mapNotNull(factory::watchlistItem),
@@ -85,10 +101,10 @@ internal fun HomeResponse.toSections(
             rowId = row.id,
         )
     }
-    val places = choices.withIndex().associate { (index, choice) -> choice.id to index }
+    val places = rows.withIndex().associate { (index, row) -> row.id to index }
     return sections
         .filterNot { it.rowId in hiddenIds }
-        .sortedBy { places[it.rowId] ?: choices.size }
+        .sortedBy { places[it.rowId] ?: rows.size }
         .filter { it.items.isNotEmpty() }
 }
 
@@ -175,5 +191,6 @@ internal fun HomeResponse.without(
         currentlyReading = currentlyReading,
         recentBooks = recentBooks,
         backdropIds = backdropIds,
+        recentAudiobooks = recentAudiobooks,
     )
 }

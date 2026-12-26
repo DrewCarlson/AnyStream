@@ -125,6 +125,7 @@ class WatchedRoutesTest :
                         homeLayoutDao,
                         DiscoveryService(DiscoveryQueries(db), queries, CoroutineScope(Dispatchers.Default)),
                         reader,
+                        metadataDao,
                         audiobookDao,
                         bookDao,
                         PinnedRows(homeLayoutDao, collections, PlaylistDao(db), metadataDao, queries, reader),
@@ -238,7 +239,7 @@ class WatchedRoutesTest :
                 json.decodeFromString<MoviesResponse>(read("/library/${library.libraryId(MediaKind.MOVIE).value}")).userStates shouldBe
                     mapOf(id("movie") to UserMediaState())
                 json.decodeFromString<TvShowsResponse>(read("/library/${library.libraryId(MediaKind.TV).value}")).userStates shouldBe
-                    mapOf(id("show") to UserMediaState(unwatchedCount = 2))
+                    mapOf(id("show") to UserMediaState(unwatchedCount = 2, isPartlyWatched = true))
 
                 val search = json.decodeFromString<SearchResponse>(read("/search?query=show"))
                 search.userStates.keys shouldBe
@@ -311,6 +312,38 @@ class WatchedRoutesTest :
                 }
                 send(HttpMethod.Put, "/media/open-s1e1/watched") shouldBe HttpStatusCode.NoContent
                 home().nextUp.map { it.upNext.episode.id } shouldBe listOf(id("open-s1e2"))
+            }
+        }
+
+        test("either mark takes what was started off the home screen") {
+            watchedTest {
+                val user = library.addUser("user")
+                library.addMovie("movie")
+                library.addShow("show", mapOf(1 to 2))
+
+                suspend fun home() = json.decodeFromString<HomeResponse>(read("/home"))
+
+                listOf(HttpMethod.Put, HttpMethod.Delete).forEach { method ->
+                    val isWatched = method == HttpMethod.Put
+                    library.addPosition(user, id("movie"))
+                    library.addPosition(user, id("show-s1e2"))
+                    home().run {
+                        currentlyWatching.playbackStates.size shouldBe 2
+                        listOf("movie", "show").map { userStates.getValue(id(it)) }.forEach {
+                            it.canMarkWatched shouldBe true
+                            it.canMarkUnwatched shouldBe true
+                        }
+                    }
+                    listOf("movie", "show").forEach { send(method, "/media/$it/watched") shouldBe HttpStatusCode.NoContent }
+                    home().run {
+                        currentlyWatching.playbackStates.shouldBeEmpty()
+                        nextUp.shouldBeEmpty()
+                        userStates.getValue(id("movie")) shouldBe
+                            UserMediaState(watchedAt = userStates.getValue(id("movie")).watchedAt)
+                        userStates.getValue(id("movie")).isWatched shouldBe isWatched
+                        userStates.getValue(id("show")) shouldBe UserMediaState(unwatchedCount = if (isWatched) 0 else 2)
+                    }
+                }
             }
         }
 

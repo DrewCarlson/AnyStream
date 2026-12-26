@@ -108,7 +108,13 @@ sealed interface MediaScreenModel : ScreenModel {
         val scenes: SceneListModel? = null,
         val feedback: CommandFeedback? = null,
         val onFeedbackShown: () -> Unit = {},
-    ) : MediaScreenModel
+    ) : MediaScreenModel {
+        /** Both marks are possible for what was started. */
+        val canMarkWatched: Boolean get() = canMark(userStates[details.mediaId]?.canMarkWatched ?: (isWatched == false))
+        val canMarkUnwatched: Boolean get() = canMark(userStates[details.mediaId]?.canMarkUnwatched ?: (isWatched == true))
+
+        private fun canMark(isPossible: Boolean): Boolean = isPossible && isWatched != null && onSetWatched != null
+    }
 
     /** It was removed, or the user may not see it. */
     data object NotFound : MediaScreenModel
@@ -140,6 +146,9 @@ data class EpisodeModel(
     val isWatched: Boolean,
     /** Null when it isn't on this device. */
     val download: EpisodeDownloadModel? = null,
+    /** Both marks are possible for what was started. */
+    val canMarkWatched: Boolean = !isWatched || progress != null,
+    val canMarkUnwatched: Boolean = isWatched || progress != null,
 )
 
 data class EpisodeDownloadModel(

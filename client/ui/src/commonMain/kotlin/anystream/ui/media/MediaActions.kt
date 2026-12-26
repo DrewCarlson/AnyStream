@@ -245,15 +245,7 @@ private fun QuietActions(
                 }
 
                 QuietActionType.WATCHED -> {
-                    val isWatched = model.isWatched == true
-                    QuietAction(
-                        icon = if (isWatched) Icons.Rounded.CheckCircle else Icons.Outlined.CheckCircle,
-                        text = "Watched",
-                        label = watchedLabel(isWatched),
-                        onClick = { model.onSetWatched?.invoke(model.details.mediaId, !isWatched) },
-                        modifier = size,
-                        isFirst = isFirst,
-                    )
+                    WatchedAction(model, isFirst, size)
                 }
 
                 QuietActionType.DOWNLOAD -> {
@@ -283,7 +275,44 @@ private fun QuietActions(
     }
 }
 
-internal fun watchedLabel(isWatched: Boolean): String = if (isWatched) "Mark as unwatched" else "Mark as watched"
+/** Asks which mark it should be when both are possible. */
+@Composable
+private fun WatchedAction(
+    model: MediaScreenModel.Loaded,
+    isFirst: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    var isOpen by rememberSaveable { mutableStateOf(false) }
+    val marks = model.watchedMarks()
+    Box(modifier) {
+        QuietAction(
+            icon = if (model.isWatched == true) Icons.Rounded.CheckCircle else Icons.Outlined.CheckCircle,
+            text = "Watched",
+            label = marks.singleOrNull()?.label ?: "Mark as watched or unwatched",
+            onClick = { marks.singleOrNull()?.onClick?.invoke() ?: run { isOpen = true } },
+            modifier = Modifier.fillMaxWidth(),
+            isFirst = isFirst,
+        )
+        if (isOpen) ActionMenu(listOf(MenuGroup(marks)), onDismiss = { isOpen = false }, title = model.details.name)
+    }
+}
+
+private fun MediaScreenModel.Loaded.watchedMarks(): List<MenuAction> =
+    watchedMarks(canMarkWatched, canMarkUnwatched) { onSetWatched?.invoke(details.mediaId, it) }
+
+/** @param name of what is marked, when the menu is also about something else. */
+internal fun watchedMarks(
+    canMarkWatched: Boolean,
+    canMarkUnwatched: Boolean,
+    name: String = "",
+    onSetWatched: (isWatched: Boolean) -> Unit,
+): List<MenuAction> {
+    val mark = if (name.isEmpty()) "Mark" else "Mark $name"
+    return listOfNotNull(
+        MenuAction("$mark as watched", Icons.Outlined.CheckCircle) { onSetWatched(true) }.takeIf { canMarkWatched },
+        MenuAction("$mark as unwatched", Icons.Rounded.VisibilityOff) { onSetWatched(false) }.takeIf { canMarkUnwatched },
+    )
+}
 
 internal val DownloadActionModel.icon: ImageVector
     get() = when {
@@ -409,8 +438,7 @@ private fun moreActions(
     onFilesClick: () -> Unit,
 ): List<MenuGroup> {
     val details = model.details
-    val isWatched = model.isWatched
-    val onSetWatched = model.onSetWatched?.takeIf { QuietActionType.WATCHED !in shownActions }
+    val watchedMarks = if (QuietActionType.WATCHED in shownActions) emptyList() else model.watchedMarks()
     val download = model.download?.takeIf { !it.isStarted && QuietActionType.DOWNLOAD !in shownActions }
     return listOf(
         MenuGroup(
@@ -421,13 +449,7 @@ private fun moreActions(
             onShowDevices?.let { MenuAction("Play on another device or together", Icons.Rounded.Devices, onClick = it) },
         ),
         MenuGroup(
-            if (isWatched != null && onSetWatched != null) {
-                MenuAction(watchedLabel(isWatched), if (isWatched) Icons.Rounded.VisibilityOff else Icons.Outlined.CheckCircle) {
-                    onSetWatched(details.mediaId, !isWatched)
-                }
-            } else {
-                null
-            },
+            *watchedMarks.toTypedArray(),
             model.onMarkPreviousWatched?.let { MenuAction("Mark earlier episodes as watched", Icons.Rounded.DoneAll, onClick = it) },
             model.personalRating?.let { rating ->
                 MenuAction(

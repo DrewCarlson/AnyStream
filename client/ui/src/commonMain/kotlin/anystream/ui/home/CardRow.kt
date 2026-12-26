@@ -81,7 +81,9 @@ internal class HomeActions(
     val onPlayClick: (mediaLinkId: MediaLinkId) -> Unit,
     val onViewLibraryClick: (LibraryId) -> Unit,
     val onAlbumClick: (metadataId: MetadataId) -> Unit,
+    /** Continues it. */
     val onAudiobookClick: (bookId: MetadataId) -> Unit,
+    val onAudiobookDetailsClick: (bookId: MetadataId) -> Unit,
     val onBookClick: (metadataId: MetadataId) -> Unit,
     val onMenuClick: (MediaCardModel) -> Unit,
     val onWatchlistClick: (() -> Unit)? = null,
@@ -108,6 +110,7 @@ internal fun CardRow(
         null -> "Open watchlist"
         MediaKind.TV -> "All shows"
         MediaKind.MUSIC -> "All music"
+        MediaKind.AUDIOBOOK -> "All audiobooks"
         MediaKind.BOOK -> "All books"
         else -> "All movies"
     }
@@ -202,11 +205,13 @@ private fun HomeCard(
                     modifier = modifier,
                 )
             } else {
+                val onOpen = if (card.isAudiobook) actions.onAudiobookDetailsClick else actions.onMetadataClick
                 PosterCard(
                     title = card.title,
                     mediaId = card.metadataId,
-                    width = widths.poster,
-                    onClick = { actions.onMetadataClick(card.metadataId) },
+                    width = if (card.isAudiobook) widths.cover else widths.poster,
+                    aspectRatio = if (card.isAudiobook) 1f else POSTER_ASPECT_RATIO,
+                    onClick = { onOpen(card.metadataId) },
                     onPlayClick = card.mediaLinkId?.let { { actions.onPlayClick(it) } },
                     isFirst = isFirst,
                     subtitle = card.subtitle,

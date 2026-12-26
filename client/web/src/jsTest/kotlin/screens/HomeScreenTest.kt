@@ -33,6 +33,8 @@ import anystream.models.PlaybackState
 import anystream.models.PlaybackStateId
 import anystream.models.TvShow
 import anystream.models.UserId
+import anystream.models.UserMediaState
+import anystream.models.api.Audiobook
 import anystream.models.api.CurrentlyWatching
 import anystream.models.api.DiscoveryRow
 import anystream.models.api.HomeResponse
@@ -59,10 +61,11 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
-private const val RECENT = "Recently added"
+private const val RECENT = "Recently added shows"
 private const val BECAUSE = "Because you watched something"
 
 class HomeScreenTest {
@@ -87,6 +90,8 @@ class HomeScreenTest {
         currentlyWatching: CurrentlyWatching = CurrentlyWatching(emptyList(), emptyMap(), emptyMap(), emptyList()),
         recentShows: List<TvShow> = listOf(show("recent")),
         backdropIds: Set<MetadataId> = emptySet(),
+        userStates: Map<MetadataId, UserMediaState> = emptyMap(),
+        recentAudiobooks: List<Audiobook> = emptyList(),
     ) {
         server.bodies["/api/library"] = json.encodeToString(listOf(Library(LibraryId("tv"), MediaKind.TV, "Shows")))
         val home = HomeResponse(
@@ -98,6 +103,8 @@ class HomeScreenTest {
                 DiscoveryRow(HomeRowType.BECAUSE_YOU_WATCHED.id, BECAUSE, listOf(WatchlistItem(tvShow = show("similar")))),
             ).filter { recentShows.isNotEmpty() },
             backdropIds = backdropIds,
+            userStates = userStates,
+            recentAudiobooks = recentAudiobooks,
         )
         server.bodies["/api/home"] = json.encodeToString(home)
         val presenter = HomeScreenPresenter(server.client)
@@ -195,6 +202,34 @@ class HomeScreenTest {
             assertEquals(listOf("/media/movie"), router.opened)
             hero.all("button").single { it.textContent == "Resume" }.click()
             assertEquals(MediaLinkId("file-movie"), playerMediaLinkId.value)
+        }
+
+    @Test
+    fun theTitleAtTheTopHasItsMenuAndLeavesAtOnce() =
+        runTest {
+            val states = mapOf(MetadataId("movie") to UserMediaState(progress = .76f), MetadataId("other") to UserMediaState(progress = .76f))
+            openHome(currentlyWatching = watching("Movie", "Other"), userStates = states)
+            root.all(".as-home-hero-actions [aria-haspopup=menu]").single().click()
+            waitUntil { root.all("[role=menuitem]").isNotEmpty() }
+            assertEquals(
+                listOf<String?>("Start over", "Mark as watched", "Mark as unwatched", "Remove from Continue watching"),
+                root.all("[role=menuitem]").map { it.textContent },
+            )
+            server.bodies.remove("/api/home")
+            root.all("[role=menuitem]").single { it.textContent == "Mark as unwatched" }.click()
+            waitUntil { root.querySelector(".as-home-hero h2")?.textContent == "Other" }
+            assertEquals("Other", root.querySelector(".as-home-hero h2")?.textContent)
+            assertEquals(listOf<String?>(RECENT), shelves())
+            waitUntil { "DELETE /api/media/movie/watched" in server.requests }
+            assertTrue("DELETE /api/media/movie/watched" in server.requests)
+        }
+
+    @Test
+    fun newAudiobooksHaveTheirOwnRow() =
+        runTest {
+            openHome(recentAudiobooks = listOf(Audiobook(MetadataId("book"), "Book", listOf("Author"), addedAt = epoch)))
+            assertEquals(listOf<String?>(RECENT, "Recently added audiobooks"), shelves())
+            assertTrue(root.all(".as-poster-square a[href='/audiobook/book']").isNotEmpty())
         }
 
     @Test

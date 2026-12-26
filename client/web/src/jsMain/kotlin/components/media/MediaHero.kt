@@ -26,6 +26,7 @@ import anystream.components.LinkedText
 import anystream.components.LocalToaster
 import anystream.components.MediaShelfSkeleton
 import anystream.components.OverflowMenu
+import anystream.components.WatchedButton
 import anystream.components.goBack
 import anystream.components.together.PlayOffer
 import anystream.components.together.togetherAction
@@ -64,7 +65,7 @@ internal fun MediaHero(
     details: MediaDetails,
     model: MediaScreenModel.Loaded,
     play: PlayModel?,
-    isWatched: Boolean,
+    watchState: UserMediaState?,
     onWatchedChange: (Boolean) -> Unit,
     onSelectFile: (MediaLinkId) -> Unit,
     onEditDetails: () -> Unit,
@@ -130,11 +131,7 @@ internal fun MediaHero(
                             isActive = isInWatchlist,
                         ) { model.onSetInWatchlist(!isInWatchlist) }
                     }
-                    IconButton(
-                        icon = if (isWatched) "bi-check-circle-fill" else "bi-check-circle",
-                        label = if (isWatched) "Mark as unwatched" else "Mark as watched",
-                        isActive = isWatched,
-                    ) { onWatchedChange(!isWatched) }
+                    WatchedButton(watchState, onWatchedChange = onWatchedChange)
                     if (personalRating != null) {
                         val value = personalRating.value
                         IconButton(

@@ -126,7 +126,7 @@ class WatchedStateTest :
             recordedStates.findStates(UserId("user"), access = ContentAccess.All, shows = listOf(show, id("other")))
             recordedStates.findStates(UserId("user"), access = ContentAccess.All, seasons = listOf(season))
             recordedStates.findStates(UserId("user"), access = ContentAccess.All, shows = listOf(show), seasons = listOf(season))
-            queries.size shouldBe 6
+            queries.size shouldBe 10
 
             fun findPlan(query: Query) = db.fetch("EXPLAIN QUERY PLAN " + db.renderInlined(query)).getValues("detail", String::class.java)
             queries.flatMap(::findPlan).filter { " metadata " in it }.forEach { it shouldContain Regex("idx_metadata_(root|parent) ") }
@@ -200,6 +200,42 @@ class WatchedStateTest :
             setWatched(user, "show", isWatched = false)
             counts() shouldBe listOf(2, null, 0, 2, null)
             states.findStates(null, access = ContentAccess.All, shows = listOf(show)).shouldBeEmpty()
+        }
+
+        test("shows and seasons are partly watched once an episode was started, until all or none are") {
+            val user = library.addUser("user")
+            val show = library.addShow("show", mapOf(0 to 1, 1 to 2, 2 to 1))
+            val seasons = (0..2).map { id("show-s$it") }
+
+            suspend fun partlyWatched() =
+                states
+                    .findStates(user, access = ContentAccess.All, shows = listOf(show), seasons = seasons)
+                    .filterValues(UserMediaState::isPartlyWatched)
+                    .keys
+
+            partlyWatched().shouldBeEmpty()
+            library.addPosition(user, id("show-s0e1"))
+            partlyWatched() shouldBe setOf(seasons[0])
+            watchedMediaDao.setWatched(user, listOf(id("show-s0e1")), isWatched = false)
+
+            library.addPosition(user, id("show-s1e1"))
+            partlyWatched() shouldBe setOf(show, seasons[1])
+            library.addPosition(user, id("show-s1e1"), 95.minutes, Clock.System.now() + 1.minutes)
+            partlyWatched().shouldBeEmpty()
+            setWatched(user, "show-s1")
+            partlyWatched() shouldBe setOf(show)
+            setWatched(user, "show")
+            partlyWatched().shouldBeEmpty()
+
+            // One is watched again.
+            library.addPosition(user, id("show-s2e1"))
+            states.findStates(user, access = ContentAccess.All, shows = listOf(show)).getValue(show).run {
+                isWatched shouldBe true
+                canMarkWatched shouldBe true
+                canMarkUnwatched shouldBe true
+            }
+            setWatched(user, "show")
+            partlyWatched().shouldBeEmpty()
         }
 
         test("episodes that are still to come are not marked with their show") {

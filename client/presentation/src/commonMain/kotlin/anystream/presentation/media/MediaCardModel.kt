@@ -30,6 +30,7 @@ import anystream.models.PlaybackState
 import anystream.models.TvShow
 import anystream.models.UserMediaState
 import anystream.models.api.Audiobook
+import anystream.models.api.AudiobookProgress
 import anystream.models.api.CollectionItem
 import anystream.models.api.NextUp
 import anystream.models.api.PlaylistItem
@@ -37,12 +38,12 @@ import anystream.models.api.WatchlistItem
 import anystream.models.asFriendlyString
 import anystream.models.completedPercent
 import anystream.presentation.audiobook.authorNames
-import anystream.presentation.audiobook.playedShare
+import anystream.presentation.audiobook.mediaState
 import kotlin.math.roundToInt
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 
-/** A movie, show, episode or started audiobook in a row, grid or list. */
+/** A movie, show, episode or audiobook in a row, grid or list. */
 @Immutable
 data class MediaCardModel(
     val metadataId: MetadataId,
@@ -319,7 +320,7 @@ internal class CardFactory(
             play(playbackState.mediaLinkId, isResumed = true),
             startOver(movie.id, playbackState.mediaLinkId),
             MediaCardAction.Open(movie.id, "Go to movie"),
-        ) + changeWatched(movie.id) + removeFromWatching(movie.id),
+        ) + changeWatched(movie.id, state = states[movie.id].resumedAt(playbackState)) + removeFromWatching(movie.id),
     )
 
     fun audiobook(book: Audiobook) =
@@ -327,8 +328,11 @@ internal class CardFactory(
             metadataId = book.id,
             title = book.title,
             subtitle = book.authorNames.ifEmpty { null },
-            state = UserMediaState(progress = book.playedShare),
-            remaining = book.progress?.let { book.duration - it.position }?.takeIf(Duration::isPositive),
+            state = book.mediaState,
+            remaining = book.progress
+                ?.takeUnless(AudiobookProgress::isFinished)
+                ?.let { book.duration - it.position }
+                ?.takeIf(Duration::isPositive),
             isAudiobook = true,
         )
 
@@ -345,6 +349,7 @@ internal class CardFactory(
         show: TvShow,
         mediaLinkId: MediaLinkId,
         playbackState: PlaybackState?,
+        state: UserMediaState? = if (playbackState == null) states[episode.id] else states[episode.id].resumedAt(playbackState),
     ) = MediaCardModel(
         metadataId = episode.id,
         title = show.name,
@@ -352,14 +357,14 @@ internal class CardFactory(
         episodeLabel = episode.label,
         showId = show.id,
         mediaLinkId = mediaLinkId,
-        state = if (playbackState == null) states[episode.id] else states[episode.id].resumedAt(playbackState),
+        state = state,
         remaining = playbackState?.remaining,
         actions = listOfNotNull(
             play(mediaLinkId, isResumed = playbackState != null),
             if (playbackState == null) null else startOver(episode.id, mediaLinkId),
             MediaCardAction.Open(show.id, "Go to show"),
             MediaCardAction.Open(episode.id, "Go to episode"),
-        ) + changeWatched(episode.id) + removeFromWatching(show.id),
+        ) + changeWatched(episode.id, state = state) + removeFromWatching(show.id),
     )
 
     private fun play(
@@ -375,14 +380,15 @@ internal class CardFactory(
     private fun changeWatched(
         id: MetadataId,
         isShow: Boolean = false,
+        state: UserMediaState? = states[id],
     ): List<MediaCardAction> {
-        val state = states[id] ?: UserMediaState()
         // There is nothing to mark in a show without any file.
-        if (states.isEmpty() || (isShow && state.unwatchedCount == null)) return emptyList()
-        return buildList {
-            if (!state.isWatched || state.progress != null) add(MediaCardAction.SetWatched(id, true))
-            if (state.isWatched) add(MediaCardAction.SetWatched(id, false))
-        }
+        if (states.isEmpty() || (isShow && state?.unwatchedCount == null)) return emptyList()
+        val current = state ?: UserMediaState()
+        return listOfNotNull(
+            MediaCardAction.SetWatched(id, true).takeIf { current.canMarkWatched },
+            MediaCardAction.SetWatched(id, false).takeIf { current.canMarkUnwatched },
+        )
     }
 
     private fun removeFromWatching(id: MetadataId): List<MediaCardAction> =
@@ -390,7 +396,7 @@ internal class CardFactory(
 }
 
 private fun UserMediaState?.resumedAt(playbackState: PlaybackState): UserMediaState =
-    (this ?: UserMediaState()).copy(progress = playbackState.progress)
+    (this ?: UserMediaState()).copy(progress = playbackState.progress, isPartlyWatched = playbackState.progress == null)
 
 private val PlaybackState.progress: Float?
     get() = if (runtime.isPositive()) completedPercent else null

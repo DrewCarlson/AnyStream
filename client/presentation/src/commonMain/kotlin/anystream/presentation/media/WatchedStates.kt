@@ -21,6 +21,7 @@ import anystream.models.Episode
 import anystream.models.MediaCollection
 import anystream.models.MetadataId
 import anystream.models.PersonalRating
+import anystream.models.TvSeason
 import anystream.models.UserMediaState
 import anystream.models.api.EpisodeResponse
 import anystream.models.api.MediaLookupResponse
@@ -77,12 +78,21 @@ internal fun MediaLookupResponse.watchedStatesWith(changes: List<WatchedChanges.
         states[id] = entry.applyTo(states[id] ?: UserMediaState())
     }
 
-    /** Seasons and shows without files stay neither watched nor unwatched. */
+    /**
+     * Seasons and shows without files stay neither watched nor unwatched.
+     *
+     * @param parts the episodes or seasons in it, null when all were marked.
+     */
     fun setCount(
         id: MetadataId,
         count: Int?,
+        parts: List<MetadataId>? = null,
     ) {
-        if (loaded[id]?.unwatchedCount != null) states[id] = UserMediaState(unwatchedCount = count)
+        if (loaded[id]?.unwatchedCount == null) return
+        val partStates = parts.orEmpty().mapNotNull(states::get)
+        val isStarted = partStates.any { it.progress != null || it.isPartlyWatched }
+        val isPartlyWatched = isStarted || (count != 0 && partStates.any(UserMediaState::isWatched))
+        states[id] = UserMediaState(unwatchedCount = count, isPartlyWatched = isPartlyWatched)
     }
 
     changes.forEach { entry ->
@@ -108,7 +118,11 @@ internal fun MediaLookupResponse.watchedStatesWith(changes: List<WatchedChanges.
                     }
 
                     marked.any { it.seasonNumber > 0 } -> {
-                        setCount(tvShow.id, states[tvShow.id]?.unwatchedCount?.minus(markedCount).takeIf { mark.isWatched })
+                        setCount(
+                            id = tvShow.id,
+                            count = states[tvShow.id]?.unwatchedCount?.minus(markedCount).takeIf { mark.isWatched },
+                            parts = seasons.filter { it.seasonNumber > 0 }.map(TvSeason::id),
+                        )
                     }
                 }
             }
@@ -117,7 +131,8 @@ internal fun MediaLookupResponse.watchedStatesWith(changes: List<WatchedChanges.
                 episodes
                     .filter { it.isMarkedBy(entry, hasFile = it.id in mediaLinkMap) }
                     .forEach { change(it.id, entry) }
-                setCount(season.id, episodes.count { it.id in mediaLinkMap && states[it.id]?.isWatched != true })
+                val playable = episodes.map(Episode::id).filter { it in mediaLinkMap }
+                setCount(season.id, playable.count { states[it]?.isWatched != true }, playable)
             }
         }
     }

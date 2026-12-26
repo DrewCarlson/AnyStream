@@ -25,10 +25,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import anystream.components.EmptyState
 import anystream.components.ErrorBar
-import anystream.components.IconButton
 import anystream.components.LinkedText
 import anystream.components.SectionHeader
 import anystream.components.TextSkeleton
+import anystream.components.WatchedButton
 import anystream.components.WatchedOverlay
 import anystream.models.Episode
 import anystream.models.MetadataId
@@ -79,12 +79,7 @@ internal fun MediaEpisodes(
             }
             // The page of a season has this button at the top.
             season?.takeIf { seasons.isNotEmpty() && it.episodes.isNotEmpty() }?.season?.let { shown ->
-                val isWatched = states[shown.id]?.isWatched == true
-                IconButton(
-                    icon = if (isWatched) "bi-check-circle-fill" else "bi-check-circle",
-                    label = "Mark ${shown.name} as ${if (isWatched) "unwatched" else "watched"}",
-                    isActive = isWatched,
-                ) { onWatchedChange(shown.id, shown.name, !isWatched) }
+                WatchedButton(states[shown.id], shown.name) { onWatchedChange(shown.id, shown.name, it) }
             }
         }
         when {
@@ -210,11 +205,7 @@ private fun MediaEpisode(
             if (episode.overview.isNotBlank()) P { Text(episode.overview) }
         }
         Div({ classes("as-media-episode-actions") }) {
-            IconButton(
-                icon = if (isWatched) "bi-check-circle-fill" else "bi-check-circle",
-                label = "Mark episode ${episode.number} as ${if (isWatched) "unwatched" else "watched"}",
-                isActive = isWatched,
-            ) { onWatchedChange(!isWatched) }
+            WatchedButton(state, "episode ${episode.number}", onWatchedChange)
         }
     }
 }

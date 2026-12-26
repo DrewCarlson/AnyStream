@@ -23,12 +23,14 @@ import anystream.data.WatchingQueries
 import anystream.db.AudiobookDao
 import anystream.db.BookDao
 import anystream.db.HomeLayoutDao
+import anystream.db.MetadataDao
 import anystream.db.MusicDao
 import anystream.db.UserAccessDao
 import anystream.di.ServerScope
 import anystream.library.LibraryReader
 import anystream.metadata.core.MetadataImageStore
 import anystream.models.*
+import anystream.models.api.Audiobook
 import anystream.models.api.DiscoveryRow
 import anystream.models.api.HomeLayout
 import anystream.models.api.HomeResponse
@@ -74,6 +76,7 @@ class HomeRoutes(
     private val homeLayoutDao: HomeLayoutDao,
     private val discoveryService: DiscoveryService,
     private val libraryReader: LibraryReader,
+    private val metadataDao: MetadataDao,
     private val audiobookDao: AudiobookDao,
     private val bookDao: BookDao,
     private val pinnedRows: PinnedRows,
@@ -109,6 +112,8 @@ class HomeRoutes(
         val recentlyAddedTvShows =
             if (HomeRowType.RECENTLY_ADDED_TV in visible) queries.findRecentlyAddedTv(20, access) else emptyList()
         val recentAlbums = if (HomeRowType.RECENTLY_ADDED_MUSIC in visible) musicDao.findRecentAlbums(20, access) else emptyList()
+        val recentAudiobooks =
+            if (HomeRowType.RECENTLY_ADDED_AUDIOBOOKS in visible) findRecentAudiobooks(20, access, userId) else emptyList()
         val currentlyReading =
             if (HomeRowType.CONTINUE_READING in visible) bookDao.findCurrentlyReading(20, access, userId) else emptyList()
         val recentBooks =
@@ -163,8 +168,18 @@ class HomeRoutes(
                 currentlyReading = currentlyReading,
                 recentBooks = recentBooks,
                 backdropIds = backdropIds,
+                recentAudiobooks = recentAudiobooks,
             ),
         )
+    }
+
+    private suspend fun findRecentAudiobooks(
+        limit: Int,
+        access: ContentAccess,
+        userId: UserId,
+    ): List<Audiobook> {
+        val ids = metadataDao.findRecentlyAdded(MediaType.AUDIOBOOK, limit, access).map(Metadata::id)
+        return audiobookDao.findByIds(ids, access, userId)
     }
 
     /** Of a library with its filters, or of all libraries. Only what the user hasn't watched, unless they ask for it. */

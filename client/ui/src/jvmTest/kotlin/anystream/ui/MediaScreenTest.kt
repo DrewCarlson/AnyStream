@@ -26,6 +26,7 @@ import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.TvSeason
 import anystream.models.TvShow
+import anystream.models.UserMediaState
 import anystream.models.api.SeasonResponse
 import anystream.models.api.TvShowResponse
 import anystream.presentation.downloads.DownloadActionModel
@@ -43,6 +44,8 @@ import kotlin.time.Duration.Companion.milliseconds
 private val seasons = (1..2).map { number ->
     TvSeason(MetadataId("season $number"), "Season $number", overview = "", seasonNumber = number, airDate = null, tmdbId = null)
 }
+
+private val download = DownloadActionModel("Download", isStarted = false, isComplete = false, onClick = {})
 
 private val showModel = (seasonModel.response as SeasonResponse).show.let { show: TvShow ->
     MediaScreenModel.Loaded(
@@ -118,7 +121,7 @@ class MediaScreenTest :
             val file = FileModel(MediaLinkId("file"), "movie.mkv", "4K", emptyList(), emptyList(), emptyList())
             val model = movieModel.copy(
                 isInWatchlist = true,
-                download = DownloadActionModel("Download", isStarted = false, isComplete = false, onClick = {}),
+                download = download,
                 details = movieModel.details.copy(files = listOf(file)),
             )
             phone { MediaScreen(model, {}, {}, {}, {}) }.use { screen ->
@@ -130,6 +133,26 @@ class MediaScreenTest :
                 screen.names shouldContain "Mark as watched"
                 screen.click("File details")
                 screen.names shouldContain "4K"
+            }
+        }
+
+        test("what was started can be marked both ways") {
+            val marks = mutableListOf<Boolean>()
+            val model = movieModel.copy(
+                userStates = mapOf(movieModel.details.mediaId to UserMediaState(progress = 0.4f)),
+                onSetWatched = { _, isWatched -> marks += isWatched },
+            )
+            phone { MediaScreen(model, {}, {}, {}, {}) }.use { screen ->
+                screen.click("Mark as watched or unwatched")
+                screen.click("Mark as unwatched")
+                screen.click("Mark as watched or unwatched")
+                screen.click("Mark as watched")
+                marks shouldBe listOf(false, true)
+            }
+            phone { MediaScreen(model.copy(isInWatchlist = true, download = download), {}, {}, {}, {}) }.use { screen ->
+                screen.click("More")
+                screen.names shouldContain "Mark as watched"
+                screen.names shouldContain "Mark as unwatched"
             }
         }
 

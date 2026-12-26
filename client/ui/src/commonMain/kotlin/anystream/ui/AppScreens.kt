@@ -169,6 +169,7 @@ internal fun AppScreen(
                         // Its page tells what is wrong.
                         musicPlayer.continueBook(bookId, onFailure = { appUiModel.navigate(Routes.Audiobook(bookId)) })
                     },
+                    onAudiobookDetailsClick = { appUiModel.navigate(Routes.Audiobook(it)) },
                     onBookClick = { appUiModel.navigate(Routes.Book(it)) },
                     onSettingsClick = { appUiModel.navigate(Routes.HomeSettings) },
                     onWatchlistClick = { appUiModel.navigate(Routes.Watchlist) },

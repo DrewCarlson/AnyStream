@@ -255,6 +255,24 @@ class WatchedScreensTest {
         }
 
     @Test
+    fun detailsAskHowToMarkWhatWasStarted() =
+        runTest {
+            val started = mapOf(show.id to UserMediaState(unwatchedCount = 2, isPartlyWatched = true))
+            server.bodies["/api/media/show"] =
+                json.encodeToString<MediaLookupResponse>(TvShowResponse(show, emptyList(), userStates = started))
+            val presenter = MediaScreenPresenter(server.client)
+            val props = MediaScreenProps(show.id, WatchedChanges(server.client, MainScope()))
+            composition = renderComposable(root) { FakeApp(server.client, FakeRouter()) { MediaScreen(presenter.model(props)) } }
+            waitUntil { action("watched") != null }
+            action("watched")!!.click()
+            waitUntil { root.all("[role=menuitem]").isNotEmpty() }
+            assertEquals(listOf<String?>("Mark as watched", "Mark as unwatched"), root.all("[role=menuitem]").map { it.textContent })
+            root.all("[role=menuitem]").last().click()
+            waitUntil { "DELETE /api/media/show/watched" in server.requests }
+            assertTrue("DELETE /api/media/show/watched" in server.requests)
+        }
+
+    @Test
     fun detailsCanBeSharedAndOpenedInTheApp() =
         runTest {
             server.bodies["/api/media/show"] =

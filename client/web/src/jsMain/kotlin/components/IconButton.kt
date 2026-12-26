@@ -63,6 +63,7 @@ internal fun OverflowMenu(
     groups: List<List<ContextMenuItem>>,
     label: String = "More",
     icon: String = "bi-three-dots",
+    isActive: Boolean = false,
 ) {
     val items = groups.joinGroups()
     if (items.isEmpty()) return
@@ -70,6 +71,7 @@ internal fun OverflowMenu(
     IconButton(
         icon = icon,
         label = label,
+        isActive = isActive,
         attrs = {
             attr("aria-haspopup", "menu")
             attr("aria-expanded", menu.isOpen.toString())

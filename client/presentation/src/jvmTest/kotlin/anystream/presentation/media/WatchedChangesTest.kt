@@ -213,6 +213,32 @@ class WatchedChangesTest :
                 .mapValues { it.value.unwatchedCount } shouldBe mapOf("show" to 2, "s1" to 0, "s2" to 2)
         }
 
+        test("a season and its show are partly watched until all or nothing is") {
+            val seasonResponse = seasonWith(IntRange.EMPTY)
+
+            fun seasonAfter(vararg marks: WatchedChanges.Entry) =
+                seasonResponse.watchedStatesWith(marks.toList()).getValue(seasonId).isPartlyWatched
+            seasonAfter(mark(firstEpisode, true)) shouldBe true
+            seasonAfter(mark(firstEpisode, true), mark(firstEpisode, false)) shouldBe false
+            seasonAfter(mark(firstEpisode, true), mark(seasonId, true)) shouldBe false
+
+            val show = TvShowResponse(
+                show("show"),
+                listOf(season(1), season(2)),
+                userStates = mapOf(
+                    show("show").id to UserMediaState(unwatchedCount = 5),
+                    season(1).id to UserMediaState(unwatchedCount = 3),
+                    season(2).id to UserMediaState(unwatchedCount = 2),
+                ),
+            )
+
+            fun showAfter(vararg marks: WatchedChanges.Entry) =
+                show.watchedStatesWith(marks.toList()).getValue(show("show").id).isPartlyWatched
+            showAfter(mark(season(1).id, true)) shouldBe true
+            showAfter(mark(season(1).id, true), mark(season(2).id, true)) shouldBe false
+            showAfter(mark(season(1).id, true), mark(show("show").id, false)) shouldBe false
+        }
+
         test("the watchlist is changed at once, which leaves the position alone") {
             val server = FakeServer()
 

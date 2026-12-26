@@ -277,12 +277,7 @@ internal fun WatchStates.cardMenu(
         val state = get(id)
         if (onStartOver != null) add(ContextMenuItem.action("Start over", icon = "bi-arrow-counterclockwise", onClick = onStartOver))
         if (state != null) {
-            if (!state.isWatched) {
-                add(ContextMenuItem.action("Mark as watched", icon = "bi-check-circle") { setWatched(id, title, true) })
-            }
-            if (state.isWatched || state.unwatchedCount != null) {
-                add(ContextMenuItem.action("Mark as unwatched", icon = "bi-circle") { setWatched(id, title, false) })
-            }
+            addAll(watchedItems(state) { setWatched(id, title, it) })
             if (watchingId != null) {
                 add(
                     ContextMenuItem.action("Remove from $listName", icon = "bi-x-circle") {

@@ -77,11 +77,11 @@ data class HomeSection(
     val library: Library? = null,
     val albums: List<MusicAlbum> = emptyList(),
     val books: List<Book> = emptyList(),
-    /** The [HomeRowChoice.id]. */
+    /** The [HomeRow.id]. */
     val rowId: String? = null,
 ) {
     /** All of the above in the order they are shown. */
-    val items: List<HomeItem> = weave(cards, albums, books)
+    val items: List<HomeItem> = cards.map(HomeItem::Title) + albums.map(HomeItem::Album) + books.map(HomeItem::Read)
 }
 
 @Immutable
@@ -106,23 +106,6 @@ sealed interface HomeItem {
         override val id: MetadataId get() = book.id
     }
 }
-
-/** The first ones of each kind come early. Servers don't tell when albums and books were added, only their order. */
-private fun weave(
-    cards: List<MediaCardModel>,
-    albums: List<MusicAlbum>,
-    books: List<Book>,
-): List<HomeItem> =
-    buildList {
-        val nextCards = cards.iterator()
-        val nextAlbums = albums.iterator()
-        val nextBooks = books.iterator()
-        while (nextCards.hasNext() || nextAlbums.hasNext() || nextBooks.hasNext()) {
-            repeat(2) { if (nextCards.hasNext()) add(HomeItem.Title(nextCards.next())) }
-            if (nextAlbums.hasNext()) add(HomeItem.Album(nextAlbums.next()))
-            if (nextBooks.hasNext()) add(HomeItem.Read(nextBooks.next()))
-        }
-    }
 
 /** The row at [index] changes its place with the next one in the direction of [step]. */
 fun <T> List<T>.move(

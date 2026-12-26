@@ -18,6 +18,9 @@
 package anystream.presentation
 
 import anystream.client.json
+import anystream.models.Library
+import anystream.models.LibraryId
+import anystream.models.MediaKind
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.Movie
@@ -40,6 +43,7 @@ import anystream.models.api.WatchlistItem
 import anystream.presentation.home.HomeScreenModel
 import anystream.presentation.home.HomeScreenPresenter
 import anystream.presentation.home.HomeScreenProps
+import anystream.presentation.home.HomeSection
 import anystream.presentation.home.move
 import anystream.presentation.home.toFeatured
 import anystream.presentation.home.toSections
@@ -126,7 +130,7 @@ class HomeScreenPresenterTest :
             val props = HomeScreenProps(server.changes())
             present({ presenter.model(props) }) { models ->
                 val loaded = models.awaitModel<HomeScreenModel.Loaded>()
-                loaded.sections.map { it.title } shouldContainExactly listOf("Continue watching", "Recently added")
+                loaded.sections.map { it.title } shouldContainExactly listOf("Continue watching", "Recently added shows")
 
                 val (started, upNext) = loaded.cards("Continue watching")
                 started.title shouldBe "current"
@@ -140,12 +144,14 @@ class HomeScreenPresenterTest :
                     MediaCardAction.Open(currentShow.id, "Go to show"),
                     MediaCardAction.Open(current.id, "Go to episode"),
                     SetWatched(current.id, true),
+                    SetWatched(current.id, false),
                     RemoveFromWatching(currentShow.id, "Remove from Continue watching"),
                 )
                 upNext.mediaLinkId shouldBe link(next).id
                 upNext.shortFacts shouldBe upNext.subtitle
                 upNext.actions.last() shouldBe RemoveFromWatching(nextShow.id, "Remove from Continue watching")
-                loaded.cards("Recently added").map { it.state?.unwatchedCount } shouldContainExactly listOf(3, 1)
+                upNext.actions.filterIsInstance<SetWatched>() shouldContainExactly listOf(SetWatched(next.id, true))
+                loaded.cards("Recently added shows").map { it.state?.unwatchedCount } shouldContainExactly listOf(3, 1)
             }
         }
 
@@ -255,7 +261,7 @@ class HomeScreenPresenterTest :
             present({ presenter.model(props) }) { models ->
                 val loaded = models.awaitModel<HomeScreenModel.Loaded>()
                 loaded.sections.map { it.title } shouldContainExactly
-                    listOf("Continue watching", "Recently added", "Watchlist")
+                    listOf("Continue watching", "Recently added shows", "Watchlist")
                 val remove = SetInWatchlist(currentShow.id, false)
                 val card = loaded.cards("Watchlist").first()
                 card.actions shouldContainExactly listOf(SetWatched(currentShow.id, true), remove)
@@ -387,12 +393,12 @@ class HomeScreenPresenterTest :
             present({ presenter.model(props) }) { models ->
                 val loaded = models.awaitModel<HomeScreenModel.Loaded>()
                 // Until something is changed there are only a few.
-                loaded.sections.map { it.title } shouldContainExactly listOf("Continue watching", "Recently added")
+                loaded.sections.map { it.title } shouldContainExactly listOf("Continue watching", "Recently added shows")
 
                 server.answerHome(home(layout = rows, discovery = because("b")))
                 loaded.onRefresh()
                 val changed = models.awaitModel<HomeScreenModel.Loaded> { it.rows == rows }
-                changed.sections.map { it.title } shouldContainExactly listOf("Because you watched b", "Recently added")
+                changed.sections.map { it.title } shouldContainExactly listOf("Because you watched b", "Recently added shows")
             }
         }
 
@@ -405,8 +411,8 @@ class HomeScreenPresenterTest :
             present({ presenter.model(props) }) { models ->
                 val loaded = models.awaitModel<HomeScreenModel.Loaded>()
                 loaded.sections.map { it.title } shouldContainExactly
-                    listOf("Continue watching", "Kids", "New", "Recently added", "Because you watched a")
-                loaded.sections.map { it.library?.id?.value } shouldContainExactly listOf(null, null, "movies", "movies", null)
+                    listOf("Continue watching", "Kids", "New", "Recently added shows", "Because you watched a")
+                loaded.sections.map { it.library?.id?.value } shouldContainExactly listOf(null, null, "movies", null, null)
             }
         }
 
@@ -427,7 +433,7 @@ class HomeScreenPresenterTest :
             }
         }
 
-        test("new titles of all kinds are in one row, the newest first") {
+        test("every kind of new titles has a row of its own, the newest first") {
             fun shows(vararg ages: Pair<String, Int>) =
                 ages.map { (id, age) ->
                     TvShow(
@@ -440,26 +446,46 @@ class HomeScreenPresenterTest :
                     )
                 }
             val albums = listOf("album 1", "album 2").map { MusicAlbum(MetadataId(it), it, MetadataId("artist"), "Artist") }
-            val books = listOf(Book(MetadataId("book"), "book"))
+            val addedAt = Instant.fromEpochSeconds(1)
+            val audiobooks = listOf(
+                Audiobook(MetadataId("heard"), "heard", addedAt = addedAt, progress = AudiobookProgress(1.minutes, addedAt, isFinished = true)),
+            )
+            val libraries = listOf(
+                Library(LibraryId("tv"), MediaKind.TV, "Shows"),
+                Library(LibraryId("more-tv"), MediaKind.TV, "More shows"),
+                Library(LibraryId("music"), MediaKind.MUSIC, "Music"),
+            )
 
-            fun ids(layout: List<HomeRow>): List<String> {
-                val home = HomeResponse(
+            fun sections(layout: List<HomeRow>): List<HomeSection> =
+                HomeResponse(
                     currentlyWatching = CurrentlyWatching(emptyList(), emptyMap(), emptyMap(), emptyList()),
                     recentlyAdded = RecentlyAdded(emptyMap(), shows("old" to 30, "new" to 10, "older" to 40)),
                     popular = Popular(emptyMap(), emptyList()),
                     recentAlbums = albums,
-                    recentBooks = books,
+                    recentBooks = listOf(Book(MetadataId("book"), "book")),
                     layout = layout,
-                )
-                return home
-                    .toSections(emptyList(), emptyMap())
-                    .single()
-                    .items
-                    .map { it.id.value }
+                    recentAudiobooks = audiobooks,
+                ).toSections(libraries, emptyMap())
+
+            val sections = sections(usualRows)
+            sections.map { it.title } shouldContainExactly
+                listOf("shows", "music", "audiobooks", "books").map { "Recently added $it" }
+            sections.map { section -> section.items.map { it.id.value } } shouldContainExactly
+                listOf(listOf("new", "old", "older"), listOf("album 1", "album 2"), listOf("heard"), listOf("book"))
+            sections.map { it.library?.id?.value } shouldContainExactly listOf(null, "music", null, null)
+            sections[2].cards.single().run {
+                state?.isWatched shouldBe true
+                remaining.shouldBeNull()
             }
-            ids(usualRows) shouldContainExactly listOf("new", "old", "album 1", "book", "older", "album 2")
-            val withoutMusic = usualRows.map { it.copy(isHidden = it.id == HomeRowType.RECENTLY_ADDED_MUSIC.id) }
-            ids(withoutMusic) shouldContainExactly listOf("new", "old", "book", "older")
+            // Older servers have no rows.
+            sections(emptyList()).map { it.title } shouldContainExactly sections.map { it.title }
+
+            val changed = usualRows
+                .map { it.copy(isHidden = it.id == HomeRowType.RECENTLY_ADDED_MUSIC.id) }
+                .move(HomeRowType.RECENTLY_ADDED_AUDIOBOOKS.ordinal, -1)
+                .move(HomeRowType.RECENTLY_ADDED_MUSIC.ordinal, -1)
+            sections(changed).map { it.title } shouldContainExactly
+                listOf("audiobooks", "shows", "books").map { "Recently added $it" }
         }
 
         test("an older server has no rows to change") {

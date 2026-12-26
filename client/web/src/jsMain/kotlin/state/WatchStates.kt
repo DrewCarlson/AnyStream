@@ -131,7 +131,9 @@ internal class WatchStates(
         id: MetadataId,
         title: String,
     ) {
-        val state = (this[id] ?: UserMediaState()).copy(progress = null)
+        val current = this[id] ?: UserMediaState()
+        // Shows still have the episodes that were watched.
+        val state = current.copy(progress = null, isPartlyWatched = current.isPartlyWatched && current.unwatchedCount != null)
         change(mapOf(id to state), { "Couldn't remove $title" }) {
             sendRemoval(id)
             onRemoved(title) { restoreToWatching(id, title) }

@@ -20,34 +20,28 @@ package anystream.presentation.home
 import anystream.models.api.HomeRow
 import anystream.models.api.HomeRowType
 import io.kotest.core.spec.style.FunSpec
-import io.kotest.matchers.booleans.shouldBeFalse
-import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.shouldBe
 
 private val usualRows = HomeRowType.entries.map { HomeRow(it.id, it.title) }
 private val pinned = HomeRow("collection:a", "Kids")
 
-private fun List<HomeRow>.shownTitles() = toChoices().filterNot(HomeRowChoice::isHidden).map(HomeRowChoice::title)
+private val recent = listOf("movies", "shows", "music", "audiobooks", "books").map { "Recently added $it" }
 
-class HomeRowChoicesTest :
+private fun List<HomeRow>.shownTitles() = filterNot(HomeRow::isHidden).map(HomeRow::title)
+
+class HomeRowDefaultsTest :
     FunSpec({
         test("only a few rows are shown until something is changed") {
             usualRows.withDefaults().shownTitles() shouldContainExactly
-                listOf("Continue watching", "Continue reading", "Recently added", "Watchlist", HomeRowType.GENRE_FAVORITES.title)
+                listOf("Continue watching", "Continue reading") + recent + listOf("Watchlist", HomeRowType.GENRE_FAVORITES.title)
             usualRows.withDefaults().map(HomeRow::id).toSet() shouldBe usualRows.map(HomeRow::id).toSet()
             emptyList<HomeRow>().withDefaults() shouldBe emptyList()
         }
 
         test("what was added comes before the suggestions, wherever the server puts it") {
-            val expected = listOf(
-                "Continue watching",
-                "Continue reading",
-                "Recently added",
-                "Watchlist",
-                "Kids",
-                HomeRowType.GENRE_FAVORITES.title,
-            )
+            val expected = listOf("Continue watching", "Continue reading") + recent +
+                listOf("Watchlist", "Kids", HomeRowType.GENRE_FAVORITES.title)
             (usualRows.take(2) + pinned + usualRows.drop(2)).withDefaults().shownTitles() shouldContainExactly expected
             (usualRows + pinned).withDefaults().shownTitles() shouldContainExactly expected
         }
@@ -59,21 +53,5 @@ class HomeRowChoicesTest :
                 listOf(pinned) + usualRows,
                 usualRows.withDefaults(),
             ).forEach { it.withDefaults() shouldBe it }
-        }
-
-        test("the kinds of what was added last are moved and hidden together or one by one") {
-            val choices = usualRows.toChoices()
-            choices.map(HomeRowChoice::id).take(4) shouldContainExactly
-                listOf(HomeRowType.CONTINUE_WATCHING.id, HomeRowType.WATCHLIST.id, RECENTLY_ADDED_ROW, HomeRowType.CONTINUE_READING.id)
-            val recent = choices[2]
-            recent.rows.size shouldBe 4
-            recent.withShown(false).isHidden.shouldBeTrue()
-            recent.withToggled(recent.rows[1]).run {
-                isHidden.shouldBeFalse()
-                rows.map(HomeRow::isHidden) shouldContainExactly listOf(false, true, false, false)
-            }
-            val moved = choices.move(2, -1).toRows()
-            moved.slice(1..4) shouldContainExactly recent.rows
-            moved.toChoices() shouldContainExactly choices.move(2, -1)
         }
     })

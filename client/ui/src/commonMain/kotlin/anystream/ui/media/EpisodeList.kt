@@ -35,14 +35,11 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
-import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.Downloading
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -259,12 +256,14 @@ private fun EpisodeMenu(
     val id = item.episode.id
     val mediaLinkId = item.mediaLinkId
     // Without a file there is nothing to watch, but an old mark can be removed.
-    val onSetWatched = actions.onSetWatched?.takeIf { mediaLinkId != null || item.isWatched }
+    val marks = actions.onSetWatched
+        ?.let { onSet -> watchedMarks(mediaLinkId != null && item.canMarkWatched, item.canMarkUnwatched) { onSet(id, it) } }
+        .orEmpty()
 
     @Composable
     fun Action(
         label: String,
-        icon: ImageVector,
+        icon: ImageVector?,
         isFirst: Boolean,
         onClick: () -> Unit,
     ) = MenuRow(
@@ -281,11 +280,10 @@ private fun EpisodeMenu(
         if (mediaLinkId != null) {
             Action(if (item.progress == null) "Play" else "Resume", Icons.Rounded.PlayArrow, isFirst = true) { actions.onPlay(mediaLinkId) }
         }
-        if (onSetWatched != null) {
-            val icon = if (item.isWatched) Icons.Rounded.VisibilityOff else Icons.Outlined.CheckCircle
-            Action(watchedLabel(item.isWatched), icon, isFirst = mediaLinkId == null) { onSetWatched(id, !item.isWatched) }
+        marks.forEachIndexed { index, mark ->
+            Action(mark.label, mark.icon, isFirst = mediaLinkId == null && index == 0, mark.onClick)
         }
-        Action("Open details", Icons.AutoMirrored.Rounded.ArrowForward, isFirst = mediaLinkId == null && onSetWatched == null) {
+        Action("Open details", Icons.AutoMirrored.Rounded.ArrowForward, isFirst = mediaLinkId == null && marks.isEmpty()) {
             actions.onOpen(id)
         }
     }
@@ -445,15 +443,14 @@ private fun SeasonPicker(
         }
     }
     // A season without files can't be watched.
-    val isWatched = userStates[season.id]?.takeIf { it.unwatchedCount != null }?.isWatched
-    val mark = if (isWatched == null || onWatchedChange == null) {
-        null
+    val state = userStates[season.id]?.takeIf { it.unwatchedCount != null }
+    val marks = if (state == null || onWatchedChange == null) {
+        emptyList()
     } else {
-        val icon = if (isWatched) Icons.Rounded.VisibilityOff else Icons.Outlined.CheckCircle
-        MenuAction("Mark season as ${if (isWatched) "unwatched" else "watched"}", icon) { onWatchedChange(season.id, !isWatched) }
+        watchedMarks(state.canMarkWatched, state.canMarkUnwatched, name = "season") { onWatchedChange(season.id, it) }
     }
     val open = MenuAction("Open season", Icons.AutoMirrored.Rounded.ArrowForward) { onOpen(season.id) }
-    ActionMenu(listOf(MenuGroup(choices), MenuGroup(mark, open)), onDismiss = { isOpen = false }, title = "Season")
+    ActionMenu(listOf(MenuGroup(choices), MenuGroup(marks + open)), onDismiss = { isOpen = false }, title = "Season")
 }
 
 /** The shape of the episodes while they are loading. */

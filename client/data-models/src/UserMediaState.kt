@@ -29,7 +29,18 @@ data class UserMediaState(
     val progress: Float? = null,
     /** Regular episodes that have a file and weren't watched, only for seasons and shows. */
     val unwatchedCount: Int? = null,
+    /**
+     * For seasons and shows whether some episodes were watched or started, for movies and episodes whether they were
+     * started without a known [progress]. False for older servers.
+     */
+    val isPartlyWatched: Boolean = false,
 ) {
     /** Also while it is watched again. */
     val isWatched: Boolean get() = watchedAt != null || unwatchedCount == 0
+
+    /** Both are possible for what was started, either one also forgets the position. */
+    val canMarkWatched: Boolean get() = !isWatched || isStarted
+    val canMarkUnwatched: Boolean get() = isWatched || isStarted
+
+    private val isStarted: Boolean get() = progress != null || isPartlyWatched
 }

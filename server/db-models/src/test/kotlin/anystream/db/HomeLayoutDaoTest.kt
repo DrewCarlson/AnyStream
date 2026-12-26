@@ -99,6 +99,30 @@ class HomeLayoutDaoTest :
             layouts.pin(user, collection("more")) shouldBe true
         }
 
+        test("a new kind of recently added titles is next to the others and only hidden with all of them") {
+            val recent = listOf("movies", "tv", "music", "books").map { "recently-added-$it" }
+
+            suspend fun findStored(
+                name: String,
+                hidden: List<String>,
+            ): List<HomeRow> {
+                val user = library.addUser(name)
+                val stored = (recent + "watchlist").joinToString { """{"id":"$it","isHidden":${it in hidden}}""" }
+                db
+                    .insertInto(USER_HOME_LAYOUT)
+                    .set(USER_HOME_LAYOUT.USER_ID, user)
+                    .set(USER_HOME_LAYOUT.ROWS, "[$stored]")
+                    .execute()
+                return layouts.find(user)
+            }
+
+            val some = findStored("some", recent.take(3))
+            some.map(HomeRow::id).run { this[indexOf("recently-added-music") + 1] } shouldBe "recently-added-audiobooks"
+            some.filter(HomeRow::isHidden).map(HomeRow::id) shouldContainExactly recent.take(3)
+            findStored("all", recent).filter(HomeRow::isHidden).map(HomeRow::id) shouldContainExactly
+                recent.take(3) + "recently-added-audiobooks" + recent.last()
+        }
+
         test("stored rows that nobody knows are left out") {
             val user = library.addUser("user")
             val stored = """[{"id":"person:a"},{"id":"playlist:"},{"id":"playlist:a","isHidden":true},{"id":"watchlist"}]"""
