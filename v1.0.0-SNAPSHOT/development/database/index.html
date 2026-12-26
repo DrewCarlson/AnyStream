@@ -885,6 +885,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Schema Design">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#episode-orders" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Episode Orders
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1441,6 +1458,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Schema Design">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#episode-orders" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Episode Orders
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1599,6 +1633,29 @@ one file, and <code>PodcastPlayback</code> answers the websocket of the players 
 <code>podcast_episode_state</code> has the position of a user. Everything that users can make the server load has to use <code>PublicHttp</code>,
 which refuses addresses in the network of the server.</p>
 <p>Books are described in <a href="../books/">Books</a>.</p>
+<h3 id="episode-orders">Episode Orders</h3>
+<p><code>show_order</code> has the order of a show, as the ids that the provider has for its orders. Null is the default one.</p>
+<ul>
+<li><code>display_order</code> is the one that the show is meant to have, and <code>applied_order</code> the one that the numbers in <code>metadata</code> are in.
+  They differ until a refresh moved the episodes. <code>ShowOrderWriter</code> does that in one transaction: it only changes the season and
+  numbers of the existing rows, so everything that belongs to an episode stays. Each order has its own seasons. Those of the
+  others have no <code>parent_id</code>, and their order behind the <code>remote_id</code>.</li>
+<li><code>file_order</code> is the one that the names of the files are in. It is independent, because files with absolute numbers or in a
+  single season shouldn't put the whole show in one season. <code>FileOrders</code> and <code>OrderFinder</code> find it out, and <code>Identifier</code> matches
+  files by it. A show has only one, but files with absolute numbers that don't fit are always looked up in an absolute order.</li>
+<li><code>file_places</code> has the season and number of each episode in <code>file_order</code>. The stored numbers can be different ones, also when it
+  is applied: the provider puts episodes that the order leaves out, and all but the first of those that share a number, in a
+  season behind the last one. Files never belong to them just because of their number.</li>
+<li><code>is_rematch_due</code> is set together with a new <code>file_order</code>, until <code>Identifier</code> has added the jobs that match all files again. When
+  a file gets another episode, <code>MediaLinkDao</code> moves the watched marks that come from playing it.</li>
+<li><code>is_chosen</code> is set when an administrator chose the order. The server doesn't change any of them then.</li>
+<li><code>sources</code> has the attribution of the order, which has to be shown with it.</li>
+</ul>
+<p>The <code>remote_id</code> of an episode always has the numbers of the default order. Everything that exchanges numbers with others, like NFO
+files, scrobbling, imports and the search for subtitles, has to use <code>ShowOrderDao.findDefaultNumber</code> instead of <code>parent_index</code>
+and <code>index</code>. It is null for episodes that only a file tells while another order is applied. When the provider doesn't have the order anymore or doesn't support orders, the numbers stay as they are.</p>
+<p>The orders are only requested when at least three files don't fit. <code>EpisodeOrders</code> and <code>FileOrders</code> keep the answer while the
+files of a show are identified. While the provider prepares them, files without a certain match wait, the others go on.</p>
 <h2 id="migrations">Migrations</h2>
 <p>See <a href="https://documentation.red-gate.com/flyway/flyway-concepts/migrations">Flyway &gt; Migrations</a></p>
 <p>Migrations are written in standard SQL and stored in: <code>server/db-models/src/main/resources/db/migration</code></p>
@@ -1624,7 +1681,9 @@ titles are written to NFO files.</p>
 <p>All pictures of a title are in <code>metadata_image</code>. <code>MetadataImageStore.shown()</code> decides which one is shown: the <code>selected</code>
 one, the one next to the files (with a <code>local_path</code>), or the newest one of a provider. Those that a user uploaded or picked
 from the provider have the source <code>user</code>, those that are only next to the files <code>local</code>. A picture that a provider has as
-well keeps the source of the provider. Check pictures from anywhere but the provider with <code>readPicture()</code>.</p>
+well keeps the source of the provider. Free pictures have a <code>credit</code>, which has to be shown with them. Check pictures from anywhere but the provider with <code>readPicture()</code>.</p>
+<p>What can be chosen comes from every <code>ArtworkSource</code>: the provider (<code>MetadataProvider.findImages()</code>), the catalogs of music
+and books, and <code>LocalPictures</code> for files. Clients only send back an address from that list, the server never opens another one.</p>
 <h2 id="using-jooq">Using jOOQ</h2>
 <h3 id="coroutines-support">Coroutines Support</h3>
 <h3 id="data-models">Data Models</h3>

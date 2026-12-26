@@ -1304,8 +1304,8 @@ what is missing when <code>music.look_up_details</code> is on, which it isn't by
 <li><code>RefreshScheduler</code> submits albums as <code>MetadataTarget.Book</code>, where only the id matters. It keeps at most five lookups open, with
   a lower priority than everything else, so new movies and shows don't wait for them.</li>
 <li>An answer that isn't ready yet is asked for again after ten minutes or more. Nothing waits for it.</li>
-<li>Artists can be looked up too, but nothing calls it yet. The apps have no place for the text, the picture and its credit, and
-  free pictures may only be shown with their credit. Once they have, artists have to wait for their albums, because an artist
+<li>A picture for an artist is only looked up when somebody opens its artwork. The chosen one is shown with its credit.</li>
+<li>Artists can be looked up too, but nothing calls it yet. The apps have no place for the text. Once they have, artists have to wait for their albums, because an artist
   is found by them and not only by a name.</li>
 </ul>
 

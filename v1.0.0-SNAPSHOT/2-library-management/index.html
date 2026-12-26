@@ -698,6 +698,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#episode-order" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Episode Order
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#artwork-files" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2031,6 +2042,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#episode-order" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Episode Order
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#artwork-files" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2471,6 +2493,7 @@ with the first episode that isn't in the file. A file can contain up to 10 conse
 <p>Numbers without a season can be ambiguous. If a show has several seasons, or if an episode aired a day before or after the date
 in the name, the file is matched but also listed as a possible mismatch, so you can keep the match or choose another one.
 Files in folders like <code>Extras</code> or <code>Trailers</code> that only have a number aren't matched.</p>
+<p>If the files of a show are numbered in another <a href="#episode-order">episode order</a>, like the DVD order, AnyStream usually notices.</p>
 <p>If a show's metadata doesn't include an episode yet, its file is listed too. It's matched automatically once a metadata
 refresh finds the episode.</p>
 <p>To retry files that an older version of AnyStream couldn't match, use "Retry processing" on their page in the activity view of
@@ -2553,7 +2576,7 @@ folders:</p>
   <strong>Analyze music loudness</strong> in <strong>Settings &gt; Maintenance &gt; All server settings</strong>. Loudness that's already known is still used.</li>
 </ul>
 <h4 id="look-up-music-online">Look Up Music Online</h4>
-<p>Turn on <strong>Look up music online</strong> in <strong>Settings &gt; Maintenance &gt; All server settings</strong> to fill in missing covers, genres, and years
+<p>Turn on <strong>Look up details online</strong> when you add or edit a music library to fill in missing covers, genres, and years
 of albums. They come from AnyStream's metadata service, which gets them from <a href="https://musicbrainz.org">MusicBrainz</a>, the
 <a href="https://coverartarchive.org">Cover Art Archive</a>, and <a href="https://www.wikidata.org">Wikidata</a>. Tags and images from your files
 always take priority.</p>
@@ -2584,9 +2607,11 @@ genre come from the tags. Missing tags are filled in from the names:</p>
 <li><strong>Missing details</strong> can be <a href="#look-up-books-online">looked up online</a>.</li>
 </ul>
 <h3 id="books-and-comics">Books and Comics</h3>
-<p>Books and comics share one type of library. AnyStream reads EPUB, PDF, and CBZ files:</p>
+<p>Books and comics share one type of library. AnyStream reads EPUB, MOBI, PDF, and CBZ files:</p>
 <ul>
 <li><strong>EPUB</strong> files contain the title, author, series, year, genres, and description, including those added with Calibre.</li>
+<li><strong>MOBI</strong> files (<code>.mobi</code>, <code>.azw</code>, <code>.azw3</code>, <code>.prc</code>) contain the title, authors, year, genres, description, and cover, so their file
+  names don't matter. When you open one, the server converts it to EPUB once. Downloads and reading apps get the original file.</li>
 <li><strong>Comics</strong> (<code>.cbz</code>) use their <code>ComicInfo.xml</code> file if they have one.</li>
 <li><strong>PDF</strong> files rarely contain more than a title and an author. The first page is used as the cover.</li>
 </ul>
@@ -2604,12 +2629,15 @@ genre come from the tags. Missing tags are filled in from the names:</p>
   differs, like <code>Title.epub</code> and <code>Title.pdf</code>.</li>
 <li><strong>CBR</strong> files are only read if they're actually ZIP archives with the wrong extension, which is common. All others are
   listed with the files that need attention. Convert them to CBZ.</li>
+<li><strong>Other files</strong>, like ZIP archives, are skipped. The folder in <strong>Settings &gt; Libraries</strong> shows how many there are and of
+  which types, for every type of library.</li>
 <li><strong>Copy-protected books</strong> from stores and PDF files with a password can't be read.</li>
 <li><strong>Changed files</strong> are read again by the next scan. Reading progress is kept if only the title or author changes.</li>
 </ul>
 <h3 id="look-up-books-online">Look Up Books Online</h3>
-<p>Turn on <strong>Look up books online</strong> in <strong>Settings &gt; Maintenance &gt; All server settings</strong> to fill in missing details of books and
-audiobooks from <a href="https://openlibrary.org">Open Library</a>: the description, genres, year, and cover. Book pages then also show a
+<p>When you add the first folder to a book, audiobook, or music library, <strong>Look up details online</strong> is turned on unless you turn
+it off there. To change it later, edit the library. Books and audiobooks share this option. It fills in their missing details
+from <a href="https://openlibrary.org">Open Library</a>: the description, genres, year, and cover. Book pages then also show a
 photo and biography of the authors. Details from your files always take priority, and comics aren't looked up.</p>
 <ul>
 <li><strong>Finding a book</strong> requires its ISBN, or an exact match of its title and author. EPUB files and some audiobooks contain an ISBN.
@@ -2622,9 +2650,10 @@ photo and biography of the authors. Details from your files always take priority
 </ul>
 <p>Open Library receives a book's ISBN, title, and author. It doesn't receive anything about you or your server except its
 IP address.</p>
-<p>To find more, also turn on <strong>Use AnyStream's metadata service for books</strong>. It combines Open Library with
-<a href="https://www.wikidata.org">Wikidata</a> and <a href="https://librivox.org">LibriVox</a>, and then receives the same details of your books. The
-server still asks Open Library directly for books that the service doesn't know.</p>
+<p>The option also uses AnyStream's metadata service, which combines Open Library with
+<a href="https://www.wikidata.org">Wikidata</a> and <a href="https://librivox.org">LibriVox</a> and receives the same details of your books. The server
+asks Open Library directly for books that the service doesn't know. To only ask Open Library, turn off <strong>Use AnyStream's
+metadata service for books</strong> in <strong>Settings &gt; Maintenance &gt; All server settings</strong>.</p>
 <h3 id="subtitle-files">Subtitle Files</h3>
 <p>Place subtitle files next to their video and give them the same name. Add a language code to indicate the language:</p>
 <div class="highlight"><pre><span></span><code>  /../Movies/Primer (2004)/Primer (2004).mp4
@@ -2697,11 +2726,32 @@ values from the metadata provider. "Undo edit" restores a single detail from the
 <li><strong>Age rating</strong> also determines who can see the title. See <a href="#limiting-users">Limiting Users</a>.</li>
 <li>If you rename the files, AnyStream still recognizes them by the original title.</li>
 </ul>
-<p><strong>More &gt; Change artwork</strong> lets you choose another poster or background from the metadata provider, or upload your own
-image. Images can be JPEG, PNG, or WebP files up to 20 MB, 12,000 pixels per side, and 40 megapixels. "Automatic"
+<p><strong>More &gt; Change artwork</strong> lets you choose another poster or background from the metadata provider or next to the title's
+files, or upload your own image. Albums, artists, audiobooks, and books have it in their menu (⋮). For them, you can choose
+from the covers of all editions if the server looks up music or <a href="#look-up-books-online">books</a> online. Images can be JPEG, PNG, or WebP files up to 20 MB, 12,000 pixels per side, and 40 megapixels. "Automatic"
 restores the image the title would have without your choice. The web client shows changes immediately. The apps can take
 longer, until you restart them after 10 minutes. While you choose an image, your browser loads the options that aren't
 on the server yet directly from the metadata provider.</p>
+<h3 id="episode-order">Episode Order</h3>
+<p>Many shows are available in several orders: by air date, as on the DVDs, by story arc, or with one absolute number per episode.
+AnyStream uses the default order of the metadata provider, and compares it with the names of your files. If they don't fit, it
+looks for a better order:</p>
+<ul>
+<li>The show switches to another order if the episode titles in your file names confirm it, or if it's the only order that has
+  all of the numbers. At least three files have to fit better. If several orders are possible, nothing changes, and the files are
+  listed under <a href="#files-that-need-attention">Files That Need Attention</a>.</li>
+<li>Files with absolute numbers, like <code>Show - 0123.mkv</code>, are matched by the absolute order, but the show keeps its seasons. The
+  same applies to files that are all in one season while the show has several.</li>
+<li>All of the show's other files are matched again after a switch, and what you watched moves with them. Files that you matched
+  yourself are kept.</li>
+<li>Episodes that an order leaves out are in a season called <em>Other episodes</em> behind its last one. Files are only matched to them
+  by their titles.</li>
+</ul>
+<p>Users who can manage libraries can choose the order of a show themselves with <strong>More &gt; Change episode order</strong> on its page, or go
+back to the automatic one. The entry is only there if the show has several orders. A chosen order never
+changes on its own. Only the seasons and numbers change: watched states, ratings, playlists, edited details, and artwork stay with
+their episodes. Each order has its own seasons, whose edits and artwork are kept while the show has another one. Your files keep their episodes too, unless you choose to match them again because their names use the new order.</p>
+<p><a href="#nfo-files">NFO files</a> and <a href="../3-clients-and-mobile/#connected-accounts">connected accounts</a> always use the numbers of the default order.</p>
 <h3 id="artwork-files">Artwork Files</h3>
 <p>Images next to a title's files replace the ones from the metadata provider, unless you chose another image:</p>
 <div class="highlight"><pre><span></span><code>  /../Movies/Primer (2004)/poster.jpg
@@ -2747,8 +2797,8 @@ other tracks from your music libraries follow. Every mix is different.</p>
 of them. Search finds books by title and author.</p>
 <p>Each user and profile has one position per book, so you can continue where you stopped on any device. Books you've
 started appear in "Continue watching" with everything else. A book is finished when less than a minute is left, or less
-than 5% of a short book. Use <strong>Mark as finished</strong> on the book's page to do this yourself. In the web client, <strong>Mark as
-not started</strong> in the book's menu resets it to the beginning.</p>
+than 5% of a short book. Use <strong>Mark as finished</strong> on the book's page or in the menu of its card to do this yourself.
+<strong>Mark as not started</strong> resets it to the beginning. Neither is available for the book that's in the player.</p>
 <p>The player can skip back or forward by 30 seconds or a chapter, and plays at 0.5 to 3 times the normal speed. It
 remembers the speed for each book. The sleep timer pauses after a set time or at the end of the chapter. Like music,
 audiobooks keep playing in the background. The lock screen and headphones skip 30 seconds instead of a whole file.</p>
@@ -2774,7 +2824,8 @@ by genre or decade. Search finds them by title, author, and series. A series lis
 page shows the others in its series.</p>
 <p>The server remembers each user's and profile's position on all devices. Books you've started appear on the home screen
 in "Continue reading" until you reach the last page or the end of the last chapter. You can also use <strong>Mark as read</strong>
-and <strong>Mark as unread</strong>. See <a href="../3-clients-and-mobile/#reading">Reading</a> for more about the readers.</p>
+and <strong>Mark as unread</strong> on the book's page or in the menu of its card. See <a href="../3-clients-and-mobile/#reading">Reading</a> for
+more about the readers.</p>
 <h3 id="nfo-files">NFO Files</h3>
 <p>NFO files next to your media describe it, in a format that many media apps read and write:</p>
 <div class="highlight"><pre><span></span><code>  /../Movies/Primer (2004)/Primer (2004).nfo
@@ -2788,7 +2839,8 @@ or season's folder. An episode's NFO file can contain several <code>episodedetai
 DVD or Blu-ray folder, use a <code>movie.nfo</code> next to it. NFO files for music, audiobooks, and books aren't read.</p>
 <p>The TMDB, IMDb, and TheTVDB IDs in a <code>uniqueid</code>, or in a TMDB or IMDb link, determine the movie or show, regardless of
 the file names. A file that contains only a link is enough. Without an ID, AnyStream looks up the title and year. For
-episodes, the season and episode number in the NFO file take priority over the file name. A title you chose yourself is
+episodes, the season and episode number in the NFO file take priority over the file name. They always belong to the default
+<a href="#episode-order">episode order</a>. A title you chose yourself is
 kept. You can't use an NFO file to add titles that neither the metadata provider nor a <a href="../9-plugins/">plugin</a> knows.</p>
 <p>AnyStream uses these details: titles, plot, tagline, dates, age rating, runtime, genres, studios, cast and crew, ratings
 from known sites, and a YouTube trailer. Your own <a href="#editing-titles">edits</a> take priority, followed by the NFO file and
@@ -2835,9 +2887,9 @@ If some titles can't be changed, the others still are, and a message tells you h
 </ul>
 <p>The first two leave out titles you've started or watched. New titles can take up to 15 minutes to appear.</p>
 <p>The home screen starts with what you watched last, books you're reading, everything added recently, your watchlist, and
-the titles you haven't seen. In <strong>Settings &gt; Home screen</strong> in the web client or <strong>Profile &gt; Home screen</strong> in the apps, you can show the other
-rows, hide or reorder them, and choose what "Recently added" includes. The server saves this for each user, so your home
-screen looks the same on all your devices.</p>
+the titles you haven't seen. Recently added movies, shows, music, audiobooks, and books each have their own row. In
+<strong>Settings &gt; Home screen</strong> in the web client or <strong>Profile &gt; Home screen</strong> in the apps, you can show the other rows, and
+hide or reorder them. The server saves this for each user, so your home screen looks the same on all your devices.</p>
 <h3 id="your-own-rows">Your Own Rows</h3>
 <p>Choose "Show on home" in the menu of a collection, a playlist, or a movie or TV library to add it to your home screen as
 a row. "Remove from home" in the same menu removes it. A library's row shows its newest titles, and a collection's or
@@ -2936,8 +2988,8 @@ and the seasons they're in. Select a problem at the top to see only the folders 
 To choose an episode for a single file, open the file. <strong>Show single files</strong> lists all of them without folders, including
 files that aren't ready because their processing was canceled.</p>
 <p>If the metadata provider can't be reached, the server tries again after 15 minutes, then less and less often for about a
-week. The list shows when the next attempt starts. A title that you chose yourself isn't tried again, so choose it again
-later.</p>
+week. The list shows when the next attempt starts. If you chose the title yourself, the server keeps your choice for the
+next attempt.</p>
 <h2 id="problem-reports">Problem Reports</h2>
 <p>If something is wrong with a title, you can let the people who manage the libraries know. "Report a problem" is in the
 <strong>More</strong> menu of every title's page, in the player, and below the error if a video doesn't play. Choose the type of

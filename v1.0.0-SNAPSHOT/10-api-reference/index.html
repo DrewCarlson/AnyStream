@@ -2184,6 +2184,10 @@
 <td>The series of a library.<br>Response: <code>BookSeriesResponse</code><br>Parameters:<br><code>descending</code> (boolean): Sort from Z to A<br><code>limit</code> (integer): Maximum number to return, 0 for all<br><code>offset</code> (integer): Number to skip</td>
 </tr>
 <tr>
+<td><code>GET /api/books/author</code></td>
+<td>An author with their books and audiobooks.<br>Response: <code>BookAuthorResponse</code><br>Parameters:<br><code>name</code> (string): The name of the author</td>
+</tr>
+<tr>
 <td><code>GET /api/books/{bookId}</code></td>
 <td>A book with its files.<br>Response: <code>BookResponse</code></td>
 </tr>
@@ -2330,6 +2334,10 @@
 <td>The file itself.<br>Response: <code>application/octet-stream</code><br>Parameters:<br><code>version</code> (string): The version from the download info</td>
 </tr>
 <tr>
+<td><code>GET /api/downloads/{mediaLinkId}/extras</code></td>
+<td>Chapters, skippable parts, subtitles and seek pictures of a file that was downloaded before.<br>Response: <code>DownloadExtras</code></td>
+</tr>
+<tr>
 <td><code>PUT /api/downloads/{mediaLinkId}/tracks</code></td>
 <td>Remember the audio and subtitles that were chosen for a download.<br>Send: <code>DownloadTracksRequest</code></td>
 </tr>
@@ -2407,6 +2415,26 @@
 <tr>
 <td><code>PATCH /api/media/{metadataId}/edit</code></td>
 <td>Edit a title.<br>Send: <code>MediaEditBody</code></td>
+</tr>
+<tr>
+<td><code>GET /api/media/{metadataId}/book-matches</code></td>
+<td>Search for the work that a book or audiobook could be.<br>Response: <code>BookMatchesResponse</code><br>Parameters:<br><code>title</code> (string): The title to search for<br><code>author</code> (string): The author to search for</td>
+</tr>
+<tr>
+<td><code>PUT /api/media/{metadataId}/book-matches</code></td>
+<td>Choose the work of a book or audiobook, or null to find it automatically.<br>Send: <code>ChooseBookMatchBody</code></td>
+</tr>
+<tr>
+<td><code>GET /api/media/{metadataId}/episode-order</code></td>
+<td>The available episode orders of a show, and the current one.<br>Response: <code>EpisodeOrdersResponse</code></td>
+</tr>
+<tr>
+<td><code>PUT /api/media/{metadataId}/episode-order</code></td>
+<td>Choose the episode order of a show. Files keep their episodes unless <code>matchFiles</code> is true.<br>Send: <code>ChooseEpisodeOrderBody</code></td>
+</tr>
+<tr>
+<td><code>DELETE /api/media/{metadataId}/episode-order</code></td>
+<td>Choose the episode order of a show automatically.</td>
 </tr>
 <tr>
 <td><code>GET /api/media/{metadataId}/images</code></td>
@@ -2724,6 +2752,14 @@
 <tr>
 <td><code>PUT /api/household/profiles/{userId}/pin</code></td>
 <td>Set or remove the PIN of a profile.<br>Send: <code>PinBody</code></td>
+</tr>
+<tr>
+<td><code>POST /api/household/accounts</code></td>
+<td>Add an account to the household by signing in with it.<br>Send: <code>AddAccountBody</code><br>Response: <code>Profile</code></td>
+</tr>
+<tr>
+<td><code>DELETE /api/household/accounts/{userId}</code></td>
+<td>Remove an account from the household without deleting it.</td>
 </tr>
 <tr>
 <td><code>POST /api/household/switch</code></td>

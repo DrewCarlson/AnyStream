@@ -989,6 +989,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#extras" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Extras
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#converted-files" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1416,6 +1427,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#extras" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Extras
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#converted-files" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1535,12 +1557,16 @@ injection has no <code>Downloads</code>, and the presenters that take it as an o
 <td>The cues, <code>202</code> while they are still extracted</td>
 </tr>
 <tr>
+<td><code>GET /api/downloads/{id}/extras</code></td>
+<td>Markers, subtitles and pictures for seeking as the server has them now, for a file that the device has already</td>
+</tr>
+<tr>
 <td><code>PUT /api/downloads/{id}/tracks</code></td>
 <td>The audio and subtitles that were chosen in a download, for other files of the title</td>
 </tr>
 <tr>
 <td><code>POST /api/downloads/check</code></td>
-<td>Whether files are still allowed and the same, with the latest positions</td>
+<td>Whether files are still allowed and the same, with the latest positions and the revision of the extras</td>
 </tr>
 <tr>
 <td><code>POST /api/stream/progress</code></td>
@@ -1559,6 +1585,22 @@ player, so its access is checked for every request, and again while a file is se
 <li>Requests contain the id of the user they are meant for. The server answers <code>409</code> when the session belongs to someone
   else, as another user can sign in while a request is prepared.</li>
 <li><code>{user}/settings.json</code> has the quality of new downloads and the shows whose episodes are kept.</li>
+</ul>
+<h2 id="extras">Extras</h2>
+<p>Everything that a player uses besides the file is stored as well, so that playback without the server is the same: chapters
+and skippable parts, subtitles, the pictures for seeking (<code>previews.bif</code>, the one file of <code>/api/image/previews/{id}</code>), lyrics,
+and the files before and after an episode. Artwork is in <code>{user}/.artwork/{id}-{type}</code>, as all episodes of a show and all
+tracks of an album use the same.</p>
+<ul>
+<li><code>record.json</code> is the manifest. Its <code>extras</code> list the stored files and pictures with their size, which counts for the size
+  that the user sees. They are deleted with the download, a picture with the last download that uses it.</li>
+<li>Each file is added to the record once it is there, so only what is missing is loaded later. <code>version</code> is set when nothing
+  is, and has to be increased when the app stores something new. Records of earlier versions of the app have 0.</li>
+<li>At most two requests run at the same time. A failure never affects the download, and is tried again with the next sync.</li>
+<li>Pictures only use mobile data when downloads may, and leave the reserved space free.</li>
+<li>The server often finds markers and creates pictures days later. <code>POST /check</code> has a revision of them, and
+  <code>Downloads.sync</code> asks for <code>/extras</code> when it is another one.</li>
+<li><code>Pictures</code> shows a stored picture when neither the server nor the image cache has it after a second.</li>
 </ul>
 <h2 id="converted-files">Converted files</h2>
 <p><code>POST /api/downloads/{id}</code> decides: the original is sent when the device can play it and the wanted <code>quality</code> doesn't

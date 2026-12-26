@@ -1609,7 +1609,7 @@ The <a href="../installation/docker/#health">Docker image</a> uses this address.
 </table>
 <p><a href="../9-plugins/">Plugins</a> can add more tasks. After a failed backup, the server tries again after an hour.</p>
 <p><strong>Delete unused files</strong> removes artwork, preview thumbnails, and extracted subtitles of titles that are no longer in the
-database. It never touches your media files. If it finds an unusually large number of unused files, it leaves them alone until you
+database, and MOBI books that were converted for reading but not opened for 30 days. It never touches your media files. If it finds an unusually large number of unused files, it leaves them alone until you
 start the task yourself.</p>
 <h2 id="log">Log</h2>
 <p>The log shows the latest messages since the server started. Warnings and errors are kept longer than other messages. Passwords,

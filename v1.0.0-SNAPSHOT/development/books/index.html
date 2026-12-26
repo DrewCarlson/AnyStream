@@ -1463,17 +1463,35 @@ file that is opened, so a book can have several.</p>
 <li><strong>Pictures</strong> are only decoded within the limits of <code>readPicture</code>.</li>
 <li><strong>PDF</strong> files are read by PDFBox on a thread of its own with a timeout. It is written in Java, there is no native library.</li>
 </ul>
+<p><strong>MOBI</strong> files are converted by <code>anystream.books.mobi</code>, so that readers only have to know EPUB. <code>BookFormat</code> is EPUB for them,
+because older apps don't know another value, and <code>BookFile.isConverted</code> tells them apart:</p>
+<ul>
+<li><code>PalmDatabase</code> has the records and <code>MobiHeader</code> what the first one says. <code>Mobi6</code> reads the old format, which is one long
+  HTML text with links to positions in it, and <code>Kf8</code> the new one, which is an EPUB in pieces. The new one is used when a file
+  has both.</li>
+<li><code>convertMobi</code> writes the EPUB. <code>BookReader</code> treats it like any other, with the same limits and rules.</li>
+<li>A scan only needs the details and the cover, so it makes a small EPUB and deletes it again. <code>ConvertedBooks</code> keeps the
+  complete one in <code>converted-books</code> in the data folder once somebody opens the book, and <code>UnusedFiles</code> deletes it 30 days after
+  it was last used. Change <code>CONVERTER_VERSION</code> when the result changes.</li>
+<li>Every number in a file can be wrong. Something outside of its record means that the file is damaged, and the text, the depth
+  of compressed phrases and the size of fonts are limited.</li>
+</ul>
 <p>The format comes from the content, not from the extension. RAR archives aren't supported: the library for Java that reads
 them has a license that doesn't fit, and it can't read the current version of the format.</p>
 <p><code>BookLibrary</code> decides which book a file is, and is the only one that changes the titles. A book is found by a file with the
 same path in another format, by its <code>key</code> of author, series, number and title, with the year for comics because their
 numbers start again, or is the one the file had before when it is its only file. The file with the best format describes
 the book, the others fill the gaps.</p>
+<p>A file that has its book isn't read again unless it changes. When a new version of the server reads more from the files, raise
+<code>READER_VERSION</code> in <code>BookFileDao</code> or <code>AudiobookFileDao</code>: <code>BookTagsUpdate</code> then reads the files with a lower <code>reader_version</code>
+once in the background, one after the other, and goes on where it was after a restart. They stay with their book, and locked
+fields stay as they are.</p>
 <h2 id="tables">Tables</h2>
 <ul>
 <li><code>metadata</code> has the title, the author as <code>original_title</code>, and the number in the series as <code>index</code>.</li>
 <li><code>book_title</code> has what only books have.</li>
 <li><code>book_link</code> has what was read from each file.</li>
+<li><code>skipped_file</code> has the numbers of files with unsupported types in each folder, for all kinds of libraries.</li>
 <li><code>reading_state</code> has one row for each user and book. The part of the book is kept when the file is gone, and a file in
   another format then starts at about the same place.</li>
 </ul>
