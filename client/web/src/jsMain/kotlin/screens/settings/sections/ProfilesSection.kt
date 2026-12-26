@@ -256,17 +256,17 @@ private fun AddAccountDialog(model: AddAccountModel) {
             }
         }) {
             // The browser would fill in the account of the user.
-            AccountField("Username", draft.username, InputType.Text) { model.onDraftChange(draft.copy(username = it)) }
-            AccountField("Password", draft.password, InputType.Password, "new-password") {
-                model.onDraftChange(draft.copy(password = it))
+            AccountField("Username", draft.username, InputType.Text) { username -> model.onDraftChange { it.copy(username = username) } }
+            AccountField("Password", draft.password, InputType.Password, "new-password") { password ->
+                model.onDraftChange { it.copy(password = password) }
             }
             if (model.needsPin) {
                 P { Text("This account can do more than watch. Choose a PIN that others need to switch to it.") }
-                PinField(NEW_PIN, draft.pin) { model.onDraftChange(draft.copy(pin = it)) }
+                PinField(NEW_PIN, draft.pin) { pin -> model.onDraftChange { it.copy(pin = pin) } }
             }
             if (model.needsCode) {
                 P { Text("Enter the code from the authenticator app, or a recovery code.") }
-                AccountField("Code", draft.code, InputType.Text, "one-time-code") { model.onDraftChange(draft.copy(code = it)) }
+                AccountField("Code", draft.code, InputType.Text, "one-time-code") { code -> model.onDraftChange { it.copy(code = code) } }
             }
             model.error?.let { FormMessage(it, isError = true) }
             DialogButtons {
@@ -302,7 +302,7 @@ private fun ProfileFields(
     draft: ProfileDraft,
     isManaged: Boolean,
     libraries: List<Library>,
-    onChange: (ProfileDraft) -> Unit,
+    onChange: ((ProfileDraft) -> ProfileDraft) -> Unit,
 ) {
     Label(attrs = { classes("d-block", "mb-3") }) {
         Text("Name")
@@ -311,12 +311,17 @@ private fun ProfileFields(
             autoComplete(AutoComplete.off)
             maxLength(PROFILE_NAME_LENGTH_MAX)
             classes("form-control", "mt-1")
-            onInput { onChange(draft.copy(name = it.value)) }
+            onInput { event -> onChange { it.copy(name = event.value) } }
         }
     }
-    ColorChoice(draft.avatarColor) { onChange(draft.copy(avatarColor = it)) }
+    ColorChoice(draft.avatarColor) { avatarColor -> onChange { it.copy(avatarColor = avatarColor) } }
     if (isManaged) {
-        AccessChoice("What the profile can see", draft.limits, PROFILE_PERMISSIONS, libraries) { onChange(draft.copy(limits = it)) }
+        AccessChoice(
+            "What the profile can see",
+            draft.limits,
+            PROFILE_PERMISSIONS,
+            libraries,
+        ) { limits -> onChange { it.copy(limits = limits) } }
         P({ classes("small", "text-secondary") }) { Text("A profile never sees more than you do.") }
     }
 }
@@ -381,7 +386,7 @@ private fun ProfileDialog(
                 if (canSave) change { client.household.saveProfile(profile, draft) }
             }
         }) {
-            ProfileFields(draft, profile.user.isManaged, libraries) { draft = it }
+            ProfileFields(draft, profile.user.isManaged, libraries) { change -> draft = change(draft) }
             error?.let { FormMessage(it, isError = true) }
             DialogButtons {
                 SettingsButton("Cancel", onClick = onClose)

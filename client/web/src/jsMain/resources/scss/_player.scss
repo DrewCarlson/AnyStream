@@ -498,21 +498,26 @@
   .as-seek-track { transform: scaleY(1.5); }
 }
 
+// Where the pointer is.
+.as-seek-marker { position: absolute; width: 2px; height: 12px; margin-left: -1px; border-radius: 1px; background: rgba(255, 255, 255, .8); pointer-events: none; }
+.is-dragging .as-seek-marker { display: none; }
+
+// As wide as the bar. The script moves each part to the pointer.
 .as-seek-preview {
-  --as-width: min(240px, 60vw);
   position: absolute;
+  right: 0;
   bottom: 22px;
-  // In the middle of the pointer, but never outside of the screen.
-  left: clamp(8px, calc(var(--as-position) - var(--as-width) / 2), calc(100% - var(--as-width) - 8px));
-  width: var(--as-width);
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
   text-align: center;
   pointer-events: none;
-  &.is-small { --as-width: 80px; }
-  img { width: 100%; border-radius: var(--as-radius-small); box-shadow: 0 0 0 2px rgba(255, 255, 255, .9), var(--as-shadow); }
+  > * { position: relative; flex-shrink: 0; }
+  img { width: min(240px, 60vw); border-radius: var(--as-radius-small); box-shadow: 0 0 0 2px rgba(255, 255, 255, .9), var(--as-shadow); }
 }
 .as-seek-label {
-  display: inline-block;
-  max-width: 100%;
+  max-width: min(240px, 60vw);
   margin-top: 6px;
   padding: 2px 8px;
   border-radius: 6px;

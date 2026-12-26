@@ -78,6 +78,7 @@ import anystream.ui.components.MenuAction
 import anystream.ui.components.SecondaryLabelColor
 import anystream.ui.theme.Corners
 import anystream.ui.theme.Space
+import anystream.ui.theme.colors
 import anystream.ui.util.listWidth
 
 /** The tabs that there are for what is playing. */
@@ -203,7 +204,7 @@ private fun PlayerTabs(
                     text = tab.label,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold,
-                    color = if (tab == selected) MaterialTheme.colorScheme.primary else SecondaryLabelColor,
+                    color = if (tab == selected) colors.onSurface else SecondaryLabelColor,
                     maxLines = 1,
                 )
             }

@@ -118,7 +118,7 @@ class HomeScreenSectionTest {
     fun onlyRowsThatWereAddedCanBeRemoved() =
         runTest {
             val added = HomeRow("collection:kids", "Kids")
-            open(listOf(added) + usualRows)
+            open(listOf(added) + shownRows)
             val others = titles() - added.title
             root.all("[aria-label^='Remove ']").single().click()
             waitUntil { titles() == others }

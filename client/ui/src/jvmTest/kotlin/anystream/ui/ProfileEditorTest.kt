@@ -125,7 +125,7 @@ class ProfileEditorTest :
             val log = mutableListOf<String>()
             var editor by mutableStateOf(ProfileEditorModel(lea, ProfileDraft(lea), listOf(movies)))
             editor = editor.copy(
-                onDraftChange = { editor = editor.copy(draft = it) },
+                onDraftChange = { change -> editor = editor.copy(draft = change(editor.draft)) },
                 onSave = { log += "save" },
                 onChangePin = { log += "PIN" },
                 onRemovePin = { log += "no PIN" },

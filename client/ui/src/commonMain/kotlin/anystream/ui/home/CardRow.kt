@@ -67,6 +67,7 @@ import anystream.ui.theme.Motion
 import anystream.ui.theme.Space
 import anystream.ui.util.FocusedInPlace
 import anystream.ui.util.LocalKeyFocus
+import anystream.ui.util.endsRow
 import anystream.ui.util.focusHighlight
 import anystream.ui.util.keepsFocusInside
 import anystream.ui.util.prefersReducedMotion
@@ -122,6 +123,7 @@ internal fun CardRow(
     val keyFocus = LocalKeyFocus.current
     // On TVs a row already moves with the focus, and its cards would move on their own when coming back to the screen.
     val isStill = prefersReducedMotion() || keyFocus.isTelevision
+    val hasLinkCard = keyFocus.isTelevision && onLinkClick != null
     val listState = rememberLazyListState()
     val firstId = section.items.firstOrNull()?.id
     // Saved, because a card moves to the start while it is watched in the player.
@@ -171,11 +173,14 @@ internal fun CardRow(
                         widths = widths,
                         actions = actions,
                         isFirst = isFirst && index == 0,
-                        modifier = motion.remembersFocus(item.id),
+                        modifier = motion.remembersFocus(item.id).endsRow(!hasLinkCard && index == section.items.lastIndex),
                     )
                 }
-                if (keyFocus.isTelevision && onLinkClick != null) {
-                    item(key = "link", contentType = "link") { LinkCard(linkLabel, onLinkClick, Modifier.width(widths.poster)) }
+                if (hasLinkCard) {
+                    item(
+                        key = "link",
+                        contentType = "link",
+                    ) { LinkCard(linkLabel, onLinkClick, Modifier.width(widths.poster).endsRow(true)) }
                 }
             }
         }
@@ -248,12 +253,12 @@ private fun LinkCard(
         modifier = modifier.aspectRatio(POSTER_ASPECT_RATIO).focusHighlight(),
     ) {
         Column(
-            modifier = Modifier.padding(Space.s),
+            modifier = Modifier.padding(vertical = Space.s, horizontal = Space.xxs),
             verticalArrangement = Arrangement.spacedBy(Space.xs, Alignment.CenterVertically),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = null)
-            Text(label, style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.Center)
+            Text(label, style = MaterialTheme.typography.titleSmall, textAlign = TextAlign.Center)
         }
     }
 }

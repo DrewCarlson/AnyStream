@@ -589,6 +589,11 @@ internal fun Modifier.keepsFocusInside(): Modifier {
     return focusRequester(row).onFocusChanged { if (it.hasFocus) screen.onRowFocused(id) }
 }
 
+/** The focus of a remote control doesn't go on from the last card of a row to whatever is closest in the corner of the screen. */
+@Composable
+internal fun Modifier.endsRow(isLast: Boolean): Modifier =
+    if (isLast && LocalKeyFocus.current.isTelevision) focusProperties { end = FocusRequester.Cancel } else this
+
 /** A column that scrolls and [scrollsToEnds]. */
 @Composable
 internal fun Modifier.scrollsVertically(state: ScrollState = rememberScrollState()): Modifier = scrollsToEnds(state).verticalScroll(state)

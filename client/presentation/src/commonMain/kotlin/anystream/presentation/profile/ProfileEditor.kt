@@ -74,7 +74,7 @@ data class ProfileEditorModel(
     val pinReason: String? = null,
     /** While a new PIN is entered. */
     val newPin: PinPrompt? = null,
-    val onDraftChange: (ProfileDraft) -> Unit = {},
+    val onDraftChange: (change: (ProfileDraft) -> ProfileDraft) -> Unit = {},
     val onSave: () -> Unit = {},
     val onChangePin: () -> Unit = {},
     val onRemovePin: () -> Unit = {},
@@ -190,7 +190,7 @@ internal fun produceProfileEditor(
                 onDismiss = { isEnteringPin = false },
             )
         },
-        onDraftChange = { draft = it },
+        onDraftChange = { change -> draft = change(draft) },
         onSave = {
             error = null
             change(onDone = onClose, onRefused = { error = it }) { client.household.saveProfile(profile, draft, ownPin) }

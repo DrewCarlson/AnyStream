@@ -126,6 +126,7 @@ import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.ints.shouldBeGreaterThan
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldStartWith
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.datetime.LocalDate
@@ -162,6 +163,16 @@ class TelevisionTest :
                 screen.focused shouldBe "Refresh"
                 screen.press(Key.DirectionDown)
                 screen.focused shouldStartWith "Watching"
+            }
+        }
+
+        test("right stays at the end of a row") {
+            ScreenFixture { HomeScreen(homeModel, {}, {}, {}, emptyFlow()) }.use { screen ->
+                screen.press(Key.DirectionRight, times = 30)
+                val last = screen.focused
+                last shouldNotBe "Refresh"
+                screen.press(Key.DirectionRight)
+                screen.focused shouldBe last
             }
         }
 
@@ -524,6 +535,8 @@ class TelevisionTest :
                 screen.focused shouldStartWith "Actor"
                 screen.press(Key.DirectionDown)
                 screen.focused shouldStartWith "Trailer"
+                screen.press(Key.DirectionRight)
+                screen.focused shouldStartWith "The cast"
                 screen.press(Key.DirectionRight)
                 screen.focused shouldStartWith "The cast"
                 screen.press(Key.DirectionCenter)

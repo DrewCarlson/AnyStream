@@ -92,6 +92,7 @@ import anystream.ui.theme.Motion
 import anystream.ui.theme.Space
 import anystream.ui.util.FocusedInPlace
 import anystream.ui.util.LocalKeyFocus
+import anystream.ui.util.endsRow
 import anystream.ui.util.focusHighlight
 import anystream.ui.util.focusRing
 import anystream.ui.util.focusShape
@@ -131,7 +132,17 @@ internal fun <T> SectionRow(
                 modifier = Modifier.keepsFocusInside().focusRestorer(start),
             ) {
                 itemsIndexed(items, key = { _, item -> key(item) }, contentType = { _, _ -> title }) { index, item ->
-                    Box(if (index == startIndex) Modifier.focusRequester(start) else Modifier) { buildItem(item) }
+                    Box(
+                        (
+                            if (index ==
+                                startIndex
+                            ) {
+                                Modifier.focusRequester(start)
+                            } else {
+                                Modifier
+                            }
+                        ).endsRow(index == items.lastIndex),
+                    ) { buildItem(item) }
                 }
             }
         }

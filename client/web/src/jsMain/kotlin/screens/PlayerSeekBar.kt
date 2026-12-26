@@ -38,11 +38,15 @@ import org.jetbrains.compose.web.dom.Div
 import org.jetbrains.compose.web.dom.Img
 import org.jetbrains.compose.web.dom.Text
 import org.w3c.dom.Element
+import org.w3c.dom.HTMLElement
+import org.w3c.dom.asList
 import org.w3c.dom.events.MouseEvent
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.ZERO
 import kotlin.time.Duration.Companion.minutes
 
+/** Kept free at the edges of the player. */
+private const val PREVIEW_MARGIN = 8.0
 private val PAGE_STEP = 1.minutes
 
 /**
@@ -158,6 +162,10 @@ fun SeekBar(
         })
         val previewPosition = seeker.target ?: hoverShare?.let { duration * it }
         if (previewPosition != null && duration.isPositive()) {
+            Div({
+                classes("as-seek-marker")
+                style { left((share(previewPosition) * 100).percent) }
+            })
             SeekPreview(previewPosition, share(previewPosition), chapters, previews)
         }
     }
@@ -174,7 +182,10 @@ private fun SeekBarPart(
     })
 }
 
-/** What will be played at [position], above the bar. */
+/**
+ * What will be played at [position], above the bar. The time and the picture are in the middle of the pointer as long as each of
+ * them fits into the player.
+ */
 @Composable
 private fun SeekPreview(
     position: Duration,
@@ -185,11 +196,17 @@ private fun SeekPreview(
     val picture = previews?.frameAt(position)
     val url = remember(picture) { picture?.toImageUrl() }
     val chapter = chapters.lastOrNull { position >= it.start && position < it.end }?.title
+    var preview by remember { mutableStateOf<HTMLElement?>(null) }
+    // Their widths are only known now, but nothing was drawn yet.
+    SideEffect { preview?.moveTo(share) }
     Div({
         classes("as-seek-preview")
-        if (url == null && chapter == null) classes("is-small")
         attr("aria-hidden", "true")
-        style { property("--as-position", "${share * 100}%") }
+        ref { element ->
+            preview = element.unsafeCast<HTMLElement>()
+            element.unsafeCast<HTMLElement>().moveTo(share)
+            onDispose { preview = null }
+        }
     }) {
         if (url != null) Img(src = url, alt = "")
         Div({ classes("as-seek-label") }) {
@@ -198,6 +215,29 @@ private fun SeekPreview(
         }
     }
 }
+
+/** Places each part of a preview above [share] of the bar that it is in. */
+private fun HTMLElement.moveTo(share: Double) {
+    val bar = getBoundingClientRect()
+    val player = (closest(".as-player") ?: return).getBoundingClientRect()
+    children.asList().forEach { part ->
+        val start = previewStart(
+            center = bar.left + bar.width * share,
+            width = part.getBoundingClientRect().width,
+            from = player.left + PREVIEW_MARGIN,
+            to = player.right - PREVIEW_MARGIN,
+        )
+        part.unsafeCast<HTMLElement>().style.left = "${start - bar.left}px"
+    }
+}
+
+/** Where something begins that is around [center], but stays between [from] and [to]. */
+internal fun previewStart(
+    center: Double,
+    width: Double,
+    from: Double,
+    to: Double,
+): Double = (center - width / 2).coerceAtMost(to - width).coerceAtLeast(from)
 
 /** For screen readers, which read "1:02" as anything but a time. */
 fun Duration.spoken(): String =

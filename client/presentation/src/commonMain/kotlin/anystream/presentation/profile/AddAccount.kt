@@ -53,7 +53,7 @@ data class AddAccountModel(
     val needsPin: Boolean = false,
     val error: String? = null,
     val isBusy: Boolean = false,
-    val onDraftChange: (AccountDraft) -> Unit = {},
+    val onDraftChange: (change: (AccountDraft) -> AccountDraft) -> Unit = {},
     val onAdd: () -> Unit = {},
     val onClose: () -> Unit = {},
 ) {
@@ -128,12 +128,13 @@ internal fun produceAddAccount(
         needsPin = needsPin,
         error = error,
         isBusy = isBusy,
-        onDraftChange = {
-            if (it.username != draft.username) {
+        onDraftChange = { change ->
+            val changed = change(draft)
+            if (changed.username != draft.username) {
                 needsCode = false
                 needsPin = false
             }
-            draft = it
+            draft = changed
         },
         onClose = onClose,
     )

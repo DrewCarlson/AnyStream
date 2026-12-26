@@ -97,7 +97,7 @@ class ProfileEditorTest :
                 opened.canSave shouldBe false
                 opened.isManaged shouldBe true
                 val draft = ProfileDraft(" Lea ", AvatarColor.TEAL, ContentAccess(maxAge = 6))
-                opened.onDraftChange(draft)
+                opened.onDraftChange { draft }
                 server.statuses[PROFILES] = HttpStatusCode.Conflict
                 models.awaitEditor { it.canSave }.onSave()
                 val refused = models.awaitEditor { it.error != null && !it.isBusy }
@@ -117,7 +117,7 @@ class ProfileEditorTest :
                 models.awaitModel<ProfilesScreenModel.Loaded>().onEdit(child)
                 val opened = models.awaitEditor()
                 opened.draft shouldBe ProfileDraft("Child", null, ContentAccess(maxAge = 12))
-                opened.onDraftChange(opened.draft.copy(name = "Lea"))
+                opened.onDraftChange { it.copy(name = "Lea") }
                 server.statuses["$PROFILES/child"] = HttpStatusCode.InternalServerError
                 models.awaitEditor { it.draft.name == "Lea" }.onSave()
                 val failed = models.awaitEditor { it.error != null && !it.isBusy }
@@ -126,7 +126,7 @@ class ProfileEditorTest :
                 failed.onSave()
                 models.awaitModel<ProfilesScreenModel.Loaded> { it.editor == null }.onEdit(child)
                 val again = models.awaitEditor()
-                again.onDraftChange(again.draft.copy(limits = ContentAccess.All))
+                again.onDraftChange { it.copy(limits = ContentAccess.All) }
                 models.awaitEditor { it.draft.limits == ContentAccess.All }.onSave()
                 models.awaitModel<ProfilesScreenModel.Loaded> { it.editor == null }
             }
@@ -142,7 +142,7 @@ class ProfileEditorTest :
             server.presentProfiles { models ->
                 models.awaitModel<ProfilesScreenModel.Loaded>().onEdit(child)
                 val opened = models.awaitEditor()
-                opened.onDraftChange(opened.draft.copy(name = "Lea"))
+                opened.onDraftChange { it.copy(name = "Lea") }
                 opened.onChangePin()
                 server.statuses["$PROFILES/child/pin"] = HttpStatusCode.InternalServerError
                 models
@@ -204,7 +204,7 @@ class ProfileEditorTest :
                 asked.editor.shouldBeNull()
                 asked.ownPin.shouldNotBeNull().onConfirm("1234")
                 val opened = models.awaitEditor()
-                opened.onDraftChange(ProfileDraft("Lea"))
+                opened.onDraftChange { ProfileDraft("Lea") }
                 models.awaitEditor { it.canSave }.onSave()
                 models.awaitModel<ProfilesScreenModel.Loaded> { it.editor == null && it.ownPin == null }
             }
@@ -232,14 +232,14 @@ class ProfileEditorTest :
                         .addAccount
                         .shouldNotBeNull()
                 models.awaitModel<ProfilesScreenModel.Loaded>().onAddAccount()
-                awaitForm { !it.canAdd }.run { onDraftChange(draft.copy(username = "anna", password = "secret")) }
+                awaitForm { !it.canAdd }.run { onDraftChange { it.copy(username = "anna", password = "secret") } }
                 awaitForm { it.canAdd }.onAdd()
                 awaitForm { it.needsPin && !it.isBusy }.run {
                     canAdd shouldBe false
-                    onDraftChange(draft.copy(pin = "1234"))
+                    onDraftChange { it.copy(pin = "1234") }
                 }
                 awaitForm { it.canAdd }.onAdd()
-                awaitForm { it.needsCode && !it.isBusy }.run { onDraftChange(draft.copy(code = "123456")) }
+                awaitForm { it.needsCode && !it.isBusy }.run { onDraftChange { it.copy(code = "123456") } }
                 awaitForm { it.canAdd }.onAdd()
                 val refused = awaitForm { it.error != null && !it.isBusy }
                 refused.error shouldBe "This account has its own profiles. Delete them first."

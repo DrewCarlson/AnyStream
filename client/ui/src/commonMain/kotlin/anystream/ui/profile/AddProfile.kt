@@ -107,7 +107,7 @@ internal fun AddAccountScreen(
                 model = model,
                 keyboardType = KeyboardType.Text,
                 isFirst = true,
-                onChange = { model.onDraftChange(draft.copy(username = it)) },
+                onChange = { username -> model.onDraftChange { it.copy(username = username) } },
             )
             AccountField(
                 label = "Password",
@@ -115,7 +115,7 @@ internal fun AddAccountScreen(
                 model = model,
                 keyboardType = KeyboardType.Password,
                 obfuscation = TextObfuscationMode.Hidden,
-                onChange = { model.onDraftChange(draft.copy(password = it)) },
+                onChange = { password -> model.onDraftChange { it.copy(password = password) } },
             )
             if (model.needsPin) {
                 SettingsMessage("This account can do more than watch. Choose a PIN that others need to switch to it.")
@@ -127,7 +127,7 @@ internal fun AddAccountScreen(
                     obfuscation = TextObfuscationMode.Hidden,
                     accepts = { text -> text.length <= PIN_LENGTH_MAX && text.all { it in '0'..'9' } },
                     modifier = Modifier.takesFocus(),
-                    onChange = { model.onDraftChange(draft.copy(pin = it)) },
+                    onChange = { pin -> model.onDraftChange { it.copy(pin = pin) } },
                 )
             }
             if (model.needsCode) {
@@ -139,7 +139,7 @@ internal fun AddAccountScreen(
                     // Recovery codes have letters, too.
                     keyboardType = KeyboardType.Text,
                     modifier = Modifier.takesFocus(),
-                    onChange = { model.onDraftChange(draft.copy(code = it)) },
+                    onChange = { code -> model.onDraftChange { it.copy(code = code) } },
                 )
             }
         }

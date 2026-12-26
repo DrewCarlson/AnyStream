@@ -103,14 +103,18 @@ internal fun ProfileEditor(
             verticalArrangement = Arrangement.spacedBy(Space.m),
         ) {
             Avatar(UserPublic(UserId(""), "", draft.name, draft.avatarColor), size = 80.dp)
-            NameField(draft.name, isLocked = model.isBusy) { model.onDraftChange(draft.copy(name = it)) }
+            NameField(draft.name, isLocked = model.isBusy) { name -> model.onDraftChange { it.copy(name = name) } }
         }
         SettingsGroup("Color") {
-            ColorChoice(draft.avatarColor) { if (!model.isBusy) model.onDraftChange(draft.copy(avatarColor = it)) }
+            ColorChoice(draft.avatarColor) { avatarColor -> if (!model.isBusy) model.onDraftChange { it.copy(avatarColor = avatarColor) } }
         }
         if (model.isManaged) {
             SettingsGroup("What the profile can see", description = "A profile never sees more than you do.") {
-                AccessRows(draft.limits, model.libraries, isEnabled = !model.isBusy) { model.onDraftChange(draft.copy(limits = it)) }
+                AccessRows(
+                    draft.limits,
+                    model.libraries,
+                    isEnabled = !model.isBusy,
+                ) { limits -> model.onDraftChange { it.copy(limits = limits) } }
             }
         }
         model.error?.let { SettingsMessage(it, Modifier.padding(top = Space.xs), isError = true) }

@@ -420,8 +420,8 @@ html, body, #root, #main-panel {
   background: color-mix(in oklab, #15171b 86%, transparent);
   border: 1px solid var(--bs-border-color);
   box-shadow: 0 40px 80px -30px rgba(0, 0, 0, 0.8);
-  backdrop-filter: blur(16px);
   -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(16px);
 
   &.single {
     grid-template-columns: 1fr;
@@ -707,16 +707,16 @@ video {
 }
 
 .fade-in {
-  transition: opacity 0.5s ease;
   -webkit-transition: opacity 0.5s ease;
+  transition: opacity 0.5s ease;
   -moz-transition: opacity 0.5s ease;
   -o-transition: opacity 0.5s ease;
   -ms-transition: opacity 0.5s ease;
 }
 
 .fade-in-fast {
-  transition: opacity 0.3s ease;
   -webkit-transition: opacity 0.3s ease;
+  transition: opacity 0.3s ease;
   -moz-transition: opacity 0.3s ease;
   -o-transition: opacity 0.3s ease;
   -ms-transition: opacity 0.3s ease;

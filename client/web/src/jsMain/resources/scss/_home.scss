@@ -101,8 +101,8 @@
       inset: 0;
       z-index: -1;
       background: color-mix(in srgb, var(--bs-body-bg) 65%, transparent);
-      backdrop-filter: blur(16px);
       -webkit-backdrop-filter: blur(16px);
+      backdrop-filter: blur(16px);
       opacity: var(--as-scrolled, 0);
       pointer-events: none;
     }

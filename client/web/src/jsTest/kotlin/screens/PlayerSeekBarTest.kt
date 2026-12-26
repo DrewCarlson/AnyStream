@@ -76,6 +76,21 @@ class PlayerSeekBarTest {
         }
 
     @Test
+    fun previewsFollowThePointerUntilTheyReachTheEdge() {
+        fun start(
+            center: Double,
+            width: Double,
+        ) = previewStart(center, width, from = 8.0, to = 992.0)
+        // The picture is at the edge already, the time is still in the middle of the pointer.
+        assertEquals(8.0, start(center = 60.0, width = 240.0))
+        assertEquals(30.0, start(center = 60.0, width = 60.0))
+        assertEquals(752.0, start(center = 940.0, width = 240.0))
+        assertEquals(910.0, start(center = 940.0, width = 60.0))
+        assertEquals(380.0, start(center = 500.0, width = 240.0))
+        assertEquals(932.0, start(center = 1000.0, width = 60.0))
+    }
+
+    @Test
     fun speaksTimes() {
         assertEquals("0 seconds", ZERO.spoken())
         assertEquals("1 minute 1 second", 61.seconds.spoken())

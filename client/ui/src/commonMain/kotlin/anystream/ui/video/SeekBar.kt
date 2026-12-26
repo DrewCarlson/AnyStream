@@ -42,7 +42,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -200,14 +200,8 @@ private fun ScrubPreview(
         position = position,
         title = chapters.lastOrNull { it.start <= position && position < it.end }?.title,
         frameAt = frameAt,
-        modifier = modifier.layout { measurable, constraints ->
-            val barWidth = constraints.maxWidth
-            val width = barWidth.coerceIn(MIN_PREVIEW_WIDTH.roundToPx(), MAX_PREVIEW_WIDTH.roundToPx())
-            val placeable = measurable.measure(Constraints(maxWidth = width))
-            layout(0, 0) {
-                placeable.place(previewStart(fraction, barWidth, placeable.width), 4.dp.roundToPx() - placeable.height)
-            }
-        },
+        fraction = fraction,
+        modifier = modifier,
     )
 }
 
@@ -223,48 +217,61 @@ internal fun previewStart(
     previewWidth: Int,
 ): Int = (barWidth * fraction - previewWidth / 2f).toInt().coerceIn(0, (barWidth - previewWidth).coerceAtLeast(0))
 
+/** The picture and the time are both above [fraction] of the bar as long as each of them fits. */
 @Composable
 private fun SeekPreview(
     position: Duration,
     title: String?,
     frameAt: ((Duration) -> ByteArray?)?,
+    fraction: Float,
     modifier: Modifier = Modifier,
 ) {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
+    Layout(
         // Screen readers read the position of the bar.
         modifier = modifier.clearAndSetSemantics {},
-    ) {
-        frameAt?.let { rememberPicture(position, it) }?.let { picture ->
-            Image(
-                bitmap = picture,
-                contentDescription = null,
-                contentScale = ContentScale.FillWidth,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(Corners.small)
-                    .border(2.dp, Color.White.copy(alpha = 0.9f), Corners.small),
-            )
-        }
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            modifier = Modifier
-                .background(colors.background.copy(alpha = 0.9f), Corners.small)
-                .padding(horizontal = Space.xs, vertical = 2.dp),
-        ) {
-            title?.let {
-                Text(
-                    text = it,
-                    color = Color.White,
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+        measurePolicy = { measurables, constraints ->
+            val barWidth = constraints.maxWidth
+            val width = barWidth.coerceIn(MIN_PREVIEW_WIDTH.roundToPx(), MAX_PREVIEW_WIDTH.roundToPx())
+            val parts = measurables.map { it.measure(Constraints(maxWidth = width)) }
+            layout(0, 0) {
+                var bottom = 4.dp.roundToPx()
+                parts.asReversed().forEach { part ->
+                    part.place(previewStart(fraction, barWidth, part.width), bottom - part.height)
+                    bottom -= part.height + 6.dp.roundToPx()
+                }
+            }
+        },
+        content = {
+            frameAt?.let { rememberPicture(position, it) }?.let { picture ->
+                Image(
+                    bitmap = picture,
+                    contentDescription = null,
+                    contentScale = ContentScale.FillWidth,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(Corners.small)
+                        .border(2.dp, Color.White.copy(alpha = 0.9f), Corners.small),
                 )
             }
-            Text(position.formatted(), color = Color.White, style = MaterialTheme.typography.bodySmall)
-        }
-    }
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .background(colors.background.copy(alpha = 0.9f), Corners.small)
+                    .padding(horizontal = Space.xs, vertical = 2.dp),
+            ) {
+                title?.let {
+                    Text(
+                        text = it,
+                        color = Color.White,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Text(position.formatted(), color = Color.White, style = MaterialTheme.typography.bodySmall)
+            }
+        },
+    )
 }
 
 /** The last picture stays until the next one is decoded, positions in between are left out. */
