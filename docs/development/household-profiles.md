@@ -4,14 +4,26 @@ A profile is a row in `user` with `household_id`, the id of the user who manages
 password and only `ViewCollection`. Its username is its id, which is longer than a login accepts. Everything that belongs
 to a user therefore works for profiles without a change, and deleting the user who manages them deletes them too.
 
+An account that was added has `joined_household_id` instead. It isn't managed: `household_id` stays null, so its
+permissions, limits, API keys and viewing time are its own, and nothing that belongs to managed profiles applies to it. Use
+`isMember` for everybody in a household, and `isInHousehold` for the user and the profiles they manage. When the household
+is deleted, the account only leaves it.
+
+`POST /api/household/accounts` checks the password and code with `UserService.checkLogin`, so its attempts count like
+those of a login. An account that can do more than watch needs a PIN, which is asked before a code is used up.
+
 **Switching**
 
 `POST /api/household/switch` ends the session of the request and creates another one in the same transaction, so a token
 can only be replaced once. The next token is in the body, as the session header of the answer still has the one before.
 
 The session of a profile keeps the permissions with which the user signed in (`UserSession.ownerPermissions`). Switching
-back returns these, never more. Ending the sessions of a user, for example after a new password, also ends those of their
-profiles: use `selectHousehold` in such queries.
+back returns these, never more. `UserSession.ownerId` tells who that was. An added account only gets to the household in a
+session that has it, not where it signed in itself. Ending the sessions of a user, for example after a new password, also
+ends those of everybody else on their devices: use `isSessionOf` in such queries.
+
+Users need a PIN before they create a profile or switch, otherwise they couldn't get back. The requests answer with 412
+without one. `ownerPin` sets it together with the new profile. A PIN that others need can't be removed.
 
 **Clients**
 

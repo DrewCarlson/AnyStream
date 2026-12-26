@@ -58,22 +58,23 @@ class ProfileEditorTest :
                 profiles = listOf(owner, lea),
                 currentUserId = owner.user.id,
                 onSelect = { log += "select ${it.user.displayName}" },
-                ownPinHint = "Set a PIN for yourself.",
                 onEdit = { log += "edit ${it.user.displayName}" },
                 onAdd = { log += "add" },
+                onAddAccount = { log += "add account" },
             )
             ScreenFixture(isTelevision = false, hasTabs = false) { ProfilesScreen(model, onBackClick = { log += "back" }) }.use { screen ->
                 screen.names shouldNotContain "Add profile"
-                screen.names shouldNotContain "Set a PIN for yourself."
                 screen.click("Lea")
                 screen.click("Edit profiles")
-                screen.names shouldContain "Set a PIN for yourself."
                 screen.click("Lea")
                 screen.click("Add profile")
+                screen.click("New profile")
+                screen.click("Add profile")
+                screen.click("Add existing account")
                 screen.click(BACK)
                 screen.names shouldContain "Who's watching?"
                 screen.click(BACK)
-                log shouldBe listOf("select Lea", "edit Lea", "add", "back")
+                log shouldBe listOf("select Lea", "edit Lea", "add", "add account", "back")
             }
         }
 
@@ -84,6 +85,22 @@ class ProfileEditorTest :
             names(lea).run {
                 this shouldNotContain "Add profile"
                 this shouldNotContain "Edit profiles"
+            }
+        }
+
+        test("an account can only be removed by others, but changes itself") {
+            val anna = Profile(UserPublic(UserId("anna"), "anna", "Anna"), hasPin = true, addedTo = "Owner")
+            listOf(false to "Remove from household", true to "Leave household").forEach { (isOwn, action) ->
+                val log = mutableListOf<String>()
+                val editor = ProfileEditorModel(anna, ProfileDraft(anna), isOwn = isOwn, onRemoveAccount = { log += "removed" })
+                val model = ProfilesScreenModel.Loaded(listOf(owner, anna), if (isOwn) anna.user.id else owner.user.id, editor = editor)
+                ScreenFixture { ProfilesScreen(model, {}) }.use { screen ->
+                    ("Change PIN" in screen.names) shouldBe isOwn
+                    screen.names shouldNotContain "Delete profile"
+                    screen.click(action)
+                    screen.click(if (isOwn) "Leave" else "Remove")
+                    log shouldBe listOf("removed")
+                }
             }
         }
 

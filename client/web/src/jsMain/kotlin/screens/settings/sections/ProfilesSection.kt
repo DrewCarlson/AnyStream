@@ -32,7 +32,6 @@ import anystream.components.Dialog
 import anystream.components.ErrorBar
 import anystream.components.css
 import anystream.models.AvatarColor
-import anystream.models.ContentAccess
 import anystream.models.Library
 import anystream.models.Permission
 import anystream.models.api.PIN_LENGTH_MAX
@@ -40,11 +39,14 @@ import anystream.models.api.PIN_LENGTH_MIN
 import anystream.models.api.PROFILE_NAME_LENGTH_MAX
 import anystream.models.api.Profile
 import anystream.models.api.isValidPin
+import anystream.presentation.profile.AddAccountModel
 import anystream.presentation.profile.PinPrompt
 import anystream.presentation.profile.ProfileDraft
+import anystream.presentation.profile.ProfileEditorModel
 import anystream.presentation.profile.ProfilesScreenModel
 import anystream.presentation.profile.ProfilesScreenPresenter
 import anystream.presentation.profile.ProfilesScreenProps
+import anystream.presentation.profile.REMOVE_ACCOUNT_TEXT
 import anystream.presentation.profile.label
 import anystream.presentation.profile.saveProfile
 import anystream.screens.settings.AccessChoice
@@ -67,6 +69,7 @@ import org.jetbrains.compose.web.css.*
 import org.jetbrains.compose.web.dom.*
 
 private val PROFILE_PERMISSIONS = setOf(Permission.ViewCollection)
+private const val NEW_PIN = "New PIN with $PIN_LENGTH_MIN to $PIN_LENGTH_MAX digits"
 
 /** The people who use this browser. */
 @Composable
@@ -77,7 +80,7 @@ fun ProfilesSection() {
     val props = remember { ProfilesScreenProps(onSwitched = {}, zoneId = browserZoneId()) }
     SettingsSection(
         title = "Profiles",
-        subtitle = "Everyone who shares your account can have their own history, lists and limits.",
+        subtitle = "Everyone who shares your devices can have their own history, lists and limits.",
     ) {
         when (val model = presenter.model(props)) {
             ProfilesScreenModel.Loading -> {
@@ -90,7 +93,13 @@ fun ProfilesSection() {
 
             is ProfilesScreenModel.Loaded -> {
                 Profiles(model)
-                model.pinPrompt?.let { PinDialog(it, model.isSwitching) }
+                model.pinPrompt?.let {
+                    PinDialog(it, model.isSwitching, title = "PIN for ${it.profile.user.displayName}", action = "Switch")
+                }
+                model.ownPin?.let { PinDialog(it, model.isSwitching, title = "Set a PIN for yourself", action = "Continue", isNew = true) }
+                // Others are changed in the dialogs of this section.
+                model.editor?.let { NewProfileDialog(it) }
+                model.addAccount?.let { AddAccountDialog(it) }
                 model.viewingTime?.let { ViewingTimeDialog(it) }
             }
         }
@@ -102,9 +111,8 @@ private fun Profiles(model: ProfilesScreenModel.Loaded) {
     val client = LocalAnyStreamClient.current
     val libraries by client.library.libraries.collectAsState()
     var edited by remember { mutableStateOf<Profile?>(null) }
-    var isCreating by remember { mutableStateOf(false) }
+    var isAdding by remember { mutableStateOf(false) }
     model.message?.let { FormMessage(it, isError = true) }
-    model.ownPinHint?.let { FormMessage(it, isError = false) }
     Ul({ classes("list-unstyled", "mb-3") }) {
         model.profiles.forEach { profile ->
             key(profile.user.id) {
@@ -115,14 +123,23 @@ private fun Profiles(model: ProfilesScreenModel.Loaded) {
                     libraries = libraries,
                     onSwitch = { model.onSelect(profile) },
                     onViewingTime = model.onShowViewingTime?.takeIf { profile.user.isManaged }?.let { show -> { show(profile) } },
-                    onEdit = if (model.canManage) ({ edited = profile }) else null,
+                    onEdit = if (model.canEdit(profile)) ({ edited = profile }) else null,
                 )
             }
         }
     }
-    if (model.canAdd) SettingsButton("Add profile") { isCreating = true }
-    if (isCreating) ProfileDialog(profile = null, libraries, onChanged = model.onReload, onClose = { isCreating = false })
-    edited?.let { ProfileDialog(it, libraries, onChanged = model.onReload, onClose = { edited = null }) }
+    if (model.canAdd) SettingsButton("Add profile") { isAdding = true }
+    if (isAdding) AddProfileDialog(model.onAdd, model.onAddAccount, onClose = { isAdding = false })
+    edited?.let {
+        ProfileDialog(
+            profile = it,
+            isOwn = it.user.id == model.currentUserId,
+            pinReason = model.pinReason(it),
+            libraries = libraries,
+            onChanged = model.onReload,
+            onClose = { edited = null },
+        )
+    }
 }
 
 @Composable
@@ -142,6 +159,7 @@ private fun ProfileRow(
             Div({ classes("as-setting-label") }) { Text(if (isCurrent) "$name (in use)" else name) }
             val details = listOfNotNull(
                 if (profile.hasPin) "Needs a PIN" else null,
+                if (profile.addedTo != null) "Own account" else null,
                 profile.access?.label(PROFILE_PERMISSIONS, libraries),
             )
             if (details.isNotEmpty()) Div({ classes("as-setting-hint") }) { Text(details.joinToString(" · ")) }
@@ -156,40 +174,165 @@ private fun ProfileRow(
 private fun PinDialog(
     prompt: PinPrompt,
     isSwitching: Boolean,
+    title: String,
+    action: String,
+    isNew: Boolean = false,
 ) {
     var pin by remember { mutableStateOf("") }
-    LaunchedEffect(prompt.error) { if (prompt.error != null) pin = "" }
+    LaunchedEffect(prompt.error) { if (prompt.error != null && !isNew) pin = "" }
     val canConfirm = isValidPin(pin) && !isSwitching
-    Dialog("PIN for ${prompt.profile.user.displayName}", prompt.onDismiss) {
+    Dialog(title, prompt.onDismiss) {
+        prompt.hint?.let { P { Text(it) } }
         Form(attrs = {
             onSubmit {
                 it.preventDefault()
                 if (canConfirm) prompt.onConfirm(pin)
             }
         }) {
-            PinField("PIN", pin) { pin = it }
+            PinField(if (isNew) NEW_PIN else "PIN", pin) { pin = it }
             prompt.error?.let { FormMessage(it, isError = true) }
             DialogButtons {
                 SettingsButton("Cancel", onClick = prompt.onDismiss)
-                SubmitButton("Switch", canConfirm)
+                SubmitButton(action, canConfirm)
             }
         }
     }
 }
 
-/** @param profile null for a new one. */
+/** Asks who the new profile is for. */
+@Composable
+private fun AddProfileDialog(
+    onAdd: () -> Unit,
+    onAddAccount: () -> Unit,
+    onClose: () -> Unit,
+) {
+    Dialog("Add profile", onClose) {
+        Ul({ classes("list-unstyled", "mb-3") }) {
+            SettingsRow("Someone without an account", listOf("The profile has no password. You choose what it can see.")) {
+                SettingsButton("New profile") {
+                    onClose()
+                    onAdd()
+                }
+            }
+            SettingsRow("Someone with an account", listOf("It keeps its own password, history and permissions.")) {
+                SettingsButton("Add existing account") {
+                    onClose()
+                    onAddAccount()
+                }
+            }
+        }
+        DialogButtons { SettingsButton("Cancel", onClick = onClose) }
+    }
+}
+
+@Composable
+private fun NewProfileDialog(model: ProfileEditorModel) {
+    Dialog("New profile", model.onClose) {
+        Form(attrs = {
+            onSubmit {
+                it.preventDefault()
+                if (model.canSave) model.onSave()
+            }
+        }) {
+            ProfileFields(model.draft, isManaged = true, model.libraries, model.onDraftChange)
+            model.error?.let { FormMessage(it, isError = true) }
+            DialogButtons {
+                SettingsButton("Cancel", onClick = model.onClose)
+                SubmitButton("Add", model.canSave)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AddAccountDialog(model: AddAccountModel) {
+    val draft = model.draft
+    Dialog("Add existing account", model.onClose) {
+        P { Text("The other person signs in here once to agree.") }
+        Form(attrs = {
+            onSubmit {
+                it.preventDefault()
+                model.onAdd()
+            }
+        }) {
+            // The browser would fill in the account of the user.
+            AccountField("Username", draft.username, InputType.Text) { model.onDraftChange(draft.copy(username = it)) }
+            AccountField("Password", draft.password, InputType.Password, "new-password") {
+                model.onDraftChange(draft.copy(password = it))
+            }
+            if (model.needsPin) {
+                P { Text("This account can do more than watch. Choose a PIN that others need to switch to it.") }
+                PinField(NEW_PIN, draft.pin) { model.onDraftChange(draft.copy(pin = it)) }
+            }
+            if (model.needsCode) {
+                P { Text("Enter the code from the authenticator app, or a recovery code.") }
+                AccountField("Code", draft.code, InputType.Text, "one-time-code") { model.onDraftChange(draft.copy(code = it)) }
+            }
+            model.error?.let { FormMessage(it, isError = true) }
+            DialogButtons {
+                SettingsButton("Cancel", onClick = model.onClose)
+                SubmitButton("Add", model.canAdd)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AccountField(
+    label: String,
+    value: String,
+    type: InputType<String>,
+    autoComplete: String = "off",
+    onChange: (String) -> Unit,
+) {
+    Label(attrs = { classes("d-block", "mb-3") }) {
+        Text(label)
+        Input(type) {
+            value(value)
+            attr("autocomplete", autoComplete)
+            attr("autocapitalize", "none")
+            classes("form-control", "mt-1")
+            onInput { onChange(it.value) }
+        }
+    }
+}
+
+@Composable
+private fun ProfileFields(
+    draft: ProfileDraft,
+    isManaged: Boolean,
+    libraries: List<Library>,
+    onChange: (ProfileDraft) -> Unit,
+) {
+    Label(attrs = { classes("d-block", "mb-3") }) {
+        Text("Name")
+        Input(InputType.Text) {
+            value(draft.name)
+            autoComplete(AutoComplete.off)
+            maxLength(PROFILE_NAME_LENGTH_MAX)
+            classes("form-control", "mt-1")
+            onInput { onChange(draft.copy(name = it.value)) }
+        }
+    }
+    ColorChoice(draft.avatarColor) { onChange(draft.copy(avatarColor = it)) }
+    if (isManaged) {
+        AccessChoice("What the profile can see", draft.limits, PROFILE_PERMISSIONS, libraries) { onChange(draft.copy(limits = it)) }
+        P({ classes("small", "text-secondary") }) { Text("A profile never sees more than you do.") }
+    }
+}
+
 @Composable
 private fun ProfileDialog(
-    profile: Profile?,
+    profile: Profile,
+    isOwn: Boolean,
+    pinReason: String?,
     libraries: List<Library>,
     onChanged: () -> Unit,
     onClose: () -> Unit,
 ) {
     val client = LocalAnyStreamClient.current
     val scope = rememberCoroutineScope()
-    var name by remember { mutableStateOf(profile?.user?.displayName.orEmpty()) }
-    var color by remember { mutableStateOf(profile?.user?.avatarColor) }
-    var limits by remember { mutableStateOf(profile?.limits ?: ContentAccess.All) }
+    var draft by remember { mutableStateOf(ProfileDraft(profile)) }
     var error by remember { mutableStateOf<String?>(null) }
     var isBusy by remember { mutableStateOf(false) }
 
@@ -213,54 +356,56 @@ private fun ProfileDialog(
         }
     }
 
-    val canSave = name.isNotBlank() && !isBusy
-    Dialog(if (profile == null) "New profile" else "Edit ${profile.user.displayName}", onClose) {
-        Form(attrs = {
-            onSubmit {
-                it.preventDefault()
-                if (canSave) change { client.household.saveProfile(profile, ProfileDraft(name, color, limits)) }
-            }
-        }) {
-            Label(attrs = { classes("d-block", "mb-3") }) {
-                Text("Name")
-                Input(InputType.Text) {
-                    value(name)
-                    autoComplete(AutoComplete.off)
-                    maxLength(PROFILE_NAME_LENGTH_MAX)
-                    classes("form-control", "mt-1")
-                    onInput { name = it.value }
-                }
-            }
-            ColorChoice(color) { color = it }
-            if (profile == null || profile.user.isManaged) {
-                AccessChoice("What the profile can see", limits, PROFILE_PERMISSIONS, libraries) { limits = it }
-                P({ classes("small", "text-secondary") }) { Text("A profile never sees more than you do.") }
-            }
-            error?.let { FormMessage(it, isError = true) }
-            DialogButtons {
-                SettingsButton("Cancel", onClick = onClose)
-                SubmitButton(if (profile == null) "Add" else "Save", canSave)
-            }
-        }
-        if (profile != null) {
-            PinForm(profile, isBusy) { newPin ->
+    val removeAccount = @Composable {
+        SettingsButton(if (isOwn) "Leave household" else "Remove from household", isEnabled = !isBusy, isDangerous = true) {
+            val question = if (isOwn) "Leave ${profile.addedTo}'s household?" else "Remove ${profile.user.displayName}?"
+            if (window.confirm("$question $REMOVE_ACCOUNT_TEXT")) {
                 change {
-                    client.household.setPin(profile.user.id, newPin)
+                    client.household.removeAccount(profile.user.id)
                     null
                 }
             }
-            if (profile.user.isManaged) {
-                SettingsButton("Delete profile", isEnabled = !isBusy, isDangerous = true) {
-                    val deleted = "${profile.user.displayName} and everything they have watched"
-                    if (window.confirm("Delete $deleted? This can't be undone.")) {
-                        change {
-                            client.household.deleteProfile(profile.user.id)
-                            null
-                        }
+        }
+    }
+    val canSave = draft.name.isNotBlank() && !isBusy
+    Dialog("Edit ${profile.user.displayName}", onClose) {
+        if (profile.addedTo != null && !isOwn) {
+            P { Text("${profile.user.displayName} has their own account, so only they can change it.") }
+            error?.let { FormMessage(it, isError = true) }
+            removeAccount()
+            return@Dialog
+        }
+        Form(attrs = {
+            onSubmit {
+                it.preventDefault()
+                if (canSave) change { client.household.saveProfile(profile, draft) }
+            }
+        }) {
+            ProfileFields(draft, profile.user.isManaged, libraries) { draft = it }
+            error?.let { FormMessage(it, isError = true) }
+            DialogButtons {
+                SettingsButton("Cancel", onClick = onClose)
+                SubmitButton("Save", canSave)
+            }
+        }
+        PinForm(profile, isBusy, pinReason) { newPin ->
+            change {
+                client.household.setPin(profile.user.id, newPin)
+                null
+            }
+        }
+        if (profile.user.isManaged) {
+            SettingsButton("Delete profile", isEnabled = !isBusy, isDangerous = true) {
+                val deleted = "${profile.user.displayName} and everything they have watched"
+                if (window.confirm("Delete $deleted? This can't be undone.")) {
+                    change {
+                        client.household.deleteProfile(profile.user.id)
+                        null
                     }
                 }
             }
         }
+        if (profile.addedTo != null) removeAccount()
     }
 }
 
@@ -268,6 +413,8 @@ private fun ProfileDialog(
 private fun PinForm(
     profile: Profile,
     isBusy: Boolean,
+    /** Why it can't be removed, null when it can. */
+    pinReason: String?,
     onChange: (String?) -> Unit,
 ) {
     var pin by remember { mutableStateOf("") }
@@ -279,9 +426,10 @@ private fun PinForm(
             if (canSave) onChange(pin)
         }
     }) {
-        PinField("New PIN with $PIN_LENGTH_MIN to $PIN_LENGTH_MAX digits", pin) { pin = it }
+        PinField(NEW_PIN, pin) { pin = it }
+        if (profile.hasPin && pinReason != null) P({ classes("small", "text-secondary") }) { Text(pinReason) }
         DialogButtons {
-            if (profile.hasPin) SettingsButton("Remove PIN", isEnabled = !isBusy) { onChange(null) }
+            if (profile.hasPin && pinReason == null) SettingsButton("Remove PIN", isEnabled = !isBusy) { onChange(null) }
             SubmitButton(if (profile.hasPin) "Change PIN" else "Set PIN", canSave)
         }
     }

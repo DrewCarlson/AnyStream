@@ -47,23 +47,51 @@ sealed interface ProfilesScreenModel : ScreenModel {
         val viewingTime: ViewingTimeModel? = null,
         /** Null for users who manage no profiles. */
         val onShowViewingTime: ((Profile) -> Unit)? = null,
-        /** Why the user should set a PIN for themself. */
-        val ownPinHint: String? = null,
+        /** While the user has to choose a PIN for themself, before they add or switch to somebody. */
+        val ownPin: PinPrompt? = null,
         /** The profile that is added or changed. */
         val editor: ProfileEditorModel? = null,
-        /** Only for users with [canManage], like [onAdd]. */
+        /** The account of somebody else that is added. */
+        val addAccount: AddAccountModel? = null,
+        /** Whether the user can't change anything on the server. */
+        val canOnlyWatch: Boolean = true,
+        /** Only for those with [canEdit]. */
         val onEdit: (Profile) -> Unit = {},
+        /** A new profile, only for users with [canAdd] like [onAddAccount]. */
         val onAdd: () -> Unit = {},
+        val onAddAccount: () -> Unit = {},
     ) : ProfilesScreenModel {
-        /** Managed profiles can't change others. */
-        val canManage: Boolean = profiles.any { it.user.id == currentUserId && !it.user.isManaged }
+        private val current = profiles.find { it.user.id == currentUserId }
+
+        /** Managed profiles and added accounts can't change others. */
+        val canManage: Boolean = current != null && !current.user.isManaged && current.addedTo == null
         val canAdd: Boolean = canManage && profiles.size <= MANAGED_PROFILES_MAX
+
+        /** Accounts that were added only change themselves, but can be removed. */
+        fun canEdit(profile: Profile): Boolean = canManage || (profile.addedTo != null && profile.user.id == currentUserId)
+
+        fun pinReason(profile: Profile): String? = pinReason(profile, profiles.size, canOnlyWatch)
     }
 }
+
+/** Why the user can't remove the PIN of their own [profile], null when they can or when it is managed. */
+internal fun pinReason(
+    profile: Profile,
+    householdSize: Int,
+    canOnlyWatch: Boolean,
+): String? =
+    when {
+        profile.user.isManaged -> null
+        profile.addedTo != null -> if (canOnlyWatch) null else "You can do more than watch, so you can change your PIN but not remove it."
+        householdSize > 1 -> "You need it to switch back to yourself, so you can change it but not remove it."
+        else -> null
+    }
 
 data class PinPrompt(
     val profile: Profile,
     val error: String? = null,
+    /** What the PIN is for. */
+    val hint: String? = null,
     val onConfirm: (pin: String) -> Unit = {},
     val onDismiss: () -> Unit = {},
 )
@@ -81,7 +109,12 @@ fun SwitchProfileResult.failure(profile: Profile): String? {
         }
 
         SwitchProfileResult.PinRequired -> {
-            "$name can manage the server, so you can only switch to this profile with a PIN. They need to set one first."
+            "$name can do more than watch and has no PIN, so this device can't switch to them. " +
+                "To set one, $name has to sign in with their password."
+        }
+
+        SwitchProfileResult.OwnPinRequired -> {
+            "Set a PIN for yourself first. You need it to switch back."
         }
 
         SwitchProfileResult.NotFound -> {

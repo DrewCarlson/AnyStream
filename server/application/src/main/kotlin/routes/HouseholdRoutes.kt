@@ -23,15 +23,19 @@ import anystream.models.Permission
 import anystream.models.SessionId
 import anystream.models.User
 import anystream.models.UserId
+import anystream.models.api.AddAccountBody
+import anystream.models.api.HouseholdError
 import anystream.models.api.PROFILE_NAME_LENGTH_MAX
 import anystream.models.api.PinBody
 import anystream.models.api.ProfileBody
 import anystream.models.api.SwitchProfileBody
 import anystream.models.api.isValidPin
 import anystream.service.stream.StreamService
+import anystream.service.user.AddProfileResult
 import anystream.service.user.HouseholdService
 import anystream.service.user.SwitchProfileResult
 import anystream.util.DEVICE_ONLY
+import anystream.util.TrustedProxies
 import anystream.util.clientDevice
 import anystream.util.isValid
 import dev.zacsweers.metro.ContributesIntoSet
@@ -43,6 +47,7 @@ import io.ktor.http.HttpStatusCode.Companion.Conflict
 import io.ktor.http.HttpStatusCode.Companion.Forbidden
 import io.ktor.http.HttpStatusCode.Companion.NotFound
 import io.ktor.http.HttpStatusCode.Companion.OK
+import io.ktor.http.HttpStatusCode.Companion.PreconditionFailed
 import io.ktor.http.HttpStatusCode.Companion.TooManyRequests
 import io.ktor.http.HttpStatusCode.Companion.UnprocessableEntity
 import io.ktor.server.auth.authenticate
@@ -72,6 +77,7 @@ import org.drewcarlson.ktor.permissions.withAnyPermission
 class HouseholdRoutes(
     private val householdService: HouseholdService,
     private val streamService: StreamService,
+    private val trustedProxies: TrustedProxies,
 ) : RoutingController {
     override fun init(parent: Route) {
         parent.apply {
@@ -86,6 +92,10 @@ class HouseholdRoutes(
                                 delete { deleteProfile() }
                                 put("/pin") { updatePin() }
                             }
+                        }
+                        route("/accounts") {
+                            post { addAccount() }
+                            delete("/{userId}") { removeAccount() }
                         }
                         post("/switch") { switchProfile() }
                     }
@@ -103,17 +113,45 @@ class HouseholdRoutes(
     private suspend fun RoutingContext.receiveProfile(): ProfileBody? {
         val body = runCatching { call.receive<ProfileBody>() }.getOrNull()
         val name = body?.name?.trim().orEmpty()
-        if (body == null || name.length !in 1..PROFILE_NAME_LENGTH_MAX || body.access?.isValid == false) {
+        val isValid = name.length in 1..PROFILE_NAME_LENGTH_MAX && body?.access?.isValid != false && body?.ownerPin.isValidOrNull
+        if (body == null || !isValid) {
             call.respond(UnprocessableEntity)
             return null
         }
-        return ProfileBody(name, body.avatarColor, body.access)
+        return ProfileBody(name, body.avatarColor, body.access, body.ownerPin)
     }
+
+    private val String?.isValidOrNull: Boolean get() = this == null || isValidPin(this)
 
     private suspend fun RoutingContext.createProfile() {
         val body = receiveProfile() ?: return
-        val profile = householdService.createProfile(session(), body) ?: return call.respond(Conflict)
-        call.respond(profile)
+        respondAdded(householdService.createProfile(session(), body))
+    }
+
+    private suspend fun RoutingContext.addAccount() {
+        val body = runCatching { call.receive<AddAccountBody>() }.getOrNull()
+        if (body == null || !body.pin.isValidOrNull || !body.ownerPin.isValidOrNull) return call.respond(UnprocessableEntity)
+        respondAdded(householdService.addAccount(session(), body, trustedProxies.clientAddress(call)))
+    }
+
+    private suspend fun RoutingContext.respondAdded(result: AddProfileResult) {
+        when (result) {
+            is AddProfileResult.Added -> {
+                call.respond(result.profile)
+            }
+
+            is AddProfileResult.Refused -> {
+                val error = result.error
+                error.login?.retryAfterSeconds?.let { call.response.header(HttpHeaders.RetryAfter, it) }
+                // Older clients take a conflict for too many profiles.
+                call.respond(if (error.reason == HouseholdError.Reason.OWNER_PIN_REQUIRED) PreconditionFailed else Conflict, error)
+            }
+        }
+    }
+
+    private suspend fun RoutingContext.removeAccount() {
+        val isRemoved = householdService.removeAccount(session(), UserId(call.parameters["userId"]!!))
+        call.respond(if (isRemoved) OK else NotFound)
     }
 
     private suspend fun RoutingContext.updateProfile() {
@@ -130,8 +168,7 @@ class HouseholdRoutes(
         val profile = findProfile() ?: return
         val body = runCatching { call.receive<PinBody>() }.getOrNull()
         if (body == null || body.pin?.let(::isValidPin) == false) return call.respond(UnprocessableEntity)
-        householdService.updatePin(profile, body.pin)
-        call.respond(OK)
+        call.respond(if (householdService.updatePin(profile, body.pin)) OK else PreconditionFailed)
     }
 
     private suspend fun RoutingContext.deleteProfile() {
@@ -160,6 +197,10 @@ class HouseholdRoutes(
 
             SwitchProfileResult.PinRequired -> {
                 call.respond(Conflict)
+            }
+
+            SwitchProfileResult.OwnerPinRequired -> {
+                call.respond(PreconditionFailed)
             }
 
             is SwitchProfileResult.TooManyAttempts -> {

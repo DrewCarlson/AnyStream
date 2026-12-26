@@ -489,7 +489,21 @@ class UserService(
         val username = body.username.lowercase()
         // Managed profiles have a longer username, as they never log in with it.
         if (pairingCodes[body.password] != null) return approvePairing(body.password, username, sessionId)
+        return checkNotNull(checkLogin(body, clientAddress))
+    }
 
+    /**
+     * Like [login] for a username and password.
+     *
+     * @param accepts asked when the password is right, before the code is used up.
+     * @return null when it wasn't accepted.
+     */
+    suspend fun checkLogin(
+        body: CreateSessionBody,
+        clientAddress: ClientAddress,
+        accepts: suspend (User) -> Boolean = { true },
+    ): LoginResult? {
+        val username = body.username.lowercase()
         if (body.username.run { isBlank() || length !in USERNAME_LENGTH_MIN..USERNAME_LENGTH_MAX }) {
             return refuseLogin(CreateSessionResponse.Error(CreateSessionResponse.UsernameError.INVALID))
         }
@@ -513,6 +527,7 @@ class UserService(
             return refuseLogin(CreateSessionResponse.Error(passwordError = CreateSessionResponse.PasswordError.INCORRECT))
         }
         if (user.disabled != true) {
+            if (!accepts(user)) return null
             // The attempt counts until the code is right, otherwise the password would give back the ones for guessing it.
             twoStepLogin.checkLogin(user.id, body.code)?.let { return refuseLogin(it) }
         }
@@ -543,7 +558,7 @@ class UserService(
             pairingCodes.fail(code)
             return refuseLogin(CreateSessionResponse.Error(passwordError = CreateSessionResponse.PasswordError.INCORRECT))
         }
-        val login = UserLogin(user, session.permissions, session.ownerPermissions)
+        val login = UserLogin(user, session.permissions, session.ownerPermissions, session.ownerId)
         pairingCodes.authorize(code, PairingApproval(login, sessionId))
         return LoginResult.Paired(login)
     }

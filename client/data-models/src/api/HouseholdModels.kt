@@ -28,7 +28,7 @@ import kotlinx.serialization.Serializable
 
 const val PROFILE_NAME_LENGTH_MAX = 24
 
-/** How many profiles one user can manage. */
+/** How many others can be in the household of a user. */
 const val MANAGED_PROFILES_MAX = 10
 
 const val PIN_LENGTH_MIN = 4
@@ -46,6 +46,8 @@ class Profile(
     val access: ContentAccess? = null,
     /** What that user chose for the profile. Their own limits also apply to [access]. */
     val limits: ContentAccess? = null,
+    /** The name of the user whose household this account was added to. Null for that user and the profiles they manage. */
+    val addedTo: String? = null,
 )
 
 @Poko
@@ -56,7 +58,50 @@ class ProfileBody(
     val avatarColor: AvatarColor? = null,
     /** The [Profile.limits], only for managed profiles. Null leaves them as they are. */
     val access: ContentAccess? = null,
+    /** For a new profile, when the user who creates it has no PIN to switch back to themself. */
+    val ownerPin: String? = null,
 )
+
+/** Adds the account of somebody else to the household, who agrees by signing in. */
+@Serializable
+class AddAccountBody(
+    val username: String,
+    val password: String,
+    /** Like [CreateSessionBody.code]. */
+    val code: String? = null,
+    /** For the account, when it has none. */
+    val pin: String? = null,
+    /** Like [ProfileBody.ownerPin]. */
+    val ownerPin: String? = null,
+)
+
+/** Why a household wasn't changed. */
+@Poko
+@Serializable
+class HouseholdError(
+    val reason: Reason,
+    /** With [Reason.LOGIN_REFUSED]. */
+    val login: CreateSessionResponse.Error? = null,
+) {
+    enum class Reason {
+        /** The user needs a PIN to switch back to themself. */
+        OWNER_PIN_REQUIRED,
+
+        /** The account can do more than watch, so others in the household need a PIN to switch to it. */
+        PIN_REQUIRED,
+        LOGIN_REFUSED,
+        TOO_MANY_PROFILES,
+
+        /** The account can only be in one. */
+        IN_HOUSEHOLD,
+
+        /** The account has a household of its own. */
+        HAS_PROFILES,
+
+        /** Managed profiles and added accounts can't add others. */
+        NOT_ALLOWED,
+    }
+}
 
 @Serializable
 class PinBody(

@@ -19,6 +19,7 @@ package anystream.service.user
 
 import anystream.data.UserLogin
 import anystream.data.UserSession
+import anystream.db.AddAccountResult
 import anystream.db.DeleteUserResult
 import anystream.db.HouseholdDao
 import anystream.db.UserAccessDao
@@ -30,10 +31,14 @@ import anystream.models.Permission
 import anystream.models.SessionId
 import anystream.models.User
 import anystream.models.UserId
+import anystream.models.api.AddAccountBody
+import anystream.models.api.CreateSessionBody
+import anystream.models.api.HouseholdError
 import anystream.models.api.Profile
 import anystream.models.api.ProfileBody
 import anystream.models.api.SwitchProfileResponse
 import anystream.models.toPublic
+import anystream.util.ClientAddress
 import anystream.util.ClientDevice
 import anystream.util.ObjectId
 import anystream.util.SqlSessionStorage
@@ -59,14 +64,27 @@ sealed class SwitchProfileResult {
     /** Who can manage the server needs a PIN before others can switch to them. */
     data object PinRequired : SwitchProfileResult()
 
+    /** Without a PIN of their own, the user couldn't switch back. */
+    data object OwnerPinRequired : SwitchProfileResult()
+
     class TooManyAttempts(
         val wait: Duration,
     ) : SwitchProfileResult()
 }
 
+sealed class AddProfileResult {
+    class Added(
+        val profile: Profile,
+    ) : AddProfileResult()
+
+    class Refused(
+        val error: HouseholdError,
+    ) : AddProfileResult()
+}
+
 /**
- * A household is a user who signs in and the profiles they manage. Everyone in it can switch to the others on a device
- * where one of them is signed in.
+ * A household is a user who signs in, the profiles they manage, and accounts of others who agreed to be added. Everyone in
+ * it can switch to the others on a device where that user signed in. Where an added account signs in, it is alone.
  */
 @SingleIn(ServerScope::class)
 @Inject
@@ -76,16 +94,33 @@ class HouseholdService(
     private val userAccessDao: UserAccessDao,
     private val sessionStorage: SqlSessionStorage,
     private val loginThrottle: LoginThrottle,
+    private val userService: UserService,
 ) {
     /** Everyone who [session] can switch to, and who uses it now. */
     suspend fun fetchProfiles(session: UserSession): List<Profile> {
         val user = userDao.fetchUser(session.userId) ?: return emptyList()
-        val isOwner = user.householdId == null
+        val ownerId = findOwnerId(session, user)
         return householdDao
-            .fetchMembers(user.householdId ?: user.id)
+            .fetchMembers(ownerId)
             .filter { it.disabled != true }
-            .map { if (isOwner && it.householdId != null) managedProfile(it) else Profile(it.toPublic(), hasPin = it.pinHash != null) }
+            .map {
+                if (user.id == ownerId && it.householdId != null) {
+                    managedProfile(it)
+                } else {
+                    Profile(
+                        user = it.toPublic(),
+                        hasPin = it.pinHash != null,
+                        addedTo = it.joinedHouseholdId?.let { id -> userDao.fetchUser(id) }?.displayName,
+                    )
+                }
+            }
     }
+
+    /** Whose household [user] can use in [session]. */
+    private fun findOwnerId(
+        session: UserSession,
+        user: User,
+    ): UserId = user.householdId ?: session.ownerId?.takeIf { it == user.joinedHouseholdId } ?: user.id
 
     private suspend fun managedProfile(user: User): Profile =
         Profile(
@@ -103,12 +138,28 @@ class HouseholdService(
 
     private fun User.manages(user: User): Boolean = householdId == null && (user.id == id || user.householdId == id)
 
-    /** @return null when the user of [session] can't manage another one. */
+    /** The user of [session] when others can be added to their household. */
+    private suspend fun findOwner(session: UserSession): User? =
+        userDao.fetchUser(session.userId)?.takeIf { it.householdId == null && it.joinedHouseholdId == null }
+
+    /** Whether the user can do more than watch, so that nobody may get to them without a PIN. */
+    private suspend fun isManager(userId: UserId): Boolean = userDao.fetchPermissions(userId).isMoreThanWatching
+
+    private val Set<Permission>.isMoreThanWatching: Boolean get() = (this - Permission.ViewCollection).isNotEmpty()
+
+    private suspend fun hashPin(pin: String): String = withContext(Dispatchers.Default) { hashSecret(pin) }
+
+    private fun refuse(reason: HouseholdError.Reason) = AddProfileResult.Refused(HouseholdError(reason))
+
+    /** Also sets the PIN of the owner when they have none. */
     suspend fun createProfile(
         session: UserSession,
         body: ProfileBody,
-    ): Profile? {
-        val owner = userDao.fetchUser(session.userId)?.takeIf { it.householdId == null } ?: return null
+    ): AddProfileResult {
+        val owner = findOwner(session) ?: return refuse(HouseholdError.Reason.NOT_ALLOWED)
+        // The one from now, in case it is removed in this moment.
+        val ownerPinHash = owner.pinHash ?: body.ownerPin?.let { hashPin(it) }
+            ?: return refuse(HouseholdError.Reason.OWNER_PIN_REQUIRED)
         val now = Clock.System.now()
         val id = UserId(ObjectId.next())
         val profile = User(
@@ -123,7 +174,53 @@ class HouseholdService(
             householdId = owner.id,
             avatarColor = body.avatarColor,
         )
-        return householdDao.insertProfile(profile, body.access ?: ContentAccess.All)?.let { managedProfile(it) }
+        val created = householdDao.insertProfile(profile, body.access ?: ContentAccess.All, ownerPinHash)
+            ?: return refuse(HouseholdError.Reason.TOO_MANY_PROFILES)
+        return AddProfileResult.Added(managedProfile(created))
+    }
+
+    /** The other person agrees by signing in, which needs the same as a login but doesn't create a session. */
+    suspend fun addAccount(
+        session: UserSession,
+        body: AddAccountBody,
+        clientAddress: ClientAddress,
+    ): AddProfileResult {
+        val owner = findOwner(session) ?: return refuse(HouseholdError.Reason.NOT_ALLOWED)
+        val ownerPinHash = owner.pinHash ?: body.ownerPin?.let { hashPin(it) }
+            ?: return refuse(HouseholdError.Reason.OWNER_PIN_REQUIRED)
+        val login = userService.checkLogin(
+            body = CreateSessionBody(body.username.trim(), body.password, body.code),
+            clientAddress = clientAddress,
+            accepts = { it.pinHash != null || body.pin != null || !isManager(it.id) },
+        )
+        if (login is LoginResult.Refused) {
+            return AddProfileResult.Refused(HouseholdError(HouseholdError.Reason.LOGIN_REFUSED, login.error))
+        }
+        val account = (login as? LoginResult.Success)?.login?.user ?: return refuse(HouseholdError.Reason.PIN_REQUIRED)
+        val accountPinHash = account.pinHash ?: body.pin?.let { hashPin(it) }
+        return when (householdDao.addAccount(owner.id, account, ownerPinHash, accountPinHash)) {
+            AddAccountResult.ADDED -> AddProfileResult.Added(
+                Profile(account.toPublic(), hasPin = accountPinHash != null, addedTo = owner.displayName),
+            )
+
+            AddAccountResult.NOT_FOUND -> refuse(HouseholdError.Reason.NOT_ALLOWED)
+
+            AddAccountResult.TOO_MANY_PROFILES -> refuse(HouseholdError.Reason.TOO_MANY_PROFILES)
+
+            AddAccountResult.IN_HOUSEHOLD -> refuse(HouseholdError.Reason.IN_HOUSEHOLD)
+
+            AddAccountResult.HAS_PROFILES -> refuse(HouseholdError.Reason.HAS_PROFILES)
+        }
+    }
+
+    /** By the owner of the household or the account itself, which stays as it is otherwise. */
+    suspend fun removeAccount(
+        session: UserSession,
+        accountId: UserId,
+    ): Boolean {
+        val ownerId = userDao.fetchUser(accountId)?.joinedHouseholdId ?: return false
+        if (session.userId != ownerId && session.userId != accountId) return false
+        return householdDao.removeAccount(ownerId, accountId).also { if (it) sessionStorage.notifyEnded() }
     }
 
     suspend fun updateProfile(
@@ -131,10 +228,18 @@ class HouseholdService(
         body: ProfileBody,
     ) = householdDao.updateProfile(profile.id, body.name, body.avatarColor, body.access.takeIf { profile.householdId != null })
 
+    /**
+     * @param pin null removes it.
+     * @return false when it can't be removed, see [HouseholdDao.removePin].
+     */
     suspend fun updatePin(
         profile: User,
         pin: String?,
-    ) = householdDao.updatePin(profile.id, pin?.let { withContext(Dispatchers.Default) { hashSecret(it) } })
+    ): Boolean {
+        if (pin == null) return householdDao.removePin(profile.id, isManager(profile.id))
+        householdDao.updatePin(profile.id, hashPin(pin))
+        return true
+    }
 
     /** Deletes a managed profile with everything it has watched, and signs out the devices that use it. */
     suspend fun deleteProfile(profile: User): Boolean {
@@ -153,29 +258,34 @@ class HouseholdService(
         device: ClientDevice?,
     ): SwitchProfileResult {
         val current = userDao.fetchUser(session.userId) ?: return SwitchProfileResult.NotFound
-        val ownerId = current.householdId ?: current.id
+        val ownerId = findOwnerId(session, current)
         val target = userDao
             .fetchUser(userId)
-            ?.takeIf { it.id == ownerId || it.householdId == ownerId }
+            ?.takeIf { it.id == ownerId || it.householdId == ownerId || it.joinedHouseholdId == ownerId }
             ?.takeIf { it.disabled != true }
             ?: return SwitchProfileResult.NotFound
 
-        val ownerPermissions = session.ownerPermissions ?: session.permissions
+        if (current.id == ownerId && target.id != ownerId && current.pinHash == null) return SwitchProfileResult.OwnerPinRequired
+
+        val ownerPermissions = session.ownerPermissions?.takeIf { current.id != ownerId } ?: session.permissions
+        val login = when {
+            target.id == ownerId -> UserLogin(target, ownerPermissions)
+
+            // Like a login with their password.
+            target.householdId == null -> UserLogin(target, userDao.fetchPermissions(target.id), ownerPermissions, ownerId)
+
+            else -> UserLogin(target, PROFILE_PERMISSIONS, ownerPermissions, ownerId)
+        }
         val pinHash = target.pinHash
         if (pinHash != null) {
             if (pin == null) return SwitchProfileResult.WrongPin
             loginThrottle.startPin(target.id)?.let { return SwitchProfileResult.TooManyAttempts(it) }
             if (!withContext(Dispatchers.Default) { isSecretOf(pin, pinHash) }) return SwitchProfileResult.WrongPin
             loginThrottle.succeedPin(target.id)
-        } else if (target.id == ownerId && current.id != ownerId && (ownerPermissions - Permission.ViewCollection).isNotEmpty()) {
+        } else if (target.id != current.id && login.permissions.isMoreThanWatching) {
             return SwitchProfileResult.PinRequired
         }
 
-        val login = if (target.id == ownerId) {
-            UserLogin(target, ownerPermissions)
-        } else {
-            UserLogin(target, PROFILE_PERMISSIONS, ownerPermissions)
-        }
         val token = sessionStorage.replace(sessionId, login, device) ?: return SwitchProfileResult.NotFound
         return SwitchProfileResult.Switched(SwitchProfileResponse(token.value, target.toPublic(), login.permissions))
     }

@@ -89,6 +89,33 @@ class HouseholdDaoTest :
             dao.insertProfile(profile(owner, 100), ContentAccess.All).shouldBeNull()
         }
 
+        test("an account that was added is in one household and manages itself") {
+            val owner = insertOwner(0)
+            val other = insertOwner(1)
+            val friend = insertOwner(2)
+            val limitsDao = UserLimitsDao(db)
+            dao.addAccount(owner.id, friend.copy(loginVersion = 5), "pin", null) shouldBe AddAccountResult.NOT_FOUND
+            dao.addAccount(owner.id, friend, "pin", null) shouldBe AddAccountResult.ADDED
+            dao.addAccount(other.id, friend, "pin", null) shouldBe AddAccountResult.IN_HOUSEHOLD
+            dao.addAccount(friend.id, other, "pin", null) shouldBe AddAccountResult.NOT_FOUND
+            dao.addAccount(other.id, owner, "pin", null) shouldBe AddAccountResult.HAS_PROFILES
+            userDao.fetchUser(owner.id)?.pinHash shouldBe "pin"
+            userDao.fetchUser(other.id)?.pinHash.shouldBeNull()
+            dao.fetchMembers(owner.id).map { it.id } shouldBe listOf(owner.id, friend.id)
+
+            accessDao.save(owner.id, ContentAccess(maxAge = 6))
+            accessDao.findAccess(friend.id, VIEWER) shouldBe ContentAccess.All
+            limitsDao.fetchAccountId(friend.id) shouldBe friend.id
+            ViewingTimeDao(db).findLimits(friend.id).shouldBeNull()
+
+            dao.removePin(owner.id, isManager = false) shouldBe false
+            dao.removePin(friend.id, isManager = true) shouldBe false
+            dao.removePin(friend.id, isManager = false) shouldBe true
+
+            userDao.deleteUser(owner.id) shouldBe DeleteUserResult.DELETED
+            userDao.fetchUser(friend.id).shouldNotBeNull().joinedHouseholdId.shouldBeNull()
+        }
+
         test("the limits for streaming are those of the user who manages the profile") {
             val limitsDao = UserLimitsDao(db)
             val owner = insertOwner(0)

@@ -24,7 +24,9 @@ import anystream.models.ContentAccess
 import anystream.models.Permission
 import anystream.models.UpdateUserBody
 import anystream.models.UserId
+import anystream.models.api.AddAccountBody
 import anystream.models.api.CreateSessionResponse
+import anystream.models.api.HouseholdError
 import anystream.models.api.ManagedUser
 import anystream.models.api.PairingMessage
 import anystream.models.api.PinBody
@@ -71,7 +73,7 @@ class HouseholdIntegrationTest :
                 val profile = createProfile(viewer, ProfileBody(" Lea ", AvatarColor.TEAL))
                 val socket = openNotifications(viewer)
                 getProfiles(viewer).map { Triple(it.user.displayName, it.user.isManaged, it.hasPin) } shouldBe
-                    listOf(Triple("viewer", false, false), Triple("Lea", true, false))
+                    listOf(Triple("viewer", false, true), Triple("Lea", true, false))
 
                 val response = switchProfile(viewer, profile)
 
@@ -87,7 +89,7 @@ class HouseholdIntegrationTest :
                 switchProfile(viewer, profile).status shouldBe HttpStatusCode.Unauthorized
                 currentUserId(switched.token) shouldBe profile
 
-                val back = switchProfile(switched.token, viewerId).body<SwitchProfileResponse>()
+                val back = switchProfile(switched.token, viewerId, OWNER_PIN).body<SwitchProfileResponse>()
                 currentUserId(back.token) shouldBe viewerId
                 sessionStatus(switched.token) shouldBe HttpStatusCode.Unauthorized
                 getDevices(back.token) shouldHaveSize 1
@@ -118,7 +120,7 @@ class HouseholdIntegrationTest :
                 val list = send(viewer, HttpMethod.Get, "/profiles").bodyAsText()
                 list shouldNotContain "\"1234\""
                 list shouldNotContain "\$2"
-                getProfiles(viewer).map { it.hasPin } shouldBe listOf(false, true, false)
+                getProfiles(viewer).map { it.hasPin } shouldBe listOf(true, true, false)
 
                 switchProfile(viewer, profile).status shouldBe HttpStatusCode.Forbidden
                 switchProfile(viewer, profile, "0000").status shouldBe HttpStatusCode.Forbidden
@@ -143,7 +145,10 @@ class HouseholdIntegrationTest :
                 val adminId = currentUserId(admin)
                 val profile = createProfile(admin)
                 val token = switchProfile(admin, profile).body<SwitchProfileResponse>().token
+                // Like in households from before it was required.
+                db.execute("UPDATE user SET pin_hash = NULL")
 
+                setPin(token, adminId, "1234") shouldBe HttpStatusCode.NotFound
                 switchProfile(token, adminId).status shouldBe HttpStatusCode.Conflict
                 switchProfile(token, adminId, "1234").status shouldBe HttpStatusCode.Conflict
                 sessionStatus(token) shouldBe HttpStatusCode.OK
@@ -196,10 +201,16 @@ class HouseholdIntegrationTest :
         test("invalid profiles are refused") {
             integrationTest {
                 val viewer = signupInvited(signupAdmin(), "viewer")
-                listOf(ProfileBody(" "), ProfileBody("a".repeat(25)), ProfileBody("Name", access = ContentAccess(maxAge = -1))).forEach {
+                listOf(
+                    ProfileBody(" "),
+                    ProfileBody("a".repeat(25)),
+                    ProfileBody("Name", access = ContentAccess(maxAge = -1)),
+                    ProfileBody("Name", ownerPin = "12"),
+                ).forEach {
                     send(viewer, HttpMethod.Post, "/profiles", it).status shouldBe HttpStatusCode.UnprocessableEntity
                 }
-                coroutineScope { List(12) { async { send(viewer, HttpMethod.Post, "/profiles", ProfileBody("Name")).status } }.awaitAll() }
+                val body = ProfileBody("Name", ownerPin = OWNER_PIN)
+                coroutineScope { List(12) { async { send(viewer, HttpMethod.Post, "/profiles", body).status } }.awaitAll() }
                     .count { it == HttpStatusCode.OK } shouldBe 10
                 getProfiles(viewer) shouldHaveSize 11
             }
@@ -334,7 +345,140 @@ class HouseholdIntegrationTest :
                 getSessionPermissions(back.token) shouldBe setOf(Permission.ViewCollection)
             }
         }
+
+        test("users need a PIN before they share their device, and keep it") {
+            integrationTest {
+                val viewer = signupInvited(signupAdmin(), "viewer")
+                val viewerId = currentUserId(viewer)
+                val refused = send(viewer, HttpMethod.Post, "/profiles", ProfileBody("Lea"))
+                refused.status shouldBe HttpStatusCode.PreconditionFailed
+                refused.body<HouseholdError>().reason shouldBe HouseholdError.Reason.OWNER_PIN_REQUIRED
+                getProfiles(viewer).map { it.hasPin } shouldBe listOf(false)
+
+                val profile = createProfile(viewer)
+                getProfiles(viewer).first().hasPin shouldBe true
+                // It doesn't replace the one that is there.
+                send(viewer, HttpMethod.Post, "/profiles", ProfileBody("Tom", ownerPin = "9999")).status shouldBe HttpStatusCode.OK
+                setPin(viewer, viewerId, null) shouldBe HttpStatusCode.PreconditionFailed
+                val token = switchProfile(viewer, profile).body<SwitchProfileResponse>().token
+                val back = switchProfile(token, viewerId, OWNER_PIN).body<SwitchProfileResponse>().token
+
+                db.execute("UPDATE user SET pin_hash = NULL")
+                switchProfile(back, profile).status shouldBe HttpStatusCode.PreconditionFailed
+                sessionStatus(back) shouldBe HttpStatusCode.OK
+                setPin(back, viewerId, "4321") shouldBe HttpStatusCode.OK
+                switchProfile(back, profile).status shouldBe HttpStatusCode.OK
+            }
+        }
+
+        test("an account is added by its password and keeps its permissions") {
+            integrationTest {
+                val admin = signupAdmin()
+                val viewer = signupInvited(admin, "viewer")
+                val viewerId = currentUserId(viewer)
+                val editor = signupInvited(admin, "editor", Permission.Global)
+                val editorId = currentUserId(editor)
+                val child = createProfile(viewer)
+
+                suspend fun refusal(body: AddAccountBody) = addAccount(viewer, body).body<HouseholdError>()
+                refusal(AddAccountBody("editor", "wrong-password")).run {
+                    reason shouldBe HouseholdError.Reason.LOGIN_REFUSED
+                    login?.passwordError shouldBe CreateSessionResponse.PasswordError.INCORRECT
+                }
+                refusal(AddAccountBody("editor", PASSWORD)).reason shouldBe HouseholdError.Reason.PIN_REQUIRED
+                refusal(AddAccountBody("viewer", PASSWORD)).reason shouldBe HouseholdError.Reason.IN_HOUSEHOLD
+                getProfiles(viewer) shouldHaveSize 2
+                val added = addAccount(viewer, AddAccountBody("editor", PASSWORD, pin = "5678")).body<Profile>()
+                listOf(added.user.id, added.user.isManaged, added.hasPin, added.addedTo) shouldBe listOf(editorId, false, true, "viewer")
+                refusal(AddAccountBody("editor", PASSWORD)).reason shouldBe HouseholdError.Reason.IN_HOUSEHOLD
+                getProfiles(viewer).map { it.user.id }.toSet() shouldBe setOf(viewerId, child, editorId)
+
+                // Nobody else changes it, and it can't remove its PIN.
+                setPin(viewer, editorId, null) shouldBe HttpStatusCode.NotFound
+                send(viewer, HttpMethod.Delete, "/profiles/$editorId").status shouldBe HttpStatusCode.NotFound
+                setPin(editor, editorId, null) shouldBe HttpStatusCode.PreconditionFailed
+                val childToken = switchProfile(viewer, child).body<SwitchProfileResponse>().token
+                switchProfile(childToken, editorId).status shouldBe HttpStatusCode.Forbidden
+                send(childToken, HttpMethod.Delete, "/accounts/$editorId").status shouldBe HttpStatusCode.NotFound
+                addAccount(childToken, AddAccountBody("editor", PASSWORD)).status shouldBe HttpStatusCode.Conflict
+
+                val switched = switchProfile(childToken, editorId, "5678").body<SwitchProfileResponse>()
+                switched.permissions shouldBe setOf(Permission.Global)
+                send(switched.token, HttpMethod.Post, "/profiles", ProfileBody("Name", ownerPin = "1111")).status shouldBe
+                    HttpStatusCode.Conflict
+                setPin(switched.token, viewerId, "1111") shouldBe HttpStatusCode.NotFound
+                switchProfile(switched.token, viewerId).status shouldBe HttpStatusCode.Forbidden
+                switchProfile(switched.token, viewerId, OWNER_PIN).body<SwitchProfileResponse>().permissions shouldBe
+                    setOf(Permission.ViewCollection)
+
+                // Where the account signed in, it doesn't get to the others.
+                getProfiles(editor).map { it.user.id } shouldBe listOf(editorId)
+                switchProfile(editor, viewerId, OWNER_PIN).status shouldBe HttpStatusCode.NotFound
+            }
+        }
+
+        test("both sides end it, which signs out the devices of the household and keeps the account") {
+            integrationTest {
+                val admin = signupAdmin()
+                val viewer = signupInvited(admin, "viewer")
+                val friend = signupInvited(admin, "friend")
+                val friendId = currentUserId(friend)
+
+                suspend fun openFriend(): String {
+                    addAccount(viewer, AddAccountBody("friend", PASSWORD, ownerPin = OWNER_PIN)).status shouldBe HttpStatusCode.OK
+                    val device = checkNotNull(login("viewer").headers[SESSION_HEADER])
+                    return switchProfile(device, friendId).body<SwitchProfileResponse>().token
+                }
+                listOf(viewer, friend).forEach { side ->
+                    val token = openFriend()
+                    getDevices(viewer).mapNotNull { it.profileName } shouldBe listOf("friend")
+                    send(admin, HttpMethod.Delete, "/accounts/$friendId").status shouldBe HttpStatusCode.NotFound
+                    send(side, HttpMethod.Delete, "/accounts/$friendId").status shouldBe HttpStatusCode.OK
+                    sessionStatus(token) shouldBe HttpStatusCode.Unauthorized
+                    sessionStatus(friend) shouldBe HttpStatusCode.OK
+                    getProfiles(viewer) shouldHaveSize 1
+                }
+
+                val token = openFriend()
+                updateUser(viewer, UpdateUserBody("viewer", "new-password", PASSWORD)).status shouldBe HttpStatusCode.OK
+                sessionStatus(token) shouldBe HttpStatusCode.Unauthorized
+                sessionStatus(friend) shouldBe HttpStatusCode.OK
+            }
+        }
+
+        test("an account with its own profiles stays apart, and is kept when the household is deleted") {
+            integrationTest {
+                val admin = signupAdmin()
+                val viewer = signupInvited(admin, "viewer")
+                val viewerId = currentUserId(viewer)
+                val friend = signupInvited(admin, "friend")
+                val profile = createProfile(friend)
+                val body = AddAccountBody("friend", PASSWORD, ownerPin = OWNER_PIN)
+                addAccount(viewer, body).body<HouseholdError>().reason shouldBe HouseholdError.Reason.HAS_PROFILES
+                send(friend, HttpMethod.Delete, "/profiles/$profile").status shouldBe HttpStatusCode.OK
+                addAccount(viewer, body).status shouldBe HttpStatusCode.OK
+                val token = switchProfile(viewer, currentUserId(friend), OWNER_PIN).body<SwitchProfileResponse>().token
+
+                client
+                    .request("/api/users/$viewerId") {
+                        method = HttpMethod.Delete
+                        withSession(admin)
+                    }.status shouldBe HttpStatusCode.OK
+
+                sessionStatus(token) shouldBe HttpStatusCode.Unauthorized
+                getProfiles(friend).single().addedTo.shouldBeNull()
+            }
+        }
     })
+
+/** Of the users who manage profiles in these tests. */
+private const val OWNER_PIN = "1234"
+private const val PASSWORD = "supersecret"
+
+private suspend fun IntegrationTestScope.addAccount(
+    session: String,
+    body: AddAccountBody,
+): HttpResponse = send(session, HttpMethod.Post, "/accounts", body)
 
 private suspend fun IntegrationTestScope.getSessionPermissions(session: String): Set<Permission> =
     client.get("/api/users/session") { withSession(session) }.body<CreateSessionResponse.Success>().permissions
@@ -360,7 +504,7 @@ internal suspend fun IntegrationTestScope.createProfile(
     session: String,
     body: ProfileBody = ProfileBody("Profile"),
 ): UserId =
-    send(session, HttpMethod.Post, "/profiles", body)
+    send(session, HttpMethod.Post, "/profiles", ProfileBody(body.name, body.avatarColor, body.access, OWNER_PIN))
         .body<Profile>()
         .user.id
 

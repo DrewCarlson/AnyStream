@@ -144,6 +144,7 @@ class ApiKeysIntegrationTest :
                     HttpMethod.Put to "/api/settings/dlna.user",
                     HttpMethod.Post to "/api/settings/streaming.local_networks/reset",
                     HttpMethod.Post to "/api/household/profiles",
+                    HttpMethod.Post to "/api/household/accounts",
                     HttpMethod.Post to "/api/household/switch",
                     HttpMethod.Get to "/api/downloads/unknown/file",
                     HttpMethod.Get to "/api/downloads/shows/unknown",

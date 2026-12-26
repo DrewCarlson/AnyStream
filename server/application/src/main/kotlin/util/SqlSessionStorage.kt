@@ -124,7 +124,9 @@ class SqlSessionStorage(
         val userId = login.user.id
         return Session(
             id = SessionId(secureRandom.nextBytes(SESSION_ID_BYTES).toHexString()),
-            data = Serializer.serialize(UserSession(userId, login.permissions, ownerPermissions = login.ownerPermissions)),
+            data = Serializer.serialize(
+                UserSession(userId, login.permissions, ownerPermissions = login.ownerPermissions, ownerId = login.ownerId),
+            ),
             userId = userId,
             publicId = secureRandom.nextBytes(PUBLIC_ID_BYTES).toHexString(),
             deviceName = device?.name,

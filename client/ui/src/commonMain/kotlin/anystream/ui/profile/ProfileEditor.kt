@@ -63,6 +63,7 @@ import anystream.models.UserPublic
 import anystream.models.api.PROFILE_NAME_LENGTH_MAX
 import anystream.models.api.Profile
 import anystream.presentation.profile.ProfileEditorModel
+import anystream.presentation.profile.REMOVE_ACCOUNT_TEXT
 import anystream.presentation.profile.maxAgeOptions
 import anystream.ui.components.Avatar
 import anystream.ui.components.DeleteDialog
@@ -78,6 +79,8 @@ import anystream.ui.settings.ToggleRow
 import anystream.ui.theme.Space
 import anystream.ui.util.keepsFocus
 
+private const val PIN_DESCRIPTION = "Required to switch to this profile."
+
 /** @param onShowViewingTime null for users who manage no profiles. */
 @Composable
 internal fun ProfileEditor(
@@ -89,6 +92,11 @@ internal fun ProfileEditor(
     val draft = model.draft
     val title = if (profile == null) "New profile" else "Edit ${profile.user.displayName}"
     SettingsScreen(title, model.onClose, modifier.imePadding()) {
+        if (profile != null && !model.canChange) {
+            SettingsMessage("${profile.user.displayName} has their own account, so only they can change it.")
+            AccountActions(model, profile)
+            return@SettingsScreen
+        }
         Column(
             modifier = Modifier.fillMaxWidth().padding(horizontal = Space.m, vertical = Space.xs),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -237,9 +245,10 @@ private fun ProfileActions(
     onShowViewingTime: ((Profile) -> Unit)?,
 ) {
     var isDeleting by remember { mutableStateOf(false) }
-    SettingsGroup("PIN", description = "Required to switch to this profile.") {
+    SettingsGroup("PIN", description = if (profile.hasPin) model.pinReason ?: PIN_DESCRIPTION else PIN_DESCRIPTION) {
         PinRows(model, profile)
     }
+    if (model.isAdded) AccountActions(model, profile)
     if (!model.isManaged) return
     SettingsGroup(title = null) {
         if (onShowViewingTime != null) {
@@ -261,11 +270,35 @@ private fun ProfileActions(
     }
 }
 
+/** Ends the membership of an account in the household. */
+@Composable
+private fun AccountActions(
+    model: ProfileEditorModel,
+    profile: Profile,
+) {
+    var isRemoving by remember { mutableStateOf(false) }
+    SettingsGroup(title = null) {
+        ActionRow(
+            label = if (model.isOwn) "Leave household" else "Remove from household",
+            onClick = { if (!model.isBusy) isRemoving = true },
+        )
+    }
+    if (isRemoving) {
+        DeleteDialog(
+            name = if (model.isOwn) "${profile.addedTo}'s household" else profile.user.displayName,
+            text = REMOVE_ACCOUNT_TEXT,
+            onDelete = model.onRemoveAccount,
+            onDismiss = { isRemoving = false },
+            verb = if (model.isOwn) "Leave" else "Remove",
+        )
+    }
+}
+
 @Composable
 private fun PinRows(
     model: ProfileEditorModel,
     profile: Profile,
 ) {
     ActionRow(if (profile.hasPin) "Change PIN" else "Set PIN", onClick = model.onChangePin)
-    if (profile.hasPin) ActionRow("Remove PIN", onClick = model.onRemovePin)
+    if (profile.hasPin && model.pinReason == null) ActionRow("Remove PIN", onClick = model.onRemovePin)
 }

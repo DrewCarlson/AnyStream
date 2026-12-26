@@ -17,7 +17,9 @@
  */
 package anystream.db
 
+import anystream.db.tables.references.SESSION
 import anystream.db.tables.references.USER
+import anystream.db.util.awaitFirstOrNullInto
 import anystream.db.util.awaitInto
 import anystream.db.util.fetchCountAsync
 import anystream.di.ServerScope
@@ -34,42 +36,132 @@ import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.Record1
 import org.jooq.Select
+import org.jooq.impl.DSL.exists
+import org.jooq.impl.DSL.noCondition
 import org.jooq.impl.DSL.select
+import org.jooq.impl.DSL.selectOne
 import org.jooq.kotlin.coroutines.transactionCoroutine
 import kotlin.time.Clock
 
-/** The user and all profiles they manage. */
+/** The user and all profiles they manage, but not the accounts in [isMember]. */
 internal fun isInHousehold(userId: UserId): Condition = USER.ID.eq(userId).or(USER.HOUSEHOLD_ID.eq(userId))
 
 internal fun selectHousehold(userId: UserId): Select<Record1<UserId?>> = select(USER.ID).from(USER).where(isInHousehold(userId))
 
-/** Users and the profiles they manage, which are users without a login. */
+/** Everyone in the household of the user, with the accounts that were added to it. They sign in and are limited by themselves. */
+internal fun isMember(ownerId: UserId): Condition = isInHousehold(ownerId).or(USER.JOINED_HOUSEHOLD_ID.eq(ownerId))
+
+enum class AddAccountResult {
+    ADDED,
+
+    /** Or one of them has changed meanwhile. */
+    NOT_FOUND,
+    TOO_MANY_PROFILES,
+    IN_HOUSEHOLD,
+
+    /** The account has a household of its own. */
+    HAS_PROFILES,
+}
+
+/** Users, the profiles they manage, which are users without a login, and the accounts they share their devices with. */
 @SingleIn(ServerScope::class)
 @Inject
 class HouseholdDao(
     private val db: DSLContext,
 ) {
-    /** The user and the profiles they manage, the oldest is first. */
+    /** The user, and then everyone else in their household with the oldest first. */
     suspend fun fetchMembers(ownerId: UserId): List<User> =
         db
             .selectFrom(USER)
-            .where(isInHousehold(ownerId))
-            .orderBy(USER.HOUSEHOLD_ID.isNotNull, USER.CREATED_AT, USER.ID)
+            .where(isMember(ownerId))
+            .orderBy(USER.ID.ne(ownerId), USER.CREATED_AT, USER.ID)
             .awaitInto()
 
-    /** @return null when the owner manages as many as they can, or was deleted. */
+    /**
+     * @param ownerPinHash for an owner who has no PIN.
+     * @return null when the owner has as many as they can, or was deleted.
+     */
     suspend fun insertProfile(
         profile: User,
         access: ContentAccess,
+        ownerPinHash: String? = null,
     ): User? {
         val ownerId = checkNotNull(profile.householdId)
         return db.transactionCoroutine { configuration ->
             val tx = configuration.dsl()
-            val size = tx.fetchCountAsync(USER, isInHousehold(ownerId))
+            val size = tx.fetchCountAsync(USER, isMember(ownerId))
             if (size !in 1..MANAGED_PROFILES_MAX) return@transactionCoroutine null
+            if (ownerPinHash != null) tx.setMissingPin(ownerId, ownerPinHash)
             tx.insertUser(profile, setOf(Permission.ViewCollection)).also { tx.saveAccess(it.id, access) }
         }
     }
+
+    /**
+     * @param account as it was when they proved who they are.
+     * @param ownerPinHash for an owner who has no PIN, like [accountPinHash] for the account.
+     */
+    suspend fun addAccount(
+        ownerId: UserId,
+        account: User,
+        ownerPinHash: String?,
+        accountPinHash: String?,
+    ): AddAccountResult =
+        db.transactionCoroutine { configuration ->
+            val tx = configuration.dsl()
+            val owner = tx.fetchUser(ownerId)
+            val current = tx.fetchUser(account.id)
+            when {
+                owner == null || owner.householdId != null || owner.joinedHouseholdId != null -> AddAccountResult.NOT_FOUND
+
+                current == null || current.disabled == true || current.loginVersion != account.loginVersion -> AddAccountResult.NOT_FOUND
+
+                current.id == ownerId || current.householdId != null || current.joinedHouseholdId != null -> AddAccountResult.IN_HOUSEHOLD
+
+                tx.fetchCountAsync(USER, isMember(current.id)) > 1 -> AddAccountResult.HAS_PROFILES
+
+                tx.fetchCountAsync(USER, isMember(ownerId)) > MANAGED_PROFILES_MAX -> AddAccountResult.TOO_MANY_PROFILES
+
+                else -> {
+                    if (ownerPinHash != null) tx.setMissingPin(ownerId, ownerPinHash)
+                    if (accountPinHash != null) tx.setMissingPin(current.id, accountPinHash)
+                    tx
+                        .update(USER)
+                        .set(USER.JOINED_HOUSEHOLD_ID, ownerId)
+                        .where(USER.ID.eq(current.id))
+                        .awaitFirstOrNull()
+                    AddAccountResult.ADDED
+                }
+            }
+        }
+
+    private suspend fun DSLContext.fetchUser(userId: UserId): User? = selectFrom(USER).where(USER.ID.eq(userId)).awaitFirstOrNullInto()
+
+    private suspend fun DSLContext.setMissingPin(
+        userId: UserId,
+        pinHash: String,
+    ) {
+        update(USER)
+            .set(USER.PIN_HASH, pinHash)
+            .set(USER.UPDATED_AT, Clock.System.now())
+            .where(USER.ID.eq(userId), USER.PIN_HASH.isNull)
+            .awaitFirstOrNull()
+    }
+
+    /** Also ends the sessions of the account on devices where the owner signed in. Nothing else of it is deleted. */
+    suspend fun removeAccount(
+        ownerId: UserId,
+        accountId: UserId,
+    ): Boolean =
+        db.transactionCoroutine { configuration ->
+            val tx = configuration.dsl()
+            val isRemoved = tx
+                .update(USER)
+                .setNull(USER.JOINED_HOUSEHOLD_ID)
+                .where(USER.ID.eq(accountId), USER.JOINED_HOUSEHOLD_ID.eq(ownerId))
+                .awaitFirstOrNull() == 1
+            if (isRemoved) tx.deleteFrom(SESSION).where(SESSION.USER_ID.eq(accountId), isStartedBy(ownerId)).awaitFirstOrNull()
+            isRemoved
+        }
 
     /** @param access null leaves it as it is. */
     suspend fun updateProfile(
@@ -91,10 +183,9 @@ class HouseholdDao(
         }
     }
 
-    /** @param pinHash null removes the PIN. */
     suspend fun updatePin(
         userId: UserId,
-        pinHash: String?,
+        pinHash: String,
     ) {
         db
             .update(USER)
@@ -102,5 +193,26 @@ class HouseholdDao(
             .set(USER.UPDATED_AT, Clock.System.now())
             .where(USER.ID.eq(userId))
             .awaitFirstOrNull()
+    }
+
+    /**
+     * @param isManager whether the user can do more than watch.
+     * @return false when it stays: a user who shares their device needs it to get back to themself, and others in the
+     * household must not get to a manager without one.
+     */
+    suspend fun removePin(
+        userId: UserId,
+        isManager: Boolean,
+    ): Boolean {
+        val member = USER.`as`("member")
+        val hasProfiles =
+            exists(selectOne().from(member).where(member.HOUSEHOLD_ID.eq(userId).or(member.JOINED_HOUSEHOLD_ID.eq(userId))))
+        return db
+            .update(USER)
+            .setNull(USER.PIN_HASH)
+            .set(USER.UPDATED_AT, Clock.System.now())
+            .where(USER.ID.eq(userId), if (isManager) USER.JOINED_HOUSEHOLD_ID.isNull else noCondition())
+            .andNot(hasProfiles)
+            .awaitFirstOrNull() == 1
     }
 }

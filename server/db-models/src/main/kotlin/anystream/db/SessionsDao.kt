@@ -56,11 +56,11 @@ class SessionsDao(
         return db.fetchCountAsync(SESSION, SESSION.ID.eq(id)) > 0
     }
 
-    /** Also those of the profiles that the user manages, like in [deleteOfUser] and [deleteOthers]. */
+    /** Also those of others on the devices of the user, like in [deleteOfUser] and [deleteOthers], see [isSessionOf]. */
     suspend fun fetchSessions(userId: UserId): List<Session> {
         return db
             .selectFrom(SESSION)
-            .where(SESSION.USER_ID.`in`(selectHousehold(userId)))
+            .where(isSessionOf(userId))
             .awaitInto()
     }
 
@@ -134,7 +134,7 @@ class SessionsDao(
     ): Boolean {
         return db
             .deleteFrom(SESSION)
-            .where(SESSION.USER_ID.`in`(selectHousehold(userId)))
+            .where(isSessionOf(userId))
             .and(SESSION.PUBLIC_ID.eq(publicId))
             .awaitFirstOrNull() == 1
     }
@@ -145,7 +145,7 @@ class SessionsDao(
     ) {
         db
             .deleteFrom(SESSION)
-            .where(SESSION.USER_ID.`in`(selectHousehold(userId)))
+            .where(isSessionOf(userId))
             .and(SESSION.ID.ne(keep))
             .awaitFirstOrNull()
     }

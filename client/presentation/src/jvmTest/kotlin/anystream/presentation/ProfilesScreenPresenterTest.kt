@@ -54,7 +54,7 @@ private val VIEWER = setOf(Permission.ViewCollection)
 
 class ProfilesScreenPresenterTest :
     FunSpec({
-        val owner = Profile(UserPublic(UserId("user"), "user", "User"), hasPin = false)
+        val owner = Profile(UserPublic(UserId("user"), "user", "User"), hasPin = true)
         val child = Profile(UserPublic(UserId("child"), "child", "Child", isManaged = true), hasPin = false)
         val locked = Profile(UserPublic(UserId("locked"), "locked", "Locked", isManaged = true), hasPin = true)
 
@@ -138,7 +138,7 @@ class ProfilesScreenPresenterTest :
             val presenter = ProfilesScreenPresenter(server.client())
             present({ presenter.model(ProfilesScreenProps(onSwitched = { error("not switched") })) }) { models ->
                 mapOf(
-                    HttpStatusCode.Conflict to "with a PIN",
+                    HttpStatusCode.Conflict to "has no PIN",
                     HttpStatusCode.NotFound to "is no longer available",
                     HttpStatusCode.InternalServerError to "Couldn't switch to Child.",
                 ).forEach { (status, message) ->
@@ -157,6 +157,30 @@ class ProfilesScreenPresenterTest :
                     ?.error
                     .shouldBeNull()
             }
+        }
+
+        test("users set their own PIN before the first switch") {
+            val server = server()
+            val open = Profile(owner.user, hasPin = false)
+            server.bodies["/api/household/profiles"] = { json.encodeToString(listOf(open, child, locked)) }
+            server.bodies["/api/household/profiles/user/pin"] = { "" }
+            val presenter = ProfilesScreenPresenter(server.client())
+            var switches = 0
+            present({ presenter.model(ProfilesScreenProps(onSwitched = { switches += 1 })) }) { models ->
+                models.awaitModel<ProfilesScreenModel.Loaded>().onSelect(child)
+                server.statuses["/api/household/profiles/user/pin"] = HttpStatusCode.InternalServerError
+                models
+                    .awaitModel<ProfilesScreenModel.Loaded> { it.ownPin != null }
+                    .ownPin
+                    .shouldNotBeNull()
+                    .onConfirm("1234")
+                val failed = models.awaitModel<ProfilesScreenModel.Loaded> { it.ownPin?.error != null && !it.isSwitching }
+                server.switches().size shouldBe 0
+                server.statuses.clear()
+                failed.ownPin.shouldNotBeNull().onConfirm("1234")
+                models.awaitModel<ProfilesScreenModel.Loaded> { it.ownPin == null && !it.isSwitching && switches == 1 }
+            }
+            server.switches().size shouldBe 1
         }
 
         test("a second press doesn't switch twice, and the current profile leads home") {

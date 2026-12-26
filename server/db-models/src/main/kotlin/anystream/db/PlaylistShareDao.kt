@@ -67,13 +67,13 @@ class PlaylistShareDao(
         ownerId: UserId,
         playlistId: UserListId,
     ): PlaylistPeople? {
-        val householdId = db.findHousehold(ownerId, playlistId) ?: return null
+        val household = db.findHousehold(ownerId, playlistId) ?: return null
         val people = db
             .select(USER.ID, USER.DISPLAY_NAME, USER_LIST_SHARE.CAN_EDIT)
             .from(USER)
             .leftJoin(USER_LIST_SHARE)
             .on(USER_LIST_SHARE.USER_ID.eq(USER.ID), USER_LIST_SHARE.LIST_ID.eq(playlistId))
-            .where(USER.ID.ne(ownerId), isInHousehold(householdId).or(USER_LIST_SHARE.USER_ID.isNotNull))
+            .where(USER.ID.ne(ownerId), isMember(household.ownerId).or(USER_LIST_SHARE.USER_ID.isNotNull))
             .orderBy(lower(USER.DISPLAY_NAME), USER.ID)
             .fetchAsync()
             .await()
@@ -81,7 +81,7 @@ class PlaylistShareDao(
                 val right = canEdit?.let { if (it) PlaylistRight.EDIT else PlaylistRight.VIEW }
                 PlaylistPerson(id!!, name!!, right)
             }
-        return PlaylistPeople(people, canInvite = householdId == ownerId)
+        return PlaylistPeople(people, canInvite = !household.isManaged)
     }
 
     /**
@@ -97,9 +97,9 @@ class PlaylistShareDao(
     ): Boolean =
         db.transactionCoroutine { configuration ->
             val tx = configuration.dsl()
-            val householdId = tx.findHousehold(ownerId, playlistId) ?: return@transactionCoroutine false
+            val household = tx.findHousehold(ownerId, playlistId) ?: return@transactionCoroutine false
             val sharedWith = select(USER_LIST_SHARE.USER_ID).from(USER_LIST_SHARE).where(USER_LIST_SHARE.LIST_ID.eq(playlistId))
-            val isKnown = isInHousehold(householdId).or(USER.ID.`in`(sharedWith))
+            val isKnown = isMember(household.ownerId).or(USER.ID.`in`(sharedWith))
             tx.save(ownerId, playlistId, right, USER.ID.eq(personId).and(isKnown))
         }
 
@@ -112,7 +112,7 @@ class PlaylistShareDao(
     ): Boolean =
         db.transactionCoroutine { configuration ->
             val tx = configuration.dsl()
-            if (tx.findHousehold(ownerId, playlistId) != ownerId) return@transactionCoroutine false
+            if (tx.findHousehold(ownerId, playlistId)?.isManaged != false) return@transactionCoroutine false
             val canSignIn = USER.HOUSEHOLD_ID.isNull.and(USER.DISABLED.isFalse)
             tx.save(ownerId, playlistId, right, USER.USERNAME.eq(username.lowercase()).and(canSignIn))
         }
@@ -131,18 +131,18 @@ class PlaylistShareDao(
             .awaitFirstOrNull() == 1
     }
 
-    /** The user who manages the household of the owner, null for a playlist that belongs to somebody else. */
+    /** The household of the owner, null for a playlist that belongs to somebody else. */
     private suspend fun DSLContext.findHousehold(
         ownerId: UserId,
         playlistId: UserListId,
-    ): UserId? =
-        select(USER.ID, USER.HOUSEHOLD_ID)
+    ): Household? =
+        select(USER.ID, USER.HOUSEHOLD_ID, USER.JOINED_HOUSEHOLD_ID)
             .from(USER_LIST)
             .join(USER)
             .on(USER.ID.eq(USER_LIST.USER_ID))
             .where(USER_LIST.ID.eq(playlistId), USER_LIST.USER_ID.eq(ownerId), USER_LIST.NAME.isNotNull)
             .awaitFirstOrNull()
-            ?.let { (id, householdId) -> householdId ?: id }
+            ?.let { (id, managedBy, joined) -> Household(managedBy ?: joined ?: id!!, isManaged = managedBy != null) }
 
     private suspend fun DSLContext.save(
         ownerId: UserId,
@@ -168,4 +168,10 @@ class PlaylistShareDao(
             .awaitFirstOrNull()
         return true
     }
+
+    /** @property isManaged whether the owner of the playlist is a profile without a login. */
+    private class Household(
+        val ownerId: UserId,
+        val isManaged: Boolean,
+    )
 }

@@ -181,9 +181,9 @@ Everything else, like permissions, is in the web client.
 
 ## Household Profiles
 
-People who share an account on one device, like a family with a TV, can each have a profile with their own history,
-positions, watchlist, playlists, ratings, and limits. Profiles don't have passwords. Everyone in the household can
-switch between them:
+People who share one device, like a family with a TV, can each have a profile with their own history,
+positions, watchlist, playlists, ratings, and limits. Everyone in the household can switch
+between them:
 
 - in the apps with **Profile > Switch profile**
 - in the web client with **Switch profile** in the user menu, or in **Settings > Profiles**
@@ -192,15 +192,38 @@ After switching, the app opens the home screen of the new profile. In the web cl
 
 **Managing profiles**
 
-The user who signs in with a password can manage up to ten profiles in **Settings > Profiles** in the web client,
+Choose **Add profile** in **Settings > Profiles** in the web client,
 or with **Profile > Switch profile > Edit profiles** in the apps:
+
+- **New profile** creates one without a password, which you manage.
+- **Add existing account** adds someone who has their own account, see below.
+
+If you don't have a PIN yet, you choose one for yourself first. You need it to switch back to your profile, so you can
+change it but not remove it while there are other profiles. There can be up to ten besides your own.
+
+You can change the profiles you manage at any time:
 
 - Give each profile a name and a color, and choose what it can see. A profile never sees more than you do. With an age limit,
   music is hidden unless you turn on **Show unrated titles**, because it has no ratings.
-- Set a PIN of 4 to 8 digits for a profile or for yourself. Others need it to switch to that profile. After ten wrong
-  PINs, they have to wait. You can change or remove any PIN, so you can always help someone who forgot theirs.
+- Set a PIN of 4 to 8 digits. Others need it to switch to that profile. After ten wrong
+  PINs, they have to wait. You can change or remove the PINs of these profiles, so you can always help someone who forgot theirs.
 - Delete a profile along with everything it has watched.
 - Use **Viewing time** to choose how long and when a profile can watch on each day of the week.
+
+**Adding existing accounts**
+
+People with their own account can be part of your household too. Choose **Add profile > Add existing account**, and let
+the other person enter their username and password, and their code if they use two-step login. Nobody can be added without
+them, not even by an administrator.
+
+- The account then appears under "Who's watching?" on devices where you signed in. It keeps its own password, history,
+  permissions, and limits. You can't change them.
+- If the account can do more than watch, it needs a PIN. Without one, you choose it in the same step.
+- On devices where the other person signs in, they only see their own profile.
+- An account can only be in one household, and can't have profiles of its own.
+- To end it, edit the account in your profiles and choose **Remove from household**. The other person can choose **Leave
+  household** in their own profile. The account isn't deleted. Only devices of the household that are using it are signed out.
+- Accounts that only sign in with an identity provider can't be added, because they have no password here.
 
 **Viewing time**
 
@@ -214,16 +237,14 @@ Days start at midnight in the time zone shown there, which is that of the device
 - You can add 15 or 30 minutes for today at any time, even after the time is up or outside the allowed hours.
 - Downloads play without the server, so it can't stop them. Their time is counted once the device is connected again.
 
-Set a PIN for yourself too. Otherwise, a child can simply switch to your profile.
-
 Managed profiles can only watch. They can't change other profiles or the server.
 
 !!! important
 
-    If you can manage the server or its libraries, set a PIN for yourself. Without one, you can't switch back to
-    yourself from another profile, and have to sign out and sign in with your password.
+    If a device is stuck in a profile because you never set a PIN, sign out there and sign in with your password. The
+    next time you switch, you're asked for a PIN first.
 
-Your list of devices also includes devices that use one of your profiles. If you sign them out, change your password, or
+Your list of devices also includes devices that use another profile of your household. If you sign them out, change your password, or
 sign out all other devices, the profiles on them are signed out too.
 
 Administrators see profiles below the user who manages them, and can limit, disable, and delete them.

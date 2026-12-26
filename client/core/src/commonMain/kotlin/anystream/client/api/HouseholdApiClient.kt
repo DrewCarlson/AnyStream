@@ -17,8 +17,11 @@
  */
 package anystream.client.api
 
+import anystream.client.json
 import anystream.models.UserId
+import anystream.models.api.AddAccountBody
 import anystream.models.api.ExtraViewingTimeBody
+import anystream.models.api.HouseholdError
 import anystream.models.api.PinBody
 import anystream.models.api.Profile
 import anystream.models.api.ProfileBody
@@ -31,11 +34,14 @@ import io.ktor.client.request.get
 import io.ktor.client.request.post
 import io.ktor.client.request.put
 import io.ktor.client.request.setBody
+import io.ktor.client.statement.HttpResponse
+import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode.Companion.Conflict
 import io.ktor.http.HttpStatusCode.Companion.Forbidden
 import io.ktor.http.HttpStatusCode.Companion.NotFound
+import io.ktor.http.HttpStatusCode.Companion.PreconditionFailed
 import io.ktor.http.HttpStatusCode.Companion.TooManyRequests
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
@@ -52,6 +58,9 @@ sealed class SwitchProfileResult {
     /** The user can manage the server, and has to set a PIN before others can switch to them. */
     data object PinRequired : SwitchProfileResult()
 
+    /** The user needs a PIN for themself first, otherwise they couldn't switch back. */
+    data object OwnPinRequired : SwitchProfileResult()
+
     data object NotFound : SwitchProfileResult()
 
     data class TooManyAttempts(
@@ -59,11 +68,21 @@ sealed class SwitchProfileResult {
     ) : SwitchProfileResult()
 }
 
+sealed class AddProfileResult {
+    data class Added(
+        val profile: Profile,
+    ) : AddProfileResult()
+
+    data class Refused(
+        val error: HouseholdError,
+    ) : AddProfileResult()
+}
+
 /** The people who share this device. */
 class HouseholdApiClient(
     private val core: AnyStreamApiCore,
 ) {
-    /** The user and the profiles they manage, or null when the server is too old to have some. */
+    /** Everyone who this device can switch to, or null when the server is too old to have some. */
     suspend fun getProfiles(): List<Profile>? {
         val response = core.http.get("/api/household/profiles")
         // A server that doesn't know the address answers with the web client, if it has one.
@@ -74,13 +93,33 @@ class HouseholdApiClient(
         return profiles
     }
 
-    /** @return null when there can't be another one. */
-    suspend fun createProfile(body: ProfileBody): Profile? {
-        val response = core.http.post("/api/household/profiles") {
-            contentType(ContentType.Application.Json)
-            setBody(body)
-        }
-        return if (response.status == Conflict) null else response.bodyOrThrow()
+    suspend fun createProfile(body: ProfileBody): AddProfileResult =
+        core.http
+            .post("/api/household/profiles") {
+                contentType(ContentType.Application.Json)
+                setBody(body)
+            }.toAddResult()
+
+    /** Adds an account that has its own login, with the password that the other person enters. */
+    suspend fun addAccount(body: AddAccountBody): AddProfileResult =
+        core.http
+            .post("/api/household/accounts") {
+                contentType(ContentType.Application.Json)
+                setBody(body)
+            }.toAddResult()
+
+    private suspend fun HttpResponse.toAddResult(): AddProfileResult {
+        if (status != Conflict && status != PreconditionFailed) return AddProfileResult.Added(bodyOrThrow())
+        // Older servers only refuse too many, and don't say why.
+        val error = runCatching { json.decodeFromString<HouseholdError>(bodyAsText()) }
+            .getOrElse { HouseholdError(HouseholdError.Reason.TOO_MANY_PROFILES) }
+        return AddProfileResult.Refused(error)
+    }
+
+    /** Also for the own account, which leaves the household then. The account itself is kept. */
+    suspend fun removeAccount(userId: UserId) {
+        val response = core.http.delete("/api/household/accounts/${userId.value}")
+        if (response.status != NotFound) response.orThrow()
     }
 
     suspend fun updateProfile(
@@ -162,6 +201,10 @@ class HouseholdApiClient(
 
             Conflict -> {
                 SwitchProfileResult.PinRequired
+            }
+
+            PreconditionFailed -> {
+                SwitchProfileResult.OwnPinRequired
             }
 
             NotFound -> {

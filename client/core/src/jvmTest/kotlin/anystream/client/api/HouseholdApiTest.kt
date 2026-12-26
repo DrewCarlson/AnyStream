@@ -91,6 +91,7 @@ class HouseholdApiTest :
             listOf(
                 HttpStatusCode.Forbidden to SwitchProfileResult.WrongPin,
                 HttpStatusCode.Conflict to SwitchProfileResult.PinRequired,
+                HttpStatusCode.PreconditionFailed to SwitchProfileResult.OwnPinRequired,
                 HttpStatusCode.NotFound to SwitchProfileResult.NotFound,
                 HttpStatusCode.TooManyRequests to SwitchProfileResult.TooManyAttempts(30.seconds),
             ).forEach { (status, result) ->

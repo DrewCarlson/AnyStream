@@ -22,11 +22,21 @@ import anystream.db.tables.references.USER
 import anystream.models.SessionId
 import anystream.models.UserId
 import kotlinx.coroutines.reactive.awaitFirstOrNull
+import org.jooq.Condition
 import org.jooq.DSLContext
 
 /**
+ * The sessions of the user and of the profiles they manage, and those on devices where they switched to an account that
+ * was added to their household.
+ */
+internal fun isSessionOf(userId: UserId): Condition = SESSION.USER_ID.`in`(selectHousehold(userId)).or(isStartedBy(userId))
+
+/** The sessions of others on devices where the user signed in, which are the only ones that store them as `ownerId`. */
+internal fun isStartedBy(userId: UserId): Condition = SESSION.DATA.contains("\"ownerId\":\"${userId.value}\"")
+
+/**
  * Deletes the sessions of the user, and refuses those of logins that are not finished yet. This includes the profiles
- * they manage, which could switch back to them.
+ * they manage and the added accounts on their devices, which could switch back to them.
  */
 internal suspend fun DSLContext.endLogins(
     userId: UserId,
@@ -34,7 +44,7 @@ internal suspend fun DSLContext.endLogins(
 ) {
     refuseUnfinishedLogins(userId)
     deleteFrom(SESSION)
-        .where(SESSION.USER_ID.`in`(selectHousehold(userId)))
+        .where(isSessionOf(userId))
         .run { if (keepSession == null) this else and(SESSION.ID.ne(keepSession)) }
         .awaitFirstOrNull()
 }

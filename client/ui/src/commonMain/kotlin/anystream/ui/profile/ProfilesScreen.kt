@@ -99,19 +99,28 @@ fun ProfilesScreen(
 ) {
     val loaded = model as? ProfilesScreenModel.Loaded
     val editor = loaded?.editor
+    val addAccount = loaded?.addAccount
     val onShowViewingTime = loaded?.onShowViewingTime
     var wantsToEdit by rememberSaveable { mutableStateOf(false) }
-    val isEditing = wantsToEdit && loaded?.canManage == true
+    val isEditing = wantsToEdit && loaded != null && loaded.profiles.any(loaded::canEdit)
     // The focus returns to it.
     var lastEdited by remember { mutableStateOf<UserId?>(null) }
     BackHandler(
-        enabled = editor != null || isEditing,
-        onBack = { if (editor != null) editor.onClose() else wantsToEdit = false },
+        enabled = editor != null || addAccount != null || isEditing,
+        onBack = {
+            when {
+                editor != null -> editor.onClose()
+                addAccount != null -> addAccount.onClose()
+                else -> wantsToEdit = false
+            }
+        },
     )
     Box(modifier.fillMaxSize()) {
         if (editor != null) {
             LaunchedEffect(editor.profile?.user?.id) { lastEdited = editor.profile?.user?.id }
             ProfileEditor(editor, onShowViewingTime)
+        } else if (addAccount != null) {
+            AddAccountScreen(addAccount)
         } else {
             Column {
                 ScreenHeader(
@@ -131,6 +140,9 @@ fun ProfilesScreen(
             loaded.pinPrompt?.let {
                 PinDialog(it, isLocked = loaded.isSwitching, title = "PIN for ${it.profile.user.displayName}", action = "Switch")
             }
+            loaded.ownPin?.let {
+                PinDialog(it, isLocked = loaded.isSwitching, title = "Set a PIN for yourself", action = "Continue", isNew = true)
+            }
             loaded.viewingTime?.let { ViewingTimeDialog(it) }
         }
     }
@@ -143,9 +155,11 @@ private fun ProfileList(
     lastEdited: UserId?,
     onEditingChange: (Boolean) -> Unit,
 ) {
+    var isAdding by remember { mutableStateOf(false) }
+    val profiles = if (isEditing) model.profiles.filter(model::canEdit) else model.profiles
     val firstId = listOf(lastEdited.takeIf { isEditing }, model.currentUserId)
-        .firstOrNull { id -> id != null && model.profiles.any { it.user.id == id } }
-        ?: model.profiles
+        .firstOrNull { id -> id != null && profiles.any { it.user.id == id } }
+        ?: profiles
             .firstOrNull()
             ?.user
             ?.id
@@ -164,7 +178,7 @@ private fun ProfileList(
             horizontalArrangement = Arrangement.spacedBy(Space.xs, Alignment.CenterHorizontally),
             verticalArrangement = Arrangement.spacedBy(Space.xs),
         ) {
-            model.profiles.forEach { profile ->
+            profiles.forEach { profile ->
                 key(profile.user.id.value) {
                     ProfileTile(
                         profile = profile,
@@ -175,15 +189,15 @@ private fun ProfileList(
                     )
                 }
             }
-            if (model.canAdd && (isEditing || model.profiles.size == 1)) AddTile(model.onAdd)
+            if (model.canAdd && (isEditing || model.profiles.size == 1)) AddTile { isAdding = true }
         }
-        if (isEditing) model.ownPinHint?.let { SettingsMessage(it) }
-        if (model.canManage) {
+        if (model.profiles.any(model::canEdit)) {
             TextButton(onClick = { onEditingChange(!isEditing) }, modifier = Modifier.keepsFocus()) {
                 Text(if (isEditing) "Done" else "Edit profiles")
             }
         }
     }
+    if (isAdding) AddProfileDialog(model.onAdd, model.onAddAccount, onDismiss = { isAdding = false })
 }
 
 @Composable
@@ -294,6 +308,7 @@ internal fun PinDialog(
         title = { Text(title) },
         text = {
             Column {
+                prompt.hint?.let { Text(it, Modifier.padding(bottom = Space.m)) }
                 OutlineTextField(
                     textFieldValue = pin,
                     onValueChange = { pin = it },

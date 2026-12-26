@@ -1059,6 +1059,14 @@
         "summary": "Set or remove the PIN of a profile",
         "body": "PinBody"
       },
+      "POST /api/household/accounts": {
+        "summary": "Add an account to the household by signing in with it",
+        "body": "AddAccountBody",
+        "response": "Profile"
+      },
+      "DELETE /api/household/accounts/{userId}": {
+        "summary": "Remove an account from the household without deleting it"
+      },
       "POST /api/household/switch": {
         "summary": "Switch to another profile",
         "body": "SwitchProfileBody",

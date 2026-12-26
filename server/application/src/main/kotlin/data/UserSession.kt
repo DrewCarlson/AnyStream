@@ -28,8 +28,10 @@ data class UserSession(
     val userId: UserId,
     val permissions: Set<Permission>,
     val sessionStarted: Long = Clock.System.now().epochSeconds,
-    /** With a managed profile, what the user who manages it can do in this session after switching back. */
+    /** After switching to somebody else, what the user who signed in can do in this session after switching back. */
     val ownerPermissions: Set<Permission>? = null,
+    /** The user who signed in then. Null in older sessions, which are only of the profiles they manage. */
+    val ownerId: UserId? = null,
 ) {
     companion object {
         const val KEY = "as-user-session"
@@ -45,4 +47,5 @@ class UserLogin(
     val user: User,
     val permissions: Set<Permission>,
     val ownerPermissions: Set<Permission>? = null,
+    val ownerId: UserId? = null,
 )

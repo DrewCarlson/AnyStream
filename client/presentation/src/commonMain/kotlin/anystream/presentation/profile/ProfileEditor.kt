@@ -25,12 +25,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
+import anystream.client.api.AddProfileResult
 import anystream.client.api.HouseholdApiClient
 import anystream.models.AvatarColor
 import anystream.models.ContentAccess
 import anystream.models.Library
 import anystream.models.UserId
-import anystream.models.api.MANAGED_PROFILES_MAX
 import anystream.models.api.PROFILE_NAME_LENGTH_MAX
 import anystream.models.api.Profile
 import anystream.models.api.ProfileBody
@@ -39,7 +39,10 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-private const val NOT_SAVED = "Couldn't save your change. Try again."
+internal const val NOT_SAVED = "Couldn't save your change. Try again."
+
+const val REMOVE_ACCOUNT_TEXT =
+    "The account keeps its history and permissions. Devices of the household that are using it are signed out."
 
 /** A profile as it is edited. */
 data class ProfileDraft(
@@ -65,6 +68,10 @@ data class ProfileEditorModel(
     /** Why [draft] wasn't saved. */
     val error: String? = null,
     val isBusy: Boolean = false,
+    /** Whether it is the profile of the user, who only removes those of others with an own login. */
+    val isOwn: Boolean = false,
+    /** Why the PIN can't be removed, null when it can. */
+    val pinReason: String? = null,
     /** While a new PIN is entered. */
     val newPin: PinPrompt? = null,
     val onDraftChange: (ProfileDraft) -> Unit = {},
@@ -72,10 +79,16 @@ data class ProfileEditorModel(
     val onChangePin: () -> Unit = {},
     val onRemovePin: () -> Unit = {},
     val onDelete: () -> Unit = {},
+    /** For [isAdded], the account itself stays. */
+    val onRemoveAccount: () -> Unit = {},
     val onClose: () -> Unit = {},
 ) {
     /** Whether the user limits and deletes it, unlike the profile of themself. */
     val isManaged: Boolean get() = profile == null || profile.user.isManaged
+
+    /** Whether it has its own login and was added to the household. */
+    val isAdded: Boolean get() = profile?.addedTo != null
+    val canChange: Boolean get() = isOwn || !isAdded
     val canSave: Boolean get() = !isBusy && draft.name.trim().length in 1..PROFILE_NAME_LENGTH_MAX
 }
 
@@ -83,16 +96,18 @@ data class ProfileEditorModel(
  * Adds a profile, or changes it.
  *
  * @param profile null for a new one.
+ * @param ownPin for a new one, when the user has no PIN yet.
  * @return why it was refused, null when it was saved.
  */
 suspend fun HouseholdApiClient.saveProfile(
     profile: Profile?,
     draft: ProfileDraft,
+    ownPin: String? = null,
 ): String? {
     val name = draft.name.trim()
     if (profile == null) {
-        val created = createProfile(ProfileBody(name, draft.avatarColor, draft.limits))
-        return if (created == null) "You can only have $MANAGED_PROFILES_MAX profiles. Delete one first." else null
+        val result = createProfile(ProfileBody(name, draft.avatarColor, draft.limits, ownPin))
+        return (result as? AddProfileResult.Refused)?.error?.message
     }
     val limits = draft.limits.takeIf { it != profile.limits && profile.user.isManaged }
     updateProfile(profile.user.id, ProfileBody(name, draft.avatarColor, limits))
@@ -101,6 +116,7 @@ suspend fun HouseholdApiClient.saveProfile(
 
 /**
  * @param profile null for a new one.
+ * @param ownPin see [saveProfile].
  * @param onChange also called when the editor was closed meanwhile.
  * @param onFailure for changes that aren't part of the draft.
  */
@@ -108,6 +124,9 @@ suspend fun HouseholdApiClient.saveProfile(
 internal fun produceProfileEditor(
     client: AnyStreamClient,
     profile: Profile?,
+    ownPin: String?,
+    isOwn: Boolean,
+    pinReason: String?,
     onChange: () -> Unit,
     onFailure: (message: String) -> Unit,
     onClose: () -> Unit,
@@ -158,6 +177,8 @@ internal fun produceProfileEditor(
         libraries = libraries,
         error = error,
         isBusy = isBusy,
+        isOwn = isOwn,
+        pinReason = pinReason,
         newPin = profile?.takeIf { isEnteringPin }?.let {
             PinPrompt(
                 profile = it,
@@ -172,7 +193,7 @@ internal fun produceProfileEditor(
         onDraftChange = { draft = it },
         onSave = {
             error = null
-            change(onDone = onClose, onRefused = { error = it }) { client.household.saveProfile(profile, draft) }
+            change(onDone = onClose, onRefused = { error = it }) { client.household.saveProfile(profile, draft, ownPin) }
         },
         onChangePin = {
             pinError = null
@@ -183,6 +204,14 @@ internal fun produceProfileEditor(
             if (profile != null) {
                 change(onDone = onClose, onRefused = onFailure) {
                     client.household.deleteProfile(profile.user.id)
+                    null
+                }
+            }
+        },
+        onRemoveAccount = {
+            if (profile != null) {
+                change(onDone = onClose, onRefused = onFailure) {
+                    client.household.removeAccount(profile.user.id)
                     null
                 }
             }

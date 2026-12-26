@@ -47,9 +47,20 @@ data class ProfilesScreenProps(
     val zoneId: String = TimeZoneContext.System.currentTimeZone().id,
 )
 
-/** @property profile null for a new one. */
+private const val OWN_PIN_HINT = "You need it to switch back to yourself, and others can't open your profile without it."
+
+/**
+ * @property profile null for a new one.
+ * @property ownPin for a new one, when the user has none yet.
+ */
 private class Editing(
     val profile: Profile?,
+    val ownPin: String? = null,
+)
+
+/** @property ownPin like [Editing.ownPin]. */
+private class AddingAccount(
+    val ownPin: String?,
 )
 
 @SingleIn(AppScope::class)
@@ -69,6 +80,10 @@ class ProfilesScreenPresenter(
         var pinFor by remember { mutableStateOf<Profile?>(null) }
         var viewingTimeFor by remember { mutableStateOf<Profile?>(null) }
         var editing by remember { mutableStateOf<Editing?>(null) }
+        var addingAccount by remember { mutableStateOf<AddingAccount?>(null) }
+        // What the user wanted to do before they had to choose their own PIN.
+        var onOwnPin by remember { mutableStateOf<((pin: String) -> Unit)?>(null) }
+        var ownPinError by remember { mutableStateOf<String?>(null) }
         var pinError by remember { mutableStateOf<String?>(null) }
 
         LaunchedEffect(loads) {
@@ -113,7 +128,7 @@ class ProfilesScreenPresenter(
                         else -> {
                             pinFor = null
                             message = error
-                            if (result == SwitchProfileResult.NotFound) loads += 1
+                            if (result == SwitchProfileResult.NotFound || result == SwitchProfileResult.OwnPinRequired) loads += 1
                         }
                     }
                 } catch (e: CancellationException) {
@@ -127,8 +142,55 @@ class ProfilesScreenPresenter(
             }
         }
 
+        fun choose(profile: Profile) {
+            if (profile.hasPin) {
+                pinError = null
+                pinFor = profile
+            } else {
+                switchTo(profile, pin = null)
+            }
+        }
+
         val loaded = profiles
-        val owner = loaded?.find { it.user.id == currentUserId && !it.user.isManaged }
+        val owner = loaded?.find { it.user.id == currentUserId && !it.user.isManaged && it.addedTo == null }
+        val canOnlyWatch = remember { client.user.userPermissions().all { it == Permission.ViewCollection } }
+
+        fun setOwnPin(
+            pin: String,
+            onSet: () -> Unit,
+        ) {
+            if (isSwitching || owner == null) return
+            isSwitching = true
+            ownPinError = null
+            scope.launch {
+                val isSet = try {
+                    withContext(NonCancellable) { client.household.setPin(owner.user.id, pin) }
+                    true
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Throwable) {
+                    ownPinError = NOT_SAVED
+                    false
+                }
+                isSwitching = false
+                if (isSet) {
+                    onOwnPin = null
+                    profiles = profiles?.map { if (it.user.id == owner.user.id) Profile(owner.user, hasPin = true) else it }
+                    onSet()
+                }
+            }
+        }
+
+        /** A new profile also needs the PIN of the user, which is only set together with it. */
+        fun add(open: (ownPin: String?) -> Unit) {
+            if (owner?.hasPin != false) return open(null)
+            ownPinError = null
+            onOwnPin = { pin ->
+                onOwnPin = null
+                open(pin)
+            }
+        }
+
         val viewingTime = viewingTimeFor?.let {
             produceViewingTime(client, it, hasOwnerPin = owner?.hasPin != false, onClose = { viewingTimeFor = null }, props.zoneId)
         }
@@ -138,6 +200,9 @@ class ProfilesScreenPresenter(
                 produceProfileEditor(
                     client = client,
                     profile = loaded?.find { it.user.id == id } ?: current.profile,
+                    ownPin = current.ownPin,
+                    isOwn = id != null && id == currentUserId,
+                    pinReason = current.profile?.let { pinReason(it, loaded.orEmpty().size, canOnlyWatch) },
                     onChange = { loads += 1 },
                     onFailure = { message = it },
                     // Another one can be open when a change is finished.
@@ -145,7 +210,16 @@ class ProfilesScreenPresenter(
                 )
             }
         }
-        val canOnlyWatch = remember { client.user.userPermissions().all { it == Permission.ViewCollection } }
+        val addAccount = addingAccount?.let { current ->
+            key(current) {
+                produceAddAccount(
+                    client = client,
+                    ownPin = current.ownPin,
+                    onAdded = { loads += 1 },
+                    onClose = { if (addingAccount === current) addingAccount = null },
+                )
+            }
+        }
         val currentFailure = failure
         return when {
             loaded != null -> ProfilesScreenModel.Loaded(
@@ -169,13 +243,13 @@ class ProfilesScreenPresenter(
                             props.onSwitched()
                         }
 
-                        profile.hasPin -> {
-                            pinError = null
-                            pinFor = profile
+                        owner?.hasPin == false -> {
+                            ownPinError = null
+                            onOwnPin = { pin -> setOwnPin(pin) { choose(profile) } }
                         }
 
                         else -> {
-                            switchTo(profile, pin = null)
+                            choose(profile)
                         }
                     }
                 },
@@ -184,11 +258,15 @@ class ProfilesScreenPresenter(
                 viewingTime = viewingTime,
                 onShowViewingTime = { profile: Profile -> viewingTimeFor = profile }
                     .takeIf { owner != null && loaded.any { it.user.isManaged } },
-                ownPinHint = "Set a PIN for yourself. You can manage the server, so you need one to switch back to your profile."
-                    .takeIf { owner?.hasPin == false && !canOnlyWatch && loaded.size > 1 },
+                ownPin = onOwnPin?.let { onConfirm ->
+                    owner?.let { PinPrompt(it, ownPinError, OWN_PIN_HINT, onConfirm, onDismiss = { onOwnPin = null }) }
+                },
                 editor = editor,
                 onEdit = { editing = Editing(it) },
-                onAdd = { editing = Editing(profile = null) },
+                addAccount = addAccount,
+                canOnlyWatch = canOnlyWatch,
+                onAdd = { add { editing = Editing(profile = null, ownPin = it) } },
+                onAddAccount = { add { addingAccount = AddingAccount(it) } },
             )
 
             currentFailure != null -> ProfilesScreenModel.LoadingFailed(currentFailure, onRetry = { loads += 1 })

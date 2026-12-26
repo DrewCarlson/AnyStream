@@ -28,6 +28,7 @@ import anystream.models.ContentAccess
 import anystream.models.Permission
 import anystream.models.UserId
 import anystream.models.UserPublic
+import anystream.models.api.AddAccountBody
 import anystream.models.api.PinBody
 import anystream.models.api.Profile
 import anystream.models.api.ProfileBody
@@ -62,7 +63,7 @@ class ProfilesSectionTest {
     private val root = document.createElement("div").also { document.body!!.appendChild(it) }
     private val server = FakeServer()
     private val viewer = setOf(Permission.ViewCollection)
-    private val owner = Profile(UserPublic(UserId("user"), "user", "User"), hasPin = false)
+    private val owner = Profile(UserPublic(UserId("user"), "user", "User"), hasPin = true)
     private val child = Profile(
         user = UserPublic(UserId("child"), "child", "Child", AvatarColor.TEAL, isManaged = true),
         hasPin = true,
@@ -168,16 +169,21 @@ class ProfilesSectionTest {
 
     @Test
     fun aNewProfileHasItsOwnLimits() =
-        check(listOf(owner)) {
+        check(listOf(Profile(owner.user, hasPin = false))) {
             press("Add profile")
             waitUntil { root.all("dialog").isNotEmpty() }
+            press("New profile")
+            waitUntil { root.all("dialog input[type=password]").size == 1 }
+            type(root.all("dialog input[type=password]").single(), "1234")
+            press("Continue")
+            waitUntil { root.all("dialog input[type=text]").size == 1 }
             type(root.all("dialog input[type=text]").single(), " Lea ")
             root.all("dialog input[type=radio]")[2].click()
             server.results[PROFILES] = json.encodeToString(child)
             server.bodies[PROFILES] = json.encodeToString(listOf(owner, child))
             press("Add")
             waitUntil { root.all("li").size == 2 && root.all("dialog").isEmpty() }
-            assertEquals(ProfileBody("Lea", AvatarColor.TEAL, ContentAccess.All), json.decodeFromString(server.changes.single()))
+            assertEquals(ProfileBody("Lea", AvatarColor.TEAL, ContentAccess.All, "1234"), json.decodeFromString(server.changes.single()))
             assertTrue(root.all("dialog").isEmpty())
         }
 
@@ -228,9 +234,36 @@ class ProfilesSectionTest {
         }
 
     @Test
-    fun managersAreToldToSetAPin() =
-        check(permissions = setOf(Permission.Global)) {
-            assertContains(root.textContent.orEmpty(), "Set a PIN for yourself")
+    fun anAccountIsAddedWithItsPassword() =
+        check(listOf(owner)) {
+            val anna = Profile(UserPublic(UserId("anna"), "anna", "Anna"), hasPin = false, addedTo = "User")
+            press("Add profile")
+            waitUntil { root.all("dialog").isNotEmpty() }
+            press("Add existing account")
+            waitUntil { root.all("dialog input").size == 2 }
+            type(root.all("dialog input[type=text]").single(), "anna")
+            settle()
+            type(root.all("dialog input[type=password]").single(), "secret")
+            server.results["/api/household/accounts"] = json.encodeToString(anna)
+            server.bodies[PROFILES] = json.encodeToString(listOf(owner, anna))
+            press("Add")
+            waitUntil { root.all("li").size == 2 && root.all("dialog").isEmpty() }
+            assertContains(root.textContent.orEmpty(), "Own account")
+            json.decodeFromString<AddAccountBody>(server.changes.single()).run { assertEquals("anna" to "secret", username to password) }
+
+            press("Edit Anna")
+            waitUntil { root.all("dialog").isNotEmpty() }
+            assertTrue(root.all("dialog input").isEmpty())
+            assertTrue(root.all("dialog button").any { it.textContent == "Remove from household" })
+        }
+
+    @Test
+    fun theOwnPinIsNeededToSwitchBack() =
+        check {
+            press("Edit User")
+            waitUntil { root.all("dialog").isNotEmpty() }
+            assertContains(root.all("dialog").single().textContent.orEmpty(), "You need it to switch back")
+            assertFalse(root.all("dialog button").any { it.textContent == "Remove PIN" })
         }
 
     @Test
@@ -241,6 +274,5 @@ class ProfilesSectionTest {
             composition = renderComposable(root) { FakeApp(server.client, FakeRouter()) { ProfilesSection() } }
             waitUntil { root.all("li").size == 2 }
             assertEquals(listOf<String?>("Switch to User"), root.all("button").map { it.getAttribute("aria-label") })
-            assertFalse("Set a PIN" in root.textContent.orEmpty())
         }
 }

@@ -26,11 +26,15 @@ import anystream.models.MediaKind
 import anystream.models.Permission
 import anystream.models.UserId
 import anystream.models.UserPublic
+import anystream.models.api.AddAccountBody
+import anystream.models.api.CreateSessionResponse
+import anystream.models.api.HouseholdError
 import anystream.models.api.MANAGED_PROFILES_MAX
 import anystream.models.api.PROFILE_NAME_LENGTH_MAX
 import anystream.models.api.PinBody
 import anystream.models.api.Profile
 import anystream.models.api.ProfileBody
+import anystream.presentation.profile.AddAccountModel
 import anystream.presentation.profile.ProfileDraft
 import anystream.presentation.profile.ProfileEditorModel
 import anystream.presentation.profile.ProfilesScreenModel
@@ -53,7 +57,7 @@ private const val PROFILES = "/api/household/profiles"
 
 class ProfileEditorTest :
     FunSpec({
-        val owner = Profile(UserPublic(UserId("user"), "user", "User"), hasPin = false)
+        val owner = Profile(UserPublic(UserId("user"), "user", "User"), hasPin = true)
         val child = Profile(
             user = UserPublic(UserId("child"), "child", "Child", isManaged = true),
             hasPin = false,
@@ -192,16 +196,83 @@ class ProfileEditorTest :
             }
         }
 
-        test("only who manages the server is told to set a PIN") {
-            mapOf(Permission.Global to true, Permission.ViewCollection to false).forEach { (permission, isTold) ->
-                val server = server(owner, child)
-                val client = server.client()
-                server.session.writePermissions(setOf(permission))
-                val presenter = ProfilesScreenPresenter(client)
-                present({ presenter.model(ProfilesScreenProps(onSwitched = {})) }) { models ->
-                    (models.awaitModel<ProfilesScreenModel.Loaded>().ownPinHint != null) shouldBe isTold
-                }
+        test("the first profile is created together with a PIN for the user") {
+            val server = server(Profile(owner.user, hasPin = false))
+            server.presentProfiles { models ->
+                models.awaitModel<ProfilesScreenModel.Loaded>().onAdd()
+                val asked = models.awaitModel<ProfilesScreenModel.Loaded> { it.ownPin != null }
+                asked.editor.shouldBeNull()
+                asked.ownPin.shouldNotBeNull().onConfirm("1234")
+                val opened = models.awaitEditor()
+                opened.onDraftChange(ProfileDraft("Lea"))
+                models.awaitEditor { it.canSave }.onSave()
+                models.awaitModel<ProfilesScreenModel.Loaded> { it.editor == null && it.ownPin == null }
             }
+            server.changes(HttpMethod.Put).size shouldBe 0
+            json.decodeFromString<ProfileBody>(server.changes(HttpMethod.Post).single().text()).ownerPin shouldBe "1234"
+        }
+
+        test("an account is added with its password, and with a PIN and code when it needs them") {
+            val server = server(owner)
+            val answers = listOf(
+                HouseholdError(HouseholdError.Reason.PIN_REQUIRED),
+                HouseholdError(
+                    HouseholdError.Reason.LOGIN_REFUSED,
+                    CreateSessionResponse.Error(codeError = CreateSessionResponse.CodeError.REQUIRED),
+                ),
+                HouseholdError(HouseholdError.Reason.HAS_PROFILES),
+            )
+            val path = "/api/household/accounts"
+            server.statuses[path] = HttpStatusCode.Conflict
+            server.bodies[path] = { json.encodeToString(answers[server.changes(HttpMethod.Post).size - 1]) }
+            server.presentProfiles { models ->
+                suspend fun awaitForm(predicate: (AddAccountModel) -> Boolean) =
+                    models
+                        .awaitModel<ProfilesScreenModel.Loaded> { it.addAccount?.let(predicate) == true }
+                        .addAccount
+                        .shouldNotBeNull()
+                models.awaitModel<ProfilesScreenModel.Loaded>().onAddAccount()
+                awaitForm { !it.canAdd }.run { onDraftChange(draft.copy(username = "anna", password = "secret")) }
+                awaitForm { it.canAdd }.onAdd()
+                awaitForm { it.needsPin && !it.isBusy }.run {
+                    canAdd shouldBe false
+                    onDraftChange(draft.copy(pin = "1234"))
+                }
+                awaitForm { it.canAdd }.onAdd()
+                awaitForm { it.needsCode && !it.isBusy }.run { onDraftChange(draft.copy(code = "123456")) }
+                awaitForm { it.canAdd }.onAdd()
+                val refused = awaitForm { it.error != null && !it.isBusy }
+                refused.error shouldBe "This account has its own profiles. Delete them first."
+                server.statuses.remove(path)
+                server.bodies[path] = { json.encodeToString(Profile(UserPublic(UserId("anna"), "anna", "Anna"), true, addedTo = "User")) }
+                refused.onAdd()
+                models.awaitModel<ProfilesScreenModel.Loaded> { it.addAccount == null }
+            }
+            json.decodeFromString<AddAccountBody>(server.changes(HttpMethod.Post).last().text()).run {
+                listOf(username, password, code, pin, ownerPin) shouldBe listOf("anna", "secret", "123456", "1234", null)
+            }
+        }
+
+        test("only the PIN that is needed to switch back can't be removed") {
+            val anna = Profile(UserPublic(UserId("anna"), "anna", "Anna"), hasPin = true, addedTo = "User")
+
+            fun loaded(
+                current: Profile,
+                vararg others: Profile,
+                canOnlyWatch: Boolean = true,
+            ) = ProfilesScreenModel.Loaded(listOf(current) + others, current.user.id, canOnlyWatch = canOnlyWatch)
+            loaded(owner).pinReason(owner).shouldBeNull()
+            loaded(owner, child).run {
+                pinReason(owner).shouldNotBeNull()
+                pinReason(child).shouldBeNull()
+            }
+            loaded(anna).run {
+                canManage shouldBe false
+                canEdit(anna) shouldBe true
+                pinReason(anna).shouldBeNull()
+            }
+            loaded(anna, owner).canEdit(owner) shouldBe false
+            loaded(anna, canOnlyWatch = false).pinReason(anna).shouldNotBeNull()
         }
 
         test("what a profile can see is described") {

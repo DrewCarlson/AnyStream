@@ -299,7 +299,7 @@ class UserDao(
             tx.refuseUnfinishedLogins(userId)
             tx
                 .deleteFrom(SESSION)
-                .where(SESSION.USER_ID.`in`(selectHousehold(userId)))
+                .where(isSessionOf(userId))
                 .and(SESSION.DATA.contains("\"${Permission.Global.serializer().descriptor.serialName}\""))
                 .awaitFirstOrNull()
             tx.deleteInvites(userId)
@@ -422,6 +422,8 @@ class UserDao(
         return db.transactionCoroutine { configuration ->
             val tx = configuration.dsl()
             if (tx.isLastAdmin(userId, isOidcEnabled)) return@transactionCoroutine DeleteUserResult.LAST_ADMIN
+            // Accounts of their household only lose it.
+            tx.deleteFrom(SESSION).where(isStartedBy(userId)).awaitFirstOrNull()
             // The profiles they manage, their sessions, permissions and invites reference them.
             val isDeleted = tx
                 .deleteFrom(USER)
