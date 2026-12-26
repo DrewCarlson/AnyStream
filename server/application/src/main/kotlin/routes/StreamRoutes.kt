@@ -54,13 +54,16 @@ import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import io.ktor.server.websocket.*
-import io.ktor.util.cio.readChannel
+import io.ktor.utils.io.writeFully
+import io.ktor.utils.io.writer
 import io.ktor.websocket.*
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonObject
@@ -72,6 +75,7 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import org.drewcarlson.ktor.permissions.withPermission
 import java.io.IOException
+import java.io.RandomAccessFile
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -99,6 +103,8 @@ private val ORIGINAL_CONTENT_TYPES = mapOf(
 
 internal val OriginalFile.contentType: ContentType get() = ORIGINAL_CONTENT_TYPES.getValue(container)
 
+private const val FILE_BUFFER_SIZE = 64 * 1024
+
 /** Reading [original] fails once [job] ends, also in the middle of a response. */
 internal class OriginalFileContent(
     private val original: OriginalFile,
@@ -114,9 +120,26 @@ internal class OriginalFileContent(
 
     override val contentLength = file.length()
 
-    override fun readFrom() = file.readChannel(coroutineContext = context)
+    override fun readFrom() = readFrom(0..<contentLength)
 
-    override fun readFrom(range: LongRange) = file.readChannel(range.first, range.last, context)
+    /** The reader of Ktor only ends with its job while it waits, which it never does for a fast player. */
+    override fun readFrom(range: LongRange) =
+        CoroutineScope(context)
+            .writer {
+                RandomAccessFile(file, "r").use { input ->
+                    input.seek(range.first)
+                    val buffer = ByteArray(FILE_BUFFER_SIZE)
+                    var left = range.last - range.first + 1
+                    while (left > 0) {
+                        ensureActive()
+                        val count = input.read(buffer, 0, minOf(left, FILE_BUFFER_SIZE.toLong()).toInt())
+                        if (count < 0) break
+                        channel.writeFully(buffer, 0, count)
+                        channel.flush()
+                        left -= count
+                    }
+                }
+            }.channel
 }
 
 /** Sends [original] until the [job] of its session ends. */
