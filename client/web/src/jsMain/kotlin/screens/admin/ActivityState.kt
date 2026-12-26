@@ -20,7 +20,9 @@ package anystream.screens.admin
 import androidx.compose.runtime.*
 import anystream.client.AnyStreamClient
 import anystream.client.util.CursorPage
+import anystream.client.util.activeScan
 import anystream.components.activity.rememberActivityPager
+import anystream.models.Permission
 import anystream.models.api.FolderListView
 import anystream.models.api.LibraryFoldersView
 import kotlinx.coroutines.CancellationException
@@ -34,7 +36,7 @@ class ActivityState {
     var loading by mutableStateOf(true)
     var failed by mutableStateOf(false)
     val foldersTotal: Int get() = foldersByLibrary.sumOf { it.folders.size }
-    val activeFolderCount: Int get() = foldersByLibrary.sumOf { lib -> lib.folders.count { it.activeOperation != null } }
+    val activeFolderCount: Int get() = foldersByLibrary.sumOf { lib -> lib.folders.count { it.activeScan != null } }
 
     suspend fun refresh(client: AnyStreamClient) {
         loading = true
@@ -70,4 +72,11 @@ fun rememberActivityState(client: AnyStreamClient): ActivityState {
         state.failed = page.failed
     }
     return state
+}
+
+/** Only those who configure the server see the details of a run, and can cancel a single one. */
+@Composable
+internal fun rememberSeesRuns(client: AnyStreamClient): Boolean {
+    val permissions by remember(client) { client.user.permissions }.collectAsState(client.user.userPermissions())
+    return Permission.check(Permission.ConfigureSystem, permissions.orEmpty())
 }

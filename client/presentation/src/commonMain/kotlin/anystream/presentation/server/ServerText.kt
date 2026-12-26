@@ -17,6 +17,7 @@
  */
 package anystream.presentation.server
 
+import anystream.client.util.activeScan
 import anystream.client.util.skippedFilesLabel
 import anystream.models.InviteCode
 import anystream.models.Library
@@ -62,7 +63,7 @@ internal fun Library.toServerLibrary(
     folders: LibraryFoldersView?,
     now: Instant,
 ): ServerLibrary {
-    val active = folders?.folders?.firstNotNullOfOrNull { it.activeOperation }
+    val scan = folders?.folders?.firstNotNullOfOrNull { it.activeScan }
     val skippedTypes = folders
         ?.folders
         .orEmpty()
@@ -76,11 +77,11 @@ internal fun Library.toServerLibrary(
         status = when {
             folders == null -> null
             folders.folders.isEmpty() -> "No folders"
-            active != null -> active.progressLabel
+            scan != null -> scan.progressLabel
             lastScan == null -> "Not scanned yet"
             else -> "Scanned ${lastScan.toTimeAgo(now)}"
         },
-        isScanning = active != null,
+        isScanning = scan != null,
         problemCount = folders?.folders?.sumOf { it.unmatchedCount + it.brokenCount } ?: 0,
         skippedFiles = skippedFilesLabel(skippedTypes),
     )
@@ -167,4 +168,4 @@ internal fun InviteCode.toServerInvite(
 
 private fun Long.toTimeAgo(now: Instant): String = Instant.fromEpochMilliseconds(this).toTimeAgo(now)
 
-private fun Instant.toTimeAgo(now: Instant): String = timeAgo(now - this).replaceFirstChar(Char::lowercase)
+internal fun Instant.toTimeAgo(now: Instant): String = timeAgo(now - this).replaceFirstChar(Char::lowercase)

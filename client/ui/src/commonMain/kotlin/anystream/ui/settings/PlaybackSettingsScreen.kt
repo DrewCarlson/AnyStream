@@ -19,6 +19,7 @@ package anystream.ui.settings
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
@@ -69,16 +70,21 @@ internal fun PlaybackSettingsScreen(
     }
 }
 
-/** A page with groups of settings. */
+/**
+ * A page with groups of settings.
+ *
+ * @param actions next to the title, see [ScreenHeader].
+ */
 @Composable
 internal fun SettingsScreen(
     title: String,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
+    actions: @Composable RowScope.() -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Column(modifier = modifier.fillMaxSize()) {
-        ScreenHeader(title = title, onBackClick = onBackClick, modifier = Modifier.listWidth())
+        ScreenHeader(title = title, onBackClick = onBackClick, modifier = Modifier.listWidth(), actions = actions)
         Column(
             modifier = Modifier
                 .fillMaxSize()

@@ -4,6 +4,8 @@
 settings. It requires the "Configure the server" permission, and only administrators can manage backups.
 [Webhooks](8-api-and-webhooks.md#webhooks) and [plugins](9-plugins.md) are in **Settings > Integrations**.
 
+To see what the server is working on, open **Settings > Activity**.
+
 ## Backups
 
 The server backs up its database once a day while it's running and keeps the last 7 backups. You can change both settings,
@@ -105,6 +107,22 @@ The [Docker image](installation/docker.md#health) uses this address.
 | Analyze music loudness    | When music is new or changed and no stream is transcoding.                                               |
 
 [Plugins](9-plugins.md) can add more tasks. After a failed backup, the server tries again after an hour.
+
+**Scan libraries** and **Refresh metadata** are shown as running while the server scans any library or refreshes metadata.
+
+### Pause Background Work
+
+You can pause the work that nobody is waiting for, until a certain time or until you resume it. The pause also continues
+after a restart. It covers preview thumbnails, detecting intros and credits, analyzing loudness, and
+[optimized versions](6-streaming.md#optimized-versions). The server finishes the files it's working on first. It still
+creates preview thumbnails you ask for, transcodes [downloads](6-streaming.md#transcoded-downloads), and scans libraries.
+
+### Files That Fail
+
+The server remembers for which files it couldn't create preview thumbnails, detect intros and credits, or analyze the
+loudness, and why. It doesn't try most of them again until they change, but you can have it try all of them once more.
+
+### Unused Files
 
 **Delete unused files** removes artwork, preview thumbnails, and extracted subtitles of titles that are no longer in the
 database, and MOBI books that were converted for reading but not opened for 30 days. It never touches your media files. If it finds an unusually large number of unused files, it leaves them alone until you

@@ -19,11 +19,13 @@ package anystream.ui.server
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Memory
+import androidx.compose.material.icons.rounded.MonitorHeart
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Settings
@@ -73,6 +75,8 @@ internal fun ServerScreen(
     when (model) {
         is ServerScreenModel.Overview -> ServerSettings("Server", model.feedback, onBackClick, modifier) { OverviewRows(model) }
 
+        is ServerScreenModel.Activity -> ActivityPage(model, onBackClick, modifier)
+
         is ServerScreenModel.Conversion -> ServerSettings(ServerPage.CONVERSION.title, model.feedback, onBackClick, modifier) {
             ConversionRows(model)
         }
@@ -108,18 +112,20 @@ private fun ServerPageBox(
 }
 
 @Composable
-private fun ServerSettings(
+internal fun ServerSettings(
     title: String,
     feedback: ServerFeedback,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
+    actions: @Composable RowScope.() -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    ServerPageBox(feedback, modifier) { SettingsScreen(title, onBackClick, content = content) }
+    ServerPageBox(feedback, modifier) { SettingsScreen(title, onBackClick, actions = actions, content = content) }
 }
 
 private val ServerPage.icon: ImageVector
     get() = when (this) {
+        ServerPage.ACTIVITY -> Icons.Rounded.MonitorHeart
         ServerPage.CONVERSION -> Icons.Rounded.Memory
         ServerPage.LIBRARIES -> Icons.Rounded.VideoLibrary
         ServerPage.STORAGE -> Icons.Rounded.Storage
@@ -140,6 +146,7 @@ private fun OverviewRows(model: ServerScreenModel.Overview) {
                 label = page.title,
                 onClick = { model.onPageClicked(page) },
                 icon = page.icon,
+                value = if (page == ServerPage.ACTIVITY) model.activity else null,
                 badge = if (page == ServerPage.PROBLEMS) model.openProblemCount.toBadge() else null,
                 isFirst = index == 0,
             )

@@ -123,9 +123,9 @@ class ServerScreenPresenterTest :
         test("pages need the permission that the server asks for") {
             ServerPage.allowed(setOf(Permission.ViewCollection)).shouldBeEmpty()
             ServerPage.allowed(setOf(Permission.ManageCollection)) shouldContainExactly
-                listOf(ServerPage.LIBRARIES, ServerPage.STORAGE, ServerPage.PROBLEMS)
+                listOf(ServerPage.ACTIVITY, ServerPage.LIBRARIES, ServerPage.STORAGE, ServerPage.PROBLEMS)
             ServerPage.allowed(setOf(Permission.ConfigureSystem)) shouldContainExactly
-                listOf(ServerPage.CONVERSION, ServerPage.TASKS, ServerPage.SETTINGS)
+                listOf(ServerPage.ACTIVITY, ServerPage.CONVERSION, ServerPage.TASKS, ServerPage.SETTINGS)
             ServerPage.allowed(setOf(Permission.Global)) shouldContainExactly ServerPage.entries
         }
 
@@ -161,11 +161,11 @@ class ServerScreenPresenterTest :
             server.requests.count { it.method == HttpMethod.Delete } shouldBe 2
         }
 
-        test("who only manages the libraries doesn't ask for what is played or scanned") {
+        test("who only manages the libraries doesn't ask for what is played or scanned, and sees them without a status") {
             val server = FakeServer()
             val presenter = server.presenter(Permission.ManageCollection)
             present(presenter, ServerScreenProps()) { models ->
-                val model = models.awaitModel<ServerScreenModel.Overview> { it.pages.size == 3 }
+                val model = models.awaitModel<ServerScreenModel.Overview> { it.pages.size == 4 }
                 model.playing.shouldBeNull()
             }
             present(presenter, ServerScreenProps(ServerPage.LIBRARIES)) { models ->
@@ -177,7 +177,7 @@ class ServerScreenPresenterTest :
                 model.scans.shouldBeNull()
             }
             val paths = server.requests.map { it.url.encodedPath }
-            paths.filter { it.startsWith("/api/admin") || it.startsWith("/api/activity") }.shouldBeEmpty()
+            paths.filter { it.startsWith("/api/admin") || it == OPERATIONS }.shouldBeEmpty()
         }
 
         test("the conversions are apart from other players, next to the hardware") {
@@ -226,9 +226,10 @@ class ServerScreenPresenterTest :
                 state: OperationStateView,
                 added: Int = 0,
                 failed: Int = 0,
+                kind: OperationKindView = OperationKindView.SCAN,
             ) = OperationSummaryView(
                 rootJobId = id,
-                kind = OperationKindView.SCAN,
+                kind = kind,
                 trigger = TriggerView.MANUAL,
                 libraryId = LibraryId("movies"),
                 libraryName = "Movies",
@@ -280,7 +281,8 @@ class ServerScreenPresenterTest :
                     ),
                 )
             val server = FakeServer()
-            server.bodies[FOLDERS] = { folders(active = null) }
+            // Only a scan changes the status of a library.
+            server.bodies[FOLDERS] = { folders(scan(4, OperationStateView.Running, kind = OperationKindView.REFRESH_METADATA)) }
             server.bodies[OPERATIONS] = {
                 val scans = listOf(scan(2, OperationStateView.Partial, added = 3, failed = 1), scan(1, OperationStateView.Failed))
                 json.encodeToString(OperationListView(scans))

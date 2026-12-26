@@ -46,7 +46,7 @@ private val PERIODS = listOf(7 to "Last 7 days", 30 to "Last 30 days", 90 to "La
 
 @Composable
 fun PlaybackStatisticsSection() {
-    SettingsSection("Activity and history", "See what people watch on this server.") { PlaybackStatistics() }
+    SettingsSection("Statistics", "See what people watch on this server.") { PlaybackStatistics() }
 }
 
 /** How much all users watch, only for administrators. */

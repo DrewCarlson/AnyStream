@@ -18,6 +18,7 @@
 package anystream.client
 
 import anystream.client.api.ActivityApiClient
+import anystream.client.api.ActivityStatus
 import anystream.client.api.AdminApiClient
 import anystream.client.api.AnyStreamApiCore
 import anystream.client.api.AudiobooksApiClient
@@ -123,7 +124,8 @@ class AnyStreamClient(
     val settings = SettingsApiClient(core = core)
     val scrobbling = ScrobblingApiClient(core = core)
     val activity = ActivityApiClient(core = core)
-    val activityStore = anystream.client.api.ActivityStore(core, notifications.notifications)
+    val activityStatus = ActivityStatus(core, notifications.notifications)
+    val activityStore = anystream.client.api.ActivityStore(core, notifications.notifications, activityStatus.snapshot)
 
     init {
         core.cache.follow(notifications.notifications)

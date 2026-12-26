@@ -94,6 +94,7 @@ import anystream.presentation.manage.MatchFinderModel
 import anystream.presentation.manage.MatchKind
 import anystream.presentation.manage.MatchOption
 import anystream.presentation.manage.isRequired
+import anystream.presentation.server.TitleFinderModel
 import anystream.ui.components.BottomSheet
 import anystream.ui.components.MenuAction
 import anystream.ui.components.MenuGroup
@@ -228,6 +229,8 @@ private fun EditFieldKeys(
     if (isLong && !LocalKeyFocus.current.isTelevision) content(Modifier, false) else TextFieldKeys(content)
 }
 
+private const val POSTER_RATIO = 2f / 3
+
 private val numbers = setOf(MediaField.YEAR, MediaField.DISC_NUMBER, MediaField.TRACK_NUMBER)
 
 @Composable
@@ -236,7 +239,7 @@ private fun MatchSheet(model: MatchFinderModel) {
         SearchField(model.kind.titleLabel, model.title, model.onTitleChange, model.onSearch, Modifier.takesFocus())
         model.kind.creatorLabel?.let { SearchField(it, model.creator, model.onCreatorChange, model.onSearch) }
         MenuRow("Search", Icons.Rounded.Search, model.onSearch, isEnabled = model.canSearch)
-        model.options?.forEach { MatchRow(it, model.kind, isEnabled = !model.isChoosing) }
+        model.options?.forEach { MatchRow(it, if (model.kind == MatchKind.BOOK) POSTER_RATIO else 1f, isEnabled = !model.isChoosing) }
         MenuRow(
             label = "Find automatically",
             icon = Icons.Rounded.AutoAwesome,
@@ -244,6 +247,16 @@ private fun MatchSheet(model: MatchFinderModel) {
             detail = "Undo what was chosen here",
             isEnabled = !model.isChoosing,
         )
+    }
+}
+
+/** For files that need attention. */
+@Composable
+internal fun TitleFinderSheet(model: TitleFinderModel) {
+    BottomSheet(model.onDismiss, header = { SheetHeader(model.heading, model.message ?: model.description, model.isBusy) }) {
+        SearchField("Name", model.query, model.onQueryChange, model.onSearch, Modifier.takesFocus())
+        MenuRow("Search", Icons.Rounded.Search, model.onSearch, isEnabled = model.canSearch)
+        model.options?.forEach { MatchRow(it, POSTER_RATIO, isEnabled = !model.isChoosing) }
     }
 }
 
@@ -276,7 +289,7 @@ private fun SearchField(
 @Composable
 private fun MatchRow(
     option: MatchOption,
-    kind: MatchKind,
+    pictureRatio: Float,
     isEnabled: Boolean,
 ) {
     Row(
@@ -289,7 +302,7 @@ private fun MatchRow(
         horizontalArrangement = Arrangement.spacedBy(Space.m),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Picture(option.pictureUrl, Modifier.width(48.dp).aspectRatio(if (kind == MatchKind.BOOK) 2f / 3 else 1f))
+        Picture(option.pictureUrl, Modifier.width(48.dp).aspectRatio(pictureRatio))
         Column(Modifier.weight(1f)) {
             Text(option.title, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
             if (option.detail.isNotEmpty()) {

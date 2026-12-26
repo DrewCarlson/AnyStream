@@ -17,6 +17,7 @@
  */
 package anystream.screens.settings
 
+import anystream.components.activity.ACTIVITY_PERMISSIONS
 import anystream.models.Permission
 
 /** A page of the settings. The search also finds it by its [topics]. */
@@ -104,6 +105,13 @@ val SETTINGS_GROUPS = listOf(
                 topics = listOf("Now playing", "CPU", "Memory", "Storage", "Network"),
             ),
             SettingsSectionDef(
+                key = "activity",
+                label = "Activity",
+                icon = "bi-activity",
+                permissions = ACTIVITY_PERMISSIONS,
+                topics = listOf("Running tasks", "Progress", "Files that need attention", "Pause background work"),
+            ),
+            SettingsSectionDef(
                 key = "library",
                 label = "Libraries",
                 icon = "bi-collection",
@@ -119,10 +127,10 @@ val SETTINGS_GROUPS = listOf(
             ),
             SettingsSectionDef(
                 key = "statistics",
-                label = "Activity and history",
+                label = "Statistics",
                 icon = "bi-bar-chart",
                 permissions = SERVER,
-                topics = listOf("Statistics", "Most watched"),
+                topics = listOf("Watch history of all users", "Most watched"),
             ),
             SettingsSectionDef(
                 key = "conversion",

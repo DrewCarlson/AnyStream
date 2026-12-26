@@ -11,33 +11,44 @@
   padding: 20px 22px 0;
   .as-library-heading-info { flex: 1; min-width: 0; }
   h3 { font-size: 19px; margin: 0 0 5px; }
-  span { color: var(--as-color-text-secondary); font-size: 12px; }
-  .as-library-heading-actions { display: flex; gap: 6px; }
+  .as-library-heading-info span { color: var(--as-color-text-secondary); font-size: 12px; overflow-wrap: anywhere; }
+  .as-library-heading-actions { display: flex; align-items: center; gap: 6px; }
 }
-.as-library-readiness { padding: 20px 22px; }
-.as-library-readiness-heading {
+.as-library-status { padding: 16px 22px 4px; }
+.as-library-status-title { font-size: 14px; font-weight: 500; }
+.as-library-status-details { color: var(--as-color-text-secondary); font-size: 13px; font-variant-numeric: tabular-nums; margin-top: 2px; overflow-wrap: anywhere; }
+.as-library-status-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.as-library-attention {
   display: flex;
-  justify-content: space-between;
-  gap: 10px;
   flex-wrap: wrap;
-  font-size: 13px;
-  color: var(--as-color-text-secondary);
+  align-items: center;
+  gap: 12px;
+  > .bi { color: #e2b767; font-size: 18px; }
+  .as-library-attention-text { flex: 1; min-width: 160px; }
 }
-.as-library-readiness-title { color: rgba(255, 255, 255, .9); font-weight: 600; }
-.as-library-readiness-bar {
-  display: flex;
-  height: 5px;
+.as-library-scan-bar {
+  position: relative;
+  height: 4px;
+  margin-top: 10px;
+  border-radius: 4px;
   background: var(--as-surface-hover);
-  border-radius: 5px;
   overflow: hidden;
-  margin: 12px 0 9px;
-  .ready { background: #75c9a3; }
-  .issues { background: #e2b767; }
-  > div { transition: width .2s; }
+  > div { height: 100%; background: var(--bs-primary); transform-origin: left; transition: transform .4s ease; }
+  &.indeterminate > div {
+    width: 40%;
+    background: linear-gradient(90deg, transparent, var(--bs-primary), transparent);
+    animation: as-library-scan 1.6s linear infinite;
+  }
 }
-.as-library-readiness-caption { color: var(--as-color-text-secondary); font-size: 12px; margin-top: 8px; }
+@keyframes as-library-scan {
+  from { transform: translateX(-100%); }
+  to { transform: translateX(250%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .as-library-scan-bar.indeterminate > div { width: 100%; animation: none; opacity: .5; }
+}
 .as-library-missing {
-  padding: 0 22px 20px;
+  padding: 14px 22px 0;
   button { font-size: 12px; padding: 7px 12px; min-height: 40px; }
 }
 .as-missing-files {
@@ -49,7 +60,7 @@
 .as-library-folder-list {
   display: grid;
   gap: 10px;
-  padding: 0 12px 12px;
+  padding: 18px 12px 12px;
   > p { padding: 0 10px; color: var(--as-color-text-secondary); font-size: 13px; }
 }
 .as-folder-status {
@@ -91,9 +102,10 @@ button.as-folder-status-name:hover { color: white; text-decoration: underline; }
 }
 @media (max-width: 600px) {
   .as-library-heading { padding: 16px 14px 0; gap: 10px; }
-  .as-library-readiness { padding: 16px 14px; }
-  .as-library-missing { padding: 0 14px 16px; }
-  .as-library-folder-list { padding: 0 8px 8px; }
+  .as-library-status { padding: 14px 14px 2px; }
+  .as-library-status-actions button, .as-library-attention button { min-height: 40px; }
+  .as-library-missing { padding: 12px 14px 0; }
+  .as-library-folder-list { padding: 14px 8px 8px; }
   .as-folder-status { padding: 14px; }
   .as-folder-status-heading { gap: 9px; }
   .as-folder-status-heading .as-scan-status { margin-left: 29px; }

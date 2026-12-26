@@ -393,6 +393,8 @@ The server creates the versions one at a time in the background, and pauses whil
 [download](#transcoded-downloads). In **Settings > Transcoding**, you can see the progress and cancel, delete, or retry
 versions. You can also choose the hours when the server works on them and how much space they can use. The default is
 100 GB. If the limit is reached or the disk is almost full, the server stops creating versions until you delete some.
+While background work is [paused](7-maintenance.md#pause-background-work), the server finishes the current version but
+doesn't start another one.
 
 The player uses an optimized version automatically if the original would have to be transcoded and the version works
 with the device, the chosen quality, and the user's limits. AnyStream always prefers the original if the device can play
@@ -504,7 +506,7 @@ counts toward the day you started it, in your device's time zone, and toward eac
 your history also disappear from your statistics. Only you can open this page.
 
 **Administrators can see what you watch.** Users with the **Configure the server** permission can see what's playing in
-**Settings > Dashboard**. In **Settings > Activity and history**, they can see how much and when each user watched, and
+**Settings > Dashboard**. In **Settings > Statistics**, they can see how much and when each user watched, and
 the most watched titles. Entries you remove from your history also disappear from these statistics, but older
 [backups](7-maintenance.md#backups) still contain them. Other users never see your history.
 
@@ -522,7 +524,8 @@ files at the same time. For a large existing library, this can still take days.
 - Each video is read once from start to finish, which matters on slow or remote storage.
 - The thumbnails of a movie need about 5 to 10 MB in the `previews` folder of the data path. They're deleted when the movie is
   removed from the library.
-- The server doesn't start a new video while it's transcoding a stream.
+- The server doesn't start a new video while it's transcoding a stream, background work is
+  [paused](7-maintenance.md#pause-background-work), or the disk is almost full.
 - Replaced files get new thumbnails. Failed files aren't tried again until they change or you choose **Create preview
   thumbnails** in the menu of the movie or episode in the web client.
 

@@ -110,6 +110,10 @@ internal class ServerActions(
     val feedback: ServerFeedback
         get() = ServerFeedback(message, onShown = { message = null })
 
+    fun tell(text: String) {
+        message = text
+    }
+
     /** @param action what to tell afterwards, or null when the page already shows it. */
     fun run(
         failure: String,

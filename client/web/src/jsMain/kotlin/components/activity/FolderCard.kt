@@ -18,6 +18,7 @@
 package anystream.components.activity
 
 import androidx.compose.runtime.Composable
+import anystream.client.util.activeScan
 import anystream.client.util.filesLabel
 import anystream.client.util.hasOwnProblem
 import anystream.client.util.label
@@ -26,25 +27,33 @@ import anystream.client.util.text
 import anystream.components.media.count
 import anystream.models.ProblemCode
 import anystream.models.api.FolderView
+import anystream.models.api.OperationKindView
 import anystream.models.api.OperationStateView
 import anystream.models.api.OperationSummaryView
 import anystream.util.relativeTimeAgo
 import org.jetbrains.compose.web.dom.*
 
+/**
+ * Only a scan or file matching changes the status of a folder.
+ *
+ * @param showsProgress Whether the progress isn't shown elsewhere, like for the whole library.
+ * @param onCancel Null for those who can't cancel a single run, like [onOpenTasks].
+ */
 @Composable
 fun FolderCard(
     folder: FolderView,
     onOpen: (() -> Unit)? = null,
     onRescan: () -> Unit,
-    onCancel: () -> Unit,
-    onOpenTasks: (OperationSummaryView) -> Unit = {},
-    onOpenProblem: (anystream.models.ProblemCode) -> Unit = {},
+    onCancel: (() -> Unit)?,
+    showsProgress: Boolean = true,
+    onOpenTasks: ((OperationSummaryView) -> Unit)? = null,
+    onOpenProblem: (ProblemCode) -> Unit = {},
 ) {
-    val active = folder.activeOperation
+    val active = folder.activeScan
     val scan = folder.latestScan
     val needsAttention = folder.brokenCount + folder.unmatchedCount
     val (status, tone, icon) = when {
-        active != null -> Triple(active.kind.label(), "active", "bi-arrow-repeat")
+        active != null -> Triple(active.statusText, "active", "bi-arrow-repeat")
         needsAttention > 0 -> Triple("Needs attention", "warning", "bi-exclamation-circle")
         scan?.state == OperationStateView.Failed -> Triple("Scan failed", "error", "bi-exclamation-circle")
         scan?.state == OperationStateView.Cancelled -> Triple("Scan canceled", "muted", "bi-dash-circle")
@@ -73,17 +82,19 @@ fun FolderCard(
                 Text(status)
             }
         }
-        Div({ classes("as-folder-status-metrics") }) {
-            Span { Text("${folder.readyCount} of ${folder.itemsCount} files ready") }
-            if (folder.unmatchedCount > 0) Span({ classes("tone-unmatched") }) { Text("${folder.unmatchedCount} unmatched") }
-            if (folder.brokenCount > 0) Span({ classes("tone-broken") }) { Text(count(folder.brokenCount, "error")) }
+        if (folder.itemsCount > 0) {
+            Div({ classes("as-folder-status-metrics") }) {
+                Span { Text("${folder.readyCount} of ${folder.itemsCount} files ready") }
+                if (folder.unmatchedCount > 0) Span({ classes("tone-unmatched") }) { Text("${folder.unmatchedCount} unmatched") }
+                if (folder.brokenCount > 0) Span({ classes("tone-broken") }) { Text(count(folder.brokenCount, "error")) }
+            }
         }
-        if (active != null) {
+        if (active != null && showsProgress) {
             Div({
                 classes("as-folder-status-progress")
                 attr("role", "status")
             }) { ActiveOperationDetail(active) }
-        } else {
+        } else if (active == null) {
             Div({ classes("as-folder-status-result") }) {
                 val result = buildList {
                     if (scan != null) {
@@ -121,17 +132,22 @@ fun FolderCard(
                 Text("${operation.kind.label()}: ${runProblem(operation.lastProblemCode, operation.lastError.orEmpty())}")
             }
         }
+        if (active != null && onOpenTasks == null && onCancel == null) return@Div
         Div({ classes("as-folder-status-actions") }) {
             if (active != null) {
-                Button({
-                    classes("as-btn-secondary")
-                    onClick { onOpenTasks(active) }
-                }) { Text("Run details") }
-                Button({
-                    classes("as-btn-secondary")
-                    attr("title", "Cancel")
-                    onClick { onCancel() }
-                }) { Text("Cancel") }
+                if (onOpenTasks != null) {
+                    Button({
+                        classes("as-btn-secondary")
+                        onClick { onOpenTasks(active) }
+                    }) { Text("Run details") }
+                }
+                if (onCancel != null) {
+                    Button({
+                        classes("as-btn-secondary")
+                        attr("title", "Cancel")
+                        onClick { onCancel() }
+                    }) { Text("Cancel") }
+                }
             } else {
                 Button({
                     classes("as-btn-secondary")
@@ -146,70 +162,15 @@ fun FolderCard(
     }
 }
 
-@Composable
-fun LibraryReadiness(folders: List<FolderView>) {
-    val total = folders.sumOf { it.itemsCount }
-    val ready = folders.sumOf { it.readyCount }
-    val issues = folders.sumOf { it.unmatchedCount + it.brokenCount }
-    val active = folders.count { it.activeOperation != null }
-    val checked = folders.count {
-        it.lastScanCompletedAt != null && it.latestScan?.state !in setOf(OperationStateView.Failed, OperationStateView.Cancelled)
+private val OperationSummaryView.statusText: String
+    get() = when {
+        completedAt != null && backgroundTasks > 0 -> "Updating artwork"
+        kind == OperationKindView.SCAN -> "Scanning"
+        else -> "Matching files"
     }
-    val failed = folders.count { it.latestScan?.hasOwnProblem == true }
-    val problems = folders
-        .flatMap { it.problemCounts.entries }
-        .filter { it.key.needsAttention }
-        .groupBy({ it.key }, { it.value })
-        .mapValues { it.value.sum() }
-    val cancelled = folders.count { it.latestScan?.state == OperationStateView.Cancelled }
-    val pending = (total - ready - issues).coerceAtLeast(0)
-    val waiting = minOf(pending, folders.sumOf { it.problemCounts[ProblemCode.WAITING_FOR_DETAILS] ?: 0 })
-    val title = when {
-        folders.isEmpty() -> "Add a folder to get started"
-        active > 0 -> "Processing $active of ${folders.size} folders"
-        issues > 0 -> filesNeedAttention(issues)
-        failed > 0 -> if (failed == 1) "1 folder needs a new scan" else "$failed folders need a new scan"
-        cancelled > 0 -> "Scan canceled · some folders still need checking"
-        checked < folders.size -> "Waiting for a scan"
-        waiting > 0 -> ProblemCode.WAITING_FOR_DETAILS.filesLabel(waiting)
-        pending > 0 -> if (pending == 1) "1 file is not ready" else "$pending files are not ready"
-        total == 0 -> "No media files found"
-        else -> "Library ready"
-    }
-    Div({ classes("as-library-readiness") }) {
-        Div({ classes("as-library-readiness-heading") }) {
-            Span({ classes("as-library-readiness-title") }) { Text(title) }
-            Span { Text("$ready of $total files ready") }
-        }
-        if (total > 0) {
-            Div({
-                classes("as-library-readiness-bar")
-                attr("aria-label", "$ready of $total files ready")
-            }) {
-                Div({
-                    classes("ready")
-                    attr("style", "width: ${ready * 100.0 / total}%")
-                })
-                Div({
-                    classes("issues")
-                    attr("style", "width: ${issues * 100.0 / total}%")
-                })
-            }
-        }
-        Div({ classes("as-library-readiness-caption") }) {
-            Text("$checked of ${folders.size} folders checked")
-            if (issues > 0) {
-                Span({
-                    attr("title", problems.entries.joinToString("\n") { (code, count) -> code.filesLabel(count) })
-                }) { Text(" · $issues ${if (issues == 1) "needs" else "need"} attention") }
-            }
-            if (pending > 0) Text(" · $pending not ready")
-        }
-    }
-}
 
 @Composable
-fun ActiveOperationDetail(op: OperationSummaryView) {
+private fun ActiveOperationDetail(op: OperationSummaryView) {
     Div({ classes("as-folder-card-op-line") }) { Text(progressText(op)) }
     if (op.discoveryComplete && op.filesTotal > 0 && op.backgroundTasks == 0) {
         val pct = (op.filesProcessed * 100.0 / op.filesTotal).coerceIn(0.0, 100.0)
@@ -222,18 +183,15 @@ fun ActiveOperationDetail(op: OperationSummaryView) {
     }
 }
 
-fun filesNeedAttention(count: Int): String = if (count == 1) "1 file needs attention" else "$count files need attention"
-
-fun progressText(op: OperationSummaryView): String =
+private fun progressText(op: OperationSummaryView): String =
     when {
-        !op.discoveryComplete -> "Checking folders…"
-        op.state != OperationStateView.Running && op.backgroundTasks > 0 -> "Files processed · Updating artwork"
+        !op.discoveryComplete -> "Finding files…"
         op.state != OperationStateView.Running -> "Files processed"
         op.filesTotal > 0 -> "${op.filesProcessed} of ${op.filesTotal} files processed"
         else -> op.kind.label() + "…"
     }
 
 private fun runProblem(
-    code: anystream.models.ProblemCode?,
+    code: ProblemCode?,
     message: String,
 ): String = code?.let { "${it.text().title}: $message" } ?: message

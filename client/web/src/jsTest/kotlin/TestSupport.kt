@@ -108,6 +108,9 @@ internal class FakeServer {
     val requests = mutableListOf<String>()
     var refused = emptySet<String>()
 
+    /** Paths that an older server doesn't know. */
+    var unknown = emptySet<String>()
+
     /** What changes answer by method and path, like [requests]. */
     val answers = mutableMapOf<String, String>()
 
@@ -120,6 +123,9 @@ internal class FakeServer {
 
     /** Answers the connection with other devices, older servers don't know it. */
     var onDevices: (suspend FakeSocket.() -> Unit)? = null
+
+    /** Sends what changes on the server. */
+    var onNotifications: (suspend FakeSocket.() -> Unit)? = null
     private val data = mutableMapOf<String, String>()
     private val dataStore = object : SessionDataStore {
         override fun read(key: String): String? = data[key]
@@ -152,6 +158,8 @@ internal class FakeServer {
                 if (onPlayback != null && path.startsWith("/api/ws/stream/")) return@MockEngine connect(onPlayback)
                 val onDevices = onDevices
                 if (onDevices != null && path == "/api/ws/devices") return@MockEngine connect(onDevices)
+                val onNotifications = onNotifications
+                if (onNotifications != null && path == "/api/ws/notifications") return@MockEngine connect(onNotifications)
                 if (request.method != HttpMethod.Get) {
                     changes += request.body.toByteArray().decodeToString()
                     beforeChange()
@@ -159,7 +167,11 @@ internal class FakeServer {
                 val body = if (request.method == HttpMethod.Get) bodies[path] else answer.takeIf { path !in refused }
                 respond(
                     content = body.orEmpty(),
-                    status = if (body == null) HttpStatusCode.InternalServerError else HttpStatusCode.OK,
+                    status = when {
+                        path in unknown -> HttpStatusCode.NotFound
+                        body == null -> HttpStatusCode.InternalServerError
+                        else -> HttpStatusCode.OK
+                    },
                     headers = headersOf("Content-Type", "application/json"),
                 )
             },

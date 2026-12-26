@@ -41,6 +41,7 @@ import anystream.components.activity.rememberActivityPager
 import anystream.components.media.count
 import anystream.components.submit
 import anystream.models.DirectoryId
+import anystream.models.LibraryId
 import anystream.models.MediaLinkId
 import anystream.models.ProblemCode
 import anystream.models.api.ItemDetailView
@@ -83,6 +84,9 @@ private val VERB_CATEGORIES = listOf(
 fun ItemsTab() {
     val link = remember { Url(window.location.href).parameters }
     val folder = remember { link["directoryId"]?.let(::DirectoryId) }
+    var libraryId by remember { mutableStateOf(link["libraryId"]?.let(::LibraryId)) }
+    val libraries by LocalAnyStreamClient.current.library.libraries
+        .collectAsState()
     var problem by remember { mutableStateOf(link["problem"]?.let { code -> ProblemCode.entries.firstOrNull { it.name == code } }) }
     var filter by remember { mutableStateOf("attention") }
     var isGrouped by remember { mutableStateOf(link["view"] != "files") }
@@ -100,8 +104,17 @@ fun ItemsTab() {
 
     H3({ classes("as-attention-title") }) { Text("Review library files") }
     P({ classes("as-items-verb-descr") }) { Text(problem?.text()?.explanation ?: active.descr) }
+    libraries.firstOrNull { it.id == libraryId }?.let { library ->
+        Div({ classes("as-activity-toolbar") }) {
+            Span { Text("Only files in ${library.name}") }
+            Button({
+                classes("as-btn-ghost")
+                onClick { libraryId = null }
+            }) { Text("Show all libraries") }
+        }
+    }
     if (filter == "attention") {
-        ProblemGroups(directoryId = folder, selected = problem, onSelect = { problem = it })
+        ProblemGroups(libraryId, folder, selected = problem, onSelect = { problem = it })
     }
     Div({ classes("as-activity-toolbar") }) {
         Div({ classes("as-items-verb-chips") }) {
@@ -125,9 +138,9 @@ fun ItemsTab() {
         }
     }
     if (filter == "attention" && isGrouped) {
-        ProblemFolders(folder, problem)
+        ProblemFolders(folder, problem, libraryId = libraryId)
     } else {
-        FileList(category, problem, folder)
+        FileList(category, problem, folder, libraryId = libraryId)
     }
 }
 
@@ -164,6 +177,7 @@ internal fun FileList(
     folder: DirectoryId?,
     from: String? = null,
     folderPath: String? = null,
+    libraryId: LibraryId? = null,
 ) {
     val client = LocalAnyStreamClient.current
     val router = Router.current
@@ -172,9 +186,12 @@ internal fun FileList(
         category,
         problem,
         folder,
-        itemFilter = { it.matches(category, problem, folderPath) },
+        libraryId,
+        libraryId = libraryId,
+        itemFilter = { (libraryId == null || it.libraryId == libraryId) && it.matches(category, problem, folderPath) },
     ) { cursor ->
         val page = client.activity.listItems(
+            libraryId = libraryId,
             verbState = category.takeIf { problem == null },
             problem = problem,
             directoryId = folder,

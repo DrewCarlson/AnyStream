@@ -888,86 +888,8 @@ video {
   }
 }
 
-.as-activity-progress {
-  height: 3px;
-  background: var(--as-surface-hover);
-  border-radius: 2px;
-  overflow: hidden;
-
-  > div {
-    height: 100%;
-    background: $primary;
-    border-radius: 2px;
-    transition: width .4s ease;
-
-    &.tone-done { background: #7cf2a0; }
-  }
-}
-
-.as-activity-progress-thin {
-  @extend .as-activity-progress;
-  height: 2px;
-}
-
-.as-activity-progress-shimmer {
-  height: 2px;
-  background: var(--as-surface-hover);
-  border-radius: 2px;
-  overflow: hidden;
-  position: relative;
-
-  > div {
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    width: 40%;
-    background: linear-gradient(90deg, transparent, $primary, transparent);
-    animation: as-shimmer-slide 1.4s linear infinite;
-  }
-}
-
-.as-activity-sidebar-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: var(--as-space-8);
-  color: var(--as-color-text-secondary);
-  font-size: var(--as-text-smallest);
-  font-weight: 600;
-}
-
-.as-activity-sidebar-view {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--as-space-4);
-  padding: 0;
-  border: 0;
-  background: none;
-  color: inherit;
-  font: inherit;
-  &:hover { color: var(--as-color-text); }
-  &:focus-visible { outline: 2px solid var(--as-color-focus); outline-offset: 2px; border-radius: 4px; }
-}
-
-.as-activity-sidebar-line {
-  padding: 8px 10px;
-  border-radius: var(--as-radius-small);
-  background: var(--as-surface);
-
-  &.clickable {
-    cursor: pointer;
-
-    &:hover { background: var(--as-surface-hover); }
-  }
-
-  border: 1px solid var(--bs-border-color);
-  cursor: pointer;
-  transition: background-color .12s ease;
-  &:hover { background: var(--as-surface); }
-}
-
 // ── Activity v2 components ──────────────────────────────────────────────
-// Folder cards, operation rows, sidebar lines, tasks drawer. Designed to
+// Folder cards, operation rows, tasks drawer. Designed to
 // drop in alongside the existing .as-activity-* classes; each is scoped
 // under a dedicated prefix.
 
@@ -1034,52 +956,6 @@ $tone-inflight:  #5ec8ff;
   border-radius: 3px;
   background: var(--as-surface-hover);
   color: var(--as-color-text-secondary);
-}
-
-// ── What the server does, in the side menu ───────────────────────
-.as-activity-sidebar-list {
-  max-height: 240px;
-  overflow-y: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.as-activity-sidebar-line-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 6px;
-}
-
-.as-activity-sidebar-spinner {
-  display: inline-flex;
-  color: $primary;
-  animation: as-spin 1.4s linear infinite;
-
-  i { font-size: 11px; }
-}
-
-.as-activity-sidebar-line-text {
-  flex: 1;
-  min-width: 0;
-}
-
-.as-activity-sidebar-line-title {
-  font-size: var(--as-text-smallest);
-  font-weight: 600;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.as-activity-sidebar-line-status {
-  font-size: var(--as-text-smallest);
-  color: var(--as-color-text-secondary);
-  margin-top: 1px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 // ── Tasks drawer ───────────────────────────────────────────────────────
@@ -1536,6 +1412,7 @@ $tone-inflight:  #5ec8ff;
 
 @import "library-status";
 @import "settings";
+@import "activity";
 
 @import "media-details";
 

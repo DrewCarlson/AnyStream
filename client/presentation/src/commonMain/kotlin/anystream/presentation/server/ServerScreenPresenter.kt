@@ -30,11 +30,14 @@ import anystream.client.AnyStreamClient
 import anystream.client.util.CommandAction
 import anystream.client.util.CursorPage
 import anystream.client.util.CursorPager
+import anystream.client.util.attentionText
 import anystream.client.util.commandFeedback
+import anystream.client.util.summary
 import anystream.models.InviteCode
 import anystream.models.Library
 import anystream.models.LibraryId
 import anystream.models.Permission
+import anystream.models.api.ActivityKind
 import anystream.models.api.LibraryFoldersView
 import anystream.models.api.ManagedUser
 import anystream.models.api.Notification
@@ -49,6 +52,7 @@ import anystream.routing.ServerPage
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.time.Clock
@@ -75,6 +79,7 @@ class ServerScreenPresenter(
         val actions = remember { ServerActions(scope) }
         return when (props.page) {
             null -> overview(props, actions)
+            ServerPage.ACTIVITY -> activity(client, props.lastLoaded, actions)
             ServerPage.CONVERSION -> conversion(props.lastLoaded, actions)
             ServerPage.LIBRARIES -> libraries(props.lastLoaded, actions)
             ServerPage.STORAGE -> storage(client, props.lastLoaded, actions)
@@ -95,6 +100,7 @@ class ServerScreenPresenter(
         val openProblemCount by client.problems.openCount.collectAsState()
         val hasProblems = ServerPage.PROBLEMS in pages
         LaunchedEffect(hasProblems) { if (hasProblems) client.problems.keepOpenCount() }
+        val activity by client.activityStatus.snapshot.collectAsState()
         val canSeePlayers = Permission.check(Permission.ConfigureSystem, permissions.orEmpty())
         return ServerScreenModel.Overview(
             playing = if (canSeePlayers) {
@@ -103,6 +109,7 @@ class ServerScreenPresenter(
                 null
             },
             pages = pages,
+            activity = activity?.run { summary() ?: attentionCount.takeIf { it > 0 }?.let(::attentionText) },
             openProblemCount = openProblemCount,
             feedback = actions.feedback,
             onPageClicked = props.onPageClicked,
@@ -177,7 +184,7 @@ class ServerScreenPresenter(
 
     private class LibrariesContent(
         val libraries: List<Library>,
-        /** Null without the permission to see them, like [scans]. */
+        /** Null when the server doesn't show them to the user, like [scans]. */
         val folders: Map<LibraryId, LibraryFoldersView>?,
         val scans: List<OperationSummaryView>?,
     )
@@ -186,12 +193,16 @@ class ServerScreenPresenter(
         val canSeeScans = client.user.hasPermission(Permission.ConfigureSystem)
         return LibrariesContent(
             libraries = client.library.getLibraries(),
-            folders = if (canSeeScans) {
+            folders = try {
                 client.activity
                     .listFolders()
                     .libraries
                     .associateBy { it.libraryId }
-            } else {
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                // Older servers only show them to those who configure the system.
+                if (canSeeScans) throw e
                 null
             },
             scans = if (canSeeScans) {
@@ -209,7 +220,16 @@ class ServerScreenPresenter(
     ): ServerScreenModel.Libraries {
         val scope = rememberCoroutineScope()
         val content = lastLoaded.rememberServerContent(::loadLibraries)
-        KeepUpToDate(client, content) { it is Notification.RunChanged }
+        KeepUpToDate(client, content) { notification ->
+            when (notification) {
+                is Notification.RunChanged -> true
+
+                // Who doesn't configure the system isn't told about runs.
+                is Notification.ActivityChanged -> notification.snapshot.tasks.any { it.kind == ActivityKind.SCAN }
+
+                else -> false
+            }
+        }
         val loaded = content.value
         val now = Clock.System.now()
         return ServerScreenModel.Libraries(

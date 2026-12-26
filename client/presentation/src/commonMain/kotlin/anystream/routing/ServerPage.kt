@@ -22,9 +22,10 @@ import anystream.models.Permission
 /** What administrators can do in the apps. The web client has everything else. */
 enum class ServerPage(
     val title: String,
-    /** Without it the server refuses what the page needs. */
-    val permission: Permission,
+    /** One of them is enough. Without any the server refuses what the page needs. */
+    vararg val permissions: Permission,
 ) {
+    ACTIVITY("Activity", Permission.ManageCollection, Permission.ConfigureSystem),
     CONVERSION("Transcoding", Permission.ConfigureSystem),
     LIBRARIES("Libraries", Permission.ManageCollection),
     STORAGE("Storage", Permission.ManageCollection),
@@ -35,6 +36,7 @@ enum class ServerPage(
     ;
 
     companion object {
-        fun allowed(permissions: Set<Permission>): List<ServerPage> = entries.filter { Permission.check(it.permission, permissions) }
+        fun allowed(permissions: Set<Permission>): List<ServerPage> =
+            entries.filter { page -> page.permissions.any { Permission.check(it, permissions) } }
     }
 }

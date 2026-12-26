@@ -22,7 +22,11 @@ import anystream.models.LibraryId
 import anystream.models.LifecycleState
 import anystream.models.MediaLinkId
 import anystream.models.ProblemCode
-import anystream.models.api.ActiveActivityView
+import anystream.models.api.ActivityFailure
+import anystream.models.api.ActivityHistoryPage
+import anystream.models.api.ActivityKind
+import anystream.models.api.ActivityPauseRequest
+import anystream.models.api.ActivitySnapshot
 import anystream.models.api.FolderListView
 import anystream.models.api.ItemDetailView
 import anystream.models.api.ItemListView
@@ -41,14 +45,39 @@ import anystream.models.api.ProblemRetryBody
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
 import io.ktor.client.request.post
+import io.ktor.client.request.put
 import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
+import io.ktor.http.encodeURLPathPart
 
 class ActivityApiClient(
     private val core: AnyStreamApiCore,
 ) {
-    suspend fun active(): ActiveActivityView = core.http.get("/api/activity/active").bodyOrThrow()
+    /** What the server works on, [ActivityStatus] has the current state of it. */
+    suspend fun now(): ActivitySnapshot = core.http.get("/api/activity/now").bodyOrThrow()
+
+    /** Finished work, the newest first. */
+    suspend fun history(before: Long? = null): ActivityHistoryPage =
+        core.http.get("/api/activity/history") { if (before != null) parameter("before", before) }.bodyOrThrow()
+
+    suspend fun cancelTask(id: String) = core.http.post("/api/activity/tasks/${id.encodeURLPathPart()}/cancel").orThrow()
+
+    /** Tries a waiting task right away. */
+    suspend fun retryTask(id: String) = core.http.post("/api/activity/tasks/${id.encodeURLPathPart()}/retry").orThrow()
+
+    /** Pauses work that isn't urgent, scans continue. */
+    suspend fun setPause(pause: ActivityPauseRequest) =
+        core.http
+            .put("/api/activity/pause") {
+                contentType(ContentType.Application.Json)
+                setBody(pause)
+            }.orThrow()
+
+    /** Files of which something couldn't be prepared. */
+    suspend fun failures(kind: ActivityKind): List<ActivityFailure> = core.http.get("/api/activity/failures/${kind.name}").bodyOrThrow()
+
+    suspend fun retryFailures(kind: ActivityKind) = core.http.post("/api/activity/failures/${kind.name}/retry").orThrow()
 
     suspend fun retryItem(id: MediaLinkId): anystream.commands.CommandAcceptance =
         core.http.post("/api/activity/items/${id.value}/retry").bodyOrThrow()

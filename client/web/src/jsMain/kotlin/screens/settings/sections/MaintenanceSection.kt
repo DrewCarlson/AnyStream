@@ -24,8 +24,10 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import anystream.LocalAnyStreamClient
+import anystream.components.CardLink
 import anystream.components.LocalToaster
 import anystream.components.ToastLevel
+import anystream.components.activity.ACTIVITY_PAGE
 import anystream.components.activity.BiIcon
 import anystream.components.activity.Disclosure
 import anystream.models.Permission
@@ -166,7 +168,14 @@ private fun TaskRow(
         problem = task.problem?.let { "Last run failed: $it" },
         label = { if (task.isRunning) Span({ classes("badge", "text-bg-primary", "ms-2") }) { Text("Running") } },
     ) {
-        if (task.canStart) SettingsButton("Run now", "Run now: ${task.name}", isEnabled = !task.isRunning, onClick = onStart)
+        if (task.isRunning) {
+            CardLink(ACTIVITY_PAGE, {
+                classes("as-btn-secondary", "flex-shrink-0")
+                attr("aria-label", "Show progress: ${task.name}")
+            }) { Text("Show progress") }
+        } else if (task.canStart) {
+            SettingsButton("Run now", "Run now: ${task.name}", onClick = onStart)
+        }
     }
 }
 

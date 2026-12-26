@@ -49,7 +49,11 @@ fun RouteBuilder.ActivityRoutes() {
     val state = rememberActivityState(client)
     var drawerOp by remember { mutableStateOf<OperationSummaryView?>(null) }
     val path by router.getPath("/")
-    LaunchedEffect(path) {
+    val seesRuns = rememberSeesRuns(client)
+    val openRun: (OperationSummaryView) -> Unit = { drawerOp = it }
+    val onOpenTasks = openRun.takeIf { seesRuns }
+    LaunchedEffect(path, seesRuns) {
+        if (!seesRuns) return@LaunchedEffect
         val run = Url(window.location.href).parameters["run"]?.toLongOrNull() ?: return@LaunchedEffect
         drawerOp = runCatching { client.activity.operationDetail(run).summary }.getOrNull()
     }
@@ -59,21 +63,21 @@ fun RouteBuilder.ActivityRoutes() {
             FolderDrillIn(
                 directoryId = DirectoryId(directoryId),
                 state = state,
-                onOpenTasks = { drawerOp = it },
+                onOpenTasks = onOpenTasks,
             )
         }
-        noMatch { ActivityHome("activity", state) { drawerOp = it } }
+        noMatch { ActivityHome("activity", state, onOpenTasks) }
     }
     route("problems") {
         string { directoryId -> ProblemFolderScreen(DirectoryId(directoryId)) }
-        noMatch { ActivityHome("items", state) { drawerOp = it } }
+        noMatch { ActivityHome("items", state, onOpenTasks) }
     }
     route("items") {
         string { mediaLinkId -> ItemDrillIn(MediaLinkId(mediaLinkId), remember(mediaLinkId) { folderPageOf(window.location.href) }) }
-        noMatch { ActivityHome("items", state) { drawerOp = it } }
+        noMatch { ActivityHome("items", state, onOpenTasks) }
     }
-    route("storage") { ActivityHome("storage", state) { drawerOp = it } }
-    noMatch { ActivityHome("activity", state) { drawerOp = it } }
+    route("storage") { ActivityHome("storage", state, onOpenTasks) }
+    noMatch { ActivityHome("activity", state, onOpenTasks) }
 
     drawerOp?.let { op ->
         RunDrawer(
@@ -91,20 +95,21 @@ fun RouteBuilder.ActivityRoutes() {
 private fun ActivityHome(
     activeTab: String,
     state: ActivityState,
-    onOpenTasks: (OperationSummaryView) -> Unit,
+    onOpenTasks: ((OperationSummaryView) -> Unit)?,
 ) {
     val router = Router.current
     val activeFolders = state.activeFolderCount
     val client = LocalAnyStreamClient.current
     val permissions by remember { client.user.permissions }.collectAsState(client.user.userPermissions())
     val canManage = Permission.check(Permission.ManageCollection, permissions.orEmpty())
+    val activity by client.activityStatus.snapshot.collectAsState()
 
     H2({ classes("as-screen-title") }) { Text("Libraries") }
     Div({ classes("as-activity-tabs") }) {
         ActivityTab("activity", "Overview", activeFolders.takeIf { it > 0 }, activeTab, accent = activeFolders > 0) {
             router.navigate("/settings/library/folders")
         }
-        ActivityTab("items", "Needs attention", null, activeTab) {
+        ActivityTab("items", "Needs attention", activity?.attentionCount?.takeIf { it > 0 }, activeTab) {
             router.navigate("/settings/library/items")
         }
         if (canManage) {

@@ -72,13 +72,14 @@ class SettingsScreenTest {
     @Test
     fun whoManagesLibrariesSeesTheirSections() =
         check(Permission.ManageCollection) {
-            assertEquals(listOf("library", "conversion"), addresses.drop(6))
+            assertEquals(listOf("activity", "library", "conversion"), addresses.drop(6))
         }
 
     @Test
     fun theSearchFindsWhatIsOnAPage() =
         check(Permission.Global) {
-            assertEquals(14, addresses.size)
+            assertEquals(15, addresses.size)
+            assertEquals(listOf("server", "activity", "library"), addresses.drop(6).take(3))
             val search = root.querySelector("nav input") as HTMLInputElement
             search.value = "webhook"
             search.dispatchEvent(Event("input", js("({ bubbles: true })")))

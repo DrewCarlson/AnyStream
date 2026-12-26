@@ -35,6 +35,10 @@ import anystream.models.PlaybackSessionId
 import anystream.models.ServerValidation
 import anystream.models.TagId
 import anystream.models.UserListId
+import anystream.models.api.ActivityKind
+import anystream.models.api.ActivitySnapshot
+import anystream.models.api.ActivityState
+import anystream.models.api.ActivityTask
 import anystream.models.api.Audiobook
 import anystream.models.api.AudiobookChapter
 import anystream.models.api.AudiobookPart
@@ -102,8 +106,11 @@ import anystream.presentation.problem.ProblemReportsScreenModel
 import anystream.presentation.profile.ProfileScreenModel
 import anystream.presentation.search.BrowsedLibrary
 import anystream.presentation.search.SearchScreenModel
+import anystream.presentation.server.AttentionAction
+import anystream.presentation.server.AttentionGroup
 import anystream.presentation.server.PlayingModel
 import anystream.presentation.server.PlayingSession
+import anystream.presentation.server.RecentActivity
 import anystream.presentation.server.ServerInvite
 import anystream.presentation.server.ServerLibrary
 import anystream.presentation.server.ServerScreenModel
@@ -264,6 +271,20 @@ private val screens = mapOf<String, @Composable () -> Unit>(
             progress = .5f,
         )
         ServerScreen(ServerScreenModel.Overview(PlayingModel(listOf(session)), ServerPage.entries, openProblemCount = 2), {}, {})
+    },
+    "server activity" to {
+        val task = ActivityTask("previews", ActivityKind.PREVIEWS, ActivityState.RUNNING, done = 1, total = 5, startedAt = epoch)
+        val group = AttentionGroup("a", "Show", listOf("2 files not matched"), AttentionAction.CHOOSE_TITLE, "Choose show")
+        ServerScreen(
+            ServerScreenModel.Activity(
+                snapshot = ActivitySnapshot(revision = 1, tasks = listOf(task), attentionCount = 2, isPaused = true),
+                attention = listOf(group),
+                recent = listOf(RecentActivity(1, "Scanned Movies", "12 added", onShowFailures = {})),
+                canPause = true,
+            ),
+            {},
+            {},
+        )
     },
     "server libraries" to {
         ServerScreen(ServerScreenModel.Libraries(listOf(ServerLibrary(LibraryId("movies"), "Movies")), scans = emptyList()), {}, {})

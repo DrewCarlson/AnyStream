@@ -297,6 +297,20 @@ Place subtitle files next to their video and give them the same name. Add a lang
       /../Movies/Primer (2004)/Primer (2004).en.srt
       /../Movies/Primer (2004)/Primer (2004).es.srt
 
+## Adding Folders and Scanning
+
+Choose **Add a folder** for a library in **Settings > Libraries** in the web client. The library shows the progress of its first
+scan in place: first how many files were found, then how many were added. You can open it as soon as the first titles are
+ready. At the end you see how many files were added and how many need attention. Preview thumbnails and other extras follow in
+the background, and you can play everything in the meantime.
+
+**Scan** looks for changes in all folders of a library, and **Scan folder** in a single one. You can cancel a scan at
+any time and scan again later to add the remaining files. Refreshing the metadata of a title doesn't change the status of its
+library.
+
+Users with the permission to manage libraries can add folders, scan, and fix files that need attention. Only administrators
+of the server can open the details of a scan or cancel the scan of a single folder.
+
 ## Deleted, Moved, and Replaced Files
 
 AnyStream watches your library folders. It also scans them once a day to find changes it couldn't detect, for example on network
@@ -705,10 +719,10 @@ link" disable the old link.
 
 ## Files That Need Attention
 
-The server can't always tell what a file is, or whether it found the right title. Administrators can find these files under
-**Settings > Libraries > Needs attention** in the web client. They're listed by show, or by the folder directly below your
-library folder, with the most files first. You'll see the show they were matched with, how many files have which problem,
-and the seasons they're in. Select a problem at the top to see only the folders with it.
+The server can't always tell what a file is, or whether it found the right title. Users with the permission to manage libraries
+can find these files under **Settings > Libraries > Needs attention** in the web client. **Review** next to a library shows only
+its files. They're listed by show, or by the folder directly below your library folder, with the most files first. You'll see
+the show they were matched with, how many files have which problem, and the seasons they're in. Select a problem at the top to see only the folders with it.
 
 Open a folder to see its seasons and files. You can fix all files of the folder or a single season at once:
 

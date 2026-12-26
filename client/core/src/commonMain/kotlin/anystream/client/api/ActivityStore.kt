@@ -19,8 +19,12 @@ package anystream.client.api
 
 import anystream.client.util.CursorPage
 import anystream.client.util.CursorPager
+import anystream.client.util.changesFolder
 import anystream.models.LibraryId
-import anystream.models.api.ActiveActivityView
+import anystream.models.Permission
+import anystream.models.api.ActivityKind
+import anystream.models.api.ActivitySnapshot
+import anystream.models.api.ActivityState
 import anystream.models.api.FolderListView
 import anystream.models.api.FolderView
 import anystream.models.api.ItemDetailView
@@ -33,14 +37,22 @@ import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 class ActivityStore(
     private val core: AnyStreamApiCore,
     notifications: Flow<Notification>,
+    private val activity: StateFlow<ActivitySnapshot?> = MutableStateFlow(null),
 ) {
     private class Entry(
         val pager: CursorPager<*, *>,
@@ -57,6 +69,10 @@ class ActivityStore(
     // Libraries whose summaries are stale; file lists there only refresh when a file enters them.
     private val staleSummaries = mutableSetOf<LibraryId?>()
     private val staleEntries = mutableSetOf<Entry>()
+
+    // The overview of all folders is expensive, and the activity shows the progress of a scan.
+    private val staleOverviews = mutableSetOf<LibraryId?>()
+    private var overviewLoadedAt: TimeMark? = null
     private val wakeup = Channel<Unit>(Channel.CONFLATED)
 
     /** Of the user whose lists are shown. */
@@ -75,10 +91,6 @@ class ActivityStore(
                         itemChanged(notification.item)
                     }
 
-                    is Notification.PreviewsChanged -> {
-                        patch { (it as? ActiveActivityView)?.copy(previews = notification.previews) ?: it }
-                    }
-
                     is Notification.MediaChanged -> {
                         markStale(notification.libraryId)
                     }
@@ -91,22 +103,33 @@ class ActivityStore(
                 }
             }
         }
+        core.scope.launch { followScans() }
         core.scope.launch {
             for (signal in wakeup) {
                 delay(STALE_REFRESH_MS)
                 val pagers = mutex.withLock {
+                    val overviews = takeStaleOverviews()
+
                     fun Set<LibraryId?>.covers(entry: Entry) =
                         isNotEmpty() && (entry.libraryId == null || null in this || entry.libraryId in this)
                     entries.values
                         .filter { entry ->
-                            entry.subscribers > 0 &&
+                            when {
+                                entry.subscribers == 0 -> {
+                                    false
+                                }
+
                                 entry.pager.state.value.items
-                                    .firstOrNull() !is ActiveActivityView &&
-                                (
+                                    .firstOrNull() is FolderListView -> {
+                                    overviews.covers(entry)
+                                }
+
+                                else -> {
                                     entry in staleEntries ||
                                         stale.covers(entry) ||
                                         (entry.itemFilter == null && staleSummaries.covers(entry))
-                                )
+                                }
+                            }
                         }.map { it.pager }
                         .also {
                             stale.clear()
@@ -128,8 +151,38 @@ class ActivityStore(
     }
 
     private suspend fun markStale(libraryId: LibraryId?) {
-        mutex.withLock { stale.add(libraryId) }
+        mutex.withLock {
+            stale.add(libraryId)
+            staleOverviews.add(libraryId)
+        }
         wakeup.trySend(Unit)
+    }
+
+    /** Folders appear when their first scan starts, and those who only manage libraries aren't told about single files. */
+    private suspend fun followScans() {
+        var scanned = emptySet<LibraryId>()
+        var problems: Pair<Int, Instant?>? = null
+        activity.filterNotNull().collect { snapshot ->
+            val scanning = snapshot.scannedLibraries()
+            if ((scanning - scanned).isNotEmpty()) mutex.withLock { overviewLoadedAt = null }
+            ((scanning - scanned) + (scanned - scanning)).forEach { markStale(it) }
+            scanned = scanning
+
+            val found = snapshot.attentionCount to snapshot.attentionAt
+            val isTold = Permission.check(Permission.ConfigureSystem, core.sessionManager.fetchPermissions().orEmpty())
+            if (problems != null && problems != found && !isTold) markStale(null)
+            problems = found
+        }
+    }
+
+    /** Leaves out libraries that are being scanned, except from time to time. Requires [mutex]. */
+    private fun takeStaleOverviews(): Set<LibraryId?> {
+        val isDue = overviewLoadedAt?.let { it.elapsedNow() >= OVERVIEW_REFRESH } ?: true
+        val scanning = if (isDue) emptySet() else activity.value?.scannedLibraries().orEmpty()
+        val due = staleOverviews.filterTo(mutableSetOf<LibraryId?>()) { if (it == null) scanning.isEmpty() else it !in scanning }
+        staleOverviews.removeAll(due)
+        if (due.isNotEmpty()) overviewLoadedAt = TimeSource.Monotonic.markNow()
+        return due
     }
 
     private suspend fun itemChanged(file: ItemSummaryView) {
@@ -149,6 +202,7 @@ class ActivityStore(
         mutex.withLock {
             staleEntries += entered
             staleSummaries += file.libraryId
+            staleOverviews += file.libraryId
         }
         wakeup.trySend(Unit)
     }
@@ -203,8 +257,12 @@ class ActivityStore(
 
     private companion object {
         const val STALE_REFRESH_MS = 2_000L
+        val OVERVIEW_REFRESH = 30.seconds
     }
 }
+
+private fun ActivitySnapshot.scannedLibraries(): Set<LibraryId> =
+    tasks.filter { it.kind == ActivityKind.SCAN && it.state != ActivityState.DONE }.mapNotNullTo(mutableSetOf()) { it.libraryId }
 
 internal fun patchRun(
     item: Any?,
@@ -213,12 +271,6 @@ internal fun patchRun(
     when (item) {
         is OperationSummaryView -> {
             if (item.rootJobId == run.rootJobId) run else item
-        }
-
-        is ActiveActivityView -> {
-            val others = item.operations.filterNot { it.rootJobId == run.rootJobId }
-            val operations = if (run.diagnosticsAvailable) (others + run).sortedByDescending { it.startedAt } else others
-            item.copy(operations = operations)
         }
 
         is FolderListView -> {
@@ -247,7 +299,7 @@ private fun patchFolder(
     val latest = folder.latestScan
     return folder.copy(
         activeOperation = when {
-            active -> run
+            active && run.changesFolder -> run
             folder.activeOperation?.rootJobId == run.rootJobId -> null
             else -> folder.activeOperation
         },

@@ -20,6 +20,7 @@ package anystream.screens.settings.library
 import androidx.compose.runtime.*
 import anystream.LocalAnyStreamClient
 import anystream.client.util.CommandAction
+import anystream.client.util.activeScan
 import anystream.commands.CommandAcceptance
 import anystream.components.EmptyState
 import anystream.components.ErrorState
@@ -27,15 +28,20 @@ import anystream.components.IconButton
 import anystream.components.LocalToaster
 import anystream.components.ToastAction
 import anystream.components.ToastLevel
+import anystream.components.activity.FolderCard
 import anystream.components.show
 import anystream.components.submit
 import anystream.models.Library
+import anystream.models.api.ActivityKind
+import anystream.models.api.FolderView
+import anystream.models.api.OperationSummaryView
+import anystream.util.relativeTimeAgo
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.web.dom.*
 
 @Composable
-fun LibrariesScreen(onOpenTasks: (anystream.models.api.OperationSummaryView) -> Unit = {}) {
+fun LibrariesScreen(onOpenTasks: ((OperationSummaryView) -> Unit)? = null) {
     val client = LocalAnyStreamClient.current
     val toaster = LocalToaster.current
     val scope = rememberCoroutineScope()
@@ -47,9 +53,10 @@ fun LibrariesScreen(onOpenTasks: (anystream.models.api.OperationSummaryView) -> 
     var refreshToken by remember { mutableStateOf(0) }
     LaunchedEffect(refreshToken, libraries.size) { client.activityStore.invalidate() }
 
+    val snapshot by client.activityStatus.snapshot.collectAsState()
     var editing by remember { mutableStateOf<Library?>(null) }
 
-    if (activity.loading && activity.foldersByLibrary.isEmpty()) {
+    if (!activity.failed && activity.foldersByLibrary.isEmpty() && (activity.loading || libraries.isNotEmpty())) {
         Div({
             classes("as-item-loading")
             attr("role", "status")
@@ -103,10 +110,16 @@ fun LibrariesScreen(onOpenTasks: (anystream.models.api.OperationSummaryView) -> 
         Div({ classes("d-flex", "flex-column", "gap-3") }) {
             libraries.forEach { library ->
                 Div({ classes("as-library-entry") }) {
-                    val summary = stats.perLibrary[library.id.value] ?: LibrarySummary()
-                    LibraryCard(
+                    val folders = activity.foldersByLibrary
+                        .firstOrNull { it.libraryId == library.id }
+                        ?.folders
+                        .orEmpty()
+                    val scan = libraryScan(library.id, folders, snapshot)
+                    val isScanning = scan != null && !scan.isDone
+                    LibraryHeading(
                         library = library,
-                        folderCount = summary.folderCount,
+                        folders = folders,
+                        isScanning = isScanning,
                         onRescan = {
                             scope.launch {
                                 try {
@@ -126,18 +139,14 @@ fun LibrariesScreen(onOpenTasks: (anystream.models.api.OperationSummaryView) -> 
                         },
                         onEdit = { editing = library },
                     )
-                    val folders = activity.foldersByLibrary
-                        .firstOrNull { it.libraryId == library.id }
-                        ?.folders
-                        .orEmpty()
-                    anystream.components.activity.LibraryReadiness(folders)
+                    LibraryStatus(library, folders, snapshot)
                     MissingFiles(
                         library = library,
                         refreshKey = folders.map { it.lastScanCompletedAt },
                         onRemoved = { refreshToken += 1 },
                     )
                     Div({ classes("as-library-folder-list") }) {
-                        if (folders.isEmpty()) {
+                        if (folders.isEmpty() && scan == null) {
                             Div({ classes("as-library-no-folders") }) {
                                 P({ classes("as-setting-hint") }) { Text("Add a folder from your server to fill this library.") }
                                 Button({
@@ -147,8 +156,13 @@ fun LibrariesScreen(onOpenTasks: (anystream.models.api.OperationSummaryView) -> 
                             }
                         }
                         folders.forEach { folder ->
-                            anystream.components.activity.FolderCard(
+                            // The library already shows the scan of its only folder, but not what follows, like artwork,
+                            // and not that it waits for metadata.
+                            val isShownAbove = isScanning && folders.size == 1 &&
+                                snapshot?.tasks.orEmpty().any { it.kind == ActivityKind.SCAN && it.libraryId == library.id }
+                            FolderCard(
                                 folder,
+                                showsProgress = onOpenTasks != null && !isShownAbove,
                                 onOpenTasks = onOpenTasks,
                                 onOpen = { router.navigate("/settings/library/folders/${folder.directoryId.value}") },
                                 onOpenProblem = { code ->
@@ -166,7 +180,7 @@ fun LibrariesScreen(onOpenTasks: (anystream.models.api.OperationSummaryView) -> 
                                 },
                                 onCancel = {
                                     scope.launch {
-                                        folder.activeOperation?.let { operation ->
+                                        folder.activeScan?.let { operation ->
                                             try {
                                                 client.activity.cancelOperation(operation.rootJobId)
                                                 toaster.show("Canceling…", ToastLevel.Info, folder.path)
@@ -182,7 +196,8 @@ fun LibrariesScreen(onOpenTasks: (anystream.models.api.OperationSummaryView) -> 
                                             }
                                         }
                                     }
-                                },
+                                    Unit
+                                }.takeIf { onOpenTasks != null && !isShownAbove },
                             )
                         }
                     }
@@ -231,9 +246,10 @@ private fun LibrariesHeader(
 }
 
 @Composable
-private fun LibraryCard(
+private fun LibraryHeading(
     library: Library,
-    folderCount: Int,
+    folders: List<FolderView>,
+    isScanning: Boolean,
     onRescan: () -> Unit,
     onEdit: () -> Unit,
 ) {
@@ -241,13 +257,30 @@ private fun LibraryCard(
         LibraryTypeBadge(library.mediaKind, size = 44)
         Div({ classes("as-library-heading-info") }) {
             H3 { Text(library.name) }
-            Span { Text("${libraryTypeOf(library.mediaKind).label} · $folderCount folder${if (folderCount == 1) "" else "s"}") }
+            Span { Text(folders.summary() ?: libraryTypeOf(library.mediaKind).label) }
         }
         Div({ classes("as-library-heading-actions") }) {
-            IconButton("bi-arrow-clockwise", "Scan ${library.name}") { onRescan() }
+            if (folders.isNotEmpty() && !isScanning) {
+                Button({
+                    classes("as-btn-secondary")
+                    attr("aria-label", "Scan ${library.name}")
+                    onClick { onRescan() }
+                }) { Text("Scan") }
+            }
             IconButton("bi-folder-plus", "Manage folders in ${library.name}") { onEdit() }
         }
     }
+}
+
+/** Like "8,245 files · Checked 2 hours ago", or the path as long as nothing was found. */
+private fun List<FolderView>.summary(): String? {
+    if (isEmpty()) return null
+    if (neverScanned) return singleOrNull()?.path ?: "$size folders"
+    val checkedAt = if (all { it.lastScanCompletedAt != null }) minOf { it.lastScanCompletedAt!! } else null
+    return listOfNotNull(
+        fileCount(sumOf { it.itemsCount }),
+        checkedAt?.let { "Checked ${relativeTimeAgo(it)}" },
+    ).joinToString(" · ")
 }
 
 private data class LibrarySummary(
@@ -261,11 +294,3 @@ private data class LibrariesOverview(
     val totalUnknown: Int,
     val perLibrary: Map<String, LibrarySummary>,
 )
-
-private fun formatCount(count: Int): String =
-    count
-        .toString()
-        .reversed()
-        .chunked(3)
-        .joinToString(",")
-        .reversed()

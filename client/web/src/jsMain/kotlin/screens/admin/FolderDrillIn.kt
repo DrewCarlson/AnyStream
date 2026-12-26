@@ -25,6 +25,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import anystream.LocalAnyStreamClient
 import anystream.client.util.CommandAction
+import anystream.client.util.activeScan
 import anystream.components.EmptyState
 import anystream.components.ErrorState
 import anystream.components.LocalToaster
@@ -48,7 +49,7 @@ import org.jetbrains.compose.web.dom.Text
 fun FolderDrillIn(
     directoryId: DirectoryId,
     state: ActivityState,
-    onOpenTasks: (OperationSummaryView) -> Unit,
+    onOpenTasks: ((OperationSummaryView) -> Unit)?,
 ) {
     val router = Router.current
     val client = LocalAnyStreamClient.current
@@ -94,6 +95,20 @@ fun FolderDrillIn(
         Span({ classes("as-folder-drill-sep") }) { Text("·") }
         Span({ classes("as-folder-drill-path") }) { Text("Folder status") }
     }
+    val cancel = {
+        scope.launch {
+            try {
+                folder.activeScan?.let { client.activity.cancelOperation(it.rootJobId) }
+                toaster.show("Canceling…", ToastLevel.Info, folder.path)
+                client.activityStore.invalidate()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                toaster.show("Couldn't cancel", ToastLevel.Error, "Check the folder status and try again.")
+            }
+        }
+        Unit
+    }
     anystream.components.activity.FolderCard(
         folder,
         onOpenTasks = onOpenTasks,
@@ -104,19 +119,8 @@ fun FolderDrillIn(
                 client.activityStore.invalidate()
             }
         },
-        onCancel = {
-            scope.launch {
-                try {
-                    folder.activeOperation?.let { client.activity.cancelOperation(it.rootJobId) }
-                    toaster.show("Canceling…", ToastLevel.Info, folder.path)
-                    client.activityStore.invalidate()
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    toaster.show("Couldn't cancel", ToastLevel.Error, "Check the folder status and try again.")
-                }
-            }
-        },
+        onCancel = cancel.takeIf { onOpenTasks != null },
+        showsProgress = onOpenTasks != null,
     )
 
     SectionTitle("Needs attention")

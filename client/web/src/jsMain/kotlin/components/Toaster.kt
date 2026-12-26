@@ -23,6 +23,7 @@ import anystream.client.util.CommandFeedback
 import anystream.client.util.FeedbackLevel
 import anystream.client.util.commandFeedback
 import anystream.commands.CommandAcceptance
+import anystream.components.activity.ACTIVITY_PAGE
 import anystream.components.activity.BiIcon
 import app.softwork.routingcompose.Router
 import kotlinx.coroutines.delay
@@ -79,14 +80,14 @@ fun Toaster.show(
     acceptance: CommandAcceptance,
     action: CommandAction,
     subject: String? = null,
-    link: ToastAction = ToastAction("View library status", "/settings/library"),
+    link: ToastAction = ToastAction("View activity", ACTIVITY_PAGE),
 ) = show(listOf(acceptance), action, subject, link)
 
 fun Toaster.show(
     acceptances: List<CommandAcceptance>,
     action: CommandAction,
     subject: String? = null,
-    link: ToastAction = ToastAction("View library status", "/settings/library"),
+    link: ToastAction = ToastAction("View activity", ACTIVITY_PAGE),
     failedRequests: Int = 0,
 ) {
     show(commandFeedback(action, acceptances, failedRequests), subject, link)
@@ -95,7 +96,7 @@ fun Toaster.show(
 fun Toaster.show(
     feedback: CommandFeedback,
     subject: String? = null,
-    link: ToastAction? = ToastAction("View library status", "/settings/library"),
+    link: ToastAction? = ToastAction("View activity", ACTIVITY_PAGE),
 ) {
     show(feedback.title, feedback.level, listOfNotNull(subject, feedback.detail).joinToString(" · ").ifBlank { null }, link)
 }
@@ -103,7 +104,7 @@ fun Toaster.show(
 suspend fun Toaster.submit(
     action: CommandAction,
     subject: String? = null,
-    link: ToastAction = ToastAction("View library status", "/settings/library"),
+    link: ToastAction = ToastAction("View activity", ACTIVITY_PAGE),
     request: suspend () -> CommandAcceptance,
 ): Boolean {
     try {

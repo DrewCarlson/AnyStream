@@ -34,6 +34,7 @@ import anystream.components.activity.libraryTypeMeta
 import anystream.components.activity.rememberActivityPager
 import anystream.components.media.count
 import anystream.models.DirectoryId
+import anystream.models.LibraryId
 import anystream.models.ProblemCode
 import anystream.models.api.ItemVerbState
 import anystream.models.api.ProblemGroupListView
@@ -48,7 +49,7 @@ import org.jetbrains.compose.web.dom.Span
 import org.jetbrains.compose.web.dom.Text
 
 /**
- * The shows and folders with problems in all libraries, or in the library folder [directoryId].
+ * The shows and folders with problems in all libraries, or only in [libraryId] or the library folder [directoryId].
  *
  * @param from See [fileAddress].
  */
@@ -57,11 +58,18 @@ fun ProblemFolders(
     directoryId: DirectoryId?,
     problem: ProblemCode?,
     from: String? = null,
+    libraryId: LibraryId? = null,
 ) {
     val client = LocalAnyStreamClient.current
     val router = Router.current
-    val pager = rememberActivityPager<ProblemGroupListView, Int>("problem-folders", directoryId, problem) { offset ->
-        val groups = client.activity.problemGroups(directoryId = directoryId, problem = problem, limit = 25, offset = offset)
+    val pager = rememberActivityPager<ProblemGroupListView, Int>(
+        "problem-folders",
+        libraryId,
+        directoryId,
+        problem,
+        libraryId = libraryId,
+    ) { offset ->
+        val groups = client.activity.problemGroups(libraryId, directoryId, problem, limit = 25, offset = offset)
         CursorPage(listOf(groups), groups.nextOffset)
     }
     val page by pager.state.collectAsState()
@@ -77,7 +85,7 @@ fun ProblemFolders(
         }
     } else if (page.items.isNotEmpty() && problem == null) {
         // Files whose processing was canceled aren't ready, but have no problem.
-        FileList(ItemVerbState.ATTENTION, null, directoryId, from)
+        FileList(ItemVerbState.ATTENTION, null, directoryId, from, libraryId = libraryId)
     } else if (page.items.isNotEmpty()) {
         Div({ classes("as-item-table") }) {
             Div({ classes("as-attention-empty") }) {

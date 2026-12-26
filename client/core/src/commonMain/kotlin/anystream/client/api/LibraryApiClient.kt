@@ -37,7 +37,6 @@ import anystream.models.api.CurrentlyWatching
 import anystream.models.api.HomeLayout
 import anystream.models.api.HomeResponse
 import anystream.models.api.HomeRow
-import anystream.models.api.LibraryFolderList
 import anystream.models.api.LibraryNfoOptions
 import anystream.models.api.ListFilesResponse
 import anystream.models.api.MediaLinkMatchResult
@@ -341,15 +340,6 @@ class LibraryApiClient(
     /** Remove the entries and playback positions of all missing files. */
     suspend fun removeMissingFiles(libraryId: LibraryId): RemoveMissingFilesResponse =
         core.http.delete("/api/library/${libraryId.value}/missing").bodyOrThrow()
-
-    suspend fun getLibraryFolderList(): LibraryFolderList {
-        return try {
-            core.http.get("/api/medialink/libraries").bodyOrThrow()
-        } catch (e: Exception) {
-            e.printStackTrace()
-            LibraryFolderList(emptyList())
-        }
-    }
 
     suspend fun unmappedMedia(mediaScanRequest: MediaScanRequest): List<String> {
         return core.http

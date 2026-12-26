@@ -23,6 +23,11 @@ import anystream.models.MediaKind
 import anystream.models.ProblemCode
 import anystream.models.RunCause
 import anystream.models.UserId
+import anystream.models.api.ActivityHistoryEntry
+import anystream.models.api.ActivityKind
+import anystream.models.api.ActivityResult
+import anystream.models.api.ActivityState
+import anystream.models.api.ActivityTask
 import anystream.models.api.ItemChangeView
 import anystream.models.api.OperationKindView
 import anystream.models.api.OperationStateView
@@ -31,6 +36,7 @@ import anystream.models.api.ProblemGroupView
 import anystream.models.api.TriggerView
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
+import kotlin.time.Instant
 
 class ActivityTextTest :
     FunSpec({
@@ -39,6 +45,32 @@ class ActivityTextTest :
                 "Matched to Dune · folder watcher"
             ItemChangeView(ItemChangeKind.MANUALLY_MATCHED, 0, RunCause.USER, UserId("u"), "Alex", null, "Arrival").describe() shouldBe
                 "Match chosen: Arrival · by Alex"
+        }
+
+        test("only the newest failures of each kind can be shown") {
+            fun entry(
+                id: Long,
+                kind: ActivityKind,
+                failed: Int = 1,
+                result: ActivityResult = ActivityResult.DONE,
+            ) = ActivityHistoryEntry(
+                id = id,
+                kind = kind,
+                libraryName = "Movies",
+                result = result,
+                failed = failed,
+                startedAt = Instant.fromEpochSeconds(0),
+                finishedAt = Instant.fromEpochSeconds(0),
+            )
+            listOf(
+                entry(6, ActivityKind.SCAN),
+                entry(5, ActivityKind.PREVIEWS, failed = 0),
+                entry(4, ActivityKind.PREVIEWS),
+                entry(3, ActivityKind.LOUDNESS),
+                entry(2, ActivityKind.PREVIEWS),
+                entry(1, ActivityKind.LOUDNESS),
+            ).withFailedFiles() shouldBe setOf(4L, 3L)
+            entry(1, ActivityKind.SCAN, failed = 0, result = ActivityResult.CANCELLED).title shouldBe "Scan of Movies canceled"
         }
 
         test("every problem has wording and a fix that matches whether it blocks the file") {
@@ -115,5 +147,11 @@ class ActivityTextTest :
             group(MediaKind.TV, ProblemCode.UNCERTAIN_MATCH to 1, ProblemCode.NO_MATCH to 8).nextStep() shouldBe "Choose the show"
             group(MediaKind.MOVIE, ProblemCode.UNCERTAIN_MATCH to 9).nextStep() shouldBe "Keep the matches or choose another title"
             group(MediaKind.TV, ProblemCode.PROVIDER_UNAVAILABLE to 9).nextStep() shouldBe "Try again"
+        }
+
+        test("metadata tells how many titles are left, or that only artwork is") {
+            val task = ActivityTask("metadata", ActivityKind.METADATA, ActivityState.RUNNING, startedAt = Instant.fromEpochSeconds(0))
+            task.statusText { "" } shouldBe "Updating artwork"
+            task.copy(done = 2, total = 14).statusText { "" } shouldBe "12 titles left"
         }
     })

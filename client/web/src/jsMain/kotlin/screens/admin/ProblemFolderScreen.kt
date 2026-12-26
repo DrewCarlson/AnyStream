@@ -36,6 +36,7 @@ import anystream.components.LinkedText
 import anystream.components.LocalToaster
 import anystream.components.ToastAction
 import anystream.components.ToastLevel
+import anystream.components.activity.ACTIVITY_PAGE
 import anystream.components.activity.BiIcon
 import anystream.components.activity.Disclosure
 import anystream.components.activity.PageControls
@@ -164,7 +165,7 @@ fun ProblemFolderScreen(directoryId: DirectoryId) {
         ) {
             val result = request()
             question = null
-            val viewActivity = ToastAction("View activity", "/settings/library/folders")
+            val viewActivity = ToastAction("View activity", ACTIVITY_PAGE)
             toaster.show(done(result.files), ToastLevel.Info, result.skippedLabel(), viewActivity)
             client.activityStore.invalidate(group.libraryId)
         }

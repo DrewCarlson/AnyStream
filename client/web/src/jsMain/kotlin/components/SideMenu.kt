@@ -19,13 +19,12 @@ package anystream.components
 
 import androidx.compose.runtime.*
 import anystream.LocalAnyStreamClient
-import anystream.client.util.CursorPage
-import anystream.components.activity.ActivitySidebarBlock
+import anystream.components.activity.ACTIVITY_PERMISSIONS
+import anystream.components.activity.ActivityMenuRow
 import anystream.components.activity.BiIcon
-import anystream.components.activity.rememberActivityPager
+import anystream.components.activity.rememberActivitySnapshot
 import anystream.models.Permission
 import anystream.models.UserPublic
-import anystream.models.api.ActiveActivityView
 import anystream.presentation.newepisodes.toBadge
 import anystream.screens.PLAYLIST_ICON
 import anystream.util.bootstrapIcon
@@ -85,7 +84,9 @@ fun SideMenu() {
             attr("aria-label", "Pages")
         }) { Pages(permissions, isExpanded) }
         Div({ classes("as-sidebar-footer") }) {
-            if (isExpanded && Permission.check(Permission.ConfigureSystem, permissions)) RunningActivity()
+            if (ACTIVITY_PERMISSIONS.any { Permission.check(it, permissions) }) {
+                rememberActivitySnapshot()?.let { ActivityMenuRow(it, isExpanded) }
+            }
             SideNavItem("Settings", "bi-gear", "/settings", isExpanded, selectedIcon = "bi-gear-fill")
             AccountButton(permissions, isExpanded)
         }
@@ -184,27 +185,6 @@ private fun SideNavItem(
             if (badge != null) Span({ classes("badge", "text-bg-primary", "as-sidenav-badge") }) { Text(badge) }
         }
     }
-}
-
-/** Only shows something while the server works on the libraries. */
-@Composable
-private fun RunningActivity() {
-    val client = LocalAnyStreamClient.current
-    val router = Router.current
-    val navigation = LocalMobileNavigation.current
-    val pager = rememberActivityPager<ActiveActivityView, Unit>("active") {
-        CursorPage(listOf(client.activity.active()), null)
-    }
-    val page by pager.state.collectAsState()
-    val open = { address: String ->
-        router.navigate(address)
-        navigation?.open = false
-    }
-    ActivitySidebarBlock(
-        activity = page.items.firstOrNull() ?: ActiveActivityView(),
-        onOpen = { open("/settings/library") },
-        onOpenRun = { open("/settings/library/folders?run=${it.rootJobId}") },
-    )
 }
 
 @Composable

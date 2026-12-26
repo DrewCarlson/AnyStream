@@ -24,6 +24,7 @@ import anystream.models.api.NotificationBatch
 import io.ktor.client.plugins.websocket.WebSocketException
 import io.ktor.client.plugins.websocket.wss
 import io.ktor.client.request.get
+import io.ktor.client.request.parameter
 import io.ktor.websocket.CloseReason
 import io.ktor.websocket.Frame
 import io.ktor.websocket.readText
@@ -110,7 +111,7 @@ class NotificationsClient(
         while (currentCoroutineContext().isActive) {
             val started = TimeSource.Monotonic.markNow()
             try {
-                core.http.wss(path = "/api/ws/notifications") {
+                core.http.wss(path = "/api/ws/notifications", request = { parameter("activity", 1) }) {
                     send(Frame.Text(token))
 
                     try {

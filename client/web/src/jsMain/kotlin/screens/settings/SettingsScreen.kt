@@ -32,6 +32,7 @@ import anystream.components.activity.BiIcon
 import anystream.models.Permission
 import anystream.screens.admin.ActivityRoutes
 import anystream.screens.settings.sections.AccountSection
+import anystream.screens.settings.sections.ActivitySection
 import anystream.screens.settings.sections.AllServerSettingsSection
 import anystream.screens.settings.sections.ConversionSection
 import anystream.screens.settings.sections.DashboardSection
@@ -71,7 +72,6 @@ private val MOVED_SECTIONS = mapOf(
 
 /** Pages without an entry of their own, and the section that leads to them. */
 private val PARENT_SECTIONS = mapOf(
-    "activity" to "library",
     "import" to "integrations",
     "system" to "maintenance",
 )
@@ -142,7 +142,11 @@ private fun RouteBuilder.SettingsContent(section: String) {
             DashboardSection()
         }
 
-        "library", "activity" -> {
+        "activity" -> {
+            ActivitySection()
+        }
+
+        "library" -> {
             ActivityRoutes()
         }
 

@@ -20,6 +20,7 @@ package anystream.screens.settings.library
 import androidx.compose.runtime.*
 import anystream.LocalAnyStreamClient
 import anystream.client.util.CommandAction
+import anystream.client.util.CursorPage
 import anystream.client.util.message
 import anystream.client.util.skippedFilesLabel
 import anystream.commands.CommandAcceptance
@@ -27,24 +28,28 @@ import anystream.components.IconButton
 import anystream.components.LocalToaster
 import anystream.components.ToastAction
 import anystream.components.ToastLevel
+import anystream.components.activity.rememberActivityPager
 import anystream.components.media.count
 import anystream.components.show
 import anystream.components.submit
 import anystream.models.Directory
+import anystream.models.DirectoryId
 import anystream.models.Library
 import anystream.models.MediaKind
-import anystream.models.api.LibraryFolderList
+import anystream.models.api.FolderListView
+import anystream.models.api.FolderView
 import anystream.models.api.LibraryNfoOptions
 import anystream.screens.settings.SettingsToggleRow
 import anystream.screens.settings.sections.LoadingState
 import anystream.screens.settings.sections.rememberLoaded
 import kotlinx.browser.window
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.web.css.*
 import org.jetbrains.compose.web.dom.*
 import kotlin.time.Duration.Companion.seconds
 
-private val REFRESH_INTERVAL = 5.seconds
+private val FOLDER_CHANGE_TIME = 2.seconds
 
 @Composable
 fun EditLibraryModal(
@@ -54,24 +59,36 @@ fun EditLibraryModal(
     val client = LocalAnyStreamClient.current
     val toaster = LocalToaster.current
     val scope = rememberCoroutineScope()
-    val folders = rememberLoaded(REFRESH_INTERVAL) { client.library.getDirectories(library.id) }
-    // Stats are keyed by path. A folder path can only belong to one library,
-    // so no secondary libraryId filter is needed.
-    val folderStats = rememberLoaded(REFRESH_INTERVAL) {
-        client.library
-            .getLibraryFolderList()
-            .folders
-            .associateBy(LibraryFolderList.RootFolder::path) {
-                FolderStats(it.mediaMatchCount, it.unmatchedCount, skippedFilesLabel(it.skippedTypes))
-            }
-    }
-    val directories = folders.value
+    val folders = rememberLoaded { client.library.getDirectories(library.id) }
+    val overview by rememberActivityPager<FolderListView, Unit>("folders") { CursorPage(listOf(client.activity.listFolders()), null) }
+        .state
+        .collectAsState()
+    val folderViews = overview.items
+        .firstOrNull()
+        ?.libraries
+        ?.firstOrNull { it.libraryId == library.id }
+        ?.folders
+    val snapshot by client.activityStatus.snapshot.collectAsState()
+    var removed by remember { mutableStateOf(emptySet<DirectoryId>()) }
+    val directories = folders.value?.filter { it.id !in removed }
     var pickerOpen by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     val typeInfo = libraryTypeOf(library.mediaKind)
     val lookUp = rememberLookUpDetails(library.mediaKind)
     val isNew = directories?.isEmpty() == true
     var looksUpNew by remember { mutableStateOf(true) }
+
+    // Another change of the folders, or the scan of a new one that has just started.
+    val knownFolders = folderViews?.map { it.directoryId }?.toSet()
+    LaunchedEffect(knownFolders) { if (knownFolders != null && folders.value != null) folders.load() }
+
+    /** The server adds and removes folders in the background, which takes a moment. */
+    suspend fun reloadFolders() {
+        folders.load()
+        delay(FOLDER_CHANGE_TIME)
+        folders.load()
+        client.activityStore.invalidate(library.id)
+    }
 
     suspend fun saveLookUp(isOn: Boolean) {
         runCatching { lookUp?.save(isOn) }
@@ -106,15 +123,18 @@ fun EditLibraryModal(
         if (directories != null) {
             DirectoriesPanel(
                 directories = directories,
-                stats = folderStats.value.orEmpty(),
+                folders = folderViews.orEmpty().associateBy { it.directoryId },
                 emptyMessage = "No folders yet",
                 onRemove = { dir ->
                     val question = "Remove ${dir.filePath} from ${library.name}? " +
                         "Its titles will disappear from AnyStream, but your files won't be deleted."
                     if (window.confirm(question)) {
                         scope.launch {
-                            toaster.submit(CommandAction.RemoveFolder, dir.filePath) { client.library.removeDirectory(dir.id) }
-                            folders.load()
+                            val isRemoved = toaster.submit(CommandAction.RemoveFolder, dir.filePath) {
+                                client.library.removeDirectory(dir.id)
+                            }
+                            if (isRemoved) removed += dir.id
+                            reloadFolders()
                         }
                     }
                 },
@@ -128,6 +148,7 @@ fun EditLibraryModal(
                     }
                 },
             )
+            if (folderViews != null) libraryScan(library.id, folderViews, snapshot)?.let { ScanProgress(it) }
         }
 
         if (library.mediaKind == MediaKind.MOVIE || library.mediaKind == MediaKind.TV) NfoOption(library)
@@ -175,7 +196,9 @@ fun EditLibraryModal(
                         }
                     }
                     pickerOpen = false
-                    folders.load()
+                    // It can be one that was removed before.
+                    removed = emptySet()
+                    reloadFolders()
                 }
             },
             options = {
@@ -215,16 +238,10 @@ private fun NfoOption(library: Library) {
     )
 }
 
-private data class FolderStats(
-    val added: Int,
-    val unknown: Int,
-    val skipped: String?,
-)
-
 @Composable
 private fun DirectoriesPanel(
     directories: List<Directory>,
-    stats: Map<String, FolderStats>,
+    folders: Map<DirectoryId, FolderView>,
     emptyMessage: String,
     onRemove: (Directory) -> Unit,
     onScan: (Directory) -> Unit,
@@ -246,7 +263,7 @@ private fun DirectoriesPanel(
             directories.forEachIndexed { index, directory ->
                 DirectoryRow(
                     directory = directory,
-                    stats = stats[directory.filePath],
+                    folder = folders[directory.id],
                     showDivider = index < directories.size - 1,
                     onRemove = { onRemove(directory) },
                     onScan = { onScan(directory) },
@@ -259,7 +276,7 @@ private fun DirectoriesPanel(
 @Composable
 private fun DirectoryRow(
     directory: Directory,
-    stats: FolderStats?,
+    folder: FolderView?,
     showDivider: Boolean,
     onRemove: () -> Unit,
     onScan: () -> Unit,
@@ -286,15 +303,18 @@ private fun DirectoryRow(
             }
         }) {
             Text(directory.filePath)
-            stats?.skipped?.let { Div({ classes("as-folder-skipped") }) { Text(it) } }
+            folder?.let { skippedFilesLabel(it.skippedTypes) }?.let { Div({ classes("as-folder-skipped") }) { Text(it) } }
         }
-        if (stats != null) {
+        // Until the first scan is done there is nothing to count.
+        if (folder?.lastScanCompletedAt != null) {
             StatChip(
                 icon = "bi-check-lg",
-                label = "${formatCount(stats.added)} ready",
+                label = "${formatCount(folder.readyCount)} ready",
                 toneClass = "good",
             )
-            if (stats.unknown > 0) StatChip("bi-question-diamond", "${formatCount(stats.unknown)} not recognized", "warn")
+            if (folder.unmatchedCount > 0) {
+                StatChip("bi-question-diamond", "${formatCount(folder.unmatchedCount)} not recognized", "warn")
+            }
         }
         IconButton("bi-arrow-clockwise", "Scan ${directory.filePath}") { onScan() }
         IconButton("bi-trash", "Remove ${directory.filePath}") { onRemove() }
@@ -313,14 +333,4 @@ private fun StatChip(
         I({ classes("bi", icon) })
         Text(label)
     }
-}
-
-private fun formatCount(count: Int): String {
-    if (count < 1000) return count.toString()
-    return count
-        .toString()
-        .reversed()
-        .chunked(3)
-        .joinToString(",")
-        .reversed()
 }

@@ -19,13 +19,17 @@ package anystream.client.api
 
 import anystream.client.util.CursorPage
 import anystream.client.util.CursorPager
+import anystream.client.util.activeScan
 import anystream.client.util.matches
 import anystream.models.DirectoryId
 import anystream.models.LibraryId
 import anystream.models.LifecycleState
 import anystream.models.MediaKind
 import anystream.models.MediaLinkId
-import anystream.models.api.ActiveActivityView
+import anystream.models.api.ActivityKind
+import anystream.models.api.ActivitySnapshot
+import anystream.models.api.ActivityState
+import anystream.models.api.ActivityTask
 import anystream.models.api.FolderListView
 import anystream.models.api.FolderView
 import anystream.models.api.ItemSummaryView
@@ -42,8 +46,10 @@ import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import java.util.concurrent.atomic.AtomicInteger
+import kotlin.time.Instant
 
 class ActivityStoreTest :
     FunSpec({
@@ -113,7 +119,6 @@ class ActivityStoreTest :
         fun run(
             id: Long,
             pending: Int,
-            settled: Boolean = false,
         ) = OperationSummaryView(
             rootJobId = id,
             kind = OperationKindView.SCAN,
@@ -137,14 +142,9 @@ class ActivityStoreTest :
             itemsFailed = 0,
             itemsSkipped = 0,
             lastError = null,
-            diagnosticsAvailable = !settled,
         )
 
-        test("run changes update live activity and folder status in place") {
-            val active = ActiveActivityView(listOf(run(1, pending = 1)))
-            (patchRun(active, run(2, pending = 1)) as ActiveActivityView).operations.map { it.rootJobId } shouldBe listOf(2L, 1L)
-            (patchRun(active, run(1, pending = 0, settled = true)) as ActiveActivityView).operations shouldBe emptyList()
-
+        test("run changes update the folder status in place") {
             val folders = FolderListView(
                 listOf(
                     LibraryFoldersView(
@@ -166,6 +166,77 @@ class ActivityStoreTest :
             done.libraries.single().folders.single().let {
                 it.activeOperation shouldBe null
                 it.latestScan?.rootJobId shouldBe 3L
+            }
+        }
+
+        test("refreshing metadata doesn't change the status of a folder") {
+            val folder = FolderView(DirectoryId("folder"), LibraryId("lib"), "/movies", 1, 0, 0, null)
+            val folders = FolderListView(listOf(LibraryFoldersView(LibraryId("lib"), "Movies", MediaKind.MOVIE, listOf(folder))))
+            val refresh = run(4, pending = 1).copy(kind = OperationKindView.REFRESH_METADATA)
+
+            fun FolderListView.only() = libraries.single().folders.single()
+            (patchRun(folders, refresh) as FolderListView).only().activeScan shouldBe null
+            val scanning = patchRun(folders, run(3, pending = 1)) as FolderListView
+            (patchRun(scanning, refresh) as FolderListView).only().activeScan?.rootJobId shouldBe 3L
+            // The server tells about whatever was started last.
+            folder.copy(activeOperation = refresh).activeScan shouldBe null
+            folder.copy(activeOperation = refresh, latestScan = run(3, pending = 1)).activeScan?.rootJobId shouldBe 3L
+        }
+
+        test("the overview of the folders is loaded when a scan starts and ends, not for each of its files") {
+            val (core, _) = fakeCore { respondJson("{}") }
+            val notifications = MutableSharedFlow<Notification>()
+            val library = LibraryId("lib")
+            val idle = ActivitySnapshot(revision = 1)
+            val scan = ActivityTask(
+                id = "scan:lib",
+                kind = ActivityKind.SCAN,
+                state = ActivityState.RUNNING,
+                libraryId = library,
+                startedAt = Instant.fromEpochMilliseconds(0),
+            )
+            val activity = MutableStateFlow<ActivitySnapshot?>(idle)
+            val store = ActivityStore(core, notifications, activity)
+            val requests = MutableStateFlow(0)
+            val observers = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+            try {
+                observers.launch {
+                    store.observe<FolderListView, Unit>(
+                        listOf("folders"),
+                        null,
+                        {
+                            requests.value++
+                            CursorPage(listOf(FolderListView(emptyList())), null)
+                        },
+                    ) {}
+                }
+                withTimeout(5_000) { requests.first { it == 1 } }
+                withTimeout(5_000) { notifications.subscriptionCount.first { it > 0 } }
+                activity.value = idle.copy(revision = 2, tasks = listOf(scan))
+                withTimeout(5_000) { requests.first { it == 2 } }
+
+                val file = ItemSummaryView(
+                    MediaLinkId("a"),
+                    library,
+                    "Movies",
+                    "/movies/a.mkv",
+                    LifecycleState.READY,
+                    0,
+                    null,
+                    null,
+                    ItemVerbState.HEALTHY,
+                )
+                notifications.emit(Notification.ItemStatusChanged(file))
+                activity.value = idle.copy(revision = 3, tasks = listOf(scan.copy(done = 1, total = 2)))
+                delay(2_500)
+                requests.value shouldBe 2
+
+                activity.value = idle.copy(revision = 4, tasks = listOf(scan.copy(state = ActivityState.DONE)))
+                withTimeout(5_000) { requests.first { it == 3 } }
+            } finally {
+                observers.cancel()
+                core.http.close()
+                core.scope.cancel()
             }
         }
 

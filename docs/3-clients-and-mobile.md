@@ -172,8 +172,13 @@ These keys and your accounts' credentials are never shown again, not even to adm
 
 - **Now playing** shows who's playing what, and whether it's being transcoded. You can stop playback, but the user can
   start it again.
+- **Activity** shows what the server is working on, what's waiting and why, and what it finished in the last 30 days.
+  Choose a task to see its current files, cancel it, or try it again right away. You can pause background work from the
+  menu for an hour, until tomorrow, or until you resume it. Scans continue while it's paused. Files that need attention
+  are listed by show or folder: choose or keep a match, or try them again. On a TV you only see how many there are.
+  Users who only manage libraries see scans, metadata, and these files, but not finished work, and can't pause anything.
 - **Transcoding** shows active transcodes and the status of your hardware.
-- **Libraries** lets you start a scan and shows the results of recent ones.
+- **Libraries** shows the status of each library, lets you start a scan, and shows the results of recent ones.
 - **Storage** shows [what's using space](2-library-management.md#storage), and lets you remove titles, versions, and
   files created by the server.
 - **Problem reports** lists problems that users have reported. You can answer and close them.

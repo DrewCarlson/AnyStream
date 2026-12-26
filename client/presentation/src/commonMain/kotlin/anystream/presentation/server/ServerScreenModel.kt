@@ -23,6 +23,9 @@ import anystream.models.LibraryId
 import anystream.models.PlaybackSessionId
 import anystream.models.UserId
 import anystream.models.UserPublic
+import anystream.models.api.ActivityFailure
+import anystream.models.api.ActivitySnapshot
+import anystream.models.api.ActivityTask
 import anystream.models.api.HardwareStatus
 import anystream.models.api.ProblemReport
 import anystream.models.api.ServerTask
@@ -38,9 +41,42 @@ sealed interface ServerScreenModel : ScreenModel {
         /** Null without the permission to see it. */
         val playing: PlayingModel?,
         val pages: List<ServerPage>,
+        /** What the server does, null when that is nothing or not known. */
+        val activity: String? = null,
         val openProblemCount: Int = 0,
         override val feedback: ServerFeedback = ServerFeedback(),
         val onPageClicked: (ServerPage) -> Unit = {},
+    ) : ServerScreenModel
+
+    data class Activity(
+        val snapshot: ActivitySnapshot? = null,
+        /** Whether the server doesn't tell what it does yet. */
+        val isServerOutdated: Boolean = false,
+        val hasFailed: Boolean = false,
+        /** The shows and folders with files that need a decision. */
+        val attention: List<AttentionGroup>? = null,
+        val hasMoreAttention: Boolean = false,
+        val hasAttentionFailed: Boolean = false,
+        /** Finished work, the newest is first. */
+        val recent: List<RecentActivity> = emptyList(),
+        val hasMoreRecent: Boolean = false,
+        val hasRecentFailed: Boolean = false,
+        /** Whether the user can pause and resume background work. */
+        val canPause: Boolean = false,
+        /** What is chosen in a sheet, or null. */
+        val titleFinder: TitleFinderModel? = null,
+        /** What is shown in a sheet, or null. */
+        val failures: ActivityFailures? = null,
+        override val feedback: ServerFeedback = ServerFeedback(),
+        val onCancel: (ActivityTask) -> Unit = {},
+        val onTryNow: (ActivityTask) -> Unit = {},
+        val onPause: (PauseLength) -> Unit = {},
+        val onResume: () -> Unit = {},
+        val onShowMoreAttention: () -> Unit = {},
+        val onRetryAttention: () -> Unit = {},
+        /** Also after the last ones couldn't be loaded. */
+        val onShowMoreRecent: () -> Unit = {},
+        val onRetry: () -> Unit = {},
     ) : ServerScreenModel
 
     data class Conversion(
@@ -123,6 +159,47 @@ sealed interface ServerScreenModel : ScreenModel {
         val onRetry: () -> Unit = {},
     ) : ServerScreenModel
 }
+
+enum class AttentionAction { CHOOSE_TITLE, REVIEW_MATCH, TRY_AGAIN }
+
+/** A show or folder with files that need a decision, with the one [action] that helps most of them. */
+data class AttentionGroup(
+    val id: String,
+    val name: String,
+    val details: List<String>,
+    /** Null when nothing can be done here, or it is done already. */
+    val action: AttentionAction? = null,
+    val actionLabel: String = "",
+    /** What the files were matched with, like "Dune (2021)". */
+    val matchedTitle: String? = null,
+    /** Like "Choose another movie", null when there is nothing to choose from. */
+    val chooseOtherLabel: String? = null,
+    val onChooseTitle: () -> Unit = {},
+    val onKeepMatch: () -> Unit = {},
+    val onTryAgain: () -> Unit = {},
+)
+
+data class RecentActivity(
+    val id: Long,
+    val title: String,
+    /** What was done and when, like "12 added · 2 hours ago". */
+    val details: String,
+    /** Whether nothing of it worked. */
+    val hasProblem: Boolean = false,
+    /** Null when there are no files that could be tried again. */
+    val onShowFailures: (() -> Unit)? = null,
+)
+
+/** Files of which something couldn't be prepared. */
+data class ActivityFailures(
+    val title: String,
+    val details: String,
+    val files: List<ActivityFailure>? = null,
+    val hasFailed: Boolean = false,
+    val onRetryLoading: () -> Unit = {},
+    val onTryAgain: () -> Unit = {},
+    val onDismiss: () -> Unit = {},
+)
 
 data class SettingEdit(
     val setting: SettingView,

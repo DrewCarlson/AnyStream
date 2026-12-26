@@ -21,6 +21,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.getValue
 import anystream.client.AnyStreamClient
 import anystream.client.api.AnyStreamApiCore
+import anystream.client.util.attentionText
 import anystream.client.util.filesLabel
 import anystream.client.util.text
 import anystream.components.LocalToaster
@@ -33,7 +34,6 @@ import anystream.components.ToastAction
 import anystream.components.ToastLevel
 import anystream.components.Toaster
 import anystream.components.ToasterContainer
-import anystream.components.activity.filesNeedAttention
 import anystream.components.activity.label
 import anystream.components.together.ConnectDevices
 import anystream.components.together.OpenGroupLinks
@@ -92,7 +92,10 @@ import org.jetbrains.compose.web.dom.*
 import org.jetbrains.compose.web.renderComposable
 import org.w3c.dom.HTMLDivElement
 import org.w3c.dom.events.Event
+import kotlin.time.Clock
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Instant
 
 val playerMediaLinkId = MutableStateFlow<MediaLinkId?>(null)
 
@@ -192,19 +195,31 @@ private fun RunResultToasts(client: AnyStreamClient) {
     val userId = user?.id ?: return
     LaunchedEffect(userId) {
         val shown = mutableSetOf<Long>()
+        val running = mutableSetOf<Long>()
         client.notifications.notifications
             .filterIsInstance<Notification.RunChanged>()
             .collect { (run) ->
                 val failed = run.state == OperationStateView.Failed || run.itemsFailed > 0
-                if (run.requestedBy != userId || run.completedAt == null || !failed || !shown.add(run.rootJobId)) {
+                val completedAt = run.completedAt
+                if (run.requestedBy != userId) return@collect
+                if (completedAt == null) {
+                    running += run.rootJobId
                     return@collect
                 }
+                if (!failed || !shown.add(run.rootJobId)) return@collect
+                // It still changes while its artwork is loaded, also when the page is opened again after its end.
+                val isOld = Clock.System.now() - Instant.fromEpochMilliseconds(completedAt) > 1.minutes
+                if (isOld && run.rootJobId !in running) return@collect
                 val folder = run.directoryId?.let { "?directoryId=${it.value}" }.orEmpty()
                 toaster.show(
                     "${run.kind.label()} of ${run.libraryName ?: run.targetPath} finished with problems",
                     ToastLevel.Warning,
                     when {
-                        run.itemsFailed > 0 -> run.lastProblemCode?.filesLabel(run.itemsFailed) ?: filesNeedAttention(run.itemsFailed)
+                        // Only the problem of the last file is known.
+                        run.itemsFailed == 1 -> run.lastProblemCode?.filesLabel(1) ?: attentionText(1)
+
+                        run.itemsFailed > 1 -> attentionText(run.itemsFailed)
+
                         else -> run.lastProblemCode?.text()?.title ?: run.lastError
                     },
                     ToastAction("Review files", "/settings/library/items$folder"),
