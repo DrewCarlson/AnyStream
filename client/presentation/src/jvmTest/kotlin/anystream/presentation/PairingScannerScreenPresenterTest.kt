@@ -18,13 +18,17 @@
 package anystream.presentation
 
 import anystream.client.json
+import anystream.client.pairing.NearbyPairingAnswer
 import anystream.models.UserId
 import anystream.models.UserPublic
+import anystream.models.api.CreateSessionBody
 import anystream.models.api.CreateSessionResponse
 import anystream.presentation.pairing.PairingScannerScreenModel
 import anystream.presentation.pairing.PairingScannerScreenPresenter
 import anystream.presentation.pairing.PairingScannerScreenProps
 import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.shouldBe
+import io.ktor.http.content.TextContent
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeout
 import kotlin.time.Duration.Companion.seconds
@@ -42,7 +46,7 @@ class PairingScannerScreenPresenterTest :
             }
             val completed = CompletableDeferred<Unit>()
             val props = PairingScannerScreenProps(onPairingCompleted = { completed.complete(Unit) }, onPairingCancelled = {})
-            val presenter = PairingScannerScreenPresenter(server.client())
+            val presenter = PairingScannerScreenPresenter(server.client(), FakeNearbyPairing())
             present({ presenter.model(props) }) { models ->
                 models.awaitModel<PairingScannerScreenModel>().onScanned("expired")
                 models.awaitModel<PairingScannerScreenModel> { it.hasFailed }.onRetry()
@@ -52,6 +56,51 @@ class PairingScannerScreenPresenterTest :
                 }
                 models.awaitModel<PairingScannerScreenModel> { !it.hasFailed }.onScanned("valid")
                 withTimeout(5.seconds) { completed.await() }
+            }
+        }
+
+        test("a device without a server is only told one after the user has confirmed it") {
+            val server = FakeServer()
+            server.bodies[PATH] = {
+                body(CreateSessionResponse.Success(UserPublic(UserId("user"), "user", "User"), emptySet()))
+            }
+            val nearby = FakeNearbyPairing(NearbyPairingAnswer.ServerUnreachable)
+            val completed = CompletableDeferred<Unit>()
+            var cancellations = 0
+            val props = PairingScannerScreenProps(
+                onPairingCompleted = { completed.complete(Unit) },
+                onPairingCancelled = { cancellations++ },
+            )
+            val presenter = PairingScannerScreenPresenter(server.client(), nearby)
+
+            fun approvals() = server.requests.filter { it.url.encodedPath == PATH }.map { it.body as TextContent }
+            present({ presenter.model(props) }) { models ->
+                models.awaitModel<PairingScannerScreenModel>().onScanned(NEARBY_CODE)
+                models.awaitModel<PairingScannerScreenModel> { it.device != null }.device!!.onCancel()
+                cancellations shouldBe 1
+                nearby.sent shouldBe emptyList()
+
+                models.awaitModel<PairingScannerScreenModel> { it.device != null }.device!!.onConfirm()
+                models.awaitModel<PairingScannerScreenModel> { it.hasFailed }.onRetry()
+                nearby.sent.size shouldBe 1
+                approvals() shouldBe emptyList()
+
+                nearby.answer = NearbyPairingAnswer.Waiting("code of the device")
+                models.awaitModel<PairingScannerScreenModel> { !it.hasFailed && it.device == null }.onScanned(NEARBY_CODE)
+                models.awaitModel<PairingScannerScreenModel> { it.device?.isSigningIn == false }.device!!.onConfirm()
+                withTimeout(5.seconds) { completed.await() }
+                json.decodeFromString<CreateSessionBody>(approvals().single().text).password shouldBe "code of the device"
+            }
+        }
+
+        test("a nearby code that can't be used is never sent to the server") {
+            val server = FakeServer()
+            val props = PairingScannerScreenProps(onPairingCompleted = {}, onPairingCancelled = {})
+            val presenter = PairingScannerScreenPresenter(server.client(), FakeNearbyPairing())
+            present({ presenter.model(props) }) { models ->
+                models.awaitModel<PairingScannerScreenModel>().onScanned(NEARBY_CODE.replace("192.168.0.7", "8.8.8.8"))
+                models.awaitModel<PairingScannerScreenModel> { it.hasFailed }.device shouldBe null
+                server.requests.none { it.url.encodedPath == PATH } shouldBe true
             }
         }
     })

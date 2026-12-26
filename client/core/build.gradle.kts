@@ -16,6 +16,9 @@ kotlin {
             implementation(libsCommon.ktor.client.websockets)
             implementation(libsCommon.ktor.serialization)
             implementation(libsCommon.ktor.client.logging)
+            implementation(libsCommon.ktor.network)
+            implementation(libsCommon.cryptography.core)
+            implementation(libsCommon.cryptography.provider)
 
             api(libsClient.objectstore.core)
             api(libsClient.objectstore.json)

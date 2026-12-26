@@ -20,6 +20,9 @@ package anystream.client
 import android.content.Context
 import android.content.pm.ApplicationInfo
 import anystream.AndroidSessionDataStore
+import anystream.client.pairing.NearbyPairing
+import anystream.client.pairing.SocketNearbyPairing
+import anystream.client.pairing.findNetworkAddresses
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.BindingContainer
 import dev.zacsweers.metro.Named
@@ -53,6 +56,10 @@ actual object PlatformCoreBindings {
     @SingleIn(AppScope::class)
     @Provides
     fun provideServerDiscovery(context: Context): ServerDiscovery = AndroidServerDiscovery(context)
+
+    @SingleIn(AppScope::class)
+    @Provides
+    fun provideNearbyPairing(): NearbyPairing = SocketNearbyPairing(::findNetworkAddresses)
 
     @Named(IS_DEBUG_BUILD)
     @Provides

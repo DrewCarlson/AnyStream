@@ -19,9 +19,24 @@ package anystream.presentation.pairing
 
 import anystream.presentation.core.ScreenModel
 
+/** A device that doesn't know the server yet. */
+data class NearbyDevice(
+    /** What it would get access to. */
+    val serverUrl: String,
+    val userName: String,
+    /** Whether the user has confirmed it, and it is being signed in. */
+    val isSigningIn: Boolean,
+    val onConfirm: () -> Unit,
+    val onCancel: () -> Unit,
+)
+
 data class PairingScannerScreenModel(
-    val hasFailed: Boolean = false,
+    /** What went wrong. */
+    val failure: String? = null,
+    val device: NearbyDevice? = null,
     val onRetry: () -> Unit = {},
     val onScanned: (String) -> Unit = {},
     val onCancelled: () -> Unit = {},
-) : ScreenModel
+) : ScreenModel {
+    val hasFailed: Boolean get() = failure != null
+}

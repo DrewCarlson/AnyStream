@@ -41,6 +41,8 @@ import anystream.presentation.auth.login.LoginScreenModel
 import anystream.presentation.auth.login.message
 import anystream.presentation.history.HistoryScreenModel
 import anystream.presentation.media.RatingModel
+import anystream.presentation.pairing.NearbyDevice
+import anystream.presentation.pairing.PairingScannerScreenModel
 import anystream.presentation.profile.ProfileScreenModel
 import anystream.presentation.settings.HomeSettingsScreenModel
 import anystream.presentation.settings.PlaybackSettingsScreenModel
@@ -49,6 +51,7 @@ import anystream.ui.login.LoginScreen
 import anystream.ui.media.LibraryScreen
 import anystream.ui.media.MediaScreen
 import anystream.ui.profile.AccountScreen
+import anystream.ui.profile.DevicePairingScannerScreen
 import anystream.ui.profile.HistoryScreen
 import anystream.ui.profile.ProfileScreen
 import anystream.ui.settings.HomeSettingsScreen
@@ -213,6 +216,32 @@ class WindowSizeTest :
                 screen.click("Back to sign in")
                 screen.fields.size shouldBe 3
             }
+        }
+
+        test("small windows offer the code before a server is entered") {
+            window(390, 844) { LoginScreen(LoginScreenModel(supportsPairing = true, nearbyCode = "code"), {}) }.use { screen ->
+                screen.click(CODE_BUTTON)
+                screen.names shouldContain "Scan to sign in"
+                screen.click("Back to sign in")
+                screen.fields.isNotEmpty().shouldBeTrue()
+            }
+        }
+
+        test("the phone asks before it signs in a device without a server") {
+            val events = mutableListOf<String>()
+            val device = NearbyDevice(
+                serverUrl = "https://test.local",
+                userName = "Drew",
+                isSigningIn = false,
+                onConfirm = { events += "confirm" },
+                onCancel = { events += "cancel" },
+            )
+            window(390, 844) { DevicePairingScannerScreen(PairingScannerScreenModel(device = device)) }.use { screen ->
+                screen.names shouldContain "It will be signed in to https://test.local as Drew."
+                screen.click("Cancel")
+                screen.click("Sign in")
+            }
+            events shouldBe listOf("cancel", "confirm")
         }
 
         test("a small window explains why a code was refused") {

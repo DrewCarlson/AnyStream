@@ -53,6 +53,7 @@ import io.ktor.http.HttpProtocolVersion
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.HttpStatusCode.Companion.OK
 import io.ktor.http.HttpStatusCode.Companion.Unauthorized
+import io.ktor.http.Url
 import io.ktor.http.encodeURLParameter
 import io.ktor.http.isSuccess
 import io.ktor.http.path
@@ -172,6 +173,8 @@ class AnyStreamApiCore(
                 }
             }
             responsePipeline.intercept(HttpResponsePipeline.Receive) {
+                // The session of another server must not be sent to the current one.
+                if (context.request.attributes.contains(OmitSessionAttribute)) return@intercept
                 // An answer for the session before must not change the one that replaced it.
                 val sentToken = context.request.headers[SESSION_KEY]
                 context.response.headers[SESSION_KEY]?.let { token ->
@@ -196,6 +199,12 @@ class AnyStreamApiCore(
         }
     }
 
+    internal fun replaceServerUrl(serverUrl: String) {
+        if (this.serverUrl.equals(serverUrl, ignoreCase = true)) return
+        this.serverUrl = serverUrl
+        sessionManager.writeServerUrl(serverUrl)
+    }
+
     suspend fun verifyAndSetServerUrl(serverUrl: String): ServerValidation {
         val candidateUrl = serverUrl.trim().trimEnd('/')
         if (!candidateUrl.startsWith("http://") && !candidateUrl.startsWith("https://")) {
@@ -211,10 +220,7 @@ class AnyStreamApiCore(
                 }
             }
             check(request.status == OK)
-            if (!this.serverUrl.equals(candidateUrl, ignoreCase = true)) {
-                this.serverUrl = candidateUrl
-                sessionManager.writeServerUrl(candidateUrl)
-            }
+            replaceServerUrl(candidateUrl)
             ServerValidation.VALID
         } catch (e: CancellationException) {
             throw e
@@ -222,6 +228,16 @@ class AnyStreamApiCore(
             ServerValidation.INVALID
         }
     }
+}
+
+/** Sends a request to another server than the current one, without the session. */
+internal fun HttpRequestBuilder.useServer(serverUrl: String?) {
+    if (serverUrl == null) return
+    val server = Url(serverUrl)
+    url.host = server.host
+    url.port = server.port
+    attributes[ServerUrlAttribute] = serverUrl
+    attributes[OmitSessionAttribute] = Unit
 }
 
 internal suspend fun HttpResponse.orThrow() {

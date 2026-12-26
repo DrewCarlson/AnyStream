@@ -72,6 +72,7 @@ import kotlinx.coroutines.channels.ClosedReceiveChannelException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
@@ -348,28 +349,57 @@ class UserApiClient(
         }
     }
 
+    /**
+     * Signs in at a server that a phone has told. It only replaces the current server once the phone has approved the code.
+     *
+     * @param onCode gets the code to approve.
+     * @return null when the server can't be reached or nobody approved the code.
+     */
+    suspend fun joinServer(
+        serverUrl: String,
+        onCode: (pairingCode: String) -> Unit,
+    ): CreateSessionResponse? {
+        var hasCode = false
+        val approval = createPairingSession(serverUrl).firstOrNull { message ->
+            if (message is PairingMessage.Started && !hasCode) {
+                hasCode = true
+                onCode(message.pairingCode)
+            }
+            message is PairingMessage.Authorized || message == PairingMessage.Failed
+        } as? PairingMessage.Authorized ?: return null
+        return createPairedSession(approval.pairingCode, approval.secret, serverUrl)
+    }
+
+    /** @param serverUrl another server than the current one, which it replaces when signing in works. */
     suspend fun createPairedSession(
         pairingCode: String,
         secret: String,
+        serverUrl: String? = null,
     ): CreateSessionResponse {
-        val response = core.http
-            .post("/api/users/session/paired") {
-                parameter("pairingCode", pairingCode)
-                parameter("secret", secret)
-            }.bodyOrThrow<CreateSessionResponse>()
-
-        (response as? CreateSessionResponse.Success)?.run {
-            core.sessionManager.writeUser(user)
-            core.sessionManager.writePermissions(permissions)
+        val answer = core.http.post("/api/users/session/paired") {
+            useServer(serverUrl)
+            parameter("pairingCode", pairingCode)
+            parameter("secret", secret)
         }
-
+        val response = answer.bodyOrThrow<CreateSessionResponse>()
+        if (response !is CreateSessionResponse.Success) return response
+        if (serverUrl == null) {
+            core.sessionManager.writeUser(response.user)
+            core.sessionManager.writePermissions(response.permissions)
+        } else {
+            val token = answer.headers[AnyStreamApiCore.SESSION_KEY] ?: return CreateSessionResponse.Error()
+            // First, so that the token is never sent to the server before.
+            core.replaceServerUrl(serverUrl)
+            core.sessionManager.replace(token, response.user, response.permissions)
+        }
         return response
     }
 
+    /** @param serverUrl another server than the current one. */
     @OptIn(DelicateCoroutinesApi::class)
-    fun createPairingSession(): Flow<PairingMessage> =
+    fun createPairingSession(serverUrl: String? = null): Flow<PairingMessage> =
         channelFlow {
-            core.http.wss(path = "/api/ws/users/pair") {
+            core.http.wss(path = "/api/ws/users/pair", request = { useServer(serverUrl) }) {
                 while (!incoming.isClosedForReceive) {
                     try {
                         trySend(receiveDeserialized<PairingMessage>())

@@ -24,8 +24,11 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
+import anystream.client.pairing.NearbyPairing
+import anystream.client.pairing.NearbyPairingAnswer
 import anystream.models.ServerValidation
 import anystream.models.api.CreateSessionResponse
 import anystream.models.api.CreateSessionResponse.CodeError
@@ -39,8 +42,17 @@ import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.Duration.Companion.seconds
+
+/** For getting a code from the server, and until the phone has approved it. */
+private val JOIN_TIMEOUT = 25.seconds
 
 data class LoginScreenProps(
     val supportsPairing: Boolean,
@@ -57,6 +69,7 @@ data class LoginScreenProps(
 @Inject
 class LoginScreenPresenter(
     private val client: AnyStreamClient,
+    private val nearbyPairing: NearbyPairing,
 ) : Presenter<LoginScreenProps, LoginScreenModel> {
     @Composable
     override fun model(props: LoginScreenProps): LoginScreenModel {
@@ -72,7 +85,63 @@ class LoginScreenPresenter(
         var loginError by remember { mutableStateOf<CreateSessionResponse.Error?>(null) }
         var state by remember { mutableStateOf(State.IDLE) }
 
+        var nearbyCode by remember { mutableStateOf<String?>(null) }
+        var joiningServer by remember { mutableStateOf<String?>(null) }
+        var joining by remember { mutableStateOf<Job?>(null) }
+        val currentProps by rememberUpdatedState(props)
+
         val isCompletingOidc = props.authSubProps.isCompletingOidc
+
+        /** The rest of the screen doesn't get to know the server before the user is signed in, as anybody with the code can send one. */
+        fun join(
+            serverUrl: String,
+            answer: CompletableDeferred<NearbyPairingAnswer>,
+        ) = scope.launch {
+            if (state != State.IDLE || currentProps.authSubProps.isCompletingOidc) {
+                answer.complete(NearbyPairingAnswer.Busy)
+                return@launch
+            }
+            state = State.AUTHENTICATING
+            joiningServer = serverUrl
+            joining = coroutineContext.job
+            loginError = null
+            currentProps.authSubProps.onClearOidcError()
+            try {
+                val result = withTimeoutOrNull(JOIN_TIMEOUT) {
+                    client.user.joinServer(serverUrl) { answer.complete(NearbyPairingAnswer.Waiting(it)) }
+                }
+                if (result is CreateSessionResponse.Success) {
+                    state = State.AUTHENTICATED
+                    currentProps.onLoginComplete()
+                } else {
+                    loginError = result as? CreateSessionResponse.Error
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                // The phone is told below, or the next code is shown.
+            } finally {
+                answer.complete(NearbyPairingAnswer.ServerUnreachable)
+                joiningServer = null
+                if (state == State.AUTHENTICATING) state = State.IDLE
+            }
+        }
+        // Once a server is known, its own codes are shown.
+        val isWaitingForServer = props.supportsPairing && props.serverValidation == ServerValidation.INVALID
+        LaunchedEffect(isWaitingForServer) {
+            if (!isWaitingForServer) return@LaunchedEffect
+            try {
+                nearbyPairing
+                    .codes { serverUrl ->
+                        val answer = CompletableDeferred<NearbyPairingAnswer>()
+                        // Also when the screen was closed.
+                        join(serverUrl, answer).invokeOnCompletion { answer.complete(NearbyPairingAnswer.ServerUnreachable) }
+                        answer.await()
+                    }.collect { nearbyCode = it }
+            } finally {
+                nearbyCode = null
+            }
+        }
 
         val loginTrigger = scope.rememberEventTrigger(props) {
             // A code only works once, so it must not be sent twice.
@@ -178,6 +247,8 @@ class LoginScreenPresenter(
             needsCode = needsCode,
             code = code,
             pairingCode = pairingCode,
+            nearbyCode = nearbyCode,
+            joiningServer = joiningServer,
             pairingExpired = pairingExpired,
             pairingFailed = pairingFailed,
             loginError = loginError,
@@ -198,6 +269,7 @@ class LoginScreenPresenter(
             onServerUrlChanged = props.onServerUrlChange,
             onSubmitLogin = loginTrigger::trigger,
             onOidcLogin = props.authSubProps.onStartOidcAuth,
+            onCancelJoining = { joining?.cancel() },
             onRestartPairing = {
                 loginError = null
                 pairingRestartNonce += 1

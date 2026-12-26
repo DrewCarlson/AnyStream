@@ -106,10 +106,11 @@ internal fun LoginScreen(
     var isCodeChosen by remember { mutableStateOf(false) }
     // It belongs to the password.
     var errorOfForm by remember { mutableStateOf<CreateSessionResponse.Error?>(null) }
-    val showsOnlyCode = isCodeChosen && model.isServerUrlValid && !hasRoomForBoth
-    LaunchedEffect(model.isServerUrlValid) {
+    val hasCode = model.isServerUrlValid || model.nearbyCode != null || model.joiningServer != null
+    val showsOnlyCode = isCodeChosen && hasCode && !hasRoomForBoth
+    LaunchedEffect(hasCode) {
         // The code must not replace the form while another address is typed.
-        if (!model.isServerUrlValid) isCodeChosen = false
+        if (!hasCode) isCodeChosen = false
     }
     BackHandler(enabled = showsOnlyCode) { isCodeChosen = false }
     Row(
@@ -128,7 +129,9 @@ internal fun LoginScreen(
     ) {
         if (showsOnlyCode || (model.supportsPairing && hasRoomForBoth)) {
             PairingPanel(model, codeSize, modifier = Modifier.weight(1f)) {
-                if (showsOnlyCode) {
+                if (model.joiningServer != null) {
+                    TextButton(onClick = model.onCancelJoining, modifier = Modifier.keepsFocus(isFirst = true)) { Text("Cancel") }
+                } else if (showsOnlyCode) {
                     ErrorText(model.loginError?.takeIf { it !== errorOfForm }?.message, Alignment.CenterHorizontally)
                     TextButton(onClick = { isCodeChosen = false }, modifier = Modifier.keepsFocus(isFirst = true)) {
                         Text("Back to sign in")
@@ -167,7 +170,7 @@ internal fun LoginScreen(
                         errorOfForm = model.loginError
                         // It was loaded with the form.
                         if (model.pairingExpired || model.pairingFailed) model.onRestartPairing()
-                    }.takeIf { model.supportsPairing && !hasRoomForBoth && model.isServerUrlValid },
+                    }.takeIf { model.supportsPairing && !hasRoomForBoth && hasCode },
                 )
             }
         }
@@ -177,6 +180,8 @@ internal fun LoginScreen(
 /** Longer fields aren't easier to fill. */
 internal fun Modifier.formWidth(): Modifier = widthIn(max = 480.dp).fillMaxWidth()
 
+private const val SCAN_STEPS = "Open AnyStream on a phone where you're signed in, then go to Profile and choose Pair a device"
+
 /** A code for another device that is already signed in. */
 @Composable
 private fun PairingPanel(
@@ -185,9 +190,10 @@ private fun PairingPanel(
     modifier: Modifier = Modifier,
     footer: @Composable ColumnScope.() -> Unit,
 ) {
-    val pairingCode = model.pairingCode
-    // There is only a code once the server is known.
-    val needsServer = model.serverUrl.isBlank() || model.isServerUrlInvalid
+    val pairingCode = model.shownCode
+    val joiningServer = model.joiningServer
+    // Without a network, there is only a code once the server is known.
+    val needsServer = pairingCode == null && joiningServer == null && (model.serverUrl.isBlank() || model.isServerUrlInvalid)
     val canRestart = model.isServerUrlValid && !model.isInputLocked
     val hasFailed = model.pairingFailed && canRestart
     val hasExpired = model.pairingExpired && canRestart
@@ -218,6 +224,8 @@ private fun PairingPanel(
                 contentAlignment = Alignment.Center,
             ) {
                 when {
+                    joiningServer != null -> CircularProgressIndicator(Modifier.semantics { contentDescription = "Signing in" })
+
                     needsServer -> Icon(
                         imageVector = Icons.Rounded.QrCodeScanner,
                         contentDescription = null,
@@ -246,6 +254,7 @@ private fun PairingPanel(
         ) {
             Text(
                 text = when {
+                    joiningServer != null -> "Signing in"
                     hasExpired -> "This code has expired"
                     hasFailed -> "Couldn't get a code"
                     else -> "Scan to sign in"
@@ -256,10 +265,12 @@ private fun PairingPanel(
             )
             Text(
                 text = when {
+                    joiningServer != null -> "Connecting to $joiningServer"
                     needsServer -> "Enter your server address to get a code."
                     hasExpired -> "Codes only work for a short time."
                     hasFailed -> "Check your connection to the server."
-                    else -> "Open AnyStream on a phone where you're signed in, then go to Profile and choose Pair a device."
+                    model.isServerUrlValid -> "$SCAN_STEPS."
+                    else -> "$SCAN_STEPS. Your phone has to be on the same network."
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

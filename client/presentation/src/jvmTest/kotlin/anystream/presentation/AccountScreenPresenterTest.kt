@@ -174,7 +174,7 @@ class AccountScreenPresenterTest :
             ).forEach { (answer, message) ->
                 val server = FakeServer(signedIn = false)
                 if (answer != null) server.bodies["/api/users/session"] = { json.encodeToString<CreateSessionResponse>(answer) }
-                val presenter = LoginScreenPresenter(server.client())
+                val presenter = LoginScreenPresenter(server.client(), FakeNearbyPairing())
                 val props = LoginScreenProps(
                     supportsPairing = false,
                     serverUrl = "https://test.local",

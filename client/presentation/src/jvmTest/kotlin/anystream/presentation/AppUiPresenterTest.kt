@@ -634,7 +634,7 @@ internal fun appUiPresenter(
         authScreenPresenter = AuthScreenPresenter(
             client = client,
             signupPresenter = SignupScreenPresenter(client),
-            loginPresenter = LoginScreenPresenter(client),
+            loginPresenter = LoginScreenPresenter(client, FakeNearbyPairing()),
             oidcLauncher = oidcLauncher,
             serverDiscovery = serverDiscovery,
         ),
@@ -643,7 +643,7 @@ internal fun appUiPresenter(
         musicPlaylistScreenPresenter = MusicPlaylistScreenPresenter(client),
         musicPlaylistsScreenPresenter = MusicPlaylistsScreenPresenter(client),
         newEpisodesScreenPresenter = NewEpisodesScreenPresenter(client),
-        pairingScannerScreenPresenter = PairingScannerScreenPresenter(client),
+        pairingScannerScreenPresenter = PairingScannerScreenPresenter(client, FakeNearbyPairing()),
         personScreenPresenter = PersonScreenPresenter(client),
         playbackSettingsScreenPresenter = PlaybackSettingsScreenPresenter(client),
         playlistScreenPresenter = PlaylistScreenPresenter(client),

@@ -851,6 +851,30 @@ class TelevisionTest :
             }
         }
 
+        test("login shows a code for phones in the same network before a server is entered") {
+            var model by mutableStateOf(LoginScreenModel(supportsPairing = true, nearbyCode = "code"))
+            login { model }.use { screen ->
+                eventually(1.minutes) {
+                    screen.advance(20.milliseconds)
+                    screen.names shouldContain "QR code to sign in with another device"
+                }
+                screen.focused shouldBe "Server address"
+
+                var cancellations = 0
+                model = model.copy(
+                    state = LoginScreenModel.State.AUTHENTICATING,
+                    joiningServer = "https://test.local",
+                    onCancelJoining = { cancellations++ },
+                )
+                screen.advance(1.seconds)
+                screen.names shouldContain "Connecting to https://test.local"
+                screen.names shouldNotContain "QR code to sign in with another device"
+                screen.moveTo("Cancel", Key.DirectionLeft)
+                screen.press(Key.DirectionCenter)
+                cancellations shouldBe 1
+            }
+        }
+
         test("an expired code can be replaced with the remote") {
             var restarts = 0
             login { loginModel.copy(pairingExpired = true, onRestartPairing = { restarts++ }) }.use { screen ->

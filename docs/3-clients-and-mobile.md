@@ -376,10 +376,23 @@ TVs and the desktop app don't support downloads.
 
 Pairing lets you sign in on devices where typing is inconvenient, such as a TV:
 
-1. Open the AnyStream app on the device you want to pair, and enter your server's address.
-2. A QR code appears next to the form. On phones and in small windows, choose **Sign in with a QR code** first.
-3. On a phone where you're already signed in, open **Profile**, choose **Pair a device**, and scan the code.
-4. The new device signs in automatically with the permissions of the device that approved it.
+1. Open the AnyStream app on the device you want to pair. A QR code appears next to the form. On phones and in small
+   windows, choose **Sign in with a QR code** first.
+2. On a phone where you're already signed in, open **Profile**, choose **Pair a device**, and scan the code.
+3. Your phone asks whether to sign in the device. Choose **Sign in**.
+4. The new device gets the server's address from your phone, and signs in with the permissions of your phone.
+
+You don't have to enter the server's address if both devices are on the same network:
+
+- The devices connect to each other directly. Your phone only sends the server's address, never your password or anything
+  else that could be used to sign in.
+- The new device uses the same address as your phone, so it has to be able to reach the server there.
+- Only scan codes on devices in front of you. Whoever has the device can use your account.
+- If your phone can't reach the device, for example because of a guest network, a VPN, or a firewall, enter the server's
+  address on the device. The code then comes from the server, and works from any network. Your phone doesn't ask again
+  before it signs in the device.
+
+In browsers, the code always comes from the server.
 
 Codes expire after a short time. Select **New code** if yours has expired, or **Try again** if it couldn't be loaded,
 for example because a proxy in front of the server doesn't forward WebSockets.

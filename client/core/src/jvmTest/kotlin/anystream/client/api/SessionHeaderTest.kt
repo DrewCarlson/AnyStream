@@ -20,6 +20,9 @@ package anystream.client.api
 import anystream.client.AnyStreamClientException
 import anystream.client.api.ImagesApiClient
 import anystream.models.MetadataId
+import anystream.models.UserId
+import anystream.models.UserPublic
+import anystream.models.api.CreateSessionResponse
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
@@ -28,7 +31,11 @@ import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
 
 class SessionHeaderTest :
     FunSpec({
@@ -75,6 +82,41 @@ class SessionHeaderTest :
                 val images = ImagesApiClient(core)
                 images.load("backdrop", MetadataId("movie"), width = 640).decodeToString() shouldBe "picture"
                 shouldThrow<AnyStreamClientException> { images.load("backdrop", MetadataId("other")) }
+            } finally {
+                core.http.close()
+                core.scope.cancel()
+                engine.close()
+            }
+        }
+
+        test("the session of another server is only stored together with its address") {
+            val success = CreateSessionResponse.Success(UserPublic(UserId("id"), "name", "Name"), emptySet())
+            var answer = "unreadable"
+            val (core, engine) = fakeCore { request ->
+                request.url.host shouldBe "other.local"
+                request.headers["as-user-session"] shouldBe null
+                respond(
+                    answer,
+                    headers = headersOf("as-user-session" to listOf("other-token"), "Content-Type" to listOf("application/json")),
+                )
+            }
+            try {
+                val client = UserApiClient(core)
+                val tokens = mutableListOf<Pair<String?, String?>>()
+                val formerUrl = core.serverUrl
+                shouldThrow<Exception> { client.createPairedSession("code", "secret", "https://other.local") }
+                core.sessionManager.fetchToken() shouldBe "test-token"
+                core.serverUrl shouldBe formerUrl
+
+                answer = Json.encodeToString<CreateSessionResponse>(success)
+                coroutineScope {
+                    val job = launch(Dispatchers.Unconfined) {
+                        core.sessionManager.tokenFlow.collect { tokens += it to core.serverUrl }
+                    }
+                    client.createPairedSession("code", "secret", "https://other.local")
+                    job.cancel()
+                }
+                tokens shouldBe listOf("test-token" to formerUrl, "other-token" to "https://other.local")
             } finally {
                 core.http.close()
                 core.scope.cancel()

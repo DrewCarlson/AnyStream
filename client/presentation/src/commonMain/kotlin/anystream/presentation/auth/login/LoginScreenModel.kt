@@ -35,6 +35,10 @@ data class LoginScreenModel(
     val code: String = "",
     val supportsPairing: Boolean = false,
     val pairingCode: String? = null,
+    /** For a phone in the same network, which then tells the server. */
+    val nearbyCode: String? = null,
+    /** The server that such a phone has told, while the user is being signed in there. */
+    val joiningServer: String? = null,
     val pairingExpired: Boolean = false,
     /** No code could be loaded at all. */
     val pairingFailed: Boolean = false,
@@ -54,10 +58,14 @@ data class LoginScreenModel(
     val onSubmitLogin: () -> Unit = {},
     val onOidcLogin: (() -> Unit)? = null,
     val onRestartPairing: () -> Unit = {},
+    val onCancelJoining: () -> Unit = {},
 ) : AuthScreenModel {
     val isInputLocked: Boolean = state != State.IDLE
     val isServerUrlValid: Boolean = serverValidation == ServerValidation.VALID
     val isServerUrlInvalid: Boolean = serverUrl.isNotBlank() && serverValidation == ServerValidation.INVALID
+
+    /** The one to show. While no server is known, a phone can tell it. */
+    val shownCode: String? get() = if (isServerUrlValid) pairingCode else nearbyCode
 
     enum class State {
         IDLE,

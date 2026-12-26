@@ -18,6 +18,9 @@
 package anystream.client
 
 import anystream.JsSessionDataStore
+import anystream.client.pairing.NearbyPairing
+import anystream.client.pairing.NearbyPairingAnswer
+import anystream.client.pairing.NearbyPairingCode
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.BindingContainer
 import dev.zacsweers.metro.ContributesTo
@@ -27,6 +30,7 @@ import dev.zacsweers.metro.SingleIn
 import io.ktor.client.engine.HttpClientEngine
 import io.ktor.client.engine.js.*
 import kotlinx.browser.window
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 
 @BindingContainer
@@ -51,4 +55,17 @@ actual object PlatformCoreBindings {
     @SingleIn(AppScope::class)
     @Provides
     fun provideServerDiscovery(): ServerDiscovery = ServerDiscovery { emptyFlow() }
+
+    /** Browsers can't be reached by other devices. */
+    @SingleIn(AppScope::class)
+    @Provides
+    fun provideNearbyPairing(): NearbyPairing =
+        object : NearbyPairing {
+            override fun codes(onServer: suspend (serverUrl: String) -> NearbyPairingAnswer): Flow<String?> = emptyFlow()
+
+            override suspend fun send(
+                code: NearbyPairingCode,
+                serverUrl: String,
+            ): NearbyPairingAnswer? = null
+        }
 }

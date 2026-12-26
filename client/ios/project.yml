@@ -74,7 +74,7 @@ targets:
           UIColorName: dark1
           UIImageName: SplashPlay
         NSCameraUsageDescription: AnyStream uses your camera to scan QR codes when you pair a device.
-        NSLocalNetworkUsageDescription: AnyStream uses your local network to find and connect to your server.
+        NSLocalNetworkUsageDescription: AnyStream uses your local network to find and connect to your server, and to sign in other devices.
         NSBonjourServices: [_anystream._tcp]
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true

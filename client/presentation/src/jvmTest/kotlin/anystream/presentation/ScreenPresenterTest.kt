@@ -62,7 +62,7 @@ import io.ktor.client.request.HttpResponseData
 import io.ktor.http.Headers
 import io.ktor.http.HttpProtocolVersion
 import io.ktor.http.HttpStatusCode
-import io.ktor.http.headersOf
+import io.ktor.http.headers
 import io.ktor.util.date.GMTDate
 import io.ktor.websocket.Frame
 import io.ktor.websocket.WebSocketExtension
@@ -231,6 +231,9 @@ internal class FakeServer(
     /** By path, called for every connection. */
     val sockets = java.util.concurrent.ConcurrentHashMap<String, () -> WebSocketSession>()
 
+    /** By path, the session that comes with an answer. */
+    val tokens = java.util.concurrent.ConcurrentHashMap<String, String>()
+
     /** Paths that are answered with 404. */
     val missing: MutableSet<String> = java.util.concurrent.ConcurrentHashMap
         .newKeySet()
@@ -275,7 +278,10 @@ internal class FakeServer(
                     body == null -> HttpStatusCode.InternalServerError
                     else -> statuses[request.url.encodedPath] ?: HttpStatusCode.OK
                 },
-                headers = headersOf("Content-Type", contentTypes[request.url.encodedPath] ?: "application/json"),
+                headers = headers {
+                    append("Content-Type", contentTypes[request.url.encodedPath] ?: "application/json")
+                    tokens[request.url.encodedPath]?.let { append("as-user-session", it) }
+                },
             )
         }
         return AnyStreamClient(

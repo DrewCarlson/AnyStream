@@ -17,6 +17,9 @@
  */
 package anystream.client
 
+import anystream.client.pairing.NearbyPairing
+import anystream.client.pairing.SocketNearbyPairing
+import anystream.client.pairing.findNetworkAddresses
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.BindingContainer
 import dev.zacsweers.metro.Provides
@@ -46,4 +49,8 @@ actual object PlatformCoreBindings {
     @SingleIn(AppScope::class)
     @Provides
     fun provideServerDiscovery(): ServerDiscovery = JmDnsServerDiscovery()
+
+    @SingleIn(AppScope::class)
+    @Provides
+    fun provideNearbyPairing(): NearbyPairing = SocketNearbyPairing(::findNetworkAddresses)
 }

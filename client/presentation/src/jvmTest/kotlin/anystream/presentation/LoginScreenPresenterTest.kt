@@ -22,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import anystream.client.json
+import anystream.client.pairing.NearbyPairingAnswer
 import anystream.models.ServerValidation
 import anystream.models.UserId
 import anystream.models.UserPublic
@@ -38,8 +39,10 @@ import anystream.presentation.auth.login.message
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import io.ktor.http.content.TextContent
+import io.ktor.http.hostWithPort
 import io.ktor.websocket.Frame
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
 import java.io.IOException
 import java.util.concurrent.CopyOnWriteArrayList
 
@@ -105,6 +108,88 @@ class LoginScreenPresenterTest :
                 pairing.completed.await()
                 pairing.awaitSession(1).close()
                 models.awaitModel<LoginScreenModel> { it.state == State.AUTHENTICATED }.pairingExpired shouldBe false
+            }
+        }
+
+        test("a phone can tell the server, which is only used once the phone has approved the code") {
+            val pairing = Pairing()
+            pairing.serverUrl = ""
+            pairing.validation = ServerValidation.INVALID
+            pairing.server.tokens[PAIRED_LOGIN] = "told-token"
+            pairing.server.bodies[PAIRED_LOGIN] = {
+                encode(CreateSessionResponse.Success(UserPublic(UserId("id"), "drew", "drew"), emptySet()))
+            }
+            present({ pairing.model() }) { models ->
+                models.awaitModel<LoginScreenModel> { it.shownCode == NEARBY_CODE }
+                val answer = async { pairing.nearby.receiver.await()("http://told.local:8080") }
+                pairing.awaitSession(1).send(PairingMessage.Started("code"))
+                answer.await() shouldBe NearbyPairingAnswer.Waiting("code")
+                models.awaitModel<LoginScreenModel> { it.joiningServer != null }.run {
+                    joiningServer shouldBe "http://told.local:8080"
+                    // A server could send the code of another one, which must not be shown to be scanned.
+                    pairingCode shouldBe null
+                    serverUrl shouldBe ""
+                    isInputLocked shouldBe true
+                }
+                pairing.client.core.serverUrl shouldBe "https://test.local"
+                pairing.nearby.receiver.await()("http://other.local") shouldBe NearbyPairingAnswer.Busy
+
+                pairing.awaitSession(1).send(PairingMessage.Authorized("code", "secret", "id"))
+                pairing.completed.await()
+                pairing.client.core.serverUrl shouldBe "http://told.local:8080"
+                pairing.server.session.fetchToken() shouldBe "told-token"
+            }
+            pairing.server.requests
+                .map { it.url.hostWithPort }
+                .toSet() shouldBe setOf("told.local:8080")
+        }
+
+        test("nothing changes when the phone doesn't approve the code") {
+            val pairing = Pairing()
+            pairing.serverUrl = "https://entered"
+            pairing.validation = ServerValidation.INVALID
+            present({ pairing.model() }) { models ->
+                val answer = async { pairing.nearby.receiver.await()("https://told.local") }
+                pairing.awaitSession(1).send(PairingMessage.Started("code"))
+                answer.await()
+                pairing.awaitSession(1).close()
+                models.awaitModel<LoginScreenModel> { it.joiningServer == null && !it.isInputLocked }.run {
+                    serverUrl shouldBe "https://entered"
+                    shownCode shouldBe NEARBY_CODE
+                }
+                pairing.client.core.serverUrl shouldBe "https://test.local"
+            }
+        }
+
+        test("signing in with a phone can be cancelled") {
+            val pairing = Pairing()
+            pairing.validation = ServerValidation.INVALID
+            present({ pairing.model() }) { models ->
+                val answer = async { pairing.nearby.receiver.await()("https://told.local") }
+                pairing.awaitSession(1).send(PairingMessage.Started("code"))
+                answer.await()
+                models.awaitModel<LoginScreenModel> { it.joiningServer != null }.onCancelJoining()
+                models.awaitModel<LoginScreenModel> { it.joiningServer == null && !it.isInputLocked }.shownCode shouldBe NEARBY_CODE
+            }
+        }
+
+        test("the phone is told when the server can't be reached") {
+            val pairing = Pairing()
+            pairing.validation = ServerValidation.INVALID
+            present({ pairing.model() }) { models ->
+                val answer = async { pairing.nearby.receiver.await()("https://told.local") }
+                pairing.awaitSession(1).fail()
+                answer.await() shouldBe NearbyPairingAnswer.ServerUnreachable
+                models.awaitModel<LoginScreenModel> { it.joiningServer == null && !it.isInputLocked }
+            }
+        }
+
+        test("a device with a server doesn't wait for phones") {
+            val pairing = Pairing()
+            present({ pairing.model() }) { models ->
+                pairing.awaitSession(1).send(PairingMessage.Started("code"))
+                models.awaitModel<LoginScreenModel> { it.shownCode == "code" }.nearbyCode shouldBe null
+                pairing.nearby.receiver.isCompleted shouldBe false
             }
         }
 
@@ -203,6 +288,9 @@ private fun encode(response: CreateSessionResponse): String = json.encodeToStrin
 private class Pairing {
     val server = FakeServer(signedIn = false)
     val completed = CompletableDeferred<Unit>()
+    val nearby = FakeNearbyPairing()
+    val client = server.client()
+    var serverUrl by mutableStateOf("https://test.local")
     var validation by mutableStateOf(ServerValidation.VALID)
     private val sessions = List(2) { CompletableDeferred<PairingSession>() }
     private val remaining = CopyOnWriteArrayList(sessions)
@@ -211,15 +299,15 @@ private class Pairing {
         server.sockets["/api/ws/users/pair"] = { PairingSession().also { remaining.removeFirst().complete(it) } }
     }
 
-    private val presenter = LoginScreenPresenter(server.client())
+    private val presenter = LoginScreenPresenter(client, nearby)
 
     @Composable
     fun model(): LoginScreenModel =
         presenter.model(
             LoginScreenProps(
                 supportsPairing = true,
-                serverUrl = "https://test.local",
-                onServerUrlChange = {},
+                serverUrl = serverUrl,
+                onServerUrlChange = { serverUrl = it },
                 onLoginComplete = { completed.complete(Unit) },
                 serverValidation = validation,
                 authSubProps = AuthSubProps(hasInternalAuth = true, oidcProvider = null, onStartOidcAuth = null),

@@ -18,7 +18,9 @@
 package anystream.ui.profile
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -26,17 +28,26 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import anystream.presentation.pairing.NearbyDevice
 import anystream.presentation.pairing.PairingScannerScreenModel
 import anystream.ui.components.BackButton
 import anystream.ui.components.ErrorState
+import anystream.ui.components.PrimaryButton
 import anystream.ui.components.QrScanner
+import anystream.ui.login.formWidth
 import anystream.ui.theme.Corners
 import anystream.ui.theme.Space
+import anystream.ui.util.BackHandler
+import anystream.ui.util.keepsFocus
+import anystream.ui.util.scrollsVertically
 
 @Composable
 fun DevicePairingScannerScreen(
@@ -48,14 +59,18 @@ fun DevicePairingScannerScreen(
     ) {
         QrScanner(
             onScan = model.onScanned,
-            isEnabled = !model.hasFailed,
+            isEnabled = !model.hasFailed && model.device == null,
         )
-        if (model.hasFailed) {
+        val failure = model.failure
+        val device = model.device
+        if (failure != null) {
             ErrorState(
-                message = "Couldn't pair the device. Its code may have expired.",
+                message = failure,
                 onRetry = model.onRetry,
                 modifier = Modifier.background(MaterialTheme.colorScheme.background),
             )
+        } else if (device != null) {
+            Confirmation(device)
         } else {
             Text(
                 text = "Scan the code on the other device",
@@ -75,5 +90,47 @@ fun DevicePairingScannerScreen(
             modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
             tint = Color.White,
         )
+    }
+}
+
+@Composable
+private fun Confirmation(device: NearbyDevice) {
+    BackHandler(enabled = !device.isSigningIn, onBack = device.onCancel)
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MaterialTheme.colorScheme.background)
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .scrollsVertically()
+            .padding(horizontal = Space.l, vertical = Space.xxl),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(Space.m, Alignment.CenterVertically),
+    ) {
+        Text(
+            text = "Sign in this device?",
+            style = MaterialTheme.typography.headlineSmall,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.semantics { heading() },
+        )
+        Text(
+            text = "It will be signed in to ${device.serverUrl} as ${device.userName}.",
+            style = MaterialTheme.typography.bodyLarge,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.formWidth(),
+        )
+        Text(
+            text = "Only continue if the code is on a device in front of you.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.formWidth(),
+        )
+        PrimaryButton(
+            text = "Sign in",
+            onClick = device.onConfirm,
+            modifier = Modifier.formWidth().keepsFocus(isFirst = true),
+            isLoading = device.isSigningIn,
+        )
+        TextButton(onClick = device.onCancel, enabled = !device.isSigningIn, modifier = Modifier.keepsFocus()) { Text("Cancel") }
     }
 }
