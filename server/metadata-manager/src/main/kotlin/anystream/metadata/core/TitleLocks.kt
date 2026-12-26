@@ -21,10 +21,10 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /** An import first reads what a user has locked and then writes the rest, no edit of the title may come in between. */
-internal class TitleLocks {
+class TitleLocks {
     private val mutexes = Array(64) { Mutex() }
 
-    /** @param titleId the remote id of a movie or show, which is known before it has another one. */
+    /** @param titleId always the same kind of id, like the remote one of movies and shows, which is known before another one. */
     suspend fun <T> withLock(
         titleId: String,
         block: suspend () -> T,

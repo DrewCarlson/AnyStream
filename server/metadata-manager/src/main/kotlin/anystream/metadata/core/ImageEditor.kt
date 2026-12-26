@@ -20,6 +20,7 @@ package anystream.metadata.core
 import anystream.commands.WorkerOutcome
 import anystream.di.ServerScope
 import anystream.metadata.core.MetadataImageStore.Companion.shown
+import anystream.metadata.providers.wire.WireMappers
 import anystream.models.ImageType
 import anystream.models.MediaType
 import anystream.models.Metadata
@@ -84,8 +85,10 @@ class ImageEditor(
         val present = withContext(Dispatchers.IO) { images.filter { it.path.exists() } }
         val options = types.flatMap { type ->
             val stored = present.filter { it.type == type }
-            // Artists are shown with the cover of an album until somebody chooses a picture.
-            val shown = present.shown(type)?.takeIf { it.isSelected || title.mediaType != MediaType.MUSIC_ARTIST }
+            // Artists without a picture that was found or chosen are shown with the cover of an album.
+            val shown = present.shown(type)?.takeIf {
+                it.isSelected || it.source.value == WireMappers.PROVIDER || title.mediaType != MediaType.MUSIC_ARTIST
+            }
             val artwork = found
                 .filter { it.image.imageType == type }
                 .distinctBy { it.image.remoteUrl }

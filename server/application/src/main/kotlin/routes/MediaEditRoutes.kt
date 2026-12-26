@@ -142,10 +142,9 @@ class MediaEditRoutes(
         fields: Set<MediaField>,
     ) {
         if (MediaField.CONTENT_RATING in fields) streamService.endForbiddenSessions()
-        mediaLinkDao
-            .findLibraryId(title.rootId ?: title.id, ContentAccess.All)
+        findLibraryId(title)
             ?.let { notificationBus.emit(Notification.MediaChanged(it)) }
-        if (title.mediaKind != MediaKind.BOOK && title.mediaKind != MediaKind.AUDIOBOOK) nfoExporter.writeEdited(title)
+        if (title.mediaKind !in FILE_KINDS) nfoExporter.writeEdited(title)
     }
 
     private suspend fun RoutingContext.findEpisodeOrders() {
@@ -221,17 +220,17 @@ class MediaEditRoutes(
         if (title.mediaType == MediaType.MUSIC_ARTIST) {
             musicDao.findArtist(title.id, ContentAccess.All)?.libraryId
         } else {
-            mediaLinkDao.findLibraryId(title.id, ContentAccess.All)
+            mediaLinkDao.findLibraryId(title.rootId ?: title.id, ContentAccess.All)
         }
 
     /** Null when it was answered that there is no such title. */
-    private suspend fun RoutingContext.findTitle(): Metadata? = findTitle { it.mediaKind != MediaKind.MUSIC }
+    private suspend fun RoutingContext.findTitle(): Metadata? = findTitle { true }
 
     private suspend fun RoutingContext.findTitleWithImages(): Metadata? = findTitle { imageEditor.typesOf(it).isNotEmpty() }
 
     private suspend fun RoutingContext.findTitle(isUsable: (Metadata) -> Boolean): Metadata? {
-        val title = metadataDao
-            .find(MetadataId(call.parameters["metadataId"]!!), contentAccess(userAccessDao))
+        val title = musicDao
+            .findTitle(MetadataId(call.parameters["metadataId"]!!), contentAccess(userAccessDao))
             ?.takeIf(isUsable)
         if (title == null) call.respond(NotFound)
         return title

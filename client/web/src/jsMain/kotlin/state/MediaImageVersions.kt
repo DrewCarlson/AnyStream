@@ -54,6 +54,7 @@ class MediaImageVersions {
     /** Wire to the notifications stream. Call once near the app root. */
     @Composable
     fun Bind(client: AnyStreamClient) {
+        LaunchedEffect(this, client) { client.mediaEdit.imageChanges.collect(::apply) }
         LaunchedEffect(this, client) {
             var wasConnected = false
             client.notifications.notifications.collect { notification ->

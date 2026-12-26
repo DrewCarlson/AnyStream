@@ -102,9 +102,10 @@ class MetadataRefresher(
         } else {
             metadataDao.find(targetIdInput)
         }
+        val isRequested = job.row.trigger == JobTrigger.MANUAL
         when (record?.mediaKind) {
-            MediaKind.BOOK, MediaKind.AUDIOBOOK -> return finishLookup(record, bookDetails.update(record))
-            MediaKind.MUSIC -> return finishLookup(record, musicDetails.update(record))
+            MediaKind.BOOK, MediaKind.AUDIOBOOK -> return finishLookup(record, bookDetails.update(record, isRequested))
+            MediaKind.MUSIC -> return finishLookup(record, musicDetails.update(record, isRequested))
             else -> Unit
         }
         // Existing row uses its stored `remote_id`; first-time import parses

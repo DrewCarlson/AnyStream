@@ -30,9 +30,9 @@ import anystream.components.MediaShelf
 import anystream.components.PosterImage
 import anystream.components.ToastLevel
 import anystream.components.activity.BiIcon
-import anystream.components.media.ArtworkFormat
 import anystream.components.media.MediaBackButton
 import anystream.components.rememberContextMenuState
+import anystream.models.MediaType
 import anystream.models.api.Book
 import anystream.models.api.BookFile
 import anystream.models.api.BookResponse
@@ -42,6 +42,7 @@ import anystream.presentation.books.mediaState
 import anystream.presentation.books.progressLabel
 import anystream.presentation.books.seriesLabel
 import anystream.presentation.books.summary
+import anystream.presentation.manage.ManagedTitle
 import anystream.state.WatchWording
 import anystream.state.bookStates
 import anystream.state.rememberWatchStates
@@ -158,11 +159,8 @@ private fun BookActions(
         val forget = if (progress != null && !isFinished) resetProgress("Mark as unread") { model.onFinishedChange(false) } else null
         val book = content.book
         BookOptionButtons(
-            book.id,
-            book.title,
-            book.authors.firstOrNull().orEmpty(),
+            ManagedTitle(book.id, MediaType.BOOK, book.title, book.authors.joinToString()),
             model.options,
-            ArtworkFormat.COVER,
             listOfNotNull(forget),
         )
     }

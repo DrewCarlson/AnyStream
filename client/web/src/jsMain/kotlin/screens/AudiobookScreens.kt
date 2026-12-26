@@ -42,7 +42,6 @@ import anystream.components.SelectionBar
 import anystream.components.ToastLevel
 import anystream.components.activity.BiIcon
 import anystream.components.cardMenu
-import anystream.components.media.ArtworkFormat
 import anystream.components.media.MediaBackButton
 import anystream.components.menuItem
 import anystream.components.rememberContextMenuState
@@ -50,6 +49,7 @@ import anystream.models.Library
 import anystream.models.LibraryId
 import anystream.models.LibraryQuery
 import anystream.models.MediaKind
+import anystream.models.MediaType
 import anystream.models.MetadataId
 import anystream.models.api.Audiobook
 import anystream.models.api.AudiobookResponse
@@ -81,6 +81,7 @@ import anystream.presentation.audiobook.progressLabel
 import anystream.presentation.audiobook.seriesLabel
 import anystream.presentation.audiobook.summary
 import anystream.presentation.core.LastLoaded
+import anystream.presentation.manage.ManagedTitle
 import anystream.presentation.music.MusicState
 import anystream.routing.Routes
 import anystream.state.Selection
@@ -420,11 +421,8 @@ private fun BookPage(
                         null
                     }
                     BookOptionButtons(
-                        book.id,
-                        book.title,
-                        book.authors.firstOrNull().orEmpty(),
+                        ManagedTitle(book.id, MediaType.AUDIOBOOK, book.title, book.authors.joinToString()),
                         model.options,
-                        ArtworkFormat.SQUARE_COVER,
                         listOfNotNull(forget),
                     )
                 }

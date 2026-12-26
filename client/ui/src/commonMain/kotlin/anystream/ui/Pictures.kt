@@ -43,6 +43,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.merge
 
 /** Loads all pictures of the app. Like the image loader it stays when the system creates the window again. */
 @SingleIn(AppScope::class)
@@ -79,7 +80,8 @@ internal fun SetUpPictures(
 ) {
     val platformContext = LocalPlatformContext.current
     LaunchedEffect(pictures, client) {
-        client.notifications.notifications.filterIsInstance<Notification.MediaImageChanged>().collect { change ->
+        val received = client.notifications.notifications.filterIsInstance<Notification.MediaImageChanged>()
+        merge(received, client.mediaEdit.imageChanges).collect { change ->
             pictures.changed.add(change.metadataId)
             val loaded = SingletonImageLoader.get(platformContext).memoryCache ?: return@collect
             loaded.keys.filter { "/${change.metadataId.value}/" in it.key }.forEach(loaded::remove)

@@ -50,6 +50,11 @@ enum class MediaField(
 
     /** Names like in [AUTHORS]. */
     GENRES(1_000),
+
+    /** Of an album or a track. */
+    ARTIST(300),
+    DISC_NUMBER(3),
+    TRACK_NUMBER(4),
     ;
 
     companion object {
@@ -71,9 +76,16 @@ enum class MediaField(
                     of(MediaType.BOOK).toMutableList().apply { add(indexOf(AUTHORS) + 1, NARRATORS) }
                 }
 
-                // Their names come from the files.
-                MediaType.MUSIC_ARTIST, MediaType.MUSIC_ALBUM, MediaType.MUSIC_TRACK -> {
-                    emptyList()
+                MediaType.MUSIC_ARTIST -> {
+                    listOf(TITLE, SORT_TITLE, OVERVIEW)
+                }
+
+                MediaType.MUSIC_ALBUM -> {
+                    listOf(TITLE, SORT_TITLE, ARTIST, YEAR, GENRES, OVERVIEW)
+                }
+
+                MediaType.MUSIC_TRACK -> {
+                    listOf(TITLE, ARTIST, DISC_NUMBER, TRACK_NUMBER)
                 }
             }
     }

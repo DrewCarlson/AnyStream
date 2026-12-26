@@ -114,12 +114,12 @@ class MusicDao(
         offset: Int = 0,
     ): MusicArtistsResponse {
         val names = db
-            .select(METADATA.ID, METADATA.TITLE)
+            .select(METADATA.ID, METADATA.TITLE, METADATA.SORT_TITLE)
             .from(METADATA)
             .where(METADATA.MEDIA_TYPE.eq(MediaType.MUSIC_ARTIST), METADATA.ID.`in`(playableArtistIds(access, libraryId)))
             .fetchAsync()
             .await()
-            .map { (id, name) -> id!! to name.orEmpty().toSortText() }
+            .map { (id, name, sortName) -> id!! to (sortName?.ifBlank { null } ?: name.orEmpty()).toSortText() }
         val byName = compareBy<Pair<MetadataId, String>>({ it.second }, { it.first.value })
         val sorted = names.sortedWith(if (descending) byName.reversed() else byName)
         return MusicArtistsResponse(
@@ -137,7 +137,7 @@ class MusicDao(
             .sortedWith(compareByDescending<MusicAlbum, Int?>(nullsFirst()) { it.year }.thenBy { it.title.toSortText() })
         val artist = findArtistsById(listOf(artistId), access).firstOrNull() ?: return null
         val libraryId = albums.firstOrNull()?.let { mediaLinkDao.findLibraryId(it.id, access) }
-        return MusicArtistResponse(artist, albums, libraryId, findOwnPictures(listOf(artistId))[artistId])
+        return MusicArtistResponse(artist, albums, libraryId, findOwnPictures(listOf(artistId))[artistId], findOverview(artistId))
     }
 
     /** Null when the user can't see it. */
@@ -154,8 +154,11 @@ class MusicDao(
             tracks = tracks,
             genres = tagsDao.findGenresForMetadata(albumId).sortedBy { it.name.lowercase() },
             libraryId = mediaLinkDao.findLibraryId(albumId, access),
+            overview = findOverview(albumId),
         )
     }
+
+    private suspend fun findOverview(id: MetadataId): String? = metadataDao.find(id)?.overview?.ifBlank { null }
 
     suspend fun findRecentAlbums(
         limit: Int,
@@ -187,7 +190,7 @@ class MusicDao(
         }
     }
 
-    /** The artists with a picture that somebody chose for them, and its credit. */
+    /** The artists with a picture that was found or that somebody chose for them, and its credit. */
     private suspend fun findOwnPictures(artistIds: List<MetadataId>): Map<MetadataId, String?> =
         db
             .select(METADATA_IMAGE.METADATA_ID, METADATA_IMAGE.CREDIT)
@@ -195,8 +198,9 @@ class MusicDao(
             .where(
                 METADATA_IMAGE.METADATA_ID.`in`(artistIds),
                 METADATA_IMAGE.IMAGE_TYPE.eq(ImageType.POSTER.name),
-                METADATA_IMAGE.SELECTED.isTrue,
-            ).fetchAsync()
+                METADATA_IMAGE.SELECTED.isTrue.or(METADATA_IMAGE.SOURCE.eq("wire")),
+            ).orderBy(METADATA_IMAGE.SELECTED)
+            .fetchAsync()
             .await()
             .associate { (id, credit) -> id!! to credit }
 

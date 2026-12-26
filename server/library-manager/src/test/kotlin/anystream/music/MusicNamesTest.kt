@@ -17,6 +17,7 @@
  */
 package anystream.music
 
+import anystream.db.normalizeName
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 
@@ -83,6 +84,6 @@ class MusicNamesTest :
             mainArtist("Rihanna (ft. Jay-Z)") shouldBe "Rihanna"
             mainArtist("Daft Punk") shouldBe "Daft Punk"
             mainArtist("A;B") shouldBe "A"
-            normalize("  The\u00a0 Beatles ") shouldBe "the beatles"
+            normalizeName("  The\u00a0 Beatles ") shouldBe "the beatles"
         }
     })

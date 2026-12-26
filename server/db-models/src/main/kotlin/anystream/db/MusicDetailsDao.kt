@@ -18,24 +18,22 @@
 package anystream.db
 
 import anystream.db.tables.references.METADATA
-import anystream.db.tables.references.METADATA_FIELD_SOURCE
 import anystream.db.tables.references.MUSIC_DETAILS
 import anystream.db.util.awaitInto
 import anystream.di.ServerScope
+import anystream.models.Metadata
 import anystream.models.MetadataId
 import anystream.models.api.MediaField
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.reactive.awaitFirstOrNull
-import kotlinx.datetime.LocalDate
-import kotlinx.datetime.TimeZone
-import kotlinx.datetime.atStartOfDayIn
+import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
-import org.jooq.Condition
 import org.jooq.DSLContext
-import org.jooq.impl.DSL.notExists
-import org.jooq.impl.DSL.selectOne
+import org.jooq.impl.DSL
+import kotlin.time.Clock
 import kotlin.time.Instant
 
 /** Whether the server may ask others about music. */
@@ -54,6 +52,11 @@ data class MusicDetails(
     val genres: List<String> = emptyList(),
     /** Has to be shown with the picture. */
     val pictureCredit: String? = null,
+    /** Whether a user has chosen it. */
+    val isChosen: Boolean = false,
+    /** The names of an album that a user has chosen. */
+    val title: String? = null,
+    val artist: String? = null,
 )
 
 /** What the internet tells about music, apart from what is read from the files. */
@@ -78,8 +81,18 @@ class MusicDetailsDao(
                     year = row.year,
                     genres = Json.decodeFromString(row.genres),
                     pictureCredit = row.pictureCredit,
+                    isChosen = row.isChosen == true,
+                    title = row.title,
+                    artist = row.artist,
                 )
             }
+
+    suspend fun findTitle(id: MetadataId): Metadata? =
+        db
+            .selectFrom(METADATA)
+            .where(METADATA.ID.eq(id))
+            .awaitInto<Metadata>()
+            .singleOrNull()
 
     suspend fun save(
         id: MetadataId,
@@ -93,6 +106,9 @@ class MusicDetailsDao(
             MUSIC_DETAILS.YEAR to details.year,
             MUSIC_DETAILS.GENRES to Json.encodeToString(details.genres),
             MUSIC_DETAILS.PICTURE_CREDIT to details.pictureCredit,
+            MUSIC_DETAILS.IS_CHOSEN to details.isChosen,
+            MUSIC_DETAILS.TITLE to details.title,
+            MUSIC_DETAILS.ARTIST to details.artist,
         )
         db
             .insertInto(MUSIC_DETAILS)
@@ -118,35 +134,63 @@ class MusicDetailsDao(
             .maxByOrNull { it.value }
             ?.key
 
-    /** Puts what was found into the gaps that the [tags] of the files leave. Has to be guarded by the caller. */
+    /**
+     * Puts what was found into the gaps that the [tags] of the files leave. What a user has chosen comes before the tags.
+     * Has to be guarded by the caller.
+     *
+     * @param replaces whether everything can be that of another album before.
+     */
     suspend fun fillAlbum(
         albumId: MetadataId,
         tags: List<MusicTags>,
+        replaces: Boolean = false,
     ) {
         val details = find(albumId)
-        val genres = tags.flatMap(MusicTags::genres).ifEmpty { details?.genres.orEmpty() }
-        MusicFileDao(db).setGenres(albumId, genres)
-        if (details == null) return
-        fillDescription(albumId, details)
-        val year = details.year?.takeIf { tags.all { it.year == null } } ?: return
-        db
-            .update(METADATA)
-            .set(METADATA.FIRST_AVAILABLE_AT, LocalDate(year, 1, 1).atStartOfDayIn(TimeZone.UTC))
-            .where(METADATA.ID.eq(albumId), isNotLocked(MediaField.RELEASE_DATE))
-            .awaitFirstOrNull()
+        val chosen = details?.takeIf(MusicDetails::isChosen)
+        val ownGenres = tags.flatMap(MusicTags::genres).distinctBy(String::lowercase)
+        val ownYear = tags.firstNotNullOfOrNull(MusicTags::year)
+        val foundGenres = details?.genres.orEmpty()
+        val genres = if (chosen == null) ownGenres.ifEmpty { foundGenres } else foundGenres.ifEmpty { ownGenres }
+        val year = if (chosen == null) ownYear ?: details?.year else chosen.year ?: ownYear
+        update(albumId) { tx ->
+            val artist = chosen?.artist ?: tx.findOwnArtistId(albumId)?.let { id -> tx.fetchOne(METADATA, METADATA.ID.eq(id))?.title }
+            buildMap {
+                put(MediaField.GENRES, genres.toStoredNames())
+                if (replaces || details?.description != null) put(MediaField.OVERVIEW, details?.description)
+                if (replaces || chosen != null || (ownYear == null && year != null)) put(MediaField.YEAR, year?.toString())
+                if (replaces || chosen != null) {
+                    (chosen?.title ?: tags.firstOrNull()?.album)?.let { put(MediaField.TITLE, it) }
+                    artist?.let { put(MediaField.ARTIST, it) }
+                }
+            }
+        }
     }
 
-    /** Files never have a text about an artist or album. */
-    suspend fun fillDescription(
-        id: MetadataId,
+    /** Files never have a text about an artist. */
+    suspend fun fillArtist(
+        artistId: MetadataId,
         details: MusicDetails,
+        replaces: Boolean = false,
     ) {
-        if (details.description == null) return
-        db
-            .update(METADATA)
-            .set(METADATA.OVERVIEW, details.description)
-            .where(METADATA.ID.eq(id), isNotLocked(MediaField.OVERVIEW))
-            .awaitFirstOrNull()
+        if (replaces || details.description != null) update(artistId) { mapOf(MediaField.OVERVIEW to details.description) }
+    }
+
+    private suspend fun update(
+        id: MetadataId,
+        findValues: (DSLContext) -> Map<MediaField, String?>,
+    ) = withContext(Dispatchers.IO) {
+        db.transaction { configuration ->
+            val tx = DSL.using(configuration)
+            val row = tx.fetchOne(METADATA, METADATA.ID.eq(id)) ?: return@transaction
+            val before = row.intoMap()
+            val values = tx.withoutLocked(id, findValues(tx))
+            if (MediaField.OVERVIEW in values) row.overview = values[MediaField.OVERVIEW]
+            tx.storeMusicFields(row, values)
+            if (row.intoMap() != before) {
+                row.updatedAt = Clock.System.now()
+                row.update()
+            }
+        }
     }
 
     suspend fun setNextLookup(
@@ -155,13 +199,6 @@ class MusicDetailsDao(
     ) = db.setNextLookup(id, time)
 }
 
-private fun isNotLocked(field: MediaField): Condition =
-    notExists(
-        selectOne()
-            .from(METADATA_FIELD_SOURCE)
-            .where(
-                METADATA_FIELD_SOURCE.METADATA_ID.eq(METADATA.ID),
-                METADATA_FIELD_SOURCE.FIELD_NAME.eq(field.name.lowercase()),
-                METADATA_FIELD_SOURCE.LOCKED.isTrue,
-            ),
-    )
+/** Whether a user has chosen what the title is. */
+internal fun DSLContext.isMatchChosen(id: MetadataId): Boolean =
+    fetchExists(MUSIC_DETAILS, MUSIC_DETAILS.METADATA_ID.eq(id), MUSIC_DETAILS.IS_CHOSEN.isTrue)

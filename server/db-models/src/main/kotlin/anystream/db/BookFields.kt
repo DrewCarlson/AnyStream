@@ -22,7 +22,6 @@ import anystream.db.tables.records.MetadataRecord
 import anystream.db.tables.references.AUDIOBOOK_TITLE
 import anystream.db.tables.references.BOOK_TITLE
 import anystream.db.tables.references.METADATA
-import anystream.db.tables.references.METADATA_FIELD_SOURCE
 import anystream.db.tables.references.METADATA_GENRE
 import anystream.db.tables.references.TAG
 import anystream.models.MediaType
@@ -71,7 +70,7 @@ internal data class BookText(
     val isbn: String? = null,
     val genres: List<String> = emptyList(),
 ) {
-    /** With [details] in the gaps. Those that a user has chosen know the names better than the files. */
+    /** With [details] in the gaps. Those that a user has chosen come first, except for what belongs to the edition. */
     fun toFields(details: BookDetails?): Map<MediaField, String?> {
         val chosen = details?.takeIf(BookDetails::isChosen)
         return mapOf(
@@ -81,12 +80,17 @@ internal data class BookText(
             MediaField.NARRATORS to narrators.toStoredNames(),
             MediaField.SERIES to series,
             MediaField.SERIES_NUMBER to number,
-            MediaField.OVERVIEW to (description?.ifEmpty { null } ?: details?.description),
+            MediaField.OVERVIEW to (chosen?.description ?: description?.ifEmpty { null } ?: details?.description),
             MediaField.YEAR to (year ?: details?.year)?.toString(),
             MediaField.PUBLISHER to publisher,
             MediaField.LANGUAGE to language,
             MediaField.ISBN to isbn,
-            MediaField.GENRES to genres.ifEmpty { details?.genres.orEmpty() }.toStoredNames(),
+            MediaField.GENRES to chosen
+                ?.genres
+                .orEmpty()
+                .ifEmpty { genres }
+                .ifEmpty { details?.genres.orEmpty() }
+                .toStoredNames(),
         )
     }
 }
@@ -114,18 +118,7 @@ private fun DSLContext.updateBook(
     val book = fetchOne(METADATA, METADATA.ID.eq(bookId)) ?: return
     val before = book.intoMap()
     val names = book.title to book.originalTitle
-    val locked = select(METADATA_FIELD_SOURCE.FIELD_NAME)
-        .from(METADATA_FIELD_SOURCE)
-        .where(METADATA_FIELD_SOURCE.METADATA_ID.eq(bookId), METADATA_FIELD_SOURCE.LOCKED.isTrue)
-        .fetch(METADATA_FIELD_SOURCE.FIELD_NAME)
-        .toSet()
-    val (kept, changed) = fields.entries.partition { (field) -> field.name.lowercase() in locked }
-    kept.forEach { (field, value) ->
-        update(METADATA_FIELD_SOURCE)
-            .set(METADATA_FIELD_SOURCE.PROVIDER_VALUE, value)
-            .where(METADATA_FIELD_SOURCE.METADATA_ID.eq(bookId), METADATA_FIELD_SOURCE.FIELD_NAME.eq(field.name.lowercase()))
-            .execute()
-    }
+    val changed = withoutLocked(bookId, fields)
     changed.forEach { (field, value) ->
         when (field) {
             MediaField.TITLE -> book.title = value.orEmpty()
@@ -134,7 +127,7 @@ private fun DSLContext.updateBook(
             else -> Unit
         }
     }
-    storeBookFields(book, changed.associate { it.key to it.value })
+    storeBookFields(book, changed)
     // It has to be looked up again under another name.
     if (names != book.title to book.originalTitle) book.nextRefreshAt = null
     if (book.intoMap() != before) {
@@ -243,7 +236,7 @@ fun DSLContext.storeBookFields(
     audioRow?.update()
 }
 
-private fun DSLContext.findGenreNames(bookId: MetadataId): List<String> =
+internal fun DSLContext.findGenreNames(bookId: MetadataId): List<String> =
     select(TAG.NAME)
         .from(TAG)
         .join(METADATA_GENRE)
@@ -253,7 +246,7 @@ private fun DSLContext.findGenreNames(bookId: MetadataId): List<String> =
         .filterNotNull()
         .sortedBy(String::lowercase)
 
-private fun DSLContext.setGenres(
+internal fun DSLContext.setGenres(
     bookId: MetadataId,
     names: List<String>,
 ) {

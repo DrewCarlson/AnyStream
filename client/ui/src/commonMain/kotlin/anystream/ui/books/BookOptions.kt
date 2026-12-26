@@ -25,7 +25,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.rounded.Flag
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.MaterialTheme
@@ -40,6 +39,7 @@ import androidx.compose.ui.Modifier
 import anystream.models.UserMediaState
 import anystream.presentation.books.BookMarks
 import anystream.presentation.books.BookOptions
+import anystream.presentation.manage.ManagedTitle
 import anystream.ui.components.BottomSheet
 import anystream.ui.components.MenuAction
 import anystream.ui.components.MenuGroup
@@ -48,6 +48,8 @@ import anystream.ui.components.MessageBar
 import anystream.ui.components.OverflowMenu
 import anystream.ui.components.SectionHeader
 import anystream.ui.components.SheetTitle
+import anystream.ui.manage.ManagementSheets
+import anystream.ui.manage.menuGroup
 import anystream.ui.media.RatingSheet
 import anystream.ui.media.SecondaryTextColor
 import anystream.ui.problem.ProblemDialog
@@ -63,10 +65,11 @@ import anystream.ui.util.takesFocus
  */
 @Composable
 internal fun BookOptionsMenu(
-    title: String,
+    managed: ManagedTitle,
     options: BookOptions,
     first: MenuGroup,
 ) {
+    val title = managed.title
     var isRating by rememberSaveable { mutableStateOf(false) }
     val rating = options.rating
     val rate = rating?.let {
@@ -76,18 +79,18 @@ internal fun BookOptionsMenu(
             onClick = { isRating = true },
         )
     }
-    val refresh = options.onRefresh?.let { MenuAction("Refresh metadata", Icons.Rounded.Refresh, onClick = it) }
     OverflowMenu(
         groups = listOf(
             first,
             MenuGroup(rate),
             MenuGroup(MenuAction("Report a problem", Icons.Rounded.Flag, onClick = options.onReportProblem)),
-            MenuGroup(listOfNotNull(refresh), title = "Manage"),
+            options.management.menuGroup(managed),
         ),
         title = title,
         isFilled = false,
     )
     if (rating != null && isRating) RatingSheet(title, rating, options.onRate, onDismiss = { isRating = false })
+    ManagementSheets(options.management)
     options.problemForm?.let { ProblemDialog(it) }
 }
 

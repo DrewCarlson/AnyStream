@@ -23,6 +23,7 @@ import anystream.models.ContentAccess
 import anystream.models.MediaKind
 import anystream.models.MetadataId
 import anystream.models.PersonalRating
+import anystream.models.RefreshDepth
 import anystream.models.api.AudiobookResponse
 import anystream.models.api.BookAuthorResponse
 import anystream.models.api.BookResponse
@@ -31,8 +32,11 @@ import anystream.models.api.BulkAction
 import anystream.models.api.BulkActionBody
 import anystream.models.api.BulkActionResponse
 import anystream.models.api.ChooseBookMatchBody
+import anystream.models.api.ChooseMusicMatchBody
 import anystream.models.api.MediaEditBody
 import anystream.models.api.MediaField
+import anystream.models.api.MusicAlbumResponse
+import anystream.models.api.RefreshMetadataRequest
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import io.ktor.client.call.body
@@ -136,6 +140,34 @@ class BookEditIntegrationTest :
                 send(HttpMethod.Put, "media/book/book-matches", viewer, body).status shouldBe HttpStatusCode.Forbidden
                 send(HttpMethod.Put, "media/movie/book-matches", admin, body).status shouldBe HttpStatusCode.NotFound
                 send(HttpMethod.Put, "media/book/book-matches", admin, body).status shouldBe HttpStatusCode.NoContent
+            }
+        }
+
+        test("music is edited, matched and refreshed by those who manage the collection") {
+            integrationTest {
+                val admin = signupAdmin()
+                val viewer = signupInvited(admin, "viewer", ContentAccess.All)
+                val library = TestLibrary(db)
+                library.addAlbum("album", artist = "artist")
+                library.addMovie("movie")
+                listOf("album", "artist", "album-1").forEach { id ->
+                    val edit = MediaEditBody(mapOf(MediaField.TITLE to "Mine $id"))
+                    send(HttpMethod.Patch, "media/$id/edit", viewer, edit).status shouldBe HttpStatusCode.Forbidden
+                    send(HttpMethod.Patch, "media/$id/edit", admin, edit).status shouldBe HttpStatusCode.NoContent
+                    val refresh = RefreshMetadataRequest(RefreshDepth.SELF_ONLY)
+                    send(HttpMethod.Post, "metadata/$id/refresh", admin, refresh).status shouldBe HttpStatusCode.OK
+                }
+                client.get("/api/music/albums/album") { withSession(viewer) }.body<MusicAlbumResponse>().run {
+                    listOf(album.title, album.artist, tracks.single().title) shouldBe listOf("Mine album", "Mine artist", "Mine album-1")
+                }
+
+                val body = ChooseMusicMatchBody()
+                send(HttpMethod.Put, "media/album/music-matches", viewer, body).status shouldBe HttpStatusCode.Forbidden
+                listOf("movie", "album-1").forEach { id ->
+                    send(HttpMethod.Put, "media/$id/music-matches", admin, body).status shouldBe HttpStatusCode.NotFound
+                }
+                val invalid = ChooseMusicMatchBody("../movie/1")
+                send(HttpMethod.Put, "media/album/music-matches", admin, invalid).status shouldBe HttpStatusCode.UnprocessableEntity
             }
         }
     })

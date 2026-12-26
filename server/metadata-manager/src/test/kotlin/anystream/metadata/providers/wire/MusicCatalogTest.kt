@@ -17,6 +17,7 @@
  */
 package anystream.metadata.providers.wire
 
+import anystream.models.api.MusicMatch
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldHaveSize
@@ -119,6 +120,8 @@ class MusicCatalogTest :
             year = 1999,
             genres = listOf("Hip Hop", "Rock 'n' Roll", "R&B"),
             cover = FoundPicture("https://coverartarchive.org/front-500.jpg", credit = null),
+            title = "Album",
+            artist = "Artist",
         )
 
         test("an album is found by the id in its tags without a search") {
@@ -132,6 +135,13 @@ class MusicCatalogTest :
             requests.first().url.parameters.run {
                 listOf("title", "artist", "year", "trackCount").map(::get) shouldBe listOf("Album", "Artist", "1999", "10")
             }
+        }
+
+        test("everything that a search finds can be chosen") {
+            answers["/music/album/search"] = searchAlbum(score = 0.1)
+            answers["/music/artist/search"] = searchArtist(score = 0.1)
+            catalog.searchAlbums("Album", "") shouldBe listOf(MusicMatch(ALBUM_ID, "Album"))
+            catalog.searchArtists("Artist") shouldBe listOf(MusicMatch(ARTIST_ID, "Artist"))
         }
 
         test("the covers of all editions can be chosen, each once") {

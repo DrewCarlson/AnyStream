@@ -207,9 +207,10 @@ of albums. They come from AnyStream's metadata service, which gets them from [Mu
 always take priority.
 
 - **Finding an album** works best if its files have a MusicBrainz release ID, which many tagging programs add. Otherwise, the
-  title and artist have to match.
+  title and artist have to match. If nothing or something else was found, choose the right album or artist with
+  [Fix match](#fixing-matches).
 - **It takes time.** The server looks up five albums per minute. It asks again after six months, or after a month if nothing was
-  found.
+  found. **Refresh metadata** in the menu of an album or artist looks it up right away.
 
 The metadata service receives an album's title, artist, year, number of tracks, and MusicBrainz release ID.
 
@@ -271,11 +272,11 @@ from [Open Library](https://openlibrary.org): the description, genres, year, and
 photo and biography of the authors. Details from your files always take priority, and comics aren't looked up.
 
 - **Finding a book** requires its ISBN, or an exact match of its title and author. EPUB files and some audiobooks contain an ISBN.
-  Books without an ISBN and an author are skipped. If a title or author is wrong, correct it in the file.
+  Books without an ISBN and an author are skipped. If nothing or something else was found, choose the right book with
+  [Fix match](#fixing-matches).
 - **It takes time.** The server looks up five books per minute, starting with new ones. It asks again after six months,
   after a month if nothing was found, and when the title or author changes.
-- **Refresh details** in a book's menu looks it up right away. It's available in the web client for users who can manage
-  libraries.
+- **Refresh metadata** in a book's menu looks it up right away, for users who can manage libraries.
 - **If you turn it off**, the server stops looking up books and keeps the details it already found.
 
 Open Library receives a book's ISBN, title, and author. It doesn't receive anything about you or your server except its
@@ -364,20 +365,32 @@ they've worked on. Search only finds titles with a file on the server.
 
 ## Editing Titles
 
-Users who can manage libraries can edit the details of movies, shows, seasons, and episodes in the web client. Open the title and
-select **More > Edit details**. Your changes are kept when the metadata is updated, and all other details still get the latest
+Users who can manage libraries can edit the details of movies, shows, seasons, episodes, books, audiobooks, artists, albums, and
+tracks. Open the title and select **Edit details** in its menu. Your changes are kept when the metadata is updated, and all other details still get the latest
 values from the metadata provider. "Undo edit" restores a single detail from the provider. If you clear a field, it stays empty.
 
 - **Sort title** is the name used for sorting, for example `Alien 2` for "Aliens".
 - **Age rating** also determines who can see the title. See [Limiting Users](#limiting-users).
 - If you rename the files, AnyStream still recognizes them by the original title.
+- If you change the **Artist** of an album, it moves to that artist, and new files of the album follow it. The tracks can have
+  other artists.
 
-**More > Change artwork** lets you choose another poster or background from the metadata provider or next to the title's
-files, or upload your own image. Albums, artists, audiobooks, and books have it in their menu (⋮). For them, you can choose
+Your files aren't changed.
+
+**Change artwork** in the same menu lets you choose another poster or background from the metadata provider or next to the title's
+files. In the web client, you can also upload your own image. For albums, artists, audiobooks, and books, you can choose
 from the covers of all editions if the server looks up music or [books](#look-up-books-online) online. Images can be JPEG, PNG, or WebP files up to 20 MB, 12,000 pixels per side, and 40 megapixels. "Automatic"
 restores the image the title would have without your choice. The web client shows changes immediately. The apps can take
-longer, until you restart them after 10 minutes. While you choose an image, your browser loads the options that aren't
+longer, until you restart them after 10 minutes. While you choose an image, your browser or app loads the options that aren't
 on the server yet directly from the metadata provider.
+
+### Fixing Matches
+
+If a book, audiobook, album, or artist has the details of something else or none at all, select **Fix match** in its menu. Search
+for the right one and choose it. Its details are loaded right away and are used from then on, also if looking up details online is
+turned off. **Find automatically** takes your choice back. What you edited yourself stays as it is.
+
+For movies and episodes, see the files under **Settings > Library** in the web client.
 
 ### Episode Order
 

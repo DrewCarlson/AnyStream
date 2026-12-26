@@ -29,13 +29,20 @@ import anystream.db.bindFileSystem
 import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
 import anystream.db.pojos.toMediaLink
+import anystream.metadata.core.DatabaseSettingsLookup
+import anystream.metadata.core.EditResult
+import anystream.metadata.core.MetadataEditor
 import anystream.metadata.core.MetadataImageStore
+import anystream.metadata.core.MetadataWriter
+import anystream.metadata.core.RefreshCadence
 import anystream.models.ContentAccess
 import anystream.models.Descriptor
 import anystream.models.ImageType
 import anystream.models.LibraryId
 import anystream.models.MediaKind
 import anystream.models.MediaLink
+import anystream.models.MetadataId
+import anystream.models.api.MediaField
 import anystream.models.api.MusicAlbum
 import anystream.models.api.MusicAlbumResponse
 import io.kotest.assertions.throwables.shouldThrow
@@ -309,5 +316,180 @@ class MusicLibraryTest :
             blocked.deleteExisting()
             library.refreshCovers(root)
             albums().single().coverId.shouldNotBeNull()
+        }
+
+        val editor by bindForTest({ MetadataEditor(db, MetadataWriter(db, RefreshCadence(DatabaseSettingsLookup(db)))) })
+
+        suspend fun edit(
+            id: MetadataId,
+            vararg changes: Pair<MediaField, String?>,
+        ) = editor.edit(MetadataDao(db).find(id).shouldNotBeNull(), changes.toMap()) shouldBe EditResult.Changed
+
+        val song = ReadTags("Song", "Artist", "Album", number = 1, year = 1990, genres = listOf("Pop"))
+
+        test("edits of an album and its tracks stay when the files are read again, until they are undone") {
+            add("a/1.mp3", song)
+            val id = albums().single().id
+            val track = album("Album").tracks.single().id
+            edit(
+                id,
+                MediaField.TITLE to "Mine",
+                MediaField.YEAR to "1985",
+                MediaField.GENRES to "Jazz, Blues",
+                MediaField.OVERVIEW to "Text",
+            )
+            edit(
+                track,
+                MediaField.TITLE to "My song",
+                MediaField.ARTIST to "Guest",
+                MediaField.TRACK_NUMBER to "7",
+                MediaField.DISC_NUMBER to "2",
+            )
+            repeat(2) {
+                album("Mine").run {
+                    album.id shouldBe id
+                    album.year shouldBe 1985
+                    overview shouldBe "Text"
+                    genres.map { it.name } shouldBe listOf("Blues", "Jazz")
+                    tracks.single().run { listOf(this.id, title, artist, number, disc) } shouldBe listOf(track, "My song", "Guest", 7, 2)
+                }
+                add("a/1.mp3", song.copy(year = 1991, genres = listOf("Rock")))
+            }
+            edit(id, MediaField.TITLE to null, MediaField.YEAR to null, MediaField.GENRES to null, MediaField.OVERVIEW to null)
+            edit(
+                track,
+                MediaField.TITLE to null,
+                MediaField.ARTIST to null,
+                MediaField.TRACK_NUMBER to null,
+                MediaField.DISC_NUMBER to null,
+            )
+            album("Album").run {
+                album.year shouldBe 1991
+                overview.shouldBeNull()
+                genres.map { it.name } shouldBe listOf("Rock")
+                tracks.single().run { listOf(title, artist, number, disc) } shouldBe listOf("Song", "Artist", 1, null)
+            }
+        }
+
+        test("an album that is moved to another artist gets its new files, and goes back when that is undone") {
+            add("a/1.mp3", song)
+            add("b/1.mp3", ReadTags("Other", "Right", "Best"))
+            val id = album("Album").album.id
+            edit(id, MediaField.ARTIST to "right")
+            names().toSet() shouldBe setOf("Right: Album", "Right: Best")
+            musicDao.findArtists(libraryId, ContentAccess.All).artists.map { it.name } shouldBe listOf("Right")
+            add("a/2.mp3", song.copy(title = "Second", number = 2))
+            album("Album").run {
+                album.id shouldBe id
+                tracks.map { it.title to it.artist } shouldBe listOf("Song" to "Right", "Second" to "Right")
+            }
+
+            edit(id, MediaField.ARTIST to "Somebody new")
+            names().toSet() shouldBe setOf("Somebody new: Album", "Right: Best")
+            edit(id, MediaField.ARTIST to null)
+            names().toSet() shouldBe setOf("Artist: Album", "Right: Best")
+            album("Album").tracks.map { it.artist } shouldBe listOf("Artist", "Artist")
+            rows("MUSIC_ARTIST") shouldBe 2
+        }
+
+        test("an album keeps what was changed when it gets a second artist and loses it again") {
+            add("a/1.mp3", song)
+            val id = albums().single().id
+            val track = album("Album").tracks.single().id
+            edit(id, MediaField.TITLE to "Mine")
+            edit(track, MediaField.TITLE to "My song")
+            repeat(2) {
+                add("a/2.mp3", ReadTags("Second", "Somebody", "Album", number = 2))
+                names() shouldBe listOf("$VARIOUS_ARTISTS: Mine")
+                album("Mine").run {
+                    album.id shouldBe id
+                    tracks.map { it.title to it.artist } shouldBe listOf("My song" to "Artist", "Second" to "Somebody")
+                }
+                add("a/2.mp3", song.copy(title = "Second", number = 2))
+                names() shouldBe listOf("Artist: Mine")
+                album("Mine").run {
+                    album.id shouldBe id
+                    tracks.map { it.id }.first() shouldBe track
+                }
+                Triple(rows("MUSIC_ALBUM"), rows("MUSIC_ARTIST"), rows("MUSIC_TRACK")) shouldBe Triple(1, 1, 2)
+            }
+        }
+
+        test("the tracks of a compilation keep their artists when the album goes back to its own") {
+            add("a/1.mp3", ReadTags("One", "Artist", "Hits", number = 1))
+            add("a/2.mp3", ReadTags("Two", "Guest", "Hits", number = 2))
+            val id = albums().single().id
+            edit(id, MediaField.ARTIST to "Artist")
+            edit(id, MediaField.ARTIST to "Other")
+            names() shouldBe listOf("Other: Hits")
+            edit(id, MediaField.ARTIST to null)
+            names() shouldBe listOf("$VARIOUS_ARTISTS: Hits")
+            album("Hits").tracks.map { it.artist } shouldBe listOf("Artist", "Guest")
+        }
+
+        test("genres of new files don't mix with those of the user") {
+            add("a/1.mp3", song)
+            val id = albums().single().id
+            edit(id, MediaField.GENRES to "Jazz")
+            add("a/2.mp3", song.copy(title = "Second", number = 2, genres = listOf("Rock")))
+            album("Album").genres.map { it.name } shouldBe listOf("Jazz")
+            edit(id, MediaField.GENRES to null)
+            album("Album").genres.map { it.name } shouldBe listOf("Pop", "Rock")
+        }
+
+        test("nothing is left of a moved album without files") {
+            add("a/1.mp3", song)
+            edit(albums().single().id, MediaField.ARTIST to "Right")
+            add("a/1.mp3", ReadTags("New", "New", "New"))
+            names() shouldBe listOf("New: New")
+            Triple(rows("MUSIC_ALBUM"), rows("MUSIC_ARTIST"), rows("MUSIC_TRACK")) shouldBe Triple(1, 1, 1)
+        }
+
+        test("a renamed artist keeps the name on all albums and tracks") {
+            add("a/1.mp3", song)
+            add("b/1.mp3", ReadTags("Duet", "Artist feat. Guest", "Second"))
+            val id = albums().first().artistId
+            edit(id, MediaField.TITLE to "The Artist", MediaField.SORT_TITLE to "Artist, The")
+            repeat(2) {
+                names().toSet() shouldBe setOf("The Artist: Album", "The Artist: Second")
+                album("Album").tracks.single().artist shouldBe "The Artist"
+                album("Second").tracks.single().artist shouldBe "Artist feat. Guest"
+                add("a/1.mp3", song)
+                add("c/1.mp3", ReadTags("Third", "Artist", "Third"))
+                names().toSet() shouldBe setOf("The Artist: Album", "The Artist: Second", "The Artist: Third")
+                add("c/1.mp3", song)
+            }
+            edit(id, MediaField.TITLE to null)
+            names().toSet() shouldBe setOf("Artist: Album", "Artist: Second")
+            album("Album").tracks.map { it.artist }.distinct() shouldBe listOf("Artist")
+        }
+
+        test("a chosen match comes before the tags, but not before edits") {
+            add("a/1.mp3", song)
+            val id = albums().single().id
+            details.save(
+                id,
+                MusicDetails("", "id", null, "About", 1977, listOf("Found"), isChosen = true, title = "Chosen", artist = "Someone"),
+            )
+            library.fillDetails(id, replaces = true)
+            edit(id, MediaField.YEAR to "2000")
+            add("a/1.mp3", song)
+            add("a/2.mp3", song.copy(title = "Second", number = 2))
+            album("Chosen").run {
+                album.run { listOf(this.id, artist, year) } shouldBe listOf(id, "Someone", 2000)
+                genres.map { it.name } shouldBe listOf("Found")
+                tracks.map { it.artist } shouldBe listOf("Someone", "Someone")
+            }
+            edit(id, MediaField.YEAR to null)
+            album("Chosen").album.year shouldBe 1977
+
+            details.save(id, MusicDetails(""))
+            library.fillDetails(id, replaces = true)
+            album("Album").run {
+                album.run { artist to year } shouldBe ("Artist" to 1990)
+                overview.shouldBeNull()
+                genres.map { it.name } shouldBe listOf("Pop")
+            }
+            rows("MUSIC_ARTIST") shouldBe 1
         }
     })

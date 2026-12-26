@@ -23,7 +23,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import anystream.LocalAnyStreamClient
 import anystream.components.CardLink
 import anystream.components.ContextMenuItem
 import anystream.components.IconButton
@@ -32,15 +31,13 @@ import anystream.components.OverflowMenu
 import anystream.components.ProblemDialog
 import anystream.components.SectionHeader
 import anystream.components.activity.BiIcon
-import anystream.components.media.ArtworkDialog
-import anystream.components.media.ArtworkFormat
-import anystream.components.media.BookMatchDialog
-import anystream.components.media.EditDetailsDialog
+import anystream.components.media.ManagementDialogs
 import anystream.components.media.RatingDialog
+import anystream.components.media.menuItems
 import anystream.components.show
-import anystream.models.MetadataId
 import anystream.models.PersonalRating
 import anystream.presentation.books.BookOptions
+import anystream.presentation.manage.ManagedTitle
 import org.jetbrains.compose.web.dom.Div
 import org.jetbrains.compose.web.dom.TagElement
 import org.jetbrains.compose.web.dom.Text
@@ -49,20 +46,14 @@ import org.w3c.dom.HTMLElement
 /** The rating, and in the menu everything that isn't done often. Books and audiobooks have the same after their own buttons. */
 @Composable
 internal fun BookOptionButtons(
-    id: MetadataId,
-    title: String,
-    author: String,
+    managed: ManagedTitle,
     options: BookOptions,
-    artwork: ArtworkFormat,
     /** What only fits to this book. */
     first: List<ContextMenuItem>,
 ) {
-    val client = LocalAnyStreamClient.current
+    val title = managed.title
     val toaster = LocalToaster.current
     var isRating by remember { mutableStateOf(false) }
-    var isEditing by remember { mutableStateOf(false) }
-    var isChoosingArtwork by remember { mutableStateOf(false) }
-    var isMatching by remember { mutableStateOf(false) }
     LaunchedEffect(options.feedback) {
         val feedback = options.feedback ?: return@LaunchedEffect
         toaster.show(feedback, title)
@@ -77,29 +68,9 @@ internal fun BookOptionButtons(
         ) { isRating = true }
         if (isRating) RatingDialog(title, rating, options.onRate, onClose = { isRating = false })
     }
-    val managing = options.onRefresh?.let { onRefresh ->
-        listOf(
-            ContextMenuItem.action("Edit details", icon = "bi-pencil") { isEditing = true },
-            ContextMenuItem.action("Change artwork", icon = "bi-image") { isChoosingArtwork = true },
-            ContextMenuItem.action("Fix match", icon = "bi-search") { isMatching = true },
-            ContextMenuItem.action("Refresh metadata", icon = "bi-arrow-repeat", onClick = onRefresh),
-        )
-    }
     val report = ContextMenuItem.action("Report a problem", icon = "bi-flag", onClick = options.onReportProblem)
-    OverflowMenu(listOf(first, listOf(report), managing.orEmpty()))
-    if (isEditing) EditDetailsDialog(id, onChanged = client.books::onChanged, onClose = { isEditing = false })
-    if (isChoosingArtwork) {
-        ArtworkDialog(
-            id,
-            onClose = {
-                isChoosingArtwork = false
-                // The first cover also has to appear.
-                client.books.onChanged()
-            },
-            format = artwork,
-        )
-    }
-    if (isMatching) BookMatchDialog(id, title, author, onClose = { isMatching = false })
+    OverflowMenu(listOf(first, listOf(report), options.management.menuItems(managed)))
+    ManagementDialogs(options.management)
     options.problemForm?.let { ProblemDialog(it) }
 }
 

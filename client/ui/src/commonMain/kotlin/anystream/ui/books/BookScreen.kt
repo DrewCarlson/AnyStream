@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import anystream.models.LibraryId
 import anystream.models.MediaKind
 import anystream.models.MediaLinkId
+import anystream.models.MediaType
 import anystream.models.MetadataId
 import anystream.models.api.BookFile
 import anystream.models.api.BookFormat
@@ -58,6 +59,7 @@ import anystream.presentation.books.progressLabel
 import anystream.presentation.books.seriesLabel
 import anystream.presentation.books.summary
 import anystream.presentation.downloads.formatBytes
+import anystream.presentation.manage.ManagedTitle
 import anystream.ui.components.MenuAction
 import anystream.ui.components.MenuGroup
 import anystream.ui.components.POSTER_ASPECT_RATIO
@@ -236,7 +238,8 @@ private fun BookHeader(
                     onClick = { onOutsideClick(it) },
                 )
             }
-            BookOptionsMenu(book.title, model.options, MenuGroup(forget, openFile))
+            val managed = ManagedTitle(book.id, MediaType.BOOK, book.title, book.authors.joinToString())
+            BookOptionsMenu(managed, model.options, MenuGroup(forget, openFile))
         }
     }
 }

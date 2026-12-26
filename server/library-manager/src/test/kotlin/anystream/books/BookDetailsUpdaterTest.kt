@@ -277,9 +277,10 @@ class BookDetailsUpdaterTest :
             book(id).detailsUrl.shouldBeNull()
         }
 
-        test("what a user chooses replaces the names of the files and stays") {
+        test("what a user chooses comes before the files and stays") {
             lookUpBooks(false)
-            val id = addBook(info.copy(title = "Teh Title", author = "Unknown"))
+            val own = info.copy(title = "Teh Title", author = "Unknown", description = "From the file")
+            val id = addBook(own)
             val match = BookMatch("OL1W", "The Title", listOf("Ann Writer"))
             updater.choose(metadataDao.find(id).shouldNotBeNull(), match) shouldBe true
             repeat(2) {
@@ -289,14 +290,14 @@ class BookDetailsUpdaterTest :
                 }
                 lookUpBooks(true)
                 update(id).shouldBeNull()
-                store(id, info.copy(title = "Teh Title", author = "Unknown"))
+                store(id, own)
             }
             coVerify(exactly = 0) { catalog.findBook(any(), any(), any()) }
 
             coEvery { catalog.findBook(any(), any(), any()) } returns null
             updater.choose(metadataDao.find(id).shouldNotBeNull(), match = null) shouldBe true
             coVerify { catalog.findBook("Teh Title", "Unknown", null) }
-            book(id).book.title shouldBe "Teh Title"
+            book(id).run { book.title to description } shouldBe ("Teh Title" to "From the file")
         }
 
         test("the cover of a wrong work goes away with it, unless the user chose it too") {

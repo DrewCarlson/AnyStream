@@ -24,6 +24,7 @@ import anystream.db.MusicDetailsDao
 import anystream.db.MusicFile
 import anystream.db.MusicFileDao
 import anystream.db.MusicTitle
+import anystream.db.normalizeName
 import anystream.di.ServerScope
 import anystream.models.Directory
 import anystream.models.LibraryId
@@ -81,8 +82,8 @@ class MusicLibrary(
         val file = MusicFile(
             id = link.id,
             folder = folder,
-            album = normalize(tags.album),
-            artist = normalize(mainArtist(tags.artist)).takeIf { tags.albumArtist == null },
+            album = normalizeName(tags.album),
+            artist = normalizeName(mainArtist(tags.artist)).takeIf { tags.albumArtist == null },
             albumArtist = "",
             tags = tags,
         )
@@ -97,11 +98,17 @@ class MusicLibrary(
     /** Looks for changed covers at or below [directory]. */
     suspend fun refreshCovers(directory: Directory) = covers.refresh(directory.filePath)
 
-    /** Fills the gaps that the tags leave with what was found online. */
-    suspend fun fillDetails(albumId: MetadataId) =
-        lock.withLock {
-            withContext(NonCancellable) { details.fillAlbum(albumId, dao.findByAlbum(albumId).map(MusicFile::tags)) }
-        }
+    /**
+     * Fills the gaps that the tags leave with what was found online.
+     *
+     * @param replaces whether everything can be that of another album before.
+     */
+    suspend fun fillDetails(
+        albumId: MetadataId,
+        replaces: Boolean = false,
+    ) = lock.withLock {
+        withContext(NonCancellable) { details.fillAlbum(albumId, dao.findByAlbum(albumId).map(MusicFile::tags), replaces) }
+    }
 
     private suspend fun place(
         link: MediaLink,
@@ -110,7 +117,9 @@ class MusicLibrary(
     ): MusicPlace? {
         val current = mediaLinkDao.findById(link.id)?.takeIf { it.filePath == link.filePath } ?: return null
         val old = dao.find(link.id)
-        val place = move(file.copy(albumArtist = albumArtistOf(file)), current, libraryId) ?: return null
+        val grouped = file.copy(albumArtist = albumArtistOf(file))
+        if (file.artist != null) keepAlbum(dao.findOthers(file.folder, file.album, grouped.albumArtist), grouped, libraryId)
+        val place = move(grouped, current, libraryId) ?: return null
         regroup(file.folder, file.album, libraryId)
         if (old != null) {
             if (old.artist != null && (old.folder != file.folder || old.album != file.album || file.artist == null)) {
@@ -129,10 +138,10 @@ class MusicLibrary(
 
     /** The one in the tags, or the one that all files of the album have in common. */
     private suspend fun albumArtistOf(file: MusicFile): String {
-        file.tags.albumArtist?.let { return normalize(it) }
+        file.tags.albumArtist?.let { return normalizeName(it) }
         val artist = checkNotNull(file.artist)
         val others = dao.findArtists(file.folder, file.album, without = file.id)
-        return if (others.all { it == artist }) artist else normalize(VARIOUS_ARTISTS)
+        return if (others.all { it == artist }) artist else normalizeName(VARIOUS_ARTISTS)
     }
 
     /** Moves the files of an album that got its second artist or lost it. */
@@ -142,12 +151,26 @@ class MusicLibrary(
         libraryId: LibraryId,
     ) {
         val artists = dao.findArtists(folder, album)
-        val albumArtist = artists.singleOrNull() ?: if (artists.isEmpty()) return else normalize(VARIOUS_ARTISTS)
-        dao.findOthers(folder, album, albumArtist).forEach { other ->
+        val albumArtist = artists.singleOrNull() ?: if (artists.isEmpty()) return else normalizeName(VARIOUS_ARTISTS)
+        val others = dao.findOthers(folder, album, albumArtist)
+        others.firstOrNull()?.let { keepAlbum(others, it.copy(albumArtist = albumArtist), libraryId) }
+        others.forEach { other ->
             // Its own job still has to read a file that was renamed, which would be forgotten here.
             val link = mediaLinkDao.findById(other.id)?.takeIf { it.renamedAt == null } ?: return@forEach
             move(other.copy(albumArtist = albumArtist), link, libraryId)
         }
+    }
+
+    /** When all files of an album get the artist of [file], it stays the same one, with what users have changed. */
+    private suspend fun keepAlbum(
+        others: List<MusicFile>,
+        file: MusicFile,
+        libraryId: LibraryId,
+    ) {
+        val albumId = others.mapNotNull { mediaLinkDao.findById(it.id)?.rootMetadataId }.distinct().singleOrNull() ?: return
+        val moving = others.map { it.id } + file.id
+        if (dao.findByAlbum(albumId).any { it.id !in moving }) return
+        dao.changeArtist(albumId, findArtist(file, libraryId))
     }
 
     private suspend fun move(
@@ -171,38 +194,47 @@ class MusicLibrary(
         return place
     }
 
+    private suspend fun findArtist(
+        file: MusicFile,
+        libraryId: LibraryId,
+    ): MetadataId {
+        val isVarious = file.albumArtist == normalizeName(VARIOUS_ARTISTS)
+        return dao.findOrCreate(
+            MusicTitle(
+                key = "artist/$libraryId/${file.albumArtist}",
+                type = MediaType.MUSIC_ARTIST,
+                title = if (isVarious) VARIOUS_ARTISTS else file.tags.albumArtist ?: mainArtist(file.tags.artist),
+            ),
+        )
+    }
+
     private suspend fun findPlace(
         file: MusicFile,
         libraryId: LibraryId,
     ): MusicPlace {
         val tags = file.tags
-        val isVarious = file.albumArtist == normalize(VARIOUS_ARTISTS)
-        val albumArtist = if (isVarious) VARIOUS_ARTISTS else tags.albumArtist ?: mainArtist(tags.artist)
-        val artistId = dao.findOrCreate(
-            MusicTitle(
-                key = "artist/$libraryId/${file.albumArtist}",
-                type = MediaType.MUSIC_ARTIST,
-                title = albumArtist,
-            ),
-        )
+        val artistId = findArtist(file, libraryId)
         // Files that tell nothing about their album only belong together when they are in the same folder.
         val release = tags.releaseId ?: file.album.takeUnless { tags.album == UNKNOWN_ALBUM } ?: file.folder
         val albumId = dao.findOrCreate(
             MusicTitle(
-                key = "album/$artistId/${normalize(release)}",
+                key = "album/$artistId/${normalizeName(release)}",
                 type = MediaType.MUSIC_ALBUM,
                 title = tags.album,
-                artist = albumArtist,
+                artist = dao.findArtistName(artistId),
                 parentId = artistId,
                 year = tags.year,
             ),
         )
+        // Without guests it is called like that of the album, which a user can have changed.
+        val isByAlbumArtist = normalizeName(tags.artist) == file.albumArtist
+        val trackArtist = dao.findArtistName(albumId).takeIf { isByAlbumArtist } ?: tags.artist
         val trackId = dao.findOrCreate(
             MusicTitle(
-                key = "track/$albumId/${tags.disc ?: ""}/${tags.number ?: ""}/${normalize(tags.title)}",
+                key = "track/$albumId/${tags.disc ?: ""}/${tags.number ?: ""}/${normalizeName(tags.title)}",
                 type = MediaType.MUSIC_TRACK,
                 title = tags.title,
-                artist = tags.artist,
+                artist = trackArtist,
                 rootId = albumId,
                 parentId = albumId,
                 disc = tags.disc,

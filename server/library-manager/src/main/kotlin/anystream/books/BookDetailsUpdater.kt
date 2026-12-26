@@ -76,9 +76,16 @@ class BookDetailsUpdater(
 ) {
     private val logger = LoggerFactory.getLogger(this::class.java)
 
-    /** Null when nothing had to be done, or why it has to be tried again. */
-    suspend fun update(book: Metadata): WorkerOutcome.Failure? {
-        if (!settings.getBoolean(LOOK_UP_BOOKS_SETTING, default = false)) return null
+    /**
+     * Null when nothing had to be done, or why it has to be tried again.
+     *
+     * @param isRequested by a user, who can also do this when books aren't looked up on their own.
+     */
+    suspend fun update(
+        book: Metadata,
+        isRequested: Boolean = false,
+    ): WorkerOutcome.Failure? {
+        if (!isRequested && !settings.getBoolean(LOOK_UP_BOOKS_SETTING, default = false)) return null
         return try {
             lookUp(book)
             null

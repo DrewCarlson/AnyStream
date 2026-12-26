@@ -19,14 +19,17 @@ package anystream.metadata.core
 
 import anystream.db.findBookFields
 import anystream.db.findMinimumAge
+import anystream.db.findMusicFields
 import anystream.db.fromStoredNames
 import anystream.db.storeBookFields
+import anystream.db.storeMusicFields
 import anystream.db.tables.records.MetadataFieldSourceRecord
 import anystream.db.tables.records.MetadataRecord
 import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.METADATA_FIELD_SOURCE
 import anystream.db.toStoredNames
 import anystream.di.ServerScope
+import anystream.models.MediaKind
 import anystream.models.Metadata
 import anystream.models.MetadataId
 import anystream.models.api.EditedField
@@ -46,6 +49,7 @@ import kotlin.time.Instant
 private val WHITESPACE = Regex("\\s+")
 private val SERIES_NUMBER = Regex("\\d{1,5}(?:\\.\\d{1,3})?")
 private val YEARS = 1000..2100
+private val LOOKED_UP_KINDS = setOf(MediaKind.BOOK, MediaKind.AUDIOBOOK, MediaKind.MUSIC)
 
 sealed interface EditResult {
     data object Changed : EditResult
@@ -83,15 +87,16 @@ class MetadataEditor(
                     val tx = DSL.using(configuration)
                     val row = tx.fetchOne(METADATA, METADATA.ID.eq(title.id)) ?: return@transactionResult EditResult.NotFound
                     val locks = tx.findLocks(title.id)
-                    val book = tx.findBookFields(row)
+                    val own = tx.findOwnFields(row)
                     val names = row.title to row.originalTitle
                     val changed = values.mapNotNull { (field, value) ->
-                        tx.change(row, book, field, value, locks[field])?.let { field to it.value }
+                        tx.change(row, own, field, value, locks[field])?.let { field to it.value }
                     }
                     tx.storeBookFields(row, changed.toMap())
-                    // A book is looked up by these.
+                    tx.storeMusicFields(row, changed.toMap())
+                    // Books and music are looked up by these.
                     val isRenamed = MediaField.ISBN in values || names != row.title to row.originalTitle
-                    if (book.isNotEmpty() && isRenamed) row.nextRefreshAt = null
+                    if (row.mediaKind in LOOKED_UP_KINDS && isRenamed) row.nextRefreshAt = null
                     row.update()
                     EditResult.Changed
                 }
@@ -103,17 +108,20 @@ class MetadataEditor(
 private fun DSLContext.findEdit(id: MetadataId): MediaEditResponse? {
     val title = fetchOne(METADATA, METADATA.ID.eq(id)) ?: return null
     val locks = findLocks(id)
-    val book = findBookFields(title)
+    val own = findOwnFields(title)
     val fields = MediaField.of(title.mediaType).associateWith { field ->
         val lock = locks[field]
         EditedField(
-            value = title.stored(field, book)?.let(field::toText)?.ifEmpty { null },
+            value = title.stored(field, own)?.let(field::toText)?.ifEmpty { null },
             isLocked = lock != null,
             original = lock?.providerValue?.let(field::toText)?.ifEmpty { null },
         )
     }
     return MediaEditResponse(fields)
 }
+
+/** What only books or music have. */
+private fun DSLContext.findOwnFields(title: MetadataRecord): Map<MediaField, String?> = findBookFields(title) + findMusicFields(title)
 
 private fun DSLContext.findLocks(id: MetadataId): Map<MediaField, MetadataFieldSourceRecord> {
     val rows = fetch(METADATA_FIELD_SOURCE, METADATA_FIELD_SOURCE.METADATA_ID.eq(id), METADATA_FIELD_SOURCE.LOCKED.isTrue)
@@ -128,7 +136,7 @@ private class StoredValue(
 /** Returns the new value, null when it stays as it is. */
 private fun DSLContext.change(
     title: MetadataRecord,
-    book: Map<MediaField, String?>,
+    own: Map<MediaField, String?>,
     field: MediaField,
     text: String?,
     lock: MetadataFieldSourceRecord?,
@@ -143,7 +151,7 @@ private fun DSLContext.change(
             .execute()
         return StoredValue(lock.providerValue)
     }
-    val stored = title.stored(field, book)
+    val stored = title.stored(field, own)
     if (lock == null) {
         insertInto(METADATA_FIELD_SOURCE)
             .set(METADATA_FIELD_SOURCE.METADATA_ID, title.id)
@@ -169,7 +177,7 @@ private fun DSLContext.change(
 /** The value of [field] the way `provider_value` has it. */
 private fun MetadataRecord.stored(
     field: MediaField,
-    book: Map<MediaField, String?>,
+    own: Map<MediaField, String?>,
 ): String? =
     when (field) {
         MediaField.TITLE -> title
@@ -179,7 +187,7 @@ private fun MetadataRecord.stored(
         MediaField.OVERVIEW -> overview
         MediaField.RELEASE_DATE -> firstAvailableAt?.toString()
         MediaField.CONTENT_RATING -> ContentRating(contentRating, contentRatingCountry).encode()
-        else -> book[field]
+        else -> own[field]
     }
 
 internal fun MetadataRecord.store(
@@ -218,7 +226,7 @@ internal fun MetadataRecord.store(
             minAge = findMinimumAge(rating.rating, rating.country)
         }
 
-        // The fields of books are stored together.
+        // The fields of books and music are stored together.
         else -> {}
     }
 }
@@ -257,9 +265,10 @@ private fun MediaField.clean(text: String): String? {
     val value = if (this == MediaField.OVERVIEW) text.trim() else text.trim().replace(WHITESPACE, " ")
     val isValid = when {
         value.length > maxLength -> false
-        this == MediaField.TITLE -> value.isNotEmpty()
+        this == MediaField.TITLE || this == MediaField.ARTIST -> value.isNotEmpty()
         this == MediaField.RELEASE_DATE -> value.isEmpty() || runCatching { LocalDate.parse(value) }.isSuccess
         this == MediaField.YEAR -> value.isEmpty() || value.toIntOrNull() in YEARS
+        this == MediaField.DISC_NUMBER || this == MediaField.TRACK_NUMBER -> value.isEmpty() || value.all(Char::isDigit)
         this == MediaField.SERIES_NUMBER -> value.isEmpty() || SERIES_NUMBER.matches(value)
         this == MediaField.LANGUAGE -> value.isEmpty() || normalizeLanguage(value) != null
         else -> true

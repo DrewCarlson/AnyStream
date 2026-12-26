@@ -30,7 +30,7 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
 
-/** The covers of the editions of an album and the pictures of artists, unless looking up music is turned off. */
+/** The covers of the editions of an album and the pictures of artists, unless looking up music is turned off and nobody has chosen them. */
 @SingleIn(ServerScope::class)
 @ContributesIntoSet(scope = ServerScope::class, binding = binding<ArtworkSource>())
 @Inject
@@ -42,12 +42,14 @@ class MusicArtwork(
     override suspend fun find(title: Metadata): List<Artwork> {
         val isAlbum = title.mediaType == MediaType.MUSIC_ALBUM
         if (!isAlbum && title.mediaType != MediaType.MUSIC_ARTIST) return emptyList()
-        if (!settings.getBoolean(LOOK_UP_MUSIC_SETTING, default = false)) return emptyList()
+        val details = dao.find(title.id)
+        val isChosen = details?.isChosen == true
+        if (!isChosen && !settings.getBoolean(LOOK_UP_MUSIC_SETTING, default = false)) return emptyList()
         val pictures = if (isAlbum) {
-            dao.find(title.id)?.foundId?.let { catalog.findCovers(it) }
+            details?.foundId?.let { catalog.findCovers(it) }
         } else {
-            val artistId = dao.findArtistId(title.id) ?: dao.find(title.id)?.foundId
-            artistId?.let { catalog.findArtistPictures(it, title.title.orEmpty()) }
+            val artistId = details?.foundId?.takeIf { isChosen } ?: dao.findArtistId(title.id) ?: details?.foundId
+            artistId?.let { id -> catalog.findArtistPictures(id, title.title.orEmpty().takeUnless { isChosen }) }
         }
         return pictures.orEmpty().map { Artwork(it) { catalog.loadArtwork(it) } }
     }

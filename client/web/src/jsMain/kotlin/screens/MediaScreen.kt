@@ -25,6 +25,7 @@ import anystream.components.MediaShelf
 import anystream.components.ProblemDialog
 import anystream.components.SubtitleFinder
 import anystream.components.media.*
+import anystream.components.media.ManagementDialogs
 import anystream.components.show
 import anystream.models.*
 import anystream.models.api.*
@@ -139,13 +140,7 @@ private fun MediaDetailsPage(
     val hasEpisodes = response is TvShowResponse || season != null
     model.playlistPicker?.let { PlaylistPicker(it) }
     model.collectionPicker?.let { CollectionPicker(it) }
-    var isEditingDetails by remember { mutableStateOf(false) }
-    var isEditingArtwork by remember { mutableStateOf(false) }
-    if (isEditingDetails) EditDetailsDialog(id, onChanged = { reloads++ }, onClose = { isEditingDetails = false })
-    if (isEditingArtwork) {
-        val format = if (response is EpisodeResponse) ArtworkFormat.SCENE else ArtworkFormat.POSTER
-        ArtworkDialog(id, onClose = { isEditingArtwork = false }, format = format)
-    }
+    ManagementDialogs(model.management)
     model.subtitleFinder?.let { SubtitleFinder(it, model.onSubtitleFinderClosed) }
     model.preparedVersions?.let { PreparedVersionsDialog(it) }
     model.episodeOrders?.let { EpisodeOrdersDialog(it) }
@@ -167,8 +162,6 @@ private fun MediaDetailsPage(
                 selectedFile = it
                 model.onSelectFile(it)
             },
-            onEditDetails = { isEditingDetails = true },
-            onEditArtwork = { isEditingArtwork = true },
         )
         if (hasEpisodes) {
             MediaEpisodes(

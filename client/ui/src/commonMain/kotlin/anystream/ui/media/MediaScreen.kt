@@ -64,6 +64,7 @@ import anystream.ui.components.BackButton
 import anystream.ui.components.EmptyState
 import anystream.ui.components.ErrorState
 import anystream.ui.components.SectionHeader
+import anystream.ui.manage.ManagementSheets
 import anystream.ui.playlist.PlaylistPicker
 import anystream.ui.prepared.PreparedVersions
 import anystream.ui.problem.ProblemDialog
@@ -209,6 +210,7 @@ private fun MediaDetails(
     model.preparedVersions?.let { PreparedVersions(it) }
     model.episodeOrders?.let { EpisodeOrdersSheet(it) }
     model.problemForm?.let { ProblemDialog(it) }
+    ManagementSheets(model.management)
     Box(
         modifier = modifier
             .fillMaxSize()

@@ -82,6 +82,7 @@ data class MusicArtistResponse(
     val libraryId: LibraryId? = null,
     /** Has to be shown with the picture of the artist. */
     val pictureCredit: String? = null,
+    val overview: String? = null,
 )
 
 @Serializable
@@ -90,6 +91,7 @@ data class MusicAlbumResponse(
     val tracks: List<MusicTrack>,
     val genres: List<Genre> = emptyList(),
     val libraryId: LibraryId? = null,
+    val overview: String? = null,
 )
 
 /** What a search has found. */
@@ -101,3 +103,31 @@ data class MusicResults(
 ) {
     fun isEmpty(): Boolean = artists.isEmpty() && albums.isEmpty() && tracks.isEmpty()
 }
+
+/** What an album or an artist could be. */
+@Serializable
+data class MusicMatch(
+    val id: String,
+    /** Or the name of an artist. */
+    val title: String,
+    /** Of an album. */
+    val artist: String? = null,
+    /** Tells artists of the same name apart. */
+    val description: String? = null,
+    val year: Int? = null,
+    /** The address of a small picture. */
+    val pictureUrl: String? = null,
+)
+
+@Serializable
+data class MusicMatchesResponse(
+    val matches: List<MusicMatch>,
+    /** The one that it has now, null for none. */
+    val currentId: String? = null,
+)
+
+/** Null for the one that is found without help. */
+@Serializable
+data class ChooseMusicMatchBody(
+    val id: String? = null,
+)

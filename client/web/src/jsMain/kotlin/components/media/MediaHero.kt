@@ -35,6 +35,7 @@ import anystream.models.api.EpisodeResponse
 import anystream.models.api.MovieResponse
 import anystream.models.api.SeasonResponse
 import anystream.playerMediaLinkId
+import anystream.presentation.manage.ManagedTitle
 import anystream.presentation.media.MediaScreenModel
 import anystream.presentation.media.PlayModel
 import anystream.presentation.media.STANDARD_EDITION
@@ -68,8 +69,6 @@ internal fun MediaHero(
     watchState: UserMediaState?,
     onWatchedChange: (Boolean) -> Unit,
     onSelectFile: (MediaLinkId) -> Unit,
-    onEditDetails: () -> Unit,
-    onEditArtwork: () -> Unit,
 ) {
     val personalRating = model.personalRating
     var isRating by remember { mutableStateOf(false) }
@@ -148,7 +147,7 @@ internal fun MediaHero(
                             tooltip("Watch the trailer on YouTube")
                         }) { MediaIcon("film") }
                     }
-                    MoreMenu(details, model, play, linked != null, onEditDetails, onEditArtwork)
+                    MoreMenu(details, model, play, linked != null)
                 }
                 val files = details.response.mediaLinks.filter { it.canPlay() }
                 if (isVideo && play != null && files.size > 1) VersionSelect(details, files, play.mediaLinkId, onSelectFile)
@@ -260,8 +259,6 @@ private fun MoreMenu(
     play: PlayModel?,
     /** The button of the page starts somewhere else than [play]. */
     hasOtherPlay: Boolean,
-    onEditDetails: () -> Unit,
-    onEditArtwork: () -> Unit,
 ) {
     val router = Router.current
     val toaster = LocalToaster.current
@@ -301,9 +298,8 @@ private fun MoreMenu(
         emptyList()
     } else {
         val file = play?.mediaLinkId?.takeIf { details.response is MovieResponse || details.response is EpisodeResponse }
-        listOfNotNull(
-            ContextMenuItem.action("Edit details", icon = "bi-pencil", onClick = onEditDetails),
-            ContextMenuItem.action("Change artwork", icon = "bi-image", onClick = onEditArtwork),
+        val title = ManagedTitle(details.item.mediaId, details.item.mediaType, details.title)
+        model.management.menuItems(title) + listOfNotNull(
             file?.let { ContextMenuItem.action("Fix match", icon = "bi-search") { router.navigate("/settings/library/items/$it") } },
         ) + model.menuOptions.map { ContextMenuItem.action(it.label, icon = it.icon?.bootstrapIcon, onClick = it.onClick) }
     }

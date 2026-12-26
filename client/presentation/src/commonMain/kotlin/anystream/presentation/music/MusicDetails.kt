@@ -41,6 +41,8 @@ import anystream.presentation.core.Presenter
 import anystream.presentation.core.ScreenModel
 import anystream.presentation.downloads.AudioDownloadModel
 import anystream.presentation.downloads.produceAudioDownload
+import anystream.presentation.manage.ManagementModel
+import anystream.presentation.manage.produceManagement
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -81,12 +83,15 @@ data class AlbumScreenModel(
     val mix: MusicMixModel = MusicMixModel(),
     /** Null when it can't be downloaded. */
     val download: AudioDownloadModel? = null,
+    /** Also of its tracks. */
+    val management: ManagementModel = ManagementModel(),
 ) : ScreenModel
 
 data class ArtistScreenModel(
     val state: MusicState<MusicArtistResponse>,
     val adding: AddToMusicPlaylistModel = AddToMusicPlaylistModel(),
     val mix: MusicMixModel = MusicMixModel(),
+    val management: ManagementModel = ManagementModel(),
 ) : ScreenModel
 
 @SingleIn(AppScope::class)
@@ -97,13 +102,17 @@ class AlbumScreenPresenter(
 ) : Presenter<MusicDetailsProps, AlbumScreenModel> {
     @Composable
     override fun model(props: MusicDetailsProps): AlbumScreenModel {
-        val state = loadDetails(client, props.id, props.lastLoaded, MusicAlbumResponse::libraryId) { client.music.getAlbum(props.id) }
+        var revision by remember { mutableIntStateOf(0) }
+        val state = loadDetails(client, props.id, props.lastLoaded, MusicAlbumResponse::libraryId, revision) {
+            client.music.getAlbum(props.id)
+        }
         val content = (state as? MusicState.Loaded)?.content
         return AlbumScreenModel(
             state,
             produceAddToMusicPlaylist(client),
             produceMusicMix(client),
             produceAudioDownload(downloads, content?.toAudioDownload(), props.onDownloadsClicked),
+            key(props.id) { produceManagement(client, onChange = { revision += 1 }) },
         )
     }
 }
@@ -114,12 +123,15 @@ class ArtistScreenPresenter(
     private val client: AnyStreamClient,
 ) : Presenter<MusicDetailsProps, ArtistScreenModel> {
     @Composable
-    override fun model(props: MusicDetailsProps) =
-        ArtistScreenModel(
-            loadDetails(client, props.id, props.lastLoaded, MusicArtistResponse::libraryId) { client.music.getArtist(props.id) },
+    override fun model(props: MusicDetailsProps): ArtistScreenModel {
+        var revision by remember { mutableIntStateOf(0) }
+        return ArtistScreenModel(
+            loadDetails(client, props.id, props.lastLoaded, MusicArtistResponse::libraryId, revision) { client.music.getArtist(props.id) },
             produceAddToMusicPlaylist(client),
             produceMusicMix(client),
+            key(props.id) { produceManagement(client, onChange = { revision += 1 }) },
         )
+    }
 }
 
 /** Tracks on several discs are shown under the number of their disc, it is null when there is only one. */

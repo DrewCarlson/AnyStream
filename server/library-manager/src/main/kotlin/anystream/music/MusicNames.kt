@@ -18,14 +18,13 @@
 package anystream.music
 
 import anystream.db.MusicTags
-import java.text.Normalizer
+import anystream.db.normalizeName
 import kotlin.time.Duration
 
 internal const val VARIOUS_ARTISTS = "Various Artists"
 internal const val UNKNOWN_ARTIST = "Unknown Artist"
 internal const val UNKNOWN_ALBUM = "Unknown Album"
 
-private val WHITESPACE = Regex("\\s+")
 private val DISC_FOLDER = Regex("(?:cd|dis[ck])[ ._-]*(\\d{1,2})(?:\\D.*)?", RegexOption.IGNORE_CASE)
 private val FEATURING = Regex("\\s+[(\\[]?(?:feat|ft|featuring)(?:\\.|\\s).*", RegexOption.IGNORE_CASE)
 private val BRACKETS = Regex("\\s*(?:\\[[^]]*]|\\{[^}]*})\\s*")
@@ -48,15 +47,6 @@ data class ReadTags(
     val genres: List<String> = emptyList(),
     val isCompilation: Boolean = false,
 )
-
-/** Tags are written differently, even in the files of one album. */
-internal fun normalize(name: String): String =
-    Normalizer
-        .normalize(name, Normalizer.Form.NFKC)
-        .trim()
-        .lowercase()
-        .replace('\u2019', '\'')
-        .replace(WHITESPACE, " ")
 
 /** Without the guests on a track, which are not on the others of the album. */
 internal fun mainArtist(artist: String): String =
@@ -90,7 +80,7 @@ internal fun parseNames(
     val track = parseFileName(fileName)
     val artist = folderArtist ?: track.artist
     return track.copy(
-        title = if (artist != null && track.artist != null && normalize(artist) != normalize(track.artist)) {
+        title = if (artist != null && track.artist != null && normalizeName(artist) != normalizeName(track.artist)) {
             // Both can be the artist of the track in a folder with different ones.
             if (folderArtist == null) track.title else "${track.artist}$SEPARATOR${track.title}"
         } else {
@@ -144,7 +134,7 @@ internal fun complete(
         disc = read.disc ?: names.disc,
         number = read.number ?: names.number,
         // Folders are only named like the album that is in them.
-        year = read.year ?: names.year.takeIf { read.album == null || normalize(read.album) == names.album?.let(::normalize) },
+        year = read.year ?: names.year.takeIf { read.album == null || normalizeName(read.album) == names.album?.let(::normalizeName) },
         genres = read.genres,
         duration = duration,
         hasPicture = hasPicture,

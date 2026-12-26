@@ -708,6 +708,18 @@
         "summary": "Choose the work of a book or audiobook, or null to find it automatically",
         "body": "ChooseBookMatchBody"
       },
+      "GET /api/media/{metadataId}/music-matches": {
+        "summary": "Search for the release that an album or artist could be",
+        "query": {
+          "title": "string: The title of the album or name of the artist to search for",
+          "artist": "string: The artist of the album to search for"
+        },
+        "response": "MusicMatchesResponse"
+      },
+      "PUT /api/media/{metadataId}/music-matches": {
+        "summary": "Choose what an album or artist is, or null to find it automatically",
+        "body": "ChooseMusicMatchBody"
+      },
       "GET /api/media/{metadataId}/episode-order": {
         "summary": "The available episode orders of a show, and the current one",
         "response": "EpisodeOrdersResponse"

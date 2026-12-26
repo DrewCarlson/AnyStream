@@ -23,10 +23,12 @@ import anystream.models.Lyrics
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.MusicPreferences
+import anystream.models.api.ChooseMusicMatchBody
 import anystream.models.api.MusicAlbumResponse
 import anystream.models.api.MusicAlbumsResponse
 import anystream.models.api.MusicArtistResponse
 import anystream.models.api.MusicArtistsResponse
+import anystream.models.api.MusicMatchesResponse
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
 import io.ktor.client.request.put
@@ -102,4 +104,33 @@ class MusicApiClient(
     suspend fun getAlbum(albumId: MetadataId): MusicAlbumResponse = core.http.get("/api/music/albums/${albumId.value}").bodyOrThrow()
 
     suspend fun getArtist(artistId: MetadataId): MusicArtistResponse = core.http.get("/api/music/artists/${artistId.value}").bodyOrThrow()
+
+    /**
+     * What an album or artist could be.
+     *
+     * @param title or the name of the artist.
+     * @param artist of an album, can be empty.
+     */
+    suspend fun findMatches(
+        id: MetadataId,
+        title: String,
+        artist: String,
+    ): MusicMatchesResponse =
+        core.http
+            .get("/api/media/${id.value}/music-matches") {
+                parameter("title", title)
+                parameter("artist", artist)
+            }.bodyOrThrow()
+
+    /** Null to find it without help again. */
+    suspend fun chooseMatch(
+        id: MetadataId,
+        matchId: String?,
+    ) {
+        core.http
+            .put("/api/media/${id.value}/music-matches") {
+                contentType(ContentType.Application.Json)
+                setBody(ChooseMusicMatchBody(matchId))
+            }.orThrow()
+    }
 }

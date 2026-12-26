@@ -20,9 +20,9 @@ package anystream.audiobook
 import anystream.books.parseIsbn
 import anystream.db.AudiobookMark
 import anystream.db.AudiobookTags
+import anystream.db.normalizeName
 import anystream.models.normalizeLanguage
 import anystream.music.createTags
-import anystream.music.normalize
 import anystream.music.splitYear
 import kotlin.time.Duration
 
@@ -90,7 +90,7 @@ internal fun splitNames(names: String): List<String> =
         .flatMap { part -> part.split(", ").takeIf { list -> list.all { ' ' in it.trim() } } ?: listOf(part) }
         .map(String::trim)
         .filter(String::isNotEmpty)
-        .distinctBy(::normalize)
+        .distinctBy(::normalizeName)
 
 /**
  * What is known without tags.
@@ -163,7 +163,7 @@ private fun isSameBook(
 /** With a space around each word, so that no part of a word is found. */
 private fun wordsOf(name: String): String {
     val title = splitYear(name.replace(EDITION, "").replace(BRACKETS, " ").trim()).first
-    return " ${normalize(title).replace(NO_WORD, " ").trim()} "
+    return " ${normalizeName(title).replace(NO_WORD, " ").trim()} "
 }
 
 private fun String.withoutZeros(): String = trimStart('0').let { if (it.isEmpty() || it.startsWith('.')) "0$it" else it }
@@ -185,11 +185,11 @@ internal fun completeBook(
     val authors = (read.albumArtist ?: read.artist)?.let(::splitNames).orEmpty().ifEmpty { names.authors }
     val narrators = (tags["narrator"] ?: tags["narratedby"])?.let(::splitNames)
         // Many programs store them as the composer, and others the author as well.
-        ?: tags["composer"]?.let(::splitNames).orEmpty().filter { name -> authors.none { normalize(it) == normalize(name) } }
+        ?: tags["composer"]?.let(::splitNames).orEmpty().filter { name -> authors.none { normalizeName(it) == normalizeName(name) } }
     val seriesTag = listOf("series", "mvnm", "movementname").firstNotNullOfOrNull(tags::get)
     val withPart = (seriesTag ?: tags["grouping"])?.let(SERIES_WITH_PART::matchEntire)
     // The folder is the one of the author when there are others above it.
-    val folderSeries = names.series.takeIf { name -> name != null && authors.none { normalize(it) == normalize(name) } }
+    val folderSeries = names.series.takeIf { name -> name != null && authors.none { normalizeName(it) == normalizeName(name) } }
     val part = listOf("series-part", "series_part", "seriespart", "mvin", "movement").firstNotNullOfOrNull(tags::get)
     val title = (read.album ?: read.title.takeIf { isWholeBook })
         ?.let {

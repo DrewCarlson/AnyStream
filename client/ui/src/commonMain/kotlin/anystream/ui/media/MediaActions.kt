@@ -98,6 +98,7 @@ import anystream.presentation.downloads.DownloadActionModel
 import anystream.presentation.downloads.KeepEpisodesModel
 import anystream.presentation.downloads.keepEpisodesLabel
 import anystream.presentation.downloads.keepEpisodesOptions
+import anystream.presentation.manage.ManagedTitle
 import anystream.presentation.media.FileModel
 import anystream.presentation.media.MediaScreenModel
 import anystream.presentation.media.PlayModel
@@ -107,6 +108,7 @@ import anystream.ui.components.ActionMenu
 import anystream.ui.components.MenuAction
 import anystream.ui.components.MenuGroup
 import anystream.ui.components.WatchedProgress
+import anystream.ui.manage.menuActions
 import anystream.ui.theme.Corners
 import anystream.ui.theme.Motion
 import anystream.ui.theme.Space
@@ -488,7 +490,9 @@ private fun moreActions(
             MenuAction("Report a problem", Icons.Rounded.Flag, onClick = model.onReportProblem),
         ),
         MenuGroup(
-            actions = model.menuOptions.map { MenuAction(it.label, it.icon?.vector, onClick = it.onClick) },
+            actions =
+                model.management.menuActions(ManagedTitle(details.mediaId, details.mediaType, details.name)) +
+                    model.menuOptions.map { MenuAction(it.label, it.icon?.vector, onClick = it.onClick) },
             title = "Manage",
         ),
     )

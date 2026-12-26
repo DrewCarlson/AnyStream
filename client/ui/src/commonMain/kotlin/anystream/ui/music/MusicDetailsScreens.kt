@@ -61,12 +61,16 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import anystream.models.Genre
 import anystream.models.MediaLinkId
+import anystream.models.MediaType
 import anystream.models.MetadataId
+import anystream.models.api.MusicAlbum
 import anystream.models.api.MusicAlbumResponse
 import anystream.models.api.MusicArtistResponse
 import anystream.models.api.MusicTrack
 import anystream.models.asFriendlyString
 import anystream.presentation.downloads.AudioDownloadModel
+import anystream.presentation.manage.ManagedTitle
+import anystream.presentation.manage.ManagementModel
 import anystream.presentation.music.AlbumScreenModel
 import anystream.presentation.music.ArtistScreenModel
 import anystream.presentation.music.MusicState
@@ -76,8 +80,12 @@ import anystream.ui.components.BackButton
 import anystream.ui.components.EmptyState
 import anystream.ui.components.ErrorState
 import anystream.ui.components.MenuAction
+import anystream.ui.components.MenuGroup
 import anystream.ui.components.RoundIconButton
 import anystream.ui.components.SectionHeader
+import anystream.ui.manage.ManagementSheets
+import anystream.ui.manage.menuGroup
+import anystream.ui.media.ExpandableText
 import anystream.ui.media.SecondaryTextColor
 import anystream.ui.media.TitleBar
 import anystream.ui.media.fadesIn
@@ -110,9 +118,10 @@ internal fun AlbumScreen(
     var message by remember { mutableStateOf<String?>(null) }
 
     fun options(
-        id: MetadataId,
+        title: ManagedTitle,
         tracks: List<MusicTrack>,
-    ): List<MenuAction> {
+        download: MenuAction? = null,
+    ): List<MenuGroup> {
         val playNext = MenuAction("Play next", Icons.AutoMirrored.Rounded.PlaylistPlay) {
             onPlayNext(tracks)
             message = "Playing next"
@@ -121,9 +130,10 @@ internal fun AlbumScreen(
             onAddToQueue(tracks)
             message = "Added to queue"
         }
-        val playMix = MenuAction("Play mix", Icons.Rounded.GraphicEq) { model.mix.onPlay(id) { onPlay(it, 0) } }
-        val addToPlaylist = addToPlaylist { model.adding.onAdd(id) }
-        return if (tracks.isEmpty()) listOf(addToPlaylist) else listOf(playNext, addToQueue, playMix, addToPlaylist)
+        val playMix = MenuAction("Play mix", Icons.Rounded.GraphicEq) { model.mix.onPlay(title.id) { onPlay(it, 0) } }
+        val addToPlaylist = addToPlaylist { model.adding.onAdd(title.id) }
+        val playing = if (tracks.isEmpty()) listOf(addToPlaylist) else listOf(playNext, addToQueue, playMix, addToPlaylist)
+        return listOf(MenuGroup(playing + listOfNotNull(download)), model.management.menuGroup(title))
     }
 
     Box(modifier.fillMaxSize()) {
@@ -134,9 +144,14 @@ internal fun AlbumScreen(
                     onPlay = onPlay,
                     onShuffle = onShuffle,
                     onArtistClick = onArtistClick,
-                    options = options(content.album.id, content.tracks) + listOfNotNull(model.download.headerMenuAction()),
+                    options = options(content.album.managed, content.tracks, model.download.headerMenuAction()),
                     download = model.download,
                 )
+            }
+            content.overview?.let { overview ->
+                item(key = "overview") {
+                    ExpandableText(overview, Modifier.padding(horizontal = screenMargin, vertical = Space.xs), isAlwaysReachable = true)
+                }
             }
             content.discs().forEach { (disc, tracks) ->
                 if (disc != null) {
@@ -149,7 +164,7 @@ internal fun AlbumScreen(
                         showsArtist = track.artist != content.album.artist,
                         onClick = { onPlay(content.tracks, content.tracks.indexOf(track)) },
                     ) {
-                        MusicOptions(track.title, options(track.id, listOf(track)))
+                        MusicMenu(track.title, options(track.managed, listOf(track)))
                     }
                 }
             }
@@ -158,8 +173,19 @@ internal fun AlbumScreen(
         MusicMessage(message, onDismiss = { message = null })
         MusicMessage(model.download?.message, onDismiss = { model.download?.onMessageShown() })
         MusicMessage(model.mix.message, model.mix.onMessageShown)
+        Management(model.management)
     }
 }
+
+/** What was opened from a menu, and how it went. */
+@Composable
+private fun Management(model: ManagementModel) {
+    ManagementSheets(model)
+    MusicMessage(model.feedback?.run { listOfNotNull(title, detail).joinToString("\n") }, model.onFeedbackShown)
+}
+
+private val MusicAlbum.managed get() = ManagedTitle(id, MediaType.MUSIC_ALBUM, title, artist)
+private val MusicTrack.managed get() = ManagedTitle(id, MediaType.MUSIC_TRACK, title, artist)
 
 private fun addToPlaylist(onClick: () -> Unit) = MenuAction("Add to playlist", Icons.AutoMirrored.Rounded.PlaylistAdd, onClick = onClick)
 
@@ -185,6 +211,9 @@ internal fun ArtistScreen(
         ) { artist ->
             CoverGrid(Modifier.fadesIn(hadSkeleton).focusRequester(grid), gridState) {
                 item(key = "artist", span = { GridItemSpan(maxLineSpan) }) { ArtistHeader(artist, model, onPlayMix) }
+                artist.overview?.let { overview ->
+                    item(key = "overview", span = { GridItemSpan(maxLineSpan) }) { ExpandableText(overview, isAlwaysReachable = true) }
+                }
                 albumItems(artist.albums, onAlbumClick, subtitle = { it.year?.toString() })
             }
         }
@@ -196,6 +225,7 @@ internal fun ArtistScreen(
         )
         AddToMusicPlaylist(model.adding)
         MusicMessage(model.mix.message, model.mix.onMessageShown)
+        Management(model.management)
     }
 }
 
@@ -234,6 +264,7 @@ private fun ArtistHeader(
                 onClick = { model.adding.onAdd(artist.id) },
                 isFilled = false,
             )
+            MusicMenu(artist.name, listOf(model.management.menuGroup(ManagedTitle(artist.id, MediaType.MUSIC_ARTIST, artist.name))))
         }
     }
 }
@@ -269,7 +300,7 @@ private fun AlbumHeader(
     onPlay: (tracks: List<MusicTrack>, startIndex: Int) -> Unit,
     onShuffle: (tracks: List<MusicTrack>) -> Unit,
     onArtistClick: (MetadataId) -> Unit,
-    options: List<MenuAction>,
+    options: List<MenuGroup>,
     download: AudioDownloadModel?,
 ) {
     val album = content.album
@@ -283,7 +314,7 @@ private fun AlbumHeader(
         Text(content.summary(), color = SecondaryTextColor, style = MaterialTheme.typography.bodyMedium, textAlign = textAlign)
         MusicActions(content.tracks, onPlay, onShuffle, Modifier.padding(top = Space.s)) {
             HeaderDownload(download)
-            MusicOptions(album.title, options)
+            MusicMenu(album.title, options)
         }
         HeaderDownloadState(download)
     }

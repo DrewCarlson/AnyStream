@@ -19,19 +19,18 @@ package anystream.presentation.books
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
-import anystream.client.util.CommandAction
 import anystream.client.util.CommandFeedback
 import anystream.client.util.FeedbackLevel
-import anystream.client.util.commandFeedback
 import anystream.models.MetadataId
 import anystream.models.PersonalRating
-import anystream.models.RefreshDepth
-import anystream.presentation.collection.canEditCollections
+import anystream.presentation.manage.ManagementModel
+import anystream.presentation.manage.produceManagement
 import anystream.presentation.problem.ProblemFormModel
 import anystream.presentation.problem.ProblemTarget
 import anystream.presentation.problem.produceProblemForm
@@ -44,8 +43,7 @@ data class BookOptions(
     val rating: PersonalRating? = null,
     /** Null takes the rating back. */
     val onRate: (Int?) -> Unit = {},
-    /** Null for those who can't change the library, who also can't edit it. */
-    val onRefresh: (() -> Unit)? = null,
+    val management: ManagementModel = ManagementModel(),
     val onReportProblem: () -> Unit = {},
     /** Shown while a problem is reported. */
     val problemForm: ProblemFormModel? = null,
@@ -63,19 +61,7 @@ internal fun produceBookOptions(
     val scope = rememberCoroutineScope()
     var problem by remember(bookId) { mutableStateOf<ProblemTarget?>(null) }
     var feedback by remember(bookId) { mutableStateOf<CommandFeedback?>(null) }
-    val canEdit = client.canEditCollections() && rating != null
-
-    fun refresh() {
-        scope.launch {
-            feedback = try {
-                commandFeedback(CommandAction.RefreshMetadata, listOf(client.library.refreshMetadata(bookId, RefreshDepth.SELF_ONLY)))
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Throwable) {
-                commandFeedback(CommandAction.RefreshMetadata, emptyList(), failedRequests = 1)
-            }
-        }
-    }
+    val management = if (rating == null) ManagementModel() else key(bookId) { produceManagement(client, client.books::onChanged) }
 
     fun rate(value: Int?) {
         scope.launch {
@@ -93,10 +79,10 @@ internal fun produceBookOptions(
     return BookOptions(
         rating = rating,
         onRate = ::rate,
-        onRefresh = if (canEdit) ::refresh else null,
+        management = management,
         onReportProblem = { problem = ProblemTarget(bookId) },
         problemForm = produceProblemForm(client, problem, onDismiss = { problem = null }),
-        feedback = feedback,
-        onFeedbackShown = { feedback = null },
+        feedback = feedback ?: management.feedback,
+        onFeedbackShown = { if (feedback != null) feedback = null else management.onFeedbackShown() },
     )
 }

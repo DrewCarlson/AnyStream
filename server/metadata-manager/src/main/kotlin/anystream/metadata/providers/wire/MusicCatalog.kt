@@ -23,6 +23,7 @@ import anystream.metadata.core.api.ProviderImageSource
 import anystream.metadata.core.fetchImage
 import anystream.metadata.core.readPicture
 import anystream.models.ImageType
+import anystream.models.api.MusicMatch
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import io.ktor.client.HttpClient
@@ -33,12 +34,14 @@ import kotlinx.coroutines.withTimeoutOrNull
 import wire.client.WireApiClient
 import wire.models.WIRE_CERTAIN_SCORE
 import wire.models.WireAlbum
+import wire.models.WireArtistCredit
 import wire.models.WirePicture
 import wire.models.WirePictureType
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 
 private const val MAX_GENRES = 5
+private const val YEAR_LENGTH = 4
 private val ORIGINAL_TIMEOUT = 15.seconds
 
 /** MusicBrainz has an artist for albums of many. */
@@ -67,6 +70,8 @@ data class FoundAlbum(
     val year: Int?,
     val genres: List<String>,
     val cover: FoundPicture?,
+    val title: String? = null,
+    val artist: String? = null,
 )
 
 data class FoundArtist(
@@ -114,6 +119,37 @@ class MusicCatalog(
             albumId?.let { wire.getAlbum(it) }?.toFoundAlbum()
         }
 
+    /** What a user could mean, the best one first. The [artist] can be empty. */
+    suspend fun searchAlbums(
+        title: String,
+        artist: String,
+    ): List<MusicMatch> =
+        ask {
+            wire.searchAlbums(title, artist.ifBlank { null }).results.map { result ->
+                MusicMatch(
+                    id = result.album.musicBrainzId,
+                    title = result.album.title,
+                    artist = result.album.artists.toName(),
+                    year = result.album.year,
+                    pictureUrl = result.pictureUrl,
+                )
+            }
+        }
+
+    /** Like [searchAlbums]. */
+    suspend fun searchArtists(name: String): List<MusicMatch> =
+        ask {
+            wire.searchArtists(name).results.map { result ->
+                MusicMatch(
+                    id = result.musicBrainzId,
+                    title = result.name,
+                    // Tells artists of the same name apart.
+                    description = listOfNotNull(result.disambiguation, result.country).joinToString().ifEmpty { null },
+                    year = result.beginDate?.take(YEAR_LENGTH)?.toIntOrNull(),
+                )
+            }
+        }
+
     suspend fun getAlbum(id: String): FoundAlbum? = ask { wire.getAlbum(id)?.toFoundAlbum() }
 
     /** The covers of all editions of an album, that of the album first. */
@@ -128,15 +164,15 @@ class MusicCatalog(
                 .distinctBy(ProviderImageSource::remoteUrl)
         }
 
-    /** The pictures of an artist who is called [name]. */
+    /** The pictures of an artist who is called [name], null for any name. */
     suspend fun findArtistPictures(
         artistId: String,
-        name: String,
+        name: String?,
     ): List<ProviderImageSource> =
         ask {
             val artist = wire.getArtist(artistId) ?: return@ask emptyList()
             // An album can also be by somebody else, like a mix by a DJ.
-            if ((listOf(artist.name) + artist.aliases).none { it.equals(name, ignoreCase = true) }) return@ask emptyList()
+            if (name != null && (listOf(artist.name) + artist.aliases).none { it.equals(name, ignoreCase = true) }) return@ask emptyList()
             artist.pictures.filter { it.type == WirePictureType.Photo }.map { it.toSource() }
         }
 
@@ -193,7 +229,11 @@ private fun WireAlbum.toFoundAlbum() =
         year = year,
         genres = genres.toGenreNames(),
         cover = pictures.find(WirePictureType.Cover),
+        title = title,
+        artist = artists.toName(),
     )
+
+private fun List<WireArtistCredit>.toName(): String? = joinToString("") { it.name + it.joinPhrase.orEmpty() }.trim().ifEmpty { null }
 
 private fun List<WirePicture>.find(type: WirePictureType): FoundPicture? =
     firstOrNull { it.type == type }?.let { FoundPicture(it.thumbnailUrl ?: it.url, it.source.toCredit()) }

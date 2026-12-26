@@ -22,13 +22,13 @@ import anystream.db.AudiobookFileDao
 import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
 import anystream.db.MediaLinkMetadataUpdate
+import anystream.db.normalizeName
 import anystream.di.ServerScope
 import anystream.models.Directory
 import anystream.models.MediaLink
 import anystream.models.MetadataId
 import anystream.music.CoverImages
 import anystream.music.findFolderNames
-import anystream.music.normalize
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.NonCancellable
@@ -106,7 +106,7 @@ class AudiobookLibrary(
         val oldId = current.metadataId
         val path = fs.getPath(file.path)
         // The same book in another format is a book of its own, its files would be played one after the other.
-        val key = "${folderOf(path)}/${normalize(file.tags.title)}/${path.extension.lowercase()}"
+        val key = "${folderOf(path)}/${normalizeName(file.tags.title)}/${path.extension.lowercase()}"
         val bookId = dao.findOrCreate(key, file.tags.title)
         if (!mediaLinkDao.updateMetadataIds(MediaLinkMetadataUpdate(link.id, bookId, bookId, filePath = link.filePath))) {
             dao.removeUnused(bookId)

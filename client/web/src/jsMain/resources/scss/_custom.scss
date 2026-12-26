@@ -218,6 +218,7 @@ $font-family-base: Open Sans,Open Sans Regular,$font-family-base;
 }
 .as-match-query { display: flex; align-items: end; gap: 10px; margin: 20px 0; }
 .as-match-query > div { flex: 1; min-width: 0; }
+.as-match-query input { margin-bottom: 0; }
 .as-match-episode { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 20px; }
 .as-match-episode > p { grid-column: 1 / -1; margin: 0; }
 .as-match-episode > div { min-width: 0; }
@@ -245,6 +246,7 @@ $font-family-base: Open Sans,Open Sans Regular,$font-family-base;
   font-size: 26px;
   img { width: 100%; height: 100%; object-fit: cover; }
 }
+.as-match-poster.is-square { height: auto; aspect-ratio: 1; }
 .as-match-copy { flex: 1; min-width: 0; }
 .as-match-title { display: block; color: #eee; font-weight: 600; font-size: 15px; overflow-wrap: anywhere; }
 .as-match-meta { display: block; color: var(--as-color-text-secondary); font-size: 12px; margin: 5px 0 8px; }

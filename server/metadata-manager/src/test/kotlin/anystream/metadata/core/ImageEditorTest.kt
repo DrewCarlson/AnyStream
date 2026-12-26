@@ -134,6 +134,17 @@ class ImageEditorTest :
             store.get(movie.id, ImageType.POSTER)?.hash shouldBe secondHash
         }
 
+        test("the picture that was found for an artist is the one that is shown") {
+            titles.addAlbum("Album", artist = "Artist")
+            val artist = find("Artist")
+            store.save(artist.id, ImageType.POSTER, ProviderImageBytes(testPicture(1), "image/jpeg"), provider.id, "https://x/1")
+            editor
+                .findOptions(artist)
+                .options
+                .single()
+                .isShown shouldBe true
+        }
+
         test("a picture that is stored in another size isn't offered again") {
             val movie = addMovie()
             val tmdb = "https://image.tmdb.org/t/p"

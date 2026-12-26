@@ -17,14 +17,11 @@
  */
 package anystream.db
 
-import anystream.db.tables.records.MetadataGenreRecord
 import anystream.db.tables.records.MetadataRecord
 import anystream.db.tables.references.MEDIA_LINK
 import anystream.db.tables.references.METADATA
-import anystream.db.tables.references.METADATA_GENRE
 import anystream.db.tables.references.MUSIC_FILE
 import anystream.db.tables.references.MUSIC_TITLE
-import anystream.db.tables.references.TAG
 import anystream.db.util.awaitInto
 import anystream.db.util.fetchCountAsync
 import anystream.db.util.isWithinPath
@@ -34,13 +31,14 @@ import anystream.models.MediaLinkId
 import anystream.models.MediaType
 import anystream.models.Metadata
 import anystream.models.MetadataId
-import anystream.models.TagId
-import anystream.models.TagType
+import anystream.models.api.MediaField
 import anystream.util.ObjectId
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.reactive.awaitFirstOrNull
+import kotlinx.coroutines.withContext
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
@@ -48,7 +46,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import org.jooq.Condition
 import org.jooq.DSLContext
-import org.jooq.impl.DSL.lower
+import org.jooq.impl.DSL
 import org.jooq.impl.DSL.noCondition
 import org.jooq.impl.DSL.select
 import org.jooq.kotlin.coroutines.transactionCoroutine
@@ -56,6 +54,8 @@ import kotlin.time.Clock
 import kotlin.time.Duration
 
 private val tagsJson = Json { ignoreUnknownKeys = true }
+
+internal fun String.toMusicTags(): MusicTags = tagsJson.decodeFromString(this)
 
 /** What is known about an audio file, from its tags or else from the names of its folders. */
 @Serializable
@@ -145,7 +145,7 @@ class MusicFileDao(
                     album = row.album,
                     artist = row.artist,
                     albumArtist = row.albumArtist,
-                    tags = tagsJson.decodeFromString(row.tags),
+                    tags = row.tags.toMusicTags(),
                 )
             }
 
@@ -203,97 +203,120 @@ class MusicFileDao(
             .awaitInto<Metadata>()
             .singleOrNull()
         val now = Clock.System.now()
-        val old = existing ?: Metadata(
+        if (existing != null) {
+            update(existing.id, title)
+            return existing.id
+        }
+        val new = Metadata(
             id = MetadataId(ObjectId.next()),
-            title = title.title,
-            createdAt = now,
-            updatedAt = now,
-            mediaKind = MediaKind.MUSIC,
-            mediaType = title.type,
-        )
-        val new = old.copy(
             rootId = title.rootId,
             parentId = title.parentId,
             title = title.title,
             originalTitle = title.artist,
             parentIndex = title.disc,
             index = title.number,
-            firstAvailableAt = title.year?.let { LocalDate(it, 1, 1).atStartOfDayIn(TimeZone.UTC) } ?: old.firstAvailableAt,
-            runtime = title.duration ?: old.runtime,
+            firstAvailableAt = title.year?.let { LocalDate(it, 1, 1).atStartOfDayIn(TimeZone.UTC) },
+            runtime = title.duration,
+            createdAt = now,
+            updatedAt = now,
+            mediaKind = MediaKind.MUSIC,
+            mediaType = title.type,
         )
-        if (existing == null) {
-            db.transactionCoroutine { configuration ->
-                val tx = configuration.dsl()
-                tx.insertInto(METADATA).set(MetadataRecord(new)).awaitFirstOrNull()
-                tx
-                    .insertInto(MUSIC_TITLE)
-                    .set(MUSIC_TITLE.METADATA_ID, new.id)
-                    .set(MUSIC_TITLE.KEY, title.key)
-                    .awaitFirstOrNull()
-            }
-        } else if (new != existing) {
-            db
-                .update(METADATA)
-                .set(METADATA.TITLE, new.title)
-                .set(METADATA.ORIGINAL_TITLE, new.originalTitle)
-                .set(METADATA.PARENT_INDEX, new.parentIndex)
-                .set(METADATA.INDEX, new.index)
-                .set(METADATA.FIRST_AVAILABLE_AT, new.firstAvailableAt)
-                .set(METADATA.RUNTIME, new.runtime)
-                .set(METADATA.UPDATED_AT, now)
-                .where(METADATA.ID.eq(new.id))
+        db.transactionCoroutine { configuration ->
+            val tx = configuration.dsl()
+            tx.insertInto(METADATA).set(MetadataRecord(new)).awaitFirstOrNull()
+            tx
+                .insertInto(MUSIC_TITLE)
+                .set(MUSIC_TITLE.METADATA_ID, new.id)
+                .set(MUSIC_TITLE.KEY, title.key)
                 .awaitFirstOrNull()
         }
         return new.id
     }
 
+    /** What a user has entered or chosen stays. */
+    private suspend fun update(
+        id: MetadataId,
+        title: MusicTitle,
+    ) = withContext(Dispatchers.IO) {
+        db.transaction { configuration ->
+            val tx = DSL.using(configuration)
+            val row = tx.fetchOne(METADATA, METADATA.ID.eq(id)) ?: return@transaction
+            val before = row.intoMap()
+            val values = when (title.type) {
+                MediaType.MUSIC_ALBUM -> {
+                    listOfNotNull(
+                        MediaField.TITLE to title.title,
+                        MediaField.ARTIST to title.artist,
+                        title.year?.let { MediaField.YEAR to it.toString() },
+                    ).toMap()
+                }
+
+                MediaType.MUSIC_TRACK -> {
+                    mapOf(
+                        MediaField.TITLE to title.title,
+                        MediaField.ARTIST to title.artist,
+                        MediaField.DISC_NUMBER to title.disc?.toString(),
+                        MediaField.TRACK_NUMBER to title.number?.toString(),
+                    )
+                }
+
+                else -> {
+                    mapOf(MediaField.TITLE to title.title)
+                }
+            }
+            if (title.type != MediaType.MUSIC_ALBUM || !tx.isMatchChosen(id)) tx.storeMusicFields(row, tx.withoutLocked(id, values))
+            title.duration?.let { row.runtime = it }
+            if (row.intoMap() != before) {
+                row.updatedAt = Clock.System.now()
+                row.update()
+            }
+        }
+    }
+
+    /** Keeps the album and everything that users did with it when its files are by [artistId] from now on. */
+    suspend fun changeArtist(
+        albumId: MetadataId,
+        artistId: MetadataId,
+    ): Boolean =
+        withContext(Dispatchers.IO) {
+            db.transactionResult { configuration -> DSL.using(configuration).changeOwnArtist(albumId, artistId) }
+        }
+
+    /** Of an artist, or of the artist of an album, which a user can have changed. */
+    suspend fun findArtistName(id: MetadataId): String? =
+        db
+            .select(METADATA.MEDIA_TYPE, METADATA.TITLE, METADATA.ORIGINAL_TITLE)
+            .from(METADATA)
+            .where(METADATA.ID.eq(id))
+            .fetchAsync()
+            .await()
+            .firstOrNull()
+            ?.let { (type, title, artist) -> if (type == MediaType.MUSIC_ARTIST) title else artist }
+
+    /** Adds what another file of the album tells. */
     suspend fun addGenres(
         albumId: MetadataId,
         names: Collection<String>,
     ) {
         if (names.isEmpty()) return
-        val known = db
-            .select(TAG.NAME)
-            .from(TAG)
-            .join(METADATA_GENRE)
-            .on(METADATA_GENRE.GENRE_ID.eq(TAG.ID))
-            .where(METADATA_GENRE.METADATA_ID.eq(albumId))
-            .awaitInto<String>()
-        names
-            .distinctBy(String::lowercase)
-            .filter { name -> known.none { it.equals(name, ignoreCase = true) } }
-            .forEach { name ->
-                db
-                    .insertInto(METADATA_GENRE)
-                    .set(MetadataGenreRecord(albumId, findOrCreateGenre(name)))
-                    .awaitFirstOrNull()
+        withContext(Dispatchers.IO) {
+            db.transaction { configuration ->
+                val tx = DSL.using(configuration)
+                // The user's own ones aren't what the files tell.
+                val known = if (MediaField.GENRES in tx.findLockedFields(albumId)) {
+                    tx.findProviderValue(albumId, MediaField.GENRES).fromStoredNames()
+                } else {
+                    tx.findGenreNames(albumId)
+                }
+                val all = (known + names).distinctBy(String::lowercase)
+                if (all.size > known.size) {
+                    tx.withoutLocked(albumId, mapOf(MediaField.GENRES to all.toStoredNames())).values.forEach { _ ->
+                        tx.setGenres(albumId, all)
+                    }
+                }
             }
-    }
-
-    suspend fun setGenres(
-        albumId: MetadataId,
-        names: Collection<String>,
-    ) {
-        db.deleteFrom(METADATA_GENRE).where(METADATA_GENRE.METADATA_ID.eq(albumId)).awaitFirstOrNull()
-        addGenres(albumId, names)
-    }
-
-    private suspend fun findOrCreateGenre(name: String): TagId {
-        val existing = db
-            .select(TAG.ID)
-            .from(TAG)
-            .where(TAG.TYPE.eq(TagType.GENRE), lower(TAG.NAME).eq(lower(name)))
-            .limit(1)
-            .awaitInto<TagId>()
-        existing.firstOrNull()?.let { return it }
-        val id = TagId(ObjectId.next())
-        db
-            .insertInto(TAG)
-            .set(TAG.ID, id)
-            .set(TAG.NAME, name)
-            .set(TAG.TYPE, TagType.GENRE)
-            .awaitFirstOrNull()
-        return id
+        }
     }
 
     /** Removes a track that no file is left of, also its album and artist when they have nothing else. */
@@ -303,14 +326,15 @@ class MusicFileDao(
     ) {
         if (db.fetchCountAsync(MEDIA_LINK, MEDIA_LINK.METADATA_ID.eq(trackId)) == 0) delete(trackId)
         if (db.fetchCountAsync(MEDIA_LINK, MEDIA_LINK.ROOT_METADATA_ID.eq(albumId)) > 0) return
-        val artistId = db
-            .select(METADATA.PARENT_ID)
-            .from(METADATA)
-            .where(METADATA.ID.eq(albumId), METADATA.MEDIA_TYPE.eq(MediaType.MUSIC_ALBUM))
-            .awaitInto<MetadataId>()
-            .singleOrNull() ?: return
-        delete(albumId)
-        if (db.fetchCountAsync(METADATA, METADATA.PARENT_ID.eq(artistId)) == 0) delete(artistId)
+        withContext(Dispatchers.IO) {
+            db.transaction { configuration ->
+                val tx = DSL.using(configuration)
+                val album = tx.fetchOne(METADATA, METADATA.ID.eq(albumId), METADATA.MEDIA_TYPE.eq(MediaType.MUSIC_ALBUM))
+                val artistIds = listOfNotNull(album?.parentId, tx.findOwnArtistId(albumId)).distinct()
+                if (album != null) tx.deleteFrom(METADATA).where(METADATA.ID.eq(albumId)).execute()
+                artistIds.forEach { tx.deleteUnusedArtist(it) }
+            }
+        }
     }
 
     private suspend fun delete(id: MetadataId) {

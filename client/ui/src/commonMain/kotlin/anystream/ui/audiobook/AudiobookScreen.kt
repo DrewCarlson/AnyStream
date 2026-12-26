@@ -45,6 +45,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import anystream.models.MediaKind
+import anystream.models.MediaType
 import anystream.models.MetadataId
 import anystream.models.api.AudiobookResponse
 import anystream.presentation.audiobook.AudiobookGroupKey
@@ -56,6 +57,7 @@ import anystream.presentation.audiobook.playedShare
 import anystream.presentation.audiobook.progressLabel
 import anystream.presentation.audiobook.seriesLabel
 import anystream.presentation.audiobook.summary
+import anystream.presentation.manage.ManagedTitle
 import anystream.ui.books.BookMessage
 import anystream.ui.books.BookOptionsMenu
 import anystream.ui.books.aboutAuthors
@@ -206,7 +208,8 @@ private fun BookHeader(
             // The player would store its own position again.
             val restart = if (isInPlayer) null else finishedButton(content, model.onFinishedChange)
             HeaderDownload(download)
-            BookOptionsMenu(book.title, model.options, MenuGroup(restart, download.headerMenuAction()))
+            val managed = ManagedTitle(book.id, MediaType.AUDIOBOOK, book.title, book.authors.joinToString())
+            BookOptionsMenu(managed, model.options, MenuGroup(restart, download.headerMenuAction()))
         }
         HeaderDownloadState(download)
     }

@@ -56,6 +56,7 @@ import anystream.presentation.downloads.DownloadActionModel
 import anystream.presentation.downloads.KeepEpisodesModel
 import anystream.presentation.downloads.actionLabel
 import anystream.presentation.downloads.launchDownloadTask
+import anystream.presentation.manage.produceManagement
 import anystream.presentation.model.MenuOptionIcon
 import anystream.presentation.model.MenuOptionModel
 import anystream.presentation.newepisodes.produceFollow
@@ -293,6 +294,7 @@ class MediaScreenPresenter(
         return MediaScreenModel.Loaded(
             response = response,
             menuOptions = menuOptions,
+            management = produceManagement(client, onReload),
             play = play,
             seasons = seasons,
             seasonEpisodes = produceSeasonEpisodes(

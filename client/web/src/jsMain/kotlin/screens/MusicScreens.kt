@@ -18,9 +18,8 @@
 package anystream.screens
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import anystream.components.CardImage
 import anystream.components.CardLink
@@ -28,14 +27,15 @@ import anystream.components.ContextMenuState
 import anystream.components.LocalToaster
 import anystream.components.OverflowMenu
 import anystream.components.PosterCard
-import anystream.components.media.ArtworkDialog
-import anystream.components.media.ArtworkFormat
+import anystream.components.media.ManagementDialogs
 import anystream.components.media.MediaBackButton
 import anystream.components.media.MediaPageError
 import anystream.components.media.MediaPageLoading
-import anystream.components.media.changeArtwork
+import anystream.components.media.menuItems
 import anystream.components.rememberContextMenuState
+import anystream.components.show
 import anystream.models.Genre
+import anystream.models.MediaType
 import anystream.models.api.MusicAlbum
 import anystream.models.api.MusicAlbumResponse
 import anystream.models.api.MusicArtist
@@ -50,10 +50,10 @@ import anystream.music.PlayMixButton
 import anystream.music.RowNumber
 import anystream.music.menuItem
 import anystream.music.queueItems
-import anystream.presentation.music.AddToMusicPlaylistModel
+import anystream.presentation.manage.ManagedTitle
+import anystream.presentation.manage.ManagementModel
 import anystream.presentation.music.AlbumScreenModel
 import anystream.presentation.music.ArtistScreenModel
-import anystream.presentation.music.MusicMixModel
 import anystream.presentation.music.MusicState
 import anystream.presentation.music.albumCountLabel
 import anystream.presentation.music.discs
@@ -64,19 +64,32 @@ import kotlin.time.Duration
 @Composable
 internal fun AlbumScreen(model: AlbumScreenModel) {
     val menu = rememberContextMenuState()
-    MusicPage(model.state, "album") { AlbumPage(it, menu, model.adding, model.mix) }
+    MusicPage(model.state, "album") { AlbumPage(it, menu, model) }
     menu.Render()
     AddToMusicPlaylist(model.adding)
     MixMessage(model.mix)
+    Management(model.management)
 }
 
 @Composable
 internal fun ArtistScreen(model: ArtistScreenModel) {
     val menu = rememberContextMenuState()
-    MusicPage(model.state, "artist") { ArtistPage(it, menu, model.adding, model.mix) }
+    MusicPage(model.state, "artist") { ArtistPage(it, menu, model) }
     menu.Render()
     AddToMusicPlaylist(model.adding)
     MixMessage(model.mix)
+    Management(model.management)
+}
+
+/** What was opened from a menu, and how it went. */
+@Composable
+private fun Management(model: ManagementModel) {
+    val toaster = LocalToaster.current
+    LaunchedEffect(model.feedback) {
+        toaster.show(model.feedback ?: return@LaunchedEffect)
+        model.onFeedbackShown()
+    }
+    ManagementDialogs(model)
 }
 
 @Composable
@@ -109,14 +122,11 @@ internal fun <T> MusicPage(
 private fun AlbumPage(
     content: MusicAlbumResponse,
     menu: ContextMenuState,
-    adding: AddToMusicPlaylistModel,
-    mix: MusicMixModel,
+    model: AlbumScreenModel,
 ) {
     val player = LocalMusicPlayer.current
     val toaster = LocalToaster.current
     val album = content.album
-    var isChangingArtwork by remember { mutableStateOf(false) }
-    if (isChangingArtwork) ArtworkDialog(album.id, onClose = { isChangingArtwork = false }, format = ArtworkFormat.SQUARE_COVER)
     Section({ classes("as-media-hero") }) {
         MediaBackButton()
         Div({ classes("as-music-header") }) {
@@ -128,9 +138,9 @@ private fun AlbumPage(
                 MusicActions(content.tracks) {
                     OverflowMenu(
                         listOf(
-                            player.queueItems(content.tracks, toaster) + mix.menuItem(album.id, player),
-                            listOf(adding.menuItem(album.id)),
-                            listOfNotNull(changeArtwork { isChangingArtwork = true }),
+                            player.queueItems(content.tracks, toaster) + model.mix.menuItem(album.id, player),
+                            listOf(model.adding.menuItem(album.id)),
+                            model.management.menuItems(ManagedTitle(album.id, MediaType.MUSIC_ALBUM, album.title, album.artist)),
                         ),
                     )
                 }
@@ -147,7 +157,9 @@ private fun AlbumPage(
                         subtitle = track.artist.takeIf { it != album.artist },
                         options = {
                             MusicMenuButton(track.title, menu) {
-                                player.queueItems(listOf(track), toaster) + mix.menuItem(track.id, player) + adding.menuItem(track.id)
+                                val managed = ManagedTitle(track.id, MediaType.MUSIC_TRACK, track.title, track.artist)
+                                player.queueItems(listOf(track), toaster) + model.mix.menuItem(track.id, player) +
+                                    model.adding.menuItem(track.id) + model.management.menuItems(managed)
                             }
                         },
                         onPlay = { player.play(content.tracks, content.tracks.indexOf(track)) },
@@ -155,7 +167,14 @@ private fun AlbumPage(
                 }
             }
         }
+        content.overview?.let { About(it) }
     }
+}
+
+@Composable
+private fun About(text: String) {
+    H2({ classes("as-media-section-title") }) { Text("About") }
+    P({ classes("as-media-overview", "as-book-description") }) { Text(text) }
 }
 
 private fun MusicAlbumResponse.summary(): String {
@@ -202,11 +221,8 @@ internal fun TrackRow(
 private fun ArtistPage(
     content: MusicArtistResponse,
     menu: ContextMenuState,
-    adding: AddToMusicPlaylistModel,
-    mix: MusicMixModel,
+    model: ArtistScreenModel,
 ) {
-    var isChangingArtwork by remember { mutableStateOf(false) }
-    if (isChangingArtwork) ArtworkDialog(content.artist.id, onClose = { isChangingArtwork = false }, format = ArtworkFormat.PHOTO)
     Section({ classes("as-media-hero") }) {
         MediaBackButton()
         Div({ classes("as-music-header", "is-artist") }) {
@@ -216,11 +232,11 @@ private fun ArtistPage(
                 P({ classes("as-media-muted") }) { Text(albumCountLabel(content.albums.size)) }
                 content.pictureCredit?.let { P({ classes("as-media-muted", "as-picture-credit") }) { Text("Photo: $it") } }
                 Div({ classes("as-music-actions") }) {
-                    PlayMixButton(mix, content.artist.id)
+                    PlayMixButton(model.mix, content.artist.id)
                     OverflowMenu(
                         listOf(
-                            listOf(adding.menuItem(content.artist.id)),
-                            listOfNotNull(changeArtwork { isChangingArtwork = true }),
+                            listOf(model.adding.menuItem(content.artist.id)),
+                            model.management.menuItems(ManagedTitle(content.artist.id, MediaType.MUSIC_ARTIST, content.artist.name)),
                         ),
                     )
                 }
@@ -232,6 +248,7 @@ private fun ArtistPage(
         Div({ classes("as-poster-grid") }) {
             content.albums.forEach { AlbumCard(it, menu, subtitle = it.year?.toString() ?: "\u00A0") }
         }
+        content.overview?.let { About(it) }
     }
 }
 

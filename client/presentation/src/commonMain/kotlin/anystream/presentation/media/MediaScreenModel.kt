@@ -31,6 +31,7 @@ import anystream.presentation.collection.CollectionPickerModel
 import anystream.presentation.core.ScreenModel
 import anystream.presentation.downloads.DownloadActionModel
 import anystream.presentation.downloads.KeepEpisodesModel
+import anystream.presentation.manage.ManagementModel
 import anystream.presentation.model.MenuOptionModel
 import anystream.presentation.newepisodes.FollowModel
 import anystream.presentation.playlist.PlaylistPickerModel
@@ -45,6 +46,7 @@ sealed interface MediaScreenModel : ScreenModel {
     data class Loaded(
         val response: MediaLookupResponse,
         val menuOptions: List<MenuOptionModel>,
+        val management: ManagementModel = ManagementModel(),
         /** Null when the library has no file for this title. */
         val play: PlayModel?,
         /** The seasons of a show. */

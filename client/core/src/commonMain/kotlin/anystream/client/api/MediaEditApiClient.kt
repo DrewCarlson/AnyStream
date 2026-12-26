@@ -28,6 +28,7 @@ import anystream.models.api.ImageOptionsResponse
 import anystream.models.api.MediaEditBody
 import anystream.models.api.MediaEditResponse
 import anystream.models.api.MediaField
+import anystream.models.api.Notification
 import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.patch
@@ -36,11 +37,20 @@ import io.ktor.client.request.put
 import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlin.time.Clock
 
 /** What users with the permission to manage the collection can change about a title. */
 class MediaEditApiClient(
     private val core: AnyStreamApiCore,
 ) {
+    private val ownImageChanges = MutableSharedFlow<Notification.MediaImageChanged>(extraBufferCapacity = 16)
+
+    /** Those that were made here, which the server might only tell later. */
+    val imageChanges: SharedFlow<Notification.MediaImageChanged> = ownImageChanges.asSharedFlow()
+
     suspend fun find(id: MetadataId): MediaEditResponse = core.http.get("/api/media/$id/edit").bodyOrThrow()
 
     /** Enters the values of [changes], or gives a field back to the provider when it is null. */
@@ -97,6 +107,7 @@ class MediaEditApiClient(
                 contentType(ContentType.Application.Json)
                 setBody(ChooseImageBody(id = option.id, url = option.url.takeIf { option.id == null }))
             }.orThrow()
+        onImageChanged(id, option.type)
     }
 
     suspend fun uploadImage(
@@ -109,6 +120,7 @@ class MediaEditApiClient(
                 contentType(ContentType.Application.OctetStream)
                 setBody(bytes)
             }.orThrow()
+        onImageChanged(id, type)
     }
 
     /** Shows the picture again that the title has when nobody chooses one. */
@@ -117,7 +129,13 @@ class MediaEditApiClient(
         type: ImageType,
     ) {
         core.http.delete(imagePath(id, type)).orThrow()
+        onImageChanged(id, type)
     }
+
+    private suspend fun onImageChanged(
+        id: MetadataId,
+        type: ImageType,
+    ) = ownImageChanges.emit(Notification.MediaImageChanged(id, type, Clock.System.now().toEpochMilliseconds()))
 
     private fun imagePath(
         id: MetadataId,

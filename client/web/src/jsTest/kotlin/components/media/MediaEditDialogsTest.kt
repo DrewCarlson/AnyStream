@@ -25,6 +25,7 @@ import anystream.FakeServer
 import anystream.all
 import anystream.client.json
 import anystream.models.ImageType
+import anystream.models.MediaType
 import anystream.models.MetadataId
 import anystream.models.api.EditedField
 import anystream.models.api.ImageOption
@@ -35,6 +36,8 @@ import anystream.models.api.MediaEditBody
 import anystream.models.api.MediaEditResponse
 import anystream.models.api.MediaField
 import anystream.models.api.Notification
+import anystream.presentation.manage.produceArtwork
+import anystream.presentation.manage.produceEditDetails
 import anystream.settle
 import anystream.state.LocalMediaImageVersions
 import anystream.state.MediaImageVersions
@@ -82,8 +85,11 @@ class MediaEditDialogsTest {
                 ),
             ),
         )
-        show { EditDetailsDialog(id, onChanged = { changed++ }, onClose = { closed++ }) }
+        show { EditDetailsDialog(produceEditDetails(server.client, id, onChange = { changed++ }, onDismiss = { closed++ })) }
     }
+
+    private fun showArtwork(type: MediaType) =
+        show { ArtworkDialog(produceArtwork(server.client, id, type, onChange = {}, onDismiss = { closed++ })) }
 
     private fun input(field: MediaField) = document.getElementById("edit-${field.name}")
 
@@ -167,7 +173,7 @@ class MediaEditDialogsTest {
                     isComplete = false,
                 ),
             )
-            show { ArtworkDialog(id, onClose = { closed++ }) }
+            showArtwork(MediaType.MOVIE)
             waitUntil { root.all(".as-artwork").size == 2 }
             val (poster, background) = root.all(".as-artwork")
             assertEquals(
@@ -201,7 +207,7 @@ class MediaEditDialogsTest {
             settle()
             assertEquals("picture", server.changes.last())
             assertTrue("POST /api/media/movie/images/backdrop" in server.requests)
-            assertEquals("", root.all("[role=status]").single().textContent)
+            assertTrue("too large" !in root.all("[role=status]").single().textContent!!)
 
             root.all("[aria-label='Choose Background automatically']").single().click()
             settle()
@@ -216,7 +222,7 @@ class MediaEditDialogsTest {
     fun optionsAreDescribedAndLoadedSmall() =
         runTest {
             val path = "/api/media/movie/images"
-            show { ArtworkDialog(id, onClose = { closed++ }, format = ArtworkFormat.SQUARE_COVER) }
+            showArtwork(MediaType.MUSIC_ALBUM)
             waitUntil { root.all("button").any { it.textContent == "Try again" } }
             server.bodies[path] = json.encodeToString(
                 ImageOptionsResponse(

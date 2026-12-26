@@ -33,6 +33,10 @@ import io.kotest.matchers.shouldBe
 import io.ktor.client.engine.mock.toByteArray
 import io.ktor.http.HttpMethod
 import io.ktor.http.content.TextContent
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.first
 
 class MediaEditApiClientTest :
     FunSpec({
@@ -68,6 +72,16 @@ class MediaEditApiClientTest :
             upload.method shouldBe HttpMethod.Post
             upload.body.toByteArray() shouldBe byteArrayOf(1, 2)
             reset.method shouldBe HttpMethod.Delete
+        }
+
+        test("a picture that was changed here is told right away") {
+            val (core, _) = fakeCore { _ -> respondJson("") }
+            val client = MediaEditApiClient(core)
+            coroutineScope {
+                val change = async(start = CoroutineStart.UNDISPATCHED) { client.imageChanges.first() }
+                client.uploadImage(id, ImageType.POSTER, byteArrayOf(1))
+                change.await().run { metadataId to imageType } shouldBe (id to ImageType.POSTER)
+            }
         }
 
         test("an episode order is chosen by its id and given back") {

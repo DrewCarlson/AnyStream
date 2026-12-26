@@ -168,7 +168,14 @@ internal fun MusicOptions(
     name: String,
     actions: List<MenuAction>,
     isFilled: Boolean = false,
-) = OverflowMenu(listOf(MenuGroup(actions)), label = "More options for $name", title = name, isFilled = isFilled)
+) = MusicMenu(name, listOf(MenuGroup(actions)), isFilled)
+
+@Composable
+internal fun MusicMenu(
+    name: String,
+    groups: List<MenuGroup>,
+    isFilled: Boolean = false,
+) = OverflowMenu(groups, label = "More options for $name", title = name, isFilled = isFilled)
 
 /** Shows the choice of a playlist, and then how it went. */
 @Composable

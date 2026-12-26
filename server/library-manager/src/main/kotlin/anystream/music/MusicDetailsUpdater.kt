@@ -26,9 +26,12 @@ import anystream.db.MusicTags
 import anystream.db.SettingsDao
 import anystream.di.ServerScope
 import anystream.metadata.core.MetadataImageStore
+import anystream.metadata.core.TitleLocks
 import anystream.metadata.core.api.ProviderId
 import anystream.metadata.core.api.ProviderImageBytes
 import anystream.metadata.providers.wire.AlbumQuery
+import anystream.metadata.providers.wire.FoundAlbum
+import anystream.metadata.providers.wire.FoundArtist
 import anystream.metadata.providers.wire.FoundPicture
 import anystream.metadata.providers.wire.MusicCatalog
 import anystream.metadata.providers.wire.MusicNotReadyException
@@ -36,19 +39,24 @@ import anystream.models.ImageType
 import anystream.models.MediaType
 import anystream.models.Metadata
 import anystream.models.MetadataId
+import anystream.models.api.MusicMatch
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import org.slf4j.LoggerFactory
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 
 private val FOUND_AGAIN_AFTER = 180.days
 private val MISSING_AGAIN_AFTER = 30.days
 private val PICTURE_AGAIN_AFTER = 1.days
 private val NOT_READY_AGAIN_AFTER = 10.minutes
+private val MAX_ANSWER_WAIT = 15.seconds
 
 /** Fills the gaps in what the files of albums and artists tell with what is known online. */
 @SingleIn(ServerScope::class)
@@ -64,9 +72,24 @@ class MusicDetailsUpdater(
 ) {
     private val logger = LoggerFactory.getLogger(this::class.java)
 
-    /** Null when nothing had to be done, or why it has to be tried again. */
-    suspend fun update(title: Metadata): WorkerOutcome.Failure? {
-        if (!settings.getBoolean(LOOK_UP_MUSIC_SETTING, default = false)) return null
+    /** What is found online must not replace a match that a user chooses meanwhile. */
+    private val locks = TitleLocks()
+
+    /**
+     * Null when nothing had to be done, or why it has to be tried again.
+     *
+     * @param isRequested by a user, who can also do this when music isn't looked up on its own.
+     */
+    suspend fun update(
+        title: Metadata,
+        isRequested: Boolean = false,
+    ): WorkerOutcome.Failure? {
+        if (!isRequested && !settings.getBoolean(LOOK_UP_MUSIC_SETTING, default = false)) return null
+        return locks.withLock(title.id.value) { lookUp(title.id) }
+    }
+
+    private suspend fun lookUp(id: MetadataId): WorkerOutcome.Failure? {
+        val title = dao.findTitle(id) ?: return null
         return try {
             val nextLookup = when (title.mediaType) {
                 MediaType.MUSIC_ALBUM -> updateAlbum(title)
@@ -86,6 +109,82 @@ class MusicDetailsUpdater(
         }
     }
 
+    /** What the album or artist could be. The [artist] of an album can be empty. */
+    suspend fun findMatches(
+        type: MediaType,
+        name: String,
+        artist: String,
+    ): List<MusicMatch> =
+        awaitAnswer {
+            if (type == MediaType.MUSIC_ARTIST) catalog.searchArtists(name) else catalog.searchAlbums(name, artist)
+        }
+
+    /** Somebody waits for it, and what was never asked before is usually there after a few seconds. */
+    private suspend fun <T> awaitAnswer(question: suspend () -> T): T {
+        // Each answer can take half a minute itself.
+        val start = TimeSource.Monotonic.markNow()
+        while (true) {
+            try {
+                return question()
+            } catch (e: MusicNotReadyException) {
+                if (start.elapsedNow() + e.retryAfter > MAX_ANSWER_WAIT) throw e
+                delay(e.retryAfter)
+            }
+        }
+    }
+
+    /**
+     * Takes everything about the album or artist from [matchId] until another one is chosen, or finds it again without help.
+     *
+     * @return false when there is no such one anymore.
+     */
+    suspend fun choose(
+        title: Metadata,
+        matchId: String?,
+    ): Boolean = locks.withLock(title.id.value) { use(title, matchId) }
+
+    private suspend fun use(
+        title: Metadata,
+        matchId: String?,
+    ): Boolean {
+        if (matchId == null) {
+            save(title, MusicDetails(lookedUp = ""))
+            images.remove(title.id, ImageType.POSTER, WIRE)
+            // It is reset already, so it is only tried again later when nobody answers.
+            if (lookUp(title.id) != null) setNextLookup(title.id, NOT_READY_AGAIN_AFTER)
+            return true
+        }
+        val picture: FoundPicture?
+        val details = if (title.mediaType == MediaType.MUSIC_ALBUM) {
+            val album = awaitAnswer { catalog.getAlbum(matchId) } ?: return false
+            picture = album.cover
+            album.toDetails(lookedUp = "").copy(isChosen = true, title = album.title, artist = album.artist)
+        } else {
+            val artist = awaitAnswer { catalog.getArtist(matchId) } ?: return false
+            picture = artist.picture
+            artist.toDetails(lookedUp = "").copy(isChosen = true)
+        }
+        save(title, details)
+        images.remove(title.id, ImageType.POSTER, WIRE)
+        val result = addMissingPicture(title.id, ImageType.POSTER, picture)
+        if (result == PictureResult.ADDED) dao.save(title.id, details.copy(pictureCredit = picture?.credit))
+        setNextLookup(title.id, nextLookup(isFound = true, result))
+        return true
+    }
+
+    /** Also replaces what was found before. */
+    private suspend fun save(
+        title: Metadata,
+        details: MusicDetails,
+    ) {
+        dao.save(title.id, details)
+        if (title.mediaType == MediaType.MUSIC_ALBUM) {
+            library.fillDetails(title.id, replaces = true)
+        } else {
+            dao.fillArtist(title.id, details, replaces = true)
+        }
+    }
+
     private suspend fun setNextLookup(
         id: MetadataId,
         delay: Duration,
@@ -102,19 +201,21 @@ class MusicDetailsUpdater(
             releaseId = tags.firstNotNullOfOrNull(MusicTags::releaseId),
         )
         val hasName = query.title !in listOf("", UNKNOWN_ALBUM) && query.artist !in listOf("", UNKNOWN_ARTIST)
-        if (!hasName && query.releaseId == null) return MISSING_AGAIN_AFTER
+        val stored = dao.find(album.id)
+        val chosen = stored?.takeIf(MusicDetails::isChosen)
+        if (!hasName && query.releaseId == null && chosen == null) return MISSING_AGAIN_AFTER
         val lookedUp = listOf(query.releaseId.orEmpty(), query.title, query.artist).joinToString("|")
-        val known = dao.find(album.id)?.takeIf { it.lookedUp == lookedUp }
-        val found = known?.foundId?.let { catalog.getAlbum(it) } ?: catalog.findAlbum(query)
+        val known = chosen ?: stored?.takeIf { it.lookedUp == lookedUp }
+        val knownAlbum = known?.foundId?.let { catalog.getAlbum(it) }
+        // Another one would replace what the user has chosen.
+        if (chosen != null && knownAlbum == null) return MISSING_AGAIN_AFTER
+        val found = knownAlbum ?: catalog.findAlbum(query)
         val cover = addMissingPicture(album.id, ImageType.POSTER, found?.cover)
-        val details = MusicDetails(
-            lookedUp = lookedUp,
-            foundId = found?.id,
-            artistId = found?.artistId,
-            description = found?.description,
-            year = found?.year,
-            genres = found?.genres.orEmpty(),
+        val details = (found?.toDetails(lookedUp) ?: MusicDetails(lookedUp)).copy(
             pictureCredit = if (cover == PictureResult.ADDED) found?.cover?.credit else known?.pictureCredit,
+            isChosen = chosen != null,
+            title = chosen?.title,
+            artist = chosen?.artist,
         )
         dao.save(album.id, details)
         library.fillDetails(album.id)
@@ -124,23 +225,26 @@ class MusicDetailsUpdater(
     /** Returns when to look again. */
     private suspend fun updateArtist(artist: Metadata): Duration {
         val name = artist.title.orEmpty()
-        if (name in listOf("", VARIOUS_ARTISTS, UNKNOWN_ARTIST)) return MISSING_AGAIN_AFTER
         val known = dao.find(artist.id)
+        val isChosen = known?.isChosen == true
+        if (name in listOf("", VARIOUS_ARTISTS, UNKNOWN_ARTIST) && !isChosen) return MISSING_AGAIN_AFTER
         // Many artists share their name, but not their albums. Those can also be by somebody else, like a mix by a DJ.
-        val found = (dao.findArtistId(artist.id) ?: known?.foundId)
-            ?.let { catalog.getArtist(it) }
-            ?.takeIf { it.names.any { other -> other.equals(name, ignoreCase = true) } }
-            ?: catalog.findArtist(name)
-        val picture = addMissingPicture(artist.id, ImageType.PROFILE, found?.picture)
-        val details = MusicDetails(
-            lookedUp = name,
-            foundId = found?.id,
-            description = found?.biography,
-            genres = found?.genres.orEmpty(),
+        val found = if (isChosen) {
+            // Another one would replace what the user has chosen.
+            known.foundId?.let { catalog.getArtist(it) } ?: return MISSING_AGAIN_AFTER
+        } else {
+            (dao.findArtistId(artist.id) ?: known?.foundId)
+                ?.let { catalog.getArtist(it) }
+                ?.takeIf { it.names.any { other -> other.equals(name, ignoreCase = true) } }
+                ?: catalog.findArtist(name)
+        }
+        val picture = addMissingPicture(artist.id, ImageType.POSTER, found?.picture)
+        val details = (found?.toDetails(name) ?: MusicDetails(name)).copy(
+            isChosen = isChosen,
             pictureCredit = if (picture == PictureResult.ADDED) found?.picture?.credit else known?.pictureCredit,
         )
         dao.save(artist.id, details)
-        dao.fillDescription(artist.id, details)
+        dao.fillArtist(artist.id, details)
         return nextLookup(found != null, picture)
     }
 
@@ -181,6 +285,24 @@ class MusicDetailsUpdater(
         val WIRE = ProviderId("wire")
     }
 }
+
+private fun FoundAlbum.toDetails(lookedUp: String) =
+    MusicDetails(
+        lookedUp = lookedUp,
+        foundId = id,
+        artistId = artistId,
+        description = description,
+        year = year,
+        genres = genres,
+    )
+
+private fun FoundArtist.toDetails(lookedUp: String) =
+    MusicDetails(
+        lookedUp = lookedUp,
+        foundId = id,
+        description = biography,
+        genres = genres,
+    )
 
 /** Some of the tracks can be missing, the number of the last one tells how many there are. */
 private fun List<MusicTags>.countTracks(): Int? =
