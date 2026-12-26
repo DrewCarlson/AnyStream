@@ -516,8 +516,8 @@ leave out hidden titles and titles that are no longer in the library.
 ## Preview Thumbnails
 
 AnyStream creates a small image for every 10 seconds of a video, which players show while you seek. It does this in the
-background, one video at a time and newest first, after a file is added and analyzed. For an existing library, this can
-take days.
+background, newest first, after a file is added and analyzed. Depending on the processor, the server reads up to four
+files at the same time. For a large existing library, this can still take days.
 
 - Each video is read once from start to finish, which matters on slow or remote storage.
 - The thumbnails of a movie need about 5 to 10 MB in the `previews` folder of the data path. They're deleted when the movie is
@@ -562,9 +562,9 @@ If the server doesn't find a match, it doesn't add a marker, because a wrong one
 the music changes with every episode, or when the credits appear over or next to a picture. If people are still speaking
 when the intro music starts, the skip can cut off their words.
 
-Audio and video are analyzed in the background, one file at a time and newest first, after a file is added and matched.
-The server only reads the parts mentioned above, which takes a few seconds per file. This work alternates with creating
-preview thumbnails and waits while the server transcodes a stream. Replaced files are analyzed again. To stop it after
+Audio and video are analyzed in the background, newest first, after a file is added and matched. The server only reads
+the parts mentioned above, which takes a few seconds per file. This work runs next to creating preview thumbnails, which
+share the same limit of up to four files, and waits while the server transcodes a stream. Replaced files are analyzed again. To stop it after
 the current file, turn off **Detect intros and credits** in **Settings > Maintenance > All server settings**. Markers
 that were already found are still used.
 

@@ -23,7 +23,7 @@ import anystream.db.MediaLinkDao
 import anystream.db.SettingsDao
 import anystream.db.bindFileSystem
 import anystream.db.bindForTest
-import anystream.db.bindTestDatabase
+import anystream.db.bindPooledTestDatabase
 import anystream.db.tables.references.SETTING
 import anystream.library.observability.NotificationBus
 import anystream.library.workers.LifecyclePublisher
@@ -60,6 +60,7 @@ import java.io.IOException
 import java.nio.file.Path
 import java.nio.file.attribute.FileTime
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.io.path.createDirectories
 import kotlin.io.path.deleteExisting
 import kotlin.io.path.exists
@@ -73,7 +74,7 @@ import kotlin.time.Instant
 
 class PreviewSchedulerTest :
     FunSpec({
-        val db by bindTestDatabase()
+        val db by bindPooledTestDatabase()
         val fs by bindFileSystem()
         val mediaLinkDao by bindForTest({ MediaLinkDao(db) })
         val libraryDao by bindForTest({ LibraryDao(db) })
@@ -135,27 +136,29 @@ class PreviewSchedulerTest :
 
         fun hasPreviews(id: MediaLinkId) = store.hasPreviews(id, fs.getPath("/movies/$id").fileVersion())
 
-        suspend fun runScheduler(block: suspend (PreviewScheduler) -> Unit) =
-            coroutineScope {
-                val scheduler = PreviewScheduler(
-                    generator,
-                    store,
-                    mediaLinkDao,
-                    libraryDao,
-                    SettingsDao(db),
-                    BackgroundWork(manager).apply { pollInterval = 10.milliseconds },
-                    lifecycle,
-                    PreviewActivityTracker(NotificationBus()),
-                    scanner,
-                    fs,
-                )
-                val job = launch(Dispatchers.IO) { scheduler.run() }
-                try {
-                    block(scheduler)
-                } finally {
-                    job.cancelAndJoin()
-                }
+        suspend fun runScheduler(
+            maxFiles: Int = 1,
+            block: suspend (PreviewScheduler) -> Unit,
+        ) = coroutineScope {
+            val scheduler = PreviewScheduler(
+                generator,
+                store,
+                mediaLinkDao,
+                libraryDao,
+                SettingsDao(db),
+                BackgroundWork(manager, maxFiles).apply { pollInterval = 10.milliseconds },
+                lifecycle,
+                PreviewActivityTracker(NotificationBus()),
+                scanner,
+                fs,
+            ).apply { minListInterval = 0.seconds }
+            val job = launch(Dispatchers.IO) { scheduler.run() }
+            try {
+                block(scheduler)
+            } finally {
+                job.cancelAndJoin()
             }
+        }
 
         suspend fun awaitGenerated(vararg names: String) {
             eventually(5.seconds) { generated.shouldContainExactly(*names) }
@@ -295,6 +298,42 @@ class PreviewSchedulerTest :
                 canContinue.complete(Unit)
                 awaitGenerated("1.mkv", "3.mkv", "new.mkv", "2.mkv")
             }
+        }
+
+        test("several videos are processed at the same time, and a slow one doesn't keep the others from their turn") {
+            repeat(6) { addVideo("$it.mkv", age = it) }
+            val running = AtomicInteger()
+            var most = 0
+            val canContinue = CompletableDeferred<Unit>()
+            onGenerate = { name, _ ->
+                most = maxOf(most, running.incrementAndGet())
+                if (name == "0.mkv") canContinue.await() else delay(20.milliseconds)
+                running.decrementAndGet()
+            }
+            runScheduler(maxFiles = 3) { scheduler ->
+                eventually(5.seconds) { generated.size shouldBe 6 }
+                // It isn't created twice, and not deleted meanwhile.
+                scheduler.request(MediaLinkId("0.mkv"))
+                removedLinks.emit(MediaLinkId("0.mkv"))
+                lifecycle.emit(LifecycleEvent.Enriched(addVideo("new.mkv")))
+                eventually(5.seconds) { generated.last() shouldBe "new.mkv" }
+                store.file(MediaLinkId("0.mkv")).parent.exists() shouldBe true
+                generated.size shouldBe 7
+                canContinue.complete(Unit)
+                eventually(5.seconds) { store.file(MediaLinkId("0.mkv")).parent.exists() shouldBe false }
+            }
+            most shouldBe 3
+        }
+
+        test("a video that fails for another reason doesn't stop the others, unless all of them fail") {
+            repeat(6) { addVideo("$it.mkv", age = it) }
+            onGenerate = { name, _ -> if (name == "0.mkv") throw IOException("disk error") }
+            runScheduler { awaitGenerated(*Array(6) { "$it.mkv" }) }
+
+            generated.clear()
+            repeat(6) { fs.getPath("/movies/$it.mkv").writeText("another film") }
+            onGenerate = { _, _ -> throw IOException("disk full") }
+            runScheduler { awaitGenerated("0.mkv", "1.mkv", "2.mkv") }
         }
 
         test("new videos are noticed while nothing is left to do") {

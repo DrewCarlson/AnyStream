@@ -136,14 +136,14 @@ class ServerTasks(
     fun start(id: String): Boolean = (tasks + plugins.tasks).firstOrNull { it.id == id }?.apply { request() } != null
 
     private fun findMarkerTask(): ServerTask {
-        val file = markerScheduler.currentFile
+        val files = markerScheduler.currentFiles
         return ServerTask(
             id = "markers",
             name = "Detect intros and credits",
             description = "Finds what can be skipped. Runs when no stream is transcoding.",
-            isRunning = file != null,
+            isRunning = files.isNotEmpty(),
             canStart = false,
-            detail = file?.let { File(it).name },
+            detail = describeFiles(files.map { File(it).name }),
             lastStartedAt = null,
         )
     }
@@ -156,24 +156,32 @@ class ServerTasks(
             description = "Creates the images shown when you seek. Runs when no stream is transcoding.",
             isRunning = current.isNotEmpty(),
             canStart = false,
-            detail = current.firstOrNull()?.fileName,
+            detail = describeFiles(current.map { it.fileName }),
             lastStartedAt = null,
         )
     }
 
     private fun findLoudnessTask(): ServerTask {
-        val file = loudnessScheduler.currentFile
+        val files = loudnessScheduler.currentFiles
         return ServerTask(
             id = "loudness",
             name = "Analyze music loudness",
             description = "Keeps the volume even between tracks. Runs when no stream is transcoding.",
-            isRunning = file != null,
+            isRunning = files.isNotEmpty(),
             canStart = false,
-            detail = file?.let { File(it).name },
+            detail = describeFiles(files.map { File(it).name }),
             lastStartedAt = null,
         )
     }
 }
+
+private fun describeFiles(names: List<String>): String? =
+    when (names.size) {
+        0 -> null
+        1 -> names.single()
+        2 -> "${names.first()} and 1 other file"
+        else -> "${names.first()} and ${names.size - 1} other files"
+    }
 
 /**
  * Null when backups are turned off. The first one waits until the server has settled, and a failed one

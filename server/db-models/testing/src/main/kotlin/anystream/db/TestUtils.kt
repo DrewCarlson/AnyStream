@@ -37,7 +37,10 @@ import org.jooq.tools.jdbc.SingleConnectionDataSource
 import org.sqlite.SQLiteConfig
 import org.sqlite.javax.SQLiteConnectionPoolDataSource
 import java.nio.file.FileSystem
+import java.nio.file.Path
 import java.sql.Connection
+import javax.sql.DataSource
+import kotlin.io.path.createTempDirectory
 import kotlin.properties.ReadOnlyProperty
 import kotlin.time.Clock
 
@@ -88,6 +91,24 @@ fun Spec.bindTestDatabase(): ReadOnlyProperty<Nothing?, DSLContext> {
     )
 }
 
+/** With several connections like the real one, for code that saves something at the same time. */
+fun Spec.bindPooledTestDatabase(): ReadOnlyProperty<Nothing?, DSLContext> {
+    lateinit var directory: Path
+    lateinit var dataSource: DataSource
+    return bindForTest(
+        create = {
+            directory = createTempDirectory("anystream-db")
+            dataSource = createDataSource("jdbc:sqlite:${directory.resolve("test.db")}")
+            runMigrations(dataSource).shouldBeTrue()
+            createTestContext(dataSource)
+        },
+        cleanup = {
+            (dataSource as AutoCloseable).close()
+            directory.toFile().deleteRecursively()
+        },
+    )
+}
+
 /**
  * Create an in-memory database and run app migrations.
  */
@@ -101,14 +122,18 @@ fun createTestDatabase(): Pair<Connection, DSLContext> {
         }.connection
     val dataSource = SingleConnectionDataSource(connection)
     runMigrations(dataSource).shouldBeTrue()
-    val config = DefaultConfiguration().apply {
-        setDataSource(dataSource)
-        setSQLDialect(SQLDialect.SQLITE)
-        set(JooqConverterProvider())
-        set(ExecutorProvider { Dispatchers.IO.asExecutor() })
-    }
-    return connection to DSL.using(config)
+    return connection to createTestContext(dataSource)
 }
+
+private fun createTestContext(dataSource: DataSource): DSLContext =
+    DSL.using(
+        DefaultConfiguration().apply {
+            setDataSource(dataSource)
+            setSQLDialect(SQLDialect.SQLITE)
+            set(JooqConverterProvider())
+            set(ExecutorProvider { Dispatchers.IO.asExecutor() })
+        },
+    )
 
 fun createUserObject(index: Int = 0): User {
     return User(

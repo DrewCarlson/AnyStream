@@ -33,8 +33,8 @@ import anystream.service.stream.music.LoudnessMeter
 import io.kotest.assertions.nondeterministic.continually
 import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
-import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
 import io.mockk.every
@@ -95,18 +95,20 @@ class LoudnessSchedulerTest :
                 .mapIndexed { index, track -> fs.getPath(track.filePath).apply { writeText("$name ${index + 1}") } }
         }
 
-        suspend fun runScheduler(block: suspend () -> Unit) =
-            coroutineScope {
-                val work = BackgroundWork(manager).apply { pollInterval = 10.milliseconds }
-                val scheduler = LoudnessScheduler(meter, dao, SettingsDao(db), work, lifecycle, fs)
-                val job = launch(Dispatchers.IO) { scheduler.run() }
-                try {
-                    block()
-                } finally {
-                    job.cancelAndJoin()
-                    scheduler.currentFile.shouldBeNull()
-                }
+        suspend fun runScheduler(
+            maxFiles: Int = 1,
+            block: suspend () -> Unit,
+        ) = coroutineScope {
+            val work = BackgroundWork(manager, maxFiles).apply { pollInterval = 10.milliseconds }
+            val scheduler = LoudnessScheduler(meter, dao, SettingsDao(db), work, lifecycle, fs)
+            val job = launch(Dispatchers.IO) { scheduler.run() }
+            try {
+                block()
+            } finally {
+                job.cancelAndJoin()
+                scheduler.currentFiles.shouldBeEmpty()
             }
+        }
 
         suspend fun awaitMeasured(vararg contents: String) {
             eventually(5.seconds) { measured.shouldContainExactlyInAnyOrder(*contents) }

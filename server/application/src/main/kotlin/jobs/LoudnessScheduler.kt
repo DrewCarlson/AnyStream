@@ -28,27 +28,18 @@ import anystream.service.stream.music.LoudnessMeter
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import org.slf4j.LoggerFactory
 import java.io.IOException
 import java.nio.file.FileSystem
-import kotlin.time.Duration.Companion.minutes
+import java.util.concurrent.ConcurrentHashMap
 
 /** Has to be increased when files should be analyzed again. */
 private const val ANALYZER_VERSION = 1
 
-/** Then the videos have their turn. */
-private const val BATCH_SIZE = 25
-
-private val CHECK_INTERVAL = 15.minutes
-
-/** Finds out how loud the tracks of all albums are, one after the other and the newest first. */
+/** Finds out how loud the tracks of all albums are, the newest first. */
 @SingleIn(ServerScope::class)
 @Inject
 class LoudnessScheduler(
@@ -60,57 +51,30 @@ class LoudnessScheduler(
     private val fs: FileSystem,
 ) {
     private val logger = LoggerFactory.getLogger(this::class.java)
-    private val wakeUps = Channel<Unit>(Channel.CONFLATED)
+    private val queue = BackgroundQueue(
+        name = "find out how loud tracks are",
+        idOf = LoudnessCandidate::id,
+        findAll = { dao.findCandidates(ANALYZER_VERSION).takeIf { it.isNotEmpty() && meter.isAvailable() }.orEmpty() },
+        isEnabled = { settings.getBoolean("loudness.enabled", default = true) },
+        isPending = ::isPending,
+    )
 
-    /** The path of the file that is being analyzed. */
-    @Volatile
-    var currentFile: String? = null
-        private set
+    private val active: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    /** The paths of the files that are being analyzed. */
+    val currentFiles: List<String> get() = active.sorted()
 
     suspend fun run() {
         coroutineScope {
             launch {
-                lifecycle.events.filterIsInstance<LifecycleEvent.Enriched>().collect { wakeUps.trySend(Unit) }
+                lifecycle.events.filterIsInstance<LifecycleEvent.Enriched>().collect { queue.wakeUp() }
             }
-            while (true) {
-                try {
-                    processTracks()
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    logger.error("Failed to find out how loud tracks are", e)
-                }
-                withTimeoutOrNull(CHECK_INTERVAL) { wakeUps.receive() }
-            }
-        }
-    }
-
-    private suspend fun processTracks() {
-        if (!isEnabled()) return
-        val candidates = dao.findCandidates(ANALYZER_VERSION)
-        if (candidates.isEmpty() || !meter.isAvailable()) return
-        for (files in candidates.chunked(BATCH_SIZE)) {
-            val batch = files.filter(::isPending)
-            if (batch.isEmpty()) continue
-            work.run {
-                for (track in batch) {
-                    work.awaitIdleProcessor()
-                    currentCoroutineContext().ensureActive()
-                    if (!isEnabled()) return@run
-                    currentFile = track.filePath
-                    try {
-                        process(track)
-                    } finally {
-                        currentFile = null
-                    }
-                }
-            }
-            // There is something new, which comes first.
-            if (!wakeUps.isEmpty) return
+            queue.run(work.maxFiles) { work.run { queue.processNext { process(it) } } }
         }
     }
 
     private suspend fun process(track: LoudnessCandidate) {
+        active += track.filePath
         try {
             val version = track.readVersion() ?: return
             val loudness = meter.measure(fs.getPath(track.filePath))
@@ -121,10 +85,10 @@ class LoudnessScheduler(
         } catch (e: Exception) {
             // Like files that were removed meanwhile, the others are not affected.
             logger.warn("Failed to find out how loud {} is, trying again later", track.filePath, e)
+        } finally {
+            active -= track.filePath
         }
     }
-
-    private suspend fun isEnabled(): Boolean = settings.getBoolean("loudness.enabled", default = true)
 
     /** Also when the file was replaced. */
     private fun isPending(track: LoudnessCandidate): Boolean {

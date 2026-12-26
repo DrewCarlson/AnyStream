@@ -25,7 +25,7 @@ import anystream.db.SettingsDao
 import anystream.db.TestLibrary
 import anystream.db.bindFileSystem
 import anystream.db.bindForTest
-import anystream.db.bindTestDatabase
+import anystream.db.bindPooledTestDatabase
 import anystream.db.tables.references.MEDIA_LINK
 import anystream.db.tables.references.SETTING
 import anystream.library.workers.LifecyclePublisher
@@ -46,11 +46,11 @@ import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
-import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
@@ -70,7 +70,7 @@ import kotlin.time.Duration.Companion.seconds
 
 class MarkerSchedulerTest :
     FunSpec({
-        val db by bindTestDatabase()
+        val db by bindPooledTestDatabase()
         val fs by bindFileSystem()
         val library by bindForTest({ TestLibrary(db) })
         val mediaLinkDao by bindForTest({ MediaLinkDao(db) })
@@ -147,18 +147,20 @@ class MarkerSchedulerTest :
 
         suspend fun markers(id: MediaLinkId) = dao.findMarkers(id, file(id).fileVersion())
 
-        suspend fun runScheduler(block: suspend () -> Unit) =
-            coroutineScope {
-                val work = BackgroundWork(manager).apply { pollInterval = 10.milliseconds }
-                val scheduler = MarkerScheduler(detector, dao, SettingsDao(db), work, lifecycle, fs)
-                val job = launch(Dispatchers.IO) { scheduler.run() }
-                try {
-                    block()
-                } finally {
-                    job.cancelAndJoin()
-                    scheduler.currentFile.shouldBeNull()
-                }
+        suspend fun runScheduler(
+            maxFiles: Int = 1,
+            block: suspend () -> Unit,
+        ) = coroutineScope {
+            val work = BackgroundWork(manager, maxFiles).apply { pollInterval = 10.milliseconds }
+            val scheduler = MarkerScheduler(detector, dao, SettingsDao(db), work, lifecycle, fs)
+            val job = launch(Dispatchers.IO) { scheduler.run() }
+            try {
+                block()
+            } finally {
+                job.cancelAndJoin()
+                scheduler.currentFiles.shouldBeEmpty()
             }
+        }
 
         suspend fun awaitAnalyzed(vararg contents: String) {
             eventually(5.seconds) { analyzed.shouldContainExactlyInAnyOrder(*contents) }
@@ -412,6 +414,17 @@ class MarkerSchedulerTest :
             // The first one is a neighbor of the others, like after every interruption.
             runScheduler { eventually(5.seconds) { compared.map { it.first } shouldContainExactly listOf(1, 2, 3, 4) } }
             analyzed.size shouldBe 4
+        }
+
+        test("several titles are analyzed at the same time") {
+            listOf("a", "b", "c").forEach { addSeason(it, episodes = 3) }
+            val areAllRunning = CompletableDeferred<Unit>()
+            onAnalyze = {
+                if (analyzed.map { content -> content.first() }.toSet().size == 3) areAllRunning.complete(Unit)
+                areAllRunning.await()
+            }
+            runScheduler(maxFiles = 3) { eventually(5.seconds) { compared.size shouldBe 9 } }
+            analyzed.size shouldBe 9
         }
 
         test("what was found is deleted with the file") {

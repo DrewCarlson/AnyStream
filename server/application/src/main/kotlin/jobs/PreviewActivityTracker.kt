@@ -23,33 +23,37 @@ import anystream.models.api.Notification
 import anystream.models.api.PreviewActivityView
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.update
 
 @SingleIn(ServerScope::class)
 @Inject
 class PreviewActivityTracker(
     private val bus: NotificationBus,
 ) {
-    private val active = MutableStateFlow<List<PreviewActivityView>>(emptyList())
+    @Volatile
+    private var active: List<PreviewActivityView> = emptyList()
 
-    fun snapshot(): List<PreviewActivityView> = active.value
+    fun snapshot(): List<PreviewActivityView> = active
 
     suspend fun track(
         activity: PreviewActivityView,
         work: suspend () -> Unit,
     ) {
-        while (true) {
-            val current = active.value
-            if (current.any { it.mediaLinkId == activity.mediaLinkId }) return
-            if (active.compareAndSet(current, current + activity)) break
-        }
+        val isNew = change { items -> if (items.any { it.mediaLinkId == activity.mediaLinkId }) items else items + activity }
+        if (!isNew) return
         try {
-            bus.emit(Notification.PreviewsChanged(active.value))
             work()
         } finally {
-            active.update { items -> items.filterNot { it.mediaLinkId == activity.mediaLinkId } }
-            bus.tryEmit(Notification.PreviewsChanged(active.value))
+            change { items -> items.filterNot { it.mediaLinkId == activity.mediaLinkId } }
         }
+    }
+
+    /** Tells about the changes in their order. Returns false when nothing changed. */
+    @Synchronized
+    private fun change(transform: (List<PreviewActivityView>) -> List<PreviewActivityView>): Boolean {
+        val changed = transform(active)
+        if (changed == active) return false
+        active = changed
+        bus.tryEmit(Notification.PreviewsChanged(changed))
+        return true
     }
 }

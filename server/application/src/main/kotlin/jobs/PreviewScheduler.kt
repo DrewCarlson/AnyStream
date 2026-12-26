@@ -38,23 +38,18 @@ import anystream.service.stream.scannedVersion
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import org.slf4j.LoggerFactory
 import java.io.IOException
 import java.nio.file.FileSystem
 import java.nio.file.Path
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ConcurrentLinkedQueue
-import kotlin.time.Duration.Companion.minutes
 
-private val CHECK_INTERVAL = 15.minutes
-
-/** Creates the missing pictures for seeking one video after the other, as that reads the whole file. */
+/** Creates the missing pictures for seeking, the newest videos first and as many at the same time as [BackgroundWork] allows. */
 @SingleIn(ServerScope::class)
 @Inject
 class PreviewScheduler(
@@ -70,7 +65,16 @@ class PreviewScheduler(
     private val fs: FileSystem,
 ) {
     private val logger = LoggerFactory.getLogger(this::class.java)
-    private val wakeUps = Channel<Unit>(Channel.CONFLATED)
+
+    private val queue = BackgroundQueue(
+        name = "create pictures for seeking",
+        idOf = MediaLink::id,
+        findAll = { if (generator.isAvailable()) mediaLinkDao.findAnalyzedVideos() else emptyList() },
+        isEnabled = { settings.getBoolean("previews.enabled", default = true) },
+        isPending = ::isPending,
+    )
+
+    internal var minListInterval by queue::minListInterval
 
     /** What users asked for, in this order. */
     private val requests = LinkedHashSet<MediaLinkId>()
@@ -79,66 +83,72 @@ class PreviewScheduler(
     private val removed = ConcurrentLinkedQueue<MediaLinkId>()
 
     /** Tried again after a restart, others would never get their turn when ffmpeg always runs out of memory. */
-    private val interrupted = mutableMapOf<MediaLinkId, String>()
+    private val interrupted = ConcurrentHashMap<MediaLinkId, String>()
 
     /** Create the pictures of [id] before all others, also when that failed before or is turned off. */
     fun request(id: MediaLinkId) {
         synchronized(requests) { requests.add(id) }
-        wakeUps.trySend(Unit)
+        queue.wakeUp()
     }
 
     /** Deletes the pictures of all videos, after those that are created at the moment. They are created again unless that is turned off. */
     fun deleteAll() {
         removed.addAll(store.findIds())
-        wakeUps.trySend(Unit)
+        queue.wakeUp()
     }
 
     suspend fun run() {
         coroutineScope {
             launch {
-                lifecycle.events.filterIsInstance<LifecycleEvent.Enriched>().collect { wakeUps.trySend(Unit) }
+                lifecycle.events.filterIsInstance<LifecycleEvent.Enriched>().collect { queue.wakeUp() }
             }
             launch {
                 scanner.removedLinks.collect { id ->
                     removed.add(id)
-                    wakeUps.trySend(Unit)
+                    queue.wakeUp()
                 }
             }
-            var isStarting = true
-            while (true) {
-                try {
-                    if (isStarting) {
-                        isStarting = false
-                        findRemoved()
-                    }
-                    processVideos()
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    logger.error("Failed to create pictures for seeking", e)
-                }
-                withTimeoutOrNull(CHECK_INTERVAL) { wakeUps.receive() }
+            try {
+                findRemoved()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logger.error("Failed to find pictures for seeking of removed videos", e)
+            }
+            queue.run(work.maxFiles) {
+                // Also when the next video has to wait for players.
+                queue.whileChoosing { deleteRemoved() }
+                work.run { queue.processNext(::findRequested, ::processVideo) }
             }
         }
     }
 
-    /** Returns early when there is something new, which comes first. */
-    private suspend fun processVideos() {
+    private suspend fun processVideo(video: MediaLink) {
+        try {
+            video.readVersion()?.let { generate(video, it) }
+        } finally {
+            synchronized(requests) { requests.remove(video.id) }
+        }
+    }
+
+    private fun isPending(video: MediaLink): Boolean {
+        // The disk is only read for the others, which would take long for a whole library.
+        if (video.scannedVersion?.let { store.isProcessed(video.id, it) } == true) return false
+        val version = video.readVersion() ?: return false
+        return interrupted[video.id] != version && !store.isProcessed(video.id, version)
+    }
+
+    private suspend fun findRequested(): MediaLink? {
         deleteRemoved()
-        if (!generator.isAvailable()) return
-        processRequests()
-        for (video in mediaLinkDao.findAnalyzedVideos()) {
-            currentCoroutineContext().ensureActive()
-            // The disk is only read for the others, which would take long for a whole library.
-            if (video.scannedVersion?.let { store.isProcessed(video.id, it) } == true) continue
-            val version = video.readVersion() ?: continue
-            if (interrupted[video.id] == version) continue
-            if (store.isProcessed(video.id, version)) continue
-            val isEnabled = work.run {
-                settings.getBoolean("previews.enabled", default = true).also { if (it) generate(video, version) }
-            }
-            if (!isEnabled) return
-            if (!wakeUps.isEmpty) return
+        while (true) {
+            val id = synchronized(requests) { requests.firstOrNull { !queue.isActive(it) } } ?: return null
+            if (!generator.isAvailable()) return null
+            val video = mediaLinkDao
+                .findById(id)
+                ?.takeIf { it.type == MediaLinkType.LOCAL && it.descriptor == Descriptor.VIDEO }
+            val version = video?.readVersion()
+            if (version != null && !store.hasPreviews(id, version)) return video
+            synchronized(requests) { requests.remove(id) }
         }
     }
 
@@ -150,27 +160,14 @@ class PreviewScheduler(
     }
 
     private fun deleteRemoved() {
-        while (true) {
-            val id = removed.poll() ?: return
+        val ids = generateSequence { removed.poll() }.toSet()
+        for (id in ids) {
+            if (queue.isActive(id)) {
+                removed.add(id)
+                continue
+            }
             runCatching { store.delete(id) }
                 .onFailure { logger.warn("Failed to delete the pictures for seeking of {}", id, it) }
-        }
-    }
-
-    private suspend fun processRequests() {
-        while (true) {
-            val id = synchronized(requests) { requests.firstOrNull() } ?: return
-            try {
-                val video = mediaLinkDao
-                    .findById(id)
-                    ?.takeIf { it.type == MediaLinkType.LOCAL && it.descriptor == Descriptor.VIDEO }
-                val version = video?.readVersion()
-                if (version != null && !store.hasPreviews(id, version)) {
-                    work.run { generate(video, version) }
-                }
-            } finally {
-                synchronized(requests) { requests.remove(id) }
-            }
         }
     }
 

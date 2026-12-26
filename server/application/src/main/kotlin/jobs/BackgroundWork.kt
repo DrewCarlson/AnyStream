@@ -22,32 +22,45 @@ import anystream.service.stream.TranscodeSessionManager
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlin.time.Duration.Companion.seconds
 
-/** Lets only one job at a time read whole videos, and none starts while players need the processor. */
+/** Each file needs up to two threads, and most of the processor stays free for everything else. */
+private const val THREADS_PER_FILE = 4
+
+/** More would only wait for the disk. */
+private const val MAX_FILES = 4
+
+/** Lets only a few files at a time be read as a whole, and none is started while players need the processor. */
 @SingleIn(ServerScope::class)
-@Inject
 class BackgroundWork(
     private val transcodeSessionManager: TranscodeSessionManager,
+    /** How many files are read at the same time, by all jobs together. */
+    val maxFiles: Int,
 ) {
-    private val lock = Mutex()
+    @Inject
+    constructor(transcodeSessionManager: TranscodeSessionManager) : this(
+        transcodeSessionManager,
+        maxFiles = (Runtime.getRuntime().availableProcessors() / THREADS_PER_FILE).coerceIn(1, MAX_FILES),
+    )
+
+    private val permits = Semaphore(maxFiles)
 
     /** How often to look whether players still need the processor. */
-    internal var pollInterval = 30.seconds
+    internal var pollInterval = 5.seconds
 
     /** Whether somebody watches a video that is converted meanwhile. */
     val isProcessorNeeded: Boolean get() = transcodeSessionManager.isEncodingVideo
 
-    /** The jobs that wait take turns. */
+    /** Reads a single file in [block], so that the jobs that wait take turns after each file. */
     suspend fun <T> run(block: suspend () -> T): T =
-        lock.withLock {
+        permits.withPermit {
             awaitIdleProcessor()
             block()
         }
 
-    /** For jobs with several steps. */
+    /** For what only needs the processor. */
     suspend fun awaitIdleProcessor() {
         while (isProcessorNeeded) delay(pollInterval)
     }

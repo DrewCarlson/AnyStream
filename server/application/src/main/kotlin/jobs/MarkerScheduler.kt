@@ -31,19 +31,15 @@ import anystream.service.stream.markers.MarkerException
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 import org.slf4j.LoggerFactory
 import java.io.IOException
 import java.nio.file.FileSystem
 import java.nio.file.Path
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
-import kotlin.time.Duration.Companion.minutes
 
 /** Has to be increased when files should be analyzed again. */
 private const val DETECTOR_VERSION = 1
@@ -54,12 +50,7 @@ private const val MIN_EPISODES = 3
 /** Each episode is compared with the nearest ones, as intros change in long seasons. */
 private const val MAX_NEIGHBORS = 5
 
-/** Then the pictures for seeking have their turn. */
-private const val BATCH_SIZE = 25
-
-private val CHECK_INTERVAL = 15.minutes
-
-/** Finds the intros and credits of episodes and films, one title after the other and the newest first. */
+/** Finds the intros and credits of episodes and films, the newest titles first. */
 @SingleIn(ServerScope::class)
 @Inject
 class MarkerScheduler(
@@ -71,57 +62,50 @@ class MarkerScheduler(
     private val fs: FileSystem,
 ) {
     private val logger = LoggerFactory.getLogger(this::class.java)
-    private val wakeUps = Channel<Unit>(Channel.CONFLATED)
+    private val queue = BackgroundQueue(
+        name = "find intros and credits",
+        idOf = { files: List<MarkerCandidate> -> files.first().titleId },
+        findAll = ::findTitles,
+        isEnabled = ::isEnabled,
+    )
 
-    /** The path of the file that is being analyzed. */
-    @Volatile
-    var currentFile: String? = null
-        private set
+    private val active: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    /** The paths of the files that are being analyzed. */
+    val currentFiles: List<String> get() = active.sorted()
 
     suspend fun run() {
         coroutineScope {
             launch {
-                lifecycle.events.filterIsInstance<LifecycleEvent.Enriched>().collect { wakeUps.trySend(Unit) }
+                lifecycle.events.filterIsInstance<LifecycleEvent.Enriched>().collect { queue.wakeUp() }
             }
-            while (true) {
-                try {
-                    processTitles()
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    logger.error("Failed to find intros and credits", e)
-                }
-                withTimeoutOrNull(CHECK_INTERVAL) { wakeUps.receive() }
-            }
+            queue.run(work.maxFiles) { queue.processNext { processTitle(it) } }
         }
     }
 
-    /** Returns early when there is something new, which comes first. */
-    private suspend fun processTitles() {
-        if (!detector.isAvailable()) return
+    /** The files of each title that isn't finished. */
+    private suspend fun findTitles(): List<List<MarkerCandidate>> {
+        if (!detector.isAvailable()) return emptyList()
         // Keeps the order.
-        val titles = dao
+        return dao
             .findCandidates()
             .groupBy { it.titleId }
             .values
             .filter { files -> files.any(::isPossiblyPending) }
-        for (files in titles) {
-            currentCoroutineContext().ensureActive()
-            if (!isEnabled()) return
-            val isChanged = try {
-                if (files.first().isFilm) processFilm(files) else processSeason(files)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                // Like files that were removed meanwhile, the others are not affected.
-                logger.warn("Failed to find intros and credits of {}", files.first().filePath, e)
-                continue
-            }
-            if (isChanged && !wakeUps.isEmpty) return
+    }
+
+    private suspend fun processTitle(files: List<MarkerCandidate>) {
+        try {
+            if (files.first().isFilm) processFilm(files) else processSeason(files)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            // Like files that were removed meanwhile, the others are not affected.
+            logger.warn("Failed to find intros and credits of {}", files.first().filePath, e)
         }
     }
 
-    private suspend fun processFilm(files: List<MarkerCandidate>): Boolean {
+    private suspend fun processFilm(files: List<MarkerCandidate>) {
         val pending = files.filter { it.readVersion() != null && (needsScan(it) || it.comparedAs != it.titleId) }
         pending.processEach { film ->
             val version = film.readVersion()
@@ -132,42 +116,31 @@ class MarkerScheduler(
                 dao.saveMarkers(film.id, film.titleId, listOfNotNull(credits))
             }
         }
-        return pending.isNotEmpty()
     }
 
-    private suspend fun processSeason(files: List<MarkerCandidate>): Boolean {
+    private suspend fun processSeason(files: List<MarkerCandidate>) {
         // Those with fewer episodes first, so that as many as possible are different.
-        if (files.sortedBy { it.episodeIds.size }.takeDifferent(MIN_EPISODES).size < MIN_EPISODES) return false
+        if (files.sortedBy { it.episodeIds.size }.takeDifferent(MIN_EPISODES).size < MIN_EPISODES) return
         val scanned = mutableMapOf<MediaLinkId, MarkerCandidate>()
         val isComplete = files.filter { needsScan(it) }.processEach { file -> scanEpisode(file)?.let { scanned[file.id] = it } }
-        if (!isComplete) return false
+        if (!isComplete) return
         val episodes = files.map { scanned[it.id] ?: it }
         val pending = episodes.filter { it.fileVersion != null && it.comparedAs != it.titleId }
-        if (pending.isEmpty()) return false
-        compareEpisodes(episodes, pending)
-        return true
+        if (pending.isNotEmpty()) compareEpisodes(episodes, pending)
     }
 
-    /**
-     * Let the pictures for seeking have their turn between batches, and players between files.
-     *
-     * @return false when the user has turned it off meanwhile, the rest follows once it is on again.
-     */
+    /** @return false when the user has turned it off meanwhile, the rest follows once it is on again. */
     private suspend fun List<MarkerCandidate>.processEach(process: suspend (MarkerCandidate) -> Unit): Boolean =
-        chunked(BATCH_SIZE).all { batch ->
+        all { file ->
             work.run {
-                batch.all { file ->
-                    work.awaitIdleProcessor()
-                    currentCoroutineContext().ensureActive()
-                    if (!isEnabled()) return@all false
-                    currentFile = file.filePath
-                    try {
-                        process(file)
-                    } finally {
-                        currentFile = null
-                    }
-                    true
+                if (!isEnabled()) return@run false
+                active += file.filePath
+                try {
+                    process(file)
+                } finally {
+                    active -= file.filePath
                 }
+                true
             }
         }
 
@@ -201,24 +174,27 @@ class MarkerScheduler(
         val usable = current.filter { it.hasFingerprint }
         val pendingIds = pending.map { it.id }.toSet()
         val sounds = mutableMapOf<MediaLinkId, EpisodeSound>()
-        current
+        val order = current
             .filter { episode -> episode.id in pendingIds || usable.findNeighbors(episode).any { it.id in pendingIds } }
             // An interrupted comparison starts again as long as one is pending, so these come last.
             .sortedWith(compareBy({ it.id in pendingIds }, { it.episodeNumber }))
-            .processEach { episode ->
-                val neighbors = usable.findNeighbors(episode)
-                val group = (neighbors + episode).filter { it.hasFingerprint }
-                // Long seasons don't fit into the memory.
-                sounds.keys.retainAll(group.map { it.id }.toSet())
-                group.forEach { file ->
-                    if (file.id !in sounds) dao.findFingerprint(file.id)?.let { sounds[file.id] = EpisodeSound.fromByteArray(it) }
-                }
-                val markers = sounds[episode.id]
-                    ?.let { sound -> detector.compare(sound, neighbors.mapNotNull { sounds[it.id] }) }
-                    .orEmpty()
-                logger.debug("Found in {}: {}", episode.filePath, markers)
-                dao.saveMarkers(episode.id, episode.titleId, markers)
+        for (episode in order) {
+            // Doesn't read any media files.
+            work.awaitIdleProcessor()
+            if (!isEnabled()) return
+            val neighbors = usable.findNeighbors(episode)
+            val group = (neighbors + episode).filter { it.hasFingerprint }
+            // Long seasons don't fit into the memory.
+            sounds.keys.retainAll(group.map { it.id }.toSet())
+            group.forEach { file ->
+                if (file.id !in sounds) dao.findFingerprint(file.id)?.let { sounds[file.id] = EpisodeSound.fromByteArray(it) }
             }
+            val markers = sounds[episode.id]
+                ?.let { sound -> detector.compare(sound, neighbors.mapNotNull { sounds[it.id] }) }
+                .orEmpty()
+            logger.debug("Found in {}: {}", episode.filePath, markers)
+            dao.saveMarkers(episode.id, episode.titleId, markers)
+        }
     }
 
     private fun List<MarkerCandidate>.findNeighbors(episode: MarkerCandidate): List<MarkerCandidate> =
