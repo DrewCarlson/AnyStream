@@ -606,6 +606,10 @@
         },
         "response": "application/octet-stream"
       },
+      "GET /api/downloads/{mediaLinkId}/extras": {
+        "summary": "Chapters, skippable parts, subtitles and seek pictures of a file that was downloaded before",
+        "response": "DownloadExtras"
+      },
       "PUT /api/downloads/{mediaLinkId}/tracks": {
         "summary": "Remember the audio and subtitles that were chosen for a download",
         "body": "DownloadTracksRequest"

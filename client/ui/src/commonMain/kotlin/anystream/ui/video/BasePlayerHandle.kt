@@ -19,6 +19,7 @@ package anystream.ui.video
 
 import anystream.client.AnyStreamClient
 import anystream.client.PlaybackAttempts
+import anystream.client.PlaybackOrigin
 import anystream.client.PlayerTracks
 import anystream.client.SeekPreviews
 import anystream.client.api.PlaybackSessionException
@@ -345,7 +346,7 @@ abstract class BasePlayerHandle(
         _mediaLinkIdFlow.value = mediaLinkId
         sessionJob = scope.launch {
             launch { failWith(prepared.session) }
-            showSource(prepared.source)
+            showSource(prepared.source, prepared.session.origin)
             watchSource(mediaLinkId, prepared.session, prepared.source, streamsSubtitles = false)
             reportPosition(prepared.session)
         }
@@ -513,7 +514,7 @@ abstract class BasePlayerHandle(
                 emitDuration(state.runtime)
                 emitProgress(startPosition)
                 val source = newSession.source.await()
-                showSource(source)
+                showSource(source, newSession.origin)
                 if (!attempts.begin(source, startPosition)) return@launch fail(PLAYBACK_FAILED)
                 watchSource(mediaLinkId, newSession, source, streamsSubtitles)
                 openMedia(source, startPosition)
@@ -573,7 +574,10 @@ abstract class BasePlayerHandle(
         )
     }
 
-    private fun showSource(source: PlaybackSource) {
+    private fun showSource(
+        source: PlaybackSource,
+        origin: PlaybackOrigin,
+    ) {
         _qualitiesFlow.value = PlayerHandle.Qualities(
             options = source.qualities,
             selected = source.quality,
@@ -583,7 +587,7 @@ abstract class BasePlayerHandle(
         )
         _nightModeFlow.value = source.isNightModeOn
         _markersFlow.value = source.markers
-        source.previewsUrl?.let(::showPreviews)
+        source.previewsUrl?.let { showPreviews(it, origin) }
     }
 
     /** Continue with another session when [source] can't be used any longer. */
@@ -631,13 +635,16 @@ abstract class BasePlayerHandle(
     }
 
     /** They are the same in every session of the current media, which plays without them, too. */
-    private fun showPreviews(url: String) {
+    private fun showPreviews(
+        url: String,
+        origin: PlaybackOrigin,
+    ) {
         if (_previewsFlow.value != null) return
         previewsJob?.cancel()
         previewsJob = scope.launch {
             // Until then the video needs the connection for itself.
             merge<Any>(stateFlow.filter { it == PlayerHandle.State.READY }, _userSeeks).first()
-            _previewsFlow.value = client.stream.getPreviews(url)
+            _previewsFlow.value = origin.getPreviews(url)
         }
     }
 

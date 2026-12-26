@@ -20,9 +20,11 @@ package anystream.client.downloads
 import anystream.client.AnyStreamClient
 import anystream.client.AnyStreamClientException
 import anystream.client.PlaybackOrigin
+import anystream.client.SeekPreviews
 import anystream.client.api.PlaybackSessionException
 import anystream.client.api.PlaybackSessionHandle
 import anystream.client.json
+import anystream.models.Lyrics
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.PlaybackSource
@@ -38,6 +40,7 @@ import anystream.models.api.AudiobookResponse
 import anystream.models.api.DownloadCheck
 import anystream.models.api.DownloadConversion
 import anystream.models.api.DownloadInfo
+import anystream.models.api.EpisodeResponse
 import anystream.models.api.MAX_DOWNLOAD_ITEMS
 import anystream.models.api.PlaybackProgress
 import io.ktor.http.HttpStatusCode
@@ -49,6 +52,8 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.coroutineScope
@@ -65,12 +70,15 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.random.Random
@@ -85,6 +93,16 @@ private const val RECORD_FILE = "record.json"
 private const val PROGRESS_FILE = "progress.json"
 private const val SETTINGS_FILE = "settings.json"
 private const val AUDIO_FILE = "audio.json"
+private const val PREVIEWS_FILE = "previews.bif"
+private const val LYRICS_FILE = "lyrics.json"
+
+/** No media link has such an id. */
+private const val ARTWORK_DIRECTORY = ".artwork"
+
+/** The type of a poster, a cover, and the picture of an episode. */
+private const val POSTER = "poster"
+private const val POSTER_WIDTH = 640
+private const val BACKDROP_WIDTH = 1280
 
 /** For other apps and the system. */
 private const val RESERVED_BYTES = 500L * 1024 * 1024
@@ -92,6 +110,9 @@ private const val RESERVED_BYTES = 500L * 1024 * 1024
 private val SAVE_INTERVAL = 5.seconds
 private val SUBTITLE_RETRY_INTERVAL = 5.seconds
 private const val MAX_SUBTITLE_REQUESTS = 60
+
+/** At the same time, so that the rest of the app and the files themselves don't wait. */
+private const val MAX_EXTRA_REQUESTS = 2
 
 /** While something is played, without a connection it isn't tried all the time. */
 private val SEND_TIMEOUT = 5.seconds
@@ -105,6 +126,15 @@ private val ORDER_INTERVAL = 5.seconds
 private val ORDER_RETRY_INTERVAL = 30.seconds
 
 private val SAFE_NAME = "[A-Za-z0-9_-]+".toRegex()
+
+private class Artwork(
+    val type: String,
+    /** Of the title. */
+    val id: MetadataId,
+    val width: Int = POSTER_WIDTH,
+) {
+    val name: String get() = "${id.value}-$type"
+}
 
 /**
  * The files that the current user keeps on this device. Everything is stored by the id of the user, and nobody
@@ -145,6 +175,11 @@ class Downloads(
 
     /** By session, as a file can start again before its last one has ended. They are not removed meanwhile, except by the user. */
     private val playing = MutableStateFlow<Map<Deferred<Unit>, MediaLinkId>>(emptyMap())
+
+    /** Whose extras are loaded at the moment. */
+    private val loadingExtras = MutableStateFlow<Set<DownloadKey>>(emptySet())
+    private val extraRequests = Semaphore(MAX_EXTRA_REQUESTS)
+    private val artworkLock = Mutex()
 
     /** Whose files the server is asked about. */
     private val startingAudio = MutableStateFlow<Set<AudioDownload.Key>>(emptySet())
@@ -204,6 +239,18 @@ class Downloads(
                         val isDone = runTask { followOrders(userId) }
                         delay(if (isDone) ORDER_INTERVAL else ORDER_RETRY_INTERVAL)
                     }
+                }
+        }
+        scope.launch {
+            // Pictures can wait for the same connection as the file.
+            var known: Set<DownloadKey>? = null
+            transfers.states
+                .filterNotNull()
+                .map { states -> states.filterValues { it.status == DownloadStatus.Complete }.keys }
+                .distinctUntilChanged()
+                .collect { complete ->
+                    known?.let { complete - it }?.forEach { loadExtrasLater(it.userId, it.mediaLinkId) }
+                    known = complete
                 }
         }
         scope.launch {
@@ -607,12 +654,13 @@ class Downloads(
             throw DownloadException("There isn't enough free space on this device.", stopsOthers = true)
         }
         if (existing != null && replaced != null) deleteFiles(userId, existing)
+        val kept = existing?.takeIf { replaced == null }
         // Tracks mean the same only in the same file.
         val same = existing?.takeIf { it.info.originalVersion == info.originalVersion }
         val record = DownloadRecord(
             mediaLinkId = mediaLinkId,
             title = title,
-            info = info,
+            info = if (kept == null) info else info.withTracksOf(kept.info),
             createdAt = existing?.createdAt ?: clock.now(),
             tracks = same?.tracks ?: TrackChoice(),
             hasUnsentTracks = same?.hasUnsentTracks == true,
@@ -620,6 +668,7 @@ class Downloads(
             order = order.takeIf { info.conversion != null },
             keptFor = keptFor,
             audio = audio ?: existing?.audio,
+            extras = kept?.extras?.copy(version = 0) ?: StoredExtras(),
         )
         val isStored = change(userId, { writeRecord(userId, record) }) {
             it.copy(records = it.records + (mediaLinkId to record))
@@ -628,7 +677,7 @@ class Downloads(
         if (!isStored) return
         val isReady = info.conversion?.run { state == DownloadConversion.State.READY } ?: true
         if (isReady && states[key]?.status != DownloadStatus.Complete) transfers.start(key)
-        loadSubtitlesLater(userId, record)
+        loadExtrasLater(userId, mediaLinkId)
     }
 
     private suspend fun removeDownload(
@@ -644,8 +693,18 @@ class Downloads(
         userId: UserId,
         record: DownloadRecord,
     ) {
-        change(userId, { files.delete(pathOf(userId, record.mediaLinkId)) }) { it.copy(records = it.records - record.mediaLinkId) }
+        change(userId, { files.delete(pathOf(userId, record.mediaLinkId)) }) { content ->
+            content.copy(records = content.records - record.mediaLinkId).also(::removeUnusedArtwork)
+        }
         transfers.remove(record.keyOf(userId))
+    }
+
+    private fun removeUnusedArtwork(content: Content) {
+        val used = content.records.values
+            .flatMap { it.extras.artwork.keys }
+            .toSet()
+        val directory = artworkPathOf(content.userId)
+        files.list(directory).filterNot(used::contains).forEach { files.delete("$directory/$it") }
     }
 
     /** @param isRetry whether files that failed or were replaced are downloaded again, and not only those that are missing. */
@@ -946,59 +1005,216 @@ class Downloads(
             ?.get(record.keyOf(userId))
             ?.status
         if (status is DownloadStatus.Failed && status.reason == DownloadStatus.Failed.Reason.OTHER) transfers.start(record.keyOf(userId))
-        loadSubtitlesLater(userId, record)
+        loadExtrasLater(userId, record.mediaLinkId, check.extras)
     }
 
-    /** The server can need minutes to read them. */
-    private fun loadSubtitlesLater(
+    /**
+     * Everything that a player uses besides the file. The server can need minutes for it, and finds or creates some of it days
+     * later. What fails is tried again with the next sync.
+     *
+     * @param revision of what the server has now, null when it isn't known.
+     */
+    private fun loadExtrasLater(
         userId: UserId,
-        record: DownloadRecord,
+        mediaLinkId: MediaLinkId,
+        revision: String? = null,
     ) {
+        val record = contentOf(userId)?.records?.get(mediaLinkId)?.takeUnless { it.hasExtras(revision) } ?: return
+        val key = record.keyOf(userId)
+        if (key in loadingExtras.getAndUpdate { it + key }) return
         scope.launch {
             try {
-                loadSubtitles(userId, record)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Throwable) {
-                // The next sync tries it again.
-                println("[downloads] failed to load subtitles: $e")
+                loadExtras(key, revision)
+            } finally {
+                loadingExtras.update { it - key }
             }
+        }
+    }
+
+    private suspend fun loadExtras(
+        key: DownloadKey,
+        revision: String?,
+    ) {
+        val known = findRecord(key) ?: return
+        val isLatest = revision == null || known.audio != null || revision == known.info.extras || attempt("update a download") {
+            val latest = extraRequests.withPermit { client.downloads.getExtras(key.mediaLinkId) }
+            if (latest.version == known.info.originalVersion) {
+                updateRecord(key) { it.copy(info = it.info.with(latest), extras = it.extras.copy(version = 0)) }
+            }
+        }
+        val record = findRecord(key) ?: return
+        val isComplete = coroutineScope {
+            listOf(
+                async { loadSubtitles(key, record) },
+                async { loadPictures(key, record) },
+                async { attempt("load lyrics") { loadLyrics(key, record) } },
+                async { attempt("find the next episode") { findAdjacentEpisodes(key, record) } },
+            ).awaitAll().all { it }
+        }
+        if (isLatest && isComplete) {
+            attempt("store a download") { updateRecord(key) { it.copy(extras = it.extras.copy(version = EXTRAS_VERSION)) } }
         }
     }
 
     private suspend fun loadSubtitles(
-        userId: UserId,
+        key: DownloadKey,
         record: DownloadRecord,
+    ): Boolean =
+        record.info.source.subtitleTracks
+            .mapIndexed { index, track ->
+                track.url == null || attempt("load subtitles") { loadFile(key, subtitleFile(index)) { awaitSubtitles(key, track) } }
+            }.all { it }
+
+    private suspend fun awaitSubtitles(
+        key: DownloadKey,
+        track: SubtitleTrack,
+    ): ByteArray? {
+        repeat(MAX_SUBTITLE_REQUESTS) {
+            if (findRecord(key) == null) return null
+            val answer = findOnServer { listOfNotNull(client.downloads.getSubtitles(track)) } ?: return null
+            answer.firstOrNull()?.let { return json.encodeToString(it).encodeToByteArray() }
+            delay(SUBTITLE_RETRY_INTERVAL)
+        }
+        error("The server didn't finish reading them")
+    }
+
+    /** They need more than the rest, so the user can want to wait for another connection. */
+    private suspend fun loadPictures(
+        key: DownloadKey,
+        record: DownloadRecord,
+    ): Boolean {
+        if (!withContext(background) { transfers.canLoadPictures() && transfers.freeSpace() > RESERVED_BYTES }) return false
+        val hasArtwork = findArtwork(key, record).map { attempt("load artwork") { loadArtwork(key, it) } }.all { it }
+        val previewsUrl = record.info.source.previewsUrl ?: return hasArtwork
+        return attempt("load the pictures for seeking") {
+            loadFile(key, PREVIEWS_FILE) { findOnServer { client.downloads.getPreviews(previewsUrl) } }
+        } && hasArtwork
+    }
+
+    /** Those that the players show, and what is needed for a page about the title. */
+    private fun findArtwork(
+        key: DownloadKey,
+        record: DownloadRecord,
+    ): List<Artwork> {
+        val title = record.title
+        val pictures = if (record.audio == null) {
+            listOfNotNull(
+                Artwork(POSTER, title.rootId),
+                Artwork("backdrop", title.rootId, BACKDROP_WIDTH),
+                Artwork("logo", title.rootId),
+                // The picture of an episode.
+                title.episode?.let { Artwork(POSTER, title.mediaId) },
+            )
+        } else {
+            contentOf(key.userId)
+                ?.audio
+                .orEmpty()
+                .flatMap { it.coversOf(key.mediaLinkId) }
+                .distinct()
+                .map { Artwork(POSTER, it) }
+        }
+        return pictures.filter { SAFE_NAME.matches(it.id.value) }
+    }
+
+    private suspend fun loadArtwork(
+        key: DownloadKey,
+        artwork: Artwork,
     ) {
-        val directory = pathOf(userId, record.mediaLinkId)
-        val stored = withContext(background) { files.list(directory) }
-        record.info.source.subtitleTracks.forEachIndexed { index, track ->
-            val name = subtitleFile(index)
-            if (track.url == null || name in stored) return@forEachIndexed
-            repeat(MAX_SUBTITLE_REQUESTS) {
-                if (!isCurrent(userId, record)) return
-                val subtitles = client.downloads.getSubtitles(track)
-                if (subtitles != null) {
-                    contentLock.withLock {
-                        if (isCurrent(userId, record)) {
-                            withContext(background) { files.write("$directory/$name", json.encodeToString(subtitles)) }
-                        }
-                    }
-                    return@forEachIndexed
+        val name = artwork.name
+        if (findRecord(key)?.run { name in extras.artwork } != false) return
+        // One after the other, as files that are downloaded together often have the same.
+        artworkLock.withLock {
+            val existingSize = contentOf(key.userId)?.records?.values?.firstNotNullOfOrNull { it.extras.artwork[name] }
+            val picture = if (existingSize != null) {
+                null
+            } else {
+                findOnServer { client.images.load(artwork.type, artwork.id, artwork.width) } ?: return
+            }
+            updateRecord(key) { record ->
+                val directory = artworkPathOf(key.userId)
+                if (picture != null) {
+                    files.write("$directory/$name", picture)
+                } else {
+                    check(name in files.list(directory)) { "It was removed with another download" }
                 }
-                delay(SUBTITLE_RETRY_INTERVAL)
+                val size = existingSize ?: picture?.size?.toLong() ?: 0
+                record.copy(extras = record.extras.copy(artwork = record.extras.artwork + (name to size)))
             }
         }
     }
 
-    private fun isCurrent(
-        userId: UserId,
+    private suspend fun loadLyrics(
+        key: DownloadKey,
         record: DownloadRecord,
-    ) = contentOf(userId)
-        ?.records
-        ?.get(record.mediaLinkId)
-        ?.info
-        ?.version == record.info.version
+    ) {
+        if (record.audio != AudioDownload.Kind.ALBUM && record.audio != AudioDownload.Kind.PLAYLIST) return
+        loadFile(key, LYRICS_FILE) {
+            findOnServer { client.music.getLyrics(key.mediaLinkId) }?.let { json.encodeToString(it).encodeToByteArray() }
+        }
+    }
+
+    /** The numbers don't tell whether a season follows without a gap. */
+    private suspend fun findAdjacentEpisodes(
+        key: DownloadKey,
+        record: DownloadRecord,
+    ) {
+        if (record.title.episode == null) return
+        val episode = findOnServer { client.library.findMediaLink(key.mediaLinkId) }?.metadata as? EpisodeResponse ?: return
+        val previous = episode.previousPlayable?.mediaLinkId
+        val next = episode.nextPlayable?.mediaLinkId
+        updateRecord(key) { it.copy(extras = it.extras.copy(previousEpisode = previous, nextEpisode = next)) }
+    }
+
+    /** @param load only called when the file isn't there, returns null when it doesn't exist. */
+    private suspend fun loadFile(
+        key: DownloadKey,
+        name: String,
+        load: suspend () -> ByteArray?,
+    ) {
+        if (findRecord(key)?.run { name in extras.files } != false) return
+        val path = pathOf(key.userId, key.mediaLinkId, name)
+        // Earlier versions of the app haven't listed what they stored.
+        val bytes = withContext(background) { files.readBytes(path) } ?: load() ?: return
+        updateRecord(key) { record ->
+            files.write(path, bytes)
+            record.copy(extras = record.extras.copy(files = record.extras.files + (name to bytes.size.toLong())))
+        }
+    }
+
+    /** Null when the server doesn't have it, then it isn't tried again. */
+    private suspend fun <T : Any> findOnServer(load: suspend () -> T): T? =
+        try {
+            extraRequests.withPermit { load() }
+        } catch (e: AnyStreamClientException) {
+            if (e.response?.status != HttpStatusCode.NotFound) throw e
+            null
+        }
+
+    /** Null when it was removed or replaced. */
+    private fun findRecord(key: DownloadKey): DownloadRecord? =
+        contentOf(key.userId)?.records?.get(key.mediaLinkId)?.takeIf { it.keyOf(key.userId) == key }
+
+    private suspend fun updateRecord(
+        key: DownloadKey,
+        update: (DownloadRecord) -> DownloadRecord,
+    ) = updateRecord(key.userId, key.mediaLinkId) { if (it.keyOf(key.userId) == key) update(it) else it }
+
+    /** The address of a picture for a download, null when this device doesn't have it. */
+    fun findArtworkUrl(
+        imageType: String,
+        id: MetadataId,
+    ): String? {
+        val content = content.value?.takeIf { it.userId == client.user.authedUser()?.id } ?: return null
+        val name = Artwork(imageType, id).name
+        if (content.records.values.none { name in it.extras.artwork }) return null
+        return files.urlOf("${artworkPathOf(content.userId)}/$name")
+    }
+
+    /** Null when this device doesn't have them. */
+    suspend fun findLyrics(mediaLinkId: MediaLinkId): Lyrics? {
+        val userId = content.value?.userId?.takeIf { it == client.user.authedUser()?.id } ?: return null
+        return withContext(background) { files.readJson<Lyrics>(pathOf(userId, mediaLinkId, LYRICS_FILE)) }
+    }
 
     private suspend fun createSource(
         key: DownloadKey,
@@ -1018,6 +1234,7 @@ class Downloads(
             audioTrack = audioTrack,
             subtitleTracks = subtitles,
             subtitleTrack = subtitleTrack.takeIf { id -> subtitles.any { it.id == id } },
+            previewsUrl = pathOf(key.userId, key.mediaLinkId, PREVIEWS_FILE).takeIf { PREVIEWS_FILE in stored },
         )
     }
 
@@ -1032,6 +1249,16 @@ class Downloads(
             track: SubtitleTrack,
             position: Duration,
         ): SubtitleCues = withContext(background) { json.decodeFromString(checkNotNull(files.read(checkNotNull(track.url)))) }
+
+        override suspend fun getPreviews(url: String): SeekPreviews? =
+            withContext(background) {
+                try {
+                    files.readBytes(url)?.let { SeekPreviews.parse(it) }
+                } catch (e: Exception) {
+                    println("[downloads] failed to read the pictures for seeking: $e")
+                    null
+                }
+            }
 
         override suspend fun rememberTracks(
             mediaLinkId: MediaLinkId,
@@ -1065,6 +1292,8 @@ class Downloads(
         }
 
     private fun settingsPathOf(userId: UserId) = "$userId/$SETTINGS_FILE"
+
+    private fun artworkPathOf(userId: UserId) = "$userId/$ARTWORK_DIRECTORY"
 
     private fun audioPathOf(userId: UserId) = "$userId/$AUDIO_FILE"
 
@@ -1194,6 +1423,10 @@ class Downloads(
     )
 
     private fun DownloadRecord.keyOf(userId: UserId) = DownloadKey(userId, mediaLinkId, info.version)
+
+    /** The names of the stored files depend on the order of the tracks. */
+    private fun DownloadInfo.withTracksOf(known: DownloadInfo) =
+        copy(source = source.copy(subtitleTracks = known.source.subtitleTracks.withNew(source.subtitleTracks)))
 
     private fun subtitleFile(index: Int) = "subtitles-$index.json"
 

@@ -27,6 +27,7 @@ import anystream.client.downloads.DownloadTransfers
 import anystream.client.downloads.TransferState
 import anystream.models.ClientCapabilities
 import anystream.models.UserId
+import anystream.ui.util.MobileData
 import anystream.ui.video.findAvPlayerCapabilities
 import kotlinx.cinterop.readBytes
 import kotlinx.coroutines.CoroutineScope
@@ -65,6 +66,7 @@ private val PROGRESS_INTERVAL = 500.milliseconds
 class UrlSessionTransfers(
     private val client: AnyStreamClient,
     private val directory: String,
+    private val mobileData: MobileData? = null,
 ) : DownloadTransfers {
     /** The delegates are called on the main thread as well. */
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -216,6 +218,8 @@ class UrlSessionTransfers(
             (FILE_EXTENSIONS + RESUME_EXTENSION).forEach { deleteFile(pathOf(key, it)) }
         }
     }
+
+    override fun canLoadPictures(): Boolean = allowsMobileData.value || mobileData?.isActive() != true
 
     override fun freeSpace(): Long {
         val attributes = NSFileManager.defaultManager.attributesOfFileSystemForPath(NSHomeDirectory(), error = null)

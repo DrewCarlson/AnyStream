@@ -213,7 +213,8 @@ private class PreviewedCamera(
     private val previewView: PreviewView,
 ) : QrCamera {
     override val zoomRange: ClosedFloatingPointRange<Float>
-        get() = camera.cameraInfo.zoomState.value?.let { it.minZoomRatio..it.maxZoomRatio } ?: 1f..1f
+        get() = camera.cameraInfo.zoomState.value
+            ?.let { it.minZoomRatio..it.maxZoomRatio } ?: 1f..1f
 
     override fun setZoom(ratio: Float) {
         camera.cameraControl.setZoomRatio(ratio)

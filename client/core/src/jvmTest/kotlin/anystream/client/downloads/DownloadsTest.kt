@@ -26,6 +26,8 @@ import anystream.models.AudioTrack
 import anystream.models.ClientCapabilities
 import anystream.models.Episode
 import anystream.models.MediaLinkId
+import anystream.models.MediaMarker
+import anystream.models.MediaMarkerType
 import anystream.models.MetadataId
 import anystream.models.PlaybackMethod
 import anystream.models.PlaybackSource
@@ -43,6 +45,7 @@ import anystream.models.api.DownloadCheck
 import anystream.models.api.DownloadChecksRequest
 import anystream.models.api.DownloadConversion
 import anystream.models.api.DownloadConversion.State
+import anystream.models.api.DownloadExtras
 import anystream.models.api.DownloadInfo
 import anystream.models.api.DownloadInfoRequest
 import anystream.models.api.DownloadTracksRequest
@@ -54,6 +57,7 @@ import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
+import io.kotest.matchers.ints.shouldBeGreaterThan
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
@@ -75,6 +79,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
+import kotlinx.io.Buffer
+import kotlinx.io.readByteArray
+import kotlinx.io.writeIntLe
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
@@ -85,8 +92,22 @@ import kotlin.time.Duration.Companion.seconds
 
 private const val GIB = 1024L * 1024 * 1024
 
+/** Pictures for seeking, with a single one that is only [text]. */
+private fun createBif(text: String): ByteArray =
+    Buffer()
+        .apply {
+            write(byteArrayOf(0x89.toByte(), 0x42, 0x49, 0x46, 0x0D, 0x0A, 0x1A, 0x0A))
+            listOf(0, 1, 10_000).forEach(::writeIntLe)
+            write(ByteArray(44))
+            listOf(0, 80, -1, 80 + text.length).forEach(::writeIntLe)
+            write(text.encodeToByteArray())
+        }.readByteArray()
+
 internal class MemoryFiles : DownloadFiles {
     val content = ConcurrentHashMap<String, String>()
+
+    /** Not everything is text. */
+    private val binary = ConcurrentHashMap<String, ByteArray>()
 
     override fun list(directory: String) =
         content.keys
@@ -96,15 +117,20 @@ internal class MemoryFiles : DownloadFiles {
 
     override fun read(path: String) = content[path]
 
+    override fun readBytes(path: String) = binary[path] ?: content[path]?.encodeToByteArray()
+
     override fun write(
         path: String,
-        text: String,
+        bytes: ByteArray,
     ) {
-        content[path] = text
+        binary[path] = bytes
+        content[path] = bytes.decodeToString()
     }
 
+    override fun urlOf(path: String) = "file:///$path"
+
     override fun delete(path: String) {
-        content.keys.removeAll { it == path || it.startsWith("$path/") }
+        listOf(content, binary).forEach { files -> files.keys.removeAll { it == path || it.startsWith("$path/") } }
     }
 }
 
@@ -117,6 +143,7 @@ internal class FakeTransfers : DownloadTransfers {
     var free = 100 * GIB
     var syncRequests = 0
     var isKeepingEpisodes = false
+    var hasWifi = true
 
     override fun setAllowsMobileData(isAllowed: Boolean) {
         allowsMobileData.value = isAllowed
@@ -135,6 +162,8 @@ internal class FakeTransfers : DownloadTransfers {
     override fun remove(key: DownloadKey) = states.update { it.orEmpty() - key }
 
     override fun freeSpace() = free
+
+    override fun canLoadPictures() = hasWifi
 
     override fun setCurrentUser(userId: UserId?) {
         signedIn = userId
@@ -210,6 +239,13 @@ class DownloadsTest :
             var isOnline = true
             var subtitleStatus = HttpStatusCode.OK
             var checks: Map<MediaLinkId, DownloadCheck> = emptyMap()
+
+            /** What the server has found since the download, null for older servers. */
+            var extras: DownloadExtras? = null
+            var pictureStatus = HttpStatusCode.OK
+
+            /** The paths of everything that was loaded besides the information. */
+            val loaded = CopyOnWriteArrayList<String>()
             val positions = ConcurrentHashMap<MediaLinkId, PlaybackState>()
             val scope = CoroutineScope(Dispatchers.Default + SupervisorJob())
 
@@ -229,7 +265,7 @@ class DownloadsTest :
 
                     path == "/api/downloads/check" -> {
                         val ids = json.decodeFromString<DownloadChecksRequest>(body).mediaLinkIds
-                        val answer = ids.map { checks[it] ?: DownloadCheck(it, isAllowed = true, version, positions[it]) }
+                        val answer = ids.map { checks[it] ?: DownloadCheck(it, isAllowed = true, version, positions[it], extras?.revision) }
                         respond(json.encodeToString(answer), headers = jsonType)
                     }
 
@@ -251,7 +287,24 @@ class DownloadsTest :
                         respond(json.encodeToString(next), headers = jsonType)
                     }
 
+                    path.startsWith("/api/image/") -> {
+                        loaded += path
+                        val picture = if ("/previews/" in path) createBif("picture") else "picture".encodeToByteArray()
+                        val status = if (path.endsWith("/logo.jpg")) HttpStatusCode.NotFound else pictureStatus
+                        respond(if (status == HttpStatusCode.OK) picture else ByteArray(0), status)
+                    }
+
+                    path.startsWith("/api/medialink/") -> {
+                        respond("", HttpStatusCode.NotFound)
+                    }
+
+                    path.endsWith("/extras") -> {
+                        val status = if (extras == null) HttpStatusCode.NotFound else HttpStatusCode.OK
+                        respond(extras?.let { json.encodeToString(it) }.orEmpty(), status, jsonType)
+                    }
+
                     path.startsWith("/subtitles") -> {
+                        loaded += path
                         val cues = SubtitleCues(listOf(SubtitleCue(1.seconds, 2.seconds, "Hello")))
                         respond(if (subtitleStatus == HttpStatusCode.OK) json.encodeToString(cues) else "", subtitleStatus, jsonType)
                     }
@@ -300,6 +353,13 @@ class DownloadsTest :
                 downloads.start(file, title)
                 transfers.set(key(user, version), TransferState(DownloadStatus.Complete, 1f, GIB))
             }
+
+            /** Asks the server again until everything is stored. */
+            suspend fun awaitExtras(revision: String? = null) =
+                eventually(5.seconds) {
+                    downloads.sync()
+                    downloads.items.value!!.forEach { it.record.hasExtras(revision) shouldBe true }
+                }
 
             suspend fun awaitItems(matches: (List<DownloadItem>?) -> Boolean) =
                 eventually(5.seconds) {
@@ -373,6 +433,100 @@ class DownloadsTest :
                 .source
                 .await()
             next.run { audioTrack to subtitleTrack } shouldBe (2 to null)
+        }
+
+        downloadsTest("what the server finds after the download is added to it") {
+            download()
+            awaitExtras()
+            downloads.items.value!!
+                .single()
+                .record.info.source.markers
+                .shouldBeEmpty()
+
+            val intro = MediaMarker(MediaMarkerType.INTRO, 1.minutes, 2.minutes)
+            val added = SubtitleTrack("downloaded:9", codec = "subrip", language = "fra", url = "/subtitles/9")
+            // It is also the first one of the server now, but the files that are stored keep their names.
+            extras = DownloadExtras("1", "new", listOf(intro), listOf(image, added, english), "/api/image/previews/link")
+            awaitExtras("new")
+            loaded.count { it == "/subtitles/1" } shouldBe 1
+            isOnline = false
+
+            val handle = downloads.playbackSession(scope, file, null).shouldNotBeNull()
+            val source = handle.source.await()
+            source.markers shouldBe listOf(intro)
+            source.subtitleTracks.map { it.id } shouldBe listOf(english.id, added.id)
+            handle.origin
+                .getPreviews(source.previewsUrl.shouldNotBeNull())
+                ?.frameAt(0.minutes)
+                ?.decodeToString() shouldBe "picture"
+            handle.close()
+        }
+
+        downloadsTest("a download of an earlier version of the app gets what it lacks, but not again") {
+            download()
+            awaitExtras()
+            val record = downloads.items.value!!
+                .single()
+                .record
+            files.delete("adult")
+            files.write("adult/link/record.json", json.encodeToString(record.copy(extras = StoredExtras())))
+            files.write("adult/link/subtitles-1.json", json.encodeToString(SubtitleCues(emptyList())))
+            loaded.clear()
+            open()
+            awaitItems { it?.size == 1 }
+            awaitExtras()
+            loaded.sorted() shouldBe listOf("backdrop", "logo", "poster").map { "/api/image/movie/$it.jpg" }
+            downloads.sync()
+            loaded.size shouldBe 3
+            // Also what was there before is counted.
+            downloads.items.value!!
+                .single()
+                .record.extras.files.keys shouldBe setOf("subtitles-1.json")
+        }
+
+        downloadsTest("a download works without the pictures, which are tried again") {
+            transfers.hasWifi = false
+            pictureStatus = HttpStatusCode.InternalServerError
+            download()
+            awaitItems { it!!.single().run { status == DownloadStatus.Complete && record.extras.files.isNotEmpty() } }
+            delay(100.milliseconds)
+            loaded shouldBe listOf("/subtitles/1")
+
+            transfers.hasWifi = true
+            eventually(5.seconds) {
+                downloads.sync()
+                loaded.size shouldBeGreaterThan 1
+            }
+            downloads.findArtworkUrl("poster", title.mediaId).shouldBeNull()
+            downloads.items.value!!
+                .single()
+                .status shouldBe DownloadStatus.Complete
+
+            pictureStatus = HttpStatusCode.OK
+            awaitExtras()
+            downloads.findArtworkUrl("poster", title.mediaId) shouldBe "file:///adult/.artwork/movie-poster"
+            downloads.findArtworkUrl("logo", title.mediaId).shouldBeNull()
+        }
+
+        downloadsTest("episodes share the pictures of their show until the last one is removed") {
+            val second = MediaLinkId("second")
+            downloads.start(file, episode(1))
+            downloads.start(second, episode(2))
+            awaitExtras()
+            loaded.count { it == "/api/image/show/poster.jpg" } shouldBe 1
+            downloads.items.value!!.forEach { item ->
+                item.record.extras.artwork.keys.size shouldBe 3
+                item.size shouldBe GIB +
+                    item.record.extras.files.values
+                        .sum() + 3 * "picture".length
+            }
+
+            downloads.remove(file)
+            files.list("adult/.artwork").toSet() shouldBe setOf("show-poster", "show-backdrop", "e2-poster")
+            files.list("adult/link").shouldBeEmpty()
+            downloads.remove(second)
+            files.list("adult/.artwork").shouldBeEmpty()
+            files.list("adult/second").shouldBeEmpty()
         }
 
         downloadsTest("chosen audio stays for the title, also on the server") {

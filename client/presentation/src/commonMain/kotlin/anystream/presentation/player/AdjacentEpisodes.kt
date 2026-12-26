@@ -27,6 +27,7 @@ import anystream.models.Episode
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.UserListId
+import anystream.models.UserMediaState
 import anystream.models.api.EpisodeResponse
 import anystream.models.api.MediaLookupResponse
 import anystream.models.api.NextUp
@@ -37,6 +38,7 @@ import anystream.presentation.media.MediaCardModel
 import anystream.presentation.media.toPlayModel
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CancellationException
+import kotlin.time.Duration
 
 /** What can be played before and after an episode or a title of a playlist. */
 data class AdjacentEpisodes(
@@ -120,15 +122,41 @@ private suspend fun LibraryApiClient.findPlayable(episode: Episode?): UpNext? {
 
 /** Those that can be played without the server. A gap would lead past an episode that wasn't watched. */
 fun List<DownloadItem>.findAdjacentEpisodes(mediaLinkId: MediaLinkId): AdjacentEpisodes {
-    val current = find { it.mediaLinkId == mediaLinkId }?.record?.title?.episode ?: return AdjacentEpisodes()
+    val record = find { it.mediaLinkId == mediaLinkId }?.record
+    val current = record?.title?.episode ?: return AdjacentEpisodes()
     val episodes = filter { it.status == DownloadStatus.Complete }.mapNotNull { item ->
         item.record.title.episode
             ?.takeIf { it.showId == current.showId }
-            ?.let { it to PlayNext(item.mediaLinkId, it.label) }
+            ?.let { it to item }
     }
     return AdjacentEpisodes(
-        previous = episodes.find { (episode) -> episode.isBefore(current) }?.second,
-        next = episodes.find { (episode) -> current.isBefore(episode) }?.second,
+        previous = episodes
+            .findFile(record.extras.previousEpisode) { it.isBefore(current) }
+            ?.let { (episode, item) -> PlayNext(item.mediaLinkId, episode.label) },
+        next = episodes
+            .findFile(record.extras.nextEpisode) { current.isBefore(it) }
+            ?.let { (episode, item) -> PlayNext(item.mediaLinkId, episode.label, card = item.toCard(episode)) },
+    )
+}
+
+/** @param id as the server knew it, which can also be in another season. */
+private fun List<Pair<DownloadTitle.Episode, DownloadItem>>.findFile(
+    id: MediaLinkId?,
+    isAdjacent: (DownloadTitle.Episode) -> Boolean,
+) = find { (_, item) -> item.mediaLinkId == id } ?: find { (episode) -> isAdjacent(episode) }
+
+private fun DownloadItem.toCard(episode: DownloadTitle.Episode): MediaCardModel {
+    val runtime = record.info.runtime
+    val played = position?.takeIf { runtime.isPositive() }
+    return MediaCardModel(
+        metadataId = record.title.mediaId,
+        title = record.title.name,
+        subtitle = episode.label,
+        episodeLabel = "S${episode.season} E${episode.number}",
+        showId = episode.showId,
+        mediaLinkId = mediaLinkId,
+        state = played?.let { UserMediaState(progress = (it / runtime).toFloat()) },
+        remaining = played?.let { runtime - it }?.takeIf(Duration::isPositive),
     )
 }
 

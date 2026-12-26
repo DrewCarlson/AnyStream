@@ -41,6 +41,7 @@ import androidx.media3.common.VideoSize
 import androidx.media3.common.util.BitmapLoader
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSourceBitmapLoader
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.datasource.ResolvingDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
@@ -125,7 +126,9 @@ private fun createArtworkLoader(
     context: Context,
     client: AnyStreamClient,
 ): BitmapLoader {
-    val dataSourceFactory = ResolvingDataSource.Factory(DefaultHttpDataSource.Factory()) { spec ->
+    // Those of downloads are files.
+    val anySource = DefaultDataSource.Factory(context, DefaultHttpDataSource.Factory())
+    val dataSourceFactory = ResolvingDataSource.Factory(anySource) { spec ->
         spec.withAdditionalHeaders(client.images.headersFor(spec.uri.toString()))
     }
     return CacheBitmapLoader(DataSourceBitmapLoader.Builder(context).setDataSourceFactory(dataSourceFactory).build())

@@ -20,11 +20,15 @@ package anystream.ui.util
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.staticCompositionLocalOf
 import anystream.client.AnyStreamClient
+import anystream.client.downloads.Downloads
 import anystream.models.MetadataId
 import anystream.models.TagId
 import coil3.intercept.Interceptor
 import coil3.network.NetworkHeaders
 import coil3.network.httpHeaders
+import coil3.request.ErrorResult
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.Duration.Companion.seconds
 
 val LocalImageProvider = staticCompositionLocalOf<ImageProvider> { StaticImageProvider }
 
@@ -90,14 +94,32 @@ fun AnyStreamClient.asImageProvider(): ImageProvider {
     }
 }
 
-/** Loads images as the current user. */
-fun AnyStreamClient.asImageInterceptor() =
+private val IMAGE_PATH = "/api/image/([^/]+)/(\\w+)\\.jpg".toRegex()
+
+/** How long to wait for the server, or for what was shown before, until the picture of a download is used. */
+private val STORED_PICTURE_DELAY = 1.seconds
+
+/** Loads images as the current user, and those of downloads also without the server. */
+fun AnyStreamClient.asImageInterceptor(downloads: Downloads? = null) =
     Interceptor { chain ->
+        val url = chain.request.data.toString()
         val headers = NetworkHeaders.Builder()
-        images.headersFor(chain.request.data.toString()).forEach { (name, value) -> headers[name] = value }
+        images.headersFor(url).forEach { (name, value) -> headers[name] = value }
         val request = chain.request
             .newBuilder()
             .httpHeaders(headers.build())
             .build()
-        chain.withRequest(request).proceed()
+        val storedUrl = downloads?.findStoredPicture(url) ?: return@Interceptor chain.withRequest(request).proceed()
+        val result = withTimeoutOrNull(STORED_PICTURE_DELAY) { chain.withRequest(request).proceed() }
+        if (result != null && result !is ErrorResult) return@Interceptor result
+        val stored = chain.request
+            .newBuilder()
+            .data(storedUrl)
+            .build()
+        chain.withRequest(stored).proceed()
     }
+
+private fun Downloads.findStoredPicture(url: String): String? {
+    val (id, imageType) = IMAGE_PATH.find(url)?.destructured ?: return null
+    return findArtworkUrl(imageType, MetadataId(id))
+}

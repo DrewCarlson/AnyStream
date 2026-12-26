@@ -141,7 +141,10 @@ class MediaEditRoutes(
 
     private suspend fun RoutingContext.findImages() {
         val title = findTitleWithImages() ?: return
-        val languages = call.request.acceptLanguageItems().map { it.value }.filter { it != "*" }
+        val languages = call.request
+            .acceptLanguageItems()
+            .map { it.value }
+            .filter { it != "*" }
         call.respond(imageEditor.findOptions(title, languages))
     }
 

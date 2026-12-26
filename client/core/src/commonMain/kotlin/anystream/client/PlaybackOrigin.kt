@@ -35,6 +35,13 @@ interface PlaybackOrigin {
         position: Duration,
     ): SubtitleCues
 
+    /**
+     * The pictures for seeking, null when they can't be loaded, as playback works without them.
+     *
+     * @param url of a [PlaybackSource.previewsUrl].
+     */
+    suspend fun getPreviews(url: String): SeekPreviews?
+
     /** Use [choice] the next time, too. */
     suspend fun rememberTracks(
         mediaLinkId: MediaLinkId,

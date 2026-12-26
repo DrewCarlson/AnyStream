@@ -31,6 +31,7 @@ import anystream.client.downloads.DownloadStatus.Waiting
 import anystream.client.downloads.DownloadTitle
 import anystream.client.downloads.DownloadTransfers
 import anystream.client.downloads.Downloads
+import anystream.client.downloads.StoredExtras
 import anystream.client.downloads.TransferState
 import anystream.client.downloads.toAudioDownload
 import anystream.client.downloads.toDownloadTitle
@@ -108,6 +109,9 @@ private val info = DownloadInfo("1", 1_500_000_000, 40.minutes, PlaybackSource("
 private class MemoryFiles : DownloadFiles {
     val content = ConcurrentHashMap<String, String>()
 
+    /** Not everything is text. */
+    private val binary = ConcurrentHashMap<String, ByteArray>()
+
     override fun list(directory: String) =
         content.keys
             .filter { it.startsWith("$directory/") }
@@ -116,15 +120,20 @@ private class MemoryFiles : DownloadFiles {
 
     override fun read(path: String) = content[path]
 
+    override fun readBytes(path: String) = binary[path] ?: content[path]?.encodeToByteArray()
+
     override fun write(
         path: String,
-        text: String,
+        bytes: ByteArray,
     ) {
-        content[path] = text
+        binary[path] = bytes
+        content[path] = bytes.decodeToString()
     }
 
+    override fun urlOf(path: String) = "file:///$path"
+
     override fun delete(path: String) {
-        content.keys.removeAll { it == path || it.startsWith("$path/") }
+        listOf(content, binary).forEach { files -> files.keys.removeAll { it == path || it.startsWith("$path/") } }
     }
 }
 
@@ -456,11 +465,22 @@ class DownloadsPresenterTest :
             listOf(0L, 12L, 45_600L, 999_400L, 1_200_000L).map(::formatBytes) shouldBe listOf("0 KB", "1 KB", "46 KB", "999 KB", "1 MB")
         }
 
+        test("the next season follows without the server, which knew that nothing is missing in between") {
+            val last = item(5).run { copy(record = record.copy(extras = StoredExtras(nextEpisode = MediaLinkId("2-1")))) }
+            val first = item(1, season = 2).run { copy(record = record.copy(extras = StoredExtras(previousEpisode = MediaLinkId("1-5")))) }
+            listOf(last, first).findAdjacentEpisodes(last.mediaLinkId).next?.mediaLinkId shouldBe first.mediaLinkId
+            listOf(last, first).findAdjacentEpisodes(first.mediaLinkId).previous?.mediaLinkId shouldBe last.mediaLinkId
+            listOf(last).findAdjacentEpisodes(last.mediaLinkId) shouldBe AdjacentEpisodes()
+        }
+
         test("the player knows the title and only the episodes that follow without a gap") {
             val items = listOf(item(1, last = 2), item(3), item(5), item(1, season = 2), item(4, status = DownloadStatus.Running))
             items.findAdjacentEpisodes(MediaLinkId("1-3")) shouldBe
                 AdjacentEpisodes(previous = PlayNext(MediaLinkId("1-1"), "S1 E1-2 · Episode"))
-            items.findAdjacentEpisodes(MediaLinkId("1-1")).next shouldBe PlayNext(MediaLinkId("1-3"), "S1 E3 · Episode")
+            val next = items.findAdjacentEpisodes(MediaLinkId("1-1")).next
+            next?.copy(card = null) shouldBe PlayNext(MediaLinkId("1-3"), "S1 E3 · Episode")
+            next?.card?.run { listOf(title, subtitle, showId, metadataId) } shouldBe
+                listOf("Show", "S1 E3 · Episode", MetadataId("show"), MetadataId("s1e3"))
             items.findAdjacentEpisodes(MediaLinkId("other")) shouldBe AdjacentEpisodes()
             items[1]
                 .record.title

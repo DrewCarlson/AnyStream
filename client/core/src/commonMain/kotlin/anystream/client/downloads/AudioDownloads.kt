@@ -65,6 +65,9 @@ data class AudioDownload(
         book?.run { DownloadTitle(book.id, book.title) }
             ?: tracks.first { it.mediaLinkId == mediaLinkId }.run { DownloadTitle(id, title) }
 
+    internal fun coversOf(mediaLinkId: MediaLinkId): Set<MetadataId> =
+        if (mediaLinkId !in mediaLinkIds) emptySet() else setOfNotNull(coverId, tracks.find { it.mediaLinkId == mediaLinkId }?.coverId)
+
     internal fun withProgress(progress: AudiobookProgress?) = copy(book = book?.run { copy(book = book.copy(progress = progress)) })
 
     /** Null when nothing is left. A book can't be played without one of its files. */
@@ -103,7 +106,14 @@ data class AudioDownloadItem(
     val files: List<DownloadItem>,
 ) {
     val key: Key get() = download.key
-    val size: Long get() = files.sumOf { it.record.info.size }
+
+    /** In bytes. Tracks can have the same cover. */
+    val size: Long
+        get() {
+            val covers = files.flatMap { it.record.extras.artwork.entries }.associate { it.toPair() }
+            return files.sumOf { it.record.run { info.size + extras.files.values.sum() } } + covers.values.sum()
+        }
+
     val fileCount: Int get() = download.mediaLinkIds.size
     val completeCount: Int get() = files.count { it.status == DownloadStatus.Complete }
     val isOutdated: Boolean get() = files.any { it.record.isOutdated }

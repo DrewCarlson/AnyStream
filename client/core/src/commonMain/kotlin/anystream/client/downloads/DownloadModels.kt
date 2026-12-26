@@ -25,6 +25,7 @@ import anystream.models.TrackChoice
 import anystream.models.UserId
 import anystream.models.VideoQuality
 import anystream.models.api.DownloadConversion
+import anystream.models.api.DownloadExtras
 import anystream.models.api.DownloadInfo
 import anystream.models.api.EpisodeResponse
 import anystream.models.api.MediaLookupResponse
@@ -125,7 +126,24 @@ internal data class DownloadSettings(
     val shows: List<KeptShow> = emptyList(),
 )
 
-/** Stored next to the files of a download. */
+/** What this version of the app stores, has to change when more is added. */
+internal const val EXTRAS_VERSION = 1
+
+/** What is on this device besides the file, as far as it isn't in [DownloadRecord.info]. */
+@Serializable
+data class StoredExtras(
+    /** [EXTRAS_VERSION] once there is nothing left to load, 0 before. */
+    val version: Int = 0,
+    /** In bytes by name, in the folder of the download. */
+    val files: Map<String, Long> = emptyMap(),
+    /** In bytes by name, in a folder for all downloads of the user, as many have the same pictures. */
+    val artwork: Map<String, Long> = emptyMap(),
+    /** The files around an episode, also those of other seasons. They don't have to be on this device. */
+    val previousEpisode: MediaLinkId? = null,
+    val nextEpisode: MediaLinkId? = null,
+)
+
+/** Describes a download, and is stored next to its files. */
 @Serializable
 data class DownloadRecord(
     val mediaLinkId: MediaLinkId,
@@ -146,7 +164,27 @@ data class DownloadRecord(
     val keptFor: MetadataId? = null,
     /** Null for videos. The file then belongs to every [AudioDownload] that has it. */
     val audio: AudioDownload.Kind? = null,
-)
+    val extras: StoredExtras = StoredExtras(),
+) {
+    /** @param revision the latest of the server, null when it isn't known. The player for audio only needs what is stored once. */
+    internal fun hasExtras(revision: String?): Boolean =
+        extras.version == EXTRAS_VERSION && (revision == null || audio != null || revision == info.extras)
+}
+
+/** @param latest of the same file. The tracks keep their order, their files are named after it. */
+internal fun DownloadInfo.with(latest: DownloadExtras): DownloadInfo =
+    copy(
+        extras = latest.revision,
+        source = source.copy(
+            markers = latest.markers,
+            subtitleTracks = source.subtitleTracks.withNew(latest.subtitleTracks),
+            previewsUrl = latest.previewsUrl,
+        ),
+    )
+
+/** Images are never added later. A converted file doesn't have them. */
+internal fun List<SubtitleTrack>.withNew(latest: List<SubtitleTrack>): List<SubtitleTrack> =
+    this + latest.filter { track -> !track.isImage && none { it.id == track.id } }
 
 internal fun TrackChoice.with(newer: TrackChoice) = TrackChoice(newer.audioTrack ?: audioTrack, newer.subtitleTrack ?: subtitleTrack)
 
@@ -231,6 +269,9 @@ data class DownloadItem(
     val position: Duration?,
 ) {
     val mediaLinkId: MediaLinkId get() = record.mediaLinkId
+
+    /** In bytes, with everything that belongs to it. */
+    val size: Long get() = record.run { info.size + extras.files.values.sum() + extras.artwork.values.sum() }
 }
 
 /** The user can do something about it, [message] says what. */

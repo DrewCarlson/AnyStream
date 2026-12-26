@@ -96,7 +96,11 @@ class AudiobooksIntegrationTest :
                 val other = signupInvited(admin, "other", ContentAccess(libraryIds = setOf(library.libraryId(MediaKind.MOVIE))))
 
                 suspend fun recent(session: String) =
-                    client.get("/api/home") { withSession(session) }.body<HomeResponse>().recentAudiobooks.map { it.id }
+                    client
+                        .get("/api/home") { withSession(session) }
+                        .body<HomeResponse>()
+                        .recentAudiobooks
+                        .map { it.id }
 
                 recent(admin) shouldBe books.reversed()
                 recent(other) shouldBe emptyList()

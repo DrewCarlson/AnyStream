@@ -19,6 +19,9 @@ package anystream.ui.downloads
 
 import anystream.client.downloads.DownloadFiles
 import kotlinx.cinterop.BetaInteropApi
+import kotlinx.cinterop.addressOf
+import kotlinx.cinterop.readBytes
+import kotlinx.cinterop.usePinned
 import platform.Foundation.*
 
 /** Survives restarts and updates, unlike caches, and isn't part of backups. */
@@ -47,16 +50,25 @@ internal class StoredDownloadFiles(
     override fun read(path: String): String? =
         NSString.stringWithContentsOfFile("$directory/$path", encoding = NSUTF8StringEncoding, error = null)
 
+    override fun readBytes(path: String): ByteArray? =
+        NSData.dataWithContentsOfFile("$directory/$path")?.run { bytes?.readBytes(length.toInt()) ?: ByteArray(0) }
+
     @OptIn(BetaInteropApi::class)
     override fun write(
         path: String,
-        text: String,
+        bytes: ByteArray,
     ) {
         val file = "$directory/$path"
         createDirectory(file.substringBeforeLast('/'))
-        val isWritten = NSString.create(string = text).writeToFile(file, atomically = true, encoding = NSUTF8StringEncoding, error = null)
+        val data = when {
+            bytes.isEmpty() -> NSData()
+            else -> bytes.usePinned { NSData.create(bytes = it.addressOf(0), length = bytes.size.toULong()) }
+        }
+        val isWritten = data.writeToFile(file, atomically = true)
         check(isWritten) { "Failed to write $path" }
     }
+
+    override fun urlOf(path: String): String = checkNotNull(NSURL.fileURLWithPath("$directory/$path").absoluteString)
 
     override fun delete(path: String) {
         NSFileManager.defaultManager.removeItemAtPath("$directory/$path", error = null)

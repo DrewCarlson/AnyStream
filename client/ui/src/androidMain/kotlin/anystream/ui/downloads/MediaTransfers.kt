@@ -65,6 +65,7 @@ import anystream.client.downloads.TransferState
 import anystream.models.ClientCapabilities
 import anystream.models.UserId
 import anystream.ui.util.ActivityProvider
+import anystream.ui.util.AndroidMobileData
 import anystream.ui.video.findAppIntent
 import anystream.ui.video.findMedia3Capabilities
 import kotlinx.coroutines.CoroutineScope
@@ -125,6 +126,7 @@ class MediaTransfers(
 ) : DownloadTransfers {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val directory = directory.apply { mkdirs() }
+    private val mobileData = AndroidMobileData(context)
     private val preferences = context.getSharedPreferences("downloads", Context.MODE_PRIVATE)
     private val database = StandaloneDatabaseProvider(context)
     private val cache = SimpleCache(this.directory, NoOpCacheEvictor(), database)
@@ -255,6 +257,8 @@ class MediaTransfers(
     /** The caches of other apps aren't counted, they would have to be cleared first. */
     @SuppressLint("UsableSpace")
     override fun freeSpace(): Long = directory.usableSpace
+
+    override fun canLoadPictures(): Boolean = allowsMobileData.value || !mobileData.isActive()
 
     override fun setCurrentUser(userId: UserId?) {
         scope.launch {

@@ -20,6 +20,8 @@ package anystream.service.stream
 import anystream.di.ServerScope
 import anystream.disc.DiscException
 import anystream.models.ClientCapabilities
+import anystream.models.ContentAccess
+import anystream.models.Descriptor
 import anystream.models.MediaLink
 import anystream.models.MediaLinkId
 import anystream.models.MediaMarker
@@ -31,6 +33,7 @@ import anystream.models.UserId
 import anystream.models.VideoLimit
 import anystream.models.VideoQuality
 import anystream.models.api.DownloadCheck
+import anystream.models.api.DownloadExtras
 import anystream.models.isDisc
 import anystream.service.stream.encoding.AudioOutput
 import anystream.service.stream.encoding.SessionQualities
@@ -67,6 +70,8 @@ class DownloadableFile internal constructor(
     /** The [SubtitleTrack.id] that the user wants to see. */
     val subtitle: String?,
     val markers: List<MediaMarker>,
+    /** See [DownloadExtras.revision], without what isn't known here. */
+    val extras: String,
 ) {
     /** @param estimatedSize in bytes. */
     class Conversion internal constructor(
@@ -113,6 +118,8 @@ class DownloadProvider(
             null
         } ?: return null
         val file = openFile(path, info.container.orEmpty()) ?: return null
+        // Before the rest, so that a change in between is noticed the next time.
+        val extras = findRevision(mediaLink, file.first.version, access)
         val subtitles = info.subtitleTracks + streamService.findSubtitleFiles(mediaLink, path, access).keys
         val subtitle = wishes.chooseSubtitle(
             // Nothing can draw images into the video later.
@@ -133,7 +140,46 @@ class DownloadProvider(
             subtitles = subtitles,
             subtitle = subtitle?.id,
             markers = createMarkers(info.chapters, info.runtime, streamService.findDetectedMarkers(mediaLinkId, path)),
+            extras = extras,
         )
+    }
+
+    /** Without the pictures for seeking. Null when the user can't see the file, or when it can't be read. */
+    suspend fun findExtras(
+        mediaLinkId: MediaLinkId,
+        userId: UserId,
+        permissions: Set<Permission>,
+    ): DownloadExtras? {
+        val access = queries.fetchAccess(userId, permissions)
+        val mediaLink = queries.fetchMediaLink(mediaLinkId, access)?.takeIf { it.metadataId != null } ?: return null
+        val path = mediaLink.findPath() ?: return null
+        val version = openFile(path, container = "")?.first?.version ?: return null
+        val info = mediaFileProbe.probeFile(path) ?: return null
+        return DownloadExtras(
+            version = version,
+            revision = findRevision(mediaLink, version, access),
+            markers = createMarkers(info.chapters, info.runtime, queries.fetchDetectedMarkers(mediaLinkId, version)),
+            subtitleTracks = info.subtitleTracks + streamService.findSubtitleFiles(mediaLink, path, access).keys,
+        )
+    }
+
+    /** Cheap enough for all files of a device, so it doesn't read them. */
+    private suspend fun findRevision(
+        mediaLink: MediaLink,
+        version: String,
+        access: ContentAccess,
+    ): String {
+        if (mediaLink.descriptor != Descriptor.VIDEO) return ""
+        val markers = queries.fetchDetectedMarkers(mediaLink.id, version).map {
+            "${it.type.name} ${it.start.inWholeMilliseconds}-${it.end.inWholeMilliseconds}"
+        }
+        val subtitles = queries.fetchRelatedFiles(mediaLink, access).filter { it.descriptor == Descriptor.SUBTITLE }.map { it.id.value } +
+            queries.fetchDownloadedSubtitles(mediaLink.id).keys.map { it.id }
+        return (markers.sorted() + subtitles.sorted())
+            .joinToString()
+            .hashCode()
+            .toUInt()
+            .toString(16)
     }
 
     private fun chooseConversion(
@@ -266,12 +312,14 @@ class DownloadProvider(
         return withContext(IO) {
             mediaLinkIds.map { id ->
                 val link = links[id]
+                val version = link?.filePath?.let { runCatching { fs.getPath(it).fileVersion() }.getOrNull() }
                 DownloadCheck(
                     mediaLinkId = id,
                     // Nothing tells the rating or library of a file that is gone.
                     isAllowed = link != null || !access.isLimited,
-                    version = link?.filePath?.let { runCatching { fs.getPath(it).fileVersion() }.getOrNull() },
+                    version = version,
                     playbackState = positions[id].takeIf { link != null },
+                    extras = if (link == null || version == null) null else findRevision(link, version, access),
                 )
             }
         }

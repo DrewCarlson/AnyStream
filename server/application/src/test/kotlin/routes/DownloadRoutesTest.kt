@@ -33,6 +33,7 @@ import anystream.db.WatchedMediaDao
 import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
 import anystream.jobs.DownloadConversions
+import anystream.jobs.PreviewStore
 import anystream.json
 import anystream.models.AudioFormat
 import anystream.models.AudioTrack
@@ -42,6 +43,8 @@ import anystream.models.Descriptor
 import anystream.models.MediaKind
 import anystream.models.MediaLink
 import anystream.models.MediaLinkId
+import anystream.models.MediaMarker
+import anystream.models.MediaMarkerType
 import anystream.models.MetadataId
 import anystream.models.Permission
 import anystream.models.PlayableFormat
@@ -55,6 +58,7 @@ import anystream.models.VideoQuality
 import anystream.models.api.DownloadCheck
 import anystream.models.api.DownloadChecksRequest
 import anystream.models.api.DownloadConversion
+import anystream.models.api.DownloadExtras
 import anystream.models.api.DownloadInfo
 import anystream.models.api.DownloadInfoRequest
 import anystream.models.api.DownloadTracksRequest
@@ -78,6 +82,7 @@ import anystream.util.headerOrQuery
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.engine.spec.tempdir
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.string.shouldNotContain
 import io.kotest.matchers.string.shouldStartWith
 import io.ktor.client.HttpClient
@@ -149,7 +154,9 @@ class DownloadRoutesTest :
             val client: HttpClient,
             val user: UserId,
             val session: String,
+            val previews: PreviewStore,
         ) {
+            var markers = emptyList<MediaMarker>()
             var access = ContentAccess.All
             var path: String = file.path
             var limits = UserStreamLimits()
@@ -231,6 +238,8 @@ class DownloadRoutesTest :
                 coEvery { fetchMediaLink(any(), any()) } answers { mediaLink.takeUnless { test.access.isLimited } }
                 coEvery { fetchMediaLinksById(any(), any()) } answers { listOf(mediaLink).filterNot { test.access.isLimited } }
                 coEvery { fetchRelatedFiles(any(), any()) } returns listOf(subtitleLink)
+                coEvery { fetchDetectedMarkers(any(), any()) } answers { test.markers }
+                coEvery { fetchDownloadedSubtitles(any()) } returns emptyMap()
                 coEvery { fetchLimits(any(), any()) } answers { StreamLimits(user, test.limits) }
                 coEvery { fetchTrackPreferences(any()) } returns TrackPreferences()
                 coEvery { fetchTitleTracks(any(), any()) } returns TitleTracks()
@@ -275,6 +284,7 @@ class DownloadRoutesTest :
                 tempdir().toPath(),
                 fs,
             )
+            val previews = PreviewStore(tempdir().toPath())
             val server = embeddedServer(Netty, configure = { configureEngine("127.0.0.1", 0) }) {
                 install(TrafficMeter) { meter = ServerTrafficMeter() }
                 install(ContentNegotiation) { json(json) }
@@ -296,7 +306,9 @@ class DownloadRoutesTest :
                 val downloads = DownloadProvider(queries, service, probe, extractor, fs)
                 val nextDownloads = NextDownloadQueries(MetadataDao(db), MediaLinkDao(db), WatchedMediaDao(db))
                 routing {
-                    route("/api") { DownloadRoutes(downloads, conversions, nextDownloads, UserAccessDao(db), sessions).init(this) }
+                    route("/api") {
+                        DownloadRoutes(downloads, conversions, nextDownloads, UserAccessDao(db), sessions, previews).init(this)
+                    }
                 }
             }.start()
             try {
@@ -305,7 +317,7 @@ class DownloadRoutesTest :
                     .single()
                     .port
                 HttpClient(CIO) { install(ClientContentNegotiation) { json(json) } }.use { client ->
-                    test = TestServer(file, port, client, user, session)
+                    test = TestServer(file, port, client, user, session, previews)
                     test.block()
                 }
             } finally {
@@ -422,6 +434,39 @@ class DownloadRoutesTest :
                 requestInfo(order = "disc").status shouldBe HttpStatusCode.UnprocessableEntity
                 orders.size shouldBe 0
                 get("/api/downloads/link/file").status shouldBe HttpStatusCode.NotFound
+            }
+        }
+
+        test("a device learns what was found after its download") {
+            withServer {
+                val info = requestInfo().body<DownloadInfo>()
+                info.source.previewsUrl shouldBe null
+                check().extras shouldBe info.extras
+
+                markers = listOf(MediaMarker(MediaMarkerType.INTRO, 1.minutes, 2.minutes))
+                val marked = check().extras
+                marked shouldNotBe info.extras
+                previews.prepare(MediaLinkId("link")).writeText("pictures")
+                previews.finish(MediaLinkId("link"), info.version, isSuccessful = true)
+                check().extras shouldNotBe marked
+
+                val extras = get("/api/downloads/link/extras").body<DownloadExtras>()
+                extras.version shouldBe info.version
+                extras.revision shouldBe check().extras
+                extras.markers shouldBe markers
+                extras.subtitleTracks shouldBe info.source.subtitleTracks
+                extras.previewsUrl shouldBe "/api/image/previews/link"
+                requestInfo().body<DownloadInfo>().run { listOf(this.extras, source.previewsUrl) } shouldBe
+                    listOf(extras.revision, extras.previewsUrl)
+
+                access = ContentAccess(maxAge = 6)
+                get("/api/downloads/link/extras").status shouldBe HttpStatusCode.NotFound
+                access = ContentAccess.All
+                // The pictures are those of the old file.
+                file.writeText(CONTENT + CONTENT)
+                get("/api/downloads/link/extras").body<DownloadExtras>().previewsUrl shouldBe null
+                file.delete()
+                get("/api/downloads/link/extras").status shouldBe HttpStatusCode.NotFound
             }
         }
 

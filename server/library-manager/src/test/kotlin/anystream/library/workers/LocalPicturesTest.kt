@@ -136,7 +136,11 @@ class LocalPicturesTest :
             addFile("/movies/Alien/Alien.mkv", MetadataId("alien"))
             draw("/movies/Alien/poster.jpg")
             val movie = metadataDao.find(MetadataId("alien")).shouldNotBeNull()
-            val key = pictures.find(movie).single().image.remoteUrl.removePrefix(LOCAL_IMAGE_PREFIX)
+            val key = pictures
+                .find(movie)
+                .single()
+                .image.remoteUrl
+                .removePrefix(LOCAL_IMAGE_PREFIX)
             pictures.load(movie, key)?.mimeType shouldBe "image/jpeg"
             pictures.load(movie, "/movies/Alien/poster.jpg").shouldBeNull()
             pictures.load(movie, "").shouldBeNull()

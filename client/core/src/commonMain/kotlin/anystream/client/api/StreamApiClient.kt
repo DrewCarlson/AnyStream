@@ -254,12 +254,7 @@ class StreamApiClient(
             previewsUrl = previewsUrl?.let(core::absoluteUrl),
         )
 
-    /**
-     * The pictures for seeking, null when they can't be loaded, as playback works without them.
-     *
-     * @param url of a [PlaybackSource.previewsUrl].
-     */
-    suspend fun getPreviews(url: String): SeekPreviews? =
+    override suspend fun getPreviews(url: String): SeekPreviews? =
         try {
             val response = core.http.get(url)
             if (response.status.isSuccess()) {

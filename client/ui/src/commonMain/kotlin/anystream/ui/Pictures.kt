@@ -21,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import anystream.client.AnyStreamClient
 import anystream.client.PlatformCoreBindings
+import anystream.client.downloads.Downloads
 import anystream.models.api.Notification
 import anystream.ui.util.ChangedPictures
 import anystream.ui.util.PictureChecks
@@ -47,6 +48,7 @@ import kotlinx.coroutines.flow.filterIsInstance
 @Inject
 class Pictures(
     private val client: AnyStreamClient,
+    private val downloads: Downloads? = null,
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -62,7 +64,7 @@ class Pictures(
         return ImageLoader
             .Builder(context)
             .components {
-                add(client.asImageInterceptor())
+                add(client.asImageInterceptor(downloads))
                 add(KtorNetworkFetcherFactory(httpClient = { httpClient }, cacheStrategy = { cacheStrategy }))
             }.build()
     }

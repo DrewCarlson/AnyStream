@@ -28,6 +28,7 @@ import anystream.models.VideoQuality
 import anystream.models.api.DownloadCheck
 import anystream.models.api.DownloadChecksRequest
 import anystream.models.api.DownloadConversion
+import anystream.models.api.DownloadExtras
 import anystream.models.api.DownloadInfo
 import anystream.models.api.DownloadInfoRequest
 import anystream.models.api.DownloadTracksRequest
@@ -42,6 +43,7 @@ import io.ktor.client.request.post
 import io.ktor.client.request.prepareGet
 import io.ktor.client.request.put
 import io.ktor.client.request.setBody
+import io.ktor.client.statement.readRawBytes
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
@@ -112,6 +114,16 @@ class DownloadsApiClient(
     suspend fun getSubtitles(track: SubtitleTrack): SubtitleCues? {
         val response = core.http.get(checkNotNull(track.url))
         return if (response.status == HttpStatusCode.Accepted) null else response.bodyOrThrow()
+    }
+
+    /** What a player uses besides the file, as the server knows it now. */
+    suspend fun getExtras(mediaLinkId: MediaLinkId): DownloadExtras = core.http.get("/api/downloads/$mediaLinkId/extras").bodyOrThrow()
+
+    /** All pictures for seeking in one file. */
+    suspend fun getPreviews(url: String): ByteArray {
+        val response = core.http.get(url)
+        response.orThrow()
+        return response.readRawBytes()
     }
 
     /** Nothing happens when the server has another file by now, as its tracks can be others. */

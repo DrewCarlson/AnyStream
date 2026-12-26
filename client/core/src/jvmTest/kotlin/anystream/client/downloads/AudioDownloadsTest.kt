@@ -21,6 +21,8 @@ import anystream.client.AnyStreamClient
 import anystream.client.SessionManager
 import anystream.client.api.InMemoryDataStore
 import anystream.client.json
+import anystream.models.Lyrics
+import anystream.models.LyricsLine
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.PlaybackMethod
@@ -115,6 +117,9 @@ class AudioDownloadsTest :
             @Volatile
             var book: AudiobookResponse = anystream.client.downloads.book
 
+            @Volatile
+            var lyrics: Lyrics? = null
+
             /** Files that this device can't play. */
             val refused = ConcurrentHashMap.newKeySet<String>()
             val checks = ConcurrentHashMap<String, DownloadCheck>()
@@ -145,6 +150,14 @@ class AudioDownloadsTest :
                     path == "/api/downloads/check" -> {
                         val ids = json.decodeFromString<DownloadChecksRequest>(body).mediaLinkIds
                         json.encodeToString(ids.map { checks[it.value] ?: DownloadCheck(it, isAllowed = true, version = "1") })
+                    }
+
+                    path.startsWith("/api/image/") -> {
+                        "cover"
+                    }
+
+                    path.endsWith("/lyrics") -> {
+                        lyrics?.let { json.encodeToString(it) }
                     }
 
                     file in refused -> {
@@ -226,6 +239,24 @@ class AudioDownloadsTest :
             downloads.removeAudio(playlist.toAudioDownload().key)
             storedFiles().shouldBeEmpty()
             awaitAudio { it.isEmpty() }
+        }
+
+        audioTest("lyrics and the cover are stored, and count for the size") {
+            val cover = MetadataId("cover")
+            lyrics = Lyrics(listOf(LyricsLine("One", 1.seconds)))
+            album = album("a", "b").run { MusicAlbumResponse(album.copy(coverId = cover), tracks.map { it.copy(coverId = cover) }) }
+            downloads.startAudio(album.toAudioDownload())
+            complete()
+            val size = 2_000_000L + 2 * json.encodeToString(lyrics).length + "cover".length
+            awaitAudio { it.single().size == size }
+            isOnline = false
+            downloads.findLyrics(MediaLinkId("a")) shouldBe lyrics
+            downloads.findLyrics(MediaLinkId("c")).shouldBeNull()
+            downloads.findArtworkUrl("poster", cover) shouldBe "file:///user/.artwork/cover-poster"
+
+            downloads.removeAudio(album.toAudioDownload().key)
+            files.list("user/.artwork").shouldBeEmpty()
+            downloads.findLyrics(MediaLinkId("a")).shouldBeNull()
         }
 
         audioTest("one file that doesn't work stops nothing, and is tried again") {

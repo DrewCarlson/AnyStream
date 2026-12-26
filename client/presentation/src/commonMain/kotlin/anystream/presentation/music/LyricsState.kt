@@ -47,19 +47,23 @@ val LyricsState.message: String?
         is LyricsState.Loaded -> "This track has no lyrics.".takeIf { lyrics.lines.isEmpty() }
     }
 
+/** @param findStored those on this device, null when there are none. */
 @Composable
 fun rememberLyrics(
     music: MusicApiClient,
     mediaLinkId: MediaLinkId,
+    findStored: suspend (MediaLinkId) -> Lyrics? = { null },
 ): LyricsState =
     key(mediaLinkId) {
         val state by produceState<LyricsState>(LyricsState.Loading) {
+            val stored = findStored(mediaLinkId)
             value = try {
-                LyricsState.Loaded(music.getLyrics(mediaLinkId))
+                // They can have been added later.
+                LyricsState.Loaded(stored?.takeIf { it.lines.isNotEmpty() } ?: music.getLyrics(mediaLinkId))
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Throwable) {
-                LyricsState.Failed
+                stored?.let(LyricsState::Loaded) ?: LyricsState.Failed
             }
         }
         state

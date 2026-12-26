@@ -207,7 +207,10 @@ class HomeScreenTest {
     @Test
     fun theTitleAtTheTopHasItsMenuAndLeavesAtOnce() =
         runTest {
-            val states = mapOf(MetadataId("movie") to UserMediaState(progress = .76f), MetadataId("other") to UserMediaState(progress = .76f))
+            val states = mapOf(
+                MetadataId("movie") to UserMediaState(progress = .76f),
+                MetadataId("other") to UserMediaState(progress = .76f),
+            )
             openHome(currentlyWatching = watching("Movie", "Other"), userStates = states)
             root.all(".as-home-hero-actions [aria-haspopup=menu]").single().click()
             waitUntil { root.all("[role=menuitem]").isNotEmpty() }

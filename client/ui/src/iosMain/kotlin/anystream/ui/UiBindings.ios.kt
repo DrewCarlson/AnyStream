@@ -70,7 +70,10 @@ object UiBindings {
 
     @SingleIn(AppScope::class)
     @Provides
-    fun provideTransfers(client: AnyStreamClient): UrlSessionTransfers = UrlSessionTransfers(client, "$downloadDirectory/media")
+    fun provideTransfers(
+        client: AnyStreamClient,
+        mobileData: MobileData?,
+    ): UrlSessionTransfers = UrlSessionTransfers(client, "$downloadDirectory/media", mobileData)
 
     @SingleIn(AppScope::class)
     @Provides

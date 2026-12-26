@@ -151,7 +151,11 @@ class MusicCatalogTest :
         }
 
         test("only a picture of the same artist can be chosen") {
-            catalog.findArtistPictures(ARTIST_ID, "artist").single().credit?.startsWith("Bob") shouldBe true
+            catalog
+                .findArtistPictures(ARTIST_ID, "artist")
+                .single()
+                .credit
+                ?.startsWith("Bob") shouldBe true
             catalog.findArtistPictures(ARTIST_ID, "Somebody else") shouldBe emptyList()
         }
 

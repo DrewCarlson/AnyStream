@@ -221,7 +221,7 @@ private fun NowPlaying(
             if (showsLyrics) {
                 val progress by player.progress.collectAsState()
                 LyricsView(
-                    state = rememberLyrics(LocalAppGraph.current.client.music, track.mediaLinkId),
+                    state = rememberLyrics(LocalAppGraph.current.client.music, track.mediaLinkId, player::findStoredLyrics),
                     progress = { progress.position },
                     onSeek = player::seekTo,
                     modifier = Modifier.listWidth().height(if (isShortWindow) 180.dp else 360.dp),

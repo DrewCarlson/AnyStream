@@ -22,8 +22,10 @@ import platform.Foundation.NSTemporaryDirectory
 import platform.Foundation.NSUUID
 import kotlin.test.AfterTest
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class UrlSessionTransfersTest {
     private val name = "downloads-${NSUUID().UUIDString}"
@@ -71,6 +73,11 @@ class UrlSessionTransfersTest {
         assertEquals("second ä", files.read("user/link/record.json"))
         assertEquals(setOf("link", "progress.json"), files.list("user").toSet())
         assertNull(files.read("user/progress.json/record.json"))
+        val picture = byteArrayOf(-1, 0, 1)
+        files.write("user/link/previews.bif", picture)
+        assertContentEquals(picture, files.readBytes("user/link/previews.bif"))
+        assertNull(files.readBytes("user/link/other"))
+        assertTrue(files.urlOf("user/a b").run { startsWith("file:///") && endsWith("/user/a%20b") })
         files.delete("user/link")
         assertEquals(listOf("progress.json"), files.list("user"))
         files.delete("user/link")

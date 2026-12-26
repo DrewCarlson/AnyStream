@@ -29,6 +29,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import java.io.File
 import java.io.FileNotFoundException
+import java.net.URI
 import kotlin.time.Duration.Companion.seconds
 
 private const val COVER_WIDTH = 320
@@ -49,12 +50,18 @@ class AudioCovers : ContentProvider() {
     ): ParcelFileDescriptor {
         val id = uri.lastPathSegment?.takeIf { mode == "r" && ID.matches(it) } ?: throw FileNotFoundException()
         val context = checkNotNull(context)
-        val client = (context.applicationContext as AppGraphOwner).appGraph.client
+        val appGraph = (context.applicationContext as AppGraphOwner).appGraph
+        val client = appGraph.client
         val userId = client.user
             .authedUser()
             ?.id
             ?.value
             ?.takeIf(ID::matches) ?: throw FileNotFoundException()
+        appGraph.downloads
+            ?.findArtworkUrl("poster", MetadataId(id))
+            ?.let { File(URI(it)) }
+            ?.takeIf(File::exists)
+            ?.let { return ParcelFileDescriptor.open(it, ParcelFileDescriptor.MODE_READ_ONLY) }
         val covers = File(context.cacheDir, "audio-covers")
         val file = File(File(covers, userId), id)
         if (!file.exists()) {

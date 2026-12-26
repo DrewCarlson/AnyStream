@@ -92,7 +92,7 @@ val DownloadItem.percent: Int get() = (progress * 100).toInt()
 
 val DownloadItem.statusText: String
     get() {
-        val size = formatBytes(record.info.size)
+        val size = formatBytes(if (status == DownloadStatus.Complete) this.size else record.info.size)
         return when (val status = status) {
             DownloadStatus.Complete -> if (record.isOutdated) "$size · Newer version available" else size
 

@@ -19,9 +19,12 @@ package anystream.ui.downloads
 
 import androidx.media3.exoplayer.scheduler.Requirements
 import anystream.client.downloads.DownloadStatus.Waiting
+import java.io.File
+import java.net.URI
 import java.nio.file.Files
 import kotlin.test.AfterTest
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
@@ -41,8 +44,13 @@ class StoredDownloadFilesTest {
         files.write("user/link/record.json", "a long text")
         files.write("user/link/record.json", "short")
         files.write("user/progress.json", "")
+        val picture = byteArrayOf(-1, 0, 1)
+        files.write("user/link/previews.bif", picture)
+        assertContentEquals(picture, files.readBytes("user/link/previews.bif"))
+        assertNull(files.readBytes("user/link/other"))
+        assertEquals(directory.resolve("user/a b"), File(URI(files.urlOf("user/a b"))))
         assertEquals("short", files.read("user/link/record.json"))
-        assertEquals(listOf("record.json"), files.list("user/link"))
+        assertEquals(setOf("record.json", "previews.bif"), files.list("user/link").toSet())
         files.delete("user/link")
         assertEquals(listOf("progress.json"), files.list("user"))
         files.delete("user/link")

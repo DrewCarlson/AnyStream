@@ -66,7 +66,7 @@ class MusicSettingsTest :
             }
         }
 
-        test("lyrics are loaded, or tell why there are none") {
+        test("lyrics are loaded from this device or the server, or tell why there are none") {
             val server = FakeServer()
             val lyrics = Lyrics(listOf(LyricsLine("One", 1.seconds)))
             server.bodies["/api/music/tracks/known/lyrics"] = { json.encodeToString(lyrics) }
@@ -81,5 +81,8 @@ class MusicSettingsTest :
                 models.awaitModel<LyricsState.Loaded>().message shouldBe "This track has no lyrics."
             }
             present({ rememberLyrics(music, MediaLinkId("broken")) }) { models -> models.awaitModel<LyricsState.Failed>() }
+            present({ rememberLyrics(music, MediaLinkId("broken")) { lyrics } }) { models ->
+                models.awaitModel<LyricsState.Loaded>().lyrics shouldBe lyrics
+            }
         }
     })

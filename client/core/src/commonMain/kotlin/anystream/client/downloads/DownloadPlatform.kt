@@ -30,11 +30,23 @@ interface DownloadFiles {
     /** Null when there is none. */
     fun read(path: String): String?
 
+    /** Null when there is none. */
+    fun readBytes(path: String): ByteArray?
+
     /** Replaces the file as a whole, creating its directories. */
     fun write(
         path: String,
         text: String,
+    ) = write(path, text.encodeToByteArray())
+
+    /** Like for text. */
+    fun write(
+        path: String,
+        bytes: ByteArray,
     )
+
+    /** For everything that loads pictures, starts with `file://`. */
+    fun urlOf(path: String): String
 
     /** With everything that it contains. */
     fun delete(path: String)
@@ -62,6 +74,9 @@ interface DownloadTransfers {
     fun start(key: DownloadKey)
 
     fun remove(key: DownloadKey)
+
+    /** Whether the user allows more than small requests with the current connection. */
+    fun canLoadPictures(): Boolean = true
 
     /** In bytes, what the system needs for itself is not included. */
     fun freeSpace(): Long

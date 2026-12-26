@@ -262,7 +262,14 @@ class ProfilesSectionTest {
         check {
             press("Edit User")
             waitUntil { root.all("dialog").isNotEmpty() }
-            assertContains(root.all("dialog").single().textContent.orEmpty(), "You need it to switch back")
+            assertContains(
+                root
+                    .all("dialog")
+                    .single()
+                    .textContent
+                    .orEmpty(),
+                "You need it to switch back",
+            )
             assertFalse(root.all("dialog button").any { it.textContent == "Remove PIN" })
         }
 

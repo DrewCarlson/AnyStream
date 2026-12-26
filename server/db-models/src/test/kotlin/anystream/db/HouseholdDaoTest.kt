@@ -113,7 +113,11 @@ class HouseholdDaoTest :
             dao.removePin(friend.id, isManager = false) shouldBe true
 
             userDao.deleteUser(owner.id) shouldBe DeleteUserResult.DELETED
-            userDao.fetchUser(friend.id).shouldNotBeNull().joinedHouseholdId.shouldBeNull()
+            userDao
+                .fetchUser(friend.id)
+                .shouldNotBeNull()
+                .joinedHouseholdId
+                .shouldBeNull()
         }
 
         test("the limits for streaming are those of the user who manages the profile") {

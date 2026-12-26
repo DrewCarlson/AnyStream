@@ -21,6 +21,7 @@ import androidx.compose.runtime.Stable
 import anystream.client.AnyStreamClient
 import anystream.client.downloads.AudioDownloadItem
 import anystream.client.downloads.Downloads
+import anystream.models.Lyrics
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.api.AudiobookResponse
@@ -321,6 +322,9 @@ class MusicPlayer(
         prepareNext()
     }
 
+    /** Null when the track isn't on this device. */
+    suspend fun findStoredLyrics(mediaLinkId: MediaLinkId): Lyrics? = downloads?.findLyrics(mediaLinkId)
+
     private fun show(queue: MusicQueue) {
         _state.update { it?.copy(queue = queue) }
         val isBook = _state.value?.book != null
@@ -329,7 +333,9 @@ class MusicPlayer(
             PlayerHandle.NowPlaying(
                 title = track.title,
                 subtitle = track.artist,
-                artworkUrl = track.coverId?.let { client.images.buildImageUrl("poster", it, ARTWORK_WIDTH) },
+                artworkUrl = track.coverId?.let {
+                    downloads?.findArtworkUrl("poster", it) ?: client.images.buildImageUrl("poster", it, ARTWORK_WIDTH)
+                },
                 onPrevious = if (isBook) ({ skip(-AUDIOBOOK_SKIP) }) else ::previous,
                 onNext = when {
                     isBook -> ({ skip(AUDIOBOOK_SKIP) })

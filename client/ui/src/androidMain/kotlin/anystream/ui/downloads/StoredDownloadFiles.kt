@@ -38,20 +38,29 @@ internal class StoredDownloadFiles(
             null
         }
 
+    override fun readBytes(path: String): ByteArray? =
+        try {
+            directory.resolve(path).readBytes()
+        } catch (_: IOException) {
+            null
+        }
+
     override fun write(
         path: String,
-        text: String,
+        bytes: ByteArray,
     ) {
         val file = directory.resolve(path)
         file.parentFile?.mkdirs()
         // The app can end at any moment.
         val temporary = file.resolveSibling("${file.name}.tmp")
         temporary.outputStream().use {
-            it.write(text.encodeToByteArray())
+            it.write(bytes)
             it.fd.sync()
         }
         if (!temporary.renameTo(file)) throw IOException("Failed to write $path")
     }
+
+    override fun urlOf(path: String): String = "file://${directory.resolve(path).toURI().rawPath}"
 
     override fun delete(path: String) {
         directory.resolve(path).deleteRecursively()

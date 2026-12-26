@@ -20,8 +20,11 @@ package anystream.models.api
 import anystream.models.ClientCapabilities
 import anystream.models.Episode
 import anystream.models.MediaLinkId
+import anystream.models.MediaMarker
+import anystream.models.MediaMarkersSerializer
 import anystream.models.PlaybackSource
 import anystream.models.PlaybackState
+import anystream.models.SubtitleTrack
 import anystream.models.TrackChoice
 import anystream.models.TvShow
 import anystream.models.UserId
@@ -74,10 +77,26 @@ data class DownloadInfo(
     val convertedFrom: String? = null,
     /** Null when the original is downloaded. */
     val conversion: DownloadConversion? = null,
+    /** The [DownloadExtras.revision] of what is in [source], null for older servers. */
+    val extras: String? = null,
 ) {
     /** Of the original, which tells whether the download is outdated. */
     val originalVersion: String get() = convertedFrom ?: version
 }
+
+/** What a player uses besides the file, as the server can still find or create it after the download. */
+@Serializable
+data class DownloadExtras(
+    /** See [DownloadInfo.originalVersion]. */
+    val version: String,
+    /** Changes with the rest, see [DownloadCheck.extras]. */
+    val revision: String,
+    @Serializable(with = MediaMarkersSerializer::class)
+    val markers: List<MediaMarker> = emptyList(),
+    val subtitleTracks: List<SubtitleTrack> = emptyList(),
+    /** See [PlaybackSource.previewsUrl]. */
+    val previewsUrl: String? = null,
+)
 
 /** A file that the server converts for one download, and deletes afterwards. */
 @Serializable
@@ -140,6 +159,8 @@ data class DownloadCheck(
     val version: String? = null,
     /** Null when it wasn't started, or was watched to the end. */
     val playbackState: PlaybackState? = null,
+    /** The [DownloadExtras.revision] at the moment. Null without a [version], and for older servers. */
+    val extras: String? = null,
 )
 
 /**

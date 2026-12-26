@@ -17,8 +17,9 @@ Android implements it with the `DownloadManager` of Media3 in `MediaTransfers`, 
 | `DELETE /api/downloads/{id}/orders/{order}` | The device has the file or doesn't want it anymore |
 | `GET /api/downloads/shows/{id}?user=&count=` | The next files of a show that weren't watched, for [kept episodes](#kept-episodes) |
 | `GET /api/downloads/{id}/subtitles/{trackId}` | The cues, `202` while they are still extracted |
+| `GET /api/downloads/{id}/extras` | Markers, subtitles and pictures for seeking as the server has them now, for a file that the device has already |
 | `PUT /api/downloads/{id}/tracks` | The audio and subtitles that were chosen in a download, for other files of the title |
-| `POST /api/downloads/check` | Whether files are still allowed and the same, with the latest positions |
+| `POST /api/downloads/check` | Whether files are still allowed and the same, with the latest positions and the revision of the extras |
 | `POST /api/stream/progress` | What was played without the server |
 
 Unlike the addresses of a stream, these need the header of a session. A download lasts longer than a session of the
@@ -33,6 +34,23 @@ player, so its access is checked for every request, and again while a file is se
 - Requests contain the id of the user they are meant for. The server answers `409` when the session belongs to someone
   else, as another user can sign in while a request is prepared.
 - `{user}/settings.json` has the quality of new downloads and the shows whose episodes are kept.
+
+## Extras
+
+Everything that a player uses besides the file is stored as well, so that playback without the server is the same: chapters
+and skippable parts, subtitles, the pictures for seeking (`previews.bif`, the one file of `/api/image/previews/{id}`), lyrics,
+and the files before and after an episode. Artwork is in `{user}/.artwork/{id}-{type}`, as all episodes of a show and all
+tracks of an album use the same.
+
+- `record.json` is the manifest. Its `extras` list the stored files and pictures with their size, which counts for the size
+  that the user sees. They are deleted with the download, a picture with the last download that uses it.
+- Each file is added to the record once it is there, so only what is missing is loaded later. `version` is set when nothing
+  is, and has to be increased when the app stores something new. Records of earlier versions of the app have 0.
+- At most two requests run at the same time. A failure never affects the download, and is tried again with the next sync.
+- Pictures only use mobile data when downloads may, and leave the reserved space free.
+- The server often finds markers and creates pictures days later. `POST /check` has a revision of them, and
+  `Downloads.sync` asks for `/extras` when it is another one.
+- `Pictures` shows a stored picture when neither the server nor the image cache has it after a second.
 
 ## Converted files
 

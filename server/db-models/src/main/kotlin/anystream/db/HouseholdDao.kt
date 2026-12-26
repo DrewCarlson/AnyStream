@@ -111,15 +111,25 @@ class HouseholdDao(
             val owner = tx.fetchUser(ownerId)
             val current = tx.fetchUser(account.id)
             when {
-                owner == null || owner.householdId != null || owner.joinedHouseholdId != null -> AddAccountResult.NOT_FOUND
+                owner == null || owner.householdId != null || owner.joinedHouseholdId != null -> {
+                    AddAccountResult.NOT_FOUND
+                }
 
-                current == null || current.disabled == true || current.loginVersion != account.loginVersion -> AddAccountResult.NOT_FOUND
+                current == null || current.disabled == true || current.loginVersion != account.loginVersion -> {
+                    AddAccountResult.NOT_FOUND
+                }
 
-                current.id == ownerId || current.householdId != null || current.joinedHouseholdId != null -> AddAccountResult.IN_HOUSEHOLD
+                current.id == ownerId || current.householdId != null || current.joinedHouseholdId != null -> {
+                    AddAccountResult.IN_HOUSEHOLD
+                }
 
-                tx.fetchCountAsync(USER, isMember(current.id)) > 1 -> AddAccountResult.HAS_PROFILES
+                tx.fetchCountAsync(USER, isMember(current.id)) > 1 -> {
+                    AddAccountResult.HAS_PROFILES
+                }
 
-                tx.fetchCountAsync(USER, isMember(ownerId)) > MANAGED_PROFILES_MAX -> AddAccountResult.TOO_MANY_PROFILES
+                tx.fetchCountAsync(USER, isMember(ownerId)) > MANAGED_PROFILES_MAX -> {
+                    AddAccountResult.TOO_MANY_PROFILES
+                }
 
                 else -> {
                     if (ownerPinHash != null) tx.setMissingPin(ownerId, ownerPinHash)

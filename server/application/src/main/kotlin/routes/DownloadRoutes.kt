@@ -23,6 +23,7 @@ import anystream.db.DownloadConversionOrder
 import anystream.db.UserAccessDao
 import anystream.di.ServerScope
 import anystream.jobs.DownloadConversions
+import anystream.jobs.PreviewStore
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.Permission
@@ -68,12 +69,14 @@ import io.ktor.server.routing.post
 import io.ktor.server.routing.put
 import io.ktor.server.routing.route
 import io.ktor.server.sessions.sessionId
+import kotlinx.coroutines.Dispatchers.IO
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.drewcarlson.ktor.permissions.withAnyPermission
 import kotlin.time.Duration.Companion.seconds
 
@@ -81,6 +84,9 @@ private val ACCESS_CHECK_INTERVAL = 10.seconds
 
 private const val CONVERTED_VERSION = "converted-"
 private const val MAX_ORDER_ID_LENGTH = 100
+
+/** Of the extras when there are pictures for seeking. */
+private const val PREVIEWS_REVISION = "-previews"
 
 /**
  * Files for devices that play them without a connection. A download can take days, so every request is
@@ -98,6 +104,7 @@ class DownloadRoutes(
     private val nextDownloads: NextDownloadQueries,
     private val accessDao: UserAccessDao,
     private val sessionStorage: SqlSessionStorage,
+    private val previewStore: PreviewStore,
 ) : RoutingController {
     override fun init(parent: Route) {
         parent.route("/downloads") {
@@ -109,6 +116,7 @@ class DownloadRoutes(
                     route("/{mediaLinkId}") {
                         post { getInfo() }
                         get("/file") { getFile() }
+                        get("/extras") { getExtras() }
                         put("/tracks") { rememberTracks() }
                         get("/subtitles/{trackId}") { getSubtitles() }
                         route("/orders/{orderId}") {
@@ -128,8 +136,31 @@ class DownloadRoutes(
             ?.takeIf { it.mediaLinkIds.size <= MAX_DOWNLOAD_ITEMS }
             ?: return call.respond(UnprocessableEntity)
         if (request.userId != session.userId) return call.respond(Conflict)
-        call.respond(downloads.check(session.userId, session.permissions, request.mediaLinkIds))
+        val checks = downloads.check(session.userId, session.permissions, request.mediaLinkIds)
+        val answer = withContext(IO) {
+            checks.map { check ->
+                val hasPreviews = check.version?.let { previewStore.hasPreviews(check.mediaLinkId, it) } == true
+                if (hasPreviews) check.copy(extras = "${check.extras}$PREVIEWS_REVISION") else check
+            }
+        }
+        call.respond(answer)
     }
+
+    /** What the server has found or created since the file was downloaded. */
+    private suspend fun RoutingContext.getExtras() {
+        val session = checkNotNull(call.principal<UserSession>())
+        val extras = downloads
+            .findExtras(mediaLinkId(), session.userId, session.permissions)
+            ?.run { copy(subtitleTracks = subtitleTracks.withUrls(mediaLinkId())) }
+            ?: return call.respond(NotFound)
+        val previewsUrl = findPreviewsUrl(mediaLinkId(), extras.version) ?: return call.respond(extras)
+        call.respond(extras.copy(revision = "${extras.revision}$PREVIEWS_REVISION", previewsUrl = previewsUrl))
+    }
+
+    private suspend fun findPreviewsUrl(
+        mediaLinkId: MediaLinkId,
+        version: String,
+    ): String? = withContext(IO) { "/api/image/previews/$mediaLinkId".takeIf { previewStore.hasPreviews(mediaLinkId, version) } }
 
     private suspend fun RoutingContext.getInfo() {
         val session = checkNotNull(call.principal<UserSession>())
@@ -151,7 +182,7 @@ class DownloadRoutes(
     }
 
     /** All that differs from the original is what was converted, the times and the order of the tracks are the same. */
-    private fun DownloadableFile.toConvertedInfo(
+    private suspend fun DownloadableFile.toConvertedInfo(
         mediaLinkId: MediaLinkId,
         order: DownloadConversionOrder,
         estimatedSize: Long,
@@ -172,8 +203,9 @@ class DownloadRoutes(
         )
     }
 
-    private fun DownloadableFile.toInfo(mediaLinkId: MediaLinkId): DownloadInfo {
+    private suspend fun DownloadableFile.toInfo(mediaLinkId: MediaLinkId): DownloadInfo {
         val url = "/api/downloads/$mediaLinkId"
+        val previewsUrl = findPreviewsUrl(mediaLinkId, file.version)
         return DownloadInfo(
             version = file.version,
             size = size,
@@ -187,14 +219,20 @@ class DownloadRoutes(
                 hasAudio = info.audio != null,
                 audioTrack = info.audio?.position,
                 audioTracks = info.audioTracks,
-                subtitleTracks = subtitles.map { track ->
-                    if (track.isImage) track else track.copy(url = "$url/subtitles/${track.id.encodeURLPathPart()}")
-                },
+                subtitleTracks = subtitles.withUrls(mediaLinkId),
                 subtitleTrack = subtitle,
+                previewsUrl = previewsUrl,
                 markers = markers,
             ),
+            extras = if (previewsUrl == null) extras else "$extras$PREVIEWS_REVISION",
         )
     }
+
+    /** The cues are loaded from here, as those of a stream need its token. */
+    private fun List<SubtitleTrack>.withUrls(mediaLinkId: MediaLinkId) =
+        map { track ->
+            if (track.isImage) track else track.copy(url = "/api/downloads/$mediaLinkId/subtitles/${track.id.encodeURLPathPart()}")
+        }
 
     private suspend fun RoutingContext.getFile() {
         val session = checkNotNull(call.principal<UserSession>())

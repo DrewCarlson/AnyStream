@@ -150,6 +150,7 @@ private class FakeDownloadPlatform :
         mapOf(
             "user/link/record.json" to json.encodeToString(record),
             "user/link/subtitles-0.json" to json.encodeToString(SubtitleCues(listOf(SubtitleCue(ZERO, 1.hours, "text")))),
+            "user/link/previews.bif" to "",
         ),
     )
 
@@ -157,12 +158,16 @@ private class FakeDownloadPlatform :
 
     override fun read(path: String) = content[path]
 
+    override fun readBytes(path: String) = if (path.endsWith("previews.bif")) createBif("local") else content[path]?.encodeToByteArray()
+
     override fun write(
         path: String,
-        text: String,
+        bytes: ByteArray,
     ) {
-        content[path] = text
+        content[path] = bytes.decodeToString()
     }
+
+    override fun urlOf(path: String) = "file:///$path"
 
     override fun delete(path: String) = Unit
 
@@ -461,6 +466,12 @@ class BasePlayerHandleTest :
         test("a download is played without a session, and converted by the server when that isn't possible") {
             withPlayer(isDownloaded = true) {
                 requests.tryReceive().isSuccess shouldBe false
+                player.start()
+                player.previewsFlow
+                    .filterNotNull()
+                    .first()
+                    .frameAt(ZERO)
+                    ?.decodeToString() shouldBe "local"
                 player.seekToPercent(.5f)
                 player.failWith(isUnplayable = true)
                 requests.receive().failedMethod shouldBe PlaybackMethod.DIRECT

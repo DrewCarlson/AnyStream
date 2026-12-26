@@ -448,7 +448,12 @@ class HomeScreenPresenterTest :
             val albums = listOf("album 1", "album 2").map { MusicAlbum(MetadataId(it), it, MetadataId("artist"), "Artist") }
             val addedAt = Instant.fromEpochSeconds(1)
             val audiobooks = listOf(
-                Audiobook(MetadataId("heard"), "heard", addedAt = addedAt, progress = AudiobookProgress(1.minutes, addedAt, isFinished = true)),
+                Audiobook(
+                    MetadataId("heard"),
+                    "heard",
+                    addedAt = addedAt,
+                    progress = AudiobookProgress(1.minutes, addedAt, isFinished = true),
+                ),
             )
             val libraries = listOf(
                 Library(LibraryId("tv"), MediaKind.TV, "Shows"),

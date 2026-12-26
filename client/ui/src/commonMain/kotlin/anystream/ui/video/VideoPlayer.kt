@@ -158,7 +158,12 @@ private fun VideoPlayerContent(
         PlayerViewModel(
             playerHandle = appGraph.playerHandle(),
             loadMedia = { client.loadPlayedMedia(it, model.playlistId, model.downloads) },
-            findArtworkUrl = { images.url("poster", it.rootMetadataId ?: it.mediaId, ARTWORK_WIDTH) },
+            findArtworkUrl = {
+                val id = it.rootMetadataId ?: it.mediaId
+                // Another device can't open a picture that is stored here.
+                val downloads = model.downloads.takeUnless { castStatus.isConnected }
+                downloads?.findArtworkUrl("poster", id) ?: images.url("poster", id, ARTWORK_WIDTH)
+            },
             findContinueWatching = { client.library.findContinueWatching(it?.mediaId) },
             // The user can change a playlist meanwhile.
             reloadEpisodes = model.playlistId?.let { playlistId ->
