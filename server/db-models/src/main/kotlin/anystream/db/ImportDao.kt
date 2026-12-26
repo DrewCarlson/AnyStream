@@ -142,8 +142,9 @@ class ImportDao(
             val new = changes.filter { (id, watchedAt) -> current[id].let { it == null || it < watchedAt } }
             if (!isPreview) {
                 if (new.isNotEmpty()) {
-                    insertInto(WATCHED_MEDIA, WATCHED_MEDIA.USER_ID, WATCHED_MEDIA.METADATA_ID, WATCHED_MEDIA.WATCHED_AT)
-                        .apply { new.forEach { (id, watchedAt) -> values(userId, id, watchedAt) } }
+                    val insert = insertInto(WATCHED_MEDIA, WATCHED_MEDIA.USER_ID, WATCHED_MEDIA.METADATA_ID, WATCHED_MEDIA.WATCHED_AT)
+                    new.entries
+                        .fold(insert) { step, (id, watchedAt) -> step.values(userId, id, watchedAt) }
                         .onConflict(WATCHED_MEDIA.USER_ID, WATCHED_MEDIA.METADATA_ID)
                         .doUpdate()
                         .set(WATCHED_MEDIA.WATCHED_AT, excluded(WATCHED_MEDIA.WATCHED_AT))
@@ -293,8 +294,10 @@ class ImportDao(
             val new = changes.keys - current
             if (!isPreview) {
                 if (new.isNotEmpty()) {
-                    insertInto(USER_RATING, USER_RATING.USER_ID, USER_RATING.METADATA_ID, USER_RATING.RATING, USER_RATING.RATED_AT)
-                        .apply { new.forEach { id -> values(userId, id, ratings.getValue(id), UNKNOWN_IMPORT_TIME) } }
+                    val insert =
+                        insertInto(USER_RATING, USER_RATING.USER_ID, USER_RATING.METADATA_ID, USER_RATING.RATING, USER_RATING.RATED_AT)
+                    new
+                        .fold(insert) { step, id -> step.values(userId, id, ratings.getValue(id), UNKNOWN_IMPORT_TIME) }
                         .awaitFirstOrNull()
                 }
                 remember(userId, serverId, RATING, changes)
@@ -362,14 +365,16 @@ class ImportDao(
         changes: Map<MetadataId, Instant>,
     ) {
         if (changes.isEmpty()) return
-        insertInto(
+        val insert = insertInto(
             IMPORTED_STATE,
             IMPORTED_STATE.USER_ID,
             IMPORTED_STATE.SERVER_ID,
             IMPORTED_STATE.KIND,
             IMPORTED_STATE.METADATA_ID,
             IMPORTED_STATE.CHANGED_AT,
-        ).apply { changes.forEach { (id, changedAt) -> values(userId, serverId, kind, id, changedAt) } }
+        )
+        changes.entries
+            .fold(insert) { step, (id, changedAt) -> step.values(userId, serverId, kind, id, changedAt) }
             .onConflict(IMPORTED_STATE.USER_ID, IMPORTED_STATE.SERVER_ID, IMPORTED_STATE.KIND, IMPORTED_STATE.METADATA_ID)
             .doUpdate()
             .set(IMPORTED_STATE.CHANGED_AT, excluded(IMPORTED_STATE.CHANGED_AT))

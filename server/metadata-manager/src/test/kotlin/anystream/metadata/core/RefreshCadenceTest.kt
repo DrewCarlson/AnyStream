@@ -22,7 +22,7 @@ import anystream.models.MediaKind
 import anystream.models.MediaType
 import anystream.models.RemoteId
 import io.kotest.core.spec.style.FunSpec
-import io.kotest.matchers.longs.shouldBeBetween
+import io.kotest.matchers.comparables.shouldBeBetween
 import io.kotest.matchers.shouldBe
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days

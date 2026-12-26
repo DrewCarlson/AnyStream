@@ -224,7 +224,7 @@ class OperationsIntegrationTest :
                     runTask()
                     health().run {
                         status shouldBe HealthStatus.ERROR
-                        message.orEmpty() shouldContain "$folder"
+                        message shouldContain "$folder"
                     }
                 } finally {
                     folder.setPosixFilePermissions(permissions)

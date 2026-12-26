@@ -36,6 +36,7 @@ import anystream.service.stream.prepared.Conversion
 import anystream.service.stream.prepared.PreparedVersionEncoder
 import anystream.service.stream.prepared.PreparedVersionException
 import anystream.service.stream.prepared.PreparedVersionFiles
+import anystream.util.ignoreFailure
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CancellationException
@@ -189,7 +190,7 @@ class DownloadConversions(
     }
 
     suspend fun run() {
-        runCatching { files.deleteWork() }
+        ignoreFailure { files.deleteWork() }
         coroutineScope {
             launch { scanner.removedLinks.collect { cleanUps.trySend(Unit) } }
             launch {
@@ -270,7 +271,7 @@ class DownloadConversions(
         } catch (e: IOException) {
             logger.warn("Failed to convert {}, trying again later: {}", file, e.message)
         } finally {
-            runCatching { files.deleteWork() }
+            ignoreFailure { files.deleteWork() }
         }
     }
 

@@ -46,6 +46,7 @@ import io.ktor.server.websocket.webSocket
 import io.ktor.websocket.send
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.channels.ClosedReceiveChannelException
+import kotlinx.coroutines.channels.consumeEach
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -143,14 +144,11 @@ internal suspend fun DefaultWebSocketServerSession.serveNotifications(
         }
 
         try {
-            for (frame in incoming) {
-                // No client-side requests today; the connection is
-                // receive-only after the auth token. Drop incoming
-                // frames silently so a future client revision can
-                // round-trip without breaking compatibility.
-                @Suppress("UNUSED_VARIABLE")
-                val ignored = frame
-            }
+            // No client-side requests today; the connection is
+            // receive-only after the auth token. Drop incoming
+            // frames silently so a future client revision can
+            // round-trip without breaking compatibility.
+            incoming.consumeEach {}
         } catch (_: ClosedReceiveChannelException) {
             // peer closed; cancel pumps in finally
         } finally {

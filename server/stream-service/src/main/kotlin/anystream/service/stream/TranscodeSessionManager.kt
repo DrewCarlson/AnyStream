@@ -25,6 +25,7 @@ import anystream.service.stream.encoding.EfficientEncoder
 import anystream.service.stream.encoding.hardware.STALLED_PROBLEM
 import anystream.service.stream.encoding.hardware.STALLED_START_PROBLEM
 import anystream.util.ObjectId
+import anystream.util.ignoreFailure
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CancellationException
@@ -32,7 +33,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers.IO
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
@@ -290,7 +290,7 @@ class TranscodeSessionManager(
             outputDir
                 .listDirectoryEntries()
                 .filter { it !in usedDirs }
-                .forEach { file -> runCatching { file.deleteRecursively() } }
+                .forEach { file -> ignoreFailure { file.deleteRecursively() } }
             usedDirs.add(sessionDir)
             sessionDir.createDirectories()
         }
@@ -450,7 +450,7 @@ class TranscodeSessionManager(
         return segment in lastTranscodedSegment + 1..lastTranscodedSegment + MAX_SEGMENT_WAIT
     }
 
-    @OptIn(DelicateCoroutinesApi::class, ExperimentalCoroutinesApi::class)
+    @OptIn(DelicateCoroutinesApi::class)
     private suspend fun startRun(
         session: Session,
         startSegment: Int,
@@ -680,7 +680,7 @@ class TranscodeSessionManager(
         session.state.update { it.copy(transcodedSegments = it.transcodedSegments - segments.toSet()) }
         segments.forEach { segment ->
             val file = session.stream.outputDir.resolve("${session.name}-$segment.${session.plan.segmentExtension}")
-            runCatching { file.deleteIfExists() }
+            ignoreFailure { file.deleteIfExists() }
         }
     }
 
@@ -739,11 +739,11 @@ class TranscodeSessionManager(
         try {
             mutex.withLock { sizes.forEach { it.job?.cancelAndJoin() } }
         } finally {
-            if (deleteOutput) runCatching { outputDir.deleteRecursively() }
+            if (deleteOutput) ignoreFailure { outputDir.deleteRecursively() }
             synchronized(usedDirs) {
                 usedDirs.remove(outputDir)
                 // Only succeeds when no other session is using it.
-                if (deleteOutput) runCatching { outputDir.parent.deleteIfExists() }
+                if (deleteOutput) ignoreFailure { outputDir.parent.deleteIfExists() }
             }
         }
     }

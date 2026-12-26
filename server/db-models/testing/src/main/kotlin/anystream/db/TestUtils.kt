@@ -24,7 +24,7 @@ import anystream.models.UserId
 import anystream.util.ObjectId
 import com.google.common.jimfs.Configuration
 import com.google.common.jimfs.Jimfs
-import io.kotest.core.spec.DslDrivenSpec
+import io.kotest.core.spec.Spec
 import io.kotest.matchers.booleans.shouldBeTrue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.asExecutor
@@ -41,7 +41,7 @@ import java.sql.Connection
 import kotlin.properties.ReadOnlyProperty
 import kotlin.time.Clock
 
-fun DslDrivenSpec.bindFileSystem() = bindForTest({ Jimfs.newFileSystem(Configuration.unix()) }, FileSystem::close)
+fun Spec.bindFileSystem() = bindForTest({ Jimfs.newFileSystem(Configuration.unix()) }, FileSystem::close)
 
 /**
  * Bind the creation of a resource to the `beforeTest` and cleanup in `afterTest`.
@@ -60,7 +60,7 @@ fun DslDrivenSpec.bindFileSystem() = bindForTest({ Jimfs.newFileSystem(Configura
  * @param create The factory method to create the resource.
  * @param cleanup An optional cleanup method when discarding the resource.
  */
-fun <T : Any> DslDrivenSpec.bindForTest(
+fun <T : Any> Spec.bindForTest(
     create: () -> T,
     cleanup: (T) -> Unit = {},
 ): ReadOnlyProperty<Nothing?, T> {
@@ -76,7 +76,7 @@ fun <T : Any> DslDrivenSpec.bindForTest(
     }
 }
 
-fun DslDrivenSpec.bindTestDatabase(): ReadOnlyProperty<Nothing?, DSLContext> {
+fun Spec.bindTestDatabase(): ReadOnlyProperty<Nothing?, DSLContext> {
     lateinit var connection: Connection
     return bindForTest(
         create = {

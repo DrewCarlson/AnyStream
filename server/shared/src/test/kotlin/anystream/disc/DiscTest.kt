@@ -26,7 +26,6 @@ import java.nio.ByteBuffer
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.attribute.FileTime
-import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.createDirectories
 import kotlin.io.path.deleteRecursively
 import kotlin.io.path.readLines
@@ -171,7 +170,6 @@ private fun clip(vararg streams: Pair<Int, Int>): ByteArray {
     return packets.array()
 }
 
-@OptIn(ExperimentalPathApi::class)
 class DiscTest :
     FunSpec({
         lateinit var root: Path

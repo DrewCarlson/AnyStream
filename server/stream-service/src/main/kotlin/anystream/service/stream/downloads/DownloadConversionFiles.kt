@@ -25,7 +25,6 @@ import dev.zacsweers.metro.Named
 import dev.zacsweers.metro.SingleIn
 import java.io.IOException
 import java.nio.file.Path
-import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.createDirectories
 import kotlin.io.path.deleteRecursively
 import kotlin.io.path.exists
@@ -71,7 +70,6 @@ class DownloadConversionFiles(
         return workDirectory.createDirectories()
     }
 
-    @OptIn(ExperimentalPathApi::class)
     fun deleteWork() = workDirectory.deleteRecursively()
 
     fun fetchFreeSpace(): Long = directory.createDirectories().fileStore().usableSpace

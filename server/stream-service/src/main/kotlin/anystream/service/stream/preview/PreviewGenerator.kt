@@ -26,13 +26,13 @@ import anystream.service.stream.encoding.hardware.HardwareConversions
 import anystream.service.stream.isFFmpegAvailable
 import anystream.service.stream.probeInBackground
 import anystream.service.stream.runInBackground
+import anystream.util.ignoreFailure
 import anystream.util.writeBifFile
 import kotlinx.coroutines.Dispatchers.IO
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
 import java.nio.file.Path
-import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.createDirectories
 import kotlin.io.path.deleteRecursively
 import kotlin.io.path.extension
@@ -80,7 +80,6 @@ class PreviewGenerator(
      * @throws PreviewInterruptedException when ffmpeg was ended by something else.
      * @throws IOException for problems that have nothing to do with it.
      */
-    @OptIn(ExperimentalPathApi::class)
     suspend fun generate(
         mediaFile: Path,
         target: Path,
@@ -115,7 +114,7 @@ class PreviewGenerator(
                 }
                 writeBifFile(target, frames, INTERVAL)
             } finally {
-                runCatching { directory.deleteRecursively() }
+                ignoreFailure { directory.deleteRecursively() }
             }
         }
     }

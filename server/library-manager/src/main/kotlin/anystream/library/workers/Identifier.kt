@@ -916,9 +916,7 @@ class Identifier(
                     if (name.episodes == null && !manual) return WorkerOutcome.Failure.ProviderFailure(show.providerId.orEmpty())
                 }
 
-                null -> {
-                    Unit
-                }
+                null -> {}
             }
         }
         // The user would believe that it is the right one.

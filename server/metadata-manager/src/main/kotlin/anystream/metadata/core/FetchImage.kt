@@ -26,7 +26,7 @@ import io.ktor.client.request.prepareGet
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
-import io.ktor.utils.io.readRemaining
+import io.ktor.utils.io.readBuffer
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.io.readByteArray
@@ -46,7 +46,7 @@ suspend fun HttpClient.fetchImage(source: ProviderImageSource): WorkerOutcome<Pr
         prepareGet(source.remoteUrl).execute { response ->
             if (response.status.isSuccess()) {
                 val mime = response.contentType()?.toString() ?: "application/octet-stream"
-                val bytes = response.bodyAsChannel().readRemaining(MAX_IMAGE_BYTES + 1L).readByteArray()
+                val bytes = response.bodyAsChannel().readBuffer(MAX_IMAGE_BYTES + 1L).readByteArray()
                 if (bytes.size > MAX_IMAGE_BYTES) {
                     WorkerOutcome.Failure.ParserFailure("The image at ${source.remoteUrl} is too large")
                 } else {

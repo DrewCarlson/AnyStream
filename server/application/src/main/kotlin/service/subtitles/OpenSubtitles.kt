@@ -45,7 +45,7 @@ import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
-import io.ktor.utils.io.readRemaining
+import io.ktor.utils.io.readBuffer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.sync.Mutex
@@ -158,7 +158,7 @@ class OpenSubtitles(
         connect {
             http.prepareGet(link) { header(HttpHeaders.UserAgent, USER_AGENT) }.execute { response ->
                 if (!response.status.isSuccess()) throw response.toException()
-                val content = response.bodyAsChannel().readRemaining(MAX_SIZE + 1).readByteArray()
+                val content = response.bodyAsChannel().readBuffer(MAX_SIZE + 1).readByteArray()
                 if (content.size > MAX_SIZE) throw SubtitleProviderException("The file is too large to be a subtitle file.")
                 content
             }

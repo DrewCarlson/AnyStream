@@ -39,7 +39,7 @@ import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.isSuccess
-import io.ktor.utils.io.readRemaining
+import io.ktor.utils.io.readBuffer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -223,7 +223,7 @@ class Podcasts(
 /** Throws when the answer isn't successful or has more than [max] bytes. */
 internal suspend fun HttpResponse.readBytes(max: Long): ByteArray {
     if (!status.isSuccess()) throw IOException("The server returned an error (${status.value})")
-    val bytes = bodyAsChannel().readRemaining(max + 1).readByteArray()
+    val bytes = bodyAsChannel().readBuffer(max + 1).readByteArray()
     if (bytes.size > max) throw IOException("The response is too large")
     return bytes
 }

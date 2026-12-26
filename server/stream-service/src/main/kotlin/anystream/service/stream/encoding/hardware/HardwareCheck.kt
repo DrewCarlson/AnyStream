@@ -26,13 +26,13 @@ import anystream.service.stream.encoding.ImageSubtitle
 import anystream.service.stream.encoding.VideoEncoder
 import anystream.service.stream.encoding.VideoTarget
 import anystream.service.stream.probeInBackground
+import anystream.util.ignoreFailure
 import com.github.kokorin.jaffree.ffprobe.FFprobe
 import kotlinx.coroutines.Dispatchers.IO
 import kotlinx.coroutines.withContext
 import java.io.IOException
 import java.nio.file.Path
 import java.util.Locale
-import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.createTempDirectory
 import kotlin.io.path.deleteRecursively
 import kotlin.io.path.exists
@@ -99,7 +99,6 @@ class HardwareCheck internal constructor(
     )
 
     /** Returns whether there is hardware and all that the detection found works. Takes some minutes. */
-    @OptIn(ExperimentalPathApi::class)
     suspend fun run(): Boolean {
         printComputer()
         report("Testing your hardware. This takes a minute…")
@@ -132,7 +131,7 @@ class HardwareCheck internal constructor(
             }
         } finally {
             // The commands of the report need them.
-            if (failures == 0) runCatching { directory.deleteRecursively() }
+            if (failures == 0) ignoreFailure { directory.deleteRecursively() }
         }
         report("")
         report(if (failures == 0) "All transcoding tests passed." else "$failures transcoding tests failed. Their files are in $directory")

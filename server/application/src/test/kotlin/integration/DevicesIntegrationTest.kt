@@ -56,6 +56,10 @@ import io.ktor.websocket.send
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.filterIsInstance
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
@@ -70,11 +74,11 @@ private class TestDevice(
     /** Skips everything else that is sent before. */
     suspend inline fun <reified T : DeviceEvent> await(crossinline matches: (T) -> Boolean = { true }): T =
         withTimeout(15.seconds) {
-            while (true) {
-                val event = json.decodeFromString<DeviceEvent>((socket.incoming.receive() as Frame.Text).readText())
-                if (event is T && matches(event)) return@withTimeout event
-            }
-            error("unreachable")
+            socket.incoming
+                .receiveAsFlow()
+                .map { json.decodeFromString<DeviceEvent>((it as Frame.Text).readText()) }
+                .filterIsInstance<T>()
+                .first { matches(it) }
         }
 
     suspend fun awaitGroup(matches: (WatchGroup) -> Boolean = { true }): WatchGroup =
@@ -82,7 +86,7 @@ private class TestDevice(
 
     suspend fun isClosed(): Boolean =
         withTimeoutOrNull(15.seconds) {
-            while (socket.incoming.receiveCatching().isSuccess) Unit
+            while (socket.incoming.receiveCatching().isSuccess) {}
             true
         } == true
 

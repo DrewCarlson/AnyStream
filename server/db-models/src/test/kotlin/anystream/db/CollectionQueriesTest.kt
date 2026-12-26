@@ -194,7 +194,7 @@ class CollectionQueriesTest :
             listOf("adult", "child").forEach { dao.add(mixed, MetadataId(it)) }
             dao.add(adult, MetadataId("adult"))
             val smart = dao.create("Smart", null, CollectionFilter(movies(), LibraryQuery()))
-            val otherLibrary = library.addDirectory(MediaKind.MOVIE).libraryId!!
+            val otherLibrary = library.addDirectory(MediaKind.MOVIE).libraryId
             val hidden = dao.create("Hidden", null, CollectionFilter(otherLibrary, LibraryQuery()))
 
             val limits = ContentAccess(setOf(movies()), maxAge = 12)

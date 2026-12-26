@@ -140,19 +140,19 @@ class StreamService(
         val users = queries.fetchUsersByIds(activeSessions.map { it.state.userId }.distinct())
         // Older clients don't know the models for music and audiobooks.
         val mediaIds = players.filter(PlayerSession::isRemembered).map { it.state.metadataId }.distinct()
-        val mediaLookups = mediaIds.associateWith { id ->
-            queries.fetchMovieById(id)?.run(::MovieResponse)
+        val mediaLookups = mediaIds.mapNotNull { id ->
+            val media: MediaLookupResponse? = queries.fetchMovieById(id)?.run(::MovieResponse)
                 ?: queries.fetchEpisodeById(id)?.let { (episode, show) ->
                     EpisodeResponse(episode, show)
                 }
                 // Extras only belong to the show.
                 ?: queries.fetchShowById(id)?.let { TvShowResponse(it, seasons = emptyList()) }
+            media?.let { id to it }
         }
-        @Suppress("UNCHECKED_CAST")
         return PlaybackSessions(
             sessions = activeSessions,
             users = users.map(User::toPublic).associateBy(UserPublic::id),
-            mediaLookups = mediaLookups.filterValues { it != null } as Map<MetadataId, MediaLookupResponse>,
+            mediaLookups = mediaLookups.toMap(),
         )
     }
 
@@ -890,7 +890,7 @@ class StreamService(
         if (!state.position.isPastThreshold() || (stored != null && stored.updatedAt >= state.updatedAt)) return
         // A player that is open keeps the id that it has started with.
         val id = (stored ?: findActiveState(state.mediaLinkId, state.userId))?.id ?: state.id
-        queries.updatePlaybackState(id, state.position, state.updatedAt) || queries.insertPlaybackState(state.copy(id = id))
+        if (!queries.updatePlaybackState(id, state.position, state.updatedAt)) queries.insertPlaybackState(state.copy(id = id))
     }
 
     /** Ignored once [session] has ended, so it can't bring back a position that was removed. */

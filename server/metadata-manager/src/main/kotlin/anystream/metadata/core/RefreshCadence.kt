@@ -96,7 +96,6 @@ class RefreshCadence(
      * an already-persisted [Metadata] row when a full [ProviderRecord] is not
      * on hand.
      */
-    @Suppress("LongParameterList")
     suspend fun computeNextRefreshAt(
         kind: MediaKind,
         mediaType: MediaType?,

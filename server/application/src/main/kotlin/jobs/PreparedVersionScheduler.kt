@@ -32,6 +32,7 @@ import anystream.service.stream.fileVersion
 import anystream.service.stream.prepared.PreparedVersionEncoder
 import anystream.service.stream.prepared.PreparedVersionException
 import anystream.service.stream.prepared.PreparedVersionFiles
+import anystream.util.ignoreFailure
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CancellationException
@@ -211,7 +212,7 @@ class PreparedVersionScheduler(
         } catch (e: IOException) {
             logger.warn("Failed to prepare {}, trying again later: {}", file, e.message)
         } finally {
-            runCatching { files.deleteWork() }
+            ignoreFailure { files.deleteWork() }
         }
     }
 

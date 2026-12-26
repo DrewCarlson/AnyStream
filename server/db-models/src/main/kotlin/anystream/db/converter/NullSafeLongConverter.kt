@@ -30,9 +30,9 @@ import org.jooq.Converter
  */
 @Suppress("UNUSED")
 class NullSafeLongConverter : Converter<Long, Long> {
-    override fun fromType(): Class<Long> = java.lang.Long::class.java as Class<Long>
+    override fun fromType(): Class<Long> = Long::class.javaObjectType
 
-    override fun toType(): Class<Long> = java.lang.Long::class.java as Class<Long>
+    override fun toType(): Class<Long> = Long::class.javaObjectType
 
     override fun from(databaseObject: Long?): Long? = databaseObject
 

@@ -18,7 +18,7 @@
 package anystream.db
 
 import io.kotest.core.spec.style.FunSpec
-import io.kotest.matchers.longs.shouldBeBetween
+import io.kotest.matchers.comparables.shouldBeBetween
 import io.kotest.matchers.shouldBe
 import org.flywaydb.core.Flyway
 import org.jooq.SQLDialect

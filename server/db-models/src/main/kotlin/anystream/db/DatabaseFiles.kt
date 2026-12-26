@@ -168,7 +168,7 @@ internal fun eraseText(
         var position = 0L
         while (position < channel.size()) {
             buffer.clear()
-            while (buffer.hasRemaining() && channel.read(buffer, position + buffer.position()) > 0) Unit
+            while (buffer.hasRemaining() && channel.read(buffer, position + buffer.position()) > 0) {}
             val bytes = buffer.array()
             val size = buffer.position()
             var start = 0

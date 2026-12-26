@@ -57,7 +57,6 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.attribute.FileTime
 import java.nio.file.attribute.PosixFilePermissions
-import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.createDirectories
 import kotlin.io.path.createDirectory
 import kotlin.io.path.deleteExisting
@@ -68,7 +67,6 @@ import kotlin.io.path.writeText
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.minutes
 
-@OptIn(ExperimentalPathApi::class)
 class MediaFileScannerMissingTest :
     FunSpec({
         val db by bindTestDatabase()

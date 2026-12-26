@@ -24,6 +24,7 @@ import anystream.models.api.timeOfDayLabel
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
+import kotlinx.datetime.TransitionHandler
 import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.atTime
 import kotlinx.datetime.plus
@@ -42,12 +43,12 @@ internal class ViewingAllowance(
     private val now: Instant,
 ) {
     private val nextDay = date.plus(1, DateTimeUnit.DAY).atStartOfDayIn(zone)
-    private val opensAt = date.atTime(limits.fromMinute / 60, limits.fromMinute % 60).toInstant(zone)
+    private val opensAt = date.atTime(limits.fromMinute / 60, limits.fromMinute % 60).toInstant(zone, TransitionHandler.USE_OFFSET_BEFORE)
 
     private val usuallyClosesAt = if (limits.untilMinute == MINUTES_PER_DAY) {
         nextDay
     } else {
-        date.atTime(limits.untilMinute / 60, limits.untilMinute % 60).toInstant(zone)
+        date.atTime(limits.untilMinute / 60, limits.untilMinute % 60).toInstant(zone, TransitionHandler.USE_OFFSET_BEFORE)
     }
 
     /** Null outside of the hours in which watching is allowed. */

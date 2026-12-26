@@ -28,6 +28,7 @@ import anystream.service.stream.encoding.hardware.HardwarePlatform
 import anystream.service.stream.encoding.hardware.TIMED_OUT_PROBLEM
 import anystream.service.stream.encoding.hardware.createSamples
 import anystream.service.stream.encoding.hardware.readBuild
+import anystream.util.ignoreFailure
 import kotlinx.coroutines.Dispatchers.IO
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -42,7 +43,6 @@ import org.slf4j.LoggerFactory
 import java.io.IOException
 import java.nio.file.Path
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.createParentDirectories
 import kotlin.io.path.createTempDirectory
 import kotlin.io.path.deleteRecursively
@@ -206,7 +206,6 @@ class EncoderDetector internal constructor(
     private fun DetectedDevice.describeTargets(): String =
         pixelRates.entries.joinToString("") { (target, rate) -> ", encodes $target with ${(rate / FULL_HD_PIXELS).toInt()} fps in 1080p" }
 
-    @OptIn(ExperimentalPathApi::class)
     private suspend fun <T> withSamples(
         build: FFmpegBuild,
         block: suspend (Map<DecoderFormat, Path>) -> T,
@@ -215,7 +214,7 @@ class EncoderDetector internal constructor(
         return try {
             block(runner.createSamples(build, directory))
         } finally {
-            runCatching { directory.deleteRecursively() }
+            ignoreFailure { directory.deleteRecursively() }
         }
     }
 

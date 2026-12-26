@@ -19,7 +19,6 @@ package anystream.library.jobs
 
 import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
-import anystream.db.MetadataDao
 import anystream.db.bindFileSystem
 import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
@@ -59,7 +58,6 @@ class FolderActivityCountsTest :
         val db: DSLContext by bindTestDatabase()
         val libraryDao by bindForTest({ LibraryDao(db) })
         val mediaLinkDao by bindForTest({ MediaLinkDao(db) })
-        val metadataDao by bindForTest({ MetadataDao(db) })
         val fs by bindFileSystem()
 
         fun dao() = SqliteJobDao(db)

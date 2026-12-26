@@ -325,14 +325,14 @@ class MetadataImageStore(
             source = ProviderId(source),
             sourceUrl = sourceUrl,
             localPath = localPath,
-            localReadAt = localReadAt?.toLong(),
+            localReadAt = localReadAt,
             path = pathFor(metadataId, type, contentHash, extension),
             // Pictures without a usable type were always sent as a JPEG.
             mimeType = if (extension == "bin") "image/jpeg" else mimeType.substringBefore(';').trim(),
             width = width,
             height = height,
-            bytes = bytes?.toLong(),
-            fetchedAt = fetchedAt.toLong(),
+            bytes = bytes,
+            fetchedAt = fetchedAt,
             isSelected = selected == true,
         )
     }

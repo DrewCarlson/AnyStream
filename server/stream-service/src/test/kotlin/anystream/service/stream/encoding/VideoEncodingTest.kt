@@ -152,7 +152,7 @@ class VideoEncodingTest :
         }
 
         val fast = arrayOf("-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac")
-        val sources = mapOf(
+        val sources = mapOf<String, (String) -> Unit>(
             "23.976 fps" to { file: String -> createSource(::ffmpeg, file, "640x360", "24000/1001", *fast) },
             "59.94 fps" to { file: String -> createSource(::ffmpeg, file, "640x360", "60000/1001", *fast) },
             "interlaced" to { file: String ->

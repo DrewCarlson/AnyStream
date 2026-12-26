@@ -51,14 +51,14 @@ class DownloadedSubtitleDao(
             .await()
             .map { record ->
                 DownloadedSubtitle(
-                    id = record.id!!,
-                    provider = record.provider!!,
-                    fileId = record.providerFileId!!,
-                    language = record.language!!,
+                    id = record.id,
+                    provider = record.provider,
+                    fileId = record.providerFileId,
+                    language = record.language,
                     title = record.title,
-                    isForced = record.isForced!!,
-                    isHearingImpaired = record.isHearingImpaired!!,
-                    createdAt = record.createdAt!!,
+                    isForced = record.isForced,
+                    isHearingImpaired = record.isHearingImpaired,
+                    createdAt = record.createdAt,
                 )
             }
 

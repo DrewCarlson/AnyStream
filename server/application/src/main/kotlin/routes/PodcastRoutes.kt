@@ -53,7 +53,7 @@ import io.ktor.server.routing.delete
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.route
-import io.ktor.utils.io.readRemaining
+import io.ktor.utils.io.readBuffer
 import kotlinx.io.readByteArray
 import org.drewcarlson.ktor.permissions.withAnyPermission
 
@@ -114,7 +114,7 @@ class PodcastRoutes(
     }
 
     suspend fun RoutingContext.importFeeds() {
-        val bytes = call.receiveChannel().readRemaining(MAX_OPML_BYTES + 1).readByteArray()
+        val bytes = call.receiveChannel().readBuffer(MAX_OPML_BYTES + 1).readByteArray()
         if (bytes.size > MAX_OPML_BYTES) return call.respond(PayloadTooLarge)
         val feeds = readOpml(bytes) ?: return call.respond(UnprocessableEntity)
         call.respond(ImportPodcastsResponse(podcasts.import(userId(), access(), feeds)))

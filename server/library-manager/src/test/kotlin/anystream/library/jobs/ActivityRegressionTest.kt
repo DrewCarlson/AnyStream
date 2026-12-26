@@ -175,7 +175,7 @@ class ActivityRegressionTest :
                 .flatMap { it.folders }
                 .single()
             folder.activeOperation!!.rootJobId shouldBe active
-            folder.activeOperation!!.totalDescendants shouldBe 1
+            folder.activeOperation.totalDescendants shouldBe 1
             folder.rollup!!.totalJobs shouldBe 1
         }
 

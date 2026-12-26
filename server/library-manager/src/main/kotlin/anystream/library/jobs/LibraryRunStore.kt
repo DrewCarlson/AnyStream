@@ -447,7 +447,7 @@ internal class LibraryRunStore(
     ) {
         val id = runId.value.toInt()
         val run = db.selectFrom(LIBRARY_RUN).where(LIBRARY_RUN.ID.eq(id)).awaitFirstOrNull() ?: return
-        val kind = OperationKind.valueOf(run.kind!!)
+        val kind = OperationKind.valueOf(run.kind)
         val fileRun = kind.isFileRun
         val foregroundFailed = run.jobsFailed!! - if (fileRun) run.backgroundFailed!! else 0
         val issues = run.issues!!
@@ -488,7 +488,7 @@ internal class LibraryRunStore(
     }
 
     private suspend fun backgroundActive(run: LibraryRunRecord): Int {
-        if (!OperationKind.valueOf(run.kind!!).isFileRun) return 0
+        if (!OperationKind.valueOf(run.kind).isFileRun) return 0
         return db
             .select(LIBRARY_RUN_STAGE.TOTAL.minus(LIBRARY_RUN_STAGE.FINISHED))
             .from(LIBRARY_RUN_STAGE)
@@ -701,7 +701,7 @@ internal class LibraryRunStore(
             .where(LIBRARY_RUN_STAGE.RUN_ID.`in`(runs.map { it.get(LIBRARY_RUN.ID) }))
             .fetchAsync()
             .await()
-            .groupBy { it.runId!! }
+            .groupBy { it.runId }
         return runs.map { record ->
             val run = record.into(LIBRARY_RUN)
             toSummary(run, record.get(LIBRARY.NAME), stages[run.id].orEmpty())
@@ -713,10 +713,10 @@ internal class LibraryRunStore(
         libraryName: String?,
         stages: List<anystream.db.tables.records.LibraryRunStageRecord>,
     ): OperationSummaryRow {
-        val kind = OperationKind.valueOf(run.kind!!)
+        val kind = OperationKind.valueOf(run.kind)
         val cause = RunCause.valueOf(run.cause!!)
         val progress = stages.associate {
-            Stage.valueOf(it.stage!!) to StageProgress(it.total!!, it.finished!!, it.running!!)
+            Stage.valueOf(it.stage) to StageProgress(it.total!!, it.finished!!, it.running!!)
         }
         val background = if (kind.isFileRun) progress[Stage.FETCH_IMAGE]?.let { it.total - it.done } ?: 0 else 0
         val discovery = progress[Stage.DISCOVER]
@@ -724,12 +724,12 @@ internal class LibraryRunStore(
             rootJobId = JobId(run.id!!.toLong()),
             kind = kind,
             trigger = if (cause == RunCause.USER) JobTrigger.MANUAL else JobTrigger.AUTO,
-            libraryId = run.libraryId!!,
+            libraryId = run.libraryId,
             libraryName = libraryName,
             directoryId = run.directoryId,
-            targetPath = run.targetPath!!,
+            targetPath = run.targetPath,
             state = ScanState.valueOf(run.state!!),
-            startedAt = run.startedAt!!,
+            startedAt = run.startedAt,
             completedAt = run.completedAt,
             totalDescendants = progress.values.sumOf { it.total },
             pendingCount = run.jobsPending!!,

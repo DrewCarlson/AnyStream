@@ -348,7 +348,7 @@ class MetadataDao(
     ): Map<String, Int> {
         if (query.sort != LibrarySort.TITLE) return emptyMap()
         val titles = findLibraryTitles(type, libraryId, access, query, userId)
-        return buildMap { titles.forEachIndexed { index, title -> getOrPut(title.letter) { index } } }
+        return titles.withIndex().distinctBy { (_, title) -> title.letter }.associate { (index, title) -> title.letter to index }
     }
 
     /** Like [findLibraryTitles], but only the newest [limit] titles. */

@@ -17,6 +17,7 @@
  */
 package anystream.disc
 
+import anystream.util.ignoreFailure
 import java.nio.ByteBuffer
 import java.nio.channels.SeekableByteChannel
 import java.nio.file.Files
@@ -343,7 +344,7 @@ private class VobReader(
         return hasContent && getUByte(20) and 0xC0 == 0x80 && getUByte(20) and 0x30 != 0
     }
 
-    override fun close() = channels.forEach { runCatching { it.close() } }
+    override fun close() = channels.forEach { ignoreFailure { it.close() } }
 }
 
 internal fun ByteBuffer.getUByte(index: Int): Int = get(index).toInt() and 0xFF

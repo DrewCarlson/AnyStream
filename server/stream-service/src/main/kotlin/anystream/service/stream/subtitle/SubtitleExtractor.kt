@@ -22,6 +22,7 @@ import anystream.models.SubtitleTrack
 import anystream.service.stream.KillableFFmpeg
 import anystream.util.RemovedFiles
 import anystream.util.StoredFiles
+import anystream.util.ignoreFailure
 import anystream.util.listFiles
 import anystream.util.listFolders
 import anystream.util.removeUnusedFiles
@@ -388,6 +389,5 @@ internal suspend fun KillableFFmpeg.executeCancellable() {
 }
 
 private fun Path.deleteRecursivelyQuietly() {
-    @OptIn(kotlin.io.path.ExperimentalPathApi::class)
-    runCatching { deleteRecursively() }
+    ignoreFailure { deleteRecursively() }
 }

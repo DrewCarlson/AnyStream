@@ -62,7 +62,7 @@ class PreviewGeneratorTest :
     FunSpec({
         val dir = tempdir().toPath()
         val hardware = HardwareConversions(EncoderDetector(FFMPEG_DIR!!.resolve("ffmpeg"), isHardwareEnabled = false))
-        val generator = PreviewGenerator(FFMPEG_DIR!!.resolve("ffmpeg"), MediaFileProbe { FFprobe.atPath(FFMPEG_DIR) }, hardware)
+        val generator = PreviewGenerator(FFMPEG_DIR.resolve("ffmpeg"), MediaFileProbe { FFprobe.atPath(FFMPEG_DIR) }, hardware)
         val fast = "-c:v libx264 -preset ultrafast -pix_fmt yuv420p -g 48"
 
         fun createVideo(

@@ -41,7 +41,6 @@ class MediaFileScannerTest :
         val libraryDao by bindForTest({ LibraryDao(db) })
         val mediaLinkDao by bindForTest({ MediaLinkDao(db) })
         val fs by bindFileSystem()
-        val metadataDao by bindForTest({ MetadataDao(db) })
         val mediaChangeNotifier by bindForTest({ testMediaChangeNotifier() })
         val mediaFileScanner by bindForTest({ MediaFileScanner(mediaLinkDao, libraryDao, MetadataDao(db), fs, mediaChangeNotifier) })
 

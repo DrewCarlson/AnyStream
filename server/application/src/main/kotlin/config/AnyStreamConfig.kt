@@ -19,7 +19,6 @@ package anystream.config
 
 import dev.drewhamilton.poko.Poko
 import kotlinx.serialization.EncodeDefault
-import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import java.io.File
@@ -38,7 +37,6 @@ internal var getPath: (String) -> Path = { FileSystems.getDefault().getPath(it) 
 
 private fun env(name: String): String? = envLookup(name)?.takeIf { it.isNotBlank() }
 
-@OptIn(ExperimentalSerializationApi::class)
 @Poko
 @Serializable
 class AnyStreamConfig(

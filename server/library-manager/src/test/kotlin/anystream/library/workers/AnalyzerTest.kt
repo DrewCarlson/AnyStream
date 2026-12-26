@@ -58,7 +58,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.jooq.DSLContext
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.Path
 import kotlin.io.path.absolutePathString
 import kotlin.io.path.createDirectory
@@ -77,7 +76,6 @@ import kotlin.time.Duration
  * import) and the lifecycle still advances to `ANALYZED`. This keeps the
  * test free of FFmpeg dependencies.
  */
-@OptIn(ExperimentalPathApi::class)
 class AnalyzerTest :
     FunSpec({
 

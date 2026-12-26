@@ -66,7 +66,7 @@ internal fun BookTags.complete(names: BookTags): BookTags {
         title = title ?: names.title,
         author = author ?: names.author,
         series = series ?: names.series,
-        number = number ?: names.number.takeIf { !hasSeries || names.series?.let(::normalizeName) == series?.let(::normalizeName) },
+        number = number ?: names.number.takeIf { !hasSeries || names.series?.let(::normalizeName) == normalizeName(series) },
         year = year ?: names.year,
     )
 }

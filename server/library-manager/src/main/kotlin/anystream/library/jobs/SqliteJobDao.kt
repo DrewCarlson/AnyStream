@@ -1189,9 +1189,9 @@ class SqliteJobDao(
             .awaitFirstOrNull()
             ?.let {
                 ItemChangeRow(
-                    kind = ItemChangeKind.valueOf(it.change!!),
-                    at = it.at!!,
-                    cause = RunCause.valueOf(it.cause!!),
+                    kind = ItemChangeKind.valueOf(it.change),
+                    at = it.at,
+                    cause = RunCause.valueOf(it.cause),
                     userId = it.userId,
                     runId = it.runId?.let { id -> JobId(id.toLong()) },
                     title = it.title,
@@ -1474,18 +1474,18 @@ class SqliteJobDao(
         )
 
     private fun MediaLinkProblemRecord.toProblemRow(): ItemProblemRow? {
-        val code = runCatching { ProblemCode.valueOf(code!!) }.getOrNull() ?: return null
+        val code = runCatching { ProblemCode.valueOf(code) }.getOrNull() ?: return null
         return ItemProblemRow(
             id = id!!.toLong(),
-            mediaLinkId = mediaLinkId!!,
-            stage = Stage.valueOf(stage!!),
+            mediaLinkId = mediaLinkId,
+            stage = Stage.valueOf(stage),
             target = target.orEmpty(),
             code = code,
             message = message,
             retryAt = retryAt,
-            firstAt = firstAt!!,
-            lastAt = lastAt!!,
-            cause = RunCause.valueOf(cause!!),
+            firstAt = firstAt,
+            lastAt = lastAt,
+            cause = RunCause.valueOf(cause),
             runId = runId?.let { JobId(it.toLong()) },
         )
     }

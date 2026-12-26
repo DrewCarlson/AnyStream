@@ -46,7 +46,6 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.flow.toSet
 import org.jooq.DSLContext
-import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.createDirectories
 import kotlin.io.path.createDirectory
 import kotlin.io.path.createFile
@@ -54,7 +53,6 @@ import kotlin.io.path.deleteRecursively
 import kotlin.io.path.exists
 import kotlin.time.Clock
 
-@OptIn(ExperimentalPathApi::class)
 class MediaFileScannerPruneTest :
     FunSpec({
         val db: DSLContext by bindTestDatabase()

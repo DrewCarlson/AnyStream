@@ -80,7 +80,6 @@ class FileSystemWatcherTest :
         val tempRoots = mutableListOf<Path>()
 
         afterTest {
-            @OptIn(kotlin.io.path.ExperimentalPathApi::class)
             tempRoots.forEach { runCatching { it.deleteRecursively() } }
             tempRoots.clear()
         }

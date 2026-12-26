@@ -23,9 +23,8 @@ internal fun FFmpeg.buildCommandString(): String {
     val buildArguments = FFmpeg::class.java
         .getDeclaredMethod("buildArguments")
         .apply { isAccessible = true }
-    @Suppress("UNCHECKED_CAST")
-    return (buildArguments(this) as List<String>).joinToString(
+    return (buildArguments(this) as List<*>).joinToString(
         separator = " ",
         prefix = "ffmpeg ",
-    ) { if (it.contains(' ')) "\"$it\"" else it }
+    ) { "$it".let { argument -> if (' ' in argument) "\"$argument\"" else argument } }
 }

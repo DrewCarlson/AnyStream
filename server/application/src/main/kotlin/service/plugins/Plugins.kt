@@ -69,7 +69,7 @@ class PluginChangeException(
 @Inject
 class Plugins(
     private val dao: ServerPluginDao,
-    @param:Named(DATA_PATH)
+    @Named(DATA_PATH)
     dataPath: Path,
     private val http: HttpClient,
 ) : ChangingProviders {

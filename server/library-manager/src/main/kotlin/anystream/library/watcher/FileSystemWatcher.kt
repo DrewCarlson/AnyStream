@@ -15,8 +15,6 @@
  * You should have received a copy of the GNU Affero General Public License
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
-@file:OptIn(kotlinx.coroutines.DelicateCoroutinesApi::class)
-
 package anystream.library.watcher
 
 import anystream.commands.LibraryCommand
@@ -27,9 +25,11 @@ import anystream.disc.discType
 import anystream.library.LibraryCoordinator
 import anystream.models.Directory
 import anystream.models.DirectoryId
+import anystream.util.ignoreFailure
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancelAndJoin
@@ -240,6 +240,7 @@ class FileSystemWatcher(
                     if (kind == StandardWatchEventKinds.ENTRY_CREATE && runCatching { child.isDirectory() }.getOrDefault(false)) {
                         // Auto-register the new subtree so child events fire.
                         runCatching { registerRecursively(child, watchService, keyToDir) }
+                            .onFailure { logger.warn("Failed to watch {}", child, it) }
                     }
                 }
                 val valid = key.reset()
@@ -254,7 +255,7 @@ class FileSystemWatcher(
                 }
             }
         } finally {
-            runCatching { watchService.close() }
+            ignoreFailure { watchService.close() }
             events.close()
         }
     }
@@ -346,6 +347,7 @@ class FileSystemWatcher(
      * Coalesce inbound paths into per-affected-directory rescan commands once
      * the debounce window has elapsed without a new event.
      */
+    @OptIn(DelicateCoroutinesApi::class)
     private suspend fun runDebouncer(
         root: Path,
         directory: Directory?,

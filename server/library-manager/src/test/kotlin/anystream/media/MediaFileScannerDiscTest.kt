@@ -40,14 +40,12 @@ import io.kotest.matchers.shouldNotBe
 import io.kotest.matchers.types.shouldBeInstanceOf
 import java.nio.file.Path
 import java.nio.file.attribute.FileTime
-import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.createDirectories
 import kotlin.io.path.deleteRecursively
 import kotlin.io.path.moveTo
 import kotlin.io.path.setLastModifiedTime
 import kotlin.io.path.writeText
 
-@OptIn(ExperimentalPathApi::class)
 class MediaFileScannerDiscTest :
     FunSpec({
         val db by bindTestDatabase()

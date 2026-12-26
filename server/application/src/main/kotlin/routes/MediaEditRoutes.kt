@@ -55,7 +55,7 @@ import io.ktor.server.request.receive
 import io.ktor.server.request.receiveChannel
 import io.ktor.server.response.respond
 import io.ktor.server.routing.*
-import io.ktor.utils.io.readRemaining
+import io.ktor.utils.io.readBuffer
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import kotlinx.io.readByteArray
@@ -143,7 +143,7 @@ class MediaEditRoutes(
     private suspend fun RoutingContext.uploadImage() {
         changeImage(refused = UnsupportedMediaType) { title, type ->
             val isTooLarge = (call.request.contentLength() ?: 0) > MAX_IMAGE_BYTES
-            val bytes = if (isTooLarge) null else call.receiveChannel().readRemaining(MAX_IMAGE_BYTES + 1L).readByteArray()
+            val bytes = if (isTooLarge) null else call.receiveChannel().readBuffer(MAX_IMAGE_BYTES + 1L).readByteArray()
             if (bytes == null || bytes.size > MAX_IMAGE_BYTES) {
                 call.respond(PayloadTooLarge)
                 return

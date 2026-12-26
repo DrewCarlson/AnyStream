@@ -83,7 +83,7 @@ import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.route
 import io.ktor.utils.io.ClosedByteChannelException
-import io.ktor.utils.io.readRemaining
+import io.ktor.utils.io.readBuffer
 import kotlinx.io.readByteArray
 import org.slf4j.LoggerFactory
 import java.io.IOException
@@ -174,7 +174,7 @@ class DlnaRoutes(
         service: String,
         action: suspend RoutingContext.(SoapRequest, DlnaViewer) -> List<Pair<String, Any>>,
     ) = withViewer { viewer ->
-        val body = call.receiveChannel().readRemaining(MAX_REQUEST_SIZE + 1L).readByteArray()
+        val body = call.receiveChannel().readBuffer(MAX_REQUEST_SIZE + 1L).readByteArray()
         call.response.header("EXT", "")
         try {
             val request = body.takeIf { it.size <= MAX_REQUEST_SIZE }?.let(::parseSoap) ?: throw UpnpException.invalidArguments()

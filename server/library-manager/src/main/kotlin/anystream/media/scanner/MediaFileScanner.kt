@@ -440,7 +440,6 @@ class MediaFileScanner(
     }
 
     /** Links are deleted instead of what they lead to. Only discs are folders. */
-    @OptIn(ExperimentalPathApi::class)
     private fun deleteFile(
         path: Path,
         isDisc: Boolean,
@@ -461,9 +460,12 @@ class MediaFileScanner(
         folder: Path,
         root: Path,
     ) {
-        generateSequence(folder, Path::getParent)
+        val folders = generateSequence(folder, Path::getParent)
             .takeWhile { it != root && it.startsWith(root) && !it.isSymbolicLink() }
-            .all { runCatching { it.deleteIfExists() }.isSuccess }
+        for (current in folders) {
+            // It isn't empty, and neither are those above.
+            if (runCatching { current.deleteIfExists() }.isFailure) return
+        }
     }
 
     private suspend fun notifyIfRemoved(
@@ -554,11 +556,13 @@ class MediaFileScanner(
         val removedIds = removed.map(MediaLink::id).toSet()
         for (link in removed) {
             val titleId = link.metadataId?.takeIf { link.descriptor.isMediaFileLink() } ?: continue
-            mediaLinkDao
+            val others = mediaLinkDao
                 .findByMetadataId(titleId, ContentAccess.All)
                 .filter { it.descriptor.isMediaFileLink() && it.id !in removedIds && it.exists() }
                 .sortedByDescending(MediaLink::createdAt)
-                .firstOrNull { mediaLinkDao.movePositions(link.id, it.id) }
+            for (other in others) {
+                if (mediaLinkDao.movePositions(link.id, other.id)) break
+            }
         }
     }
 
@@ -789,7 +793,7 @@ class MediaFileScanner(
             if (returned.isEmpty()) return
             val titles = returned.mapNotNull(MediaLink::rootMetadataId).distinct().filterNot { hasMedia(it) }
             mediaLinkDao.clearMissing(returned.map(MediaLink::id))
-            directory.libraryId?.let { library -> titles.forEach { if (hasMedia(it)) mediaChangeNotifier.itemAdded(library) } }
+            titles.forEach { if (hasMedia(it)) mediaChangeNotifier.itemAdded(directory.libraryId) }
         }
 
         private suspend fun addFile(

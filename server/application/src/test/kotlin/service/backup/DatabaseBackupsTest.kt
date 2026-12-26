@@ -38,7 +38,6 @@ import java.nio.file.Path
 import java.nio.file.attribute.PosixFilePermissions
 import java.sql.Connection
 import java.sql.DriverManager
-import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.copyTo
 import kotlin.io.path.createDirectories
 import kotlin.io.path.deleteExisting
@@ -53,7 +52,6 @@ import kotlin.io.path.writeText
 
 private const val SESSION = "0123456789abcdef0123456789abcdef0123456789abcdef01234567"
 
-@OptIn(ExperimentalPathApi::class)
 class DatabaseBackupsTest :
     FunSpec({
         lateinit var root: Path

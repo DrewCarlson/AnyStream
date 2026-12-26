@@ -533,7 +533,7 @@ private suspend fun IntegrationTestScope.addContent(): Content {
     val hiddenCollections = listOf(
         hiddenCollection,
         addSeries("hidden-series", "hidden-by-age", "hidden-by-library"),
-        collections.create("hidden filter", null, CollectionFilter(otherLibrary.libraryId!!, LibraryQuery())),
+        collections.create("hidden filter", null, CollectionFilter(otherLibrary.libraryId, LibraryQuery())),
         collections.create("hidden age", null, CollectionFilter(visibleLibrary, LibraryQuery(contentRating = "hidden-by-age-rating"))),
     )
     val visibleCollections = listOf(

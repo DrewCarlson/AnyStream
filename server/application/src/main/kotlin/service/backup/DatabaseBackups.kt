@@ -31,6 +31,7 @@ import anystream.models.api.BackupReason
 import anystream.models.api.BackupsResponse
 import anystream.models.api.DatabaseBackup
 import anystream.models.api.RestoreResult
+import anystream.util.ignoreFailure
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.Dispatchers
@@ -179,7 +180,7 @@ class DatabaseBackups(
             if (!database.exists()) throw e
             logger.error("Failed to restore the database, the server continues with the one from before", e)
             // Not tried again with every start.
-            runCatching { prepared.moveTo(database.withSuffix(".restore-failed"), overwrite = true) }
+            ignoreFailure { prepared.moveTo(database.withSuffix(".restore-failed"), overwrite = true) }
             RestoreResult(problem = e.message ?: e.toString())
         }
     }

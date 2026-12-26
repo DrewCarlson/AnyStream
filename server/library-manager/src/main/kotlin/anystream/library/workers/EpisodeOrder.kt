@@ -343,7 +343,7 @@ private class EpisodePool(
             val isOtherSeason = found.any { it.metadata.parentIndex != season }
             if (isOtherSeason && (match.evidence == Evidence.NUMBER_AND_TITLE || !isSimilar)) return
         }
-        val isAdjacent = isBetween && first - before!!.last == 1 && behind!!.first - last == 1
+        val isAdjacent = isBetween && first - before.last == 1 && behind.first - last == 1
         val hasNoTitle = file.title == null || found.all { it.title == null }
         val isOrdered = anchors.size >= MIN_ANCHORS && anchors.isAscending()
         val isCertain = isTrusted && (isSimilar || isAdjacent || (isBetween && (hasNoTitle || isOrdered)))

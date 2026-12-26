@@ -98,7 +98,7 @@ internal class PlexServer(
         readAll("/status/sessions/history/all", parameters, onProgress) { play ->
             // The first one is the latest.
             val title = play.ratingKey?.let { catalog[it]?.title } ?: play.toTitle(emptyMap()) ?: return@readAll
-            states.getOrPut(title.id) { RemoteState(title, isWatched = true, changedAt = play.viewedAt.toInstant()) }
+            states.putIfAbsent(title.id, RemoteState(title, isWatched = true, changedAt = play.viewedAt.toInstant()))
         }
         return states.values.toList()
     }

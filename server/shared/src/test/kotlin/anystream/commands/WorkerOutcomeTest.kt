@@ -67,8 +67,7 @@ class WorkerOutcomeTest :
         test("flatMap can transition success to failure") {
             val outcome: WorkerOutcome<Int> = WorkerOutcome.Success(1)
             val chained: WorkerOutcome<String> = outcome.flatMap { WorkerOutcome.Failure.ParserFailure("nope") }
-            chained.shouldBeInstanceOf<WorkerOutcome.Failure.ParserFailure>()
-            (chained as WorkerOutcome.Failure.ParserFailure).reason shouldBe "nope"
+            chained.shouldBeInstanceOf<WorkerOutcome.Failure.ParserFailure>().reason shouldBe "nope"
         }
 
         test("ProviderFailure carries provider id even when cause is dropped") {

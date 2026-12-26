@@ -564,7 +564,7 @@ class UsersIntegrationTest :
 
         test("a pairing code ends with its connection") {
             integrationTest {
-                val admin = signupAdmin()
+                signupAdmin()
                 val socket = openPairing()
                 val code = socket.receiveMessage().shouldBeInstanceOf<PairingMessage.Started>().pairingCode
                 socket.close()

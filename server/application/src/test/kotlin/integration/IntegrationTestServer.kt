@@ -31,6 +31,7 @@ import anystream.models.api.CreateUserBody
 import anystream.models.api.MoviesResponse
 import anystream.models.api.TvShowsResponse
 import anystream.module
+import anystream.util.ignoreFailure
 import com.google.common.jimfs.Configuration
 import com.google.common.jimfs.Jimfs
 import dev.zacsweers.metro.createDynamicGraphFactory
@@ -67,7 +68,6 @@ import org.jooq.impl.DefaultConfiguration
 import java.nio.file.FileSystem
 import java.nio.file.FileSystems
 import java.nio.file.Files
-import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.createDirectories
 import kotlin.io.path.createFile
 import kotlin.io.path.deleteRecursively
@@ -93,7 +93,6 @@ import kotlin.time.TimeSource
  * }
  * ```
  */
-@OptIn(ExperimentalPathApi::class)
 fun integrationTest(
     libraryFileTree: String? = null,
     oidc: AnyStreamConfig.Oidc = AnyStreamConfig.Oidc(enable = false),
@@ -168,8 +167,8 @@ fun integrationTest(
         }
     } finally {
         (dataSource as AutoCloseable).close()
-        runCatching { fs.close() }
-        runCatching { dbFolder.deleteRecursively() }
+        ignoreFailure { fs.close() }
+        ignoreFailure { dbFolder.deleteRecursively() }
         getPath = { FileSystems.getDefault().getPath(it) }
     }
 }

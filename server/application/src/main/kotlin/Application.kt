@@ -32,6 +32,7 @@ import anystream.service.stream.encoding.hardware.HardwareCheck
 import anystream.util.SqlSessionStorage
 import anystream.util.WebsocketAuthorization
 import anystream.util.headerOrQuery
+import anystream.util.ignoreFailure
 import anystream.util.limitBodies
 import anystream.util.readingApps
 import anystream.util.users
@@ -66,7 +67,6 @@ import org.slf4j.Logger
 import org.slf4j.LoggerFactory
 import org.slf4j.event.Level
 import java.io.IOException
-import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.Path
 import kotlin.io.path.absolutePathString
 import kotlin.io.path.createDirectories
@@ -185,7 +185,6 @@ internal fun createFolders(config: AnyStreamConfig) {
     }
 }
 
-@OptIn(ExperimentalPathApi::class)
 fun Application.module(serverGraph: ServerGraph) {
     val config = serverGraph.config
     val applicationScope = this as CoroutineScope
@@ -199,9 +198,9 @@ fun Application.module(serverGraph: ServerGraph) {
         "Couldn't update the database." + copy?.let { " $it is a backup from before the update." }.orEmpty()
     }
     logConfiguration(config)
-    runCatching { serverGraph.processRegistry.killOrphans() }
+    ignoreFailure { serverGraph.processRegistry.killOrphans() }
     // What a crash left behind.
-    runCatching { config.paths.streams.deleteRecursively() }
+    ignoreFailure { config.paths.streams.deleteRecursively() }
     runBlocking {
         serverGraph.libraryBootstrap.initializeLibraries(
             buildMap {
@@ -256,10 +255,10 @@ fun Application.module(serverGraph: ServerGraph) {
         runBlocking {
             // ffmpeg would outlive the server.
             withTimeoutOrNull(5.seconds) { backgroundWork.cancelAndJoin() }
-            runCatching { serverGraph.workerSupervisor.stop() }
-            runCatching { serverGraph.fileSystemWatcher.stop() }
-            runCatching { serverGraph.streamService.stopAll() }
-            withTimeoutOrNull(5.seconds) { runCatching { serverGraph.plugins.stop() } }
+            ignoreFailure { serverGraph.workerSupervisor.stop() }
+            ignoreFailure { serverGraph.fileSystemWatcher.stop() }
+            ignoreFailure { serverGraph.streamService.stopAll() }
+            withTimeoutOrNull(5.seconds) { ignoreFailure { serverGraph.plugins.stop() } }
         }
     }
 

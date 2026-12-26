@@ -67,7 +67,6 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.onSubscription
 import org.jooq.DSLContext
 import java.nio.file.FileSystems
-import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.absolutePathString
 import kotlin.io.path.createDirectory
 import kotlin.io.path.createFile
@@ -90,7 +89,6 @@ import kotlin.time.Duration.Companion.minutes
  * (which stage enqueues which next stage, and which lifecycle event lands)
  * is unaffected by that test simplification.
  */
-@OptIn(ExperimentalPathApi::class)
 class WorkerSupervisorTest :
     FunSpec({
 

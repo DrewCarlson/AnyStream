@@ -305,16 +305,16 @@ private class UnmatchedTitles {
     ) {
         when (title) {
             is RemoteMovie -> {
-                entries.getOrPut(title.id) { Entry(title.name, title.path?.fileName()) }
+                entries.putIfAbsent(title.id, Entry(title.name, title.path?.fileName()))
             }
 
             is RemoteShow -> {
-                entries.getOrPut(title.id) { Entry(title.name, fileName = null) }
+                entries.putIfAbsent(title.id, Entry(title.name, fileName = null))
             }
 
             is RemoteEpisode -> {
                 if (matcher.isKnown(title.show)) {
-                    entries.getOrPut(title.id) { Entry(title.describe(), title.path?.fileName()) }
+                    entries.putIfAbsent(title.id, Entry(title.describe(), title.path?.fileName()))
                 } else {
                     entries.getOrPut(title.show.id) { Entry(title.show.name, fileName = null) }.episodes += title.id
                 }

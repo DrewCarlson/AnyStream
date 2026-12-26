@@ -409,7 +409,7 @@ class SqliteJobDaoTest :
             summary.totalDescendants shouldBe 3
             summary.doneCount shouldBe 1
             summary.itemsAdded shouldBe 0
-            summary.libraryId?.value shouldBe "test-library"
+            summary.libraryId.value shouldBe "test-library"
         }
 
         test("claim picks lower priority before higher priority at the same next_attempt_at") {

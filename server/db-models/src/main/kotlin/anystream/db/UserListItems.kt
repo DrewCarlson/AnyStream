@@ -41,8 +41,9 @@ internal suspend fun DSLContext.appendToList(
 ): Int {
     if (ids.isEmpty()) return 0
     val end = findEndOfList(listId)
-    return insertInto(USER_LIST_ITEM, USER_LIST_ITEM.LIST_ID, USER_LIST_ITEM.METADATA_ID, USER_LIST_ITEM.POSITION)
-        .apply { ids.forEachIndexed { index, id -> values(listId, id, end + index + 1) } }
+    val insert = insertInto(USER_LIST_ITEM, USER_LIST_ITEM.LIST_ID, USER_LIST_ITEM.METADATA_ID, USER_LIST_ITEM.POSITION)
+    return ids
+        .foldIndexed(insert) { index, step, id -> step.values(listId, id, end + index + 1) }
         .onConflictDoNothing()
         .awaitFirstOrNull() ?: 0
 }

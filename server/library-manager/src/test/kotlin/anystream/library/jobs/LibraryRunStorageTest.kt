@@ -452,7 +452,7 @@ class LibraryRunStorageTest :
                     val status = dao.folderActivity(library.id, folder.id)!!
                     status.activeOperation.shouldBeNull()
                     status.latestScan!!.directoryId shouldBe folder.id
-                    status.latestScan!!.state shouldBe ScanState.Completed
+                    status.latestScan.state shouldBe ScanState.Completed
                 }
                 db.fetchCount(anystream.db.tables.references.JOB) shouldBe 0
             }

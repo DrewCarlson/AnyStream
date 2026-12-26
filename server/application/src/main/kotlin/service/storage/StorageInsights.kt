@@ -98,7 +98,7 @@ class StorageInsights(
         access: ContentAccess,
     ): List<StorageFolder> {
         val roots = libraryDao.fetchLibraryRootDirectories().mapNotNull { root ->
-            root.libraryId?.takeIf(access::allowsLibrary)?.let { it to fs.getPath(root.filePath) }
+            root.libraryId.takeIf(access::allowsLibrary)?.let { it to fs.getPath(root.filePath) }
         }
         val sizeByRoot = sizes
             .groupingBy { size ->

@@ -17,6 +17,7 @@
  */
 package anystream.service.stream
 
+import anystream.util.ignoreFailure
 import org.slf4j.LoggerFactory
 import java.io.IOException
 import java.nio.file.Path
@@ -43,7 +44,7 @@ class ProcessRegistry(
         } catch (e: IOException) {
             logger.warn("Failed to remember process {}", process.pid(), e)
         }
-        process.onExit().thenRun { runCatching { file.deleteIfExists() } }
+        process.onExit().thenRun { ignoreFailure { file.deleteIfExists() } }
     }
 
     /** End what an earlier server left behind. */
@@ -59,7 +60,7 @@ class ProcessRegistry(
             // Its server is still running.
             if (process?.parent()?.getOrNull()?.pid() == server) return@forEach
             if (process?.destroyForcibly() == true) logger.info("Ended process {} of an earlier server", pid)
-            runCatching { file.deleteIfExists() }
+            ignoreFailure { file.deleteIfExists() }
         }
     }
 

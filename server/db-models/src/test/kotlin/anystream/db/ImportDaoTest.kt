@@ -53,7 +53,7 @@ class ImportDaoTest :
             fileName: String? = null,
         ) = ImportedPosition(minutes.minutes, 100.minutes, fileName, updatedAt)
 
-        fun findWatched(): Map<String, Instant> = db.selectFrom(WATCHED_MEDIA).fetch().associate { it.metadataId!!.value to it.watchedAt!! }
+        fun findWatched(): Map<String, Instant> = db.selectFrom(WATCHED_MEDIA).fetch().associate { it.metadataId.value to it.watchedAt }
 
         suspend fun findWatchlist(user: UserId) = watchlist.findTitles(user, ContentAccess.All).map { it.id.value }
 
@@ -206,7 +206,7 @@ class ImportDaoTest :
                     .selectFrom(USER_LIST_ITEM)
                     .orderBy(USER_LIST_ITEM.POSITION)
                     .fetch()
-                    .map { it.metadataId!!.value }
+                    .map { it.metadataId.value }
 
             save(movies.take(2), isPreview = true) shouldBe 2
             db.fetchCount(USER_LIST) shouldBe 0

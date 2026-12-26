@@ -40,6 +40,7 @@ import kotlinx.coroutines.future.await
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.serialization.Serializable
 import org.jooq.DSLContext
+import org.jooq.Field
 import org.slf4j.LoggerFactory
 import kotlin.time.Clock
 import kotlin.time.Duration
@@ -153,7 +154,6 @@ class MetadataWriter(
             providerId = providerId,
             revision = nextRevision,
             now = now,
-            insert = inserted,
             nextRefreshAt = nextRefreshAt,
             locked = locked,
         )
@@ -236,7 +236,6 @@ class MetadataWriter(
             providerId = providerId,
             revision = nextRevision,
             now = now,
-            insert = inserted,
             nextRefreshAt = nextRefreshAt,
             locked = locked,
         )
@@ -310,7 +309,6 @@ class MetadataWriter(
             providerId = providerId,
             revision = seasonRevision,
             now = now,
-            insert = seasonExisting == null,
             locked = locked,
         )
         season.images.distinctBy { it.imageType }.forEach { src ->
@@ -340,7 +338,6 @@ class MetadataWriter(
                 providerId = providerId,
                 revision = episodeRevision,
                 now = now,
-                insert = episodeExisting == null,
                 locked = locked,
             )
             creditsWriter.replace(episodeId, episode.credits)
@@ -355,7 +352,6 @@ class MetadataWriter(
 
     // ---- helpers ------------------------------------------------------------
 
-    @Suppress("LongParameterList")
     private suspend fun upsertMetadataRow(
         id: MetadataId,
         remoteId: String,
@@ -377,7 +373,6 @@ class MetadataWriter(
         providerId: ProviderId,
         revision: Int,
         now: Instant,
-        @Suppress("UNUSED_PARAMETER") insert: Boolean,
         /** Null for seasons and episodes, which are refreshed with their show. */
         nextRefreshAt: Long? = null,
         /** By the id of their title. */
@@ -484,7 +479,6 @@ class MetadataWriter(
         }
     }
 
-    @Suppress("LongParameterList")
     private suspend fun insertRow(
         id: MetadataId,
         remoteId: String,
@@ -538,7 +532,6 @@ class MetadataWriter(
             .await()
     }
 
-    @Suppress("LongParameterList")
     private suspend fun updateRow(
         id: MetadataId,
         locked: Set<MediaField>,
@@ -579,16 +572,18 @@ class MetadataWriter(
             .set(METADATA.PROVIDER_ID, providerId.value)
             .set(METADATA.LAST_REFRESHED_AT, epochSeconds(now))
             .set(METADATA.NEXT_REFRESH_AT, nextRefreshAt)
-            .apply {
-                if (MediaField.TITLE !in locked) set(METADATA.TITLE, title)
-                if (MediaField.OVERVIEW !in locked) set(METADATA.OVERVIEW, overview)
-                if (MediaField.RELEASE_DATE !in locked) set(METADATA.FIRST_AVAILABLE_AT, firstAvailableAt)
-                if (MediaField.CONTENT_RATING !in locked) {
-                    set(METADATA.CONTENT_RATING, contentRating)
-                    set(METADATA.CONTENT_RATING_COUNTRY, contentRatingCountry)
-                    set(METADATA.MIN_AGE, findMinimumAge(contentRating, contentRatingCountry))
-                }
-            }.where(METADATA.ID.eq(id))
+            .set(
+                buildMap<Field<*>, Any?> {
+                    if (MediaField.TITLE !in locked) this[METADATA.TITLE] = title
+                    if (MediaField.OVERVIEW !in locked) this[METADATA.OVERVIEW] = overview
+                    if (MediaField.RELEASE_DATE !in locked) this[METADATA.FIRST_AVAILABLE_AT] = firstAvailableAt
+                    if (MediaField.CONTENT_RATING !in locked) {
+                        this[METADATA.CONTENT_RATING] = contentRating
+                        this[METADATA.CONTENT_RATING_COUNTRY] = contentRatingCountry
+                        this[METADATA.MIN_AGE] = findMinimumAge(contentRating, contentRatingCountry)
+                    }
+                },
+            ).where(METADATA.ID.eq(id))
             .executeAsync()
             .await()
         db.updateProviderValues(

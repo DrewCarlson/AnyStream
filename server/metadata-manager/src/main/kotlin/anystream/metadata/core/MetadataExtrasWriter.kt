@@ -45,6 +45,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.jooq.DSLContext
+import org.jooq.Field
 import org.jooq.impl.DSL
 import kotlin.math.round
 
@@ -90,11 +91,13 @@ internal class MetadataExtrasWriter(
             tx
                 .update(METADATA)
                 .set(METADATA.TRAILER_ID, record.validTrailerId)
-                .apply {
-                    if (MediaField.ORIGINAL_TITLE !in locked) set(METADATA.ORIGINAL_TITLE, originalTitle)
-                    if (MediaField.SORT_TITLE !in locked) set(METADATA.SORT_TITLE, sortTitle)
-                    if (MediaField.TAGLINE !in locked) set(METADATA.TAGLINE, tagline)
-                }.where(METADATA.ID.eq(metadataId))
+                .set(
+                    buildMap<Field<*>, Any?> {
+                        if (MediaField.ORIGINAL_TITLE !in locked) this[METADATA.ORIGINAL_TITLE] = originalTitle
+                        if (MediaField.SORT_TITLE !in locked) this[METADATA.SORT_TITLE] = sortTitle
+                        if (MediaField.TAGLINE !in locked) this[METADATA.TAGLINE] = tagline
+                    },
+                ).where(METADATA.ID.eq(metadataId))
                 .execute()
             tx.replaceGenres(metadataId, record.genres)
             tx.replaceCompanies(metadataId, record.companies)
@@ -122,10 +125,12 @@ internal class MetadataExtrasWriter(
                 .set(METADATA.TRAILER_ID, record.validTrailerId)
                 .set(METADATA.SHOW_STATUS, parseShowStatus(record.status))
                 .set(METADATA.NETWORK, record.networks.firstOrNull(String::isNotBlank))
-                .apply {
-                    if (MediaField.ORIGINAL_TITLE !in locked) set(METADATA.ORIGINAL_TITLE, originalTitle)
-                    if (MediaField.SORT_TITLE !in locked) set(METADATA.SORT_TITLE, sortTitle)
-                }.where(METADATA.ID.eq(metadataId))
+                .set(
+                    buildMap<Field<*>, Any?> {
+                        if (MediaField.ORIGINAL_TITLE !in locked) this[METADATA.ORIGINAL_TITLE] = originalTitle
+                        if (MediaField.SORT_TITLE !in locked) this[METADATA.SORT_TITLE] = sortTitle
+                    },
+                ).where(METADATA.ID.eq(metadataId))
                 .execute()
             tx.replaceGenres(metadataId, record.genres)
             tx.replaceRatings(metadataId, record.ratings)
