@@ -49,7 +49,7 @@ import io.ktor.http.contentType
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.application.Application
 import io.ktor.server.testing.ApplicationTestBuilder
-import io.ktor.server.testing.testApplication
+import io.ktor.server.testing.runTestApplication
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -57,6 +57,8 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.job
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.jooq.DSLContext
 import org.jooq.SQLDialect
@@ -75,7 +77,7 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeSource
 
 /**
- * Spins up the production [module] inside a Ktor [testApplication] with:
+ * Spins up the production [module] inside a Ktor test application with:
  *  - Jimfs in-memory filesystem (library + data + transcode paths live here),
  *  - file-backed in-memory SQLite (so Flyway and the app pool share the same DB),
  *  - a [MockEngine] [HttpClient] that serves [WireFixtures] for `wire.anystream.dev` and
@@ -98,6 +100,7 @@ fun integrationTest(
     httpHandler: ExternalHttpHandler = { null },
     baseUrl: String? = null,
     qbittorrent: AnyStreamConfig.QbittorrentCredentials? = null,
+    timeout: Duration = 60.seconds,
     prepare: suspend (DSLContext) -> Unit = {},
     block: suspend IntegrationTestScope.() -> Unit,
 ) {
@@ -141,7 +144,7 @@ fun integrationTest(
     try {
         check(runMigrations(databaseUrl))
         runBlocking { prepare(db) }
-        testApplication {
+        runIntegrationTest(timeout) {
             lateinit var serverGraph: ServerGraph
             lateinit var server: Application
             // Background work must finish before the database file is deleted below.
@@ -168,6 +171,17 @@ fun integrationTest(
         runCatching { fs.close() }
         runCatching { dbFolder.deleteRecursively() }
         getPath = { FileSystems.getDefault().getPath(it) }
+    }
+}
+
+/** Like `testApplication`, which always stops after a minute. */
+private fun runIntegrationTest(
+    timeout: Duration,
+    block: suspend ApplicationTestBuilder.() -> Unit,
+) {
+    runTest(timeout = timeout) {
+        // In real time.
+        withContext(Dispatchers.Default.limitedParallelism(1)) { runTestApplication(block = block) }
     }
 }
 

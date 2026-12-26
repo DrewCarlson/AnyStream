@@ -102,8 +102,10 @@ private const val PERSON_IMAGE = "https://image.invalid/person.jpg"
 
 class ContentAccessIntegrationTest :
     FunSpec({
-        test("no GET route shows a hidden id to a restricted user").config(timeout = 2.minutes) {
+        test("no GET route shows a hidden id to a restricted user").config(timeout = 4.minutes) {
+            // It sends thousands of requests.
             integrationTest(
+                timeout = 4.minutes,
                 httpHandler = { request ->
                     respond("image", headers = headersOf(HttpHeaders.ContentType, "image/jpeg")).takeIf {
                         PERSON_IMAGE ==
