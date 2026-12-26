@@ -244,6 +244,7 @@ fun App(
                         Spacer(
                             Modifier
                                 .fillMaxWidth()
+                                .followsMoves(hazeState)
                                 .hazeEffect(hazeState) {
                                     inputScale = BLUR_SCALE
                                     blurEffect {
@@ -310,6 +311,7 @@ fun App(
                             ) {
                                 BottomNavigation(
                                     modifier = Modifier
+                                        .followsMoves(hazeState)
                                         .hazeEffect(hazeState) {
                                             inputScale = BLUR_SCALE
                                             blurEffect { style = blurStyle }
@@ -398,6 +400,13 @@ private fun Modifier.overRow(): Modifier =
     layout { measurable, constraints ->
         val placeable = measurable.measure(Constraints.fixed(constraints.maxWidth, constraints.maxHeight))
         layout(0, constraints.maxHeight) { placeable.placeRelative(0, 0) }
+    }
+
+/** The blur after it is only drawn again for a new picture, and would stay where a screen was when it started to move. */
+internal fun Modifier.followsMoves(source: HazeState): Modifier =
+    drawWithContent {
+        source.areas.forEach { it.position }
+        drawContent()
     }
 
 /** What the open player covers isn't drawn, can't be focused and isn't there for screen readers. */
