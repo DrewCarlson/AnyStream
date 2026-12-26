@@ -108,6 +108,11 @@ class LoudnessDao(
             .set(record)
             .awaitFirstOrNull()
     }
+
+    /** They are analyzed again then. */
+    suspend fun forget(ids: Collection<MediaLinkId>) {
+        ids.chunked(500).forEach { db.deleteFrom(MUSIC_LOUDNESS).where(MUSIC_LOUDNESS.MEDIA_LINK_ID.`in`(it)).awaitFirstOrNull() }
+    }
 }
 
 /** Of all files of these albums that were analyzed. */

@@ -17,6 +17,12 @@
  */
 package anystream.routes
 
+import anystream.activity.ActivityCenter
+import anystream.activity.ActivityFailures
+import anystream.activity.ActivityHistory
+import anystream.activity.BackgroundPause
+import anystream.activity.isLibraryTask
+import anystream.activity.visibleTo
 import anystream.commands.CommandAcceptance
 import anystream.commands.JobId
 import anystream.commands.WorkerOutcome
@@ -55,6 +61,8 @@ import anystream.models.RemoteId
 import anystream.models.RemoteIdExtras
 import anystream.models.UserId
 import anystream.models.api.ActiveActivityView
+import anystream.models.api.ActivityKind
+import anystream.models.api.ActivityPauseRequest
 import anystream.models.api.FolderListView
 import anystream.models.api.FolderView
 import anystream.models.api.ItemChangeView
@@ -83,6 +91,8 @@ import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
+import io.ktor.http.HttpStatusCode.Companion.Forbidden
+import io.ktor.http.HttpStatusCode.Companion.NoContent
 import io.ktor.http.HttpStatusCode.Companion.NotFound
 import io.ktor.http.HttpStatusCode.Companion.UnprocessableEntity
 import io.ktor.server.auth.authenticate
@@ -91,23 +101,34 @@ import io.ktor.server.request.receive
 import io.ktor.server.response.respond
 import io.ktor.server.routing.*
 import kotlinx.serialization.Serializable
+import org.drewcarlson.ktor.permissions.withAnyPermission
 import org.drewcarlson.ktor.permissions.withPermission
 import anystream.library.jobs.JobState as DaoJobState
 
 /**
- * Read-only endpoints under `/api/activity/`, powering the Settings →
- * Activity screen.
+ * Endpoints under `/api/activity/`, for the activity of the server and the files that need attention.
  *
+ * For everybody who manages the collection:
+ * - `/now`                   what the server works on, with [Permission.ManageCollection] only for the libraries
+ * - `/tasks/{id}/cancel`     cancels a task
+ * - `/tasks/{id}/retry`      tries a waiting task right away
  * - `/folders`               library → folders tree with rollups + active op
- * - `/operations`            unified history (scans, refreshes, identifies)
- * - `/operations/{id}`       one operation with its descendant tasks
- * - `/operations/{id}/tasks` paginated descendant tasks
- * - `/operations/{id}/cancel`cancel any in-flight operation
  * - `/items`                 media-link triage queue with lifecycle state
  * - `/items/{id}`            one item with its open problems and last change
  * - `/problems`              files per open problem code
  * - `/problems/retry`        tries all files with a problem again
  * - `/problems/groups`       files with a problem by show or folder, and actions for all of them
+ *
+ * With [Permission.ConfigureSystem]:
+ * - `/history`               finished work
+ * - `/pause`                 pauses and resumes work that isn't urgent
+ * - `/failures/{kind}`       files of which something couldn't be prepared
+ * - `/failures/{kind}/retry` tries these files again
+ * - `/active`                current runs, for apps that don't know `/now`
+ * - `/operations`            the last run of each folder and kind
+ * - `/operations/{id}`       one operation with its descendant tasks
+ * - `/operations/{id}/tasks` paginated descendant tasks
+ * - `/operations/{id}/cancel`cancel any in-flight operation
  */
 @SingleIn(ServerScope::class)
 @ContributesIntoSet(
@@ -125,21 +146,24 @@ class ActivityRoutes(
     private val userDao: anystream.db.UserDao,
     private val problemGroups: ProblemGroupQueries,
     private val problemGroupActions: ProblemGroupActions,
+    private val activityCenter: ActivityCenter,
+    private val activityHistory: ActivityHistory,
+    private val backgroundPause: BackgroundPause,
+    private val failures: ActivityFailures,
 ) : RoutingController {
     override fun init(parent: Route) {
         parent.route("/activity") {
             authenticate {
-                withPermission(Permission.ConfigureSystem) {
-                    get("/active") {
-                        call.respond(ActiveActivityView(activityQueries.activeOperations().map { it.toView() }, previewActivity.snapshot()))
+                withAnyPermission(Permission.ConfigureSystem, Permission.ManageCollection) {
+                    get("/now") {
+                        val permissions = call.principal<UserSession>()?.permissions.orEmpty()
+                        call.respond(activityCenter.snapshot.value.visibleTo(permissions) ?: return@get call.respond(Forbidden))
+                    }
+                    route("/tasks/{taskId}") {
+                        post("/cancel") { changeTask(activityCenter::cancel) }
+                        post("/retry") { changeTask(activityCenter::retry) }
                     }
                     get("/folders") { listFolders() }
-                    route("/operations") {
-                        get { listOperations() }
-                        get("/{rootJobId}") { operationDetail() }
-                        get("/{rootJobId}/tasks") { operationTasks() }
-                        post("/{rootJobId}/cancel") { cancelOperation() }
-                    }
                     route("/items") {
                         get { listItems() }
                         get("/{mediaLinkId}") { itemDetail() }
@@ -182,15 +206,57 @@ class ActivityRoutes(
                         post("/{problemId}/dismiss") {
                             val id = call.parameters["problemId"]?.toLongOrNull() ?: return@post call.respond(UnprocessableEntity)
                             if (activityQueries.dismissProblem(id, currentUserId())) {
-                                call.respond(io.ktor.http.HttpStatusCode.NoContent)
+                                call.respond(NoContent)
                             } else {
                                 call.respond(UnprocessableEntity)
                             }
                         }
                     }
                 }
+                withPermission(Permission.ConfigureSystem) {
+                    get("/active") {
+                        call.respond(ActiveActivityView(activityQueries.activeOperations().map { it.toView() }, previewActivity.snapshot()))
+                    }
+                    get("/history") {
+                        val before = call.parameters["before"]?.let { it.toLongOrNull() ?: return@get call.respond(UnprocessableEntity) }
+                        call.respond(activityHistory.find(before))
+                    }
+                    put("/pause") {
+                        val request = runCatching { call.receive<ActivityPauseRequest>() }.getOrNull()
+                            ?: return@put call.respond(UnprocessableEntity)
+                        backgroundPause.set(request)
+                        call.respond(NoContent)
+                    }
+                    route("/failures/{kind}") {
+                        get { withFailureKind { kind -> call.respond(failures.list(kind)) } }
+                        post("/retry") {
+                            withFailureKind { kind ->
+                                failures.retry(kind)
+                                call.respond(NoContent)
+                            }
+                        }
+                    }
+                    route("/operations") {
+                        get { listOperations() }
+                        get("/{rootJobId}") { operationDetail() }
+                        get("/{rootJobId}/tasks") { operationTasks() }
+                        post("/{rootJobId}/cancel") { cancelOperation() }
+                    }
+                }
             }
         }
+    }
+
+    private suspend fun RoutingContext.changeTask(change: suspend (taskId: String) -> Boolean) {
+        val taskId = call.parameters["taskId"].orEmpty()
+        val permissions = call.principal<UserSession>()?.permissions.orEmpty()
+        if (!isLibraryTask(taskId) && !Permission.check(Permission.ConfigureSystem, permissions)) return call.respond(Forbidden)
+        call.respond(if (change(taskId)) NoContent else NotFound)
+    }
+
+    private suspend fun RoutingContext.withFailureKind(block: suspend (ActivityKind) -> Unit) {
+        val kind = ActivityKind.entries.find { it.name == call.parameters["kind"] }
+        if (kind == null) call.respond(NotFound) else block(kind)
     }
 
     private suspend fun RoutingContext.listFolders() {

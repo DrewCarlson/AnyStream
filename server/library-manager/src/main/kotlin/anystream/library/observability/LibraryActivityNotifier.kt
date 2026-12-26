@@ -21,6 +21,7 @@ import anystream.commands.JobId
 import anystream.db.LibraryDao
 import anystream.di.ServerScope
 import anystream.library.jobs.JobDao
+import anystream.library.jobs.OperationSummaryRow
 import anystream.library.workers.LifecyclePublisher
 import anystream.models.MediaLinkId
 import anystream.models.api.Notification
@@ -39,6 +40,7 @@ import org.slf4j.LoggerFactory
 /**
  * Pushes the current state of runs and files touched by job transitions,
  * coalesced so a busy scan sends each run and file at most once per window.
+ * Clients read the current state when they connect, so nothing is sent before.
  */
 @SingleIn(ServerScope::class)
 @Inject
@@ -52,6 +54,9 @@ class LibraryActivityNotifier(
     private val logger = LoggerFactory.getLogger(this::class.java)
     private val runs = mutableSetOf<JobId>()
     private val files = mutableSetOf<MediaLinkId>()
+
+    /** The last state of runs that can be deleted meanwhile, clients would show them forever without it. */
+    private val settledRuns = mutableMapOf<JobId, OperationSummaryRow>()
     private val mutex = Mutex()
     private val wakeup = Channel<Unit>(Channel.CONFLATED)
 
@@ -61,6 +66,7 @@ class LibraryActivityNotifier(
                 mutex.withLock {
                     runs += touched.runs
                     files += touched.files
+                    touched.settledRuns.forEach { settledRuns[it.rootJobId] = it }
                 }
                 wakeup.trySend(Unit)
             }
@@ -74,21 +80,21 @@ class LibraryActivityNotifier(
         scope.launch {
             for (signal in wakeup) {
                 delay(COALESCE_MS)
-                val (runIds, fileIds) = mutex.withLock {
-                    (runs.toList() to files.toList()).also {
+                val (runIds, fileIds, settled) = mutex.withLock {
+                    Triple(runs.toList(), files.toList(), settledRuns.toMap()).also {
                         runs.clear()
                         files.clear()
+                        settledRuns.clear()
                     }
                 }
+                if (!bus.hasListeners) continue
                 try {
                     runIds.forEach { id ->
-                        dao.operationSummary(id)?.let { bus.emit(Notification.RunChanged(it.toView())) }
+                        (dao.operationSummary(id) ?: settled[id])?.let { bus.emit(Notification.RunChanged(it.toView())) }
                     }
                     if (fileIds.isNotEmpty()) {
                         val libraryNames = libraryDao.fetchLibraries().associate { it.id to it.name }
-                        fileIds.forEach { id ->
-                            dao.findItemSummary(id)?.let { bus.emit(Notification.ItemStatusChanged(it.toView(libraryNames))) }
-                        }
+                        dao.findItemSummaries(fileIds).forEach { bus.emit(Notification.ItemStatusChanged(it.toView(libraryNames))) }
                     }
                 } catch (e: CancellationException) {
                     throw e

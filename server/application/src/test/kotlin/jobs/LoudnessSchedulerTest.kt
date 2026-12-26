@@ -18,6 +18,7 @@
 package anystream.jobs
 
 import anystream.commands.LifecycleEvent
+import anystream.db.BackgroundFailureDao
 import anystream.db.LoudnessDao
 import anystream.db.SettingsDao
 import anystream.db.TestLibrary
@@ -27,8 +28,12 @@ import anystream.db.bindTestDatabase
 import anystream.db.tables.references.SETTING
 import anystream.library.workers.LifecyclePublisher
 import anystream.models.TrackLoudness
+import anystream.models.api.ActivityKind
+import anystream.models.api.ActivityPauseRequest
+import anystream.models.api.ActivityWaitingReason
 import anystream.service.stream.TranscodeSessionManager
 import anystream.service.stream.fileVersion
+import anystream.service.stream.music.LoudnessException
 import anystream.service.stream.music.LoudnessMeter
 import io.kotest.assertions.nondeterministic.continually
 import io.kotest.assertions.nondeterministic.eventually
@@ -58,6 +63,8 @@ class LoudnessSchedulerTest :
         val fs by bindFileSystem()
         val library by bindForTest({ TestLibrary(db) })
         val dao by bindForTest({ LoudnessDao(db) })
+        val failures by bindForTest({ BackgroundFailureDao(db) })
+        val pause by bindForTest({ createPause(db) })
         val lifecycle by bindForTest({ LifecyclePublisher() })
 
         /** The content of the files that were measured. */
@@ -97,13 +104,13 @@ class LoudnessSchedulerTest :
 
         suspend fun runScheduler(
             maxFiles: Int = 1,
-            block: suspend () -> Unit,
+            block: suspend (LoudnessScheduler) -> Unit,
         ) = coroutineScope {
-            val work = BackgroundWork(manager, maxFiles).apply { pollInterval = 10.milliseconds }
-            val scheduler = LoudnessScheduler(meter, dao, SettingsDao(db), work, lifecycle, fs)
+            val work = BackgroundWork(manager, pause, maxFiles).apply { pollInterval = 10.milliseconds }
+            val scheduler = LoudnessScheduler(meter, dao, failures, SettingsDao(db), work, lifecycle, fs)
             val job = launch(Dispatchers.IO) { scheduler.run() }
             try {
-                block()
+                block(scheduler)
             } finally {
                 job.cancelAndJoin()
                 scheduler.currentFiles.shouldBeEmpty()
@@ -153,5 +160,39 @@ class LoudnessSchedulerTest :
                 .where(SETTING.KEY.eq("loudness.enabled"))
                 .execute() shouldBe 1
             runScheduler { awaitMeasured() }
+        }
+
+        test("a file that can't be analyzed is tried once more when somebody wants that") {
+            addAlbum("a", tracks = 2)
+            onMeasure = { if (it.readText() == "a 1") throw LoudnessException("broken", known = TrackLoudness()) }
+            runScheduler { scheduler ->
+                awaitMeasured("a 1", "a 2")
+                failures.find(ActivityKind.LOUDNESS).map { it.message } shouldBe listOf("broken")
+                scheduler.state.value.run { succeeded to failed } shouldBe (1 to 1)
+
+                scheduler.retry(failures.findIds(ActivityKind.LOUDNESS))
+                awaitMeasured("a 1", "a 2", "a 1")
+                // It is known already.
+                scheduler.state.value.failed shouldBe 1
+
+                onMeasure = {}
+                scheduler.retry(failures.findIds(ActivityKind.LOUDNESS))
+                awaitMeasured("a 1", "a 2", "a 1", "a 1")
+                eventually(5.seconds) { failures.find(ActivityKind.LOUDNESS).shouldBeEmpty() }
+            }
+        }
+
+        test("nothing new is measured while it is paused, but what is left is known") {
+            addAlbum("a", tracks = 3)
+            pause.set(ActivityPauseRequest(isPaused = true))
+            runScheduler { scheduler ->
+                eventually(5.seconds) { scheduler.state.value.total shouldBe 3 }
+                scheduler.state.value.waiting shouldBe ActivityWaitingReason.PAUSED
+                awaitMeasured()
+                pause.set(ActivityPauseRequest(isPaused = false))
+                awaitMeasured("a 1", "a 2", "a 3")
+                eventually(5.seconds) { scheduler.state.value.startedAt shouldBe null }
+                scheduler.state.value.succeeded shouldBe 3
+            }
         }
     })

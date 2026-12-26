@@ -217,6 +217,9 @@ interface JobDao {
      */
     suspend fun findItemSummary(mediaLinkId: MediaLinkId): ItemSummaryRow?
 
+    suspend fun findItemSummaries(mediaLinkIds: Collection<MediaLinkId>): List<ItemSummaryRow> =
+        mediaLinkIds.mapNotNull { findItemSummary(it) }
+
     /** File names, titles and folder paths for the targets of [rows], keyed by job. */
     suspend fun targetLabels(rows: List<JobRow>): Map<JobId, String> = emptyMap()
 
@@ -505,6 +508,8 @@ data class ItemChangeRow(
 data class ActivityTouched(
     val runs: Set<JobId>,
     val files: Set<MediaLinkId>,
+    /** The final results of those [runs] that ended with this, which can be deleted right afterwards. */
+    val settledRuns: List<OperationSummaryRow> = emptyList(),
 )
 
 /**

@@ -121,6 +121,21 @@ class PreparedVersionDao(
                 QueuedVersion(id!!, mediaLinkId!!, filePath!!, VideoQuality(height!!, bitrate!!))
             }
 
+    /** Those in the queue after [lastId] whose original isn't missing. */
+    suspend fun countQueued(lastId: Int): Int =
+        db
+            .selectCount()
+            .from(PREPARED_VERSION)
+            .join(MEDIA_LINK)
+            .on(MEDIA_LINK.ID.eq(PREPARED_VERSION.MEDIA_LINK_ID))
+            .where(
+                PREPARED_VERSION.STATE.eq(PreparedVersionState.QUEUED),
+                PREPARED_VERSION.ID.gt(lastId),
+                MEDIA_LINK.FILE_PATH.isNotNull,
+                isPresent(),
+            ).awaitSingle()
+            .value1()
+
     suspend fun isQueued(id: Int): Boolean =
         db.fetchCountAsync(
             PREPARED_VERSION,

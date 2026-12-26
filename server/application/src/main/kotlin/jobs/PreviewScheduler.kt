@@ -18,6 +18,7 @@
 package anystream.jobs
 
 import anystream.commands.LifecycleEvent
+import anystream.db.BackgroundFailureDao
 import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
 import anystream.db.SettingsDao
@@ -28,6 +29,8 @@ import anystream.models.Descriptor
 import anystream.models.MediaLink
 import anystream.models.MediaLinkId
 import anystream.models.MediaLinkType
+import anystream.models.api.ActivityKind
+import anystream.models.api.ActivityWaitingReason
 import anystream.models.api.PreviewActivityView
 import anystream.models.filename
 import anystream.service.stream.fileVersion
@@ -39,8 +42,9 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterIsInstance
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import org.slf4j.LoggerFactory
 import java.io.IOException
@@ -57,6 +61,7 @@ class PreviewScheduler(
     private val store: PreviewStore,
     private val mediaLinkDao: MediaLinkDao,
     private val libraryDao: LibraryDao,
+    private val failures: BackgroundFailureDao,
     private val settings: SettingsDao,
     private val work: BackgroundWork,
     private val lifecycle: LifecyclePublisher,
@@ -72,7 +77,16 @@ class PreviewScheduler(
         findAll = { if (generator.isAvailable()) mediaLinkDao.findAnalyzedVideos() else emptyList() },
         isEnabled = { settings.getBoolean("previews.enabled", default = true) },
         isPending = ::isPending,
+        findObstacle = {
+            when {
+                work.isPaused() -> ActivityWaitingReason.PAUSED
+                store.isFull() -> ActivityWaitingReason.DISK_FULL
+                else -> null
+            }
+        },
     )
+
+    val state: StateFlow<BackgroundState> get() = queue.state
 
     internal var minListInterval by queue::minListInterval
 
@@ -88,6 +102,18 @@ class PreviewScheduler(
     /** Create the pictures of [id] before all others, also when that failed before or is turned off. */
     fun request(id: MediaLinkId) {
         synchronized(requests) { requests.add(id) }
+        queue.wakeUp()
+    }
+
+    /** Look again whether something can be done. */
+    fun wakeUp() = queue.wakeUp()
+
+    /** Creates the pictures of the videos [ids], which failed before, once more. */
+    fun retry(ids: Collection<MediaLinkId>) {
+        ids.forEach { id ->
+            interrupted.remove(id)
+            store.forget(id)
+        }
         queue.wakeUp()
     }
 
@@ -108,6 +134,7 @@ class PreviewScheduler(
                     queue.wakeUp()
                 }
             }
+            launch { work.pauseState.drop(1).collect { queue.onObstacleChanged() } }
             try {
                 findRemoved()
             } catch (e: CancellationException) {
@@ -125,7 +152,7 @@ class PreviewScheduler(
 
     private suspend fun processVideo(video: MediaLink) {
         try {
-            video.readVersion()?.let { generate(video, it) }
+            video.readVersion()?.let { version -> queue.reading(video.filename) { generate(video, version) } }
         } finally {
             synchronized(requests) { requests.remove(video.id) }
         }
@@ -178,20 +205,39 @@ class PreviewScheduler(
         val library = libraryDao.fetchLibraryForDirectory(video.directoryId) ?: return
         val view = PreviewActivityView(video.id, library.id, library.name, video.filename, System.currentTimeMillis())
         activity.track(view) {
-            val isSuccessful = try {
+            try {
                 generator.generate(video.path(), store.prepare(video.id))
-                true
+                // A file that is still copied or on a disconnected disk gets another chance.
+                if (video.readVersion() == version) {
+                    store.finish(video.id, version, isSuccessful = true)
+                    failures.delete(ActivityKind.PREVIEWS, listOf(video.id))
+                    queue.count(video.id, isSuccessful = true)
+                }
             } catch (e: PreviewException) {
                 logger.warn("No pictures for seeking in {}: {}", video.filePath, e.message)
-                false
+                if (video.readVersion() == version) {
+                    store.finish(video.id, version, isSuccessful = false)
+                    saveFailure(video, version, e)
+                }
             } catch (e: PreviewInterruptedException) {
                 logger.warn("No pictures for seeking in {} until the next start: {}", video.filePath, e.message)
                 interrupted[video.id] = version
-                return@track
+                saveFailure(video, version, e)
+            } catch (e: IOException) {
+                // A full disk is no problem of the video.
+                if (!store.isFull() && video.readVersion() == version) saveFailure(video, version, e)
+                throw e
             }
-            // A file that is still copied or on a disconnected disk gets another chance.
-            if (video.readVersion() == version) store.finish(video.id, version, isSuccessful)
         }
+    }
+
+    private suspend fun saveFailure(
+        video: MediaLink,
+        version: String,
+        problem: Exception,
+    ) {
+        val isNew = failures.save(ActivityKind.PREVIEWS, video.id, version, problem.message)
+        if (isNew) queue.count(video.id, isSuccessful = false)
     }
 
     private fun MediaLink.path(): Path = fs.getPath(checkNotNull(filePath))

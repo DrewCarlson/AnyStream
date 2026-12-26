@@ -73,6 +73,18 @@ sealed interface Notification {
         override val scope: NotificationScope get() = NotificationScope.Global
     }
 
+    /**
+     * Everything the server works on. Only sent to connections that ask for it with `activity=1`, as older clients
+     * can't read it, and with what the user may see.
+     */
+    @Serializable
+    @SerialName("activity.changed")
+    data class ActivityChanged(
+        val snapshot: ActivitySnapshot,
+    ) : Notification {
+        override val scope: NotificationScope get() = NotificationScope.Global
+    }
+
     /** Events were dropped for this connection; reload state over REST. */
     @Serializable
     @SerialName("resync_required")

@@ -36,6 +36,7 @@ import anystream.util.RemovedFiles
 import anystream.util.TooManyUnusedFilesException
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldNotContain
 import io.mockk.clearMocks
@@ -85,7 +86,11 @@ class UnusedFilesTest :
 
             coEvery { images.removeUnused(any(), any()) } throws IOException("secret path")
             coEvery { people.removeUnused(any(), any()) } throws TooManyUnusedFilesException(60, 100)
-            val message = shouldThrow<IllegalStateException> { files.remove(isRequested = false) }.message.orEmpty()
+            coEvery { authors.removeUnused(any(), any()) } returns RemovedFiles(2, 1)
+            coEvery { subtitles.removeUnused(any(), any(), any()) } returns RemovedFiles(3, 1)
+            var removed = 0
+            val message = shouldThrow<IllegalStateException> { files.remove(isRequested = false) { removed += it } }.message.orEmpty()
+            removed shouldBe 5
             message shouldContain "Couldn't delete unused title artwork."
             message shouldContain "60 of 100 files with images of people are unused."
             message shouldNotContain "secret"

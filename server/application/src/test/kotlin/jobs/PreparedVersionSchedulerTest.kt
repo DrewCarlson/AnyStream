@@ -33,6 +33,8 @@ import anystream.models.MediaLinkId
 import anystream.models.MediaLinkType
 import anystream.models.PreparedVersionState
 import anystream.models.VideoQuality
+import anystream.models.api.ActivityPauseRequest
+import anystream.models.api.ActivityWaitingReason
 import anystream.service.stream.StreamService
 import anystream.service.stream.TranscodeSessionManager
 import anystream.service.stream.fileVersion
@@ -62,6 +64,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.io.IOException
 import java.nio.file.Path
+import java.time.ZoneOffset
+import java.time.ZonedDateTime
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.io.path.createDirectories
 import kotlin.io.path.deleteExisting
@@ -75,6 +79,7 @@ import kotlin.io.path.writeText
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
 
 private const val GB = 1_000_000_000L
 
@@ -172,7 +177,8 @@ class PreparedVersionSchedulerTest :
         suspend fun isReady(name: String) =
             dao.findReady(MediaLinkId(name), fs.getPath("/movies/$name").fileVersion()).keys.any { files.find(it).exists() }
 
-        val work by bindForTest({ BackgroundWork(manager) })
+        val pause by bindForTest({ createPause(db) })
+        val work by bindForTest({ BackgroundWork(manager, pause) })
 
         suspend fun runScheduler(block: suspend (PreparedVersionScheduler) -> Unit) =
             coroutineScope {
@@ -417,5 +423,37 @@ class PreparedVersionSchedulerTest :
             hours(5, 5) shouldBe (0..23).toList()
             hours(1, 4) shouldBe listOf(1, 2, 3)
             hours(22, 2) shouldBe listOf(0, 1, 22, 23)
+        }
+
+        test("a pause lets the current conversion finish, and what is left is known") {
+            val ids = listOf("a.mkv", "b.mkv", "c.mkv").map { addVideo(it) }
+            val isStarted = CompletableDeferred<Unit>()
+            val canContinue = CompletableDeferred<Unit>()
+            onConvert = { _, _ ->
+                isStarted.complete(Unit)
+                canContinue.await()
+            }
+            runScheduler { scheduler ->
+                scheduler.order(ids, quality)
+                isStarted.await()
+                eventually(5.seconds) { scheduler.state.value.run { total to current } shouldBe (3 to listOf("a.mkv")) }
+                pause.set(ActivityPauseRequest(isPaused = true))
+                canContinue.complete(Unit)
+                eventually(5.seconds) { scheduler.state.value.waiting shouldBe ActivityWaitingReason.PAUSED }
+                scheduler.state.value.run { done to total } shouldBe (1 to 3)
+                continually(100.milliseconds) { converted.size shouldBe 1 }
+                scheduler.delete(idOf("c.mkv"))
+                scheduler.state.value.total shouldBe 2
+                pause.set(ActivityPauseRequest(isPaused = false))
+                eventually(5.seconds) { scheduler.state.value.startedAt shouldBe null }
+                scheduler.state.value.succeeded shouldBe 2
+            }
+        }
+
+        test("the next start is today or tomorrow") {
+            val noon = ZonedDateTime.of(2026, 6, 1, 12, 0, 0, 0, ZoneOffset.UTC)
+            findNextStart(22, noon) shouldBe Instant.parse("2026-06-01T22:00:00Z")
+            findNextStart(12, noon) shouldBe Instant.parse("2026-06-02T12:00:00Z")
+            findNextStart(2, noon) shouldBe Instant.parse("2026-06-02T02:00:00Z")
         }
     })

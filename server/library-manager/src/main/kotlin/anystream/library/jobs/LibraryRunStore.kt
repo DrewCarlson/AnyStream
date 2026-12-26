@@ -68,9 +68,10 @@ internal data class RunActor(
 internal class LibraryRunStore(
     private val db: DSLContext,
 ) {
-    /** Whether a run was settled with this, its work can be deleted after the transaction. */
-    var hasSettledRun = false
-        private set
+    private val settled = mutableSetOf<JobId>()
+
+    /** The runs that were settled with this, whose work can be deleted after the transaction. */
+    val settledRuns: Set<JobId> get() = settled
 
     suspend fun createRun(
         id: JobId,
@@ -446,7 +447,7 @@ internal class LibraryRunStore(
                 .set(LIBRARY_RUN.SETTLED_AT, now)
                 .where(LIBRARY_RUN.ID.eq(id))
                 .awaitFirstOrNull()
-            hasSettledRun = true
+            settled += runId
         }
     }
 

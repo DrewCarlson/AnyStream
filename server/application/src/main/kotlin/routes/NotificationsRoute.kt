@@ -17,6 +17,8 @@
  */
 package anystream.routes
 
+import anystream.activity.ActivityCenter
+import anystream.activity.visibleTo
 import anystream.data.UserSession
 import anystream.db.UserAccessDao
 import anystream.di.ServerScope
@@ -28,6 +30,7 @@ import anystream.library.observability.NotificationBus
 import anystream.models.ContentAccess
 import anystream.models.MetadataId
 import anystream.models.Permission
+import anystream.models.api.ActivitySnapshot
 import anystream.models.api.Notification
 import anystream.models.api.NotificationBatch
 import anystream.models.api.NotificationScope
@@ -49,6 +52,7 @@ import kotlinx.coroutines.channels.ClosedReceiveChannelException
 import kotlinx.coroutines.channels.consumeEach
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -66,6 +70,10 @@ import kotlinx.serialization.json.Json
  *     access to the library at that moment, see [ContentAccess].
  *   - [NotificationScope.User]: matches the connection's `userId`.
  *
+ * Connections with `?activity=1` also get [Notification.ActivityChanged] right after the start and with each change, with
+ * the tasks that the user may see. It always has the whole state, so a slow client only gets the newest one. As it includes
+ * the preview thumbnails, [Notification.PreviewsChanged] is only sent to the others.
+ *
  * Frames on the wire are [NotificationBatch] envelopes flushed every
  * ~100ms so a burst of events ships as one parse on the client.
  */
@@ -79,6 +87,7 @@ class NotificationsRoute(
     private val bus: NotificationBus,
     private val jobDao: JobDao,
     private val userAccessDao: UserAccessDao,
+    private val activityCenter: ActivityCenter,
     @Suppress("unused") private val serverLogNotifier: ServerLogNotifier,
     // Force eager instantiation of notification producers; Metro only
     // creates @SingleIn classes when something depends on them.
@@ -89,7 +98,8 @@ class NotificationsRoute(
 ) : RoutingController {
     override fun init(parent: Route) {
         parent.webSocket("/ws/notifications") {
-            serveNotifications(bus, userAccessDao::findAccess) {
+            val activity = activityCenter.snapshot.takeIf { call.parameters["activity"] == "1" }
+            serveNotifications(bus, userAccessDao::findAccess, activity) {
                 jobDao
                     .runningJobs()
                     .filter { it.targetKind == TargetKind.METADATA }
@@ -103,6 +113,7 @@ class NotificationsRoute(
 internal suspend fun DefaultWebSocketServerSession.serveNotifications(
     bus: NotificationBus,
     findAccess: suspend (UserSession) -> ContentAccess,
+    activity: StateFlow<ActivitySnapshot>? = null,
     processingItems: suspend () -> List<MetadataId>,
 ) = withUserSession { session ->
     val json = Json { ignoreUnknownKeys = true }
@@ -112,6 +123,7 @@ internal suspend fun DefaultWebSocketServerSession.serveNotifications(
     coroutineScope {
         val ingester = launch(start = CoroutineStart.UNDISPATCHED) {
             bus.events.collect { notification ->
+                if (activity != null && notification is Notification.PreviewsChanged) return@collect
                 if (notification != Notification.ResyncRequired && !session.canReceive(notification.scope, findAccess)) return@collect
                 mutex.withLock {
                     pending.add(notification)
@@ -121,24 +133,24 @@ internal suspend fun DefaultWebSocketServerSession.serveNotifications(
 
         // Subscribe before taking the snapshot so concurrent changes remain queued.
         val processing = if (Permission.check(Permission.ConfigureSystem, session.permissions)) processingItems() else emptyList()
-        send(
-            json.encodeToString(
-                NotificationBatch.serializer(),
-                NotificationBatch(
-                    listOf(
-                        Notification.SessionReady(session.userId, processing),
-                    ),
-                ),
-            ),
+        var sentActivity = activity?.value?.visibleTo(session.permissions)
+        val first = listOfNotNull(
+            Notification.SessionReady(session.userId, processing),
+            sentActivity?.let(Notification::ActivityChanged),
         )
+        send(json.encodeToString(NotificationBatch.serializer(), NotificationBatch(first)))
         val flusher = launch {
             while (isActive) {
                 delay(BATCH_FLUSH_MS)
                 val batch = mutex.withLock {
                     pending.drain()
                 }
-                if (batch != null) {
-                    send(json.encodeToString(NotificationBatch.serializer(), batch))
+                // Changes that this user may not see only have another revision.
+                val changedActivity = activity?.value?.visibleTo(session.permissions)?.takeIf { !it.isSameAs(sentActivity) }
+                if (changedActivity != null) sentActivity = changedActivity
+                val notifications = batch?.notifications.orEmpty() + listOfNotNull(changedActivity?.let(Notification::ActivityChanged))
+                if (notifications.isNotEmpty()) {
+                    send(json.encodeToString(NotificationBatch.serializer(), NotificationBatch(notifications)))
                 }
             }
         }
@@ -157,6 +169,9 @@ internal suspend fun DefaultWebSocketServerSession.serveNotifications(
         }
     }
 }
+
+private fun ActivitySnapshot.isSameAs(other: ActivitySnapshot?): Boolean =
+    this === other || (other != null && copy(revision = other.revision) == other)
 
 internal suspend fun UserSession.canReceive(
     scope: NotificationScope,

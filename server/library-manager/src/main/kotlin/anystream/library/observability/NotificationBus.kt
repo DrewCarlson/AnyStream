@@ -62,6 +62,9 @@ class NotificationBus {
             }
     }
 
+    /** Whether anybody listens, what takes long to find out isn't needed otherwise. */
+    val hasListeners: Boolean get() = _events.subscriptionCount.value > 0
+
     suspend fun emit(notification: Notification) {
         tryEmit(notification)
     }

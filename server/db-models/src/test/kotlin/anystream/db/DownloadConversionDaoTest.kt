@@ -45,11 +45,14 @@ class DownloadConversionDaoTest :
             dao.findNext(0) shouldBe (first to "/media/$file")
             dao.countQueued(user) shouldBe 3
             dao.countQueued(UserId("other")) shouldBe 0
+            dao.findQueuedIds() shouldBe setOf(first.id, second.id, third.id)
 
             dao.markReady(first.id, 100) shouldBe true
             dao.markFailed(second.id, "Broken")
             dao.findNext(0)?.first shouldBe third
             dao.findNext(third.id) shouldBe null
+            dao.findQueuedIds() shouldBe setOf(third.id)
+            dao.findQueuedIds(lastId = third.id) shouldBe emptySet()
             dao.find(user, "a") shouldBe first.copy(sizeBytes = 100)
             dao.find(second.id)?.problem shouldBe "Broken"
             dao.findReadyIds() shouldBe setOf(first.id)

@@ -18,6 +18,7 @@
 package anystream.jobs
 
 import anystream.commands.LifecycleEvent
+import anystream.db.BackgroundFailureDao
 import anystream.db.MarkerDao
 import anystream.db.MediaLinkDao
 import anystream.db.MediaLinkMetadataUpdate
@@ -35,6 +36,9 @@ import anystream.models.MediaLinkId
 import anystream.models.MediaMarker
 import anystream.models.MediaMarkerType
 import anystream.models.MetadataId
+import anystream.models.api.ActivityKind
+import anystream.models.api.ActivityPauseRequest
+import anystream.models.api.ActivityWaitingReason
 import anystream.service.stream.TranscodeSessionManager
 import anystream.service.stream.fileVersion
 import anystream.service.stream.markers.EpisodeSound
@@ -75,6 +79,8 @@ class MarkerSchedulerTest :
         val library by bindForTest({ TestLibrary(db) })
         val mediaLinkDao by bindForTest({ MediaLinkDao(db) })
         val dao by bindForTest({ MarkerDao(db) })
+        val failures by bindForTest({ BackgroundFailureDao(db) })
+        val pause by bindForTest({ createPause(db) })
         val lifecycle by bindForTest({ LifecyclePublisher() })
 
         /** The content of the files that were analyzed. */
@@ -149,13 +155,13 @@ class MarkerSchedulerTest :
 
         suspend fun runScheduler(
             maxFiles: Int = 1,
-            block: suspend () -> Unit,
+            block: suspend (MarkerScheduler) -> Unit,
         ) = coroutineScope {
-            val work = BackgroundWork(manager, maxFiles).apply { pollInterval = 10.milliseconds }
-            val scheduler = MarkerScheduler(detector, dao, SettingsDao(db), work, lifecycle, fs)
+            val work = BackgroundWork(manager, pause, maxFiles).apply { pollInterval = 10.milliseconds }
+            val scheduler = MarkerScheduler(detector, dao, failures, SettingsDao(db), work, lifecycle, fs)
             val job = launch(Dispatchers.IO) { scheduler.run() }
             try {
-                block()
+                block(scheduler)
             } finally {
                 job.cancelAndJoin()
                 scheduler.currentFiles.shouldBeEmpty()
@@ -435,5 +441,38 @@ class MarkerSchedulerTest :
             dao.findCandidates().shouldBeEmpty()
             dao.findMarkers(film, file(film).fileVersion()).shouldBeEmpty()
             dao.findFingerprint(film) shouldBe null
+        }
+
+        test("each file counts, and those that fail can be tried once more") {
+            addSeason("a", episodes = 4)
+            library.addMovie("film")
+            prepareFile(link("film"), "film")
+            val broken = link("a-s1e4")
+            onAnalyze = { if (it.name == broken.value) throw MarkerException("no audio") }
+            runScheduler { scheduler ->
+                eventually(5.seconds) { compared.size shouldBe 3 }
+                eventually(5.seconds) { scheduler.state.value.run { succeeded to failed } shouldBe (4 to 1) }
+                failures.find(ActivityKind.MARKERS).single().run {
+                    mediaLinkId shouldBe broken
+                    message shouldBe "no audio"
+                }
+                onAnalyze = {}
+                scheduler.retry(listOf(broken))
+                eventually(5.seconds) { markers(broken).size shouldBe 1 }
+                failures.find(ActivityKind.MARKERS).shouldBeEmpty()
+                analyzed.size shouldBe 6
+            }
+        }
+
+        test("a pause stops a season after the current file") {
+            addSeason("a", episodes = 4)
+            onAnalyze = { if (analyzed.size == 2) pause.set(ActivityPauseRequest(isPaused = true)) }
+            runScheduler { scheduler ->
+                eventually(5.seconds) { scheduler.state.value.waiting shouldBe ActivityWaitingReason.PAUSED }
+                continually(200.milliseconds) { analyzed.size shouldBe 2 }
+                scheduler.state.value.run { done to total } shouldBe (2 to 4)
+                pause.set(ActivityPauseRequest(isPaused = false))
+                eventually(5.seconds) { compared.size shouldBe 4 }
+            }
         }
     })

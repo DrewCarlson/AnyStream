@@ -149,6 +149,11 @@ class MarkerDao(
         }
     }
 
+    /** They are analyzed again then. */
+    suspend fun forget(ids: Collection<MediaLinkId>) {
+        ids.chunked(500).forEach { db.deleteFrom(MARKER_SCAN).where(MARKER_SCAN.MEDIA_LINK_ID.`in`(it)).awaitFirstOrNull() }
+    }
+
     /** Replace the markers of a file, which belongs to [titleId]. */
     suspend fun saveMarkers(
         id: MediaLinkId,

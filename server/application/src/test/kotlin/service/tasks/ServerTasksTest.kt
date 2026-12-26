@@ -17,11 +17,15 @@
  */
 package anystream.service.tasks
 
+import anystream.models.api.ActivityKind
+import anystream.models.api.ActivityState
+import anystream.models.api.ActivityTask
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -157,6 +161,65 @@ class ServerTasksTest :
             }
         }
 
+        test("others hear about the start and the end of a task, with what it did") {
+            runTest {
+                val task = ScheduledTask(
+                    id = "test",
+                    name = "Test",
+                    description = "",
+                    clock = object : Clock {
+                        override fun now() = Instant.fromEpochMilliseconds(currentTime)
+                    },
+                    timeSource = testTimeSource,
+                    findWait = { null },
+                ) {
+                    delay(1.minutes)
+                    removed = 3
+                }
+                val loop = launch { task.run() }
+                runCurrent()
+                val before = scheduledTaskChanges.value
+                task.runningSince.shouldBeNull()
+                task.request()
+                runCurrent()
+                task.runningSince shouldBe start
+                (scheduledTaskChanges.value > before) shouldBe true
+                advanceTimeBy(2.minutes)
+                task.runningSince.shouldBeNull()
+                task.lastRun.shouldNotBeNull().run {
+                    report.removed shouldBe 3
+                    isRequested shouldBe true
+                    finishedAt shouldBe start + 1.minutes
+                }
+
+                task.request()
+                runCurrent()
+                loop.cancel()
+                runCurrent()
+                task.runningSince.shouldBeNull()
+            }
+        }
+
+        test("a task that only starts work of the libraries runs until that is done") {
+            fun createActivity(
+                kind: ActivityKind,
+                state: ActivityState,
+            ) = ActivityTask(id = kind.name, kind = kind, state = state, startedAt = start)
+
+            val scan = createActivity(ActivityKind.SCAN, ActivityState.RUNNING)
+            hasStartedWork("libraries", listOf(scan)) shouldBe true
+            hasStartedWork("libraries", emptyList()) shouldBe false
+            hasStartedWork("metadata", listOf(scan)) shouldBe false
+            hasStartedWork("metadata", listOf(createActivity(ActivityKind.METADATA, ActivityState.RUNNING))) shouldBe true
+            hasStartedWork("metadata", listOf(createActivity(ActivityKind.METADATA, ActivityState.WAITING))) shouldBe false
+            hasStartedWork("backup", listOf(scan)) shouldBe false
+            runTest {
+                val task = createTask({ 1.hours }) {}
+                task.toView().isRunning shouldBe false
+                task.toView(hasStartedWork = true).run { isRunning to nextStartAt } shouldBe (true to null)
+            }
+        }
+
         test("a task whose settings can't be read is tried again later") {
             runTest {
                 var isBroken = true
@@ -186,5 +249,5 @@ private fun TestScope.createTask(
     clock = clock,
     timeSource = testTimeSource,
     findWait = findWait,
-    work = work,
+    work = { work(it) },
 )

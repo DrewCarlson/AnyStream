@@ -113,6 +113,7 @@ fun forcedTypes(): List<ForcedType> =
         forcedTypeEnum("anystream.models.PreparedVersionState", "prepared_version.state"),
         forcedTypeEnum("anystream.models.ProblemType", "problem_report.type"),
         forcedTypeEnum("anystream.models.PlaybackMethod", "problem_report.method"),
+        forcedTypeEnum("anystream.models.api.ActivityKind", "background_failure.kind"),
         forcedTypeEnum("anystream.models.api.ScrobbleService", "scrobble.service|scrobble_account.service"),
         forcedType("kotlin.String", "searchable_content.content"),
         // ID type converters
@@ -228,6 +229,7 @@ fun forcedTypes(): List<ForcedType> =
                 "problem_report.media_link_id",
                 "download_conversion.media_link_id",
                 "music_loudness.media_link_id",
+                "background_failure.media_link_id",
                 "audiobook_file.media_link_id",
                 "audiobook_state.media_link_id",
                 "book_link.media_link_id",

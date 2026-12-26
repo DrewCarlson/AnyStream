@@ -1,0 +1,118 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.activity
+
+import anystream.jobs.BackgroundState
+import anystream.jobs.BackgroundWork
+import anystream.jobs.DownloadConversions
+import anystream.jobs.LoudnessScheduler
+import anystream.jobs.MarkerScheduler
+import anystream.jobs.PreparedVersionScheduler
+import anystream.jobs.PreviewScheduler
+import anystream.models.api.ActivityKind
+import anystream.models.api.ActivityState
+import anystream.models.api.ActivityWaitingReason
+import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.shouldBe
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.verify
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlin.time.Instant
+
+class BackgroundSourceTest :
+    FunSpec({
+        val time = Instant.fromEpochSeconds(1_000)
+        val previewState = MutableStateFlow(BackgroundState())
+        val versionState = MutableStateFlow(BackgroundState())
+        val downloadState = MutableStateFlow(BackgroundState())
+        val isProcessorBusy = MutableStateFlow(false)
+        val pauseState = MutableStateFlow(PauseState())
+        val previews = mockk<PreviewScheduler>(relaxUnitFun = true) { every { state } returns previewState }
+        val source = BackgroundSource(
+            previews = previews,
+            markers = mockk<MarkerScheduler> { every { state } returns MutableStateFlow(BackgroundState()) },
+            loudness = mockk<LoudnessScheduler> { every { state } returns MutableStateFlow(BackgroundState()) },
+            preparedVersions = mockk<PreparedVersionScheduler> { every { state } returns versionState },
+            downloads = mockk<DownloadConversions> { every { state } returns downloadState },
+            work = mockk<BackgroundWork> { every { isWaitingForProcessor } returns isProcessorBusy },
+            pause = mockk<BackgroundPause> { every { state } returns pauseState },
+        )
+
+        beforeTest {
+            listOf(previewState, versionState, downloadState).forEach { it.value = BackgroundState() }
+            isProcessorBusy.value = false
+            pauseState.value = PauseState()
+        }
+
+        test("a task waits only when none of its files is processed") {
+            source.tasks.first().shouldBeEmpty()
+            isProcessorBusy.value = true
+            previewState.value = BackgroundState(done = 1, total = 10, current = List(5) { "$it.mkv" }, startedAt = time)
+            source.tasks.first().single().run {
+                id shouldBe "previews"
+                state shouldBe ActivityState.RUNNING
+                left shouldBe 9
+                current.size shouldBe 4
+            }
+            previewState.value = BackgroundState(done = 6, total = 10, startedAt = time)
+            source.tasks.first().single().run {
+                state shouldBe ActivityState.WAITING
+                waiting shouldBe ActivityWaitingReason.TRANSCODING
+            }
+            pauseState.value = PauseState(isPaused = true, until = time)
+            previewState.value = BackgroundState(done = 6, total = 10, waiting = ActivityWaitingReason.PAUSED, startedAt = time)
+            source.tasks.first().single().run {
+                waiting shouldBe ActivityWaitingReason.PAUSED
+                waitingUntil shouldBe time
+            }
+        }
+
+        test("only work that lacks space can be tried right away") {
+            source.retry("previews") shouldBe false
+            previewState.value = BackgroundState(total = 10, waiting = ActivityWaitingReason.DISK_FULL, startedAt = time)
+            source.retry("previews") shouldBe true
+            verify(exactly = 1) { previews.wakeUp() }
+            source.retry("optimize") shouldBe false
+        }
+
+        test("optimized versions and conversions for downloads are one task") {
+            versionState.value = BackgroundState(
+                done = 1,
+                total = 3,
+                waiting = ActivityWaitingReason.PAUSED,
+                startedAt = time,
+                succeeded = 4,
+            )
+            downloadState.value = BackgroundState(total = 2, current = listOf("a.mkv"), startedAt = time, failed = 1)
+            source.tasks.first().single().run {
+                id shouldBe "optimize"
+                state shouldBe ActivityState.RUNNING
+                done to total shouldBe (1 to 5)
+                current shouldBe listOf("a.mkv")
+            }
+            source.totals.first().last() shouldBe WorkTotals(ActivityKind.OPTIMIZE, done = 4, failed = 1)
+            downloadState.value = BackgroundState(failed = 1)
+            source.tasks
+                .first()
+                .single()
+                .waiting shouldBe ActivityWaitingReason.PAUSED
+        }
+    })

@@ -18,23 +18,29 @@
 package anystream.jobs
 
 import anystream.commands.LifecycleEvent
+import anystream.db.BackgroundFailureDao
 import anystream.db.LoudnessCandidate
 import anystream.db.LoudnessDao
 import anystream.db.SettingsDao
 import anystream.di.ServerScope
 import anystream.library.workers.LifecyclePublisher
+import anystream.models.MediaLinkId
+import anystream.models.api.ActivityKind
+import anystream.models.api.ActivityWaitingReason
 import anystream.service.stream.fileVersion
+import anystream.service.stream.music.LoudnessException
 import anystream.service.stream.music.LoudnessMeter
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.launch
 import org.slf4j.LoggerFactory
 import java.io.IOException
 import java.nio.file.FileSystem
-import java.util.concurrent.ConcurrentHashMap
 
 /** Has to be increased when files should be analyzed again. */
 private const val ANALYZER_VERSION = 1
@@ -45,6 +51,7 @@ private const val ANALYZER_VERSION = 1
 class LoudnessScheduler(
     private val meter: LoudnessMeter,
     private val dao: LoudnessDao,
+    private val failures: BackgroundFailureDao,
     private val settings: SettingsDao,
     private val work: BackgroundWork,
     private val lifecycle: LifecyclePublisher,
@@ -57,37 +64,70 @@ class LoudnessScheduler(
         findAll = { dao.findCandidates(ANALYZER_VERSION).takeIf { it.isNotEmpty() && meter.isAvailable() }.orEmpty() },
         isEnabled = { settings.getBoolean("loudness.enabled", default = true) },
         isPending = ::isPending,
+        findObstacle = { ActivityWaitingReason.PAUSED.takeIf { work.isPaused() } },
     )
 
-    private val active: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    val state: StateFlow<BackgroundState> get() = queue.state
 
-    /** The paths of the files that are being analyzed. */
-    val currentFiles: List<String> get() = active.sorted()
+    /** The names of the files that are being analyzed. */
+    val currentFiles: List<String> get() = state.value.current
 
     suspend fun run() {
         coroutineScope {
             launch {
                 lifecycle.events.filterIsInstance<LifecycleEvent.Enriched>().collect { queue.wakeUp() }
             }
-            queue.run(work.maxFiles) { work.run { queue.processNext { process(it) } } }
+            launch { work.pauseState.drop(1).collect { queue.onObstacleChanged() } }
+            queue.run(work.maxFiles) {
+                work.run {
+                    queue.processNext { track -> queue.reading(fileNameOf(track.filePath)) { process(track) } }
+                }
+            }
         }
     }
 
+    /** Analyzes the files [ids] once more. */
+    suspend fun retry(ids: Collection<MediaLinkId>) {
+        dao.forget(ids)
+        queue.wakeUp()
+    }
+
     private suspend fun process(track: LoudnessCandidate) {
-        active += track.filePath
+        val version = track.readVersion() ?: return
         try {
-            val version = track.readVersion() ?: return
-            val loudness = meter.measure(fs.getPath(track.filePath))
+            var problem: LoudnessException? = null
+            val loudness = try {
+                meter.measure(fs.getPath(track.filePath))
+            } catch (e: LoudnessException) {
+                problem = e
+                e.known
+            }
             // A file that is still copied or on a disconnected disk gets another chance.
-            if (track.readVersion() == version) dao.save(track.id, version, ANALYZER_VERSION, loudness)
+            if (track.readVersion() != version) return
+            dao.save(track.id, version, ANALYZER_VERSION, loudness)
+            if (problem == null) {
+                failures.delete(ActivityKind.LOUDNESS, listOf(track.id))
+                queue.count(track.id, isSuccessful = true)
+            } else {
+                logger.warn("Can't find out how loud {} is: {}", track.filePath, problem.message)
+                saveFailure(track, version, problem)
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             // Like files that were removed meanwhile, the others are not affected.
             logger.warn("Failed to find out how loud {} is, trying again later", track.filePath, e)
-        } finally {
-            active -= track.filePath
+            if (track.readVersion() == version) saveFailure(track, version, e)
         }
+    }
+
+    private suspend fun saveFailure(
+        track: LoudnessCandidate,
+        version: String,
+        problem: Exception,
+    ) {
+        val isNew = failures.save(ActivityKind.LOUDNESS, track.id, version, problem.message)
+        if (isNew) queue.count(track.id, isSuccessful = false)
     }
 
     /** Also when the file was replaced. */

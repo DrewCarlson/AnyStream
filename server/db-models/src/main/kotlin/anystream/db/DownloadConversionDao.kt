@@ -129,6 +129,18 @@ class DownloadConversionDao(
             .awaitFirstOrNull()
             ?.let { (order, filePath) -> order.toOrder() to filePath!! }
 
+    /** Those in the queue after [lastId] whose original isn't missing. */
+    suspend fun findQueuedIds(lastId: Int = 0): Set<Int> =
+        db
+            .select(DOWNLOAD_CONVERSION.ID)
+            .from(DOWNLOAD_CONVERSION)
+            .join(MEDIA_LINK)
+            .on(MEDIA_LINK.ID.eq(DOWNLOAD_CONVERSION.MEDIA_LINK_ID))
+            .where(isQueued(), DOWNLOAD_CONVERSION.ID.gt(lastId), MEDIA_LINK.FILE_PATH.isNotNull, isPresent())
+            .fetchAsync()
+            .await()
+            .mapTo(mutableSetOf()) { (id) -> id!! }
+
     suspend fun countQueued(userId: UserId): Int =
         db.fetchCountAsync(DOWNLOAD_CONVERSION, isQueued().and(DOWNLOAD_CONVERSION.USER_ID.eq(userId)))
 

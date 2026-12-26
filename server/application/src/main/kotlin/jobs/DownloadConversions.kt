@@ -26,6 +26,7 @@ import anystream.media.scanner.MediaFileScanner
 import anystream.models.MediaLinkId
 import anystream.models.UserId
 import anystream.models.VideoQuality
+import anystream.models.api.ActivityWaitingReason
 import anystream.models.api.DownloadConversion
 import anystream.models.api.DownloadConversion.State
 import anystream.service.stream.OriginalFile
@@ -46,6 +47,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -101,6 +103,7 @@ class DownloadConversions(
 ) {
     private class Current(
         val id: Int,
+        val fileName: String,
         val job: Job,
     ) {
         @Volatile
@@ -109,6 +112,10 @@ class DownloadConversions(
         /** Why it has to wait, null while it is converted. */
         @Volatile
         var obstacle: String? = null
+
+        /** Whether it succeeded, null as long as it is converted. */
+        @Volatile
+        var result: Boolean? = null
     }
 
     private val logger = LoggerFactory.getLogger(this::class.java)
@@ -123,6 +130,15 @@ class DownloadConversions(
 
     /** The orders that can only be converted once other files are gone. */
     private val lackingSpace: MutableSet<Int> = ConcurrentHashMap.newKeySet()
+
+    private val meter = WorkMeter()
+    private val meterLock = Mutex()
+
+    /** The orders up to this one had their turn, null when nothing can be converted. */
+    @Volatile
+    private var lastId: Int? = null
+
+    val state: StateFlow<BackgroundState> get() = meter.state
 
     /** How often to look whether something may be converted. */
     internal var pollInterval = 5.seconds
@@ -148,6 +164,7 @@ class DownloadConversions(
         return dao.insert(userId, orderId, mediaLinkId, fileVersion, quality).also {
             wakeUps.trySend(Unit)
             cleanUps.trySend(Unit)
+            updateState()
         }
     }
 
@@ -170,7 +187,33 @@ class DownloadConversions(
     suspend fun delete(
         userId: UserId,
         orderId: String,
-    ): Boolean = dao.delete(userId, orderId).also { cleanUps.trySend(Unit) }
+    ): Boolean =
+        dao.delete(userId, orderId).also {
+            cleanUps.trySend(Unit)
+            updateState()
+        }
+
+    /** Look again whether there is enough space. */
+    fun wakeUp() {
+        wakeUps.trySend(Unit)
+    }
+
+    private suspend fun updateState(result: Boolean? = null) =
+        meterLock.withLock {
+            val running = current
+            // Also while it looks whether there is enough by now.
+            val isWaitingForSpace = lackingSpace.isNotEmpty() && (running == null || running.id in lackingSpace)
+            meter.update(
+                left = (lastId?.let { dao.findQueuedIds(it) }.orEmpty() + lackingSpace).size,
+                current = listOfNotNull(running?.takeIf { it.obstacle == null && !isWaitingForSpace }?.fileName),
+                waiting = when {
+                    isWaitingForSpace -> ActivityWaitingReason.DISK_FULL
+                    running?.obstacle != null -> ActivityWaitingReason.TRANSCODING
+                    else -> null
+                },
+                result = result,
+            )
+        }
 
     /** Deletes all files that wait for their device, which orders them again when it still wants them. */
     suspend fun deleteReady() {
@@ -199,15 +242,17 @@ class DownloadConversions(
                     withTimeoutOrNull(CHECK_INTERVAL) { cleanUps.receive() }
                 }
             }
-            var lastId = 0
+            var position = 0
             while (true) {
                 var next: Pair<DownloadConversionOrder, String>? = null
                 logFailures("Failed to convert downloads") {
-                    next = dao.findNext(lastId)?.takeIf { encoder.isAvailable() }
+                    next = dao.findNext(position)?.takeIf { encoder.isAvailable() }
+                    lastId = position.takeIf { next != null }
+                    updateState()
                     next?.let { (order, path) -> convert(order, fs.getPath(path)) }
                 }
                 // Those that can't be read or lack space at the moment stay in the queue and don't keep the others from their turn.
-                lastId = next?.first?.id ?: 0
+                position = next?.first?.id ?: 0
                 if (next == null) withTimeoutOrNull(CHECK_INTERVAL) { wakeUps.receive() }
             }
         }
@@ -229,18 +274,24 @@ class DownloadConversions(
     private suspend fun convert(
         order: DownloadConversionOrder,
         file: Path,
-    ) = coroutineScope {
-        val job = launch(start = CoroutineStart.LAZY) {
-            // It can have been deleted before it could be cancelled.
-            if (dao.find(order.id) != null) prepare(order, file)
+    ) {
+        val finished = coroutineScope {
+            val job = launch(start = CoroutineStart.LAZY) {
+                updateState()
+                // It can have been deleted before it could be cancelled.
+                if (dao.find(order.id) != null) prepare(order, file)
+            }
+            val started = Current(order.id, fileNameOf("$file"), job)
+            current = started
+            try {
+                job.join()
+            } finally {
+                current = null
+                work.isConvertingDownload = false
+            }
+            started
         }
-        current = Current(order.id, job)
-        try {
-            job.join()
-        } finally {
-            current = null
-            work.isConvertingDownload = false
-        }
+        updateState(finished.result)
     }
 
     private suspend fun prepare(
@@ -249,7 +300,7 @@ class DownloadConversions(
     ) {
         // A disconnected disk can come back.
         val fileVersion = file.readVersion() ?: return
-        if (fileVersion != order.fileVersion) return dao.markFailed(order.id, "The original file was replaced")
+        if (fileVersion != order.fileVersion) return markFailed(order.id, "The original file was replaced")
         try {
             val conversion = encoder.plan(file, order.quality)
             val prepared = conversion?.let { findPrepared(order, it.maxBytes) }
@@ -267,12 +318,21 @@ class DownloadConversions(
         } catch (e: PreparedVersionException) {
             logger.warn("Failed to convert {}: {}", file, e.message)
             // A file on a disk that was disconnected gets another chance.
-            if (file.readVersion() == fileVersion) dao.markFailed(order.id, e.message.orEmpty().withoutFolders(file))
+            if (file.readVersion() == fileVersion) markFailed(order.id, e.message.orEmpty().withoutFolders(file))
         } catch (e: IOException) {
             logger.warn("Failed to convert {}, trying again later: {}", file, e.message)
         } finally {
             ignoreFailure { files.deleteWork() }
         }
+    }
+
+    private suspend fun markFailed(
+        id: Int,
+        problem: String,
+    ) {
+        dao.markFailed(id, problem)
+        current?.result = false
+        lackingSpace -= id
     }
 
     /** A version that was converted in advance in this quality or a better one, and isn't larger than the download may be. */
@@ -296,24 +356,32 @@ class DownloadConversions(
             while (true) {
                 delay(pollInterval)
                 val obstacle = findObstacle()
-                current?.obstacle = obstacle
                 isPaused.value = obstacle != null
+                setObstacle(obstacle)
             }
         }
         encoder.convert(conversion, target, isPaused) { current?.progress = it }
         pausing.cancel()
     }
 
+    private suspend fun setObstacle(obstacle: String?) {
+        val running = current ?: return
+        val isChanged = running.obstacle != obstacle
+        running.obstacle = obstacle
+        if (isChanged) updateState()
+    }
+
     private suspend fun finish(
         id: Int,
         converted: Path,
     ) {
-        filesLock.withLock {
+        val isWanted = filesLock.withLock {
             val target = files.find(id)
             val size = converted.fileSize()
             converted.moveTo(target, REPLACE_EXISTING)
-            if (!dao.markReady(id, size)) target.deleteIfExists()
+            dao.markReady(id, size).also { if (!it) target.deleteIfExists() }
         }
+        if (isWanted) current?.result = true
     }
 
     /** ffmpeg names the files with their whole path, which isn't for every user. */
@@ -331,12 +399,16 @@ class DownloadConversions(
         }
         while (true) {
             val obstacle = findObstacle()
-            current?.obstacle = obstacle
+            setObstacle(obstacle)
             if (obstacle == null) break
             delay(pollInterval)
         }
         val hasSpace = hasSpace(neededBytes, maxBytes)
-        if (hasSpace) lackingSpace -= id else lackingSpace += id
+        if (!hasSpace) {
+            lackingSpace += id
+        } else if (lackingSpace.remove(id)) {
+            updateState()
+        }
         return hasSpace
     }
 
@@ -367,7 +439,9 @@ class DownloadConversions(
                 // Tried again later, a file that is still sent can't be deleted everywhere.
                 runCatching { file.deleteIfExists() }.onFailure { logger.warn("Failed to delete {}", file, it) }
             }
-            if (lackingSpace.isNotEmpty()) wakeUps.trySend(Unit)
+            // Also those whose original is missing, until it is back.
+            lackingSpace -= lackingSpace.toSet() - dao.findQueuedIds()
+            if (lackingSpace.isNotEmpty()) wakeUps.trySend(Unit) else updateState()
         }
 
     private fun Path.readVersion(): String? =

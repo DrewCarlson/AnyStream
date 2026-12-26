@@ -18,6 +18,7 @@
 package anystream.jobs
 
 import anystream.commands.LifecycleEvent
+import anystream.db.BackgroundFailureDao
 import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
 import anystream.db.SettingsDao
@@ -35,6 +36,9 @@ import anystream.models.MediaKind
 import anystream.models.MediaLink
 import anystream.models.MediaLinkId
 import anystream.models.MediaLinkType
+import anystream.models.api.ActivityKind
+import anystream.models.api.ActivityPauseRequest
+import anystream.models.api.ActivityWaitingReason
 import anystream.service.stream.TranscodeSessionManager
 import anystream.service.stream.fileVersion
 import anystream.service.stream.preview.PreviewException
@@ -49,6 +53,7 @@ import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
@@ -78,6 +83,8 @@ class PreviewSchedulerTest :
         val fs by bindFileSystem()
         val mediaLinkDao by bindForTest({ MediaLinkDao(db) })
         val libraryDao by bindForTest({ LibraryDao(db) })
+        val failures by bindForTest({ BackgroundFailureDao(db) })
+        val pause by bindForTest({ createPause(db) })
         val lifecycle by bindForTest({ LifecyclePublisher() })
         val store by bindForTest({ PreviewStore(fs.getPath("/data")) })
         val removedLinks = MutableSharedFlow<MediaLinkId>()
@@ -145,10 +152,11 @@ class PreviewSchedulerTest :
                 store,
                 mediaLinkDao,
                 libraryDao,
+                failures,
                 SettingsDao(db),
-                BackgroundWork(manager, maxFiles).apply { pollInterval = 10.milliseconds },
+                BackgroundWork(manager, pause, maxFiles).apply { pollInterval = 10.milliseconds },
                 lifecycle,
-                PreviewActivityTracker(NotificationBus()),
+                PreviewActivityTracker(NotificationBus(), CoroutineScope(Dispatchers.Default)),
                 scanner,
                 fs,
             ).apply { minListInterval = 0.seconds }
@@ -450,5 +458,62 @@ class PreviewSchedulerTest :
             }
             runScheduler { isStarted.await() }
             store.isProcessed(id, fs.getPath("/movies/a.mkv").fileVersion()) shouldBe false
+        }
+
+        test("failures are known until the video works or changes, and can be tried once more") {
+            val id = addVideo("broken.mkv")
+            addVideo("good.mkv", age = 1)
+            onGenerate = { name, _ -> if (name == "broken.mkv") throw PreviewException("no video") }
+            runScheduler { scheduler ->
+                awaitGenerated("broken.mkv", "good.mkv")
+                scheduler.state.value.run { succeeded to failed } shouldBe (1 to 1)
+                failures.find(ActivityKind.PREVIEWS).single().run {
+                    mediaLinkId shouldBe id
+                    message shouldBe "no video"
+                }
+                scheduler.retry(listOf(id))
+                awaitGenerated("broken.mkv", "good.mkv", "broken.mkv")
+                onGenerate = { _, _ -> }
+                scheduler.retry(listOf(id))
+                awaitGenerated("broken.mkv", "good.mkv", "broken.mkv", "broken.mkv")
+                failures.find(ActivityKind.PREVIEWS).isEmpty() shouldBe true
+                hasPreviews(id) shouldBe true
+            }
+        }
+
+        test("only what is missing counts as left") {
+            repeat(3) { addVideo("old $it.mkv", age = it) }
+            runScheduler { awaitGenerated("old 0.mkv", "old 1.mkv", "old 2.mkv") }
+            repeat(2) { addVideo("new $it.mkv") }
+            val canContinue = CompletableDeferred<Unit>()
+            onGenerate = { _, _ -> canContinue.await() }
+            runScheduler { scheduler ->
+                eventually(5.seconds) { scheduler.state.value.run { total to current.size } shouldBe (2 to 1) }
+                canContinue.complete(Unit)
+                eventually(5.seconds) { scheduler.state.value.startedAt shouldBe null }
+                scheduler.state.value.succeeded shouldBe 2
+            }
+        }
+
+        test("a pause lets the current video finish, and only requested ones start") {
+            repeat(3) { addVideo("$it.mkv", age = it) }
+            val isStarted = CompletableDeferred<Unit>()
+            val canContinue = CompletableDeferred<Unit>()
+            onGenerate = { _, _ ->
+                isStarted.complete(Unit)
+                canContinue.await()
+            }
+            runScheduler { scheduler ->
+                isStarted.await()
+                pause.set(ActivityPauseRequest(isPaused = true))
+                canContinue.complete(Unit)
+                awaitGenerated("0.mkv")
+                hasPreviews(MediaLinkId("0.mkv")) shouldBe true
+                scheduler.state.value.waiting shouldBe ActivityWaitingReason.PAUSED
+                scheduler.request(MediaLinkId("2.mkv"))
+                awaitGenerated("0.mkv", "2.mkv")
+                pause.set(ActivityPauseRequest(isPaused = false))
+                awaitGenerated("0.mkv", "2.mkv", "1.mkv")
+            }
         }
     })

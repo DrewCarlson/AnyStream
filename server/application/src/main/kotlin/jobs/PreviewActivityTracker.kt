@@ -23,37 +23,55 @@ import anystream.models.api.Notification
 import anystream.models.api.PreviewActivityView
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlin.time.Duration.Companion.seconds
 
+private val MIN_INTERVAL = 1.seconds
+
+/** For apps that don't know the activity of the whole server yet, see [Notification.ActivityChanged]. */
 @SingleIn(ServerScope::class)
 @Inject
 class PreviewActivityTracker(
-    private val bus: NotificationBus,
+    bus: NotificationBus,
+    scope: CoroutineScope,
 ) {
-    @Volatile
-    private var active: List<PreviewActivityView> = emptyList()
+    private val active = MutableStateFlow<List<PreviewActivityView>>(emptyList())
 
-    fun snapshot(): List<PreviewActivityView> = active
+    init {
+        scope.launch(start = CoroutineStart.UNDISPATCHED) {
+            active.drop(1).collect { previews ->
+                bus.tryEmit(Notification.PreviewsChanged(previews))
+                delay(MIN_INTERVAL)
+            }
+        }
+    }
+
+    fun snapshot(): List<PreviewActivityView> = active.value
 
     suspend fun track(
         activity: PreviewActivityView,
         work: suspend () -> Unit,
     ) {
-        val isNew = change { items -> if (items.any { it.mediaLinkId == activity.mediaLinkId }) items else items + activity }
-        if (!isNew) return
+        if (!add(activity)) return
         try {
             work()
         } finally {
-            change { items -> items.filterNot { it.mediaLinkId == activity.mediaLinkId } }
+            active.update { previews -> previews.filterNot { it.mediaLinkId == activity.mediaLinkId } }
         }
     }
 
-    /** Tells about the changes in their order. Returns false when nothing changed. */
-    @Synchronized
-    private fun change(transform: (List<PreviewActivityView>) -> List<PreviewActivityView>): Boolean {
-        val changed = transform(active)
-        if (changed == active) return false
-        active = changed
-        bus.tryEmit(Notification.PreviewsChanged(changed))
-        return true
+    /** Returns false when the pictures of the video are created already. */
+    private fun add(activity: PreviewActivityView): Boolean {
+        while (true) {
+            val previews = active.value
+            if (previews.any { it.mediaLinkId == activity.mediaLinkId }) return false
+            if (active.compareAndSet(previews, previews + activity)) return true
+        }
     }
 }

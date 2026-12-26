@@ -17,6 +17,7 @@
  */
 package anystream.service.tasks
 
+import anystream.activity.RunSource
 import anystream.db.SettingsDao
 import anystream.di.ServerScope
 import anystream.jobs.LoudnessScheduler
@@ -24,6 +25,9 @@ import anystream.jobs.MarkerScheduler
 import anystream.jobs.PreviewActivityTracker
 import anystream.library.LibraryMaintenance
 import anystream.metadata.core.RefreshScheduler
+import anystream.models.api.ActivityKind
+import anystream.models.api.ActivityState
+import anystream.models.api.ActivityTask
 import anystream.models.api.BackupReason
 import anystream.models.api.ServerTask
 import anystream.service.backup.DatabaseBackups
@@ -35,6 +39,10 @@ import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.selects.onTimeout
 import kotlinx.coroutines.selects.select
@@ -70,6 +78,7 @@ class ServerTasks(
     private val plugins: Plugins,
     private val podcasts: Podcasts,
     private val unusedFiles: UnusedFiles,
+    private val runSource: RunSource,
 ) {
     private val start = TimeSource.Monotonic.markNow()
 
@@ -83,7 +92,10 @@ class ServerTasks(
                 val sinceLastBackup = backups.findLastScheduled()?.let { Clock.System.now() - it }
                 findBackupWait(interval, sinceLastBackup, sinceLastStart, start.elapsedNow())
             },
-        ) { backups.create(BackupReason.SCHEDULED, settings.getInt("backups.kept", DEFAULT_KEPT_BACKUPS)) }
+        ) {
+            backups.create(BackupReason.SCHEDULED, settings.getInt("backups.kept", DEFAULT_KEPT_BACKUPS))
+            isWorthTelling = true
+        }
 
     private val tasks = listOf(
         backup,
@@ -108,7 +120,7 @@ class ServerTasks(
                 val interval = if (subtitleDownloader.isEnabled()) 1.hours else 24.hours
                 sinceLastStart?.let { interval - it } ?: (5.minutes - start.elapsedNow())
             },
-        ) { subtitleDownloader.tick() },
+        ) { subtitleDownloader.tick { done++ } },
         ScheduledTask(
             id = "podcasts",
             name = "Check for new podcast episodes",
@@ -120,17 +132,25 @@ class ServerTasks(
             name = "Delete unused files",
             description = "Deletes stored artwork, preview thumbnails, and subtitles of removed titles. Your media files aren't affected.",
             findWait = { sinceLastStart -> sinceLastStart?.let { 24.hours - it } ?: (30.minutes - start.elapsedNow()) },
-        ) { isRequested -> unusedFiles.remove(isRequested) },
+        ) { isRequested -> unusedFiles.remove(isRequested) { removed += it } },
     )
 
     /** Why the last automatic backup failed. */
     val backupProblem: String? get() = backup.problem
 
+    /** The other tasks only start work of the libraries, which is shown on its own. */
+    internal val withOwnWork: List<ScheduledTask>
+        get() = tasks.filter { it.id != "libraries" && it.id != "metadata" } + plugins.tasks
+
     /** Those of plugins run as long as their plugin. */
     suspend fun run() = coroutineScope { tasks.forEach { launch { it.run() } } }
 
-    suspend fun get(): List<ServerTask> =
-        (tasks + plugins.tasks).map { it.toView() } + listOf(findMarkerTask(), findPreviewTask(), findLoudnessTask())
+    suspend fun get(): List<ServerTask> {
+        val activity = runSource.tasks.value
+        return tasks.map { it.toView(hasStartedWork(it.id, activity)) } +
+            plugins.tasks.map { it.toView() } +
+            listOf(findMarkerTask(), findPreviewTask(), findLoudnessTask())
+    }
 
     /** Returns false when there is no such task. One that is already running isn't started again. */
     fun start(id: String): Boolean = (tasks + plugins.tasks).firstOrNull { it.id == id }?.apply { request() } != null
@@ -175,6 +195,19 @@ class ServerTasks(
     }
 }
 
+/** Two of the tasks only start work of the libraries, and run as long as the [activity] has something of that kind. */
+internal fun hasStartedWork(
+    taskId: String,
+    activity: List<ActivityTask>,
+): Boolean {
+    val kind = when (taskId) {
+        "libraries" -> ActivityKind.SCAN
+        "metadata" -> ActivityKind.METADATA
+        else -> return false
+    }
+    return activity.any { it.kind == kind && it.state == ActivityState.RUNNING }
+}
+
 private fun describeFiles(names: List<String>): String? =
     when (names.size) {
         0 -> null
@@ -199,6 +232,29 @@ internal fun findBackupWait(
     return maxOf(untilDue, untilAllowed, ZERO)
 }
 
+private val changes = MutableStateFlow(0L)
+
+/** Increased when any [ScheduledTask] has started or ended, also those of plugins, which come and go. */
+internal val scheduledTaskChanges: StateFlow<Long> = changes.asStateFlow()
+
+/** What a task did, for the history. */
+internal class TaskReport {
+    var done = 0
+    var removed = 0
+
+    /** Also without any numbers. */
+    var isWorthTelling = false
+}
+
+/** How the last run of a task ended. */
+internal class TaskRun(
+    val startedAt: Instant,
+    val finishedAt: Instant,
+    val report: TaskReport,
+    val problem: String?,
+    val isRequested: Boolean,
+)
+
 /**
  * Doesn't depend on the clock, which can be corrected at any time.
  *
@@ -207,12 +263,12 @@ internal fun findBackupWait(
  */
 internal class ScheduledTask(
     val id: String,
-    private val name: String,
+    val name: String,
     private val description: String,
     private val clock: Clock = Clock.System,
     private val timeSource: TimeSource = TimeSource.Monotonic,
     private val findWait: suspend (sinceLastStart: Duration?) -> Duration?,
-    private val work: suspend (isRequested: Boolean) -> Unit,
+    private val work: suspend TaskReport.(isRequested: Boolean) -> Unit,
 ) {
     private data class State(
         val isRunning: Boolean = false,
@@ -233,6 +289,14 @@ internal class ScheduledTask(
     private var isRequested = false
 
     val problem: String? get() = state.problem
+
+    /** Null when it doesn't run. */
+    val runningSince: Instant? get() = state.run { startedAt.takeIf { isRunning } }
+
+    /** Null until it has run once. */
+    @Volatile
+    var lastRun: TaskRun? = null
+        private set
 
     fun request() {
         if (state.isRunning) return
@@ -264,32 +328,42 @@ internal class ScheduledTask(
     private suspend fun runNow(isRequested: Boolean) {
         val startedAt = clock.now()
         val start = timeSource.markNow()
-        state = state.copy(isRunning = true, startedAt = startedAt, start = start)
+        val previous = state
+        state = previous.copy(isRunning = true, startedAt = startedAt, start = start)
+        changes.update { it + 1 }
         this.isRequested = false
+        val report = TaskReport()
         val problem = try {
-            work(isRequested)
+            report.work(isRequested)
             null
         } catch (e: CancellationException) {
+            // The plugin was stopped.
+            state = previous
+            changes.update { it + 1 }
             throw e
         } catch (e: Exception) {
             logger.error("The task '{}' failed", id, e)
             e.message ?: e.toString()
         }
-        state = State(startedAt = startedAt, start = start, duration = start.elapsedNow(), problem = problem)
+        val duration = start.elapsedNow()
+        lastRun = TaskRun(startedAt, startedAt + duration, report, problem, isRequested)
+        state = State(startedAt = startedAt, start = start, duration = duration, problem = problem)
+        changes.update { it + 1 }
     }
 
-    suspend fun toView(): ServerTask {
+    /** @param hasStartedWork whether something that it has started isn't finished yet. */
+    suspend fun toView(hasStartedWork: Boolean = false): ServerTask {
         val current = state
         return ServerTask(
             id = id,
             name = name,
             description = description,
-            isRunning = current.isRunning || isRequested,
+            isRunning = current.isRunning || isRequested || hasStartedWork,
             canStart = true,
             lastStartedAt = current.startedAt,
             lastDuration = current.duration,
             problem = current.problem,
-            nextStartAt = if (current.isRunning) null else findNextWait()?.let { clock.now() + it },
+            nextStartAt = if (current.isRunning || hasStartedWork) null else findNextWait()?.let { clock.now() + it },
         )
     }
 }

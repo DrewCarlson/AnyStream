@@ -61,15 +61,19 @@ class SubtitleDownloader(
             .mapNotNull { normalizeLanguage(it.trim()) }
             .distinct()
 
-    /** @throws SubtitleProviderException when the provider doesn't answer or its limit is reached. */
-    suspend fun tick() {
+    /**
+     * Calls [onDownloaded] for each subtitle, as others can follow until it fails.
+     *
+     * @throws SubtitleProviderException when the provider doesn't answer or its limit is reached.
+     */
+    suspend fun tick(onDownloaded: () -> Unit = {}) {
         store.deleteForgotten()
         val languages = findLanguages().ifEmpty { return }
         val now = Clock.System.now()
         val searches = dao.findSearches(now - SEARCH_INTERVAL)
         for (video in dao.findNewVideos(addedAfter = now - NEW_FOR)) {
             for (language in languages) {
-                if (video.id to language !in searches) findSubtitle(video, language)
+                if (video.id to language !in searches) findSubtitle(video, language, onDownloaded)
             }
         }
     }
@@ -77,6 +81,7 @@ class SubtitleDownloader(
     private suspend fun findSubtitle(
         video: MediaLink,
         language: String,
+        onDownloaded: () -> Unit,
     ) {
         // A file that can't be read may still be copied.
         val hasSubtitles = streamService.hasSubtitles(video, language) ?: return
@@ -86,6 +91,7 @@ class SubtitleDownloader(
             val subtitle = service.search(video, language).firstOrNull { !it.isForced && !it.isMachineTranslated }
             if (subtitle != null) {
                 service.download(video.id, subtitle)
+                onDownloaded()
                 logger.info("Downloaded subtitles ({}) for {}", language, video.filePath)
             }
         } catch (e: SubtitleProviderException) {

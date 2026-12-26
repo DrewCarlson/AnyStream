@@ -22,6 +22,7 @@ import anystream.service.stream.FFMPEG_DIR
 import anystream.service.stream.FFmpegInstalled
 import anystream.service.stream.markers.createMusic
 import anystream.service.stream.markers.encodeAudio
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.annotation.EnabledIf
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.engine.spec.tempdir
@@ -100,9 +101,10 @@ class LoudnessMeterTest :
             meter.measure(encodeAudio(ffmpeg, dir.resolve("tagged.mp3"), music, options)) shouldBe TrackLoudness(-3.2, 0.5)
         }
 
-        test("silent and broken files have no gain") {
+        test("silent files have no gain, and broken ones fail") {
             val silent = encodeAudio(ffmpeg, dir.resolve("silent.flac"), listOf(FloatArray(100_000)), "-c:a flac")
             meter.measure(silent) shouldBe TrackLoudness()
-            meter.measure(dir.resolve("broken.mp3").apply { writeText("nothing") }) shouldBe TrackLoudness()
+            val broken = dir.resolve("broken.mp3").apply { writeText("nothing") }
+            shouldThrow<LoudnessException> { meter.measure(broken) }.known shouldBe TrackLoudness()
         }
     })

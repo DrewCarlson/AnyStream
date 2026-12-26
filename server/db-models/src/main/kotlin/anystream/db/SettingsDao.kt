@@ -29,6 +29,12 @@ import kotlin.time.Duration
 /** Which rules files were matched with. It is kept by the server and no setting to change. */
 const val MATCHING_VERSION_SETTING = "libraries.matching_version"
 
+/** Until when work in the background is paused, see [SettingsDao.savePausedUntil]. */
+const val PAUSED_UNTIL_SETTING = "background.paused_until"
+
+/** They aren't shown with the others. */
+val INTERNAL_SETTINGS = setOf(MATCHING_VERSION_SETTING, PAUSED_UNTIL_SETTING)
+
 /** Reads the values that administrators can change, the default is used for missing and invalid ones. */
 @SingleIn(ServerScope::class)
 @Inject
@@ -62,21 +68,52 @@ class SettingsDao(
         return if (value == "0") Duration.ZERO else Duration.parseOrNull(value) ?: default
     }
 
-    suspend fun saveMatchingVersion(version: Int) {
+    suspend fun saveMatchingVersion(version: Int) =
+        saveInternal(
+            key = MATCHING_VERSION_SETTING,
+            value = version.toString(),
+            type = "int",
+            category = "libraries",
+            title = "Matching version",
+            description = "The rules that files were matched with.",
+            default = "0",
+        )
+
+    /** Empty when it isn't paused. */
+    suspend fun savePausedUntil(value: String) =
+        saveInternal(
+            key = PAUSED_UNTIL_SETTING,
+            value = value,
+            type = "string",
+            category = "background",
+            title = "Background work paused until",
+            description = "Until when work that isn't urgent is paused.",
+            default = "",
+        )
+
+    private suspend fun saveInternal(
+        key: String,
+        value: String,
+        type: String,
+        category: String,
+        title: String,
+        description: String,
+        default: String,
+    ) {
         db
             .insertInto(SETTING)
-            .set(SETTING.KEY, MATCHING_VERSION_SETTING)
-            .set(SETTING.VALUE, version.toString())
-            .set(SETTING.TYPE, "int")
+            .set(SETTING.KEY, key)
+            .set(SETTING.VALUE, value)
+            .set(SETTING.TYPE, type)
             .set(SETTING.TIER, "advanced")
-            .set(SETTING.CATEGORY, "libraries")
-            .set(SETTING.TITLE, "Matching version")
-            .set(SETTING.DESCRIPTION, "The rules that files were matched with.")
-            .set(SETTING.DEFAULT_VALUE, "0")
+            .set(SETTING.CATEGORY, category)
+            .set(SETTING.TITLE, title)
+            .set(SETTING.DESCRIPTION, description)
+            .set(SETTING.DEFAULT_VALUE, default)
             .set(SETTING.UPDATED_AT, System.currentTimeMillis())
             .onConflict(SETTING.KEY)
             .doUpdate()
-            .set(SETTING.VALUE, version.toString())
+            .set(SETTING.VALUE, value)
             .set(SETTING.UPDATED_AT, System.currentTimeMillis())
             .awaitFirstOrNull()
     }

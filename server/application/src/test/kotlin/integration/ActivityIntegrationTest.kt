@@ -20,8 +20,15 @@ package anystream.integration
 import anystream.commands.CommandAcceptance
 import anystream.metadata.testing.WireFixtures
 import anystream.models.InviteCode
+import anystream.models.MediaKind
 import anystream.models.Permission
 import anystream.models.ProblemCode
+import anystream.models.api.ActivityFailure
+import anystream.models.api.ActivityHistoryPage
+import anystream.models.api.ActivityKind
+import anystream.models.api.ActivityPauseRequest
+import anystream.models.api.ActivityResult
+import anystream.models.api.ActivitySnapshot
 import anystream.models.api.CreateUserBody
 import anystream.models.api.ItemListView
 import anystream.models.api.ProblemCountsView
@@ -37,6 +44,7 @@ import io.kotest.matchers.types.shouldBeInstanceOf
 import io.ktor.client.call.body
 import io.ktor.client.request.get
 import io.ktor.client.request.post
+import io.ktor.client.request.put
 import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
 import io.ktor.http.HttpStatusCode
@@ -145,7 +153,7 @@ class ActivityIntegrationTest :
             }
         }
 
-        test("activity routes are limited to admins") {
+        test("activity routes are limited to users who manage something") {
             integrationTest {
                 val admin = signupAdmin()
                 val invite = client
@@ -165,6 +173,87 @@ class ActivityIntegrationTest :
                 client.get("/api/activity/items") { withSession(viewer) }.status shouldBe HttpStatusCode.Forbidden
                 client.post("/api/activity/problems/1/dismiss") { withSession(viewer) }.status shouldBe HttpStatusCode.Forbidden
                 client.get("/api/activity/problems") { withSession(admin) }.status shouldBe HttpStatusCode.OK
+            }
+        }
+
+        test("a finished scan is in the history, and only administrators see it") {
+            integrationTest(libraryFileTree = MIXED_LAYOUT) {
+                val admin = signupAdmin()
+                val library = awaitValue("a library with shows") { listLibraries(admin).find { it.mediaKind == MediaKind.TV } }
+                // The first one found a new file, although nothing is known about it.
+                val scan = awaitValue("a finished scan") {
+                    client
+                        .get("/api/activity/history") { withSession(admin) }
+                        .body<ActivityHistoryPage>()
+                        .entries
+                        .find { it.kind == ActivityKind.SCAN && it.libraryName == library.name }
+                }
+                (scan.done > 0) shouldBe true
+                scan.added shouldBe 0
+                scan.result shouldBe ActivityResult.DONE
+                // The movie can't be read in this environment, and nothing is known about the show.
+                awaitValue("the files that need attention") {
+                    client
+                        .get("/api/activity/now") { withSession(admin) }
+                        .body<ActivitySnapshot>()
+                        .takeIf { it.attentionCount == 2 && it.historyAt != null }
+                }.attentionAt.shouldNotBeNull()
+                client
+                    .get("/api/activity/problems/groups") { withSession(admin) }
+                    .body<ProblemGroupListView>()
+                    .files shouldBe 2
+
+                val manager = signupInvited(admin, "manager", Permission.ManageCollection)
+                client.get("/api/activity/now") { withSession(manager) }.status shouldBe HttpStatusCode.OK
+                client.get("/api/activity/folders") { withSession(manager) }.status shouldBe HttpStatusCode.OK
+                client.get("/api/activity/problems/groups") { withSession(manager) }.status shouldBe HttpStatusCode.OK
+                client.get("/api/activity/history") { withSession(manager) }.status shouldBe HttpStatusCode.Forbidden
+                client.get("/api/activity/active") { withSession(manager) }.status shouldBe HttpStatusCode.Forbidden
+                client.get("/api/activity/operations") { withSession(manager) }.status shouldBe HttpStatusCode.Forbidden
+                client.get("/api/activity/failures/PREVIEWS") { withSession(manager) }.status shouldBe HttpStatusCode.Forbidden
+                client.post("/api/activity/tasks/scan:gone/cancel") { withSession(manager) }.status shouldBe HttpStatusCode.NotFound
+                client.post("/api/activity/tasks/previews/cancel") { withSession(manager) }.status shouldBe HttpStatusCode.Forbidden
+
+                val viewer = signupInvited(admin, "viewer")
+                client.get("/api/activity/now") { withSession(viewer) }.status shouldBe HttpStatusCode.Forbidden
+                client.post("/api/activity/tasks/metadata/retry") { withSession(viewer) }.status shouldBe HttpStatusCode.Forbidden
+            }
+        }
+
+        test("work in the background is paused and resumed by administrators") {
+            integrationTest {
+                val admin = signupAdmin()
+
+                suspend fun setPause(
+                    session: String,
+                    isPaused: Boolean,
+                ) = client
+                    .put("/api/activity/pause") {
+                        withSession(session)
+                        contentType(ContentType.Application.Json)
+                        setBody(ActivityPauseRequest(isPaused))
+                    }.status
+
+                suspend fun awaitPause(isPaused: Boolean) =
+                    awaitValue("isPaused is $isPaused") {
+                        client
+                            .get("/api/activity/now") { withSession(admin) }
+                            .body<ActivitySnapshot>()
+                            .takeIf { it.isPaused == isPaused }
+                    }
+
+                setPause(signupInvited(admin, "manager", Permission.ManageCollection), true) shouldBe HttpStatusCode.Forbidden
+                setPause(admin, true) shouldBe HttpStatusCode.NoContent
+                awaitPause(true)
+                setPause(admin, false) shouldBe HttpStatusCode.NoContent
+                awaitPause(false)
+
+                client
+                    .get("/api/activity/failures/PREVIEWS") { withSession(admin) }
+                    .body<List<ActivityFailure>>()
+                    .shouldBeEmpty()
+                client.post("/api/activity/failures/PREVIEWS/retry") { withSession(admin) }.status shouldBe HttpStatusCode.NoContent
+                client.get("/api/activity/failures/GONE") { withSession(admin) }.status shouldBe HttpStatusCode.NotFound
             }
         }
     })

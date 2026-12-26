@@ -81,21 +81,25 @@ class UnusedFiles(
 
     /**
      * @param isRequested by a user, who can know that most files are unused.
+     * @param onRemoved is called with the number of files after each kind of them, as another one can fail.
      * @throws IllegalStateException when something wasn't cleaned up, after trying the rest.
      */
-    suspend fun remove(isRequested: Boolean) {
+    suspend fun remove(
+        isRequested: Boolean,
+        onRemoved: (Int) -> Unit = {},
+    ) {
         if (!hasAny(METADATA) || !hasAny(MEDIA_LINK)) return logger.info("Unused files stay, because the database is empty")
         if (!isRequested && wasJustRestored()) return logger.info("Unused files stay, because a backup was restored")
         val olderThan = Clock.System.now() - MIN_AGE
         val problems = listOfNotNull(
-            remove("title artwork") { images.removeUnused(olderThan, isRequested) },
-            remove("images of people") { personImages.removeUnused(olderThan, isRequested) },
-            remove("images of authors") { authorImages.removeUnused(olderThan, isRequested) },
-            remove("converted books") { books.removeUnused(Clock.System.now() - MIN_BOOK_AGE) },
-            remove("preview thumbnails") {
+            remove("title artwork", onRemoved) { images.removeUnused(olderThan, isRequested) },
+            remove("images of people", onRemoved) { personImages.removeUnused(olderThan, isRequested) },
+            remove("images of authors", onRemoved) { authorImages.removeUnused(olderThan, isRequested) },
+            remove("converted books", onRemoved) { books.removeUnused(Clock.System.now() - MIN_BOOK_AGE) },
+            remove("preview thumbnails", onRemoved) {
                 previews.removeUnused(olderThan, isRequested) { ids -> mediaLinkDao.findByIds(ids).map { it.id }.toSet() }
             },
-            remove("extracted subtitles") {
+            remove("extracted subtitles", onRemoved) {
                 val files = mediaLinkDao.findKnownFilePaths().mapNotNull { path ->
                     try {
                         fs.getPath(path)
@@ -112,11 +116,13 @@ class UnusedFiles(
     /** Returns what went wrong. */
     private suspend fun remove(
         name: String,
+        onRemoved: (Int) -> Unit,
         block: suspend () -> RemovedFiles,
     ): String? =
         try {
             val removed = withContext(IO) { block() }
             if (removed.count > 0) logger.info("Deleted unused {}: {} files with {} bytes", name, removed.count, removed.bytes)
+            onRemoved(removed.count)
             null
         } catch (e: TooManyUnusedFilesException) {
             "${e.unused} of ${e.total} files with $name are unused. If that's expected, start this task to delete them."

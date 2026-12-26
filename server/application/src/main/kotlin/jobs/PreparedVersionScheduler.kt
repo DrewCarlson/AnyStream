@@ -26,6 +26,7 @@ import anystream.media.scanner.MediaFileScanner
 import anystream.models.MediaLinkId
 import anystream.models.PreparedVersionState
 import anystream.models.VideoQuality
+import anystream.models.api.ActivityWaitingReason
 import anystream.models.api.PreparedVersionProgress
 import anystream.service.stream.StreamService
 import anystream.service.stream.fileVersion
@@ -42,6 +43,7 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -52,11 +54,14 @@ import java.nio.file.FileSystem
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.time.LocalTime
+import java.time.ZonedDateTime
+import java.time.temporal.ChronoUnit
 import kotlin.io.path.deleteIfExists
 import kotlin.io.path.fileSize
 import kotlin.io.path.moveTo
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
 
 private const val BYTES_PER_GB = 1_000_000_000L
 private const val DEFAULT_MAX_GB = 100
@@ -85,11 +90,23 @@ class PreparedVersionScheduler(
 ) {
     private class Current(
         val id: Int,
+        val fileName: String,
         val job: Job,
     ) {
         @Volatile
         var progress = 0f
+
+        /** Whether it succeeded, null as long as it is converted and when there was nothing to do. */
+        @Volatile
+        var result: Boolean? = null
     }
+
+    private class Obstacle(
+        val message: String,
+        /** Null when something else is converted meanwhile. */
+        val reason: ActivityWaitingReason?,
+        val until: Instant? = null,
+    )
 
     private val logger = LoggerFactory.getLogger(this::class.java)
     private val wakeUps = Channel<Unit>(Channel.CONFLATED)
@@ -101,10 +118,20 @@ class PreparedVersionScheduler(
     @Volatile
     private var current: Current? = null
 
-    /** Why nothing is converted at the moment although there is a queue. */
     @Volatile
-    var waitingFor: String? = null
-        private set
+    private var obstacle: Obstacle? = null
+
+    private val meter = WorkMeter()
+    private val meterLock = Mutex()
+
+    /** The versions up to this one had their turn, null when nothing can be converted. */
+    @Volatile
+    private var lastId: Int? = null
+
+    val state: StateFlow<BackgroundState> get() = meter.state
+
+    /** Why nothing is converted at the moment although there is a queue. */
+    val waitingFor: String? get() = obstacle?.message
 
     val progress: PreparedVersionProgress? get() = current?.run { PreparedVersionProgress(id, progress) }
 
@@ -116,18 +143,41 @@ class PreparedVersionScheduler(
     suspend fun order(
         ids: List<MediaLinkId>,
         quality: VideoQuality,
-    ): Int = dao.order(ids, quality).also { wakeUps.trySend(Unit) }
+    ): Int = dao.order(ids, quality).also { onQueueChanged() }
 
     /** Convert a version again. Returns false when there is none. */
-    suspend fun retry(id: Int): Boolean = dao.requeue(id).also { wakeUps.trySend(Unit) }
+    suspend fun retry(id: Int): Boolean = dao.requeue(id).also { onQueueChanged() }
 
     /** Also cancels the version when it is converted at the moment. Returns false when there is none. */
-    suspend fun delete(id: Int): Boolean = dao.delete(id).also { cleanUps.trySend(Unit) }
+    suspend fun delete(id: Int): Boolean = dao.delete(id).also { onVersionsDeleted() }
 
     suspend fun deleteAll(state: PreparedVersionState) {
         dao.deleteAll(state)
-        cleanUps.trySend(Unit)
+        onVersionsDeleted()
     }
+
+    private suspend fun onQueueChanged() {
+        wakeUps.trySend(Unit)
+        updateState()
+    }
+
+    private suspend fun onVersionsDeleted() {
+        cleanUps.trySend(Unit)
+        updateState()
+    }
+
+    private suspend fun updateState(result: Boolean? = null) =
+        meterLock.withLock {
+            val left = lastId?.let { dao.countQueued(it) } ?: 0
+            val obstacle = obstacle
+            meter.update(
+                left = left,
+                current = listOfNotNull(current?.takeIf { obstacle == null }?.fileName),
+                waiting = obstacle?.reason,
+                waitingUntil = obstacle?.until,
+                result = result,
+            )
+        }
 
     /** Null without a limit. */
     suspend fun fetchMaxBytes(): Long? = settings.getInt("prepared.max_gb", DEFAULT_MAX_GB).takeIf { it > 0 }?.times(BYTES_PER_GB)
@@ -141,15 +191,17 @@ class PreparedVersionScheduler(
                     withTimeoutOrNull(CHECK_INTERVAL) { cleanUps.receive() }
                 }
             }
-            var lastId = 0
+            var position = 0
             while (true) {
                 var version: QueuedVersion? = null
                 logFailures("Failed to prepare versions") {
-                    version = dao.findNext(lastId)?.takeIf { encoder.isAvailable() }
+                    version = dao.findNext(position)?.takeIf { encoder.isAvailable() }
+                    lastId = position.takeIf { version != null }
+                    updateState()
                     version?.let { convert(it) }
                 }
                 // Those that can't be read at the moment stay in the queue and don't keep the others from their turn.
-                lastId = version?.id ?: 0
+                position = version?.id ?: 0
                 if (version == null) withTimeoutOrNull(CHECK_INTERVAL) { wakeUps.receive() }
             }
         }
@@ -168,20 +220,25 @@ class PreparedVersionScheduler(
         }
     }
 
-    private suspend fun convert(version: QueuedVersion) =
-        coroutineScope {
+    private suspend fun convert(version: QueuedVersion) {
+        val finished = coroutineScope {
             val job = launch(start = CoroutineStart.LAZY) {
+                updateState()
                 // It can have been deleted before it could be cancelled.
                 if (dao.isQueued(version.id)) prepare(version)
             }
-            current = Current(version.id, job)
+            val started = Current(version.id, fileNameOf(version.filePath), job)
+            current = started
             try {
                 job.join()
             } finally {
                 current = null
-                waitingFor = null
+                obstacle = null
             }
+            started
         }
+        updateState(finished.result)
+    }
 
     private suspend fun prepare(version: QueuedVersion) {
         val file = fs.getPath(version.filePath)
@@ -197,8 +254,9 @@ class PreparedVersionScheduler(
                 val pausing = launch {
                     while (true) {
                         delay(pollInterval)
-                        waitingFor = findObstacle()
-                        isPaused.value = waitingFor != null
+                        val newObstacle = findObstacle()
+                        isPaused.value = newObstacle != null
+                        setObstacle(newObstacle)
                     }
                 }
                 encoder.convert(conversion, target, isPaused) { current?.progress = it }
@@ -208,7 +266,10 @@ class PreparedVersionScheduler(
         } catch (e: PreparedVersionException) {
             logger.warn("Failed to prepare {}: {}", file, e.message)
             // A file that is still copied or on a disconnected disk gets another chance.
-            if (file.readVersion() == fileVersion) dao.markFailed(version.id, e.message.orEmpty())
+            if (file.readVersion() == fileVersion) {
+                dao.markFailed(version.id, e.message.orEmpty())
+                current?.result = false
+            }
         } catch (e: IOException) {
             logger.warn("Failed to prepare {}, trying again later: {}", file, e.message)
         } finally {
@@ -221,12 +282,19 @@ class PreparedVersionScheduler(
         fileVersion: String,
         converted: Path,
     ) {
-        filesLock.withLock {
+        val isWanted = filesLock.withLock {
             val target = files.find(id)
             val size = converted.fileSize()
             converted.moveTo(target, REPLACE_EXISTING)
-            if (!dao.markReady(id, fileVersion, size)) target.deleteIfExists()
+            dao.markReady(id, fileVersion, size).also { if (!it) target.deleteIfExists() }
         }
+        if (isWanted) current?.result = true
+    }
+
+    private suspend fun setObstacle(newObstacle: Obstacle?) {
+        val isChanged = newObstacle?.message != obstacle?.message || newObstacle?.until != obstacle?.until
+        obstacle = newObstacle
+        if (isChanged) updateState()
     }
 
     private suspend fun awaitTurn(neededBytes: Long) {
@@ -235,28 +303,45 @@ class PreparedVersionScheduler(
             throw PreparedVersionException("This version needs up to ${neededBytes.toGb()} GB, over the storage limit")
         }
         while (true) {
-            val reason = findObstacle() ?: findMissingSpace(neededBytes)
-            waitingFor = reason
-            if (reason == null) return
+            // One that is converted already is finished first.
+            val newObstacle = findPause() ?: findObstacle() ?: findMissingSpace(neededBytes)
+            setObstacle(newObstacle)
+            if (newObstacle == null) return
             delay(pollInterval)
         }
     }
 
+    private suspend fun findPause(): Obstacle? {
+        if (!work.isPaused()) return null
+        return Obstacle("Background work is paused.", ActivityWaitingReason.PAUSED, work.pauseState.value.until)
+    }
+
     /** Why nothing may be converted now. */
-    private suspend fun findObstacle(): String? {
+    private suspend fun findObstacle(): Obstacle? {
         val start = settings.getInt("prepared.start_hour", 0)
         val end = settings.getInt("prepared.end_hour", 0)
         return when {
-            work.isProcessorNeeded -> "Waiting for a stream to finish transcoding."
-            work.isConvertingDownload -> "Waiting for a download to finish transcoding."
-            !isWithinHours(currentHour(), start, end) -> "Waiting until $start:00."
-            else -> null
+            work.isProcessorNeeded -> {
+                Obstacle("Waiting for a stream to finish transcoding.", ActivityWaitingReason.TRANSCODING)
+            }
+
+            work.isConvertingDownload -> {
+                Obstacle("Waiting for a download to finish transcoding.", reason = null)
+            }
+
+            !isWithinHours(currentHour(), start, end) -> {
+                Obstacle("Waiting until $start:00.", ActivityWaitingReason.SCHEDULE, findNextStart(start, ZonedDateTime.now()))
+            }
+
+            else -> {
+                null
+            }
         }
     }
 
-    private suspend fun findMissingSpace(neededBytes: Long): String? {
+    private suspend fun findMissingSpace(neededBytes: Long): Obstacle? {
         val maxBytes = fetchMaxBytes()
-        return when {
+        val message = when {
             maxBytes != null && dao.fetchUsedBytes() + neededBytes > maxBytes -> {
                 "The storage limit for optimized versions is reached. The next one needs up to ${neededBytes.toGb()} GB."
             }
@@ -266,9 +351,10 @@ class PreparedVersionScheduler(
             }
 
             else -> {
-                null
+                return null
             }
         }
+        return Obstacle(message, ActivityWaitingReason.DISK_FULL)
     }
 
     private fun Long.toGb(): Long = (this + BYTES_PER_GB - 1) / BYTES_PER_GB
@@ -303,6 +389,16 @@ class PreparedVersionScheduler(
         } catch (_: IOException) {
             null
         }
+}
+
+/** The next time after [now] when it is [hour]. */
+internal fun findNextStart(
+    hour: Int,
+    now: ZonedDateTime,
+): Instant {
+    val today = now.truncatedTo(ChronoUnit.DAYS).withHour(hour)
+    val next = if (today.isAfter(now)) today else today.plusDays(1)
+    return Instant.fromEpochMilliseconds(next.toInstant().toEpochMilli())
 }
 
 /** The same [start] and [end] mean all day, and an earlier [end] is on the next day. */

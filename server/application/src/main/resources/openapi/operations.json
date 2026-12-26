@@ -863,8 +863,36 @@
       }
     },
     "Activity": {
+      "GET /api/activity/now": {
+        "summary": "Everything the server is working on, one entry for each kind of work",
+        "response": "ActivitySnapshot"
+      },
+      "POST /api/activity/tasks/{taskId}/cancel": {
+        "summary": "Cancel a task"
+      },
+      "POST /api/activity/tasks/{taskId}/retry": {
+        "summary": "Try a waiting task again right away"
+      },
+      "PUT /api/activity/pause": {
+        "summary": "Pause or resume background work",
+        "body": "ActivityPauseRequest"
+      },
+      "GET /api/activity/history": {
+        "summary": "Finished work, latest first",
+        "query": {
+          "before": "integer: Limit to entries before this ID"
+        },
+        "response": "ActivityHistoryPage"
+      },
+      "GET /api/activity/failures/{kind}": {
+        "summary": "Files for which previews, markers or the loudness couldn't be created",
+        "response": "List<ActivityFailure>"
+      },
+      "POST /api/activity/failures/{kind}/retry": {
+        "summary": "Try these files again"
+      },
       "GET /api/activity/active": {
-        "summary": "What the server is working on",
+        "summary": "Scans and other jobs that are running",
         "response": "ActiveActivityView"
       },
       "GET /api/activity/folders": {

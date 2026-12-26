@@ -24,12 +24,15 @@ import anystream.models.api.*
 import anystream.util.WebsocketAuthorization
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.types.shouldBeInstanceOf
 import io.ktor.client.plugins.websocket.webSocket
 import io.ktor.server.application.install
 import io.ktor.server.routing.routing
 import io.ktor.server.testing.testApplication
 import io.ktor.server.websocket.webSocket
 import io.ktor.websocket.*
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.json.Json
 import io.ktor.client.plugins.websocket.WebSockets as ClientWebSockets
@@ -148,6 +151,65 @@ class NotificationsRouteTest :
                         bus.emit(Notification.ResyncRequired)
                         batch().notifications shouldBe listOf(Notification.ResyncRequired)
                         close()
+                    }
+                }
+            }
+        }
+        test("the activity is only sent to connections that ask for it, with what the user may see") {
+            testApplication {
+                val bus = NotificationBus()
+                val permissions = listOf(Permission.ConfigureSystem, Permission.ManageCollection, Permission.ViewCollection)
+                val activity = MutableStateFlow(ActivitySnapshot(revision = 1, attentionCount = 2, isPaused = true))
+                application {
+                    install(ServerWebSockets)
+                    install(WebsocketAuthorization) {
+                        extractUserSession { token -> UserSession(UserId("user"), setOf(permissions.single { it.toString() == token })) }
+                    }
+                    routing {
+                        webSocket("/notifications") {
+                            val requested = activity.takeIf { call.parameters["activity"] == "1" }
+                            serveNotifications(bus, { ContentAccess.All }, requested) { emptyList() }
+                        }
+                    }
+                }
+                val http = createClient { install(ClientWebSockets) }
+
+                suspend fun connect(
+                    path: String,
+                    permission: Permission,
+                    block: suspend (suspend () -> List<Notification>) -> Unit,
+                ) = http.webSocket(path) {
+                    send(permission.toString())
+                    block {
+                        val text = (incoming.receive() as Frame.Text).readText()
+                        Json.decodeFromString(NotificationBatch.serializer(), text).notifications
+                    }
+                    close()
+                }
+
+                withTimeout(10_000) {
+                    connect("/notifications?activity=1", Permission.ConfigureSystem) { batch ->
+                        batch().last() shouldBe Notification.ActivityChanged(activity.value)
+                        bus.emit(Notification.PreviewsChanged(emptyList()))
+                        activity.value = ActivitySnapshot(revision = 2, attentionCount = 3)
+                        batch() shouldBe listOf(Notification.ActivityChanged(activity.value))
+                    }
+                    connect("/notifications?activity=1", Permission.ManageCollection) { batch ->
+                        batch().last() shouldBe Notification.ActivityChanged(activity.value)
+                        // Only the pause is different, which this user can't see.
+                        activity.value = ActivitySnapshot(revision = 3, attentionCount = 3, isPaused = true)
+                        delay(300)
+                        activity.value = ActivitySnapshot(revision = 4, attentionCount = 4)
+                        batch() shouldBe listOf(Notification.ActivityChanged(activity.value))
+                    }
+                    connect("/notifications?activity=1", Permission.ViewCollection) { batch ->
+                        batch().single().shouldBeInstanceOf<Notification.SessionReady>()
+                    }
+                    connect("/notifications", Permission.ConfigureSystem) { batch ->
+                        batch().single().shouldBeInstanceOf<Notification.SessionReady>()
+                        activity.value = ActivitySnapshot(revision = 5)
+                        bus.emit(Notification.PreviewsChanged(emptyList()))
+                        batch() shouldBe listOf(Notification.PreviewsChanged(emptyList()))
                     }
                 }
             }

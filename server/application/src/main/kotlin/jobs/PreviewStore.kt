@@ -37,6 +37,7 @@ import kotlin.io.path.deleteIfExists
 import kotlin.io.path.deleteRecursively
 import kotlin.io.path.exists
 import kotlin.io.path.fileSize
+import kotlin.io.path.fileStore
 import kotlin.io.path.isDirectory
 import kotlin.io.path.listDirectoryEntries
 import kotlin.io.path.name
@@ -46,6 +47,9 @@ import kotlin.time.Instant
 
 private const val PICTURES_NAME = "index-sd.bif"
 private const val VERSION_NAME = "version"
+
+/** Creating pictures needs a little more than that. */
+private const val MIN_FREE_SPACE = 250L * 1024 * 1024
 
 /** What a crash leaves behind while the pictures are created. */
 private const val UNFINISHED_NAME = "$PICTURES_NAME.frames"
@@ -87,6 +91,16 @@ class PreviewStore(
     private fun findVersion(id: MediaLinkId): String? =
         versions[id] ?: runCatching { versionFile(id).readText() }.getOrNull()?.also { versions[id] = it }
 
+    /** Whether there isn't enough space for more pictures. */
+    fun isFull(): Boolean =
+        runCatching {
+            dataPath
+                .resolve("previews")
+                .createDirectories()
+                .fileStore()
+                .usableSpace < MIN_FREE_SPACE
+        }.getOrDefault(false)
+
     /** Returns where to write the pictures, followed by [finish]. */
     fun prepare(id: MediaLinkId): Path {
         directory(id).createDirectories()
@@ -101,6 +115,12 @@ class PreviewStore(
         if (!isSuccessful) file(id).deleteIfExists()
         versionFile(id).writeText(version)
         versions[id] = version
+    }
+
+    /** Let the pictures of [id] be created again, also when that failed. */
+    fun forget(id: MediaLinkId) {
+        versions.remove(id)
+        versionFile(id).deleteIfExists()
     }
 
     /** All videos that have a folder. */

@@ -113,7 +113,9 @@ class SubtitleDownloaderTest :
             val fixture = Fixture(languages = "en")
             val videos = listOf(fixture.addVideo("one"), fixture.addVideo("two"), fixture.addVideo("three"))
             fixture.limit = 1
-            shouldThrow<SubtitleProviderException> { fixture.downloader.tick() }
+            var downloaded = 0
+            shouldThrow<SubtitleProviderException> { fixture.downloader.tick { downloaded++ } }
+            downloaded shouldBeExactly 1
             fixture.searches.size shouldBeExactly 2
             fixture.limit = 10
             fixture.downloader.tick()

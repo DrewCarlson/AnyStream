@@ -18,12 +18,15 @@
 package anystream.jobs
 
 import anystream.commands.LifecycleEvent
+import anystream.db.BackgroundFailureDao
 import anystream.db.MarkerCandidate
 import anystream.db.MarkerDao
 import anystream.db.SettingsDao
 import anystream.di.ServerScope
 import anystream.library.workers.LifecyclePublisher
 import anystream.models.MediaLinkId
+import anystream.models.api.ActivityKind
+import anystream.models.api.ActivityWaitingReason
 import anystream.service.stream.fileVersion
 import anystream.service.stream.markers.EpisodeSound
 import anystream.service.stream.markers.MarkerDetector
@@ -32,13 +35,14 @@ import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.filterIsInstance
 import kotlinx.coroutines.launch
 import org.slf4j.LoggerFactory
 import java.io.IOException
 import java.nio.file.FileSystem
 import java.nio.file.Path
-import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 
 /** Has to be increased when files should be analyzed again. */
@@ -56,6 +60,7 @@ private const val MAX_NEIGHBORS = 5
 class MarkerScheduler(
     private val detector: MarkerDetector,
     private val dao: MarkerDao,
+    private val failures: BackgroundFailureDao,
     private val settings: SettingsDao,
     private val work: BackgroundWork,
     private val lifecycle: LifecyclePublisher,
@@ -67,23 +72,33 @@ class MarkerScheduler(
         idOf = { files: List<MarkerCandidate> -> files.first().titleId },
         findAll = ::findTitles,
         isEnabled = ::isEnabled,
+        isPending = ::isPending,
+        amountOf = { files -> files.count(::isPossiblyPending).coerceAtLeast(1) },
+        findObstacle = { ActivityWaitingReason.PAUSED.takeIf { work.isPaused() } },
     )
 
-    private val active: MutableSet<String> = ConcurrentHashMap.newKeySet()
+    val state: StateFlow<BackgroundState> get() = queue.state
 
-    /** The paths of the files that are being analyzed. */
-    val currentFiles: List<String> get() = active.sorted()
+    /** The names of the files that are being analyzed. */
+    val currentFiles: List<String> get() = state.value.current
 
     suspend fun run() {
         coroutineScope {
             launch {
                 lifecycle.events.filterIsInstance<LifecycleEvent.Enriched>().collect { queue.wakeUp() }
             }
+            launch { work.pauseState.drop(1).collect { queue.onObstacleChanged() } }
             queue.run(work.maxFiles) { queue.processNext { processTitle(it) } }
         }
     }
 
-    /** The files of each title that isn't finished. */
+    /** Analyzes the files [ids] once more. */
+    suspend fun retry(ids: Collection<MediaLinkId>) {
+        dao.forget(ids)
+        queue.wakeUp()
+    }
+
+    /** The files of each title that may not be finished. */
     private suspend fun findTitles(): List<List<MarkerCandidate>> {
         if (!detector.isAvailable()) return emptyList()
         // Keeps the order.
@@ -91,7 +106,7 @@ class MarkerScheduler(
             .findCandidates()
             .groupBy { it.titleId }
             .values
-            .filter { files -> files.any(::isPossiblyPending) }
+            .filter { files -> files.any(::isPossiblyPending) && (files.first().isFilm || files.hasEnoughEpisodes()) }
     }
 
     private suspend fun processTitle(files: List<MarkerCandidate>) {
@@ -109,36 +124,41 @@ class MarkerScheduler(
         val pending = files.filter { it.readVersion() != null && (needsScan(it) || it.comparedAs != it.titleId) }
         pending.processEach { film ->
             val version = film.readVersion()
-            val credits = film.analyze { detector.findFilmCredits(it) }
+            val result = film.analyze { detector.findFilmCredits(it) }
             // A file that is still copied or on a disconnected disk gets another chance.
             if (version != null && film.readVersion() == version) {
                 dao.saveScan(film.id, version, DETECTOR_VERSION, fingerprint = null)
-                dao.saveMarkers(film.id, film.titleId, listOfNotNull(credits))
+                dao.saveMarkers(film.id, film.titleId, listOfNotNull(result.getOrNull()))
+                saveResult(film, version, result.exceptionOrNull())
             }
         }
     }
 
     private suspend fun processSeason(files: List<MarkerCandidate>) {
-        // Those with fewer episodes first, so that as many as possible are different.
-        if (files.sortedBy { it.episodeIds.size }.takeDifferent(MIN_EPISODES).size < MIN_EPISODES) return
         val scanned = mutableMapOf<MediaLinkId, MarkerCandidate>()
         val isComplete = files.filter { needsScan(it) }.processEach { file -> scanEpisode(file)?.let { scanned[file.id] = it } }
         if (!isComplete) return
         val episodes = files.map { scanned[it.id] ?: it }
         val pending = episodes.filter { it.fileVersion != null && it.comparedAs != it.titleId }
-        if (pending.isNotEmpty()) compareEpisodes(episodes, pending)
+        if (pending.isEmpty() || !compareEpisodes(episodes, pending)) return
+        // The others are counted already.
+        pending.filter { it.id !in scanned }.forEach { queue.count(it.titleId, isSuccessful = true) }
     }
 
     /** @return false when the user has turned it off meanwhile, the rest follows once it is on again. */
     private suspend fun List<MarkerCandidate>.processEach(process: suspend (MarkerCandidate) -> Unit): Boolean =
         all { file ->
-            work.run {
-                if (!isEnabled()) return@run false
-                active += file.filePath
-                try {
-                    process(file)
-                } finally {
-                    active -= file.filePath
+            work.runUnlessPaused {
+                if (!isEnabled()) return@runUnlessPaused false
+                queue.reading(fileNameOf(file.filePath)) {
+                    try {
+                        process(file)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        file.readVersion()?.let { saveResult(file, it, e) }
+                        throw e
+                    }
                 }
                 true
             }
@@ -149,14 +169,17 @@ class MarkerScheduler(
     /** Returns null when the file can't be read at the moment. */
     private suspend fun scanEpisode(episode: MarkerCandidate): MarkerCandidate? {
         val version = episode.readVersion() ?: return null
-        val sound = try {
+        val result = try {
             episode.analyze { detector.listen(it) }
         } catch (e: IOException) {
             logger.warn("Failed to listen to {}, trying again later", episode.filePath, e)
+            if (episode.readVersion() == version) saveResult(episode, version, e)
             return null
         }
         if (episode.readVersion() != version) return null
+        val sound = result.getOrNull()
         dao.saveScan(episode.id, version, DETECTOR_VERSION, sound?.toByteArray())
+        saveResult(episode, version, result.exceptionOrNull())
         return episode.copy(
             fileVersion = version,
             detectorVersion = DETECTOR_VERSION,
@@ -165,11 +188,28 @@ class MarkerScheduler(
         )
     }
 
-    /** Compare the [pending] episodes, and those that have them as a neighbor. */
+    private suspend fun saveResult(
+        file: MarkerCandidate,
+        version: String,
+        problem: Throwable?,
+    ) {
+        if (problem == null) {
+            failures.delete(ActivityKind.MARKERS, listOf(file.id))
+            queue.count(file.titleId, isSuccessful = true)
+        } else if (failures.save(ActivityKind.MARKERS, file.id, version, problem.message)) {
+            queue.count(file.titleId, isSuccessful = false)
+        }
+    }
+
+    /**
+     * Compare the [pending] episodes, and those that have them as a neighbor.
+     *
+     * @return false when the user has turned it off meanwhile.
+     */
     private suspend fun compareEpisodes(
         episodes: List<MarkerCandidate>,
         pending: List<MarkerCandidate>,
-    ) {
+    ): Boolean {
         val current = episodes.filter { it.detectorVersion == DETECTOR_VERSION }
         val usable = current.filter { it.hasFingerprint }
         val pendingIds = pending.map { it.id }.toSet()
@@ -179,9 +219,10 @@ class MarkerScheduler(
             // An interrupted comparison starts again as long as one is pending, so these come last.
             .sortedWith(compareBy({ it.id in pendingIds }, { it.episodeNumber }))
         for (episode in order) {
+            work.awaitResume()
             // Doesn't read any media files.
             work.awaitIdleProcessor()
-            if (!isEnabled()) return
+            if (!isEnabled()) return false
             val neighbors = usable.findNeighbors(episode)
             val group = (neighbors + episode).filter { it.hasFingerprint }
             // Long seasons don't fit into the memory.
@@ -195,7 +236,12 @@ class MarkerScheduler(
             logger.debug("Found in {}: {}", episode.filePath, markers)
             dao.saveMarkers(episode.id, episode.titleId, markers)
         }
+        return true
     }
+
+    /** Those with fewer episodes first, so that as many as possible are different. */
+    private fun List<MarkerCandidate>.hasEnoughEpisodes(): Boolean =
+        sortedBy { it.episodeIds.size }.takeDifferent(MIN_EPISODES).size == MIN_EPISODES
 
     private fun List<MarkerCandidate>.findNeighbors(episode: MarkerCandidate): List<MarkerCandidate> =
         filterNot { it.sharesEpisode(episode) }
@@ -214,18 +260,29 @@ class MarkerScheduler(
 
     private fun MarkerCandidate.sharesEpisode(other: MarkerCandidate): Boolean = episodeIds.any { it in other.episodeIds }
 
-    private suspend fun <T> MarkerCandidate.analyze(block: suspend (Path) -> T): T? =
+    private suspend fun <T> MarkerCandidate.analyze(block: suspend (Path) -> T): Result<T> =
         try {
-            block(fs.getPath(filePath))
+            Result.success(block(fs.getPath(filePath)))
         } catch (e: MarkerException) {
             logger.warn("Can't find intros and credits in {}: {}", filePath, e.message)
-            null
+            Result.failure(e)
         }
 
     /** Without reading the disk, which would take long for a whole library. */
     private fun isPossiblyPending(file: MarkerCandidate): Boolean =
         file.scannedVersion == null || file.scannedVersion != file.fileVersion ||
             file.detectorVersion != DETECTOR_VERSION || file.comparedAs != file.titleId
+
+    /** Whether there is something to do for a title, see [processFilm] and [processSeason]. */
+    private fun isPending(files: List<MarkerCandidate>): Boolean =
+        files.any { file ->
+            val isCompared = file.comparedAs == file.titleId
+            needsScan(file) || when {
+                isCompared -> false
+                file.isFilm -> file.readVersion() != null
+                else -> file.fileVersion != null && file.detectorVersion == DETECTOR_VERSION
+            }
+        }
 
     /** Also when the file was replaced. */
     private fun needsScan(file: MarkerCandidate): Boolean {

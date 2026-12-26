@@ -17,12 +17,14 @@
  */
 package anystream.library.observability
 
+import anystream.commands.JobId
 import anystream.commands.LifecycleEvent
 import anystream.db.bindTestDatabase
 import anystream.library.jobs.*
 import anystream.library.workers.LifecyclePublisher
 import anystream.models.*
 import anystream.models.api.Notification
+import anystream.models.api.OperationSummaryView
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.*
@@ -141,4 +143,59 @@ class NotificationProducersTest :
                 scope.cancel()
             }
         }
+        test("nothing is read while nobody listens") {
+            var reads = 0
+            val stored = SqliteJobDao(db)
+            val dao = object : JobDao by stored {
+                override suspend fun operationSummary(rootJobId: JobId): OperationSummaryRow? {
+                    reads++
+                    return stored.operationSummary(rootJobId)
+                }
+            }
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+            val bus = NotificationBus()
+            LibraryActivityNotifier(dao, LifecyclePublisher(), anystream.db.LibraryDao(db), bus, scope)
+            try {
+                stored.enqueue(testNewJobRow(Stage.REFRESH_METADATA, TargetKind.METADATA, "first", "/first", 0))
+                delay(1_000)
+                reads shouldBe 0
+                coroutineScope {
+                    val notification = async(start = CoroutineStart.UNDISPATCHED) { withTimeout(5_000) { bus.events.first() } }
+                    val run = stored.enqueue(testNewJobRow(Stage.REFRESH_METADATA, TargetKind.METADATA, "second", "/second", 0))
+                    (notification.await() as Notification.RunChanged).run.rootJobId shouldBe run.value
+                }
+            } finally {
+                scope.cancel()
+            }
+        }
+        test("runs that are deleted right after they ended still send their result") {
+            val dao = SqliteJobDao(db)
+            val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+            val bus = NotificationBus()
+            LibraryActivityNotifier(dao, LifecyclePublisher(), anystream.db.LibraryDao(db), bus, scope)
+            val events = Channel<Notification>(Channel.UNLIMITED)
+            scope.launch(start = CoroutineStart.UNDISPATCHED) { bus.events.collect { events.send(it) } }
+            try {
+                val refresh = dao.enqueue(testNewJobRow(Stage.REFRESH_METADATA, TargetKind.METADATA, "first", "/first", 0))
+                // It replaces the first one.
+                dao.enqueue(testNewJobRow(Stage.REFRESH_METADATA, TargetKind.METADATA, "second", "/second", 0))
+                val scan = dao.enqueue(testNewJobRow(Stage.DISCOVER, TargetKind.LIBRARY, "library", "/library", 0))
+                listOf(refresh, scan).forEach { run ->
+                    dao.complete(run, 1)
+                    dao.operationSummary(run) shouldBe null
+                    val last = withTimeout(5_000) { events.receiveResult(run) }
+                    last.completedAt shouldBe 1L
+                    last.totalDescendants shouldBe 1
+                }
+            } finally {
+                scope.cancel()
+            }
+        }
     })
+
+private suspend fun Channel<Notification>.receiveResult(id: JobId): OperationSummaryView {
+    while (true) {
+        val run = (receive() as? Notification.RunChanged)?.run ?: continue
+        if (run.rootJobId == id.value && !run.diagnosticsAvailable) return run
+    }
+}

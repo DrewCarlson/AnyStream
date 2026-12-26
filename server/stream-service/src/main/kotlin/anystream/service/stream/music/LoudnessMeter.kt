@@ -44,6 +44,13 @@ private val INTEGRATED_LOUDNESS = Regex("""^\s*I:\s+(\S+) LUFS""")
 
 private val TRUE_PEAK = Regex("""^\s*Peak:\s+(\S+) dBFS""")
 
+/** The file can't be read, trying again doesn't help. */
+class LoudnessException(
+    message: String,
+    /** From its tags. */
+    val known: TrackLoudness,
+) : Exception(message)
+
 /** Finds out how loud a track has to be played, so that it is as loud as all others. */
 class LoudnessMeter(
     private val ffmpeg: Path,
@@ -52,18 +59,22 @@ class LoudnessMeter(
 
     /**
      * From the tags of the file, or by listening to it when they don't have it. Without any value when the file is
-     * silent or can't be read.
+     * silent.
      *
+     * @throws LoudnessException when the file can't be read.
      * @throws IOException when ffmpeg can't be started or was stopped.
      */
     suspend fun measure(file: Path): TrackLoudness {
         val tagged = findTaggedLoudness(readAudioTags(ffmpeg, file))
         if (tagged.trackGain != null) return tagged
-        val heard = listen(file)
+        val heard = listen(file, tagged)
         return tagged.copy(trackGain = heard.trackGain, trackPeak = heard.trackPeak)
     }
 
-    private suspend fun listen(file: Path): TrackLoudness {
+    private suspend fun listen(
+        file: Path,
+        tagged: TrackLoudness,
+    ): TrackLoudness {
         val command = listOf(
             ffmpeg.toString(),
             "-nostdin",
@@ -84,7 +95,8 @@ class LoudnessMeter(
             output.bufferedReader().useLines(::parseLoudness)
         }
         if (exitCode in INTERRUPTED_EXIT_CODES) throw IOException("ffmpeg was stopped with $exitCode")
-        return if (exitCode == 0) loudness else TrackLoudness()
+        if (exitCode != 0) throw LoudnessException("ffmpeg failed with exit code $exitCode", tagged)
+        return loudness
     }
 }
 

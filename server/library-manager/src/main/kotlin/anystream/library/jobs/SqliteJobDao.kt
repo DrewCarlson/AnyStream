@@ -131,19 +131,19 @@ class SqliteJobDao(
         block: suspend JobTransaction.() -> T,
     ): T {
         var touched: ActivityTouched? = null
-        var hasSettledRun = false
         val result = db.transactionCoroutine { configuration ->
             val scope = JobTransaction(configuration.dsl())
             scope.block().also {
-                touched = ActivityTouched(scope.touchedRuns.toSet(), scope.touchedFiles.toSet())
-                hasSettledRun = scope.runs.hasSettledRun
+                // They can be deleted before anybody could read them.
+                val settledRuns = scope.runs.settledRuns.mapNotNull { run -> scope.runs.summary(run) }
+                touched = ActivityTouched(scope.touchedRuns + scope.runs.settledRuns, scope.touchedFiles.toSet(), settledRuns)
             }
         }
         touched?.takeIf { it.runs.isNotEmpty() || it.files.isNotEmpty() }?.let {
             if (wakesWorkers && it.runs.isNotEmpty()) version.update { v -> v + 1 }
             changes.emit(it)
         }
-        if (hasSettledRun) compact()
+        if (touched?.settledRuns?.isNotEmpty() == true) compact()
         return result
     }
 
@@ -1283,6 +1283,9 @@ class SqliteJobDao(
     override suspend fun findItemSummary(mediaLinkId: MediaLinkId): ItemSummaryRow? =
         itemSummaries(MEDIA_LINK.ID.eq(mediaLinkId), 1).firstOrNull()
 
+    override suspend fun findItemSummaries(mediaLinkIds: Collection<MediaLinkId>): List<ItemSummaryRow> =
+        mediaLinkIds.chunked(ITEM_CHUNK_SIZE).flatMap { itemSummaries(MEDIA_LINK.ID.`in`(it), it.size) }
+
     override suspend fun itemDetail(mediaLinkId: MediaLinkId): ItemDetailRow? {
         val summary = findItemSummary(mediaLinkId) ?: return null
         val change = db
@@ -1637,6 +1640,9 @@ class SqliteJobDao(
         /** How many files and jobs are written in one transaction, others wait for that long. */
         private const val FILE_BATCH_SIZE = 500
         private const val DELETE_BATCH_SIZE = 5000
+
+        /** How many files are read with one query. */
+        private const val ITEM_CHUNK_SIZE = 500
 
         /** Long enough to add all jobs of a run, and how late it starts when the server was stopped meanwhile. */
         private const val HOLD_TIME = 10 * 60_000L

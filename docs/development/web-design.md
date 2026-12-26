@@ -138,6 +138,22 @@ works too. Set `isField = false` for buttons, links and more than one control.
 The pages are listed in `SETTINGS_GROUPS`, with the topics that the search finds. `rememberServerSettings` and
 `ServerSettingsGroup` show settings that the server stores by their keys, new ones also appear in "All server settings".
 
+**Activity**
+
+```kotlin
+ActivityMenuRow(snapshot: ActivitySnapshot, isExpanded: Boolean)
+ActivityPanel(snapshot: ActivitySnapshot) { givesFocusBack -> … }
+ActivityTaskList(tasks: List<ActivityTask>, label: String)
+```
+
+The row above "Settings" in the menu is the only place outside of the settings that shows what the server does. It has the
+same height whatever it says, and is only there while something runs or waits, or until the page was opened after new
+problems. `rememberActivitySnapshot()` has the current state, which the server keeps steady, so components only draw it.
+
+- Everything that starts or shows work of the server leads to `ACTIVITY_PAGE`, which is `/settings/activity`.
+- Numbers that change by themselves are never part of the name of a button or in a live region, as screen readers would
+  read each change.
+
 **States**
 
 ```kotlin

@@ -105,7 +105,7 @@ Compaction runs right after the transaction that settles work, not on a timer. I
 deletes in steps with a transaction each, so that a large scan doesn't keep others
 from writing. Startup reconciles interrupted work and finishes a compaction that
 was interrupted, also for records from older versions. There are
-no age or count retention settings. Idle storage scales with library scopes and
+no age or count retention settings for them, only the history below has fixed limits. Idle storage scales with library scopes and
 current files, not scan frequency or library age. Active scans still need
 transient rows proportional to their work. SQLite reuses freed pages; compaction
 does not force a blocking VACUUM or promise immediate database-file shrinkage.
@@ -119,4 +119,51 @@ rather than leaving unclaimable work indefinitely active.
 The overview and folder page use the same status card for active and completed
 work. Each folder response includes its latest scan, active work, current file
 counts, and latest non-scan operation errors. Library totals sum folder counts,
-not overlapping operation summaries. There is no separate history list.
+not overlapping operation summaries. What was done before is in the history below.
+
+## Activity of the server
+
+`ActivityCenter` combines everything the server works on into one `ActivitySnapshot`: scans, metadata,
+preview thumbnails, intros and credits, loudness, optimized versions and other tasks. Clients only draw
+it and never combine events themselves. Each kind of work is an `ActivitySource`:
+
+- `RunSource` combines the runs. All scans of a library are `scan:<libraryId>`, all refreshes are
+  `metadata`, also the ones of single titles that are due every few minutes. Runs that can only go on
+  when the provider answers count as `metadata` too, which then waits until the earliest next attempt.
+- `BackgroundSource` has the queues of files that are prepared in the background.
+- `ServerTaskSource` has the regular tasks of the server and plugins as `task:<id>`, without those that
+  only start runs.
+
+The ID of a task never depends on a job, so its row stays when the next job starts. `SteadyTasks` decides
+what is shown: a row appears after 2 seconds and stays for at least 5. Work that continues within 2 seconds
+never stopped, otherwise the row says for 5 seconds that it is done. The bar waits instead of going back
+when more work is found. Waits of less than 10 seconds look like work, except for pauses and waits
+whose end is known to be later. The remaining time is only sent after 5 minutes and 10 files, when the
+total has hardly changed. There is at most one snapshot a second, and none while nothing changes. All of it
+only uses the time that has passed, so tests can use virtual time.
+
+A cancelled task disappears without being done, unless `ActivitySource.cancel` returns `PART` as it goes on with
+other work. The source reports `canCancel = false` while the last jobs of cancelled runs stop, and `true` again for
+new ones. When several files in a row fail in a queue of the background, the reason is probably not the files. What
+is left then waits for the next attempt after 15 minutes, with the reason `SCHEDULE`. A download that lacks space
+waits until there is enough, also while the space is checked again.
+
+`GET /api/activity/now` returns the snapshot. Connections to `/api/ws/notifications` with `?activity=1` get
+it right after `session.ready` and with each change as `activity.changed`. It always has the whole state, so
+a slow client skips the ones in between. Older apps don't ask for it, as they can't read it, and still get
+the notifications for each run and preview. `historyAt` is another time after each change of the history, so that
+clients know when to load it again. It is null until something was added since the server was started.
+
+Administrators see all of it. With `ManageCollection` only scans, metadata and the number of files that need
+attention are included, and the routes for these files and for cancelling and retrying these tasks are allowed.
+The history with `historyAt`, the pause and the files that couldn't be prepared are for administrators.
+
+`BackgroundPause` holds back work that isn't urgent, until a given time or until somebody resumes it. Scans
+and metadata continue, as does everything that a user waits for.
+
+`activity_history` has an entry for each finished batch: everything a task did until nothing was left for 5
+seconds, or for a day when it takes longer. Work that starts by itself is only added when it did something or
+failed. For a scan, that includes files that were found for the first time and have no match yet, but not the same
+files in the next scan. The numbers of a task that fails include what it did before. Automatic work continues the last
+entry when that ended a short time ago, 10 minutes for scans and files and a day for metadata. Entries are kept for
+30 days, and 200 at most. A batch that is interrupted by the end of the server isn't added.

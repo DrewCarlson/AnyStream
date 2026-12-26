@@ -30,6 +30,8 @@ import anystream.models.ContentAccess
 import anystream.models.MediaLinkId
 import anystream.models.UserId
 import anystream.models.VideoQuality
+import anystream.models.api.ActivityPauseRequest
+import anystream.models.api.ActivityWaitingReason
 import anystream.models.api.DownloadConversion.State
 import anystream.service.stream.TranscodeSessionManager
 import anystream.service.stream.downloads.DownloadConversionFiles
@@ -92,10 +94,14 @@ class DownloadConversionsTest :
 
         /** What happens instead of running ffmpeg. */
         var onConvert: suspend (isPaused: StateFlow<Boolean>) -> Unit = {}
+        var onPlan: suspend () -> Unit = {}
         val conversion = mockk<Conversion> { every { maxBytes } answers { neededBytes } }
         val encoder = mockk<PreparedVersionEncoder> {
             coEvery { isAvailable() } returns true
-            coEvery { plan(any(), any()) } answers { conversion.takeUnless { isCommon || secondArg<VideoQuality>() == smallQuality } }
+            coEvery { plan(any(), any()) } coAnswers {
+                onPlan()
+                conversion.takeUnless { isCommon || secondArg<VideoQuality>() == smallQuality }
+            }
             coEvery { convert(any(), any(), any(), any()) } coAnswers {
                 converted.add(secondArg<Path>())
                 onConvert(thirdArg())
@@ -114,6 +120,7 @@ class DownloadConversionsTest :
             isCommon = false
             neededBytes = GB
             onConvert = {}
+            onPlan = {}
             user = library.addUser("user")
             fs.getPath("/media").createDirectories()
         }
@@ -126,7 +133,8 @@ class DownloadConversionsTest :
 
         fun versionOf(id: MediaLinkId) = fs.getPath("/media/$id").fileVersion()
 
-        val work by bindForTest({ BackgroundWork(manager) })
+        val pause by bindForTest({ createPause(db) })
+        val work by bindForTest({ BackgroundWork(manager, pause) })
 
         suspend fun runConversions(block: suspend (DownloadConversions) -> Unit) =
             coroutineScope {
@@ -252,6 +260,7 @@ class DownloadConversionsTest :
             val video = addVideo("movie")
             neededBytes = 3 * GB
             runConversions { conversions ->
+                pause.set(ActivityPauseRequest(isPaused = true))
                 conversions.order(user, "large", video, versionOf(video), quality)
                 conversions.awaitState("large", State.FAILED)
 
@@ -261,7 +270,9 @@ class DownloadConversionsTest :
                 conversions.order(user, "second", video, versionOf(video), quality)
                 eventually(5.seconds) {
                     conversions.awaitState("second", State.QUEUED).problem shouldBe "Waiting for free space on the server"
+                    conversions.state.value.waiting shouldBe ActivityWaitingReason.DISK_FULL
                 }
+                conversions.state.value.run { checkNotNull(total) - done } shouldBe 1
                 // Another one that fits doesn't have to wait for it.
                 conversions.order(user, "small", video, versionOf(video), smallQuality)
                 conversions.awaitState("small", State.READY)
@@ -269,6 +280,39 @@ class DownloadConversionsTest :
                 conversions.delete(user, "small")
                 conversions.delete(user, "first")
                 conversions.awaitState("second", State.READY)
+                eventually(5.seconds) { conversions.state.value.startedAt shouldBe null }
+                conversions.state.value.run { succeeded to failed } shouldBe (3 to 1)
+            }
+        }
+
+        test("a download that lacks space waits until there is enough or its original is missing") {
+            db.execute("UPDATE setting SET value = '2' WHERE key = 'downloads.max_gb'") shouldBe 1
+            val video = addVideo("movie")
+            neededBytes = 2 * GB
+            runConversions { conversions ->
+                conversions.order(user, "first", video, versionOf(video), quality)
+                conversions.awaitState("first", State.READY)
+                conversions.order(user, "second", video, versionOf(video), quality)
+                eventually(5.seconds) { conversions.state.value.waiting shouldBe ActivityWaitingReason.DISK_FULL }
+
+                val isChecking = CompletableDeferred<Unit>()
+                val canContinue = CompletableDeferred<Unit>()
+                onPlan = {
+                    isChecking.complete(Unit)
+                    canContinue.await()
+                }
+                conversions.wakeUp()
+                isChecking.await()
+                conversions.state.value.run { waiting to current } shouldBe (ActivityWaitingReason.DISK_FULL to emptyList<String>())
+                canContinue.complete(Unit)
+
+                MediaLinkDao(db).markMissing(listOf("/media/$video"), now = 1)
+                eventually(5.seconds) {
+                    // Cleans up.
+                    conversions.delete(user, "unknown")
+                    conversions.state.value.startedAt shouldBe null
+                }
+                dao.find(user, "second").shouldNotBeNull()
             }
         }
 
