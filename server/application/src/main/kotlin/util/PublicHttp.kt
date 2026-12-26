@@ -18,9 +18,10 @@
 package anystream.util
 
 import io.ktor.client.HttpClient
-import io.ktor.client.engine.apache.Apache
+import io.ktor.client.engine.apache5.Apache5
 import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.request.HttpRequestBuilder
+import io.ktor.client.request.basicAuth
 import io.ktor.client.request.header
 import io.ktor.client.request.prepareGet
 import io.ktor.client.statement.HttpResponse
@@ -30,13 +31,9 @@ import io.ktor.http.URLProtocol
 import io.ktor.http.Url
 import io.ktor.http.parseUrl
 import io.ktor.http.takeFrom
-import org.apache.http.config.RegistryBuilder
-import org.apache.http.conn.DnsResolver
-import org.apache.http.impl.nio.conn.PoolingNHttpClientConnectionManager
-import org.apache.http.impl.nio.reactor.DefaultConnectingIOReactor
-import org.apache.http.nio.conn.NoopIOSessionStrategy
-import org.apache.http.nio.conn.SchemeIOSessionStrategy
-import org.apache.http.nio.conn.ssl.SSLIOSessionStrategy
+import org.apache.hc.client5.http.DnsResolver
+import org.apache.hc.client5.http.config.TlsConfig
+import org.apache.hc.core5.http2.HttpVersionPolicy
 import java.io.IOException
 import java.net.Inet4Address
 import java.net.InetAddress
@@ -78,20 +75,48 @@ class PublicHttp(
             }
             var result: T? = null
             val next = http
-                .prepareGet(url) {
+                .prepareGet(url.withoutUser()) {
                     header(HttpHeaders.UserAgent, "AnyStream")
+                    url.user?.let { basicAuth(it, url.password.orEmpty()) }
                     configure()
-                }.execute { response -> response.findRedirect(url).also { if (it == null) result = read(response) } }
+                }.execute { response ->
+                    response.findRedirect(url).also { if (it == null) result = read(response) }
+                }
             url = next ?: return checkNotNull(result)
         }
         throw IOException("The address redirects too many times")
     }
 }
 
+/** Private feeds can have a user name and password in their address. The engine never answers with those. */
+private fun Url.withoutUser(): Url =
+    URLBuilder(this)
+        .apply {
+            user = null
+            password = null
+        }.build()
+
 private fun HttpResponse.findRedirect(url: Url): Url? {
     val location = headers[HttpHeaders.Location]?.takeIf { status.value in REDIRECTS } ?: return null
-    // The parameters can be secrets of this website.
-    return URLBuilder(url).apply { encodedParameters.clear() }.takeFrom(location).build()
+    // The parameters can be secrets of this website, and so is the password.
+    val next = URLBuilder(url.withoutUser())
+        .apply { encodedParameters.clear() }
+        .takeFrom(location)
+        .build()
+    if (next.user != null || !next.isSameWebsite(url)) return next
+    return URLBuilder(next)
+        .apply {
+            user = url.user
+            password = url.password
+        }.build()
+}
+
+/** Also when it only starts to encrypt, unless one of them has a port of its own. */
+private fun Url.isSameWebsite(other: Url): Boolean {
+    if (host != other.host) return false
+    val hasStartedToEncrypt = other.protocol == URLProtocol.HTTP && protocol == URLProtocol.HTTPS
+    val usesDefaultPorts = port == protocol.defaultPort && other.port == other.protocol.defaultPort
+    return (protocol == other.protocol && port == other.port) || (hasStartedToEncrypt && usesDefaultPorts)
 }
 
 /**
@@ -100,28 +125,33 @@ private fun HttpResponse.findRedirect(url: Url): Url? {
  * @param isAllowed tests connect to this computer.
  */
 internal fun createPublicClient(isAllowed: (InetAddress) -> Boolean = InetAddress::isPublic): HttpClient =
-    HttpClient(Apache) {
+    HttpClient(Apache5) {
         engine {
-            customizeClient {
-                val strategies = RegistryBuilder
-                    .create<SchemeIOSessionStrategy>()
-                    .register("http", NoopIOSessionStrategy.INSTANCE)
-                    .register("https", SSLIOSessionStrategy.getDefaultStrategy())
-                    .build()
-                val resolver = DnsResolver { host ->
-                    InetAddress.getAllByName(host).filter(isAllowed).toTypedArray().ifEmpty {
-                        throw UnknownHostException("$host doesn't have a public address")
-                    }
-                }
-                setConnectionManager(
-                    PoolingNHttpClientConnectionManager(DefaultConnectingIOReactor(), null, strategies, resolver).apply {
-                        maxTotal = MAX_CONNECTIONS
-                        defaultMaxPerRoute = MAX_CONNECTIONS_PER_HOST
-                    },
-                )
+            dnsResolver = AllowedAddresses(isAllowed)
+            configureConnectionManager {
+                setMaxConnTotal(MAX_CONNECTIONS)
+                setMaxConnPerRoute(MAX_CONNECTIONS_PER_HOST)
+                // The socket timeout above isn't used for HTTP/2.
+                setDefaultTlsConfig(TlsConfig.custom().setVersionPolicy(HttpVersionPolicy.FORCE_HTTP_1).build())
             }
+            // The website could decide how long to wait before that.
+            customizeClient { disableAutomaticRetries() }
+            // Not every website can handle the offer to continue with TLS.
+            customizeRequest { setProtocolUpgradeEnabled(false) }
         }
     }
+
+/** Every connection asks it, also for hosts that are addresses already. */
+private class AllowedAddresses(
+    private val isAllowed: (InetAddress) -> Boolean,
+) : DnsResolver {
+    override fun resolve(host: String): Array<InetAddress> =
+        InetAddress.getAllByName(host).filter(isAllowed).toTypedArray().ifEmpty {
+            throw UnknownHostException("$host doesn't have a public address")
+        }
+
+    override fun resolveCanonicalHostname(host: String): String = host
+}
 
 /** Whether it is an address in the internet. */
 internal fun InetAddress.isPublic(): Boolean {

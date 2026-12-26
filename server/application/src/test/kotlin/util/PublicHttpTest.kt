@@ -17,6 +17,7 @@
  */
 package anystream.util
 
+import anystream.service.podcast.readBytes
 import com.sun.net.httpserver.HttpServer
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.assertions.withClue
@@ -29,9 +30,14 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeout
 import java.io.IOException
 import java.net.InetAddress
 import java.net.InetSocketAddress
+import kotlin.time.Duration.Companion.seconds
+
+private const val BUFFER_SIZE = 64 * 1024
 
 class PublicHttpTest :
     FunSpec({
@@ -105,6 +111,59 @@ class PublicHttpTest :
             http.get("https://podcast.test/start") { it.bodyAsText() } shouldBe "https://other.test/end"
             listOf("/loop", "/file").forEach { path ->
                 shouldThrow<IOException> { http.get("https://podcast.test$path") { it.bodyAsText() } }
+            }
+        }
+
+        test("a password is only sent to its own website") {
+            val http = PublicHttp {
+                HttpClient(
+                    MockEngine { request ->
+                        val location = when (request.url.encodedPath) {
+                            "/same" -> "https://podcast.test/end"
+                            "/other" -> "https://other.test/end"
+                            "/port" -> "http://podcast.test:8080/end"
+                            "/plain" -> "http://podcast.test/end"
+                            "/both" -> "https://c:d@other.test/end"
+                            else -> null
+                        }
+                        if (location == null) {
+                            respond("${request.url} ${request.headers[HttpHeaders.Authorization]}")
+                        } else {
+                            respond("", HttpStatusCode.Found, headersOf(HttpHeaders.Location, location))
+                        }
+                    },
+                )
+            }
+            mapOf(
+                "/end" to "http://podcast.test/end Basic YTpi",
+                "/same" to "https://podcast.test/end Basic YTpi",
+                "/other" to "https://other.test/end null",
+                "/port" to "http://podcast.test:8080/end null",
+                "/both" to "https://other.test/end Basic Yzpk",
+            ).forEach { (path, answer) ->
+                withClue(path) { http.get("http://a:b@podcast.test$path") { it.bodyAsText() } shouldBe answer }
+            }
+            http.get("https://a:b@podcast.test/plain") { it.bodyAsText() } shouldBe "http://podcast.test/end null"
+        }
+
+        test("a password arrives, and a connection ends when only a part was read") {
+            val server = HttpServer.create(InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0)
+            val hasEnded = CompletableDeferred<String?>()
+            server.createContext("/") { exchange ->
+                exchange.sendResponseHeaders(200, 0)
+                try {
+                    while (true) exchange.responseBody.write(ByteArray(BUFFER_SIZE))
+                } catch (_: IOException) {
+                    hasEnded.complete(exchange.requestHeaders.getFirst(HttpHeaders.Authorization))
+                }
+            }
+            server.start()
+            try {
+                val http = PublicHttp { createPublicClient { true } }
+                shouldThrow<IOException> { http.get("http://a:b@127.0.0.1:${server.address.port}/") { it.readBytes(10) } }
+                withTimeout(10.seconds) { hasEnded.await() } shouldBe "Basic YTpi"
+            } finally {
+                server.stop(0)
             }
         }
     })
