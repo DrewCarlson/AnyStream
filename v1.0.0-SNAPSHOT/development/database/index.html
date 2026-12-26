@@ -365,7 +365,7 @@
   <span class="md-ellipsis">
     
   
-    Graphics Hardware
+    Hardware Acceleration
   
 
     
@@ -1349,6 +1349,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../music-details/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Music details
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -1546,7 +1574,8 @@ For example: Metadata for movies, tv shows/episodes, and music artists/albums/so
 table.</p>
 <p>Files are in <code>media_link</code>. A file with a movie or episode has its <code>metadata_id</code>, and in <code>root_metadata_id</code> the movie or
 show. Extras have an <code>extra_type</code> and only a <code>root_metadata_id</code>, so a query for files by <code>root_metadata_id</code> has to leave
-them out unless it wants them. <code>chosen_at</code> is set when a user chose the title with "Fix match", scans keep it then.</p>
+them out unless it wants them. <code>chosen_at</code> is set when a user chose the title with "Fix match" or
+accepted an uncertain match. Scans, NFO files and corrections by episode title leave the file alone then.</p>
 <p><code>MediaLinkDao.inPlayingOrder</code> decides which file of a title is played. Everything that shows or plays one file of a title
 has to use it, otherwise a list plays another file than the page of the title.</p>
 <p>Artists, albums and tracks are linked by their parent like shows, seasons and episodes. What only music has is in

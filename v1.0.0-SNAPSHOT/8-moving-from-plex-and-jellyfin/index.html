@@ -365,7 +365,7 @@
   <span class="md-ellipsis">
     
   
-    Graphics Hardware
+    Hardware Acceleration
   
 
     
@@ -584,10 +584,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#how-titles-are-found" class="md-nav__link">
+  <a href="#how-titles-are-matched" class="md-nav__link">
     <span class="md-ellipsis">
       
-        How Titles Are Found
+        How Titles Are Matched
       
     </span>
   </a>
@@ -1286,6 +1286,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../development/music-details/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Music details
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -1342,10 +1370,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#how-titles-are-found" class="md-nav__link">
+  <a href="#how-titles-are-matched" class="md-nav__link">
     <span class="md-ellipsis">
       
-        How Titles Are Found
+        How Titles Are Matched
       
     </span>
   </a>
@@ -1378,89 +1406,87 @@
 
 
 <h1 id="moving-from-plex-or-jellyfin">Moving from Plex or Jellyfin</h1>
-<p>AnyStream can take over what everybody did on a Plex or Jellyfin server, so that nobody starts from zero:</p>
+<p>AnyStream can import watch history and more from a Plex or Jellyfin server, so your users don't have to start over:</p>
 <table>
 <thead>
 <tr>
 <th></th>
-<th>Plex: the owner</th>
+<th>Plex: owner</th>
 <th>Plex: other users</th>
 <th>Jellyfin</th>
 </tr>
 </thead>
 <tbody>
 <tr>
-<td>What was watched, and when</td>
-<td>yes</td>
-<td>yes</td>
-<td>yes</td>
+<td>Watched titles with dates</td>
+<td>Yes</td>
+<td>Yes</td>
+<td>Yes</td>
 </tr>
 <tr>
 <td>Positions in movies and episodes</td>
-<td>yes</td>
-<td>no</td>
-<td>yes</td>
+<td>Yes</td>
+<td>No</td>
+<td>Yes</td>
 </tr>
 <tr>
-<td>Ratings of movies</td>
-<td>yes</td>
-<td>no</td>
-<td>of movies that were watched</td>
+<td>Movie ratings</td>
+<td>Yes</td>
+<td>No</td>
+<td>For watched movies</td>
 </tr>
 <tr>
 <td>Watchlist</td>
-<td>no</td>
-<td>no</td>
-<td>from favorite movies and shows</td>
+<td>No</td>
+<td>No</td>
+<td>From favorite movies and shows</td>
 </tr>
 <tr>
-<td>Playlists with movies and episodes</td>
-<td>yes, no smart ones</td>
-<td>no</td>
-<td>yes</td>
+<td>Movie and episode playlists</td>
+<td>Yes, except smart ones</td>
+<td>No</td>
+<td>Yes</td>
 </tr>
 </tbody>
 </table>
-<p>A Plex server only tells the owner's positions, ratings and playlists. The Plex watchlist isn't on the server, but on the
-website of Plex.</p>
+<p>A Plex server only shares the owner's positions, ratings, and playlists. The Plex watchlist is stored on the Plex website, not on
+the server.</p>
 <h2 id="before-you-start">Before You Start</h2>
 <ol>
-<li>Add your files to AnyStream and wait until the libraries are scanned. Only titles that AnyStream knows can be
-   imported. The files of both servers can be the same ones, AnyStream doesn't change them.</li>
+<li>Add your files to AnyStream and wait until your libraries are scanned. Only titles in AnyStream can be imported. Both
+   servers can use the same files, because AnyStream doesn't change them.</li>
 <li>Create the users, or let them sign up.</li>
-<li>Get access to the other server, which has to run during the import:<ul>
-<li><strong>Plex</strong>: the token of the owner. Plex explains how to find it in its article about the authentication token.</li>
-<li><strong>Jellyfin</strong>: an API key, created in the dashboard under API Keys.</li>
+<li>Get access to the other server. It has to be running during the import.<ul>
+<li><strong>Plex</strong>: the owner's token. Plex explains how to find it in its article about the authentication token.</li>
+<li><strong>Jellyfin</strong>: an API key, which you create in the dashboard under API Keys.</li>
 </ul>
 </li>
 </ol>
-<p>The token can do everything on the other server. AnyStream uses it only for the import and doesn't store it. It is sent
-only to the address that you enter. Prefer an address in your own network, or one with <code>https</code>.</p>
+<p>The token gives full access to the other server. AnyStream only uses it for the import and doesn't store it. It's only sent to the
+address you enter. Use an address in your own network or one with <code>https</code> if you can.</p>
 <h2 id="import">Import</h2>
-<p>Only administrators with all permissions can import, on the website:</p>
+<p>Only administrators with all permissions can import, and only in the web client:</p>
 <ol>
-<li>Open Settings &gt; Integrations &gt; Import from Plex or Jellyfin, choose the kind of server, and enter its address and the token. Redirects are not followed,
-   so enter the final address.</li>
-<li>Assign the users of the other server to users of AnyStream. Those with the same name are assigned already.</li>
-<li>Choose <strong>Preview</strong> to see what would be imported and which titles AnyStream doesn't have. Nothing is changed.</li>
-<li>Choose <strong>Import</strong>. It continues when you close the page. When you cancel it, what was imported until then stays.</li>
+<li>Open <strong>Settings &gt; Integrations &gt; Import from Plex or Jellyfin</strong>, choose the type of server, and enter its address and token.
+   Redirects aren't followed, so enter the final address.</li>
+<li>Match the users of the other server to AnyStream users. Users with the same name are already matched.</li>
+<li>Choose <strong>Preview</strong> to see what will be imported and which titles are missing from AnyStream. This doesn't change anything.</li>
+<li>Choose <strong>Import</strong>. The import continues if you close the page. If you cancel it, everything imported so far stays.</li>
 </ol>
-<p>You can import as often as you like, for example after you added more files:</p>
+<p>You can import as often as you like, for example after adding more files:</p>
 <ul>
-<li>Nothing is imported twice. What somebody changed in AnyStream since the last import, like a title that they
-  removed from their watchlist, doesn't come back.</li>
-<li>When a title was watched in both, the newer one wins.</li>
-<li>A rating that somebody gave in AnyStream stays. Half stars are rounded.</li>
+<li>Nothing is imported twice. Changes that users made in AnyStream since the last import are kept. For example, a title they
+  removed from their watchlist doesn't come back.</li>
+<li>If a title was watched on both servers, the more recent one is used.</li>
+<li>Ratings made in AnyStream are kept. Half stars are rounded.</li>
 </ul>
-<h2 id="how-titles-are-found">How Titles Are Found</h2>
-<p>A movie or show is the same one when both servers know it by the same TMDB or IMDb id. Otherwise a file with the same
-name decides, if its name contains the title or if its folders have the same names, too. When both servers know
-different ids for it, only the same folders count, as "Dune.mkv" can be more than one movie. Episodes are found by
-the number of their season and their own number.</p>
-<p>AnyStream never guesses. Everything else is listed as not found, and most of the time it is a title that isn't in
-a library of AnyStream, or one that AnyStream has under another name. Correct it there and import again.</p>
-<p>Everybody still sees only what they may see in AnyStream. What was imported for other titles shows up when they are
-allowed to see them.</p>
+<h2 id="how-titles-are-matched">How Titles Are Matched</h2>
+<p>A movie or show matches if both servers have the same TMDB or IMDb ID for it. Otherwise, AnyStream compares file names. The
+file name must contain the title, or the folders must have the same names too. If the servers have different IDs for a title, only
+the folders count, because "Dune.mkv" could be more than one movie. Episodes are matched by season and episode number.</p>
+<p>AnyStream never guesses. Everything else is listed as not found. Usually, these titles aren't in an AnyStream library,
+or AnyStream matched them to a different title. Fix the match and import again.</p>
+<p>Users still only see titles they have access to in AnyStream. Imported data for other titles appears when they get access.</p>
 
 
 

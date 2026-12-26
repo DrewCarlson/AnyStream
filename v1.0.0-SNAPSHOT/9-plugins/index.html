@@ -365,7 +365,7 @@
   <span class="md-ellipsis">
     
   
-    Graphics Hardware
+    Hardware Acceleration
   
 
     
@@ -773,10 +773,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#when-something-goes-wrong" class="md-nav__link">
+  <a href="#troubleshooting" class="md-nav__link">
     <span class="md-ellipsis">
       
-        When Something Goes Wrong
+        Troubleshooting
       
     </span>
   </a>
@@ -1308,6 +1308,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../development/music-details/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Music details
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -1364,10 +1392,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#when-something-goes-wrong" class="md-nav__link">
+  <a href="#troubleshooting" class="md-nav__link">
     <span class="md-ellipsis">
       
-        When Something Goes Wrong
+        Troubleshooting
       
     </span>
   </a>
@@ -1422,66 +1450,65 @@
 
 
 <h1 id="plugins">Plugins</h1>
-<p>Plugins are small programs that extend the server. They can</p>
+<p>Plugins are small programs that extend the server. They can:</p>
 <ul>
-<li>find titles that the server doesn't know, such as home videos,</li>
-<li>find subtitles, next to OpenSubtitles.com,</li>
-<li>pass on what happens on the server, like a <a href="../8-api-and-webhooks/#webhooks">webhook</a>,</li>
-<li>do regular work.</li>
+<li>find metadata for titles the server doesn't know, such as home videos</li>
+<li>find subtitles, in addition to OpenSubtitles.com</li>
+<li>send notifications about server events, like a <a href="../8-api-and-webhooks/#webhooks">webhook</a></li>
+<li>run scheduled tasks</li>
 </ul>
 <div class="admonition danger">
-<p class="admonition-title">A plugin has all rights of the server</p>
-<p>A plugin is a program that runs inside of the server. It can read, change and delete all files that the server can,
-see the database with all users, use your network and send anything to the internet. Nothing limits that. The server
-protects itself from the mistakes of a plugin, but not from a plugin that wants to do harm.</p>
-<p>Only use plugins from people you trust, and don't use one if you aren't sure.</p>
+<p class="admonition-title">Plugins have full access to your server</p>
+<p>A plugin runs inside the server. It can read, change, and delete every file the server can access, read the database with
+all users, use your network, and send anything to the internet. Nothing limits this. The server protects itself from
+mistakes in a plugin, but not from a malicious plugin.</p>
+<p>Only install plugins from people you trust. If you aren't sure, don't install it.</p>
 </div>
 <h2 id="add-a-plugin">Add a Plugin</h2>
-<p>The server never downloads plugins, and they can't be uploaded in the web client. Only somebody with access to the files
-of the server can add one:</p>
+<p>The server never downloads plugins, and you can't upload them in the web client. You need access to the server's files to add one:</p>
 <ol>
-<li>Copy the <code>.jar</code> file of the plugin into the folder <code>plugins</code> in the data folder. With <a href="../installation/docker/">Docker</a>,
-   this is <code>/app/storage/plugins</code> in the container. The server creates the folder when it starts, and
-   <strong>Settings &gt; Integrations</strong> shows its path.</li>
-<li>Open <strong>Settings &gt; Integrations</strong> as an administrator and click <strong>Look for plugins</strong> below <strong>Plugins</strong>.</li>
-<li>Enter its settings if it needs some.</li>
-<li>Click <strong>Turn on</strong> and confirm it. Nothing of the plugin runs before that.</li>
+<li>Copy the plugin's <code>.jar</code> file to the <code>plugins</code> folder in the data folder. With <a href="../installation/docker/">Docker</a>, this is
+   <code>/app/storage/plugins</code> in the container. The server creates the folder when it starts, and <strong>Settings &gt; Integrations</strong> shows
+   its path.</li>
+<li>Open <strong>Settings &gt; Integrations</strong> as an administrator and click <strong>Check for plugins</strong> under <strong>Plugins</strong>.</li>
+<li>Fill in the plugin's settings, if it has any.</li>
+<li>Click <strong>Turn on</strong> and confirm. The plugin doesn't run until you do this.</li>
 </ol>
-<p>A plugin that finds titles is asked for new files. For files that already have no title, use "Retry processing" on their
-page in the activity or choose one with "Fix match".</p>
-<p>It continues to run after the server was started again. Make sure that only you can write into the folder <code>plugins</code>:
-a file with the ID of a plugin that is turned on replaces it, and runs without another question.</p>
-<p>Only administrators see plugins and can change them, the permission "Configure the server" isn't enough. An
-<a href="../8-api-and-webhooks/#api-keys">API key</a> can't do it either.</p>
+<p>The server asks plugins that find metadata about new files. For existing files without a title, use "Retry processing" on their
+page in the activity view, or choose a title with "Fix match".</p>
+<p>The plugin keeps running after you restart the server. Make sure only you can write to the <code>plugins</code> folder. If a file has the ID
+of a plugin that's turned on, it replaces that plugin and runs without asking.</p>
+<p>Only administrators can see and manage plugins. The "Configure the server" permission isn't enough, and
+<a href="../8-api-and-webhooks/#api-keys">API keys</a> can't manage plugins either.</p>
 <h2 id="update-or-remove-a-plugin">Update or Remove a Plugin</h2>
 <ul>
-<li>To update it, replace its file and click <strong>Look for plugins</strong>. It is stopped, and the new version starts with the same
-  settings. There must only be one file of each plugin.</li>
-<li>To pause it, click <strong>Turn off</strong>. Its settings are kept.</li>
-<li>To remove it, turn it off and delete its file. Its own files are in the folder <code>plugins/data</code>, in a folder with its ID,
-  which you can delete as well.</li>
+<li>To update a plugin, replace its file and click <strong>Check for plugins</strong>. The new version starts with the same settings.
+  Keep only one file for each plugin.</li>
+<li>To pause a plugin, click <strong>Turn off</strong>. Its settings are kept.</li>
+<li>To remove a plugin, turn it off and delete its file. Its own files are in the <code>plugins/data</code> folder, in a folder with its ID.
+  You can delete that too.</li>
 </ul>
-<p>Titles that a plugin found stay when it is turned off, but can't be refreshed until it is turned on again. To change
-that, choose another match for them.</p>
-<h2 id="when-something-goes-wrong">When Something Goes Wrong</h2>
-<p><strong>Settings &gt; Integrations</strong> shows why a plugin can't be used or didn't start, and the last thing that failed while it was
-running. The <a href="../7-maintenance/#log">log</a> contains the details.</p>
+<p>Titles found by a plugin stay in your library when you turn it off, but their metadata can't be refreshed until you turn it on
+again. To change this, choose another match for them.</p>
+<h2 id="troubleshooting">Troubleshooting</h2>
+<p><strong>Settings &gt; Integrations</strong> shows why a plugin can't be used or didn't start, and its latest error. The
+<a href="../7-maintenance/#log">log</a> has the details.</p>
 <p>A plugin that fails or is slow doesn't stop the server:</p>
 <ul>
-<li>Calls end after 30 seconds. After three of them in a row, the server doesn't ask the plugin for 5 minutes.</li>
-<li>Playing and scanning never wait for a plugin that is told about events.</li>
-<li>Everything else works without the plugin. Only files that the server itself finds no title for wait for it, and are
-  listed as a problem when it doesn't answer. Try them again when it works, or after you have turned it off.</li>
+<li>Calls time out after 30 seconds. After three timeouts in a row, the server stops calling the plugin for 5 minutes.</li>
+<li>Playback and scans never wait for a plugin that receives notifications.</li>
+<li>Everything else works without the plugin. Only files that the server can't match on its own wait for it. If the plugin doesn't
+  respond, they're listed as a problem. Retry them when the plugin works again, or after you turn it off.</li>
 </ul>
-<p>This doesn't help when a plugin uses all of the memory, or ends the server. Move its file out of the folder and start the
-server again if the server doesn't start with it.</p>
+<p>This doesn't help if a plugin uses all the memory or stops the server. If the server doesn't start because of a plugin, move the
+plugin's file out of the folder and start the server again.</p>
 <h2 id="settings-and-backups">Settings and Backups</h2>
-<p>Secrets such as keys are never sent to the web client again after you have entered them. They are stored in the database
-as they are, so they are part of every <a href="../7-maintenance/#backups">backup</a>. The plugins themselves and the folder
-<code>plugins/data</code> are not.</p>
-<p>A <a href="../7-maintenance/#restore-a-backup">restored</a> backup also restores which plugins are turned on.</p>
+<p>Secrets such as keys are never sent to the web client after you enter them. They're stored unencrypted in the database, so
+they're part of every <a href="../7-maintenance/#backups">backup</a>. Backups don't include the plugins themselves or the <code>plugins/data</code>
+folder.</p>
+<p><a href="../7-maintenance/#restore-a-backup">Restoring</a> a backup also restores which plugins are turned on.</p>
 <h2 id="write-a-plugin">Write a Plugin</h2>
-<p>See <a href="../development/plugins/">Plugins</a> for developers.</p>
+<p>See <a href="../development/plugins/">Plugins</a> in the developer documentation.</p>
 
 
 

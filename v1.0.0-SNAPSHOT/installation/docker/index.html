@@ -480,15 +480,15 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#graphics-hardware" class="md-nav__link">
+  <a href="#hardware-acceleration" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Graphics Hardware
+        Hardware Acceleration
       
     </span>
   </a>
   
-    <nav class="md-nav" aria-label="Graphics Hardware">
+    <nav class="md-nav" aria-label="Hardware Acceleration">
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
@@ -519,10 +519,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#tvs-without-an-app" class="md-nav__link">
+  <a href="#dlna" class="md-nav__link">
     <span class="md-ellipsis">
       
-        TVs Without an App
+        DLNA
       
     </span>
   </a>
@@ -563,7 +563,7 @@
   <span class="md-ellipsis">
     
   
-    Graphics Hardware
+    Hardware Acceleration
   
 
     
@@ -1404,6 +1404,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../development/music-details/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Music details
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -1526,15 +1554,15 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#graphics-hardware" class="md-nav__link">
+  <a href="#hardware-acceleration" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Graphics Hardware
+        Hardware Acceleration
       
     </span>
   </a>
   
-    <nav class="md-nav" aria-label="Graphics Hardware">
+    <nav class="md-nav" aria-label="Hardware Acceleration">
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
@@ -1565,10 +1593,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#tvs-without-an-app" class="md-nav__link">
+  <a href="#dlna" class="md-nav__link">
     <span class="md-ellipsis">
       
-        TVs Without an App
+        DLNA
       
     </span>
   </a>
@@ -1612,24 +1640,24 @@
 
 
 <h1 id="docker">Docker</h1>
-<p>A complete Ubuntu (jammy) based docker image is provided for both amd64 and arm64
+<p>A complete Docker image based on Ubuntu (jammy) is available for amd64 and arm64
 at <a href="https://github.com/DrewCarlson/AnyStream/pkgs/container/anystream">ghcr.io/drewcarlson/anystream</a>.</p>
 <p>This image is based on <a href="https://hub.docker.com/r/azul/zulu-openjdk">azul/zulu-openjdk:21-jre-latest</a>
 (<a href="https://github.com/zulu-openjdk/zulu-openjdk/blob/master/ubuntu/21-jre-headless-latest/Dockerfile">Dockerfile</a>).</p>
 <p>The image includes FFmpeg (via <a href="https://github.com/jellyfin/jellyfin-ffmpeg">jellyfin-ffmpeg</a>) and runs as a
 non-root user (UID/GID 1000 by default).</p>
 <h3 id="storage-folder">Storage Folder</h3>
-<p>Create the folder for the data of AnyStream before the first start. Docker would create it for root, and the server couldn't
-write to it:</p>
+<p>Create the folder for AnyStream's data before you start the container for the first time. Otherwise, Docker creates it as root and
+the server can't write to it:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>mkdir<span class="w"> </span>-p<span class="w"> </span>/path/to/anystream<span class="w"> </span><span class="o">&amp;&amp;</span><span class="w"> </span>sudo<span class="w"> </span>chown<span class="w"> </span><span class="m">1000</span>:1000<span class="w"> </span>/path/to/anystream
 </code></pre></div>
-<p>The same user must be able to read your media. To run the server as another user, who owns the folder then, add
-<code>--user UID:GID</code> to <code>docker run</code> or this to <code>docker-compose.yml</code>:</p>
+<p>The same user must be able to read your media. To run the server as another user, make that user the owner of the folder and add
+<code>--user UID:GID</code> to <code>docker run</code>, or this to <code>docker-compose.yml</code>:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="nt">services</span><span class="p">:</span>
 <a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="w">  </span><span class="nt">anystream</span><span class="p">:</span>
 <a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="w">    </span><span class="nt">user</span><span class="p">:</span><span class="w"> </span><span class="s">"UID:GID"</span>
 </code></pre></div>
-<p>Setting <code>PUID</code> and <code>PGID</code> has no effect, they are only arguments for building the image.</p>
+<p>Setting <code>PUID</code> and <code>PGID</code> has no effect. They're only used to build the image.</p>
 <h3 id="docker-cli">Docker CLI</h3>
 <div class="admonition example">
 <p class="admonition-title">Docker CLI example</p>
@@ -1751,17 +1779,17 @@ write to it:</p>
 <tr>
 <td><code>HARDWARE_ENCODING</code></td>
 <td><code>true</code></td>
-<td>Set it to <code>false</code> to convert videos without the <a href="#graphics-hardware">graphics hardware</a>.</td>
+<td>Set to <code>false</code> to turn off <a href="#hardware-acceleration">hardware acceleration</a>.</td>
 </tr>
 <tr>
 <td><code>EFFICIENT_CODECS</code></td>
 <td><code>false</code></td>
-<td>Set it to <code>true</code> to convert to <a href="../../6-streaming/#hevc-and-av1">HEVC and AV1</a> where possible.</td>
+<td>Set to <code>true</code> to transcode to <a href="../../6-streaming/#hevc-and-av1">HEVC and AV1</a> where possible.</td>
 </tr>
 <tr>
 <td><code>TRUSTED_PROXIES</code></td>
 <td>private addresses</td>
-<td>Reverse proxies whose headers are believed, see <a href="../configure-server/#reverse-proxy">Reverse Proxy</a>.</td>
+<td>Trusted reverse proxies. See <a href="../configure-server/#reverse-proxy">Reverse Proxy</a>.</td>
 </tr>
 <tr>
 <td><code>WEB_PATH</code></td>
@@ -1809,49 +1837,49 @@ write to it:</p>
 </tbody>
 </table>
 <h3 id="health">Health</h3>
-<p>Docker asks the server every 30 seconds whether it works and shows the answer in <code>docker ps</code>. See
-<a href="../../7-maintenance/#health">Backups and Maintenance</a> for what is checked.</p>
-<p>It asks <code>127.0.0.1</code> at the port of the <code>PORT</code> environment variable, so a server that works is shown as unhealthy when:</p>
+<p>Docker checks every 30 seconds whether the server works and shows the result in <code>docker ps</code>. See
+<a href="../../7-maintenance/#health">Backups and Maintenance</a> for what's checked.</p>
+<p>The check uses <code>127.0.0.1</code> and the port in the <code>PORT</code> environment variable, so a working server is shown as unhealthy if:</p>
 <ul>
-<li>the config file has another <code>port</code>. The file wins over the variable, so remove <code>port</code> from it or use the same value.
-  Files that older versions created contain it.</li>
-<li><code>HOST</code>, or <code>host</code> in the config file, is one specific address. Then nothing answers at <code>127.0.0.1</code>.</li>
+<li>the config file sets a different <code>port</code>. The config file overrides the variable, so remove <code>port</code> from it or use the same
+  value. Config files created by older versions contain it.</li>
+<li><code>HOST</code>, or <code>host</code> in the config file, is a specific address. The server then doesn't respond at <code>127.0.0.1</code>.</li>
 </ul>
-<p>Use your own health check in these cases, or turn it off with <code>--no-healthcheck</code>. With Docker Compose:</p>
+<p>In these cases, use your own health check, or turn it off with <code>--no-healthcheck</code>. With Docker Compose:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-6-1" name="__codelineno-6-1" href="#__codelineno-6-1"></a><span class="w">    </span><span class="nt">healthcheck</span><span class="p">:</span>
 <a id="__codelineno-6-2" name="__codelineno-6-2" href="#__codelineno-6-2"></a><span class="w">      </span><span class="nt">disable</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">true</span>
 </code></pre></div>
 <h3 id="backups">Backups</h3>
-<p>The server keeps backups of its database in <code>/app/storage/backups</code>. Mount another disk there to keep them apart:</p>
+<p>The server keeps backups of its database in <code>/app/storage/backups</code>. To store them on another disk, mount it there:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-7-1" name="__codelineno-7-1" href="#__codelineno-7-1"></a><span class="w">    </span><span class="nt">volumes</span><span class="p">:</span>
 <a id="__codelineno-7-2" name="__codelineno-7-2" href="#__codelineno-7-2"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/path/to/anystream:/app/storage</span>
 <a id="__codelineno-7-3" name="__codelineno-7-3" href="#__codelineno-7-3"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/path/to/backups:/app/storage/backups</span>
 </code></pre></div>
-<p>The folder must be writable for the user of the container (UID 1000). Docker creates missing folders for root, so create
-it yourself. The server doesn't start with a new version when it can't save the database there before.</p>
+<p>The container's user (UID 1000) needs write access to the folder. Docker creates missing folders as root, so create it
+yourself. If the server can't back up its database there, new versions don't start.</p>
 <h3 id="finding-the-server">Finding the Server</h3>
-<p>Apps <a href="../configure-server/#finding-the-server-in-the-local-network">find the server</a> by an announcement that doesn't leave
-the bridge networks of Docker. On Linux, use the network of the host instead of <code>ports</code>:</p>
+<p>Apps <a href="../configure-server/#finding-the-server-in-the-local-network">find the server</a> through an announcement that doesn't leave
+Docker's bridge networks. On Linux, use the host network instead of <code>ports</code>:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-8-1" name="__codelineno-8-1" href="#__codelineno-8-1"></a><span class="nt">services</span><span class="p">:</span>
 <a id="__codelineno-8-2" name="__codelineno-8-2" href="#__codelineno-8-2"></a><span class="w">  </span><span class="nt">anystream</span><span class="p">:</span>
 <a id="__codelineno-8-3" name="__codelineno-8-3" href="#__codelineno-8-3"></a><span class="w">    </span><span class="nt">network_mode</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">host</span>
 </code></pre></div>
-<p>Set <code>PORT</code> when 8888 is already in use. Other containers then reach the server at the address of the host, and it reaches
-them at the ports they publish, for example <code>QBT_URL: http://127.0.0.1:9090</code>. Remove <code>links</code> too. With Docker Desktop on
-macOS and Windows the server can't be found, type its address in the apps.</p>
-<h3 id="graphics-hardware">Graphics Hardware</h3>
-<p>The container needs access to the graphics hardware to <a href="../../6-streaming/#hardware-encoding">convert videos with it</a>. Add the
-part for your hardware to the <code>anystream</code> service, then look at <strong>Settings &gt; Conversion</strong> or
-<a href="../hardware/#test-everything">test everything</a>:</p>
+<p>If port 8888 is already in use, set <code>PORT</code>. Other containers then reach the server at the host's address, and the server
+reaches them at their published ports, for example <code>QBT_URL: http://127.0.0.1:9090</code>. Remove <code>links</code> too. With Docker
+Desktop on macOS and Windows, apps can't find the server, so enter its address manually.</p>
+<h3 id="hardware-acceleration">Hardware Acceleration</h3>
+<p>To <a href="../../6-streaming/#hardware-acceleration">transcode videos with hardware acceleration</a>, the container needs access to
+your GPU. Add the section for your hardware to the <code>anystream</code> service. Then check <strong>Settings &gt; Transcoding &gt; Hardware
+acceleration</strong>, or <a href="../hardware/#run-the-full-test">run the full test</a>:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-9-1" name="__codelineno-9-1" href="#__codelineno-9-1"></a>docker<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>anystream<span class="w"> </span>./entrypoint.sh<span class="w"> </span>--check-hardware
 </code></pre></div>
-<p>On Linux, the user of the container also has to be in the groups that own the devices, which have other numbers on every
-computer. There are two ways:</p>
+<p>On Linux, the container's user also has to be in the groups that own the devices. Their numbers are different on every
+computer. There are two ways to set this up:</p>
 <ul>
-<li><code>user: root</code> lets the container start as root. It looks up the groups of the devices, and starts the server as the usual user
-  with UID 1000 and these groups. This is used in the examples.</li>
-<li><code>group_add</code> with the numbers of the groups never uses root. Find them with <code>stat -c %g /dev/dri/renderD128</code>. Use this when the
-  container has a <code>user</code> of its own, or may not change it because of <code>cap_drop</code> or <code>no-new-privileges</code>.</li>
+<li><code>user: root</code> starts the container as root. It looks up the groups of the devices, and then starts the server as the
+  regular user with UID 1000 and these groups. The examples use this.</li>
+<li><code>group_add</code> with the group numbers never uses root. Find the numbers with <code>stat -c %g /dev/dri/renderD128</code>. Use this
+  if the container has its own <code>user</code>, or can't change it because of <code>cap_drop</code> or <code>no-new-privileges</code>.</li>
 </ul>
 <div class="admonition example">
 <p class="admonition-title">Intel and AMD</p>
@@ -1861,9 +1889,9 @@ computer. There are two ways:</p>
 <a id="__codelineno-10-4" name="__codelineno-10-4" href="#__codelineno-10-4"></a><span class="w">    </span><span class="nt">devices</span><span class="p">:</span>
 <a id="__codelineno-10-5" name="__codelineno-10-5" href="#__codelineno-10-5"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/dev/dri:/dev/dri</span>
 </code></pre></div>
-<p>The drivers are part of the image. Only the one for OpenCL is older than Intel Arc and Core Ultra, so the processor
-may have to convert some HDR videos there. AMD cards convert HDR and draw subtitles with Vulkan, which needs nothing else.
-With <code>group_add</code> instead:</p>
+<p>The image includes the drivers. Its OpenCL driver is older than Intel Arc and Core Ultra, so the CPU may have to
+convert some HDR videos on them. AMD cards convert HDR and burn in subtitles with Vulkan, which doesn't require
+anything else. To use <code>group_add</code> instead:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-11-1" name="__codelineno-11-1" href="#__codelineno-11-1"></a><span class="nt">services</span><span class="p">:</span>
 <a id="__codelineno-11-2" name="__codelineno-11-2" href="#__codelineno-11-2"></a><span class="w">  </span><span class="nt">anystream</span><span class="p">:</span>
 <a id="__codelineno-11-3" name="__codelineno-11-3" href="#__codelineno-11-3"></a><span class="w">    </span><span class="nt">devices</span><span class="p">:</span>
@@ -1874,9 +1902,10 @@ With <code>group_add</code> instead:</p>
 </div>
 <details class="example">
 <summary>NVIDIA</summary>
-<p>Install the driver and the
-<a href="https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html">NVIDIA Container Toolkit</a>
-on the host. The image already asks for the capabilities <code>compute</code>, <code>video</code> and <code>utility</code>.</p>
+<p>Install the driver and the <a href="https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html">NVIDIA Container
+Toolkit</a> on the host.
+You don't need a special image. The regular image already requests the <code>compute</code>, <code>video</code>, and <code>utility</code>
+capabilities.</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-12-1" name="__codelineno-12-1" href="#__codelineno-12-1"></a><span class="nt">services</span><span class="p">:</span>
 <a id="__codelineno-12-2" name="__codelineno-12-2" href="#__codelineno-12-2"></a><span class="w">  </span><span class="nt">anystream</span><span class="p">:</span>
 <a id="__codelineno-12-3" name="__codelineno-12-3" href="#__codelineno-12-3"></a><span class="w">    </span><span class="nt">runtime</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">nvidia</span>
@@ -1888,8 +1917,8 @@ on the host. The image already asks for the capabilities <code>compute</code>, <
 <a id="__codelineno-12-9" name="__codelineno-12-9" href="#__codelineno-12-9"></a><span class="w">              </span><span class="nt">count</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">all</span>
 <a id="__codelineno-12-10" name="__codelineno-12-10" href="#__codelineno-12-10"></a><span class="w">              </span><span class="nt">capabilities</span><span class="p">:</span><span class="w"> </span><span class="p p-Indicator">[</span><span class="nv">gpu</span><span class="p p-Indicator">]</span>
 </code></pre></div>
-<p><code>docker exec anystream nvidia-smi</code> has to show the card. With <code>docker run</code>, use <code>--runtime=nvidia --gpus all</code>. If CUDA reports
-that there is no device, add the devices <code>/dev/nvidia0</code>, <code>/dev/nvidiactl</code> and <code>/dev/nvidia-uvm</code> too.</p>
+<p><code>docker exec anystream nvidia-smi</code> has to list your card. With <code>docker run</code>, use <code>--runtime=nvidia --gpus all</code>. If
+CUDA reports that there's no device, also add the devices <code>/dev/nvidia0</code>, <code>/dev/nvidiactl</code>, and <code>/dev/nvidia-uvm</code>.</p>
 </details>
 <details class="example">
 <summary>Rockchip (RK3588 and similar)</summary>
@@ -1897,7 +1926,7 @@ that there is no device, add the devices <code>/dev/nvidia0</code>, <code>/dev/n
 <a id="__codelineno-13-2" name="__codelineno-13-2" href="#__codelineno-13-2"></a><span class="w">  </span><span class="nt">anystream</span><span class="p">:</span>
 <a id="__codelineno-13-3" name="__codelineno-13-3" href="#__codelineno-13-3"></a><span class="w">    </span><span class="nt">user</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">root</span>
 <a id="__codelineno-13-4" name="__codelineno-13-4" href="#__codelineno-13-4"></a><span class="w">    </span><span class="nt">security_opt</span><span class="p">:</span>
-<a id="__codelineno-13-5" name="__codelineno-13-5" href="#__codelineno-13-5"></a><span class="w">      </span><span class="c1"># The library of Rockchip reads the model of the chip from /proc.</span>
+<a id="__codelineno-13-5" name="__codelineno-13-5" href="#__codelineno-13-5"></a><span class="w">      </span><span class="c1"># The Rockchip library reads the chip model from /proc.</span>
 <a id="__codelineno-13-6" name="__codelineno-13-6" href="#__codelineno-13-6"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">systempaths=unconfined</span>
 <a id="__codelineno-13-7" name="__codelineno-13-7" href="#__codelineno-13-7"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">apparmor=unconfined</span>
 <a id="__codelineno-13-8" name="__codelineno-13-8" href="#__codelineno-13-8"></a><span class="w">    </span><span class="nt">devices</span><span class="p">:</span>
@@ -1906,8 +1935,8 @@ that there is no device, add the devices <code>/dev/nvidia0</code>, <code>/dev/n
 <a id="__codelineno-13-11" name="__codelineno-13-11" href="#__codelineno-13-11"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/dev/mpp_service:/dev/mpp_service</span>
 <a id="__codelineno-13-12" name="__codelineno-13-12" href="#__codelineno-13-12"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/dev/rga:/dev/rga</span>
 </code></pre></div>
-<p>Needs the kernel of the maker, version 5.10 or 6.1. The processor converts HDR and deinterlaces, as the image doesn't
-contain the OpenCL driver for the Mali card.</p>
+<p>This requires the manufacturer's kernel, version 5.10 or 6.1. The CPU converts HDR and deinterlaces, because the
+image doesn't include the OpenCL driver for the Mali GPU.</p>
 </details>
 <details class="example">
 <summary>Other boards</summary>
@@ -1915,35 +1944,36 @@ contain the OpenCL driver for the Mali card.</p>
 <a id="__codelineno-14-2" name="__codelineno-14-2" href="#__codelineno-14-2"></a><span class="w">  </span><span class="nt">anystream</span><span class="p">:</span>
 <a id="__codelineno-14-3" name="__codelineno-14-3" href="#__codelineno-14-3"></a><span class="w">    </span><span class="nt">user</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">root</span>
 <a id="__codelineno-14-4" name="__codelineno-14-4" href="#__codelineno-14-4"></a><span class="w">    </span><span class="nt">devices</span><span class="p">:</span>
-<a id="__codelineno-14-5" name="__codelineno-14-5" href="#__codelineno-14-5"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/dev/video11:/dev/video11</span><span class="w"> </span><span class="c1"># The encoder, the number depends on the board</span>
+<a id="__codelineno-14-5" name="__codelineno-14-5" href="#__codelineno-14-5"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/dev/video11:/dev/video11</span><span class="w"> </span><span class="c1"># The encoder. The number depends on the board</span>
 </code></pre></div>
-<p>The encoder is only used when it repeats its headers. The one of the Raspberry Pi 4 doesn't with FFmpeg, and the
-Raspberry Pi 5 has none.</p>
+<p>The encoder is only used if it repeats its headers. With FFmpeg, the Raspberry Pi 4 encoder doesn't, and the
+Raspberry Pi 5 has no encoder.</p>
 </details>
-<p>With several cards, pass all of <code>/dev/dri</code>. AnyStream shares the videos between them, or uses the one first that you choose in
-the settings.</p>
+<p>If you have several GPUs, pass all of <code>/dev/dri</code>. AnyStream distributes the videos between them, or prefers the one you
+choose in the settings.</p>
 <h4 id="unraid">Unraid</h4>
 <ul>
-<li><strong>Intel and AMD</strong>: edit the container, <strong>Add another Path, Port, Variable, Label or Device</strong>, and add the device <code>/dev/dri</code>. Turn on
-  the advanced view and add <code>--user root</code> to <strong>Extra Parameters</strong>.</li>
-<li><strong>NVIDIA</strong>: install the plugin <strong>Nvidia Driver</strong> from the Apps page, and add <code>--runtime=nvidia</code> to <strong>Extra Parameters</strong>.</li>
+<li><strong>Intel and AMD</strong>: Edit the container, choose <strong>Add another Path, Port, Variable, Label or Device</strong>, and add the
+  device <code>/dev/dri</code>. Turn on the advanced view and add <code>--user root</code> to <strong>Extra Parameters</strong>.</li>
+<li><strong>NVIDIA</strong>: Install the <strong>Nvidia Driver</strong> plugin from the Apps page, and add <code>--runtime=nvidia</code> to <strong>Extra Parameters</strong>.</li>
 </ul>
 <h4 id="synology">Synology</h4>
-<p>Only models with Intel graphics have hardware for video, <code>ls -l /dev/dri</code> shows a <code>renderD128</code> on them. The pages of Container
-Manager can't pass devices, so create a <strong>Project</strong> with the compose file for Intel. If the device belongs to the group <code>root</code>,
-the test reports that it can't be used. Remove <code>user: root</code> then and set <code>group_add</code> to <code>"0"</code>.</p>
-<h2 id="tvs-without-an-app">TVs Without an App</h2>
-<p><a href="../../3-clients-and-mobile/#tvs-without-an-app">TVs without an app</a> search the network for the server, which doesn't reach
-containers in a Docker network of their own. Use the network of the host instead, on Linux:</p>
+<p>Only models with Intel graphics support hardware acceleration. On these, <code>ls -l /dev/dri</code> lists a <code>renderD128</code>.
+Container Manager can't pass devices in its interface, so create a <strong>Project</strong> with the compose file for Intel. If the
+device belongs to the <code>root</code> group, the test reports that it can't be used. In that case, remove <code>user: root</code> and set
+<code>group_add</code> to <code>"0"</code>.</p>
+<h2 id="dlna">DLNA</h2>
+<p>Devices that support <a href="../../3-clients-and-mobile/#dlna">DLNA</a> search your network for the server, but this doesn't reach
+containers in their own Docker network. On Linux, use the host network instead:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-15-1" name="__codelineno-15-1" href="#__codelineno-15-1"></a><span class="nt">services</span><span class="p">:</span>
 <a id="__codelineno-15-2" name="__codelineno-15-2" href="#__codelineno-15-2"></a><span class="w">  </span><span class="nt">anystream</span><span class="p">:</span>
 <a id="__codelineno-15-3" name="__codelineno-15-3" href="#__codelineno-15-3"></a><span class="w">    </span><span class="nt">network_mode</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">host</span>
 </code></pre></div>
-<p>Remove <code>ports</code> then, the server uses port 8888 of the host itself. Open TCP port 8888 and UDP port 1900 in the firewall for
-your home network.</p>
+<p>Remove <code>ports</code>, because the server then uses port 8888 of the host directly. Allow TCP port 8888 and UDP port 1900 in
+the firewall for your home network.</p>
 <h2 id="configure-server">Configure Server</h2>
-<p>Now your server is running and ready to be used!
-See <a href="../configure-server/">Installation &gt; Configure Server</a> for what to do next.</p>
+<p>Your server is now running and ready to use.
+See <a href="../configure-server/">Installation &gt; Configure Server</a> for the next steps.</p>
 
 
 

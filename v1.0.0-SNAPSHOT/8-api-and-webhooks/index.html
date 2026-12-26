@@ -365,7 +365,7 @@
   <span class="md-ellipsis">
     
   
-    Graphics Hardware
+    Hardware Acceleration
   
 
     
@@ -720,10 +720,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#changing-several-titles" class="md-nav__link">
+  <a href="#changing-multiple-titles" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Changing Several Titles
+        Changing Multiple Titles
       
     </span>
   </a>
@@ -770,10 +770,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#when-a-message-doesnt-arrive" class="md-nav__link">
+  <a href="#if-a-message-doesnt-arrive" class="md-nav__link">
     <span class="md-ellipsis">
       
-        When a Message Doesn't Arrive
+        If a Message Doesn't Arrive
       
     </span>
   </a>
@@ -1342,6 +1342,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../development/music-details/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Music details
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -1399,10 +1427,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#changing-several-titles" class="md-nav__link">
+  <a href="#changing-multiple-titles" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Changing Several Titles
+        Changing Multiple Titles
       
     </span>
   </a>
@@ -1449,10 +1477,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#when-a-message-doesnt-arrive" class="md-nav__link">
+  <a href="#if-a-message-doesnt-arrive" class="md-nav__link">
     <span class="md-ellipsis">
       
-        When a Message Doesn't Arrive
+        If a Message Doesn't Arrive
       
     </span>
   </a>
@@ -1490,60 +1518,61 @@
 
 
 <h1 id="api-keys-and-webhooks">API Keys and Webhooks</h1>
-<p>Other programs can use the server with an API key, and the server can tell them what happens with webhooks.</p>
+<p>Other programs can use your server with an API key. With webhooks, your server can notify other programs when something happens.</p>
 <h2 id="api-keys">API Keys</h2>
-<p>With a key, a script or a home automation uses the server for you, without your password.</p>
+<p>An API key lets a script or home automation system use the server on your behalf, without your password.</p>
 <ol>
-<li>In the web client, open <strong>Settings &gt; Account</strong> and click <strong>Create a key</strong> below <strong>API keys</strong>.</li>
-<li>Name the program that it is for. Choose whether it can only read, and when it expires.</li>
-<li>Copy the key. It can't be shown again, the server only stores a hash of it.</li>
+<li>In the web client, open <strong>Settings &gt; Account</strong> and click <strong>Create a key</strong> under <strong>API keys</strong>.</li>
+<li>Name the key after the program that will use it. Choose whether it's read-only and when it expires.</li>
+<li>Copy the key. You can't see it again, because the server only stores a hash of it.</li>
 </ol>
-<p>The list shows when each key was used, and <strong>Revoke</strong> ends it at once. The apps show the list too, in
-<strong>Profile &gt; Account</strong>, once you have a key.</p>
-<p>Send the key as a bearer token, or as the header <code>as-api-key</code> if something in front of the server uses the token itself.
-This returns what is on your home screen:</p>
+<p>The list shows when each key was last used. <strong>Revoke</strong> disables a key immediately. The apps also show the list in
+<strong>Profile &gt; Account</strong> once you have a key.</p>
+<p>Send the key as a bearer token, or in the <code>as-api-key</code> header if a proxy in front of the server uses the bearer token itself.
+This request returns your home screen:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>curl<span class="w"> </span>-H<span class="w"> </span><span class="s2">"Authorization: Bearer ask_0123…"</span><span class="w"> </span>https://media.example.com/api/home
 </code></pre></div>
 <ul>
-<li>A key does what its user can do, and sees the same titles. When you create it, it gets the permissions you have at
-  that moment. If you lose some of them, are disabled or deleted, that applies to the key at once. It never gets more.
-  The key of a profile also stops when the user who manages the profile can't watch anymore.</li>
-<li>A key that can only read is refused with the status 403 when it would change something, including starting a scan.</li>
-<li>No key can create or revoke keys, manage users, invites, profiles or devices, switch profiles, download for offline
-  use, change passwords or two-step login, connect Trakt, Last.fm or ListenBrainz, approve a new device, import from another server, change the settings of
-  the server, or manage backups, webhooks and plugins. That needs a signed in device.</li>
-<li>Keys can't be used for the WebSockets, so not to play something or to get notifications. Use webhooks for those.
-  <a href="../3-music-apps/">Music apps</a> are the exception, they play and download music with a key.</li>
-<li><a href="../3-clients-and-mobile/#reading-apps">Reading apps</a> use a key as the password of the book catalog.</li>
-<li>A key in the address of a request is ignored, as addresses end up in logs. Only <a href="../3-music-apps/">music apps</a> need it there.</li>
-<li>A key never needs a code of <a href="../3-clients-and-mobile/#two-step-login">two-step login</a>.</li>
-<li>A new password doesn't end your keys, and neither does two-step login. Revoke them yourself if somebody else could know
-  them.</li>
+<li>A key has the same access as its user. It gets the permissions you have when you create it, and never gains more. If you lose
+  permissions, or your account is disabled or deleted, the key is affected immediately. The key of a managed profile also stops
+  working if the user who manages the profile can no longer watch.</li>
+<li>A read-only key gets status 403 for any request that would change something, including starting a scan.</li>
+<li>API keys can't create or revoke keys, manage users, invites, profiles, or devices, switch profiles, download for offline use,
+  change passwords or two-step login, connect Trakt, Last.fm, or ListenBrainz, approve a new device, import from another
+  server, change server settings, or manage backups, webhooks, and plugins. These actions require a signed-in device.</li>
+<li>API keys don't work with WebSockets, so they can't be used to play media or receive live notifications. Use webhooks for
+  notifications. <a href="../3-music-apps/">Music apps</a> are the exception. They can play and download music with a key.</li>
+<li><a href="../3-clients-and-mobile/#reading-apps">Reading apps</a> use a key as the password for the book catalog.</li>
+<li>A key in the address of a request is ignored, because addresses end up in logs. Only <a href="../3-music-apps/">music apps</a> can send it
+  that way.</li>
+<li>A key never needs a <a href="../3-clients-and-mobile/#two-step-login">two-step login</a> code.</li>
+<li>Changing your password or turning on two-step login doesn't revoke your keys. Revoke them yourself if someone else might
+  know them.</li>
 </ul>
 <h3 id="all-requests">All Requests</h3>
-<p>The <a href="../10-api-reference/">API reference</a> lists everything that can be done. Your server describes its own version of the
-API at <code>/api/openapi.json</code>, which is also linked below the API keys in the settings.</p>
-<h3 id="changing-several-titles">Changing Several Titles</h3>
-<p><code>POST /api/media/bulk</code> does the same with up to 500 titles:</p>
+<p>The <a href="../10-api-reference/">API reference</a> lists all requests. Your server describes its own version of the API at
+<code>/api/openapi.json</code>, which is also linked under the API keys in the settings.</p>
+<h3 id="changing-multiple-titles">Changing Multiple Titles</h3>
+<p><code>POST /api/media/bulk</code> applies an action to up to 500 titles:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>curl<span class="w"> </span>-H<span class="w"> </span><span class="s2">"Authorization: Bearer ask_0123…"</span><span class="w"> </span>-H<span class="w"> </span><span class="s2">"Content-Type: application/json"</span><span class="w"> </span><span class="se">\</span>
 <a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="w">  </span>-d<span class="w"> </span><span class="s1">'{"action": "WATCHED", "ids": ["69549ffac2a4b51d3e8f99e2", "6954a1f0c2a4b51d3e8f9a01"]}'</span><span class="w"> </span><span class="se">\</span>
 <a id="__codelineno-1-3" name="__codelineno-1-3" href="#__codelineno-1-3"></a><span class="w">  </span>https://media.example.com/api/media/bulk
 </code></pre></div>
 <ul>
 <li><code>action</code> is <code>WATCHED</code>, <code>UNWATCHED</code>, <code>ADD_TO_WATCHLIST</code>, <code>REMOVE_FROM_WATCHLIST</code>, <code>ADD_TO_PLAYLIST</code>, <code>ADD_TO_COLLECTION</code>
-  or <code>REFRESH_METADATA</code>. The last two need the permission to manage libraries.</li>
-<li><code>target</code> is the ID of the playlist or collection. The status is 404 if there is none.</li>
-<li>The answer has the number of titles that are <code>changed</code>, and the IDs that were <code>notFound</code> or have <code>failed</code>. Titles are
-  also not found if you can't see them, or if the action doesn't fit to them, like music in a playlist. <code>failed</code> doesn't stop
-  the others.</li>
+  or <code>REFRESH_METADATA</code>. The last two require the permission to manage libraries.</li>
+<li><code>target</code> is the ID of the playlist or collection. The status is 404 if it doesn't exist.</li>
+<li>The response contains the number of <code>changed</code> titles, and the IDs that were <code>notFound</code> or <code>failed</code>. Titles are also not found if
+  you can't see them or if the action doesn't apply to them, like music in a video playlist. The action continues if some titles
+  fail.</li>
 </ul>
 <div class="admonition note">
 <p class="admonition-title">Note</p>
-<p>The API is the one of the clients, and can change with a new version of the server.</p>
+<p>The AnyStream apps use the same API. It can change between server versions.</p>
 </div>
 <h2 id="webhooks">Webhooks</h2>
-<p>A webhook is an address that the server sends a message to when something happens. Those with the permission "Configure
-the server" add them in <strong>Settings &gt; Integrations</strong>.</p>
+<p>A webhook is an address the server sends a message to when something happens. Users with the "Configure the server" permission
+can add webhooks in <strong>Settings &gt; Integrations</strong>.</p>
 <table>
 <thead>
 <tr>
@@ -1554,42 +1583,42 @@ the server" add them in <strong>Settings &gt; Integrations</strong>.</p>
 <tbody>
 <tr>
 <td><code>playback.started</code></td>
-<td>Something was played for a few seconds.</td>
+<td>A title has been playing for a few seconds.</td>
 </tr>
 <tr>
 <td><code>playback.paused</code></td>
-<td>The user paused it. Apps from before this version don't tell, so it takes 15 seconds with them.</td>
+<td>The user pauses. With older apps, this takes 15 seconds.</td>
 </tr>
 <tr>
 <td><code>playback.resumed</code></td>
-<td>It continues.</td>
+<td>Playback continues.</td>
 </tr>
 <tr>
 <td><code>playback.stopped</code></td>
-<td>The player was closed, or went to another title.</td>
+<td>The user closes the player or plays another title.</td>
 </tr>
 <tr>
 <td><code>playback.watched</code></td>
-<td>The player was closed at the credits or later, so the title is marked as watched.</td>
+<td>The user closes the player during the credits or later, so the title is marked as watched.</td>
 </tr>
 <tr>
 <td><code>titles.added</code></td>
-<td>Movies or episodes can be played for the first time. All titles of a scan are sent together.</td>
+<td>Movies or episodes become available for the first time. All titles from a scan are sent together.</td>
 </tr>
 <tr>
 <td><code>user.new_device</code></td>
-<td>A user signed in on a device or browser where they weren't signed in.</td>
+<td>A user signs in on a new device or browser.</td>
 </tr>
 <tr>
 <td><code>job.failed</code></td>
-<td>A scan, the backup or other work of the server failed. The same task is sent again once it worked in between.</td>
+<td>A scan, backup, or other job fails. A repeated failure of the same task is only sent after the task has succeeded in between.</td>
 </tr>
 </tbody>
 </table>
-<p>Music and extras such as trailers are not told.</p>
-<p><a href="../9-plugins/">Plugins</a> can get the same events without a web address.</p>
-<p>Playing and scanning never wait for webhooks. That's why messages arrive some seconds later, and new titles up to a
-minute after the scan. A scan that takes longer than 15 minutes sends several messages.</p>
+<p>Webhooks aren't sent for music or for extras such as trailers.</p>
+<p><a href="../9-plugins/">Plugins</a> can receive the same events without a web address.</p>
+<p>Playback and scans never wait for webhooks, so messages arrive a few seconds later. New titles arrive up to a minute after the
+scan. A scan that takes longer than 15 minutes sends several messages.</p>
 <h3 id="messages">Messages</h3>
 <p>The server sends a <code>POST</code> with JSON like this:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="p">{</span>
@@ -1623,11 +1652,11 @@ minute after the scan. A scan that takes longer than 15 minutes sends several me
 </tr>
 <tr>
 <td><code>version</code></td>
-<td>Changes when a field is removed or means something else. Ignore fields that you don't know.</td>
+<td>Changes when a field is removed or its meaning changes. Ignore unknown fields.</td>
 </tr>
 <tr>
 <td><code>id</code></td>
-<td>The same when a message is sent again, for example because your answer got lost.</td>
+<td>Stays the same if a message is sent again, for example because your response got lost.</td>
 </tr>
 <tr>
 <td><code>time</code></td>
@@ -1635,19 +1664,19 @@ minute after the scan. A scan that takes longer than 15 minutes sends several me
 </tr>
 <tr>
 <td><code>user</code></td>
-<td>Who plays something or signed in, with the ID and the display name.</td>
+<td>The ID and display name of the user who played something or signed in.</td>
 </tr>
 <tr>
 <td><code>playback</code></td>
-<td>The position and the length. Its <code>id</code> is the same from the start to the end.</td>
+<td>The position and duration. The <code>id</code> stays the same from start to finish.</td>
 </tr>
 <tr>
 <td><code>title</code></td>
-<td>What is played. <code>type</code> is <code>MOVIE</code> or <code>TV_EPISODE</code>, movies don't have the last three fields.</td>
+<td>The title being played. <code>type</code> is <code>MOVIE</code> or <code>TV_EPISODE</code>. Movies don't have the last three fields.</td>
 </tr>
 <tr>
 <td><code>titles</code></td>
-<td>New titles, each like <code>title</code>. At most 50, <code>count</code> tells how many there are.</td>
+<td>New titles, each like <code>title</code>. Contains up to 50 titles, and <code>count</code> is the total.</td>
 </tr>
 <tr>
 <td><code>device</code></td>
@@ -1655,22 +1684,22 @@ minute after the scan. A scan that takes longer than 15 minutes sends several me
 </tr>
 <tr>
 <td><code>jobs</code></td>
-<td>What failed, with its <code>kind</code>, <code>name</code>, <code>library</code> and <code>problem</code>. At most 50, <code>count</code> tells how many there are.</td>
+<td>Failed jobs with their <code>kind</code>, <code>name</code>, <code>library</code>, and <code>problem</code>. Contains up to 50 jobs, and <code>count</code> is the total.</td>
 </tr>
 </tbody>
 </table>
 <p>Fields without a value are left out.</p>
 <div class="admonition warning">
 <p class="admonition-title">Warning</p>
-<p>Webhooks get the names of users and what they play, and the names of all titles. This includes titles that some
-users aren't allowed to see. The <code>name</code> and <code>problem</code> of a job can contain paths on the server. Nothing else is
-sent, in particular no passwords, network addresses or sessions.</p>
+<p>Webhooks receive the names of users, what they play, and the names of all titles, including titles that some users can't
+access. The <code>name</code> and <code>problem</code> of a job can contain paths on the server. Nothing else is sent. Messages never contain
+passwords, network addresses, or sessions.</p>
 </div>
 <h3 id="check-the-signature">Check the Signature</h3>
-<p>When you add a webhook, its secret is shown once. With it, the receiver can check that a message is from your server:</p>
+<p>When you add a webhook, its secret is shown once. The receiver can use it to verify that a message is from your server:</p>
 <ul>
-<li><code>AnyStream-Timestamp</code> is the time of sending in seconds since 1970.</li>
-<li><code>AnyStream-Signature</code> is <code>sha256=</code> and the HMAC-SHA256 of the timestamp, a dot and the body, in hexadecimal.</li>
+<li><code>AnyStream-Timestamp</code> is the time the message was sent, in seconds since 1970.</li>
+<li><code>AnyStream-Signature</code> is <code>sha256=</code> followed by the HMAC-SHA256 of the timestamp, a dot, and the body, in hexadecimal.</li>
 </ul>
 <p>In Python:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="kn">import</span><span class="w"> </span><span class="nn">hashlib</span><span class="o">,</span><span class="w"> </span><span class="nn">hmac</span><span class="o">,</span><span class="w"> </span><span class="nn">time</span>
@@ -1678,21 +1707,20 @@ sent, in particular no passwords, network addresses or sessions.</p>
 <a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="k">def</span><span class="w"> </span><span class="nf">is_valid</span><span class="p">(</span><span class="n">secret</span><span class="p">:</span> <span class="nb">str</span><span class="p">,</span> <span class="n">headers</span><span class="p">,</span> <span class="n">body</span><span class="p">:</span> <span class="nb">bytes</span><span class="p">)</span> <span class="o">-&gt;</span> <span class="nb">bool</span><span class="p">:</span>
 <a id="__codelineno-3-4" name="__codelineno-3-4" href="#__codelineno-3-4"></a>    <span class="n">timestamp</span> <span class="o">=</span> <span class="n">headers</span><span class="p">[</span><span class="s2">"AnyStream-Timestamp"</span><span class="p">]</span>
 <a id="__codelineno-3-5" name="__codelineno-3-5" href="#__codelineno-3-5"></a>    <span class="n">expected</span> <span class="o">=</span> <span class="n">hmac</span><span class="o">.</span><span class="n">new</span><span class="p">(</span><span class="n">secret</span><span class="o">.</span><span class="n">encode</span><span class="p">(),</span> <span class="n">timestamp</span><span class="o">.</span><span class="n">encode</span><span class="p">()</span> <span class="o">+</span> <span class="sa">b</span><span class="s2">"."</span> <span class="o">+</span> <span class="n">body</span><span class="p">,</span> <span class="n">hashlib</span><span class="o">.</span><span class="n">sha256</span><span class="p">)</span><span class="o">.</span><span class="n">hexdigest</span><span class="p">()</span>
-<a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a>    <span class="c1"># Old messages could be sent again by somebody else.</span>
+<a id="__codelineno-3-6" name="__codelineno-3-6" href="#__codelineno-3-6"></a>    <span class="c1"># Reject old messages that someone else could be replaying.</span>
 <a id="__codelineno-3-7" name="__codelineno-3-7" href="#__codelineno-3-7"></a>    <span class="n">is_new</span> <span class="o">=</span> <span class="nb">abs</span><span class="p">(</span><span class="n">time</span><span class="o">.</span><span class="n">time</span><span class="p">()</span> <span class="o">-</span> <span class="nb">int</span><span class="p">(</span><span class="n">timestamp</span><span class="p">))</span> <span class="o">&lt;</span> <span class="mi">300</span>
 <a id="__codelineno-3-8" name="__codelineno-3-8" href="#__codelineno-3-8"></a>    <span class="k">return</span> <span class="n">is_new</span> <span class="ow">and</span> <span class="n">hmac</span><span class="o">.</span><span class="n">compare_digest</span><span class="p">(</span><span class="s2">"sha256="</span> <span class="o">+</span> <span class="n">expected</span><span class="p">,</span> <span class="n">headers</span><span class="p">[</span><span class="s2">"AnyStream-Signature"</span><span class="p">])</span>
 </code></pre></div>
 <p>If you lose the secret, delete the webhook and add it again.</p>
-<h3 id="when-a-message-doesnt-arrive">When a Message Doesn't Arrive</h3>
-<p>Every status from 200 to 299 within 10 seconds is a success, and the server never reads or shows the content of the answer.
-Otherwise it tries again after 5 seconds, and once more after 30 seconds. Meanwhile, later messages to the same address
-wait, so they arrive in their order. Redirects are not followed, enter the final address.</p>
-<p><strong>Settings &gt; Integrations</strong> shows the last result, and <strong>Test</strong> sends a message at once. A webhook is turned off when 10
-messages in a row didn't arrive. <strong>Turn on</strong> starts it again.</p>
-<p>What happens while the server doesn't run isn't sent later, and neither are messages that were still waiting when it
-was stopped.</p>
-<p>Addresses must start with <code>http://</code> or <code>https://</code>, and can be in your own network. That is why only those who may
-configure the server can add them.</p>
+<h3 id="if-a-message-doesnt-arrive">If a Message Doesn't Arrive</h3>
+<p>Any status from 200 to 299 within 10 seconds counts as a success. The server never reads or shows the content of the response.
+If delivery fails, the server tries again after 5 seconds and once more after 30 seconds. Later messages to the same address wait,
+so they arrive in order. Redirects aren't followed, so enter the final address.</p>
+<p><strong>Settings &gt; Integrations</strong> shows the last result, and <strong>Test</strong> sends a message right away. The server turns a webhook off after
+10 undelivered messages in a row. <strong>Turn on</strong> starts it again.</p>
+<p>Events that happen while the server is stopped aren't sent later. Messages that are still waiting when the server stops are lost.</p>
+<p>Addresses must start with <code>http://</code> or <code>https://</code>, and can be in your own network. That's why only users who can configure the
+server can add webhooks.</p>
 
 
 

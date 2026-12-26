@@ -365,7 +365,7 @@
   <span class="md-ellipsis">
     
   
-    Graphics Hardware
+    Hardware Acceleration
   
 
     
@@ -686,22 +686,22 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#hardware-encoding" class="md-nav__link">
+  <a href="#hardware-acceleration" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Hardware Encoding
+        Hardware Acceleration
       
     </span>
   </a>
   
-    <nav class="md-nav" aria-label="Hardware Encoding">
+    <nav class="md-nav" aria-label="Hardware Acceleration">
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#which-hardware-can-do-what" class="md-nav__link">
+  <a href="#hardware-support" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Which Hardware Can Do What
+        Hardware Support
       
     </span>
   </a>
@@ -748,10 +748,10 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#outside-the-home" class="md-nav__link">
+  <a href="#away-from-home" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Outside the Home
+        Away from Home
       
     </span>
   </a>
@@ -764,10 +764,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#prepare-versions" class="md-nav__link">
+  <a href="#optimized-versions" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Prepare Versions
+        Optimized Versions
       
     </span>
   </a>
@@ -775,10 +775,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#converted-downloads" class="md-nav__link">
+  <a href="#transcoded-downloads" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Converted Downloads
+        Transcoded Downloads
       
     </span>
   </a>
@@ -819,10 +819,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#pictures-while-seeking" class="md-nav__link">
+  <a href="#preview-thumbnails" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Pictures While Seeking
+        Preview Thumbnails
       
     </span>
   </a>
@@ -1641,6 +1641,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../development/music-details/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Music details
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -1853,22 +1881,22 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#hardware-encoding" class="md-nav__link">
+  <a href="#hardware-acceleration" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Hardware Encoding
+        Hardware Acceleration
       
     </span>
   </a>
   
-    <nav class="md-nav" aria-label="Hardware Encoding">
+    <nav class="md-nav" aria-label="Hardware Acceleration">
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#which-hardware-can-do-what" class="md-nav__link">
+  <a href="#hardware-support" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Which Hardware Can Do What
+        Hardware Support
       
     </span>
   </a>
@@ -1915,10 +1943,10 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
-  <a href="#outside-the-home" class="md-nav__link">
+  <a href="#away-from-home" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Outside the Home
+        Away from Home
       
     </span>
   </a>
@@ -1931,10 +1959,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#prepare-versions" class="md-nav__link">
+  <a href="#optimized-versions" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Prepare Versions
+        Optimized Versions
       
     </span>
   </a>
@@ -1942,10 +1970,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#converted-downloads" class="md-nav__link">
+  <a href="#transcoded-downloads" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Converted Downloads
+        Transcoded Downloads
       
     </span>
   </a>
@@ -1986,10 +2014,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#pictures-while-seeking" class="md-nav__link">
+  <a href="#preview-thumbnails" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Pictures While Seeking
+        Preview Thumbnails
       
     </span>
   </a>
@@ -2088,96 +2116,96 @@
 
 
 <h1 id="streaming-and-transcoding">Streaming and Transcoding</h1>
-<p>AnyStream plays the original file whenever your device can. Everything else is delivered with
-<a href="https://en.wikipedia.org/wiki/HTTP_Live_Streaming">HLS (HTTP Live Streaming)</a>, or
-<a href="#hls-and-dash">MPEG-DASH</a>, and only the parts your device can't play are transcoded.</p>
+<p>AnyStream plays the original file whenever your device supports it. Everything else is delivered with
+<a href="https://en.wikipedia.org/wiki/HTTP_Live_Streaming">HLS (HTTP Live Streaming)</a> or <a href="#hls-and-dash">MPEG-DASH</a>, and only the parts
+your device can't play are transcoded.</p>
 <h2 id="how-it-works">How It Works</h2>
-<p>When you start playing media, the player tells the server exactly what it can play: combinations of container,
-codec, profile, level, resolution, frame rate, HDR format and audio channels. The server compares this with the
-file and uses the first method that fits:</p>
+<p>When you start playing something, the player tells the server what it supports: combinations of container, codec, profile,
+level, resolution, frame rate, HDR format, and audio channels. The server compares this with the file and uses the first
+method that works:</p>
 <ol>
-<li><strong>Direct Play</strong> -- The original file is sent unchanged, in full quality. This uses almost no server resources.</li>
-<li><strong>Direct Stream</strong> -- The video and audio are kept but repackaged as a stream, for example because a browser can't
-   open the file's container.</li>
-<li><strong>Partial Transcode</strong> -- Either the video or the audio is transcoded, the other one is kept.</li>
-<li><strong>Full Transcode</strong> -- Both are transcoded, to H.264 video (or <a href="#hevc-and-av1">HEVC and AV1</a>) and AAC audio in <a href="#surround-sound">stereo or 5.1</a>.</li>
+<li><strong>Direct play</strong>: The original file is sent unchanged in full quality. This uses almost no server resources.</li>
+<li><strong>Direct stream</strong>: The video and audio stay the same but are repackaged as a stream, for example because a browser doesn't
+   support the file's container.</li>
+<li><strong>Transcoding video</strong> or <strong>transcoding audio</strong>: One of them is transcoded, and the other stays the same.</li>
+<li><strong>Transcoding both</strong>: Video is transcoded to H.264 (or <a href="#hevc-and-av1">HEVC and AV1</a>), and audio to AAC in
+   <a href="#surround-sound">stereo or 5.1</a>.</li>
 </ol>
-<p>Players sometimes report a format they can't play after all. When a player shows no picture, has no sound or
-reports an error, it continues with the next method at the same position.</p>
-<p>Every player has its own stream. Watching the same media on two devices works, and the position that was
-reported last is the one that is remembered.</p>
+<p>Sometimes players report support for a format they can't actually play. If the picture or sound is missing or the player
+reports an error, it continues with the next method from the same position.</p>
+<p>Every player has its own stream. You can watch the same title on two devices, and the last reported position is saved.</p>
 <h3 id="good-to-know">Good to Know</h3>
 <ul>
-<li>Direct Play and Direct Stream use the full bitrate of the file. Choose a lower <a href="#quality">quality</a> when your
-  connection isn't fast enough for it.</li>
-<li>HDR video is sent unchanged to devices that can play it, also when their screen is not an HDR screen. For all
-  others it is converted to normal colors.</li>
-<li>If a player can't select the chosen audio track itself, Direct Stream is used.</li>
-<li>Everyone who may watch a file can also download it while they are playing it.</li>
-<li>Reverse proxies have to forward the <code>Range</code> header and WebSocket connections. Most do so by default or have a
-  setting for WebSockets.</li>
+<li>Direct play and direct stream use the full bitrate of the file. If your connection isn't fast enough, choose a lower
+  <a href="#quality">quality</a>.</li>
+<li>HDR video is sent unchanged to devices that support it, even if their screen doesn't. For all other devices, it's converted to
+  SDR.</li>
+<li>If a player can't switch to the audio track you chose, the server uses direct stream instead.</li>
+<li>Anyone who can watch a file can also download it while playing it.</li>
+<li>Reverse proxies must forward the <code>Range</code> header and WebSocket connections. Most do this by default or have a setting for
+  WebSockets.</li>
 </ul>
 <h3 id="hls-and-dash">HLS and DASH</h3>
-<p>Streams are HLS unless DASH keeps more of the original. This is decided for every file, there is nothing to set up:</p>
+<p>Streams use HLS unless DASH keeps more of the original. The server decides this for every file, so there's nothing to set up:</p>
 <ul>
-<li><strong>Chrome, Edge and Firefox</strong> get HEVC, VP9 and AV1 video and Opus audio unchanged with DASH, as far as the browser can
-  play them. In HLS such video has to be transcoded.</li>
-<li><strong>Android phones and TVs</strong> get VP9 and AV1 video unchanged when only the audio has to be transcoded, for example DTS or
-  in <a href="#night-mode">night mode</a>.</li>
-<li><strong>iPhone, iPad, Safari and AirPlay</strong> only play HLS. The desktop app and <a href="../3-clients-and-mobile/">DLNA</a> devices use it too.</li>
+<li><strong>Chrome, Edge, and Firefox</strong> get HEVC, VP9, and AV1 video and Opus audio unchanged with DASH, if the browser supports them.
+  With HLS, these videos would have to be transcoded.</li>
+<li><strong>Android phones and TVs</strong> get VP9 and AV1 video unchanged if only the audio has to be transcoded, for example DTS or in
+  <a href="#night-mode">night mode</a>.</li>
+<li><strong>iPhone, iPad, Safari, and AirPlay</strong> only support HLS. The desktop app and <a href="../3-clients-and-mobile/#dlna">DLNA</a>
+  devices also use it.</li>
 </ul>
-<p>When a player can't play the DASH stream after all, it continues with HLS at the same position. Music is always HLS.</p>
-<p>Other clients of the API can ask for either format, see <a href="../development/dash/">DASH</a>.</p>
+<p>If a player can't play the DASH stream, it continues with HLS from the same position. Music always uses HLS.</p>
+<p>Other API clients can request either format. See <a href="../development/dash/">DASH</a>.</p>
 <h3 id="dvds-and-blu-rays">DVDs and Blu-rays</h3>
-<p>The <a href="../2-library-management/#dvds-and-blu-rays">folders of discs</a> play like files, but never directly: the server puts the
-parts of the film together and always converts the video. Users who may not have videos converted can only play a
-<a href="#prepare-versions">prepared version</a>. This needs FFmpeg 5 or later with the <code>concat</code> and <code>subfile</code> protocols, which usual
-builds have. The page of the file and the player say so when yours doesn't, and also when a disc is encrypted or
-incomplete.</p>
+<p><a href="../2-library-management/#dvds-and-blu-rays">Disc folders</a> play like files, but never directly. The server joins the
+parts of the movie and always transcodes the video. Users who aren't allowed to transcode video can only play an
+<a href="#optimized-versions">optimized version</a>. This requires FFmpeg 5 or later with the <code>concat</code> and <code>subfile</code> protocols,
+which most builds include. The file's page and the player tell you if your FFmpeg doesn't support them, or if a disc is
+encrypted or incomplete.</p>
 <h2 id="quality">Quality</h2>
-<p>Media plays in its original quality unless you choose less in the options of the player. The choice is a maximum:
-smaller files still play unchanged, and nothing is made larger. It is remembered on the device you chose it on, so
-your phone can use less than your TV. It can also be set in <strong>Settings &gt; Playback</strong> of the web app and in
-<strong>Profile &gt; Playback</strong> of the other apps.</p>
-<p>Phones and tablets can use less on the way. Choose <strong>Maximum quality on mobile data</strong> in <strong>Profile &gt; Playback</strong>, for
-example 720p at 3 Mbps. It also counts for hotspots and Wi-Fi networks that are marked as metered, and is the same as on
-Wi-Fi until you change it. What you choose in the player is only remembered for the kind of network that you are on. A
-video that is already playing keeps its quality when the network changes, the next one starts with the other.</p>
-<p>A lower quality is always transcoded, which needs more from the server than the original. HDR video that has to be
-converted to normal colors for a device is delivered in 1080p, unless you choose 4K.</p>
+<p>Media plays in its original quality unless you choose a lower one in the player options. Your choice is a maximum. Smaller files
+still play unchanged, and nothing is upscaled. Each device remembers its own quality, so your phone can use less than your TV. You
+can also set it in <strong>Settings &gt; Playback</strong> in the web client or <strong>Profile &gt; Playback</strong> in the apps.</p>
+<p>Phones and tablets can use less data away from Wi-Fi. Choose <strong>Maximum quality on mobile data</strong> in <strong>Profile &gt;
+Playback</strong>, for example 720p at 3 Mbps. It also applies to hotspots and metered Wi-Fi networks, and matches your Wi-Fi
+quality until you change it. A quality you choose in the player is only remembered for the type of network you're on. If
+the network changes during playback, the current video keeps its quality, and the next one uses the other setting.</p>
+<p>A lower quality always requires transcoding, which uses more server resources than the original. HDR video that's converted to SDR
+for a device is delivered in 1080p unless you choose 4K.</p>
 <h3 id="automatic-quality">Automatic Quality</h3>
-<p>Choose <strong>Automatic</strong> in the options of the player when your connection changes, for example on the way. The player then
-goes down to as little as 360p while the connection is slow, and up again when it is faster. The options show which
-quality is playing right now. It is off until you choose it, and remembered on the device like every other quality.</p>
+<p>If your connection varies, for example on the go, choose <strong>Automatic</strong> in the player options. The player lowers the
+quality to as little as 360p while the connection is slow, and raises it again when it gets faster. The options show the
+current quality. Automatic quality is off by default and is remembered on the device like any other quality.</p>
 <ul>
-<li>The quality that you chose before stays the maximum. Without one it is 1080p at 8 Mbps.</li>
-<li>The video is always transcoded, even if your connection is fast enough for the original. So <strong>Original</strong> is the better
-  choice at home.</li>
-<li>The server converts only the quality that is playing. A change takes it a moment, which the player usually bridges
-  with what it has already loaded.</li>
-<li>It stays within the <a href="#limit-users">bandwidth that you may use</a>.</li>
-<li>It isn't offered when the file, your maximum or that bandwidth is too small for more than one quality, or when your
-  account can't convert videos.</li>
+<li>The quality you chose before stays the maximum. If you didn't choose one, the maximum is 1080p at 8 Mbps.</li>
+<li>The video is always transcoded, even if your connection is fast enough for the original. At home, <strong>Original</strong> is the better
+  choice.</li>
+<li>The server only transcodes the quality that's playing. Switching takes a moment, which the player usually covers with
+  video it has already loaded.</li>
+<li>It never exceeds your <a href="#limit-users">bandwidth limit</a>.</li>
+<li>It isn't available if the file, your maximum quality, or your bandwidth limit is too low for more than one quality, or if your
+  account can't transcode videos.</li>
 </ul>
 <h2 id="music-and-audiobooks">Music and Audiobooks</h2>
-<p>Music and audiobooks play unchanged when the device supports the format of the file, such as MP3, FLAC or AAC. Everything
-else is transcoded to AAC, for example WMA, or ALAC in most browsers.</p>
-<p>Choose under <strong>Settings &gt; Playback</strong> or <strong>Profile &gt; Playback</strong> how your music sounds, on all of your devices:</p>
+<p>Music and audiobooks play unchanged if the device supports the file's format, such as MP3, FLAC, or AAC. Everything else is
+transcoded to AAC, for example WMA, or ALAC in most browsers.</p>
+<p>Choose how your music sounds on all your devices in <strong>Settings &gt; Playback</strong> or <strong>Profile &gt; Playback</strong>:</p>
 <ul>
-<li><strong>Same loudness</strong> plays every track or every album equally loud, or leaves them as they are. With albums, quiet tracks
-  stay quieter than the others of their album. Tracks are only made quieter and never louder, so nothing is distorted,
-  but very quiet recordings stay a bit quieter than the rest. A new track plays as it is until the server knows
-  <a href="../2-library-management/#music">how loud it is</a>.</li>
-<li><strong>Crossfade</strong> mixes the end of a track with the start of the next one, for 2 to 12 seconds. Tracks of the same album are
-  never mixed, unless they are shuffled.</li>
+<li><strong>Normalize volume</strong> plays every track or every album at a similar volume, or leaves the volume unchanged. If you choose albums,
+  quiet tracks stay quieter than the rest of their album. Tracks are only made quieter, never louder, to avoid distortion, so very
+  quiet recordings stay a bit quieter than the rest. New tracks play unchanged until the server has
+  <a href="../2-library-management/#music">analyzed their loudness</a>.</li>
+<li><strong>Crossfade</strong> blends the end of a track into the start of the next one for 2 to 12 seconds. Tracks from the same album never
+  overlap unless they're shuffled.</li>
 </ul>
-<p>The next track is loaded 30 seconds before it starts, so tracks follow each other without a gap:</p>
+<p>The next track loads 30 seconds before it starts, so there's no gap between tracks:</p>
 <table>
 <thead>
 <tr>
 <th>App</th>
-<th>Same loudness</th>
-<th>Without a gap</th>
+<th>Normalize volume</th>
+<th>Gapless</th>
 <th>Crossfade</th>
 </tr>
 </thead>
@@ -2197,7 +2225,7 @@ else is transcoded to AAC, for example WMA, or ALAC in most browsers.</p>
 <tr>
 <td>Web</td>
 <td>Yes</td>
-<td>Nearly</td>
+<td>Almost</td>
 <td>Yes</td>
 </tr>
 <tr>
@@ -2208,120 +2236,123 @@ else is transcoded to AAC, for example WMA, or ALAC in most browsers.</p>
 </tr>
 </tbody>
 </table>
-<p>Browsers have no exact way to start one file after another, so a very short gap can be heard. Some only let you start
-music yourself, then the next track is loaded after the end of the current one. Browsers on iPhones and iPads can't change
-the volume, so loudness and crossfade do nothing there. Files whose format adds silence at their start and end, like some
-MP3 files, can have a gap everywhere. While two tracks are loaded, they count as one stream for the
-<a href="#limit-users">limit of a user</a>.</p>
+<p>Browsers can't start one file exactly after another, so you may hear a very short gap. Some browsers only let you start
+music yourself. In those, the next track loads after the current one ends. Browsers on iPhones and iPads can't change
+the volume, so normalization and crossfade don't work there. Some MP3 files and other formats contain silence at the
+start and end, which can cause a gap in any app. While two tracks are loaded, they count as one stream toward the
+<a href="#limit-users">user's limit</a>.</p>
 <h2 id="audio-and-subtitles">Audio and Subtitles</h2>
-<p>Choose another audio track or subtitles in the options of the player. Your choice is remembered for the movie or the
-whole show, the player says so there. For everything else, set your languages under <strong>Playback</strong> and <strong>Subtitles</strong> in the settings of
-the web app or in the profile of the other apps: which audio you prefer, and whether subtitles are shown never, only for
-foreign parts, when the audio is in another language, or always.</p>
-<p>These subtitles can be shown:</p>
+<p>Choose a different audio track or subtitles in the player options. Your choice is remembered for the movie or the whole
+show, and the player tells you so. To choose your preferred languages for everything else, open <strong>Playback</strong> and
+<strong>Subtitles</strong> in the web client's settings or your profile in the apps. You can choose a preferred audio language and
+when to show subtitles: never, only for foreign parts, when the audio is in another language, or always.</p>
+<p>AnyStream supports these subtitles:</p>
 <ul>
-<li><strong>Embedded</strong> text subtitles, such as SubRip, ASS and the text format of MP4 files.</li>
-<li><strong>Files</strong> next to the video or in a <code>Subs</code> or <code>Subtitles</code> folder there, such as <code>Movie.en.srt</code>, <code>Movie.en.forced.srt</code> or
-  <code>Subs/English.srt</code>. SRT, ASS, SSA and WebVTT files are supported.</li>
+<li><strong>Embedded</strong> text subtitles, such as SubRip, ASS, and the text format of MP4 files.</li>
+<li><strong>Files</strong> next to the video or in a <code>Subs</code> or <code>Subtitles</code> folder, such as <code>Movie.en.srt</code>, <code>Movie.en.forced.srt</code>, or
+  <code>Subs/English.srt</code>. SRT, ASS, SSA, and WebVTT files are supported.</li>
 </ul>
-<p>Choose the <strong>size</strong>, <strong>color</strong>, <strong>background</strong> and <strong>position</strong> of text subtitles in <strong>Settings &gt; Subtitles</strong> of the web app
-or <strong>Profile &gt; Subtitles</strong> of the other apps, for each device. On Android they can also follow the captioning settings of
-the system, except for the position. Image subtitles always look the way they were made.</p>
-<p>When text subtitles are too early or too late, move them with <strong>Subtitle timing</strong> in the options of the player, by up to a
-minute. The device remembers it for the file. The desktop app can also move the sound, the players of Android, iOS and
-browsers have no way to do that.</p>
-<p>ASS subtitles are shown with simplified styles. Text subtitles are not visible in the picture-in-picture of browsers.</p>
-<p>Embedded text subtitles are extracted when they are first needed and kept in the <code>subtitles</code> folder of the data path.</p>
+<p>Choose the <strong>size</strong>, <strong>color</strong>, <strong>background</strong>, and <strong>position</strong> of text subtitles for each device in <strong>Settings &gt;
+Subtitles</strong> in the web client or <strong>Profile &gt; Subtitles</strong> in the apps. On Android, subtitles can also use the system
+caption settings, except for the position. You can't change how image subtitles look.</p>
+<p>If text subtitles are too early or too late, adjust <strong>Subtitle timing</strong> in the player options by up to a minute. The
+device remembers it for the file. The desktop app can also shift the audio. The players on Android, iOS, and in browsers
+don't support this.</p>
+<p>ASS subtitles are shown with simplified styles. Text subtitles aren't visible in browser picture-in-picture.</p>
+<p>The server extracts embedded text subtitles the first time they're needed and keeps them in the <code>subtitles</code> folder of
+the data path.</p>
 <h3 id="find-subtitles-online">Find Subtitles Online</h3>
-<p>With an API key of <a href="https://www.opensubtitles.com/en/consumers">OpenSubtitles.com</a>, missing subtitles can be found without
-leaving AnyStream. An administrator creates the key there and enters it in the web client under
-<strong>Settings &gt; Integrations</strong>. The user name and the password of an account are optional, they allow more downloads per day.</p>
-<p>Everyone who can manage libraries then finds <strong>Find subtitles…</strong> in the options of the player and <strong>Find subtitles</strong> in
-the menu of a movie or an episode. The best results come first: those made for exactly this file, then those whose release name
-has the most in common with the file. What you download is shown at once in the running player and is available to everyone who
-can watch the file. It can be removed in the menu of the title.</p>
-<p>To find subtitles for new files automatically, enter the languages in <strong>Languages to download automatically</strong>, for example
-<code>en, de</code>. Every hour, videos that were added in the last 7 days and have no subtitles in these languages are looked up. It is
-turned off while the field is empty. When the daily limit is reached, the server continues the next day.</p>
-<p>OpenSubtitles.com gets the title or its ids, the season and episode, the language and a checksum of the file. Nothing is sent
-without a key. <a href="../9-plugins/">Plugins</a> can find subtitles as well, and get the same. Downloaded subtitles are kept in the <code>downloaded-subtitles</code> folder of the data path, your media folders are not changed.</p>
+<p>With an <a href="https://www.opensubtitles.com/en/consumers">OpenSubtitles.com</a> API key, you can find missing subtitles without leaving
+AnyStream. An administrator creates the key there and enters it in the web client in <strong>Settings &gt; Integrations</strong>. The username and
+password are optional and allow more downloads per day.</p>
+<p>Users who can manage libraries can then choose <strong>Find subtitles…</strong> in the player options or <strong>Find subtitles</strong> in the
+menu of a movie or episode. The best results are listed first: subtitles made for exactly this file, then those with the
+most similar release name. Downloaded subtitles appear immediately in the player and are available to everyone who can
+watch the file. You can remove them from the title's menu.</p>
+<p>To find subtitles for new files automatically, enter the languages in <strong>Download subtitles automatically</strong>, for example
+<code>en, de</code>. Every hour, the server looks for subtitles for videos added in the last 7 days that don't have any in these
+languages. Leave the field empty to turn this off. If you reach the daily limit, the server continues the next day.</p>
+<p>OpenSubtitles.com receives the title or its IDs, the season and episode, the language, and a checksum of the file. Nothing is sent
+without a key. <a href="../9-plugins/">Plugins</a> can also find subtitles and receive the same data. Downloaded subtitles are stored in the
+<code>downloaded-subtitles</code> folder of the data path. Your media folders aren't changed.</p>
 <h3 id="image-subtitles">Image Subtitles</h3>
-<p>The subtitles of Blu-rays (PGS), DVDs (VobSub) and TV recordings (DVB) are pictures. They work when they are inside the
-video file, but not as separate <code>.sup</code>, <code>.idx</code> or <code>.sub</code> files.</p>
-<p>The server draws them into the video, which has a cost:</p>
+<p>Subtitles from Blu-rays (PGS), DVDs (VobSub), and TV recordings (DVB) are images. They work if they're embedded in the
+video file, but not as separate <code>.sup</code>, <code>.idx</code>, or <code>.sub</code> files.</p>
+<p>The server burns them into the video, which has a cost:</p>
 <ul>
-<li>The video is always transcoded, even if your device could play the original. This needs as much from the server as any
-  other video transcode, and HDR is converted to normal colors. The audio is kept if possible.</li>
-<li>The file is read twice at the same time, which matters when it is on slow or remote storage.</li>
-<li>Turning them on or off, or switching to another one, restarts the stream at the same position.</li>
-<li>Black bars that were cut off are added back, as subtitles can be inside of them.</li>
-<li>After skipping into the middle of a subtitle that is shown for more than 30 seconds, it can be missing.</li>
+<li>The video is always transcoded, even if your device could play the original. This uses as many resources as any other
+  transcode, and HDR is converted to SDR. The audio stays the same if possible.</li>
+<li>The file is read twice at the same time, which matters on slow or remote storage.</li>
+<li>Turning them on or off, or choosing different ones, restarts the stream at the same position.</li>
+<li>Black bars that were cropped are added back, because they can contain subtitles.</li>
+<li>If you skip to the middle of a subtitle that's shown for more than 30 seconds, it may be missing.</li>
 </ul>
-<p>Because of this, text subtitles in any of your languages are preferred. Without them, image subtitles are used by
-themselves when your settings ask for full subtitles. Those for foreign parts are only used when the video is
-transcoded anyway. One that you choose yourself is remembered like all others, but other episodes use text if they have
-it in the same language.</p>
+<p>For this reason, AnyStream prefers text subtitles in any of your languages. If there are none, it uses image subtitles
+automatically when your settings ask for full subtitles. Image subtitles for foreign parts are only used if the video is
+transcoded anyway. If you choose image subtitles yourself, your choice is remembered, but other episodes use text
+subtitles in the same language if they have them.</p>
 <h2 id="surround-sound">Surround Sound</h2>
 <p>Audio that your device can't play, such as DTS or TrueHD on most devices, is transcoded:</p>
 <ul>
-<li><strong>To 5.1</strong> when your device tells that it can be heard: Android devices that are connected to a receiver by HDMI or
-  USB, iOS devices and browsers with surround speakers, and headphones with spatial audio in the Android and iOS apps.</li>
-<li><strong>To stereo</strong> everywhere else. Speech is louder than in usual stereo mixes, compared to music and effects.</li>
+<li><strong>To 5.1</strong> if your device reports that it can play it: Android devices connected to a receiver by HDMI or USB, iOS devices and
+  browsers with surround speakers, and headphones with spatial audio in the Android and iOS apps.</li>
+<li><strong>To stereo</strong> everywhere else. Dialogue is louder than in regular stereo mixes, compared to music and effects.</li>
 </ul>
-<p>With a <a href="#quality">quality</a> below 3 Mbps audio is always transcoded to stereo. A television that forwards the sound to a
-receiver over ARC usually only accepts stereo from apps, unless it can play the original audio. The same goes for a
-television that accepts surround sound only as Dolby Digital: transcoded audio is stereo there. What is connected is
-checked when playback starts, so start again after you connected something else.</p>
+<p>With a <a href="#quality">quality</a> below 3 Mbps, audio is always transcoded to stereo. TVs that pass audio to a receiver over
+ARC usually only accept stereo from apps, unless they support the original audio. The same applies to TVs that only
+accept surround sound as Dolby Digital. The app checks connected devices when playback starts, so restart playback after
+you connect something else.</p>
 <h3 id="night-mode">Night Mode</h3>
-<p>Turn on <strong>Night mode</strong> in the options of the player to watch at a low volume: quiet speech gets louder and loud effects
-get quieter. It is remembered on the device until you turn it off.</p>
-<p>The audio is always transcoded then, while the video is kept if possible. Formats that can't be repackaged, such as VP9
-and AV1, are transcoded too.</p>
+<p>Turn on <strong>Night mode</strong> in the player options to watch at a low volume. Quiet dialogue gets louder, and loud effects get
+quieter. The device remembers it until you turn it off.</p>
+<p>Night mode always transcodes the audio but keeps the video if possible. Formats that can't be repackaged, such as VP9 and AV1, are
+transcoded too.</p>
 <h2 id="supported-codecs">Supported Codecs</h2>
-<p>What is played without transcoding depends on your device:</p>
+<p>Whether something plays without transcoding depends on your device:</p>
 <table>
 <thead>
 <tr>
 <th></th>
-<th>Direct Play</th>
-<th>Direct Stream</th>
+<th>Direct play</th>
+<th>Direct stream</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td><strong>Containers</strong></td>
-<td>MP4, MOV, MKV, WebM and AVI, if the player supports them</td>
-<td>MP4, MOV and MKV</td>
+<td>MP4, MOV, MKV, WebM, and AVI, if the player supports them</td>
+<td>MP4, MOV, and MKV</td>
 </tr>
 <tr>
 <td><strong>Video</strong></td>
-<td>Whatever the player supports, such as H.264, HEVC, VP9 and AV1</td>
+<td>Whatever the player supports, such as H.264, HEVC, VP9, and AV1</td>
 <td>H.264 and HEVC</td>
 </tr>
 <tr>
 <td><strong>Audio</strong></td>
-<td>Whatever the player supports, such as AAC, MP3, Opus, FLAC, AC-3 and E-AC-3</td>
-<td>AAC, AC-3 and E-AC-3</td>
+<td>Whatever the player supports, such as AAC, MP3, Opus, FLAC, AC-3, and E-AC-3</td>
+<td>AAC, AC-3, and E-AC-3</td>
 </tr>
 </tbody>
 </table>
-<p>The desktop app plays almost any file directly. Phones and browsers support fewer formats, and MKV files are
-always repackaged for iOS and Safari. Video that fits neither column is transcoded, and so is video with very few
-keyframes when it can't be played directly.</p>
+<p>The desktop app plays almost any file directly. Phones and browsers support fewer formats, and MKV files are always repackaged
+for iOS and Safari. Video that doesn't fit either column is transcoded. So is video with very few keyframes that can't be played
+directly.</p>
 <h2 id="ffmpeg-requirement">FFmpeg Requirement</h2>
-<p>All transcoding is performed by <a href="https://ffmpeg.org/">FFmpeg</a>, which must be installed on the server.
-The Docker image includes FFmpeg pre-installed. For manual installations, see the
-<a href="../installation/getting-started/#ffmpeg">FFmpeg requirements</a> in the Getting Started guide.</p>
-<p>Configure the FFmpeg location with the <code>FFMPEG_PATH</code> environment variable or the <code>paths.ffmpeg_path</code> config option
-if AnyStream cannot find it automatically.</p>
-<h2 id="hardware-encoding">Hardware Encoding</h2>
-<p>Video is encoded by the graphics hardware when FFmpeg and the server support it, which is much faster than the
-processor. Where that works, it also decodes, deinterlaces and scales the video, converts HDR to SDR and draws the
-subtitles. AnyStream tests all of it when it starts and lists what works in the log. This takes up to a minute the first
-time, and is repeated when FFmpeg, the driver or the hardware changes. With AMD and Intel on Windows, on small boards, with
-Vulkan, and when <code>nvidia-smi</code> is missing, AnyStream can't notice that and tests at every start.</p>
-<p>When something fails in the middle of a video, it goes on with less help of the hardware, in the end with the processor
-alone. What failed isn't tried again for an hour with this file, and with similar ones after it failed for two of them.</p>
+<p>AnyStream uses <a href="https://ffmpeg.org/">FFmpeg</a> for all transcoding, so it must be installed on the server. The Docker
+image includes it. For manual installations, see the <a href="../installation/getting-started/#ffmpeg">FFmpeg requirements</a> in
+the Getting Started guide.</p>
+<p>If AnyStream can't find FFmpeg automatically, set its location with the <code>FFMPEG_PATH</code> environment variable or the
+<code>paths.ffmpeg_path</code> config option.</p>
+<h2 id="hardware-acceleration">Hardware Acceleration</h2>
+<p>If FFmpeg and your server support it, AnyStream uses the GPU to encode video, which is much faster than the CPU. Where
+possible, the GPU also decodes, deinterlaces, and scales the video, converts HDR to SDR, and burns in subtitles.
+AnyStream tests all of this when it starts and lists what works in the log. The first test takes up to a minute. It runs
+again when FFmpeg, the driver, or the hardware changes. With AMD and Intel on Windows, small boards, Vulkan, or a
+missing <code>nvidia-smi</code>, AnyStream can't detect changes and runs the test at every start.</p>
+<p>If something fails during a video, transcoding continues with fewer hardware steps, and finally with only the CPU. The
+server doesn't try a failed step again for this file for an hour. If a step fails for two similar files, it skips the
+step for all similar files.</p>
 <table>
 <thead>
 <tr>
@@ -2334,32 +2365,32 @@ alone. What failed isn't tried again for an hour with this file, and with simila
 <tr>
 <td>NVIDIA</td>
 <td>NVENC</td>
-<td>The NVIDIA driver, in Docker also the NVIDIA Container Toolkit</td>
+<td>The NVIDIA driver, and in Docker also the NVIDIA Container Toolkit</td>
 </tr>
 <tr>
-<td>Intel, also Arc</td>
+<td>Intel, including Arc</td>
 <td>Quick Sync, on Linux also VAAPI</td>
-<td>On Linux access to <code>/dev/dri</code> and the driver <code>intel-media-va-driver</code>, older chips <code>i965-va-driver</code>. The FFmpeg of Jellyfin and the Docker image contain both</td>
+<td>On Linux, access to <code>/dev/dri</code> and the <code>intel-media-va-driver</code> driver, or <code>i965-va-driver</code> for older chips. <code>jellyfin-ffmpeg</code> and the Docker image include both</td>
 </tr>
 <tr>
 <td>AMD</td>
 <td>VAAPI on Linux, AMF on Windows</td>
-<td>On Linux access to <code>/dev/dri</code></td>
+<td>On Linux, access to <code>/dev/dri</code></td>
 </tr>
 <tr>
 <td>Apple</td>
 <td>VideoToolbox</td>
-<td>None, not available in Docker, so <a href="../installation/getting-started/">install the server</a> on the Mac</td>
+<td>None. Not available in Docker, so <a href="../installation/getting-started/">install the server</a> directly on the Mac</td>
 </tr>
 <tr>
 <td>Rockchip, like the RK3588</td>
 <td>RKMPP</td>
-<td>The FFmpeg of Jellyfin, a system with the kernel of Rockchip, and access to its <a href="../installation/docker/#graphics-hardware">devices</a></td>
+<td><code>jellyfin-ffmpeg</code>, a system with the Rockchip kernel, and access to its <a href="../installation/docker/#hardware-acceleration">devices</a></td>
 </tr>
 <tr>
-<td>Other graphics cards</td>
+<td>Other GPUs</td>
 <td>Vulkan</td>
-<td>A driver that encodes video with Vulkan, only used when nothing above works</td>
+<td>A driver that supports video encoding with Vulkan. Only used if nothing above works</td>
 </tr>
 <tr>
 <td>Other boards</td>
@@ -2368,59 +2399,62 @@ alone. What failed isn't tried again for an hour with this file, and with simila
 </tr>
 </tbody>
 </table>
-<p>The Raspberry Pi 4 has an encoder that doesn't repeat its headers with FFmpeg, and newer models have none. They convert with
-the processor, so prefer videos that your devices play without converting them.</p>
-<p><strong>Settings &gt; Conversion</strong> shows what the hardware of your server does, how busy it is and what went wrong. The dashboard shows
-for every stream which steps are done by the hardware.</p>
-<p>NVIDIA cards only convert HDR with the FFmpeg of Jellyfin, which the Docker image contains. With others, the processor
-does that part after the card made the video smaller.</p>
-<p>Intel converts HDR10 to SDR with the FFmpeg of Jellyfin, on Linux also with others. With OpenCL the brightness is closer to
-the one of the processor, HLG works too, and on Linux also Dolby Vision. That needs the FFmpeg of Jellyfin, and
+<p><code>jellyfin-ffmpeg</code> is an FFmpeg build that supports more hardware steps than most others. The Docker image includes it, and you can
+<a href="https://github.com/jellyfin/jellyfin-ffmpeg/releases">download</a> it for other installations.</p>
+<p>The Raspberry Pi 4 has an encoder that doesn't repeat its headers with FFmpeg, and newer models have no encoder. These boards
+transcode with the CPU, so use videos that your devices can play directly.</p>
+<p><strong>Settings &gt; Transcoding &gt; Hardware acceleration</strong> shows what your hardware supports, how busy it is, and any problems.
+The dashboard shows which steps of each stream use the hardware.</p>
+<p>NVIDIA cards only convert HDR with <code>jellyfin-ffmpeg</code>. With other builds, the CPU does this after the GPU has scaled the
+video down.</p>
+<p>Intel converts HDR10 to SDR with <code>jellyfin-ffmpeg</code>, and on Linux also with other builds. With OpenCL, the brightness is
+closer to the CPU's result, and HLG works too, as does Dolby Vision on Linux. This requires <code>jellyfin-ffmpeg</code>, and
 <code>intel-opencl-icd</code> on Linux.</p>
 <p>For AMD without Docker:</p>
 <ul>
-<li>On Linux, install the Mesa drivers for VAAPI and Vulkan. Some distributions leave H.264 and HEVC out of them, for example
-  Fedora needs <code>mesa-va-drivers-freeworld</code> from RPM Fusion. Set the environment variable <code>AMD_DEBUG</code> to <code>noefc</code>, as some cards
-  convert colors wrong otherwise.</li>
-<li>On Windows, use a driver that isn't one of Adrenalin 24.1.1 to 24.4.1, whose encoders have faults.</li>
-<li>The <a href="https://github.com/jellyfin/jellyfin-ffmpeg/releases">FFmpeg of Jellyfin</a> does more than others. It is needed to draw
-  subtitles with the hardware, and on Windows for everything but scaling, encoding and decoding other codecs than H.264.</li>
+<li>On Linux, install the Mesa drivers for VAAPI and Vulkan. Some distributions leave out H.264 and HEVC. Fedora, for
+  example, needs <code>mesa-va-drivers-freeworld</code> from RPM Fusion. Set the environment variable <code>AMD_DEBUG</code> to <code>noefc</code>,
+  because some cards produce wrong colors otherwise.</li>
+<li>On Windows, avoid Adrenalin drivers 24.1.1 to 24.4.1, which have encoder bugs.</li>
+<li><code>jellyfin-ffmpeg</code> is required to burn in subtitles with the GPU. On Windows, it's required for everything except
+  scaling, encoding, and decoding codecs other than H.264.</li>
 <li>The Radeon RX 6400 and RX 6500 XT have no encoder.</li>
 </ul>
-<p>On a Mac, the regular FFmpeg leaves converting HDR, drawing image subtitles and deinterlacing to the processor. The
-<a href="https://github.com/jellyfin/jellyfin-ffmpeg/releases">FFmpeg of Jellyfin</a> also does these on the graphics hardware.</p>
-<p>See <a href="../installation/docker/#graphics-hardware">Docker</a> for how to give a container access, and
-<a href="../installation/hardware/">Graphics Hardware</a> for other installations and for finding faults. Set the environment variable
-<code>HARDWARE_ENCODING</code> to <code>false</code> to only use the processor, or <code>hardware_encoding</code> below <code>transcoding</code> in the
-configuration file, which wins when both are set.</p>
-<p>The settings in <strong>Settings &gt; Conversion</strong> apply to the next video, without a restart:</p>
+<p>On a Mac, regular FFmpeg builds leave HDR conversion, image subtitles, and deinterlacing to the CPU. With
+<code>jellyfin-ffmpeg</code>, the GPU does these too.</p>
+<p>See <a href="../installation/docker/#hardware-acceleration">Docker</a> to give a container access to your hardware, and <a href="../installation/hardware/">Hardware
+Acceleration</a> for other installations and troubleshooting. To only use the CPU, set the
+environment variable <code>HARDWARE_ENCODING</code> to <code>false</code>, or <code>hardware_encoding</code> under <code>transcoding</code> in the config file. If
+both are set, the config file is used.</p>
+<p>Changes in <strong>Settings &gt; Transcoding &gt; Hardware acceleration</strong> apply to the next video without a restart:</p>
 <ul>
-<li><strong>Use the graphics hardware</strong> turns it off as long as you like.</li>
-<li><strong>Use first</strong> chooses one of several graphics cards. Without it, each video goes to the card that converts the fewest at
-  the time. A card that has too many passes the next one on to another card or the processor.</li>
-<li><strong>Videos at once on each graphics card.</strong> AnyStream also notices when a driver allows no more, or when other programs use it.</li>
-<li><strong>Convert HDR with the hardware.</strong> Turn it off when the colors look wrong.</li>
-<li><strong>Formats that the hardware decodes.</strong> Turn off one that causes errors or a broken picture.</li>
-<li><strong>Low power mode of Intel</strong> is another part of the chip. Some models only have this one.
-  AnyStream finds out by itself. Turn it on for Jasper Lake and Elkhart Lake when videos fail, they need the firmware HuC for it.</li>
+<li><strong>Use hardware acceleration</strong> turns hardware acceleration on or off.</li>
+<li><strong>Preferred graphics card</strong> selects one of several GPUs. By default, each video goes to the GPU with the fewest active
+  transcodes. If a GPU is at its limit, the next video goes to another GPU or the CPU.</li>
+<li><strong>Simultaneous transcodes per graphics card</strong> limits how many videos each GPU transcodes at the same time. AnyStream
+  also detects when a driver doesn't allow more, or when other programs use the GPU.</li>
+<li><strong>Hardware tone mapping</strong> converts HDR to SDR with the GPU. Turn it off if the colors look wrong.</li>
+<li><strong>Hardware decoding</strong> lists the formats that the GPU decodes. Turn off a format if it causes errors or a broken picture.</li>
+<li><strong>Intel low-power encoding</strong> uses a different part of the chip, and some models only have this one. AnyStream detects this
+  automatically. Turn it on for Jasper Lake and Elkhart Lake if videos fail. These need the HuC firmware for it.</li>
 </ul>
-<h3 id="which-hardware-can-do-what">Which Hardware Can Do What</h3>
-<p>All of these convert to H.264. The columns show from which generation on the other formats work. AnyStream tests what your
-hardware really does, as this also depends on the driver and on FFmpeg.</p>
+<h3 id="hardware-support">Hardware Support</h3>
+<p>All of this hardware encodes H.264. The table shows the first generation that supports each of the other formats.
+AnyStream tests what your hardware actually supports, because this also depends on the driver and FFmpeg.</p>
 <table>
 <thead>
 <tr>
 <th></th>
-<th>Decodes HEVC, 10 bit</th>
+<th>Decodes HEVC 10-bit</th>
 <th>Decodes AV1</th>
-<th>Encodes HEVC, 10 bit</th>
+<th>Encodes HEVC 10-bit</th>
 <th>Encodes AV1</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td><strong>NVIDIA</strong></td>
-<td>GTX 950 and 960, all from GTX 1000 on</td>
+<td>GTX 950 and 960, and GTX 1000 or later</td>
 <td>RTX 3000</td>
 <td>GTX 1000</td>
 <td>RTX 4000</td>
@@ -2462,7 +2496,7 @@ hardware really does, as this also depends on the driver and on FFmpeg.</p>
 </tr>
 </tbody>
 </table>
-<p>Which steps the hardware takes over:</p>
+<p>Steps that the hardware can do:</p>
 <table>
 <thead>
 <tr>
@@ -2470,7 +2504,7 @@ hardware really does, as this also depends on the driver and on FFmpeg.</p>
 <th>Scale</th>
 <th>Deinterlace</th>
 <th>HDR to SDR</th>
-<th>Draw subtitles</th>
+<th>Burn in subtitles</th>
 </tr>
 </thead>
 <tbody>
@@ -2478,140 +2512,138 @@ hardware really does, as this also depends on the driver and on FFmpeg.</p>
 <td><strong>NVIDIA</strong></td>
 <td>Yes</td>
 <td>Yes</td>
-<td>With the FFmpeg of Jellyfin</td>
+<td>With <code>jellyfin-ffmpeg</code></td>
 <td>Yes</td>
 </tr>
 <tr>
 <td><strong>Intel</strong></td>
 <td>Yes</td>
 <td>Yes</td>
-<td>HDR10, others with OpenCL and the FFmpeg of Jellyfin</td>
-<td>Yes, on Windows with the FFmpeg of Jellyfin</td>
+<td>HDR10, others with OpenCL and <code>jellyfin-ffmpeg</code></td>
+<td>Yes, on Windows with <code>jellyfin-ffmpeg</code></td>
 </tr>
 <tr>
 <td><strong>AMD on Linux</strong></td>
 <td>Yes</td>
 <td>Yes</td>
 <td>With Vulkan</td>
-<td>With Vulkan and the FFmpeg of Jellyfin</td>
+<td>With Vulkan and <code>jellyfin-ffmpeg</code></td>
 </tr>
 <tr>
 <td><strong>AMD on Windows</strong></td>
-<td>With FFmpeg 8 or the one of Jellyfin</td>
-<td>With the FFmpeg of Jellyfin</td>
-<td>With the FFmpeg of Jellyfin</td>
-<td>With the FFmpeg of Jellyfin</td>
+<td>With FFmpeg 8 or <code>jellyfin-ffmpeg</code></td>
+<td>With <code>jellyfin-ffmpeg</code></td>
+<td>With <code>jellyfin-ffmpeg</code></td>
+<td>With <code>jellyfin-ffmpeg</code></td>
 </tr>
 <tr>
 <td><strong>Apple</strong></td>
 <td>Yes</td>
-<td>With the FFmpeg of Jellyfin</td>
-<td>With the FFmpeg of Jellyfin</td>
-<td>With the FFmpeg of Jellyfin</td>
+<td>With <code>jellyfin-ffmpeg</code></td>
+<td>With <code>jellyfin-ffmpeg</code></td>
+<td>With <code>jellyfin-ffmpeg</code></td>
 </tr>
 <tr>
 <td><strong>Rockchip</strong></td>
 <td>Yes</td>
-<td>With the OpenCL driver of the Mali card</td>
-<td>With the OpenCL driver of the Mali card</td>
+<td>With the OpenCL driver for the Mali GPU</td>
+<td>With the OpenCL driver for the Mali GPU</td>
 <td>Yes</td>
 </tr>
 </tbody>
 </table>
-<p>What is missing is done by the processor, after the hardware made the pictures smaller. The hardware may not do a step for every
-video: subtitles that need black bars and rotated videos also need the processor.</p>
-<p>How many videos are possible at once depends on the speed and memory of the card. On GeForce cards the driver also has a
-limit: 3 videos before version 530, 5 from 530, 8 from 550 and 12 from 590 on.</p>
+<p>The CPU does the missing steps after the hardware has scaled the video down. Some videos always need the CPU for certain
+steps, such as rotated videos and subtitles that need black bars.</p>
+<p>The number of simultaneous videos depends on the speed and memory of the GPU. GeForce drivers also have a limit: 3
+videos before version 530, 5 from 530, 8 from 550, and 12 from 590.</p>
 <h3 id="hevc-and-av1">HEVC and AV1</h3>
-<p>Converted videos are H.264, which every device plays. Newer hardware can also encode to HEVC or AV1, which look the same
-with less bandwidth. Set the environment variable <code>EFFICIENT_CODECS</code> to <code>true</code>, or <code>efficient_codecs</code> below
-<code>transcoding</code> in the configuration file, to use them. This is off by default because it hasn't been measured on much
-hardware yet.</p>
-<p>AnyStream then tests the encoders at the start and lists them with their speed in the log as
-<code>Available encoders for efficient codecs</code>. A video is only encoded with them when the player supports the codec and the
-hardware is fast enough for its size, everything else is still converted to H.264. HDR10 videos stay HDR in HEVC when the
-player supports it, and then also keep their size unless you choose a lower quality. The processor never encodes to these
-codecs, and <a href="#automatic-quality">automatic quality</a> and <a href="#prepare-versions">prepared versions</a> always use H.264.</p>
-<p>When the encoder stops working in the middle of a video, the player shows an error. Starting the video again uses H.264
-if the hardware still fails.</p>
+<p>Transcoded videos use H.264, which every device supports. Newer hardware can also encode HEVC or AV1, which look the
+same at a lower bitrate. To use them, set the environment variable <code>EFFICIENT_CODECS</code> to <code>true</code>, or <code>efficient_codecs</code>
+under <code>transcoding</code> in the config file. This is off by default because it hasn't been tested on much hardware yet.</p>
+<p>AnyStream then tests the encoders when it starts and lists them with their speed in the log as <code>Available encoders for
+efficient codecs</code>. It only uses them if the player supports the codec and the hardware is fast enough for the video
+size. Everything else is still transcoded to H.264. HDR10 videos stay in HDR with HEVC if the player supports it, and
+keep their size unless you choose a lower quality. The CPU never encodes these codecs. <a href="#automatic-quality">Automatic
+quality</a> and <a href="#optimized-versions">optimized versions</a> always use H.264.</p>
+<p>If the encoder fails during a video, the player shows an error. Start the video again to use H.264 if the hardware still
+fails.</p>
 <h2 id="limit-transcodes">Limit Transcodes</h2>
-<p>Set <strong>Videos converted at once</strong> in <strong>Settings &gt; Conversion</strong> to the number of videos your server can transcode at the
-same time. The default of 0 means no limit. Streams that keep the original video don't count. When the limit is reached,
-the player tells that the server is busy and doesn't start; streams that are already playing continue.</p>
+<p>Set <strong>Simultaneous transcodes</strong> in <strong>Settings &gt; Transcoding</strong> to the number of videos your server can transcode at the
+same time. The default is 0, which means no limit. Streams that keep the original video don't count. If the limit is
+reached, new videos that need transcoding don't start, and the player says that the server is busy. Streams that are
+already playing continue.</p>
 <h2 id="limit-users">Limit Users</h2>
-<p>Administrators limit what a user can stream in the web client under <strong>Settings &gt; Users</strong>:</p>
+<p>Administrators can limit what users stream in the web client in <strong>Settings &gt; Users</strong>:</p>
 <ul>
-<li><strong>Videos at a time.</strong> Changing the quality or a track goes on with the same video and doesn't count again, a paused
-  video does. When a device lost its connection, it can take a minute until its video no longer counts.</li>
-<li><strong>Bandwidth of each video</strong>, at home and everywhere else.</li>
-<li><strong>Convert videos.</strong> Without it, videos are never encoded, so they only play on devices that support them. Lower
-  qualities and image subtitles can't be chosen then. Audio is still converted when a device needs it, which is little
-  work.</li>
+<li><strong>Simultaneous videos</strong>: Changing the quality or a track doesn't count as another video, but paused videos count. If a
+  device loses its connection, it can take a minute until its video no longer counts.</li>
+<li><strong>Bandwidth per video</strong>: Set separate limits for home and away.</li>
+<li><strong>Allow transcoding</strong>: If this is off, videos are never transcoded and only play on devices that support them. Lower
+  qualities and image subtitles aren't available. Audio is still transcoded if needed, because it uses few resources.</li>
 </ul>
-<p><a href="../3-clients-and-mobile/#household-profiles">Profiles</a> share the limits of the user who manages them, their videos count
-together. The limits also apply to administrators. They are checked when a video starts, so a change doesn't stop what is
-playing.</p>
-<h3 id="outside-the-home">Outside the Home</h3>
-<p>A viewer somewhere else uses the upload of your internet connection. Set <strong>Bandwidth outside the home</strong> in
-<strong>Settings &gt; Network and access</strong> to the most Mbps that each video may use then, 0 means no limit. When a user has a limit too, the lower one
+<p><a href="../3-clients-and-mobile/#household-profiles">Profiles</a> share the limits of the user who manages them, and their videos
+count together. The limits also apply to administrators. They're checked when a video starts, so changes don't stop
+videos that are already playing.</p>
+<h3 id="away-from-home">Away from Home</h3>
+<p>Remote playback uses the upload bandwidth of your internet connection. Set <strong>Remote bandwidth limit</strong> in <strong>Settings &gt;
+Network and access</strong> to the maximum Mbps for each video, or 0 for no limit. If a user also has a limit, the lower one
 applies.</p>
-<p>A video that needs more, or whose bandwidth isn't known, is transcoded. The options of the player tell the limit instead
-of offering the original. Bandwidths are averages, a player loads faster at the start and in busy scenes.</p>
-<p>Private addresses are at home. Change <strong>Home network</strong> in <strong>Settings &gt; Network and access</strong> when that isn't right:</p>
+<p>Videos that need more, or whose bitrate is unknown, are transcoded. The player options show the limit instead of
+offering the original. Bitrates are averages, so a player loads faster at the start and during complex scenes.</p>
+<p>Private addresses count as home. If that isn't right for you, change <strong>Home network</strong> in <strong>Settings &gt; Network and access</strong>:</p>
 <ul>
-<li>Add the public address of your home when devices at home open the server with its public name, and your network prefix
-  when they use IPv6, like <code>2001:db8:12:3400::/56</code>.</li>
-<li>Devices that are connected over Tailscale count as outside. Add <code>100.64.0.0/10</code> to have no limit for them.</li>
-<li>Leave it empty when the limit is for everyone.</li>
+<li>If devices at home use the server's public address, add your home's public IP address. If they use IPv6, add your
+  network prefix, like <code>2001:db8:12:3400::/56</code>.</li>
+<li>Devices connected over Tailscale count as remote. To remove the limit for them, add <code>100.64.0.0/10</code>.</li>
+<li>To apply the limit to everyone, leave the field empty.</li>
 </ul>
-<p>Behind a reverse proxy the address comes from <code>X-Forwarded-For</code>, so <a href="../installation/configure-server/#reverse-proxy">set it up</a>.
-The limit only works reliably when the proxy sends this header. Requests count as outside when other headers show that they
-came through a proxy, or when the proxy isn't trusted. When a proxy adds no such headers, like Nginx without extra
-settings, AnyStream can't notice it, and everyone counts as at home if the address of the proxy is private. In Docker,
-visitors can also appear with the private address of the Docker network. The limit doesn't work for them then, unless a
-reverse proxy tells their address.</p>
-<h2 id="prepare-versions">Prepare Versions</h2>
-<p>A slow server can convert videos before somebody plays them. Playing them then needs hardly more than an original that
-isn't converted. Users who manage the library order these versions:</p>
+<p>Behind a reverse proxy, the address comes from <code>X-Forwarded-For</code>, so <a href="../installation/configure-server/#reverse-proxy">set up your
+proxy</a>. The limit only works reliably if the proxy sends this header.
+Requests count as remote if other headers show that they came through a proxy, or if the proxy isn't trusted. If a proxy
+doesn't add any of these headers, like Nginx without extra configuration, AnyStream can't detect it. Everyone then
+counts as home if the proxy has a private address. In Docker, visitors can also appear with a private address of the
+Docker network. The limit doesn't work for them unless a reverse proxy passes on their address.</p>
+<h2 id="optimized-versions">Optimized Versions</h2>
+<p>A slow server can transcode videos before you watch them. Playing an optimized version uses hardly more resources than playing an
+original. Users who can manage libraries can create them:</p>
 <ul>
-<li>for a movie, a season, a show or an episode with "Prepare versions" in the More menu of its page, in all apps,</li>
-<li>for everything you haven't watched of a library in <strong>Settings &gt; Conversion</strong> of the web app. Titles that are added
-  later aren't included.</li>
+<li>For a movie, season, show, or episode, choose <strong>Create optimized versions</strong> in the <strong>More</strong> menu of its page in any app.</li>
+<li>For everything you haven't watched in a library, open <strong>Settings &gt; Transcoding</strong> in the web client. Titles you add later
+  aren't included.</li>
 </ul>
-<p>The versions are converted one after the other in the background, and pause while the server converts a video that
-somebody watches or <a href="#converted-downloads">downloads</a>. In <strong>Settings &gt; Conversion</strong> you see the progress, and
-cancel, delete or repeat them. There you also choose the hours in which the server works on them, and the space they may
-use, which is 100 GB unless you change it.
-When it is used up, or the disk has hardly any space left, nothing more is converted until you delete some.</p>
-<p>The player uses a prepared version by itself when it would otherwise have to convert the video, and the version fits the
-device, the chosen quality and the limits of the user. Originals that a device can play are always preferred. Users who may
-not convert videos can play prepared ones. Selected image subtitles still have to be drawn into the picture while playing,
-and <a href="#automatic-quality">automatic quality</a> always converts the original, as a prepared version has only one quality.
-When the hardware can keep <a href="#hevc-and-av1">HDR</a> for the device, the original is converted too, as prepared versions have
-normal colors.</p>
-<p>The files are stored in the folder <code>prepared</code> of the <a href="../installation/configure-server/#config-file">data path</a>, not next to
-your media, and don't appear in the library. They are MP4 files with H.264 video up to 1080p and all audio tracks in stereo.
-Versions that no player needs aren't created and are shown as not needed. When an original is replaced, its version is
-converted again. When it is removed from the library, its versions are deleted.</p>
-<p>After a restart, the server starts again with the video that it was converting. On Windows, a conversion that can't be
-paused is stopped and starts again later.</p>
-<h2 id="converted-downloads">Converted Downloads</h2>
-<p><a href="../3-clients-and-mobile/#downloads">Downloads</a> are original files, unless the device can't play them or a user wants less
-quality. The server then converts the file to an MP4 with H.264 video up to 1080p and AAC audio before the device gets it.
-Users who <a href="#limit-users">may not convert video</a> only get originals, and the bitrate limit of a user applies to the
-converted file. A <a href="#prepare-versions">prepared version</a> in the same quality is used instead of converting the video again.
-Music and audiobooks aren't converted, so files that the device can't play can't be downloaded.
-DVDs and Blu-rays can't be downloaded.</p>
-<p>One file is converted at a time, and only while nobody watches a video that is converted. The files are stored in the folder
-<code>downloads</code> of the <a href="../installation/configure-server/#config-file">data path</a> until the device has them, or for 7 days when it
-doesn't ask for them. All together use up to 50 GB, which <strong>Space for converted downloads</strong> in <strong>Settings &gt; Conversion</strong> changes, and
-2 GB of the disk stay free. After a restart, the server starts again with the file that it was converting.</p>
+<p>The server creates the versions one at a time in the background, and pauses while it transcodes a stream or a
+<a href="#transcoded-downloads">download</a>. In <strong>Settings &gt; Transcoding</strong>, you can see the progress and cancel, delete, or retry
+versions. You can also choose the hours when the server works on them and how much space they can use. The default is
+100 GB. If the limit is reached or the disk is almost full, the server stops creating versions until you delete some.</p>
+<p>The player uses an optimized version automatically if the original would have to be transcoded and the version works
+with the device, the chosen quality, and the user's limits. AnyStream always prefers the original if the device can play
+it. Users who aren't allowed to transcode video can still play optimized versions. If you turn on image subtitles, the
+server still has to burn them in during playback. <a href="#automatic-quality">Automatic quality</a> always transcodes the
+original, because an optimized version only has one quality. If the hardware can keep <a href="#hevc-and-av1">HDR</a> for the
+device, the original is transcoded too, because optimized versions are in SDR.</p>
+<p>The files are in the <code>prepared</code> folder of the <a href="../installation/configure-server/#config-file">data path</a>, not next to
+your media, and don't appear in the library. They're MP4 files with H.264 video up to 1080p and all audio tracks in
+stereo. Versions that no player needs aren't created and are shown as not needed. If you replace an original, its
+version is created again. If you remove it from the library, its versions are deleted.</p>
+<p>After a restart, the server starts the current video again. On Windows, a transcode that can't be paused is stopped and
+starts again later.</p>
+<h2 id="transcoded-downloads">Transcoded Downloads</h2>
+<p><a href="../3-clients-and-mobile/#downloads">Downloads</a> are original files, unless the device can't play them or the user chose a
+lower quality. In that case, the server first transcodes the file to MP4 with H.264 video up to 1080p and AAC audio.
+Users who <a href="#limit-users">aren't allowed to transcode video</a> only get originals, and a user's bitrate limit applies to
+the transcoded file. If there's an <a href="#optimized-versions">optimized version</a> in the same quality, the server uses it
+instead. Music and audiobooks aren't transcoded, so you can't download files that the device can't play. You can't
+download DVDs and Blu-rays.</p>
+<p>The server transcodes one file at a time, and only while no stream is transcoding video. The files stay in the
+<code>downloads</code> folder of the <a href="../installation/configure-server/#config-file">data path</a> until the device has downloaded
+them, or for 7 days if it doesn't. Together they use up to 50 GB, which you can change with <strong>Storage for transcoded
+downloads</strong> in <strong>Settings &gt; Transcoding</strong>. At least 2 GB of the disk stays free. After a restart, the server starts the
+current file again.</p>
 <h2 id="transcode-path">Transcode Path</h2>
-<p>Temporary transcode output files are written to the directory specified by <code>TRANSCODE_PATH</code> (default: <code>/tmp</code>).
-They are deleted when a stream ends, and those that a crash left behind when the server starts. Your own files in this
-directory are never touched.
-For best performance, use a fast storage device (such as an SSD or tmpfs) for this directory.</p>
-<p>In Docker, you can mount a dedicated volume for transcode output:</p>
+<p>The server writes temporary transcoding files to the folder set by <code>TRANSCODE_PATH</code> (default: <code>/tmp</code>). It deletes them
+when a stream ends. If the server crashes, it deletes leftover files the next time it starts. Your own files in this
+folder are never touched. For the best performance, use fast storage such as an SSD or tmpfs.</p>
+<p>In Docker, you can mount a separate volume for these files:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nt">services</span><span class="p">:</span>
 <a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a><span class="w">  </span><span class="nt">anystream</span><span class="p">:</span>
 <a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="w">    </span><span class="nt">environment</span><span class="p">:</span>
@@ -2619,154 +2651,160 @@ For best performance, use a fast storage device (such as an SSD or tmpfs) for th
 <a id="__codelineno-0-5" name="__codelineno-0-5" href="#__codelineno-0-5"></a><span class="w">    </span><span class="nt">volumes</span><span class="p">:</span>
 <a id="__codelineno-0-6" name="__codelineno-0-6" href="#__codelineno-0-6"></a><span class="w">      </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">/path/to/fast-storage:/app/transcode</span>
 </code></pre></div>
-<p>The server prepares about two minutes ahead of the player and then pauses FFmpeg. When nothing was requested for a minute,
-because playback is paused for example, FFmpeg is stopped and starts again when the player continues.</p>
-<p>A stream keeps up to about 1 GB of files, more only when the parts around the current position are larger than that. Seeking
-to a part that was removed converts it again. With less than 500 MB of free space, only what is needed next is prepared.
-Everything is deleted when the player is closed.</p>
-<p>On Windows, only the FFmpeg builds of Jellyfin can be paused. Others are stopped when they are too far ahead.</p>
+<p>The server transcodes about two minutes ahead of the player and then pauses FFmpeg. If the player doesn't request
+anything for a minute, for example because playback is paused, the server stops FFmpeg and starts it again when playback
+continues.</p>
+<p>A stream keeps up to about 1 GB of files, or more if the parts around the current position are larger. If you seek to a
+part that was removed, it's transcoded again. With less than 500 MB of free space, the server only transcodes what's
+needed next. Everything is deleted when you close the player.</p>
+<p>On Windows, only <code>jellyfin-ffmpeg</code> can be paused. Other builds are stopped when they're too far ahead.</p>
 <h2 id="playback-state">Playback State</h2>
-<p>AnyStream tracks your playback position so you can resume where you left off. After a break of ten minutes, videos and
-audiobooks continue 5 seconds earlier, and 10 seconds earlier after a day. Playback state is saved after
-60 seconds of viewing. When you finish watching (when the credits start, or at 90% of the media when the server
-<a href="#skipping-intros-and-credits">doesn't know where they are</a>), the playback state is cleared
-and the media is marked as watched. TV shows then continue with the next episode,
-and <a href="../2-library-management/#playlists">playlists</a> and <a href="../2-library-management/#collections">collections</a> with their next
-title.</p>
-<p>From there on the video goes on in a small player in the corner, next to what is up next: the following episode or title
-of the playlist, and everything under "Continue watching". The next one starts 10 seconds after the end. Select the small
-player to watch the rest in full size, then nothing starts by itself. Nothing starts by itself while the player is paused or in the background, except when you let phones
-<a href="#playing-on-phones-and-tablets">continue in the background</a>. The buttons next to the playback controls skip to the
-previous and next episode.</p>
-<p>After at least three episodes that started by themselves and two hours without any input, the player asks <strong>Are you still
-watching?</strong> at the end instead of starting another one. Choose <strong>Continue</strong> or press play to go on. Every key, touch or
-movement of the mouse counts as input, and so do media keys and what you do from another device. In a small window or in the
-background the video only pauses. Turn this off for each device in <strong>Settings &gt; Playback</strong> of the web client, or in
-<strong>Profile &gt; Playback</strong> of the apps.</p>
-<p>When a movie or episode has several <a href="../2-library-management/#versions-and-editions">versions</a>, every file has its own
-position. Another version of the same cut continues where you stopped last, for example in 1080p what you started in 4K.
-Another edition is cut differently and starts at its own position or at the beginning. The same applies to files whose
-length differs by more than 5%, and to files with several episodes. Finishing any version marks the title as watched.</p>
-<p>Nothing is stored about playing <a href="../2-library-management/#extras">extras</a> and what <a href="../3-clients-and-mobile/#cinema-mode">cinema mode</a>
-shows before a movie.</p>
-<p>What you watch in a <a href="../3-clients-and-mobile/#downloads">download</a> without a connection counts the same once the device
-reaches the server again. The latest position wins, whichever device it comes from.</p>
+<p>AnyStream saves your position so you can continue where you left off. After a break of ten minutes, videos and
+audiobooks resume 5 seconds earlier, and after a day, 10 seconds earlier. Your position is saved after 60 seconds of
+viewing. A title is marked as watched when you reach the credits, or 90% of the video if the server <a href="#skipping-intros-and-credits">doesn't know where
+they start</a>. Its saved position is then removed. TV shows continue with the next episode,
+and <a href="../2-library-management/#playlists">playlists</a> and <a href="../2-library-management/#collections">collections</a> with their
+next title.</p>
+<p>When the credits start, the video shrinks to a small player in the corner next to what's up next: the following episode
+or playlist title, and everything in <strong>Continue watching</strong>. The next title starts 10 seconds after the video ends.
+Select the small player to watch the credits in full size. The next title doesn't start automatically then. It also
+doesn't start while the player is paused or in the background, unless you let phones <a href="#playing-on-phones-and-tablets">continue in the
+background</a>. The buttons next to the playback controls skip to the previous and next
+episode.</p>
+<p>When a video ends and nothing comes next, the player closes. This also happens after the last title of a playlist, and
+when you chose to watch the credits instead of starting the next title.</p>
+<p>If at least three episodes start automatically and you don't interact with the player for two hours, it asks <strong>Are you
+still watching?</strong> instead of starting another episode. Choose <strong>Continue</strong> or press play to keep watching. Every key
+press, touch, or mouse movement counts, as do media keys and actions from another device. In a small window or in the
+background, the video just pauses. You can turn this off for each device in <strong>Settings &gt; Playback</strong> in the web client or
+<strong>Profile &gt; Playback</strong> in the apps.</p>
+<p>If a movie or episode has several <a href="../2-library-management/#versions-and-editions">versions</a>, every file has its own
+position. Another version of the same cut continues where you last stopped, so you can start in 4K and continue in
+1080p. A different edition has different timing, so it starts at its own position or from the beginning. The same
+applies to files whose length differs by more than 5%, and to files with several episodes. Finishing any version marks
+the title as watched.</p>
+<p>AnyStream doesn't save anything for <a href="../2-library-management/#extras">extras</a> or for what <a href="../3-clients-and-mobile/#cinema-mode">cinema
+mode</a> shows before a movie.</p>
+<p>If you watch a <a href="../3-clients-and-mobile/#downloads">download</a> offline, your progress syncs when the device can reach the
+server again. The latest position is used, whichever device it comes from.</p>
 <h2 id="history">History</h2>
-<p>AnyStream remembers what you watched for at least 60 seconds, when that was and for how long. Pauses and what you
-skipped don't count, and a video that you watch at twice the speed takes half as long. Continuing within 30 minutes,
-or changing the quality or a track, adds to the same entry.</p>
-<p>Open <strong>Settings &gt; History</strong> in the web client, or <strong>Profile &gt; History</strong> in the apps, to see your history and to remove
-single entries or everything. What you have watched stays marked as watched, and playback continues where you left off.
-Entries stay when a movie or its file is removed from the library.</p>
-<p><strong>Statistics</strong> above your history sum it up for the last 30 days or for a year: how long you watched, the movies and
-episodes that you finished, your top shows, movies and genres, your longest day and streak, and when you watch the most.
-A video counts for the day on which you started it, in the time zone of your device, and for each of its genres. What you
-remove from your history is gone from your statistics too. Nobody else can open this page.</p>
-<p><strong>Administrators can see what you watch.</strong> Everyone with the <strong>Configure the server</strong> permission sees under
-<strong>Settings &gt; Dashboard</strong> what is playing right now, and under <strong>Settings &gt; Activity and history</strong> how much and when every
-user watched, and the titles that were watched the most. What you remove from your history also disappears from these statistics, but
-<a href="../7-maintenance/#backups">backups</a> from before still contain it. Other users never see your history.</p>
-<p>Music isn't part of it: what you <a href="../2-library-management/#music_1">listen to</a> is only shown to yourself.</p>
-<p>When an administrator <a href="../2-library-management/#limiting-users">limits what you see</a>, your history and your statistics
-leave out titles that are hidden, or that are gone from the library.</p>
-<h2 id="pictures-while-seeking">Pictures While Seeking</h2>
-<p>AnyStream creates a small picture for every 10 seconds of a video, which players show while you seek. This happens by
-itself in the background, one video after the other and the newest first, as soon as a file was added and analyzed.
-A library that existed before can take days.</p>
+<p>AnyStream records what you've watched for at least 60 seconds, when you watched it, and for how long. Pauses and skipped
+parts don't count, and a video watched at double speed counts for half the time. If you continue within 30 minutes, or
+change the quality or a track, it's added to the same entry.</p>
+<p>To see your history, remove entries, or clear all of it, open <strong>Settings &gt; History</strong> in the web client or <strong>Library &gt;
+History</strong> in the apps. This doesn't change what's marked as watched or where playback continues. Entries stay when a
+movie or its file is removed from the library.</p>
+<p><strong>Statistics</strong> above your history summarizes the last 30 days or a year: how long you watched, the movies and episodes
+you finished, your top shows, movies, and genres, your longest day and streak, and when you watch the most. A video
+counts toward the day you started it, in your device's time zone, and toward each of its genres. Entries you remove from
+your history also disappear from your statistics. Only you can open this page.</p>
+<p><strong>Administrators can see what you watch.</strong> Users with the <strong>Configure the server</strong> permission can see what's playing in
+<strong>Settings &gt; Dashboard</strong>. In <strong>Settings &gt; Activity and history</strong>, they can see how much and when each user watched, and
+the most watched titles. Entries you remove from your history also disappear from these statistics, but older
+<a href="../7-maintenance/#backups">backups</a> still contain them. Other users never see your history.</p>
+<p>Your history doesn't include music. Only you can see <a href="../2-library-management/#music_1">what you listen to</a>.</p>
+<p>If an administrator <a href="../2-library-management/#limiting-users">limits what you can access</a>, your history and statistics
+leave out hidden titles and titles that are no longer in the library.</p>
+<h2 id="preview-thumbnails">Preview Thumbnails</h2>
+<p>AnyStream creates a small image for every 10 seconds of a video, which players show while you seek. It does this in the
+background, one video at a time and newest first, after a file is added and analyzed. For an existing library, this can
+take days.</p>
 <ul>
-<li>Every video is read once completely, which matters when it is on slow or remote storage.</li>
-<li>The pictures of a film need about 5 to 10 MB in the <code>previews</code> folder of the data path. They are deleted when the
-  film is removed from the library.</li>
-<li>No new video is started while the server transcodes video for a player.</li>
-<li>Replaced files get new pictures. Files that failed are not tried again until they change or you choose
-  <strong>Create preview images</strong> in the menu of the movie or episode in the web app.</li>
+<li>Each video is read once from start to finish, which matters on slow or remote storage.</li>
+<li>The thumbnails of a movie need about 5 to 10 MB in the <code>previews</code> folder of the data path. They're deleted when the movie is
+  removed from the library.</li>
+<li>The server doesn't start a new video while it's transcoding a stream.</li>
+<li>Replaced files get new thumbnails. Failed files aren't tried again until they change or you choose <strong>Create preview
+  thumbnails</strong> in the menu of the movie or episode in the web client.</li>
 </ul>
-<p>The same pictures show the chapters of a film: its page has them under <strong>Scenes</strong>, where each one plays from there, and the
-players list them under <strong>Chapters</strong> in their options. A file needs at least two chapters, and pages show scenes only once
-its pictures exist.</p>
-<p>Turn off <strong>Pictures for seeking</strong> in <strong>Settings &gt; Maintenance &gt; All server settings</strong> to stop creating them, existing ones are still used.</p>
+<p>The same images are used for chapters. The page of a movie lists them under <strong>Scenes</strong>, where you can play from any of
+them, and players list them under <strong>Chapters</strong> in their options. A file needs at least two chapters, and pages only show
+scenes once the thumbnails exist.</p>
+<p>To stop creating thumbnails, turn off <strong>Preview thumbnails</strong> in <strong>Settings &gt; Maintenance &gt; All server settings</strong>.
+Existing thumbnails are still used.</p>
 <h2 id="skipping-intros-and-credits">Skipping Intros and Credits</h2>
-<p>Players offer to skip intros, recaps and credits. The button appears for the first 10 seconds of such a part, and
-whenever the controls are visible. When the credits of an episode start, the player shows what is up next instead.</p>
-<p>In <strong>Settings &gt; Playback</strong> you choose for each device whether the button is shown, intros and recaps are skipped
-automatically, or neither. The player tells when it has skipped something. Go back to watch it after all, it isn't skipped
-a second time. Credits are never skipped automatically, as a scene can follow them.</p>
-<p>The server knows these parts from:</p>
+<p>Players can skip intros, recaps, and credits. The skip button appears for 6 seconds when one of these parts
+starts, and whenever the controls are visible until it ends. When the credits of an episode start, the player shows
+what's up next instead. If you keep watching, the controls have a button for the next episode.</p>
+<p>In <strong>Settings &gt; Playback</strong>, choose for each device whether to show the button, skip intros and recaps automatically, or
+do neither. The player tells you when it skips something. If you go back to watch it, it isn't skipped again. Credits
+are never skipped automatically, because a scene might follow them. If nothing comes after the credits, skipping them
+ends the video and closes the player.</p>
+<p>The server detects these parts from:</p>
 <ol>
-<li><strong>Chapters</strong> that are named like that, for example <code>Intro</code>, <code>Opening</code>, <code>Recap</code>, <code>Previously on</code>, <code>Credits</code>, <code>Ending</code> or
-   <code>Outro</code>. Chapters at unusual positions are ignored, like an intro or recap in the second half, and recaps of more than
-   five minutes.</li>
-<li><strong>Sound</strong>, for the intros and credits of episodes. The server looks for music of at least 15 seconds that an episode
-   has in common with two others of its season, so a season needs at least three episodes. When there are several, the one
-   that most episodes have is used, without what only a few of them have right before or after it. So a longer version of
-   the intro in a few episodes is skipped only in part. Files with the same episode count as one. Intros can be up to two
-   minutes long and have to be in the first 40 % and the first 10 minutes of an episode, credits in the last 40 % and the
-   last 7 minutes.</li>
-<li><strong>Pictures</strong>, for the credits of films: at least a minute of text on a black background in the last fifth and the last
-   20 minutes. Text that is only in the lowest third is taken for subtitles.</li>
+<li><strong>Chapters</strong> with matching names, for example <code>Intro</code>, <code>Opening</code>, <code>Recap</code>, <code>Previously on</code>, <code>Credits</code>, <code>Ending</code>, or
+   <code>Outro</code>. The server ignores chapters in unusual places, like an intro or recap in the second half, and recaps longer
+   than five minutes.</li>
+<li><strong>Audio</strong>, for the intros and credits of episodes. The server looks for at least 15 seconds of music that an episode
+   shares with two others in its season, so a season needs at least three episodes. If there are several matches, it
+   uses the one that most episodes share, without parts right before or after it that only a few episodes have. If a few
+   episodes have a longer intro, only part of it is skipped. Files of the same episode count as one. Intros can be up to
+   two minutes long and must be in the first 40% and the first 10 minutes of an episode. Credits must be in the last 40%
+   and the last 7 minutes.</li>
+<li><strong>Video</strong>, for the credits of movies: at least a minute of text on a black background in the last fifth and the last
+   20 minutes. Text that's only in the lowest third is treated as subtitles.</li>
 </ol>
-<p>Episodes and films without a match have no markers, as a wrong one would be worse. This is often the case when the music
-changes with every episode, or the credits are shown over or next to a picture. When people still speak while the music of an
-intro begins, their words can be skipped with it.</p>
-<p>Sound and pictures are analyzed by themselves in the background, one file after the other and the newest first, as soon as
-a file was added and matched. This reads only the parts mentioned above and takes a few seconds for each file. It takes turns
-with the pictures for seeking and waits while the server transcodes video for a player. Replaced files are analyzed again.
-Turn off <strong>Find intros and credits</strong> in <strong>Settings &gt; Maintenance &gt; All server settings</strong> to stop it after the current file, what was already found is
-still used.</p>
+<p>If the server doesn't find a match, it doesn't add a marker, because a wrong one would be worse. This often happens when
+the music changes with every episode, or when the credits appear over or next to a picture. If people are still speaking
+when the intro music starts, the skip can cut off their words.</p>
+<p>Audio and video are analyzed in the background, one file at a time and newest first, after a file is added and matched.
+The server only reads the parts mentioned above, which takes a few seconds per file. This work alternates with creating
+preview thumbnails and waits while the server transcodes a stream. Replaced files are analyzed again. To stop it after
+the current file, turn off <strong>Detect intros and credits</strong> in <strong>Settings &gt; Maintenance &gt; All server settings</strong>. Markers
+that were already found are still used.</p>
 <h2 id="speed-and-sleep-timer">Speed and Sleep Timer</h2>
-<p>The options of the player have a <strong>speed</strong> from half to double, which keeps the pitch of voices. It is kept for the
-next episode, everything else starts at the normal speed. Transcoding has to be faster for a higher speed, too. A receiver
-that decodes the sound itself only plays at the normal speed.</p>
-<p>The <strong>sleep timer</strong> pauses the player after 15 to 60 minutes or at the end of the video, and no other episode starts then.
-It keeps running when one episode follows the other, and is gone when you close the player.</p>
+<p>Use <strong>Speed</strong> in the player options to play at half to double speed without changing the pitch of voices. The next
+episode keeps the speed. Everything else starts at normal speed. Higher speeds also need faster transcoding. A receiver
+that decodes the audio itself only plays at normal speed.</p>
+<p>The <strong>sleep timer</strong> pauses the player after 15 to 60 minutes or at the end of the video, and no other episode starts. It
+keeps running from one episode to the next, and ends when you close the player.</p>
 <h2 id="matching-the-refresh-rate">Matching the Refresh Rate</h2>
-<p>Movies usually have 24 pictures per second, which most displays can't show evenly at 60 Hz. On Android and Android TV,
-choose under <strong>Profile &gt; Playback &gt; Match the refresh rate</strong> when the display switches to the frame rate of the video:</p>
+<p>Movies usually have 24 frames per second, which most displays can't show evenly at 60 Hz. On Android and Android TV,
+<strong>Profile &gt; Playback &gt; Match refresh rate</strong> controls when the display switches to the video's frame rate:</p>
 <ul>
-<li><strong>Only without interruption</strong> is the default. It needs Android 11, and a display that can switch without turning black.</li>
-<li><strong>Always</strong> also switches when the screen turns black for a moment, as most TVs do. The video starts once the picture is
-  back, and the previous refresh rate returns when the player is closed. The resolution stays the same.</li>
+<li><strong>Only when seamless</strong> is the default. It requires Android 11 and a display that can switch without going black.</li>
+<li><strong>Always</strong> also switches if the screen goes black for a moment, as most TVs do. The video starts once the picture is back, and
+  the previous refresh rate returns when you close the player. The resolution stays the same.</li>
 <li><strong>Off</strong> never switches.</li>
 </ul>
-<p>The setting only appears when the display has several refresh rates. Since Android 12 the system has its own setting for
-matching the frame rate of content, and the app doesn't do more than it allows. The server has to know the frame rate for
-<strong>Always</strong>, so it does nothing with an older server.</p>
+<p>The setting only appears if the display supports several refresh rates. Android 12 and later have a system setting for
+matching the content's frame rate, which also limits what the app can do. <strong>Always</strong> needs the server to report the
+frame rate, so it has no effect with older servers.</p>
 <h2 id="playing-on-phones-and-tablets">Playing on Phones and Tablets</h2>
-<p>The Android and iOS apps share the sound with your other apps:</p>
+<p>The Android and iOS apps share audio with your other apps:</p>
 <ul>
 <li>Starting a video pauses music, and starting music in another app pauses the video.</li>
-<li>Calls and alarms pause the video. It continues afterwards if the app is still open, unless it was
-  paused in the meantime, for example by the sleep timer.</li>
+<li>Calls and alarms pause the video. It continues afterward if the app is still open and nothing else paused it in the
+  meantime, such as the sleep timer.</li>
 <li>Disconnecting headphones pauses the video.</li>
-<li>The buttons of headphones control the player, and so do the lock screen and the Control Center on iOS. Skipping to
-  the next or previous episode works there too.</li>
+<li>Headphone buttons control the player, as do the lock screen and Control Center on iOS. You can also skip to the next or previous
+  episode there.</li>
 </ul>
-<p>Choose what happens to a playing video when you leave the app in <strong>Profile &gt; Playback &gt; When leaving the app</strong>:</p>
+<p>Choose what happens to a video when you leave the app in <strong>Profile &gt; Playback &gt; When leaving the app</strong>:</p>
 <ul>
-<li><strong>Continue in a small window</strong> is the default on Android 8 and newer and on iPhones. Closing the window or turning off
-  the screen pauses the video. On iPhones, text subtitles are not visible in the window while the original file is played.</li>
-<li><strong>Continue with sound only</strong> also works while the screen is off, with controls in the notifications and on the lock
-  screen. The picture returns when you open the app again.</li>
-<li><strong>Pause</strong> keeps it paused until you start it again.</li>
+<li><strong>Picture-in-picture</strong> is the default on Android 8 and later and on iPhones. Closing the window or turning off the
+  screen pauses the video. On iPhones, text subtitles aren't visible in the window during direct play.</li>
+<li><strong>Keep playing audio</strong> also works while the screen is off, with controls in the notifications and on the lock screen.
+  The picture returns when you open the app again.</li>
+<li><strong>Pause</strong> pauses the video until you start it again.</li>
 </ul>
-<p>With the first two the next episode starts as well. With the sound only it starts at once, as nobody could dismiss it.
-TVs always pause when you leave the app.</p>
+<p>With the first two, the next episode starts automatically. If only the audio is playing, it starts immediately, because
+you can't see the countdown. TVs always pause when you leave the app.</p>
 <h2 id="airplay">AirPlay</h2>
-<p>Choose a TV with the AirPlay button at the top of the player in the iOS app. The TV loads the video from the server
-itself, so it has to reach the address that the app is connected to.</p>
-<p>The TV also shows text subtitles, in the style that is set on it and with the timing of the file. The app doesn't draw
-them meanwhile. They have to be
-part of the stream, so a file that was played directly continues as Direct Stream at the same position when you turn on
-subtitles. Without subtitles the original file is played. Text subtitles are not visible with profile 5 of Dolby Vision,
-and when the video would have to be converted for them but the server can't do that, for example because of its limit.</p>
-<p>A <a href="../3-clients-and-mobile/#downloads">download</a> continues as a stream of the server when the TV has to show text
-subtitles. Without a connection to the server the download goes on, and its subtitles stay on the device.</p>
-<p>When a file with embedded subtitles is played for the first time, the server has to read it completely. Until it has done
-so, the TV can stop for some seconds after seeking or turning on subtitles.</p>
+<p>Choose a TV with the AirPlay button at the top of the player in the iOS app. The TV loads the video directly from the
+server, so it must be able to reach the address that the app uses.</p>
+<p>The TV also shows text subtitles, with its own style and the timing from the file. The app doesn't show them in the
+meantime. The subtitles must be part of the stream, so if you turn them on during direct play, the video continues as a
+direct stream from the same position. Without subtitles, the original file plays. Text subtitles aren't available with
+Dolby Vision profile 5, or if the server would have to transcode the video for them but can't, for example because it
+has reached its limit.</p>
+<p>If the TV has to show text subtitles for a <a href="../3-clients-and-mobile/#downloads">download</a>, playback continues as a stream
+from the server. Without a connection to the server, the download keeps playing, and its subtitles stay on the device.</p>
+<p>The first time you play a file with embedded subtitles, the server has to read the whole file. Until it's done, the TV
+may pause for a few seconds after you seek or turn on subtitles.</p>
 <h2 id="active-sessions">Active Sessions</h2>
-<p>Administrators with the <strong>Configure the server</strong> permission can monitor all active playback sessions in real time
-in <strong>Settings &gt; Dashboard</strong>, including which users are watching, what they are watching, which method is used and why the
-original file isn't played.</p>
+<p>Users with the <strong>Configure the server</strong> permission can monitor active playback in real time in <strong>Settings &gt; Dashboard</strong>.
+It shows who's watching, what they're watching, how it's played, and why the original file isn't played directly.</p>
 
 
 

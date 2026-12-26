@@ -603,7 +603,7 @@
   <span class="md-ellipsis">
     
   
-    Graphics Hardware
+    Hardware Acceleration
   
 
     
@@ -1444,6 +1444,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../development/music-details/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Music details
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -1692,13 +1720,13 @@
 
 
 <h1 id="getting-started">Getting started</h1>
-<p>This page covers running the AnyStream server manually.
-See <a href="../docker/">Installation &gt; Docker</a> to use the containerized server.</p>
+<p>This page explains how to run the AnyStream server manually.
+To run it in a container, see <a href="../docker/">Installation &gt; Docker</a>.</p>
 <h3 id="read-this-first">Read this first</h3>
-<p>AnyStream is a private streaming service for your media files. Third party APIs and optional external applications are
-used to improve the quality of your collection. You are responsible for operating any external applications that
-AnyStream communicates with while managing your collection.</p>
-<p><strong>To maintain privacy it is recommended that you run AnyStream with a VPN like <a href="https://airvpn.org/">AirVPN</a>
+<p>AnyStream is a private streaming service for your media files. It uses third-party APIs and
+optional external applications to improve your collection. You're responsible for any external applications that AnyStream
+communicates with.</p>
+<p><strong>To protect your privacy, we recommend that you run AnyStream with a VPN like <a href="https://airvpn.org/">AirVPN</a>
 or <a href="https://mullvad.net/">Mullvad</a>.</strong></p>
 <h2 id="requirements">Requirements</h2>
 <h3 id="java-21">Java 21+</h3>
@@ -1707,9 +1735,10 @@ or <a href="https://mullvad.net/">Mullvad</a>.</strong></p>
 <h4 id="windows">Windows</h4>
 <details class="info">
 <summary>Install Manually</summary>
-<p>Download the <a href="https://www.azul.com/downloads/?version=java-21-lts&amp;os=windows&amp;package=jre">JRE 21</a> MSI file and run the installer.
-Follow the instructions until the installation is complete. For more information
-see "<a href="https://docs.azul.com/core/zulu-openjdk/install/windows#install-azul-zulu-with-msi-installer">Install Azul Zulu with MSI installer</a>"</p>
+<p>Download the <a href="https://www.azul.com/downloads/?version=java-21-lts&amp;os=windows&amp;package=jre">JRE 21</a> MSI file and run
+the installer. Follow the instructions until the installation is complete. For more information see "<a href="https://docs.azul.com/core/zulu-openjdk/install/windows#install-azul-zulu-with-msi-installer">Install Azul
+Zulu with MSI
+installer</a>"</p>
 </details>
 <details class="info">
 <summary>Install with Chocolatey</summary>
@@ -1719,9 +1748,11 @@ see "<a href="https://docs.azul.com/core/zulu-openjdk/install/windows#install-az
 <h4 id="macos">macOS</h4>
 <details class="info">
 <summary>Install Manually</summary>
-<p>Download the <a href="https://www.azul.com/downloads/?version=java-21-lts&amp;os=macos&amp;architecture=x86-64-bit&amp;package=jre">JRE 21 for Intel</a>
-DMG file or <a href="https://www.azul.com/downloads/?version=java-21-lts&amp;os=macos&amp;architecture=arm-64-bit&amp;package=jre">JRE 21 for Apple Silicon</a>.
-Double click the file and follow the instructions until the installation is complete.</p>
+<p>Download the <a href="https://www.azul.com/downloads/?version=java-21-lts&amp;os=macos&amp;architecture=x86-64-bit&amp;package=jre">JRE 21 for
+Intel</a> DMG file or
+<a href="https://www.azul.com/downloads/?version=java-21-lts&amp;os=macos&amp;architecture=arm-64-bit&amp;package=jre">JRE 21 for Apple
+Silicon</a>. Double
+click the file and follow the instructions until the installation is complete.</p>
 </details>
 <details class="info">
 <summary>Install with Homebrew</summary>
@@ -1745,11 +1776,11 @@ Double click the file and follow the instructions until the installation is comp
 </code></pre></div>
 </details>
 <h3 id="ffmpeg">FFmpeg</h3>
-<p><a href="https://ffmpeg.org/">FFmpeg</a> is required to <a href="https://en.wikipedia.org/wiki/Transcoding">transcode</a> your media library
-when streaming to certain devices and analyzing media files. Version 6.1 or newer is required, some Linux
-distributions still provide older versions.</p>
-<p>AnyStream will automatically search for FFmpeg in the directories of your PATH and other common ones.
-If it cannot be found, set the <code>FFMPEG_PATH</code> environment variable or config option to the directory containing the
+<p><a href="https://ffmpeg.org/">FFmpeg</a> analyzes your media files and <a href="https://en.wikipedia.org/wiki/Transcoding">transcodes</a>
+them for devices that can't play the original. AnyStream requires version 6.1 or later. Some Linux distributions still
+provide older versions.</p>
+<p>AnyStream automatically searches for FFmpeg in your PATH and other common directories.
+If it can't find FFmpeg, set the <code>FFMPEG_PATH</code> environment variable or config option to the directory containing the
 <code>ffmpeg</code> and <code>ffprobe</code> binaries.</p>
 <h4 id="windows_1">Windows</h4>
 <details class="info">
@@ -1788,16 +1819,15 @@ Extract the archive and add the <code>bin</code> folder to your system PATH, or 
 <h2 id="download-anystream">Download AnyStream</h2>
 <details class="tip" open="open">
 <summary>Stay up-to-date</summary>
-<p>It is recommended the latest version of AnyStream is used at all times, but older versions are available on the
-<a href="https://github.com/DrewCarlson/AnyStream/releases">Releases</a> page if required.</p>
+<p>We recommend that you always use the latest version of AnyStream. If you need an older version, you can find it on the
+<a href="https://github.com/DrewCarlson/AnyStream/releases">Releases</a> page.</p>
 </details>
 <details class="tip">
 <summary>One download for any Operating System</summary>
-<p>The AnyStream server runs on Linux, macOS, or Windows with one download, you do not need a version specifically
-for your operating system.</p>
+<p>The same AnyStream server download works on Linux, macOS, and Windows.</p>
 </details>
-<p>The latest release can be viewed on the <a href="https://github.com/drewcarlson/AnyStream/releases/latest">Github Release</a> page
-or choose your preferred format below:</p>
+<p>See the latest release on the <a href="https://github.com/drewcarlson/AnyStream/releases/latest">GitHub Releases</a> page,
+or choose your preferred format:</p>
 <table>
 <thead>
 <tr>
@@ -1813,10 +1843,10 @@ or choose your preferred format below:</p>
 </tbody>
 </table>
 <h2 id="installation">Installation</h2>
-<p>AnyStream tries to provide optimal default configuration and can be run without any configuration.</p>
+<p>AnyStream works without any configuration.</p>
 <details class="info">
 <summary>Configuration (Environment variables)</summary>
-<p>The following options can be modified on your first run to customize AnyStream for your system.</p>
+<p>Use these options to customize AnyStream for your system.</p>
 <table>
 <thead>
 <tr>
@@ -1874,17 +1904,17 @@ or choose your preferred format below:</p>
 <tr>
 <td><code>HARDWARE_ENCODING</code></td>
 <td><code>true</code></td>
-<td>Set it to <code>false</code> to convert videos without the <a href="../hardware/">graphics hardware</a>.</td>
+<td>Set to <code>false</code> to turn off <a href="../hardware/">hardware acceleration</a>.</td>
 </tr>
 <tr>
 <td><code>EFFICIENT_CODECS</code></td>
 <td><code>false</code></td>
-<td>Set it to <code>true</code> to convert to <a href="../../6-streaming/#hevc-and-av1">HEVC and AV1</a> where possible.</td>
+<td>Set to <code>true</code> to transcode to <a href="../../6-streaming/#hevc-and-av1">HEVC and AV1</a> where possible.</td>
 </tr>
 <tr>
 <td><code>TRUSTED_PROXIES</code></td>
 <td>private addresses</td>
-<td>Reverse proxies whose headers are believed, see <a href="../configure-server/#reverse-proxy">Reverse Proxy</a>.</td>
+<td>Trusted reverse proxies. See <a href="../configure-server/#reverse-proxy">Reverse Proxy</a>.</td>
 </tr>
 </tbody>
 </table>
@@ -1893,8 +1923,8 @@ YAML file take precedence over environment variables. For qBittorrent and OIDC c
 <a href="../../4-connecting-qbittorrent/">Connecting qBittorrent</a> and <a href="../../5-oidc-authentication/">OIDC Authentication</a>.</p>
 </details>
 <h3 id="run-on-windows">Run on Windows</h3>
-<p>Newer versions of Windows 10 include <code>curl</code> and <code>tar</code>, if you're running an older version of Windows, follow the
-"Manual Download" section. Otherwise, see the "Command Prompt Download" section.</p>
+<p>Newer versions of Windows 10 include <code>curl</code> and <code>tar</code>. If you have an older version, follow "Manual Download". Otherwise,
+follow "Command Prompt Download".</p>
 <details class="info">
 <summary>Manual Download</summary>
 <ol>
@@ -1903,7 +1933,7 @@ YAML file take precedence over environment variables. For qBittorrent and OIDC c
 <li>Open the <code>anystream-server-1.0.0-SNAPSHOT/bin</code> folder</li>
 <li>Double click on <code>anystream.bat</code></li>
 </ol>
-<p>You will see a Command Prompt window appear, displaying log messages from AnyStream.</p>
+<p>A Command Prompt window opens and shows log messages from AnyStream.</p>
 </details>
 <details class="info">
 <summary>Command Prompt Download</summary>
@@ -1913,7 +1943,7 @@ YAML file take precedence over environment variables. For qBittorrent and OIDC c
 <a id="__codelineno-9-4" name="__codelineno-9-4" href="#__codelineno-9-4"></a>&gt;<span class="w"> </span><span class="nb">set</span><span class="w"> </span><span class="nv">PORT</span><span class="o">=</span><span class="m">8888</span>
 <a id="__codelineno-9-5" name="__codelineno-9-5" href="#__codelineno-9-5"></a>&gt;<span class="w"> </span>anystream
 </code></pre></div>
-<p>AnyStream will be running and printing log messages until you close the window or press <code>ctrl + c</code>.</p>
+<p>AnyStream runs and prints log messages until you close the window or press <code>ctrl + c</code>.</p>
 </details>
 <h3 id="run-on-linux-or-macos">Run on Linux or macOS</h3>
 <details class="info">
@@ -1925,8 +1955,8 @@ YAML file take precedence over environment variables. For qBittorrent and OIDC c
 </code></pre></div>
 </details>
 <h2 id="configure-server">Configure Server</h2>
-<p>Now your server is running and ready to be used!
-See <a href="../configure-server/">Installation &gt; Configure Server</a> for what to do next.</p>
+<p>Your server is now running and ready to use.
+See <a href="../configure-server/">Installation &gt; Configure Server</a> for the next steps.</p>
 
 
 

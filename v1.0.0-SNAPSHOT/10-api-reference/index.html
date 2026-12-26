@@ -365,7 +365,7 @@
   <span class="md-ellipsis">
     
   
-    Graphics Hardware
+    Hardware Acceleration
   
 
     
@@ -1440,6 +1440,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../development/music-details/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Music details
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -1686,16 +1714,16 @@
 
 
 <h1 id="api-reference">API Reference</h1>
-<p>These are the requests that the server answers. Its own apps use the same ones.</p>
+<p>This page lists all requests the server supports. The AnyStream apps use the same API.</p>
 <ul>
-<li>Programs sign in with an <a href="../8-api-and-webhooks/#api-keys">API key</a>.</li>
-<li>Requests and answers are JSON, unless the tables name another type.</li>
-<li>Your server describes its own version of the API at <code>/api/openapi.json</code>, in the OpenAPI 3.1 format. It has the fields of
-  all models, the permissions that are needed and whether API keys can be used. Most tools for APIs can open it.</li>
+<li>Sign in with an <a href="../8-api-and-webhooks/#api-keys">API key</a>.</li>
+<li>Requests and responses use JSON, unless the tables list another type.</li>
+<li>Your server describes its own version of the API at <code>/api/openapi.json</code> in the OpenAPI 3.1 format. This includes the fields of
+  all models, the required permissions, and whether API keys can be used. Most API tools can open it.</li>
 </ul>
 <div class="admonition note">
 <p class="admonition-title">Note</p>
-<p>The API can change with a new version of the server.</p>
+<p>The API can change between server versions.</p>
 </div>
 <h2 id="server">Server</h2>
 <table>
@@ -1708,11 +1736,11 @@
 <tbody>
 <tr>
 <td><code>GET /api/health</code></td>
-<td>Whether the server and its database work, with the status 200 or 503.<br>Answer: <code>text/plain</code></td>
+<td>Check that the server and its database work. Returns 200 or 503.<br>Response: <code>text/plain</code></td>
 </tr>
 <tr>
 <td><code>GET /api/openapi.json</code></td>
-<td>This description of the API.<br>Answer: <code>application/json</code></td>
+<td>This description of the API.<br>Response: <code>application/json</code></td>
 </tr>
 </tbody>
 </table>
@@ -1727,27 +1755,27 @@
 <tbody>
 <tr>
 <td><code>GET /api/home</code></td>
-<td>Everything on the home screen.<br>Answer: <code>HomeResponse</code></td>
+<td>Everything on the home screen.<br>Response: <code>HomeResponse</code></td>
 </tr>
 <tr>
 <td><code>GET /api/home/watching</code></td>
-<td>What the user currently watches.<br>Answer: <code>CurrentlyWatching</code></td>
+<td>What the user is currently watching.<br>Response: <code>CurrentlyWatching</code></td>
 </tr>
 <tr>
 <td><code>GET /api/home/popular</code></td>
-<td>Popular titles, always empty for now.<br>Answer: <code>Popular</code></td>
+<td>Popular titles, always empty for now.<br>Response: <code>Popular</code></td>
 </tr>
 <tr>
 <td><code>GET /api/home/random</code></td>
-<td>A random title that the user hasn't watched, or that fits to the filters.<br>Answer: <code>RandomTitle</code><br>Parameters:<br><code>libraryId</code> (string): Of this library, otherwise of all movies and shows<br>The fields of <code>LibraryQuery</code></td>
+<td>A random title that the user hasn't watched, or that matches the filters.<br>Response: <code>RandomTitle</code><br>Parameters:<br><code>libraryId</code> (string): Limit to this library, all movies and shows by default<br>The fields of <code>LibraryQuery</code></td>
 </tr>
 <tr>
 <td><code>GET /api/home/layout</code></td>
-<td>The rows of the home screen in their order.<br>Answer: <code>HomeLayout</code></td>
+<td>The rows of the home screen, in order.<br>Response: <code>HomeLayout</code></td>
 </tr>
 <tr>
 <td><code>PUT /api/home/layout</code></td>
-<td>Change the order of the rows and which are shown.<br>Send: <code>HomeLayout</code><br>Answer: <code>HomeLayout</code></td>
+<td>Reorder, show, or hide rows.<br>Send: <code>HomeLayout</code><br>Response: <code>HomeLayout</code></td>
 </tr>
 <tr>
 <td><code>PUT /api/home/rows/{rowId}</code></td>
@@ -1770,55 +1798,55 @@
 <tbody>
 <tr>
 <td><code>GET /api/library</code></td>
-<td>The libraries that the user can see.<br>Answer: <code>List&lt;Library&gt;</code></td>
+<td>The libraries that the user can see.<br>Response: <code>List&lt;Library&gt;</code></td>
 </tr>
 <tr>
 <td><code>GET /api/library/{libraryId}</code></td>
-<td>The titles of a movie or TV library.<br>Answer: <code>MoviesResponse</code> or <code>TvShowsResponse</code><br>Parameters:<br><code>includeLinks</code> (boolean): Also their files<br><code>limit</code> (integer): The most to return, 0 for all<br><code>offset</code> (integer): How many to skip<br>The fields of <code>LibraryQuery</code></td>
+<td>The titles of a movie or TV library.<br>Response: <code>MoviesResponse</code> or <code>TvShowsResponse</code><br>Parameters:<br><code>includeLinks</code> (boolean): Include their files<br><code>limit</code> (integer): Maximum number to return, 0 for all<br><code>offset</code> (integer): Number to skip<br>The fields of <code>LibraryQuery</code></td>
 </tr>
 <tr>
 <td><code>GET /api/library/{libraryId}/filters</code></td>
-<td>What the titles of the library can be filtered by.<br>Answer: <code>LibraryFilters</code></td>
+<td>The filters available for the library.<br>Response: <code>LibraryFilters</code></td>
 </tr>
 <tr>
 <td><code>GET /api/library/{libraryId}/letters</code></td>
-<td>Where each letter starts among the titles that the same filters list.<br>Answer: <code>Map&lt;Int&gt;</code><br>Parameters:<br>The fields of <code>LibraryQuery</code></td>
+<td>The position of each letter in the filtered list of titles.<br>Response: <code>Map&lt;Int&gt;</code><br>Parameters:<br>The fields of <code>LibraryQuery</code></td>
 </tr>
 <tr>
 <td><code>PUT /api/library/{libraryId}</code></td>
-<td>Add a folder to the library and scan it.<br>Send: <code>AddLibraryFolderRequest</code><br>Answer: <code>CommandAcceptance</code></td>
+<td>Add a folder to the library and scan it.<br>Send: <code>AddLibraryFolderRequest</code><br>Response: <code>CommandAcceptance</code></td>
 </tr>
 <tr>
 <td><code>GET /api/library/{libraryId}/scan</code></td>
-<td>Scan all folders of the library.<br>Answer: <code>List&lt;CommandAcceptance&gt;</code></td>
+<td>Scan all folders of the library.<br>Response: <code>List&lt;CommandAcceptance&gt;</code></td>
 </tr>
 <tr>
 <td><code>GET /api/library/{libraryId}/directories</code></td>
-<td>The folders of the library.<br>Answer: <code>List&lt;Directory&gt;</code></td>
+<td>The folders of the library.<br>Response: <code>List&lt;Directory&gt;</code></td>
 </tr>
 <tr>
 <td><code>GET /api/library/directory/{directoryId}/scan</code></td>
-<td>Scan one folder.<br>Answer: <code>CommandAcceptance</code></td>
+<td>Scan one folder.<br>Response: <code>CommandAcceptance</code></td>
 </tr>
 <tr>
 <td><code>DELETE /api/library/directory/{directoryId}</code></td>
-<td>Remove a folder from its library, the files stay on the disk.<br>Answer: <code>CommandAcceptance</code></td>
+<td>Remove a folder from its library. The files stay on the disk.<br>Response: <code>CommandAcceptance</code></td>
 </tr>
 <tr>
 <td><code>GET /api/library/{libraryId}/missing</code></td>
-<td>Files that are gone from the disk.<br>Answer: <code>MissingFilesResponse</code></td>
+<td>Files that are missing from the disk.<br>Response: <code>MissingFilesResponse</code></td>
 </tr>
 <tr>
 <td><code>DELETE /api/library/{libraryId}/missing</code></td>
-<td>Forget the files that are gone from the disk.<br>Answer: <code>RemoveMissingFilesResponse</code></td>
+<td>Remove missing files from the library.<br>Response: <code>RemoveMissingFilesResponse</code></td>
 </tr>
 <tr>
 <td><code>GET /api/library/{libraryId}/nfo</code></td>
-<td>Whether NFO files are written for the library.<br>Answer: <code>LibraryNfoOptions</code></td>
+<td>Whether NFO files are written for the library.<br>Response: <code>LibraryNfoOptions</code></td>
 </tr>
 <tr>
 <td><code>PUT /api/library/{libraryId}/nfo</code></td>
-<td>Change whether NFO files are written.<br>Send: <code>LibraryNfoOptions</code></td>
+<td>Turn writing NFO files on or off.<br>Send: <code>LibraryNfoOptions</code></td>
 </tr>
 </tbody>
 </table>
@@ -1833,11 +1861,11 @@
 <tbody>
 <tr>
 <td><code>GET /api/search</code></td>
-<td>Search titles, people and music.<br>Answer: <code>SearchResponse</code><br>Parameters:<br><code>query</code> (string): What to search for<br><code>limit</code> (integer): The most of each kind, 3 by default and up to 50</td>
+<td>Search titles, people and music.<br>Response: <code>SearchResponse</code><br>Parameters:<br><code>query</code> (string): What to search for<br><code>limit</code> (integer): Maximum number of each kind, 3 by default and up to 50</td>
 </tr>
 <tr>
 <td><code>GET /api/media/{metadataId}</code></td>
-<td>A movie, show, season or episode.<br>Answer: <code>MediaLookupResponse</code><br>Parameters:<br><code>includeLinks</code> (boolean): Also the files, true by default<br><code>includePlaybackStates</code> (boolean): Also where the user stopped, true by default</td>
+<td>A movie, show, season or episode.<br>Response: <code>MediaLookupResponse</code><br>Parameters:<br><code>includeLinks</code> (boolean): Include the files, true by default<br><code>includePlaybackStates</code> (boolean): Include the playback position, true by default</td>
 </tr>
 <tr>
 <td><code>PUT /api/media/{metadataId}/watched</code></td>
@@ -1845,23 +1873,27 @@
 </tr>
 <tr>
 <td><code>DELETE /api/media/{metadataId}/watched</code></td>
-<td>Mark a title as not watched.</td>
+<td>Mark a title as unwatched.</td>
 </tr>
 <tr>
 <td><code>DELETE /api/media/{metadataId}/progress</code></td>
-<td>Remove a title from what the user currently watches.</td>
+<td>Remove a title from Continue watching.</td>
 </tr>
 <tr>
 <td><code>PUT /api/media/{metadataId}/rating</code></td>
-<td>Rate a title, null removes the rating.<br>Send: <code>PersonalRating</code></td>
+<td>Rate a title, or remove the rating with null.<br>Send: <code>PersonalRating</code></td>
 </tr>
 <tr>
 <td><code>POST /api/media/bulk</code></td>
-<td>Change up to 500 titles at once.<br>Send: <code>BulkActionBody</code><br>Answer: <code>BulkActionResponse</code></td>
+<td>Change up to 500 titles at once.<br>Send: <code>BulkActionBody</code><br>Response: <code>BulkActionResponse</code></td>
 </tr>
 <tr>
 <td><code>GET /api/media/{metadataId}/theme</code></td>
-<td>The theme music of a title.<br>Answer: <code>audio/*</code></td>
+<td>The theme music of a title.<br>Response: <code>audio/*</code></td>
+</tr>
+<tr>
+<td><code>GET /api/watchlist</code></td>
+<td>What the user wants to watch, last added first.<br>Response: <code>WatchlistResponse</code></td>
 </tr>
 <tr>
 <td><code>PUT /api/watchlist/{metadataId}</code></td>
@@ -1873,23 +1905,23 @@
 </tr>
 <tr>
 <td><code>GET /api/people/{personId}</code></td>
-<td>A person and the titles they took part in.<br>Answer: <code>PersonResponse</code></td>
+<td>A person and the titles they worked on.<br>Response: <code>PersonResponse</code></td>
 </tr>
 <tr>
 <td><code>GET /api/image/{imageKey}/{imageType}.jpg</code></td>
-<td>A picture of a title, of a person with the type <code>people</code>, or of the author of a book with the type <code>authors</code>.<br>Answer: <code>image/*</code><br>Parameters:<br><code>width</code> (integer): The width that is needed, for a smaller file<br><code>image</code> (string): The hash of the picture, which may be kept forever then</td>
+<td>An image of a title, a person (type <code>people</code>), or a book author (type <code>authors</code>).<br>Response: <code>image/*</code><br>Parameters:<br><code>width</code> (integer): The width you need, for a smaller file<br><code>image</code> (string): The hash of the image. The response can then be cached forever.</td>
 </tr>
 <tr>
 <td><code>GET /api/image/previews/{mediaLinkId}</code></td>
-<td>The small pictures for seeking in a file, in the BIF format.<br>Answer: <code>application/octet-stream</code></td>
+<td>The preview thumbnails of a file, in the BIF format.<br>Response: <code>application/octet-stream</code></td>
 </tr>
 <tr>
 <td><code>GET /api/image/previews/{mediaLinkId}/{position}.jpg</code></td>
-<td>One of the small pictures for seeking, at a position in milliseconds.<br>Answer: <code>image/jpeg</code></td>
+<td>The preview thumbnail at a position in milliseconds.<br>Response: <code>image/jpeg</code></td>
 </tr>
 <tr>
 <td><code>GET /api/medialink/{mediaLinkId}/scenes</code></td>
-<td>The chapters of a file with pictures, empty without pictures for seeking.<br>Answer: <code>List&lt;Scene&gt;</code></td>
+<td>The chapters of a file with images, empty without preview thumbnails.<br>Response: <code>List&lt;Scene&gt;</code></td>
 </tr>
 <tr>
 <td><code>PUT /api/media/{metadataId}/previous/watched</code></td>
@@ -1897,11 +1929,11 @@
 </tr>
 <tr>
 <td><code>PUT /api/media/{metadataId}/progress</code></td>
-<td>Undo removing a title from what is being watched.</td>
+<td>Undo removing a title from Continue watching.</td>
 </tr>
 <tr>
 <td><code>GET /api/media/{metadataId}/shuffle</code></td>
-<td>Episodes of a show or season in a random order.<br>Answer: <code>List&lt;PlaylistItem&gt;</code><br>Parameters:<br><code>seed</code> (integer): The same number gives the same order</td>
+<td>Episodes of a show or season in a random order.<br>Response: <code>List&lt;PlaylistItem&gt;</code><br>Parameters:<br><code>seed</code> (integer): The same seed gives the same order</td>
 </tr>
 </tbody>
 </table>
@@ -1916,11 +1948,11 @@
 <tbody>
 <tr>
 <td><code>GET /api/new-episodes</code></td>
-<td>New episodes of the shows that the user follows.<br>Answer: <code>NewEpisodesResponse</code></td>
+<td>New episodes of shows the user follows.<br>Response: <code>NewEpisodesResponse</code></td>
 </tr>
 <tr>
 <td><code>GET /api/new-episodes/count</code></td>
-<td>How many of them the user hasn't seen in the list.<br>Answer: <code>NewEpisodesCount</code></td>
+<td>How many new episodes the user hasn't seen in the list.<br>Response: <code>NewEpisodesCount</code></td>
 </tr>
 <tr>
 <td><code>PUT /api/new-episodes/seen</code></td>
@@ -1928,7 +1960,7 @@
 </tr>
 <tr>
 <td><code>PUT /api/new-episodes/settings</code></td>
-<td>Change whether watched shows are followed.<br>Send: <code>NewEpisodesSettings</code></td>
+<td>Turn automatically following watched shows on or off.<br>Send: <code>NewEpisodesSettings</code></td>
 </tr>
 <tr>
 <td><code>PUT /api/new-episodes/shows/{showId}</code></td>
@@ -1940,23 +1972,23 @@
 </tr>
 <tr>
 <td><code>GET /api/new-episodes/upcoming</code></td>
-<td>Episodes that air soon.<br>Answer: <code>UpcomingEpisodesResponse</code><br>Parameters:<br><code>days</code> (integer): How many days ahead</td>
+<td>Episodes that air soon.<br>Response: <code>UpcomingEpisodesResponse</code><br>Parameters:<br><code>days</code> (integer): Number of days ahead</td>
 </tr>
 <tr>
 <td><code>GET /api/new-episodes/calendar</code></td>
-<td>The address of the user's calendar, if there is one.<br>Answer: <code>CalendarFeedResponse</code></td>
+<td>The address of the user's calendar, if it exists.<br>Response: <code>CalendarFeedResponse</code></td>
 </tr>
 <tr>
 <td><code>POST /api/new-episodes/calendar</code></td>
-<td>Create a new address for the calendar, the old one stops working.<br>Answer: <code>CalendarFeedResponse</code></td>
+<td>Create a new calendar address. The old one stops working.<br>Response: <code>CalendarFeedResponse</code></td>
 </tr>
 <tr>
 <td><code>DELETE /api/new-episodes/calendar</code></td>
-<td>Turn off the address of the calendar.</td>
+<td>Turn off the calendar address.</td>
 </tr>
 <tr>
 <td><code>GET /api/calendar/{token}.ics</code></td>
-<td>The calendar of upcoming episodes, the token in the address is the login.<br>Answer: <code>text/calendar</code></td>
+<td>The calendar of upcoming episodes. The token in the address grants access.<br>Response: <code>text/calendar</code></td>
 </tr>
 </tbody>
 </table>
@@ -1971,15 +2003,15 @@
 <tbody>
 <tr>
 <td><code>GET /api/collections</code></td>
-<td>All collections.<br>Answer: <code>List&lt;MediaCollection&gt;</code><br>Parameters:<br><code>type</code> (string): Only of this CollectionType<br><code>libraryId</code> (string): Only with titles of this library</td>
+<td>All collections.<br>Response: <code>List&lt;MediaCollection&gt;</code><br>Parameters:<br><code>type</code> (string): Limit to this CollectionType<br><code>libraryId</code> (string): Limit to collections with titles in this library</td>
 </tr>
 <tr>
 <td><code>GET /api/collections/{collectionId}</code></td>
-<td>A collection with its titles.<br>Answer: <code>CollectionResponse</code><br>Parameters:<br><code>limit</code> (integer): The most to return, 0 for all<br><code>offset</code> (integer): How many to skip</td>
+<td>A collection with its titles.<br>Response: <code>CollectionResponse</code><br>Parameters:<br><code>limit</code> (integer): Maximum number to return, 0 for all<br><code>offset</code> (integer): Number to skip</td>
 </tr>
 <tr>
 <td><code>POST /api/collections</code></td>
-<td>Create a collection.<br>Send: <code>CollectionBody</code><br>Answer: <code>MediaCollection</code></td>
+<td>Create a collection.<br>Send: <code>CollectionBody</code><br>Response: <code>MediaCollection</code></td>
 </tr>
 <tr>
 <td><code>PUT /api/collections/{collectionId}</code></td>
@@ -1987,7 +2019,7 @@
 </tr>
 <tr>
 <td><code>DELETE /api/collections/{collectionId}</code></td>
-<td>Delete a collection, its titles stay.</td>
+<td>Delete a collection. Its titles stay in the library.</td>
 </tr>
 <tr>
 <td><code>PUT /api/collections/{collectionId}/items/{metadataId}</code></td>
@@ -2003,15 +2035,15 @@
 </tr>
 <tr>
 <td><code>GET /api/playlists</code></td>
-<td>The playlists of the user.<br>Answer: <code>List&lt;Playlist&gt;</code></td>
+<td>The playlists of the user.<br>Response: <code>List&lt;Playlist&gt;</code></td>
 </tr>
 <tr>
 <td><code>POST /api/playlists</code></td>
-<td>Create a playlist.<br>Send: <code>PlaylistBody</code><br>Answer: <code>Playlist</code></td>
+<td>Create a playlist.<br>Send: <code>PlaylistBody</code><br>Response: <code>Playlist</code></td>
 </tr>
 <tr>
 <td><code>GET /api/playlists/{playlistId}</code></td>
-<td>A playlist with its items.<br>Answer: <code>PlaylistResponse</code></td>
+<td>A playlist with its items.<br>Response: <code>PlaylistResponse</code></td>
 </tr>
 <tr>
 <td><code>PUT /api/playlists/{playlistId}</code></td>
@@ -2023,7 +2055,7 @@
 </tr>
 <tr>
 <td><code>PUT /api/playlists/{playlistId}/items/{metadataId}</code></td>
-<td>Add a movie, or all episodes of a show or season.<br>Answer: <code>AddToPlaylistResponse</code></td>
+<td>Add a movie, or all episodes of a show or season.<br>Response: <code>AddToPlaylistResponse</code></td>
 </tr>
 <tr>
 <td><code>DELETE /api/playlists/{playlistId}/items/{metadataId}</code></td>
@@ -2035,7 +2067,7 @@
 </tr>
 <tr>
 <td><code>GET /api/playlists/{playlistId}/people</code></td>
-<td>Who a playlist is shared with.<br>Answer: <code>PlaylistPeople</code></td>
+<td>Who a playlist is shared with.<br>Response: <code>PlaylistPeople</code></td>
 </tr>
 <tr>
 <td><code>POST /api/playlists/{playlistId}/people</code></td>
@@ -2043,11 +2075,11 @@
 </tr>
 <tr>
 <td><code>PUT /api/playlists/{playlistId}/people/{userId}</code></td>
-<td>Share a playlist within the household, or change what somebody can do.<br>Send: <code>PlaylistRightBody</code></td>
+<td>Share a playlist within the household, or change someone's access.<br>Send: <code>PlaylistRightBody</code></td>
 </tr>
 <tr>
 <td><code>DELETE /api/playlists/{playlistId}/people/{userId}</code></td>
-<td>Stop sharing a playlist with somebody, or leave it.</td>
+<td>Stop sharing a playlist with someone, or leave it.</td>
 </tr>
 </tbody>
 </table>
@@ -2062,15 +2094,15 @@
 <tbody>
 <tr>
 <td><code>GET /api/music/playlists</code></td>
-<td>The music playlists of the user.<br>Answer: <code>List&lt;Playlist&gt;</code></td>
+<td>The music playlists of the user.<br>Response: <code>List&lt;Playlist&gt;</code></td>
 </tr>
 <tr>
 <td><code>POST /api/music/playlists</code></td>
-<td>Create a music playlist.<br>Send: <code>PlaylistBody</code><br>Answer: <code>Playlist</code></td>
+<td>Create a music playlist.<br>Send: <code>PlaylistBody</code><br>Response: <code>Playlist</code></td>
 </tr>
 <tr>
 <td><code>GET /api/music/playlists/{playlistId}</code></td>
-<td>A music playlist with its items.<br>Answer: <code>MusicPlaylistResponse</code></td>
+<td>A music playlist with its items.<br>Response: <code>MusicPlaylistResponse</code></td>
 </tr>
 <tr>
 <td><code>PUT /api/music/playlists/{playlistId}</code></td>
@@ -2082,7 +2114,7 @@
 </tr>
 <tr>
 <td><code>PUT /api/music/playlists/{playlistId}/items/{metadataId}</code></td>
-<td>Add a track, or all tracks of an album.<br>Answer: <code>AddToPlaylistResponse</code></td>
+<td>Add a track, or all tracks of an album.<br>Response: <code>AddToPlaylistResponse</code></td>
 </tr>
 <tr>
 <td><code>DELETE /api/music/playlists/{playlistId}/items/{metadataId}</code></td>
@@ -2094,43 +2126,43 @@
 </tr>
 <tr>
 <td><code>GET /api/music/library/{libraryId}/albums</code></td>
-<td>The albums of a library.<br>Answer: <code>MusicAlbumsResponse</code><br>Parameters:<br><code>limit</code> (integer): The most to return, 0 for all<br><code>offset</code> (integer): How many to skip<br>The fields of <code>LibraryQuery</code></td>
+<td>The albums of a library.<br>Response: <code>MusicAlbumsResponse</code><br>Parameters:<br><code>limit</code> (integer): Maximum number to return, 0 for all<br><code>offset</code> (integer): Number to skip<br>The fields of <code>LibraryQuery</code></td>
 </tr>
 <tr>
 <td><code>GET /api/music/library/{libraryId}/artists</code></td>
-<td>The artists of a library.<br>Answer: <code>MusicArtistsResponse</code><br>Parameters:<br><code>descending</code> (boolean): From Z to A<br><code>limit</code> (integer): The most to return, 0 for all<br><code>offset</code> (integer): How many to skip</td>
+<td>The artists of a library.<br>Response: <code>MusicArtistsResponse</code><br>Parameters:<br><code>descending</code> (boolean): Sort from Z to A<br><code>limit</code> (integer): Maximum number to return, 0 for all<br><code>offset</code> (integer): Number to skip</td>
 </tr>
 <tr>
 <td><code>GET /api/music/library/{libraryId}/listens</code></td>
-<td>What the user listens to in a library.<br>Answer: <code>MusicListensResponse</code></td>
+<td>What the user listens to in a library.<br>Response: <code>MusicListensResponse</code></td>
 </tr>
 <tr>
 <td><code>DELETE /api/music/listens</code></td>
-<td>Forget what the user has listened to.</td>
+<td>Clear the user's listening history.</td>
 </tr>
 <tr>
 <td><code>GET /api/music/albums/{albumId}</code></td>
-<td>An album with its tracks.<br>Answer: <code>MusicAlbumResponse</code></td>
+<td>An album with its tracks.<br>Response: <code>MusicAlbumResponse</code></td>
 </tr>
 <tr>
 <td><code>GET /api/music/artists/{artistId}</code></td>
-<td>An artist with their albums.<br>Answer: <code>MusicArtistResponse</code></td>
+<td>An artist with their albums.<br>Response: <code>MusicArtistResponse</code></td>
 </tr>
 <tr>
 <td><code>GET /api/music/tracks/{mediaLinkId}/lyrics</code></td>
-<td>The lyrics of a track.<br>Answer: <code>Lyrics</code></td>
+<td>The lyrics of a track.<br>Response: <code>Lyrics</code></td>
 </tr>
 <tr>
 <td><code>GET /api/music/mix</code></td>
-<td>Tracks that fit to a track, album or artist.<br>Answer: <code>MusicMixResponse</code><br>Parameters:<br><code>from</code> (string): The ID of the track, album or artist</td>
+<td>A mix based on a track, album, or artist.<br>Response: <code>MusicMixResponse</code><br>Parameters:<br><code>from</code> (string): The ID of the track, album, or artist</td>
 </tr>
 <tr>
 <td><code>GET /api/music/preferences</code></td>
-<td>How music is played for the user.<br>Answer: <code>MusicPreferences</code></td>
+<td>The user's music playback settings.<br>Response: <code>MusicPreferences</code></td>
 </tr>
 <tr>
 <td><code>PUT /api/music/preferences</code></td>
-<td>Change how music is played.<br>Send: <code>MusicPreferences</code><br>Answer: <code>MusicPreferences</code></td>
+<td>Change the user's music playback settings.<br>Send: <code>MusicPreferences</code><br>Response: <code>MusicPreferences</code></td>
 </tr>
 </tbody>
 </table>
@@ -2145,59 +2177,59 @@
 <tbody>
 <tr>
 <td><code>GET /api/books/library/{libraryId}</code></td>
-<td>The books of a library.<br>Answer: <code>BooksResponse</code><br>Parameters:<br><code>series</code> (string): Only of this series<br><code>limit</code> (integer): The most to return, 0 for all<br><code>offset</code> (integer): How many to skip<br>The fields of <code>LibraryQuery</code></td>
+<td>The books of a library.<br>Response: <code>BooksResponse</code><br>Parameters:<br><code>series</code> (string): Limit to this series<br><code>limit</code> (integer): Maximum number to return, 0 for all<br><code>offset</code> (integer): Number to skip<br>The fields of <code>LibraryQuery</code></td>
 </tr>
 <tr>
 <td><code>GET /api/books/library/{libraryId}/series</code></td>
-<td>The series of a library.<br>Answer: <code>BookSeriesResponse</code><br>Parameters:<br><code>descending</code> (boolean): From Z to A<br><code>limit</code> (integer): The most to return, 0 for all<br><code>offset</code> (integer): How many to skip</td>
+<td>The series of a library.<br>Response: <code>BookSeriesResponse</code><br>Parameters:<br><code>descending</code> (boolean): Sort from Z to A<br><code>limit</code> (integer): Maximum number to return, 0 for all<br><code>offset</code> (integer): Number to skip</td>
 </tr>
 <tr>
 <td><code>GET /api/books/{bookId}</code></td>
-<td>A book with its files.<br>Answer: <code>BookResponse</code></td>
+<td>A book with its files.<br>Response: <code>BookResponse</code></td>
 </tr>
 <tr>
 <td><code>POST /api/books/{bookId}/open</code></td>
-<td>Open a book, the answer has the addresses of its content.<br>Send: <code>OpenBookBody</code><br>Answer: <code>OpenBookResponse</code></td>
+<td>Open a book. The response contains the addresses of its content.<br>Send: <code>OpenBookBody</code><br>Response: <code>OpenBookResponse</code></td>
 </tr>
 <tr>
 <td><code>PUT /api/books/{bookId}/progress</code></td>
-<td>Save where the user stopped reading.<br>Send: <code>SaveReadingProgress</code><br>Answer: <code>ReadingProgress</code></td>
+<td>Save where the user stopped reading.<br>Send: <code>SaveReadingProgress</code><br>Response: <code>ReadingProgress</code></td>
 </tr>
 <tr>
 <td><code>PUT /api/books/{bookId}/finished</code></td>
-<td>Mark a book as read or not read.<br>Send: <code>MarkBookFinished</code></td>
+<td>Mark a book as read or unread.<br>Send: <code>MarkBookFinished</code></td>
 </tr>
 <tr>
 <td><code>GET /api/audiobooks/library/{libraryId}</code></td>
-<td>The audiobooks of a library.<br>Answer: <code>AudiobooksResponse</code></td>
+<td>The audiobooks of a library.<br>Response: <code>AudiobooksResponse</code></td>
 </tr>
 <tr>
 <td><code>GET /api/audiobooks/{bookId}</code></td>
-<td>An audiobook with its parts and chapters.<br>Answer: <code>AudiobookResponse</code></td>
+<td>An audiobook with its parts and chapters.<br>Response: <code>AudiobookResponse</code></td>
 </tr>
 <tr>
 <td><code>PUT /api/audiobooks/{bookId}/state</code></td>
-<td>Change the speed, or mark an audiobook as finished.<br>Send: <code>AudiobookStateBody</code><br>Answer: <code>AudiobookResponse</code></td>
+<td>Change the speed, or mark an audiobook as finished.<br>Send: <code>AudiobookStateBody</code><br>Response: <code>AudiobookResponse</code></td>
 </tr>
 <tr>
 <td><code>GET /api/podcasts</code></td>
-<td>The podcasts of the user and what is next.<br>Answer: <code>PodcastsResponse</code></td>
+<td>The user's podcasts and the next episodes.<br>Response: <code>PodcastsResponse</code></td>
 </tr>
 <tr>
 <td><code>POST /api/podcasts</code></td>
-<td>Subscribe to a podcast by the address of its feed.<br>Send: <code>SubscribeToPodcastBody</code><br>Answer: <code>SubscribeToPodcastResponse</code></td>
+<td>Subscribe to a podcast by the address of its feed.<br>Send: <code>SubscribeToPodcastBody</code><br>Response: <code>SubscribeToPodcastResponse</code></td>
 </tr>
 <tr>
 <td><code>GET /api/podcasts/opml</code></td>
-<td>The podcasts of the user as OPML.<br>Answer: <code>text/xml</code></td>
+<td>The podcasts of the user as OPML.<br>Response: <code>text/xml</code></td>
 </tr>
 <tr>
 <td><code>POST /api/podcasts/opml</code></td>
-<td>Subscribe to the podcasts of an OPML file.<br>Send: <code>text/xml</code><br>Answer: <code>ImportPodcastsResponse</code></td>
+<td>Subscribe to the podcasts of an OPML file.<br>Send: <code>text/xml</code><br>Response: <code>ImportPodcastsResponse</code></td>
 </tr>
 <tr>
 <td><code>GET /api/podcasts/{podcastId}</code></td>
-<td>A podcast with its episodes.<br>Answer: <code>PodcastResponse</code></td>
+<td>A podcast with its episodes.<br>Response: <code>PodcastResponse</code></td>
 </tr>
 <tr>
 <td><code>DELETE /api/podcasts/{podcastId}</code></td>
@@ -2216,11 +2248,11 @@
 <tbody>
 <tr>
 <td><code>GET /api/stream</code></td>
-<td>What is played on the server now.<br>Answer: <code>PlaybackSessions</code></td>
+<td>What is now playing on the server.<br>Response: <code>PlaybackSessions</code></td>
 </tr>
 <tr>
 <td><code>GET /api/stream/{mediaLinkId}/state</code></td>
-<td>Where the user stopped in a file.<br>Answer: <code>PlaybackState</code></td>
+<td>Where the user stopped in a file.<br>Response: <code>PlaybackState</code></td>
 </tr>
 <tr>
 <td><code>PUT /api/stream/{mediaLinkId}/tracks</code></td>
@@ -2228,47 +2260,47 @@
 </tr>
 <tr>
 <td><code>POST /api/stream/progress</code></td>
-<td>Save what was watched without a connection.<br>Send: <code>PlaybackProgressRequest</code></td>
+<td>Save what was watched offline.<br>Send: <code>PlaybackProgressRequest</code></td>
 </tr>
 <tr>
 <td><code>DELETE /api/stream/stop/{id}</code></td>
-<td>Stop a playback.<br>Parameters:<br><code>delete</code> (boolean): Also delete the converted files, true by default</td>
+<td>Stop playback.<br>Parameters:<br><code>delete</code> (boolean): Also delete the transcoded files, true by default</td>
 </tr>
 <tr>
 <td><code>GET /api/track-preferences</code></td>
-<td>The languages that the user prefers.<br>Answer: <code>TrackPreferences</code></td>
+<td>The user's preferred languages.<br>Response: <code>TrackPreferences</code></td>
 </tr>
 <tr>
 <td><code>PUT /api/track-preferences</code></td>
-<td>Change the preferred languages.<br>Send: <code>TrackPreferences</code><br>Answer: <code>TrackPreferences</code></td>
+<td>Change the preferred languages.<br>Send: <code>TrackPreferences</code><br>Response: <code>TrackPreferences</code></td>
 </tr>
 <tr>
 <td><code>GET /api/history</code></td>
-<td>What the user has watched, the latest first.<br>Answer: <code>HistoryResponse</code><br>Parameters:<br><code>cursor</code> (string): The cursor of the last answer, to go on after it</td>
+<td>The user's watch history, latest first.<br>Response: <code>HistoryResponse</code><br>Parameters:<br><code>cursor</code> (string): The cursor from the last response, to load the next page</td>
 </tr>
 <tr>
 <td><code>DELETE /api/history</code></td>
-<td>Delete the whole history of the user.</td>
+<td>Clear the user's watch history.</td>
 </tr>
 <tr>
 <td><code>DELETE /api/history/{entryId}</code></td>
-<td>Delete one entry of the history.</td>
+<td>Delete one entry from the watch history.</td>
 </tr>
 <tr>
 <td><code>GET /api/history/stats</code></td>
-<td>What the user watches and listens to.<br>Answer: <code>PersonalStats</code><br>Parameters:<br><code>zone</code> (string): The time zone of the user, such as Europe/Berlin<br><code>from</code> (string): The first day, such as 2026-01-01<br><code>to</code> (string): The last day</td>
+<td>The user's watch and listening statistics.<br>Response: <code>PersonalStats</code><br>Parameters:<br><code>zone</code> (string): The time zone of the user, such as Europe/Berlin<br><code>from</code> (string): The first day, such as 2026-01-01<br><code>to</code> (string): The last day</td>
 </tr>
 <tr>
 <td><code>GET /api/cinema</code></td>
-<td>Whether trailers are played before movies.<br>Answer: <code>CinemaMode</code></td>
+<td>Whether trailers are played before movies.<br>Response: <code>CinemaMode</code></td>
 </tr>
 <tr>
 <td><code>PUT /api/cinema</code></td>
-<td>Change whether trailers are played before movies.<br>Send: <code>CinemaMode</code><br>Answer: <code>CinemaMode</code></td>
+<td>Turn trailers before movies on or off.<br>Send: <code>CinemaMode</code><br>Response: <code>CinemaMode</code></td>
 </tr>
 <tr>
 <td><code>GET /api/cinema/program/{mediaLinkId}</code></td>
-<td>What is played before a movie.<br>Answer: <code>CinemaProgram</code><br>Parameters:<br><code>startsOver</code> (boolean): Also when the movie would continue</td>
+<td>What is played before a movie.<br>Response: <code>CinemaProgram</code><br>Parameters:<br><code>startsOver</code> (boolean): True when the movie starts over instead of resuming</td>
 </tr>
 </tbody>
 </table>
@@ -2283,19 +2315,19 @@
 <tbody>
 <tr>
 <td><code>POST /api/downloads/check</code></td>
-<td>Whether downloaded files are still allowed and up to date.<br>Send: <code>DownloadChecksRequest</code><br>Answer: <code>List&lt;DownloadCheck&gt;</code></td>
+<td>Whether downloaded files are still allowed and up to date.<br>Send: <code>DownloadChecksRequest</code><br>Response: <code>List&lt;DownloadCheck&gt;</code></td>
 </tr>
 <tr>
 <td><code>GET /api/downloads/shows/{showId}</code></td>
-<td>The next episodes of a show to download.<br>Answer: <code>NextDownloads</code><br>Parameters:<br><code>user</code> (string): The ID of the user<br><code>count</code> (integer): How many episodes</td>
+<td>The next episodes of a show to download.<br>Response: <code>NextDownloads</code><br>Parameters:<br><code>user</code> (string): The ID of the user<br><code>count</code> (integer): How many episodes</td>
 </tr>
 <tr>
 <td><code>POST /api/downloads/{mediaLinkId}</code></td>
-<td>What is needed to download a file, or to have it converted first.<br>Send: <code>DownloadInfoRequest</code><br>Answer: <code>DownloadInfo</code></td>
+<td>Details for downloading a file, or for having it transcoded first.<br>Send: <code>DownloadInfoRequest</code><br>Response: <code>DownloadInfo</code></td>
 </tr>
 <tr>
 <td><code>GET /api/downloads/{mediaLinkId}/file</code></td>
-<td>The file itself.<br>Answer: <code>application/octet-stream</code><br>Parameters:<br><code>version</code> (string): The version of the download info</td>
+<td>The file itself.<br>Response: <code>application/octet-stream</code><br>Parameters:<br><code>version</code> (string): The version from the download info</td>
 </tr>
 <tr>
 <td><code>PUT /api/downloads/{mediaLinkId}/tracks</code></td>
@@ -2303,15 +2335,15 @@
 </tr>
 <tr>
 <td><code>GET /api/downloads/{mediaLinkId}/subtitles/{trackId}</code></td>
-<td>Subtitles of a file, or the status 202 while they are read.<br>Answer: <code>SubtitleCues</code></td>
+<td>Subtitles of a file, or status 202 while they are being extracted.<br>Response: <code>SubtitleCues</code></td>
 </tr>
 <tr>
 <td><code>GET /api/downloads/{mediaLinkId}/orders/{orderId}</code></td>
-<td>How far a conversion for a download is.<br>Answer: <code>DownloadConversion</code></td>
+<td>The progress of transcoding a download.<br>Response: <code>DownloadConversion</code></td>
 </tr>
 <tr>
 <td><code>DELETE /api/downloads/{mediaLinkId}/orders/{orderId}</code></td>
-<td>Cancel or delete a conversion for a download.</td>
+<td>Cancel or delete a transcoded download.</td>
 </tr>
 </tbody>
 </table>
@@ -2326,51 +2358,51 @@
 <tbody>
 <tr>
 <td><code>GET /api/medialink</code></td>
-<td>All files, or those of one folder.<br>Answer: <code>List&lt;MediaLink&gt;</code><br>Parameters:<br><code>parent</code> (string): The ID of the folder</td>
+<td>All files, or those of one folder.<br>Response: <code>List&lt;MediaLink&gt;</code><br>Parameters:<br><code>parent</code> (string): The ID of the folder</td>
 </tr>
 <tr>
 <td><code>GET /api/medialink/libraries</code></td>
-<td>The folders of all libraries.<br>Answer: <code>LibraryFolderList</code></td>
+<td>The folders of all libraries.<br>Response: <code>LibraryFolderList</code></td>
 </tr>
 <tr>
 <td><code>POST /api/medialink/libraries/unmapped</code></td>
-<td>Files in a folder that belong to no title.<br>Send: <code>MediaScanRequest</code><br>Answer: <code>List&lt;String&gt;</code></td>
+<td>Files in a folder that don't belong to a title.<br>Send: <code>MediaScanRequest</code><br>Response: <code>List&lt;String&gt;</code></td>
 </tr>
 <tr>
 <td><code>GET /api/medialink/libraries/list-files</code></td>
-<td>The folders and files on the server.<br>Answer: <code>ListFilesResponse</code><br>Parameters:<br><code>root</code> (string): The folder to list<br><code>showFiles</code> (boolean): Also files, not only folders</td>
+<td>The folders and files on the server.<br>Response: <code>ListFilesResponse</code><br>Parameters:<br><code>root</code> (string): The folder to list<br><code>showFiles</code> (boolean): Include files, not only folders</td>
 </tr>
 <tr>
 <td><code>GET /api/medialink/{mediaLinkId}</code></td>
-<td>A file.<br>Answer: <code>MediaLinkResponse</code><br>Parameters:<br><code>includeMetadata</code> (boolean): Also the title it belongs to</td>
+<td>A file.<br>Response: <code>MediaLinkResponse</code><br>Parameters:<br><code>includeMetadata</code> (boolean): Include the title it belongs to</td>
 </tr>
 <tr>
 <td><code>DELETE /api/medialink/{mediaLinkId}</code></td>
-<td>Remove a file from the library, it stays on the disk.</td>
+<td>Remove a file from the library. It stays on the disk.</td>
 </tr>
 <tr>
 <td><code>PUT /api/medialink/{mediaLinkId}/matches</code></td>
-<td>Choose the title of a file.<br>Send: <code>ItemMatchRequest</code><br>Answer: <code>CommandAcceptance</code></td>
+<td>Choose the title of a file.<br>Send: <code>ItemMatchRequest</code><br>Response: <code>CommandAcceptance</code></td>
 </tr>
 <tr>
 <td><code>POST /api/medialink/{mediaLinkId}/generate-preview</code></td>
-<td>Create the small pictures for seeking.</td>
+<td>Create preview thumbnails.</td>
 </tr>
 <tr>
 <td><code>GET /api/medialink/{mediaLinkId}/generate-preview</code></td>
-<td>The same as with POST, for older apps.</td>
+<td>Same as POST, for older apps.</td>
 </tr>
 <tr>
 <td><code>POST /api/metadata/{metadataId}/refresh</code></td>
-<td>Load the data of a title again.<br>Send: <code>RefreshMetadataRequest</code><br>Answer: <code>CommandAcceptance</code></td>
+<td>Refresh the metadata of a title.<br>Send: <code>RefreshMetadataRequest</code><br>Response: <code>CommandAcceptance</code></td>
 </tr>
 <tr>
 <td><code>POST /api/metadata/{metadataId}/refetch-images</code></td>
-<td>Load the pictures of a title again.<br>Answer: <code>CommandAcceptance</code></td>
+<td>Refresh the artwork of a title.<br>Response: <code>CommandAcceptance</code></td>
 </tr>
 <tr>
 <td><code>GET /api/media/{metadataId}/edit</code></td>
-<td>What can be edited of a title.<br>Answer: <code>MediaEditResponse</code></td>
+<td>The editable metadata of a title.<br>Response: <code>MediaEditResponse</code></td>
 </tr>
 <tr>
 <td><code>PATCH /api/media/{metadataId}/edit</code></td>
@@ -2378,31 +2410,31 @@
 </tr>
 <tr>
 <td><code>GET /api/media/{metadataId}/images</code></td>
-<td>The pictures that can be chosen for a title.<br>Answer: <code>ImageOptionsResponse</code></td>
+<td>The artwork available for a title.<br>Response: <code>ImageOptionsResponse</code></td>
 </tr>
 <tr>
 <td><code>PUT /api/media/{metadataId}/images/{imageType}</code></td>
-<td>Choose a picture.<br>Send: <code>ChooseImageBody</code></td>
+<td>Choose artwork.<br>Send: <code>ChooseImageBody</code></td>
 </tr>
 <tr>
 <td><code>POST /api/media/{metadataId}/images/{imageType}</code></td>
-<td>Upload a picture.<br>Send: <code>image/*</code></td>
+<td>Upload artwork.<br>Send: <code>image/*</code></td>
 </tr>
 <tr>
 <td><code>DELETE /api/media/{metadataId}/images/{imageType}</code></td>
-<td>Use the usual picture again.</td>
+<td>Restore the default artwork.</td>
 </tr>
 <tr>
 <td><code>GET /api/subtitles/{mediaLinkId}</code></td>
-<td>The subtitles that were downloaded for a file.<br>Answer: <code>SubtitleDownloads</code></td>
+<td>The downloaded subtitles of a file.<br>Response: <code>SubtitleDownloads</code></td>
 </tr>
 <tr>
 <td><code>GET /api/subtitles/{mediaLinkId}/search</code></td>
-<td>Search subtitles for a file.<br>Answer: <code>SubtitleSearchResponse</code><br>Parameters:<br><code>language</code> (string): The language, such as en</td>
+<td>Search for subtitles for a file.<br>Response: <code>SubtitleSearchResponse</code><br>Parameters:<br><code>language</code> (string): The language, such as en</td>
 </tr>
 <tr>
 <td><code>POST /api/subtitles/{mediaLinkId}</code></td>
-<td>Download subtitles for a file.<br>Send: <code>SubtitleDownloadRequest</code><br>Answer: <code>SubtitleDownloadResponse</code></td>
+<td>Download subtitles for a file.<br>Send: <code>SubtitleDownloadRequest</code><br>Response: <code>SubtitleDownloadResponse</code></td>
 </tr>
 <tr>
 <td><code>DELETE /api/subtitles/{mediaLinkId}/{id}</code></td>
@@ -2410,51 +2442,51 @@
 </tr>
 <tr>
 <td><code>GET /api/prepared-versions</code></td>
-<td>Versions that are converted in advance.<br>Answer: <code>PreparedVersionsResponse</code><br>Parameters:<br><code>metadataId</code> (string): Only of this title<br><code>state</code> (string): Only in this PreparedVersionState<br><code>offset</code> (integer): How many to skip<br><code>limit</code> (integer): The most to return</td>
+<td>Optimized versions.<br>Response: <code>PreparedVersionsResponse</code><br>Parameters:<br><code>metadataId</code> (string): Limit to this title<br><code>state</code> (string): Limit to this PreparedVersionState<br><code>offset</code> (integer): Number to skip<br><code>limit</code> (integer): Maximum number to return</td>
 </tr>
 <tr>
 <td><code>POST /api/prepared-versions</code></td>
-<td>Convert titles in advance.<br>Send: <code>PrepareVersionsBody</code><br>Answer: <code>PrepareVersionsResponse</code></td>
+<td>Create optimized versions of titles.<br>Send: <code>PrepareVersionsBody</code><br>Response: <code>PrepareVersionsResponse</code></td>
 </tr>
 <tr>
 <td><code>DELETE /api/prepared-versions</code></td>
-<td>Delete all versions in a state.<br>Parameters:<br><code>state</code> (string): The PreparedVersionState</td>
+<td>Delete all optimized versions in a state.<br>Parameters:<br><code>state</code> (string): The PreparedVersionState</td>
 </tr>
 <tr>
 <td><code>DELETE /api/prepared-versions/{id}</code></td>
-<td>Delete a version.</td>
+<td>Delete an optimized version.</td>
 </tr>
 <tr>
 <td><code>POST /api/prepared-versions/{id}/retry</code></td>
-<td>Try to convert a version again.</td>
+<td>Try creating an optimized version again.</td>
 </tr>
 <tr>
 <td><code>GET /api/storage</code></td>
-<td>What takes space, by library and disk.<br>Answer: <code>StorageOverview</code></td>
+<td>Storage use by library and disk.<br>Response: <code>StorageOverview</code></td>
 </tr>
 <tr>
 <td><code>GET /api/storage/titles</code></td>
-<td>The largest titles.<br>Answer: <code>StorageTitles</code><br>Parameters:<br><code>libraryId</code> (string): Only of this library<br><code>unwatchedDays</code> (integer): Only what nobody watched for so long<br><code>offset</code> (integer): How many to skip<br><code>limit</code> (integer): The most to return</td>
+<td>The largest titles.<br>Response: <code>StorageTitles</code><br>Parameters:<br><code>libraryId</code> (string): Limit to this library<br><code>unwatchedDays</code> (integer): Limit to titles that haven't been watched for this many days<br><code>offset</code> (integer): Number to skip<br><code>limit</code> (integer): Maximum number to return</td>
 </tr>
 <tr>
 <td><code>GET /api/storage/versions</code></td>
-<td>Titles with several files.<br>Answer: <code>StorageVersionsResponse</code><br>Parameters:<br><code>libraryId</code> (string): Only of this library<br><code>offset</code> (integer): How many to skip<br><code>limit</code> (integer): The most to return</td>
+<td>Titles with multiple files.<br>Response: <code>StorageVersionsResponse</code><br>Parameters:<br><code>libraryId</code> (string): Limit to this library<br><code>offset</code> (integer): Number to skip<br><code>limit</code> (integer): Maximum number to return</td>
 </tr>
 <tr>
 <td><code>POST /api/storage/files</code></td>
-<td>The videos that belong to titles.<br>Send: <code>StorageFilesBody</code><br>Answer: <code>StorageFilesResponse</code></td>
+<td>The videos of titles.<br>Send: <code>StorageFilesBody</code><br>Response: <code>StorageFilesResponse</code></td>
 </tr>
 <tr>
 <td><code>POST /api/storage/remove</code></td>
-<td>Remove videos from the library. Their files stay on the disk unless <code>deleteFiles</code> is true, which only administrators can do.<br>Send: <code>StorageRemovalBody</code><br>Answer: <code>StorageRemovalResponse</code></td>
+<td>Remove videos from the library. Their files stay on the disk unless <code>deleteFiles</code> is true, which requires an administrator.<br>Send: <code>StorageRemovalBody</code><br>Response: <code>StorageRemovalResponse</code></td>
 </tr>
 <tr>
 <td><code>DELETE /api/storage/downloads</code></td>
-<td>Delete the converted downloads.</td>
+<td>Delete transcoded downloads.</td>
 </tr>
 <tr>
 <td><code>DELETE /api/storage/previews</code></td>
-<td>Delete the pictures for seeking.</td>
+<td>Delete preview thumbnails.</td>
 </tr>
 </tbody>
 </table>
@@ -2469,7 +2501,7 @@
 <tbody>
 <tr>
 <td><code>GET /api/problems</code></td>
-<td>The problems that the user has reported.<br>Answer: <code>ProblemReportsResponse</code><br>Parameters:<br><code>cursor</code> (string): The cursor of the last answer, to go on after it</td>
+<td>The problems that the user has reported.<br>Response: <code>ProblemReportsResponse</code><br>Parameters:<br><code>cursor</code> (string): The cursor from the last response, to load the next page</td>
 </tr>
 <tr>
 <td><code>POST /api/problems</code></td>
@@ -2477,15 +2509,15 @@
 </tr>
 <tr>
 <td><code>GET /api/problems/all</code></td>
-<td>The reports of all users.<br>Answer: <code>ProblemReportsResponse</code><br>Parameters:<br><code>cursor</code> (string): The cursor of the last answer, to go on after it<br><code>closed</code> (boolean): Only closed or only open ones<br><code>type</code> (string): Only of this ProblemType</td>
+<td>The reports of all users.<br>Response: <code>ProblemReportsResponse</code><br>Parameters:<br><code>cursor</code> (string): The cursor from the last response, to load the next page<br><code>closed</code> (boolean): True for closed reports, false for open ones<br><code>type</code> (string): Limit to this ProblemType</td>
 </tr>
 <tr>
 <td><code>GET /api/problems/count</code></td>
-<td>How many reports are open.<br>Answer: <code>ProblemReportsCount</code></td>
+<td>How many reports are open.<br>Response: <code>ProblemReportsCount</code></td>
 </tr>
 <tr>
 <td><code>PUT /api/problems/{reportId}</code></td>
-<td>Answer, close or open a report.<br>Send: <code>ProblemAnswerBody</code></td>
+<td>Answer, close, or reopen a report.<br>Send: <code>ProblemAnswerBody</code></td>
 </tr>
 </tbody>
 </table>
@@ -2500,55 +2532,87 @@
 <tbody>
 <tr>
 <td><code>GET /api/activity/active</code></td>
-<td>What the server works on now.<br>Answer: <code>ActiveActivityView</code></td>
+<td>What the server is working on.<br>Response: <code>ActiveActivityView</code></td>
 </tr>
 <tr>
 <td><code>GET /api/activity/folders</code></td>
-<td>The folders of all libraries with their state.<br>Answer: <code>FolderListView</code></td>
+<td>The folders of all libraries with their state.<br>Response: <code>FolderListView</code></td>
 </tr>
 <tr>
 <td><code>GET /api/activity/operations</code></td>
-<td>Scans and other work, the latest first.<br>Answer: <code>OperationListView</code><br>Parameters:<br><code>state</code> (string): Only in this state<br><code>libraryId</code> (string): Only of this library<br><code>directoryId</code> (string): Only of this folder<br><code>kind</code> (string): Only of this kind<br><code>limit</code> (integer): The most to return, 50 by default<br><code>before</code> (integer): Only work before this ID</td>
+<td>Scans and other jobs, latest first.<br>Response: <code>OperationListView</code><br>Parameters:<br><code>state</code> (string): Limit to this state<br><code>libraryId</code> (string): Limit to this library<br><code>directoryId</code> (string): Limit to this folder<br><code>kind</code> (string): Limit to this kind<br><code>limit</code> (integer): Maximum number to return, 50 by default<br><code>before</code> (integer): Limit to jobs before this ID</td>
 </tr>
 <tr>
 <td><code>GET /api/activity/operations/{rootJobId}</code></td>
-<td>A scan or other work.<br>Answer: <code>OperationDetailView</code></td>
+<td>A scan or other job.<br>Response: <code>OperationDetailView</code></td>
 </tr>
 <tr>
 <td><code>GET /api/activity/operations/{rootJobId}/tasks</code></td>
-<td>The single tasks of a scan or other work.<br>Answer: <code>OperationTasksPageView</code><br>Parameters:<br><code>limit</code> (integer): The most to return, 50 by default<br><code>before</code> (integer): Only tasks before this ID</td>
+<td>The individual tasks of a scan or other job.<br>Response: <code>OperationTasksPageView</code><br>Parameters:<br><code>limit</code> (integer): Maximum number to return, 50 by default<br><code>before</code> (integer): Limit to tasks before this ID</td>
 </tr>
 <tr>
 <td><code>POST /api/activity/operations/{rootJobId}/cancel</code></td>
-<td>Cancel a scan or other work.<br>Answer: <code>CancelOperationResponse</code></td>
+<td>Cancel a scan or other job.<br>Response: <code>CancelOperationResponse</code></td>
 </tr>
 <tr>
 <td><code>GET /api/activity/items</code></td>
-<td>Files with what was done for them.<br>Answer: <code>ItemListView</code><br>Parameters:<br><code>libraryId</code> (string): Only of this library<br><code>directoryId</code> (string): Only of this folder<br><code>state</code> (string): Only in this state<br><code>verbState</code> (string): Only with a step in this state<br><code>problem</code> (string): Only with this ProblemCode<br><code>limit</code> (integer): The most to return, 100 by default<br><code>before</code> (integer): The first part of the last answer's cursor<br><code>beforeId</code> (string): The second part of the last answer's cursor</td>
+<td>Files and their processing state.<br>Response: <code>ItemListView</code><br>Parameters:<br><code>libraryId</code> (string): Limit to this library<br><code>directoryId</code> (string): Limit to this folder<br><code>state</code> (string): Limit to this state<br><code>verbState</code> (string): Limit to files with a step in this state<br><code>problem</code> (string): Limit to this ProblemCode<br><code>limit</code> (integer): Maximum number to return, 100 by default<br><code>before</code> (integer): The first part of the cursor from the last response<br><code>beforeId</code> (string): The second part of the cursor from the last response</td>
 </tr>
 <tr>
 <td><code>GET /api/activity/items/{mediaLinkId}</code></td>
-<td>A file with what was done for it.<br>Answer: <code>ItemDetailView</code></td>
+<td>A file and its processing state.<br>Response: <code>ItemDetailView</code></td>
 </tr>
 <tr>
 <td><code>POST /api/activity/items/{mediaLinkId}/retry</code></td>
-<td>Try to find the title of a file again.<br>Answer: <code>CommandAcceptance</code></td>
+<td>Try matching a file again.<br>Response: <code>CommandAcceptance</code></td>
 </tr>
 <tr>
 <td><code>GET /api/activity/items/{mediaLinkId}/matches</code></td>
-<td>Search titles for a file.<br>Answer: <code>List&lt;ItemMatchCandidate&gt;</code><br>Parameters:<br><code>query</code> (string): The name to search for</td>
+<td>Search for titles that match a file.<br>Response: <code>List&lt;ItemMatchCandidate&gt;</code><br>Parameters:<br><code>query</code> (string): The name to search for</td>
 </tr>
 <tr>
 <td><code>POST /api/activity/items/{mediaLinkId}/match</code></td>
-<td>Choose the title of a file.<br>Send: <code>ItemMatchRequest</code><br>Answer: <code>CommandAcceptance</code></td>
+<td>Choose the title of a file.<br>Send: <code>ItemMatchRequest</code><br>Response: <code>CommandAcceptance</code></td>
 </tr>
 <tr>
 <td><code>GET /api/activity/problems</code></td>
-<td>How many files have which problem.<br>Answer: <code>ProblemCountsView</code><br>Parameters:<br><code>libraryId</code> (string): Only of this library<br><code>directoryId</code> (string): Only of this folder</td>
+<td>The number of files with each problem.<br>Response: <code>ProblemCountsView</code><br>Parameters:<br><code>libraryId</code> (string): Limit to this library<br><code>directoryId</code> (string): Limit to this folder</td>
+</tr>
+<tr>
+<td><code>GET /api/activity/problems/groups</code></td>
+<td>Files with a problem by show or folder, those with the most files first.<br>Response: <code>ProblemGroupListView</code><br>Parameters:<br><code>libraryId</code> (string): Limit to this library<br><code>directoryId</code> (string): Limit to this library folder<br><code>problem</code> (string): Limit to this ProblemCode<br><code>limit</code> (integer): Maximum number to return, 25 by default<br><code>offset</code> (integer): How many to skip</td>
+</tr>
+<tr>
+<td><code>GET /api/activity/problems/groups/{directoryId}</code></td>
+<td>The files with a problem in a folder, by season.<br>Response: <code>ProblemGroupDetailView</code></td>
+</tr>
+<tr>
+<td><code>GET /api/activity/problems/groups/{directoryId}/files</code></td>
+<td>The files with a problem in a season.<br>Response: <code>List&lt;ProblemFileView&gt;</code><br>Parameters:<br><code>section</code> (string): The key of the season, all files by default</td>
+</tr>
+<tr>
+<td><code>GET /api/activity/problems/groups/{directoryId}/matches</code></td>
+<td>Search for titles that match a folder.<br>Response: <code>List&lt;ItemMatchCandidate&gt;</code><br>Parameters:<br><code>query</code> (string): The name to search for</td>
+</tr>
+<tr>
+<td><code>POST /api/activity/problems/groups/{directoryId}/retry</code></td>
+<td>Process the files with a problem in a folder or season again.<br>Send: <code>ProblemGroupBody</code><br>Response: <code>ProblemGroupResult</code></td>
+</tr>
+<tr>
+<td><code>POST /api/activity/problems/groups/{directoryId}/match</code></td>
+<td>Choose the title of the files in a folder or season.<br>Send: <code>ProblemGroupMatchBody</code><br>Response: <code>ProblemGroupResult</code></td>
+</tr>
+<tr>
+<td><code>POST /api/activity/problems/groups/{directoryId}/keep</code></td>
+<td>Keep the uncertain matches in a folder or season.<br>Send: <code>ProblemGroupBody</code><br>Response: <code>ProblemGroupResult</code></td>
+</tr>
+<tr>
+<td><code>POST /api/activity/problems/retry</code></td>
+<td>Process all files with a problem again.<br>Send: <code>ProblemRetryBody</code><br>Response: <code>ProblemGroupResult</code></td>
 </tr>
 <tr>
 <td><code>POST /api/activity/problems/{problemId}/retry</code></td>
-<td>Try again what failed.<br>Answer: <code>CommandAcceptance</code></td>
+<td>Retry a failed job.<br>Response: <code>CommandAcceptance</code></td>
 </tr>
 <tr>
 <td><code>POST /api/activity/problems/{problemId}/dismiss</code></td>
@@ -2567,19 +2631,19 @@
 <tbody>
 <tr>
 <td><code>GET /api/users/session</code></td>
-<td>The signed in user.<br>Answer: <code>CreateSessionResponse.Success</code></td>
+<td>The signed-in user.<br>Response: <code>CreateSessionResponse.Success</code></td>
 </tr>
 <tr>
 <td><code>POST /api/users/session</code></td>
-<td>Sign in, the token is in the header <code>as-user-session</code> of the answer.<br>Send: <code>CreateSessionBody</code><br>Answer: <code>CreateSessionResponse</code></td>
+<td>Sign in. The token is in the <code>as-user-session</code> response header.<br>Send: <code>CreateSessionBody</code><br>Response: <code>CreateSessionResponse</code></td>
 </tr>
 <tr>
 <td><code>POST /api/users/session/oidc</code></td>
-<td>Sign in with the code of the identity provider.<br>Send: <code>CreateOidcSessionBody</code><br>Answer: <code>CreateSessionResponse</code></td>
+<td>Sign in with a code from the identity provider.<br>Send: <code>CreateOidcSessionBody</code><br>Response: <code>CreateSessionResponse</code></td>
 </tr>
 <tr>
 <td><code>POST /api/users/session/paired</code></td>
-<td>Sign in with a code that another device has approved.<br>Answer: <code>CreateSessionResponse</code><br>Parameters:<br><code>pairingCode</code> (string): The code that was approved<br><code>secret</code> (string): The secret of the device that signs in</td>
+<td>Sign in with a code approved on another device.<br>Response: <code>CreateSessionResponse</code><br>Parameters:<br><code>pairingCode</code> (string): The code that was approved<br><code>secret</code> (string): The secret of the device that is signing in</td>
 </tr>
 <tr>
 <td><code>DELETE /api/users/session</code></td>
@@ -2587,7 +2651,7 @@
 </tr>
 <tr>
 <td><code>GET /api/users/session/list</code></td>
-<td>Where the user is signed in.<br>Answer: <code>List&lt;UserDevice&gt;</code></td>
+<td>The devices where the user is signed in.<br>Response: <code>List&lt;UserDevice&gt;</code></td>
 </tr>
 <tr>
 <td><code>DELETE /api/users/session/list/{id}</code></td>
@@ -2599,23 +2663,23 @@
 </tr>
 <tr>
 <td><code>GET /api/users/auth-types</code></td>
-<td>The ways to sign in.<br>Answer: <code>List&lt;AuthProviderType&gt;</code></td>
+<td>The available sign-in methods.<br>Response: <code>List&lt;AuthProviderType&gt;</code></td>
 </tr>
 <tr>
 <td><code>POST /api/users</code></td>
-<td>Create an account.<br>Send: <code>CreateUserBody</code><br>Answer: <code>CreateUserResponse</code><br>Parameters:<br><code>createSession</code> (boolean): Also sign in, true by default</td>
+<td>Create an account.<br>Send: <code>CreateUserBody</code><br>Response: <code>CreateUserResponse</code><br>Parameters:<br><code>createSession</code> (boolean): Also sign in, true by default</td>
 </tr>
 <tr>
 <td><code>PUT /api/users/{user_id}</code></td>
-<td>Change the own name or password.<br>Send: <code>UpdateUserBody</code></td>
+<td>Change your name or password.<br>Send: <code>UpdateUserBody</code></td>
 </tr>
 <tr>
 <td><code>GET /api/api-keys</code></td>
-<td>The API keys of the user.<br>Answer: <code>List&lt;ApiKeyInfo&gt;</code></td>
+<td>The API keys of the user.<br>Response: <code>List&lt;ApiKeyInfo&gt;</code></td>
 </tr>
 <tr>
 <td><code>POST /api/api-keys</code></td>
-<td>Create an API key.<br>Send: <code>CreateApiKeyBody</code><br>Answer: <code>CreateApiKeyResponse</code></td>
+<td>Create an API key.<br>Send: <code>CreateApiKeyBody</code><br>Response: <code>CreateApiKeyResponse</code></td>
 </tr>
 <tr>
 <td><code>DELETE /api/api-keys/{id}</code></td>
@@ -2623,19 +2687,19 @@
 </tr>
 <tr>
 <td><code>GET /api/two-step</code></td>
-<td>Whether two-step login is on.<br>Answer: <code>TwoStepStatus</code></td>
+<td>Whether two-step login is turned on.<br>Response: <code>TwoStepStatus</code></td>
 </tr>
 <tr>
 <td><code>POST /api/two-step/setup</code></td>
-<td>Begin to set up two-step login.<br>Send: <code>TwoStepPasswordBody</code><br>Answer: <code>TwoStepSetup</code></td>
+<td>Start setting up two-step login.<br>Send: <code>TwoStepPasswordBody</code><br>Response: <code>TwoStepSetup</code></td>
 </tr>
 <tr>
 <td><code>POST /api/two-step/confirm</code></td>
-<td>Turn on two-step login with the first code.<br>Send: <code>TwoStepCodeBody</code><br>Answer: <code>TwoStepRecoveryCodes</code></td>
+<td>Turn on two-step login with the first code.<br>Send: <code>TwoStepCodeBody</code><br>Response: <code>TwoStepRecoveryCodes</code></td>
 </tr>
 <tr>
 <td><code>POST /api/two-step/recovery-codes</code></td>
-<td>Replace the recovery codes.<br>Send: <code>TwoStepPasswordBody</code><br>Answer: <code>TwoStepRecoveryCodes</code></td>
+<td>Replace the recovery codes.<br>Send: <code>TwoStepPasswordBody</code><br>Response: <code>TwoStepRecoveryCodes</code></td>
 </tr>
 <tr>
 <td><code>POST /api/two-step/disable</code></td>
@@ -2643,11 +2707,11 @@
 </tr>
 <tr>
 <td><code>GET /api/household/profiles</code></td>
-<td>The profiles of the household.<br>Answer: <code>List&lt;Profile&gt;</code></td>
+<td>The profiles of the household.<br>Response: <code>List&lt;Profile&gt;</code></td>
 </tr>
 <tr>
 <td><code>POST /api/household/profiles</code></td>
-<td>Create a profile.<br>Send: <code>ProfileBody</code><br>Answer: <code>Profile</code></td>
+<td>Create a profile.<br>Send: <code>ProfileBody</code><br>Response: <code>Profile</code></td>
 </tr>
 <tr>
 <td><code>PUT /api/household/profiles/{userId}</code></td>
@@ -2663,39 +2727,39 @@
 </tr>
 <tr>
 <td><code>POST /api/household/switch</code></td>
-<td>Switch to another profile.<br>Send: <code>SwitchProfileBody</code><br>Answer: <code>SwitchProfileResponse</code></td>
+<td>Switch to another profile.<br>Send: <code>SwitchProfileBody</code><br>Response: <code>SwitchProfileResponse</code></td>
 </tr>
 <tr>
 <td><code>GET /api/scrobbling</code></td>
-<td>The services that the user can connect, like Trakt and Last.fm.<br>Answer: <code>List&lt;ScrobbleConnection&gt;</code></td>
+<td>The services the user can connect, like Trakt and Last.fm.<br>Response: <code>List&lt;ScrobbleConnection&gt;</code></td>
 </tr>
 <tr>
 <td><code>PUT /api/scrobbling/{service}</code></td>
-<td>Connect a service with a token from there.<br>Send: <code>ScrobbleTokenBody</code></td>
+<td>Connect a service with one of its tokens.<br>Send: <code>ScrobbleTokenBody</code></td>
 </tr>
 <tr>
 <td><code>DELETE /api/scrobbling/{service}</code></td>
-<td>Disconnect a service, and forget what wasn't sent yet.</td>
+<td>Disconnect a service and discard unsent plays.</td>
 </tr>
 <tr>
 <td><code>POST /api/scrobbling/{service}/login</code></td>
-<td>Begin to connect a service on one of its own pages.<br>Answer: <code>ScrobbleLogin</code></td>
+<td>Start connecting a service on its website.<br>Response: <code>ScrobbleLogin</code></td>
 </tr>
 <tr>
 <td><code>POST /api/scrobbling/{service}/login/{id}</code></td>
-<td>Whether the user has allowed the connection.<br>Answer: <code>ScrobbleLoginResult</code></td>
+<td>Whether the user approved the connection.<br>Response: <code>ScrobbleLoginResult</code></td>
 </tr>
 <tr>
 <td><code>GET /api/household/profiles/{userId}/viewing-time</code></td>
-<td>How long a profile can watch.<br>Answer: <code>ViewingTime</code></td>
+<td>The watch time limits of a profile.<br>Response: <code>ViewingTime</code></td>
 </tr>
 <tr>
 <td><code>PUT /api/household/profiles/{userId}/viewing-time</code></td>
-<td>Change how long and when a profile can watch.<br>Send: <code>ViewingLimits</code><br>Answer: <code>ViewingTime</code></td>
+<td>Change the watch time limits of a profile.<br>Send: <code>ViewingLimits</code><br>Response: <code>ViewingTime</code></td>
 </tr>
 <tr>
 <td><code>POST /api/household/profiles/{userId}/viewing-time/extra</code></td>
-<td>Give a profile more time today.<br>Send: <code>ExtraViewingTimeBody</code><br>Answer: <code>ViewingTime</code></td>
+<td>Give a profile extra time today.<br>Send: <code>ExtraViewingTimeBody</code><br>Response: <code>ViewingTime</code></td>
 </tr>
 </tbody>
 </table>
@@ -2710,15 +2774,15 @@
 <tbody>
 <tr>
 <td><code>GET /api/users</code></td>
-<td>All users.<br>Answer: <code>List&lt;UserPublic&gt;</code></td>
+<td>All users.<br>Response: <code>List&lt;UserPublic&gt;</code></td>
 </tr>
 <tr>
 <td><code>GET /api/users/admin</code></td>
-<td>All users with what they may do.<br>Answer: <code>List&lt;ManagedUser&gt;</code></td>
+<td>All users with their permissions.<br>Response: <code>List&lt;ManagedUser&gt;</code></td>
 </tr>
 <tr>
 <td><code>GET /api/users/{user_id}</code></td>
-<td>A user.<br>Answer: <code>UserPublic</code></td>
+<td>A user.<br>Response: <code>UserPublic</code></td>
 </tr>
 <tr>
 <td><code>DELETE /api/users/{user_id}</code></td>
@@ -2734,15 +2798,15 @@
 </tr>
 <tr>
 <td><code>PUT /api/users/{user_id}/limits</code></td>
-<td>Change how much a user can stream.<br>Send: <code>UserStreamLimits</code></td>
+<td>Change the streaming limits of a user.<br>Send: <code>UserStreamLimits</code></td>
 </tr>
 <tr>
 <td><code>GET /api/users/{user_id}/access</code></td>
-<td>What a user can see.<br>Answer: <code>ContentAccess</code></td>
+<td>The content a user can access.<br>Response: <code>ContentAccess</code></td>
 </tr>
 <tr>
 <td><code>PUT /api/users/{user_id}/access</code></td>
-<td>Change what a user can see.<br>Send: <code>ContentAccess</code></td>
+<td>Change the content a user can access.<br>Send: <code>ContentAccess</code></td>
 </tr>
 <tr>
 <td><code>POST /api/users/{user_id}/password</code></td>
@@ -2754,11 +2818,11 @@
 </tr>
 <tr>
 <td><code>GET /api/users/invite</code></td>
-<td>The open invites.<br>Answer: <code>List&lt;InviteCode&gt;</code></td>
+<td>The open invites.<br>Response: <code>List&lt;InviteCode&gt;</code></td>
 </tr>
 <tr>
 <td><code>POST /api/users/invite</code></td>
-<td>Create an invite.<br>Send: <code>CreateInviteBody</code><br>Answer: <code>InviteCode</code></td>
+<td>Create an invite.<br>Send: <code>CreateInviteBody</code><br>Response: <code>InviteCode</code></td>
 </tr>
 <tr>
 <td><code>DELETE /api/users/invite/{inviteCode}</code></td>
@@ -2777,43 +2841,43 @@
 <tbody>
 <tr>
 <td><code>GET /api/settings</code></td>
-<td>The settings of the server.<br>Answer: <code>List&lt;SettingView&gt;</code><br>Parameters:<br><code>tier</code> (string): Only of this tier</td>
+<td>The settings of the server.<br>Response: <code>List&lt;SettingView&gt;</code><br>Parameters:<br><code>tier</code> (string): Limit to this tier</td>
 </tr>
 <tr>
 <td><code>GET /api/settings/{key}</code></td>
-<td>A setting.<br>Answer: <code>SettingView</code></td>
+<td>A setting.<br>Response: <code>SettingView</code></td>
 </tr>
 <tr>
 <td><code>PUT /api/settings/{key}</code></td>
-<td>Change a setting.<br>Send: <code>SettingUpdateRequest</code><br>Answer: <code>SettingView</code></td>
+<td>Change a setting.<br>Send: <code>SettingUpdateRequest</code><br>Response: <code>SettingView</code></td>
 </tr>
 <tr>
 <td><code>POST /api/settings/{key}/reset</code></td>
-<td>Reset a setting.<br>Answer: <code>SettingView</code></td>
+<td>Restore the default of a setting.<br>Response: <code>SettingView</code></td>
 </tr>
 <tr>
 <td><code>GET /api/admin/stats</code></td>
-<td>The load of the server.<br>Answer: <code>ServerStats</code></td>
+<td>The load of the server.<br>Response: <code>ServerStats</code></td>
 </tr>
 <tr>
 <td><code>GET /api/admin/playback-sessions</code></td>
-<td>What is being played and by whom.<br>Answer: <code>PlaybackSessions</code></td>
+<td>What is now playing, and who is watching.<br>Response: <code>PlaybackSessions</code></td>
 </tr>
 <tr>
 <td><code>GET /api/admin/playback-stats</code></td>
-<td>What all users watch.<br>Answer: <code>PlaybackStats</code><br>Parameters:<br><code>days</code> (integer): The last days</td>
+<td>Playback statistics of all users.<br>Response: <code>PlaybackStats</code><br>Parameters:<br><code>days</code> (integer): The number of days to include</td>
 </tr>
 <tr>
 <td><code>GET /api/admin/health</code></td>
-<td>Checks of the server with advice.<br>Answer: <code>List&lt;HealthCheck&gt;</code></td>
+<td>Server health checks with advice.<br>Response: <code>List&lt;HealthCheck&gt;</code></td>
 </tr>
 <tr>
 <td><code>GET /api/admin/logs</code></td>
-<td>The last messages of the server.<br>Answer: <code>List&lt;ServerLogEntry&gt;</code><br>Parameters:<br><code>after</code> (integer): Only messages after this ID<br><code>onlyProblems</code> (boolean): Only warnings and errors</td>
+<td>The latest log messages of the server.<br>Response: <code>List&lt;ServerLogEntry&gt;</code><br>Parameters:<br><code>after</code> (integer): Limit to messages after this ID<br><code>onlyProblems</code> (boolean): Only warnings and errors</td>
 </tr>
 <tr>
 <td><code>GET /api/admin/tasks</code></td>
-<td>The regular tasks of the server.<br>Answer: <code>List&lt;ServerTask&gt;</code></td>
+<td>The scheduled tasks of the server.<br>Response: <code>List&lt;ServerTask&gt;</code></td>
 </tr>
 <tr>
 <td><code>POST /api/admin/tasks/{id}/start</code></td>
@@ -2821,23 +2885,23 @@
 </tr>
 <tr>
 <td><code>GET /api/admin/hardware</code></td>
-<td>The graphics hardware for converting videos.<br>Answer: <code>HardwareStatus</code></td>
+<td>The hardware available for transcoding.<br>Response: <code>HardwareStatus</code></td>
 </tr>
 <tr>
 <td><code>POST /api/admin/hardware/detect</code></td>
-<td>Look for graphics hardware again.<br>Answer: <code>HardwareStatus</code></td>
+<td>Detect transcoding hardware again.<br>Response: <code>HardwareStatus</code></td>
 </tr>
 <tr>
 <td><code>GET /api/admin/backups</code></td>
-<td>The backups of the database.<br>Answer: <code>BackupsResponse</code></td>
+<td>The backups of the database.<br>Response: <code>BackupsResponse</code></td>
 </tr>
 <tr>
 <td><code>POST /api/admin/backups</code></td>
-<td>Create a backup.<br>Answer: <code>DatabaseBackup</code></td>
+<td>Create a backup.<br>Response: <code>DatabaseBackup</code></td>
 </tr>
 <tr>
 <td><code>GET /api/admin/backups/{name}</code></td>
-<td>Download a backup.<br>Answer: <code>application/octet-stream</code></td>
+<td>Download a backup.<br>Response: <code>application/octet-stream</code></td>
 </tr>
 <tr>
 <td><code>DELETE /api/admin/backups/{name}</code></td>
@@ -2845,19 +2909,19 @@
 </tr>
 <tr>
 <td><code>POST /api/admin/backups/{name}/restore</code></td>
-<td>Restore a backup at the next start.</td>
+<td>Restore a backup when the server restarts.</td>
 </tr>
 <tr>
 <td><code>DELETE /api/admin/backups/restore</code></td>
-<td>Don't restore a backup at the next start.</td>
+<td>Cancel restoring a backup.</td>
 </tr>
 <tr>
 <td><code>GET /api/admin/webhooks</code></td>
-<td>The webhooks.<br>Answer: <code>List&lt;WebhookInfo&gt;</code></td>
+<td>The webhooks.<br>Response: <code>List&lt;WebhookInfo&gt;</code></td>
 </tr>
 <tr>
 <td><code>POST /api/admin/webhooks</code></td>
-<td>Add a webhook.<br>Send: <code>WebhookBody</code><br>Answer: <code>CreateWebhookResponse</code></td>
+<td>Add a webhook.<br>Send: <code>WebhookBody</code><br>Response: <code>CreateWebhookResponse</code></td>
 </tr>
 <tr>
 <td><code>PUT /api/admin/webhooks/{id}</code></td>
@@ -2869,27 +2933,27 @@
 </tr>
 <tr>
 <td><code>POST /api/admin/webhooks/{id}/test</code></td>
-<td>Send a test message.<br>Answer: <code>WebhookResult</code></td>
+<td>Send a test message.<br>Response: <code>WebhookResult</code></td>
 </tr>
 <tr>
 <td><code>GET /api/admin/plugins</code></td>
-<td>The plugins.<br>Answer: <code>PluginsResponse</code></td>
+<td>The plugins.<br>Response: <code>PluginsResponse</code></td>
 </tr>
 <tr>
 <td><code>POST /api/admin/plugins/reload</code></td>
-<td>Look for new plugins.<br>Answer: <code>PluginsResponse</code></td>
+<td>Look for new plugins.<br>Response: <code>PluginsResponse</code></td>
 </tr>
 <tr>
 <td><code>PUT /api/admin/plugins/{id}</code></td>
-<td>Turn a plugin on or off, or change its settings.<br>Send: <code>PluginBody</code><br>Answer: <code>PluginInfo</code></td>
+<td>Turn a plugin on or off, or change its settings.<br>Send: <code>PluginBody</code><br>Response: <code>PluginInfo</code></td>
 </tr>
 <tr>
 <td><code>GET /api/admin/import</code></td>
-<td>How far the import from another server is, or the status 204 without one.<br>Answer: <code>ImportStatus</code></td>
+<td>The progress of the import from another server, or status 204 without one.<br>Response: <code>ImportStatus</code></td>
 </tr>
 <tr>
 <td><code>POST /api/admin/import</code></td>
-<td>Import users and what they have watched from another server.<br>Send: <code>ImportRequest</code></td>
+<td>Import users and their watch history from another server.<br>Send: <code>ImportRequest</code></td>
 </tr>
 <tr>
 <td><code>DELETE /api/admin/import</code></td>
@@ -2897,7 +2961,7 @@
 </tr>
 <tr>
 <td><code>POST /api/admin/import/connect</code></td>
-<td>Read what can be imported from another server.<br>Send: <code>ImportSource</code><br>Answer: <code>ImportServer</code></td>
+<td>List what can be imported from another server.<br>Send: <code>ImportSource</code><br>Response: <code>ImportServer</code></td>
 </tr>
 </tbody>
 </table>
@@ -2912,19 +2976,19 @@
 <tbody>
 <tr>
 <td><code>GET /api/torrents</code></td>
-<td>All torrents in qBittorrent.<br>Answer: <code>List&lt;Torrent&gt;</code></td>
+<td>All torrents in qBittorrent.<br>Response: <code>List&lt;Torrent&gt;</code></td>
 </tr>
 <tr>
 <td><code>POST /api/torrents</code></td>
-<td>Add a torrent with a magnet link, it is saved in the default folder of qBittorrent.<br>Send: <code>AddTorrentBody</code></td>
+<td>Add a torrent with a magnet link. It's saved in qBittorrent's default folder.<br>Send: <code>AddTorrentBody</code></td>
 </tr>
 <tr>
 <td><code>GET /api/torrents/global</code></td>
-<td>The speed of qBittorrent.<br>Answer: <code>GlobalTransferInfo</code></td>
+<td>The speed of qBittorrent.<br>Response: <code>GlobalTransferInfo</code></td>
 </tr>
 <tr>
 <td><code>GET /api/torrents/{hash}/files</code></td>
-<td>The files of a torrent.<br>Answer: <code>List&lt;TorrentFile&gt;</code></td>
+<td>The files of a torrent.<br>Response: <code>List&lt;TorrentFile&gt;</code></td>
 </tr>
 <tr>
 <td><code>POST /api/torrents/{hash}/pause</code></td>

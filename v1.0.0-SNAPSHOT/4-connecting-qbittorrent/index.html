@@ -365,7 +365,7 @@
   <span class="md-ellipsis">
     
   
-    Graphics Hardware
+    Hardware Acceleration
   
 
     
@@ -1336,6 +1336,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../development/music-details/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Music details
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -1479,13 +1507,13 @@
 
 <h1 id="connecting-qbittorrent">Connecting qBittorrent</h1>
 <p><em><a href="https://www.qbittorrent.org/">qBittorrent</a> is a free and reliable P2P BitTorrent client.</em></p>
-<p>AnyStream can show and manage the downloads of qBittorrent, version 5.0 or newer.</p>
+<p>AnyStream can show and manage your qBittorrent downloads. It requires qBittorrent 5.0 or newer.</p>
 <details class="warning" open="open">
 <summary>Warning</summary>
-<p>You assume all responsibility and risk when using qBittorrent.
-The <a href="https://en.wikipedia.org/wiki/BitTorrent">BitTorrent</a> protocol is not designed
-for privacy, ensure you've configured qBittorrent and network firewalls correctly.
-<strong>It is recommended to use a VPN service like <a href="https://airvpn.org/">AirVPN</a> or <a href="https://mullvad.net/">Mullvad</a> with qBittorrent.</strong></p>
+<p>You assume all responsibility and risk when using qBittorrent. The
+<a href="https://en.wikipedia.org/wiki/BitTorrent">BitTorrent</a> protocol isn't designed for privacy. Make sure you've
+configured qBittorrent and network firewalls correctly. <strong>It is recommended to use a VPN service like
+<a href="https://airvpn.org/">AirVPN</a> or <a href="https://mullvad.net/">Mullvad</a> with qBittorrent.</strong></p>
 </details>
 <h2 id="configuration">Configuration</h2>
 <p>qBittorrent integration is configured using three settings that point to the qBittorrent Web API:</p>
@@ -1521,14 +1549,14 @@ for privacy, ensure you've configured qBittorrent and network firewalls correctl
 <a id="__codelineno-0-3" name="__codelineno-0-3" href="#__codelineno-0-3"></a><span class="w">  </span><span class="nt">user</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">admin</span>
 <a id="__codelineno-0-4" name="__codelineno-0-4" href="#__codelineno-0-4"></a><span class="w">  </span><span class="nt">password</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">adminadmin</span>
 </code></pre></div>
-<p>Restart AnyStream after changing them. The page <strong>Downloads</strong> of the web client tells when:</p>
+<p>Restart AnyStream after changing these settings. The <strong>Downloads</strong> page of the web client shows a message if:</p>
 <ul>
-<li><strong>No torrent client is set up</strong>, as there is no URL in the configuration.</li>
-<li><strong>qBittorrent can't be reached</strong>. AnyStream has to be able to open the URL, which is <code>http://qbittorrent:9090</code> rather
-  than <code>http://localhost:9090</code> when both run in Docker.</li>
-<li><strong>qBittorrent refused the login</strong>. The username or password is wrong. After several failed logins qBittorrent blocks
-  the server for a while, restart qBittorrent to end that. Select <strong>Try again</strong> once the login is right.</li>
-<li><strong>qBittorrent didn't answer as expected</strong>. It is older than 5.0, or something else uses the URL.</li>
+<li><strong>No torrent client is set up</strong>. The configuration has no URL.</li>
+<li><strong>Couldn't connect to qBittorrent</strong>. AnyStream must be able to open the URL. If both run in Docker, use
+  <code>http://qbittorrent:9090</code> instead of <code>http://localhost:9090</code>.</li>
+<li><strong>qBittorrent rejected the login</strong>. The username or password is wrong. After several failed logins, qBittorrent blocks
+  the server for a while. Restart qBittorrent to unblock it. Select <strong>Try again</strong> after you fix the login.</li>
+<li><strong>qBittorrent sent an unexpected response</strong>. It's older than 5.0, or another program uses the URL.</li>
 </ul>
 <h2 id="setting-up-qbittorrent">Setting Up qBittorrent</h2>
 <h3 id="with-docker">With Docker</h3>
@@ -1546,29 +1574,28 @@ See <a href="../installation/docker/">Installation &gt; Docker</a> for a complet
 <a href="https://github.com/DrewCarlson/docker-qbittorrentvpn">drewcarlson/docker-qbittorrentvpn</a> image includes
 built-in VPN support.</p>
 <h2 id="using-qbittorrent-in-anystream">Using qBittorrent in AnyStream</h2>
-<p>Once connected, users with the permission <strong>Manage downloads</strong> can:</p>
+<p>Once connected, users with the <strong>Manage downloads</strong> permission can:</p>
 <ul>
 <li>View all torrents with their progress and speed, and the files of each one</li>
 <li>Add torrents with a magnet link</li>
 <li>Pause and resume torrents</li>
-<li>Remove torrents. Their downloaded files stay on the server, unless you select <strong>Delete the files from the disk</strong></li>
+<li>Remove torrents. Their downloaded files stay on the server, unless you select <strong>Also delete the files from disk</strong></li>
 </ul>
-<p>Torrent management is available under <strong>Downloads</strong> in the menu of the web client.</p>
+<p>Torrent management is under <strong>Downloads</strong> in the menu of the web client.</p>
 <h2 id="adding-downloads-to-your-library">Adding Downloads to Your Library</h2>
-<p>AnyStream doesn't choose a folder, so new torrents are saved in the default folder of qBittorrent and follow its other
-settings. Finished downloads appear in your library when they are in one of
-<a href="../2-library-management/">its folders</a>, which AnyStream watches and scans.</p>
+<p>AnyStream doesn't choose a folder, so new torrents use qBittorrent's default folder and settings. Finished downloads
+appear in your library if they're in one of <a href="../2-library-management/">its folders</a>, which AnyStream watches and scans.</p>
 <ol>
 <li>Give AnyStream and qBittorrent access to the same media folder. With Docker, mount it into both containers, as
-   in the <a href="../installation/docker/">example</a> where it is <code>/app/media</code> for AnyStream and <code>/content</code> for qBittorrent.</li>
+   in the <a href="../installation/docker/">example</a>, where it's <code>/app/media</code> for AnyStream and <code>/content</code> for qBittorrent.</li>
 <li>In qBittorrent, open Tools &gt; Preferences &gt; Downloads and set the <strong>Default Save Path</strong> to a folder outside of your
-   libraries, or enable <strong>Keep incomplete torrents in</strong> with such a folder. AnyStream could add unfinished files otherwise.</li>
-<li>Let finished downloads end up in the folder of a library. Create a category for each library, with the folder of the
-   library as its save path, and set <strong>Default Torrent Management Mode</strong> to <strong>Automatic</strong>. Then choose the category of a
-   download in qBittorrent. You can also move the files yourself.</li>
+   libraries, or enable <strong>Keep incomplete torrents in</strong> with such a folder. Otherwise, AnyStream could add unfinished files.</li>
+<li>Send finished downloads to a library folder. Create a category for each library, with the library's folder as its save
+   path, and set <strong>Default Torrent Management Mode</strong> to <strong>Automatic</strong>. Then choose a category for
+   each download in qBittorrent. You can also move the files yourself.</li>
 </ol>
-<p>Files have to be named as described in <a href="../2-library-management/">Library Management</a> to be recognized. When a file is
-moved out of the folder of qBittorrent without telling it, the torrent can't be shared any more.</p>
+<p>Name your files as described in <a href="../2-library-management/">Library Management</a> so AnyStream can recognize them. If you move a
+file outside of qBittorrent, qBittorrent can't seed the torrent anymore.</p>
 
 
 

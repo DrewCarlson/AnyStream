@@ -365,7 +365,7 @@
   <span class="md-ellipsis">
     
   
-    Graphics Hardware
+    Hardware Acceleration
   
 
     
@@ -558,10 +558,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#when-the-server-doesnt-start" class="md-nav__link">
+  <a href="#if-the-server-doesnt-start" class="md-nav__link">
     <span class="md-ellipsis">
       
-        When the Server Doesn't Start
+        If the Server Doesn't Start
       
     </span>
   </a>
@@ -585,10 +585,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#regular-work" class="md-nav__link">
+  <a href="#scheduled-tasks" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Regular Work
+        Scheduled Tasks
       
     </span>
   </a>
@@ -1325,6 +1325,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../development/music-details/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Music details
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -1382,10 +1410,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#when-the-server-doesnt-start" class="md-nav__link">
+  <a href="#if-the-server-doesnt-start" class="md-nav__link">
     <span class="md-ellipsis">
       
-        When the Server Doesn't Start
+        If the Server Doesn't Start
       
     </span>
   </a>
@@ -1409,10 +1437,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#regular-work" class="md-nav__link">
+  <a href="#scheduled-tasks" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Regular Work
+        Scheduled Tasks
       
     </span>
   </a>
@@ -1456,63 +1484,64 @@
 
 
 <h1 id="backups-and-maintenance">Backups and Maintenance</h1>
-<p>Settings &gt; Maintenance shows the state of the server, its backups, its tasks and its log, and leads to all settings of the
-server. It needs the permission "Configure the server", backups are only for administrators.
-<a href="../8-api-and-webhooks/#webhooks">Webhooks</a> and <a href="../9-plugins/">plugins</a> are in Settings &gt; Integrations.</p>
+<p><strong>Settings &gt; Maintenance</strong> shows the health of the server, its backups, scheduled tasks, and log, and links to all server
+settings. It requires the "Configure the server" permission, and only administrators can manage backups.
+<a href="../8-api-and-webhooks/#webhooks">Webhooks</a> and <a href="../9-plugins/">plugins</a> are in <strong>Settings &gt; Integrations</strong>.</p>
 <h2 id="backups">Backups</h2>
-<p>The server saves its database once a day while it runs and keeps the last 7 of these backups. You can change both, and
-create a backup whenever you like with "Back up now". Those are kept until you delete them.</p>
-<p>It also saves the database:</p>
+<p>The server backs up its database once a day while it's running and keeps the last 7 backups. You can change both settings,
+and create a backup at any time with <strong>Back up now</strong>. Manual backups are kept until you delete them.</p>
+<p>The server also backs up the database before:</p>
 <ul>
-<li>before a new version of AnyStream changes it,</li>
-<li>before another backup is restored.</li>
+<li>a new version of AnyStream updates it</li>
+<li>another backup is restored</li>
 </ul>
-<p>The last 3 of each are kept. <a href="../6-streaming/#prepare-versions">Prepared versions</a> of videos aren't part of a backup, and are
-converted again when their files are missing.</p>
-<p>If the database can't be saved before a new version changes it, for example because the disk is full or the folder isn't
-writable, the server doesn't start and leaves the database as it is. The log tells why. Correct that and start the server
-again, or go back to the version from before.</p>
-<p>A backup contains users and what they may see, settings, libraries, titles, playback positions, what was watched, the
-history, watchlists, playlists, collections, ratings, followed shows and problem reports. It doesn't contain:</p>
+<p>The last 3 of each are kept. <a href="../6-streaming/#optimized-versions">Optimized versions</a> of videos aren't part of a backup.
+The server creates them again if their files are missing.</p>
+<p>If the database can't be backed up before an update, for example because the disk is full or the folder isn't writable, the
+server doesn't start and leaves the database unchanged. The log shows the reason. Fix the problem and start the server
+again, or go back to the previous version.</p>
+<p>A backup contains users and their access limits, settings, libraries, metadata, playback positions, watched states, watch
+history, watchlists, playlists, collections, ratings, followed shows, and problem reports. It doesn't contain:</p>
 <ul>
-<li>your media files,</li>
-<li>pictures, which are in the data folder next to the database,</li>
-<li>downloaded subtitles, which are in its folder <code>downloaded-subtitles</code>,</li>
-<li>the config file,</li>
-<li><a href="../9-plugins/">plugins</a> and their files, only their settings,</li>
-<li>sessions, so everybody has to sign in again after a restore.</li>
+<li>your media files</li>
+<li>artwork, which is in the data folder next to the database</li>
+<li>downloaded subtitles, which are in the <code>downloaded-subtitles</code> folder</li>
+<li>the config file</li>
+<li><a href="../9-plugins/">plugins</a> and their files, only their settings</li>
+<li>sessions, so everyone has to sign in again after a restore</li>
 </ul>
 <div class="admonition warning">
 <p class="admonition-title">Warning</p>
-<p>Backups contain the hashes of all passwords and PINs, the keys that create the codes for two-step login, the invites
-that are still valid, the <a href="../8-api-and-webhooks/#webhooks">webhooks</a> with their secrets, the settings of
-<a href="../9-plugins/">plugins</a> with their keys, the key and password of OpenSubtitles.com and the keys of Last.fm and Trakt when
-you use them. Keep them as private as the database itself. The <a href="../3-clients-and-mobile/#connected-accounts">connected accounts</a>
-of users are encrypted. The key is the file <code>scrobbling.key</code> in the data folder, so on another server they have to be
-connected again unless you copy it as well. PINs are short enough to be found from their hash. Backups also keep what users have
-removed from their history since.</p>
+<p>Backups contain the hashes of all passwords and PINs, the keys for two-step login codes, open invites,
+<a href="../8-api-and-webhooks/#webhooks">webhooks</a> with their secrets, <a href="../9-plugins/">plugin</a> settings with their keys, and your
+OpenSubtitles.com, Last.fm, and Trakt keys. Keep them as private as the database itself. PINs are short enough to be
+guessed from their hash. Backups also contain history that users have removed since.</p>
+<p>The <a href="../3-clients-and-mobile/#connected-accounts">connected accounts</a> of users are encrypted. The key is the
+<code>scrobbling.key</code> file in the data folder. If you move to another server, copy this file too, or users have to connect
+their accounts again.</p>
 </div>
-<p>Backups are in the folder <code>backups</code> next to the database, and their names start with its name. They don't help when that disk breaks, so download some of
-them, or copy the folder to another computer regularly. Every file is complete and can be copied at any time.</p>
+<p>Backups are in the <code>backups</code> folder next to the database, and their names start with the name of the database. They don't help
+if that disk fails, so download backups or copy the folder to another computer regularly. Every file is complete and can be
+copied at any time.</p>
 <h3 id="restore-a-backup">Restore a Backup</h3>
 <ol>
-<li>Navigate to Settings &gt; Maintenance.</li>
-<li>Click "Restore" next to the backup. The server checks it and updates it to the current version, without changing
-   anything yet.</li>
+<li>Open <strong>Settings &gt; Maintenance</strong>.</li>
+<li>Click <strong>Restore</strong> next to the backup. The server checks the backup and updates it to the current version. Nothing
+   changes yet.</li>
 <li>Restart the server.</li>
 </ol>
-<p>Everything that changed since the backup is lost, also what changes between the second and the third step. That
-includes new limits of users, so check them afterwards. <a href="../8-api-and-webhooks/#api-keys">API keys</a> that were revoked
-since the backup work again, until you revoke them once more. You can cancel the restore until you restart the server.</p>
-<p>The database from before is saved when the server starts. If the backup can't be used after all, the server continues
-with the database it had and tells you why in Settings &gt; Maintenance.</p>
-<p>Backups of older versions of AnyStream can be restored, those of newer versions can't. To use a backup from another
-server, copy it to the folder <code>backups</code>. The file name has to end with <code>.db</code>.</p>
-<h3 id="when-the-server-doesnt-start">When the Server Doesn't Start</h3>
+<p>You lose everything that changed since the backup, including changes made between steps 2 and 3. This includes user limits, so
+check them afterward. <a href="../8-api-and-webhooks/#api-keys">API keys</a> that you revoked since the backup work again until you
+revoke them once more. You can cancel the restore until you restart the server.</p>
+<p>The server saves the current database before it restores the backup. If the backup can't be used, the server keeps the current
+database and shows the reason in <strong>Settings &gt; Maintenance</strong>.</p>
+<p>You can restore backups from older versions of AnyStream, but not from newer ones. To use a backup from another server, copy it
+to the <code>backups</code> folder. The file name must end with <code>.db</code>.</p>
+<h3 id="if-the-server-doesnt-start">If the Server Doesn't Start</h3>
 <ol>
 <li>Stop the server.</li>
 <li>
-<p>Copy a backup next to the database and name it like the database with <code>.restore</code> at the end:</p>
+<p>Copy a backup next to the database, and name it like the database with <code>.restore</code> at the end:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>cp<span class="w"> </span>backups/anystream_2026-01-31_04-00-00_scheduled.db<span class="w"> </span>anystream.db.restore
 </code></pre></div>
 </li>
@@ -1520,61 +1549,71 @@ server, copy it to the folder <code>backups</code>. The file name has to end wit
 <p>Start the server.</p>
 </li>
 </ol>
-<p>A damaged database isn't deleted, it stays next to the new one as <code>anystream.db.damaged-</code> with the time.</p>
-<p>If a new version of AnyStream doesn't start and you want to go back to the version from before, do the same with the
-newest backup whose name ends with <code>before-update</code>, and start the old version. AnyStream versions from before backups
-existed don't know <code>.restore</code>: replace <code>anystream.db</code> with the backup, and delete <code>anystream.db-wal</code> and
-<code>anystream.db-shm</code>.</p>
+<p>The damaged database isn't deleted. It stays next to the new one as <code>anystream.db.damaged-</code> followed by the time.</p>
+<p>If a new version of AnyStream doesn't start and you want to go back to the previous one, follow the same steps with the latest
+backup whose name ends with <code>before-update</code>, and start the old version. AnyStream versions from before backups were added don't
+support <code>.restore</code>. For those, replace <code>anystream.db</code> with the backup, and delete <code>anystream.db-wal</code> and <code>anystream.db-shm</code>.</p>
 <h2 id="health">Health</h2>
-<p>Settings &gt; Maintenance checks the database, FFmpeg, the free space, all library folders and the backups, including
-whether the last automatic one worked. A check without an answer after 5 seconds is shown as a problem, which is often
-a network drive that is gone.</p>
-<p>For monitoring, <code>/api/health</code> answers without a login. The status is 200 when the server and its database work,
-and 503 otherwise. Missing disks and other problems don't change it, as starting the server again wouldn't solve them.
-The <a href="../installation/docker/#health">Docker image</a> uses it.</p>
-<h2 id="regular-work">Regular Work</h2>
+<p><strong>Settings &gt; Maintenance</strong> checks the database, FFmpeg, free disk space, all library folders, and backups, including whether
+the last automatic backup worked. A check that doesn't respond within 5 seconds is shown as a problem. This is often caused by
+a disconnected network drive.</p>
+<p>For monitoring, <code>/api/health</code> responds without a login. It returns status 200 if the server and its database work, and 503
+otherwise. Missing disks and other problems don't change the status, because restarting the server wouldn't fix them.
+The <a href="../installation/docker/#health">Docker image</a> uses this address.</p>
+<h2 id="scheduled-tasks">Scheduled Tasks</h2>
 <table>
 <thead>
 <tr>
 <th>Task</th>
-<th>When</th>
+<th>When it runs</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td>Back up the database</td>
-<td>Once a day, unless you change it.</td>
+<td>Once a day by default.</td>
 </tr>
 <tr>
-<td>Check the libraries</td>
-<td>Every hour. Scans libraries that weren't scanned for a day, or all when you start it.</td>
+<td>Scan libraries</td>
+<td>Every hour, for libraries that weren't scanned in the last day. If you start it, it scans all libraries.</td>
 </tr>
 <tr>
 <td>Refresh metadata</td>
-<td>Every minute, for titles whose metadata is old.</td>
+<td>Every minute, for titles with outdated metadata.</td>
 </tr>
 <tr>
 <td>Download subtitles</td>
-<td>Every hour, when <a href="../6-streaming/#find-subtitles-online">languages</a> are chosen for it.</td>
+<td>Every hour, if you've chosen <a href="../6-streaming/#find-subtitles-online">languages</a> for it.</td>
 </tr>
 <tr>
-<td>Find intros and credits</td>
-<td>Whenever files are new or changed and no stream needs the processor.</td>
+<td>Check for new podcast episodes</td>
+<td>Every hour.</td>
 </tr>
 <tr>
-<td>Create pictures for seeking</td>
-<td>Whenever videos have none and no stream needs the processor.</td>
+<td>Delete unused files</td>
+<td>Once a day.</td>
 </tr>
 <tr>
-<td>Measure the loudness of music</td>
-<td>Whenever music is new or changed and no stream needs the processor.</td>
+<td>Detect intros and credits</td>
+<td>When files are new or changed and no stream is transcoding.</td>
+</tr>
+<tr>
+<td>Create preview thumbnails</td>
+<td>When videos don't have thumbnails and no stream is transcoding.</td>
+</tr>
+<tr>
+<td>Analyze music loudness</td>
+<td>When music is new or changed and no stream is transcoding.</td>
 </tr>
 </tbody>
 </table>
-<p><a href="../9-plugins/">Plugins</a> can add more. After a failed backup the server tries again after an hour.</p>
+<p><a href="../9-plugins/">Plugins</a> can add more tasks. After a failed backup, the server tries again after an hour.</p>
+<p><strong>Delete unused files</strong> removes artwork, preview thumbnails, and extracted subtitles of titles that are no longer in the
+database. It never touches your media files. If it finds an unusually large number of unused files, it leaves them alone until you
+start the task yourself.</p>
 <h2 id="log">Log</h2>
-<p>The newest messages since the server started, warnings and errors are remembered longer than others. Passwords,
-sessions and other secrets are removed, so you can download the log and send it to somebody who helps you. It still
+<p>The log shows the latest messages since the server started. Warnings and errors are kept longer than other messages. Passwords,
+sessions, and other secrets are removed, so you can download the log and share it with someone who's helping you. It still
 contains the names of your files.</p>
 <p>Messages from before a restart are only in the output of the server, for example with <code>docker logs anystream</code>.</p>
 

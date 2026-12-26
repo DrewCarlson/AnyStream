@@ -367,7 +367,7 @@
   <span class="md-ellipsis">
     
   
-    Graphics Hardware
+    Hardware Acceleration
   
 
     
@@ -1360,6 +1360,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../development/music-details/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Music details
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -1525,21 +1553,20 @@
 
 <h1 id="configure-server">Configure Server</h1>
 <p><em>Is your server running? See <a href="../getting-started/">Installation &gt; Getting Started</a> first.</em></p>
-<p>When the server has started without errors, the web client will be available
-at <a href="http://localhost:8888">localhost:8888</a> or whatever port you've specified.</p>
+<p>Once the server has started without errors, the web client is available at <a href="http://localhost:8888">localhost:8888</a>, or at the
+port you've chosen.</p>
 <h2 id="create-an-admin-user">Create an Admin User</h2>
-<p>After starting a new AnyStream instance, the first user signup does not require an invitation code and will be granted
-global permissions.</p>
+<p>The first user who signs up on a new server doesn't need an invite and gets all permissions.</p>
 <div class="admonition danger">
 <p class="admonition-title">Danger</p>
-<p>It is important to register an admin user immediately after starting AnyStream for the first time.
-If left incomplete, unauthorized users may be able to modify system files via AnyStream.</p>
+<p>Create your administrator account immediately after you start AnyStream for the first time.
+Until then, anyone who can reach the server can take it over and access its files.</p>
 </div>
 <h2 id="config-file">Config File</h2>
-<p>AnyStream supports configuration through a YAML config file in addition to environment variables.
-The config file path is set with the <code>CONFIG_PATH</code> environment variable.</p>
+<p>You can configure AnyStream with a YAML file in addition to environment variables.
+Set its path with the <code>CONFIG_PATH</code> environment variable.</p>
 <p>Supported file extensions: <code>.yml</code> or <code>.yaml</code>.</p>
-<p>If the specified config file does not exist, AnyStream will create one with default values on startup.</p>
+<p>If the file doesn't exist, AnyStream creates one with default values when it starts.</p>
 <div class="admonition example">
 <p class="admonition-title">Example YAML config (<code>anystream.yml</code>)</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a><span class="nt">port</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">8888</span>
@@ -1587,9 +1614,8 @@ The config file path is set with the <code>CONFIG_PATH</code> environment variab
 <a id="__codelineno-0-43" name="__codelineno-0-43" href="#__codelineno-0-43"></a><span class="w">    </span><span class="nt">client_secret</span><span class="p">:</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">your-secret</span>
 </code></pre></div>
 </div>
-<p>Values set in the YAML file take precedence over environment variables. Environment variables only act as
-defaults when the matching field is <strong>absent</strong> from the config file. The mapping between environment variables
-and YAML keys is:</p>
+<p>Values in the YAML file override environment variables. An environment variable is only used if its field is <strong>missing</strong> from
+the config file. Environment variables correspond to these YAML keys:</p>
 <table>
 <thead>
 <tr>
@@ -1656,38 +1682,36 @@ and YAML keys is:</p>
 </tr>
 </tbody>
 </table>
-<p>The variables for qBittorrent only count together, when the file has no <code>qbittorrent</code> section.</p>
-<p>The files that older versions created contain <code>base_url</code>, <code>web</code>, <code>paths</code>, <code>database_url</code> and <code>qbittorrent</code>, some also <code>port</code>
-and <code>host</code>. Remove what you want to set with environment variables.</p>
+<p>The qBittorrent variables only work together, and only if the file has no <code>qbittorrent</code> section.</p>
+<p>Files created by older versions contain <code>base_url</code>, <code>web</code>, <code>paths</code>, <code>database_url</code>, and <code>qbittorrent</code>, and some also
+<code>port</code> and <code>host</code>. Remove anything you want to set with environment variables.</p>
 <h2 id="importing-media">Importing Media</h2>
-<p>Importing your media files starts by adding a directory to a Library.</p>
-<p>Before adding a library directory, ensure your media files follow the guidelines in
+<p>To import your media, add a folder to a library.</p>
+<p>Before you start, make sure your files follow the guidelines in
 <a href="../../2-library-management/#file-and-directory-naming">File and Directory Naming</a>.</p>
 <ol>
-<li>Navigate to Settings &gt; Libraries</li>
-<li>Click the folder icon ("Manage folders") of the library</li>
-<li>Click "Add folder"</li>
-<li>Select or type the folder path and click "Add this folder". With Docker this is the path inside the container, such as
+<li>Open <strong>Settings &gt; Libraries</strong>.</li>
+<li>Click the folder icon ("Manage folders") of the library.</li>
+<li>Click <strong>Add folder</strong>.</li>
+<li>Select or enter the folder path and click <strong>Add this folder</strong>. With Docker, this is the path inside the container, such as
    <code>/app/media/Movies</code>.</li>
 </ol>
-<p>That's it! All the media files will be scanned and metadata will be downloaded.
-You can navigate to the home page to see your library populate in real time.</p>
+<p>AnyStream then scans your files and downloads their metadata. Titles appear on the home screen as they're added.</p>
 <h3 id="pre-configuring-library-directories">Pre-configuring Library Directories</h3>
-<p>Library directories can also be set in the config file, which is useful for Docker deployments
-where the media paths are known ahead of time. See the <code>libraries</code> section in the config file example above.</p>
-<p>Directories configured this way are added on startup when their library doesn't contain them yet. One that you remove in
-the web client is added again with the next start, until you remove it from the file too.</p>
+<p>You can also set library folders in the config file, which is useful for Docker deployments where you know the paths in
+advance. See the <code>libraries</code> section in the example above.</p>
+<p>These folders are added when the server starts if their library doesn't contain them yet. If you remove one in the web client,
+it's added again the next time the server starts, unless you also remove it from the file.</p>
 <h2 id="inviting-users">Inviting Users</h2>
-<p>Create a link that allows a single person to create an account with the permissions you choose:</p>
+<p>Create a link that lets one person create an account with the permissions you choose:</p>
 <ol>
-<li>Navigate to Settings &gt; Users and click "Invite someone".</li>
-<li>Select the permissions of the new user, then click "Create invite".</li>
-<li>Click "Copy link" and send the link to the person. It can be used once and expires after 7 days.</li>
+<li>Open <strong>Settings &gt; Users</strong> and click <strong>Invite someone</strong>.</li>
+<li>Select the new user's permissions, then click <strong>Create invite</strong>.</li>
+<li>Click <strong>Copy link</strong> and send the link to the person. It works once and expires after 7 days.</li>
 </ol>
-<p>Invites that were created before they had an expiry stay valid until they are used or deleted. The update deletes those
-for new administrators when AnyStream doesn't have their creator as an administrator any more, or only knew it from the
-groups of an OIDC provider.</p>
-<p>The available permissions are:</p>
+<p>Invites created before expiration was added stay valid until they're used or deleted. The update deletes invites for new
+administrators if their creator is no longer an administrator, or was only one through the groups of an OIDC provider.</p>
+<p>These permissions are available:</p>
 <table>
 <thead>
 <tr>
@@ -1706,42 +1730,42 @@ groups of an OIDC provider.</p>
 </tr>
 <tr>
 <td>Manage libraries</td>
-<td>Add, remove, and scan library directories.</td>
+<td>Add, remove, and scan library folders.</td>
 </tr>
 <tr>
 <td>Manage downloads</td>
-<td>View, add, pause, resume, and remove torrents in qBittorrent, also with their files.</td>
+<td>View, add, pause, resume, and remove torrents in qBittorrent, including their files.</td>
 </tr>
 <tr>
 <td>Configure the server</td>
-<td>Access admin settings, view active sessions, statistics of all users, health, tasks and logs.</td>
+<td>Access server settings, active streams, statistics of all users, health, tasks, and logs.</td>
 </tr>
 </tbody>
 </table>
 <h2 id="managing-users">Managing Users</h2>
-<p>Administrators find all users with their last login in Settings &gt; Users. Open a user to:</p>
+<p>Administrators can see all users and when they last signed in under <strong>Settings &gt; Users</strong>. Open a user to:</p>
 <ul>
-<li><strong>Change the permissions.</strong></li>
-<li><strong>Set a new password</strong>, for users who forgot theirs.</li>
-<li><strong>Disable</strong> the user, who keeps their history but can't sign in until you enable them again.</li>
-<li><strong>Delete</strong> the user with everything they have watched.</li>
+<li><strong>Change their permissions.</strong></li>
+<li><strong>Set a new password</strong> if they forgot theirs.</li>
+<li><strong>Disable</strong> them. They keep their history, but can't sign in until you enable them again.</li>
+<li><strong>Delete</strong> them along with everything they've watched.</li>
 </ul>
-<p>Each of these changes signs the user out on all devices and stops what they are playing. The unused invites of an
-administrator are deleted when you disable them or take the administrator permission away.</p>
-<p>You can also limit what a user <a href="../../2-library-management/#limiting-users">sees</a> and <a href="../../6-streaming/#limit-users">streams</a>,
-without signing them out.</p>
-<p>You can't do this to your own account, so you don't lock yourself out by accident. The last administrator who can sign in
-always stays one: if you are the only administrator and forget your password, nobody can reset it for you. Consider a
-second administrator account.</p>
+<p>Each of these changes signs the user out on all devices and stops playback. If you disable an administrator or remove their
+administrator permission, their unused invites are deleted.</p>
+<p>You can also limit what a user <a href="../../2-library-management/#limiting-users">has access to</a> and
+<a href="../../6-streaming/#limit-users">streams</a> without signing them out.</p>
+<p>You can't make these changes to your own account, so you don't lock yourself out by accident. There's always at least
+one administrator who can sign in. If you're the only administrator and forget your password, other users can't reset it
+for you, so consider creating a second administrator account.</p>
 <p>For users who sign in with a provider, see <a href="../../5-oidc-authentication/#managing-users">OIDC Authentication</a>.</p>
 <h2 id="protection-against-guessed-passwords">Protection Against Guessed Passwords</h2>
-<p>Wrong passwords are counted for the address they come from:</p>
+<p>AnyStream counts wrong passwords for the address they come from:</p>
 <table>
 <thead>
 <tr>
 <th>Limit for</th>
 <th>Wrong passwords</th>
-<th>Then another one every</th>
+<th>Then one more every</th>
 </tr>
 </thead>
 <tbody>
@@ -1762,55 +1786,52 @@ second administrator account.</p>
 </tr>
 </tbody>
 </table>
-<p>The right password resets the first limit, but it has to wait too once a limit is reached. IPv6 addresses with the same
-first 64 bits count as one. Private and loopback addresses (<code>127.0.0.0/8</code>, <code>10.0.0.0/8</code>, <code>172.16.0.0/12</code>,
-<code>192.168.0.0/16</code>, <code>::1</code> and <code>fc00::/7</code>) and those of trusted proxies have no limit for all users together, because
-everyone can appear with the same one. Changing your own password has its own limit of 10 wrong passwords, and so have
-the codes of <a href="../../3-clients-and-mobile/#two-step-login">two-step login</a> for each user. The
-counts start again when the server restarts.</p>
-<p>Without <code>TRUSTED_PROXIES</code> or <code>network.trusted_proxies</code>, every computer with a private address is believed to be a proxy
-and can invent the addresses it sends. The last limit is for that. It counts for each computer that sends addresses, by
-its whole IPv6 address, and no longer applies once you list your proxies.</p>
+<p>The correct password resets the first limit, but once a limit is reached, it has to wait too. IPv6 addresses with the same
+first 64 bits count as one. Private and loopback addresses (<code>127.0.0.0/8</code>, <code>10.0.0.0/8</code>, <code>172.16.0.0/12</code>, <code>192.168.0.0/16</code>,
+<code>::1</code>, and <code>fc00::/7</code>) and those of trusted proxies have no limit for all users together, because all visitors can appear
+with the same one. Changing your own password has a separate limit of 10 wrong passwords, as do the
+<a href="../../3-clients-and-mobile/#two-step-login">two-step login</a> codes of each user. Restarting the server resets the counts.</p>
+<p>Without <code>TRUSTED_PROXIES</code> or <code>network.trusted_proxies</code>, AnyStream trusts every computer with a private address as a
+proxy, so these computers can fake the addresses they send. The last limit protects against that. It applies to each
+computer that sends addresses, by its full IPv6 address, and no longer applies once you list your proxies.</p>
 <p>This can't prevent everything:</p>
 <ul>
-<li>Someone who shares your address and knows your username can keep you from signing in, by entering wrong passwords for
-  it. Everyone shares one when your proxy doesn't send <code>X-Forwarded-For</code>, or when visitors appear with the address of
-  Docker. Devices that are already signed in aren't affected.</li>
-<li>Behind a proxy with a public or Tailscale address that you didn't list, all visitors also share the limit for all users
+<li>Someone who shares your address and knows your username can keep you from signing in by entering wrong passwords for
+  it. Everyone shares an address if your proxy doesn't send <code>X-Forwarded-For</code>, or if visitors appear with Docker's
+  address. Devices that are already signed in aren't affected.</li>
+<li>If your proxy has a public or Tailscale address that you didn't list, all visitors also share the limit for all users
   together.</li>
 <li>Someone with many addresses gets 10 attempts with each of them.</li>
-<li>Without <code>TRUSTED_PROXIES</code>, someone with five addresses can keep a user from signing in through your proxy, whatever
-  address the user has. A computer at home with a private IPv6 address can change it and guess without a limit.</li>
-<li>With <code>TRUSTED_PROXIES</code>, the computers you list can invent addresses and guess without a limit, so only list your
-  proxies and not the whole network.</li>
-<li>From a private address, one password can be tried for any number of users.</li>
+<li>Without <code>TRUSTED_PROXIES</code>, someone with five addresses can keep a user from signing in through your proxy, regardless
+  of the user's address. A computer at home with a private IPv6 address can change it and guess without a limit.</li>
+<li>With <code>TRUSTED_PROXIES</code>, the computers you list can fake addresses and guess without a limit, so only list your proxies and not
+  the entire network.</li>
+<li>From a private address, someone can try one password for any number of users.</li>
 </ul>
-<p>So set <code>TRUSTED_PROXIES</code> when the server can be reached from the internet, and use long passwords that you don't use
-anywhere else.</p>
+<p>If your server can be reached from the internet, set <code>TRUSTED_PROXIES</code>, and use long passwords that you don't use anywhere else.</p>
 <h2 id="finding-the-server-in-the-local-network">Finding the Server in the Local Network</h2>
-<p>The server announces itself with mDNS (DNS-SD, the service type is <code>_anystream._tcp</code>), so the Android, Android TV, iOS and
-desktop apps <a href="../../3-clients-and-mobile/#finding-your-server">list it</a> and nobody has to type its address.</p>
-<p>In <strong>Settings &gt; Network and access</strong> of the web client you can change <strong>Name in the local
-network</strong>, or turn <strong>Announce in the local network</strong> off. Both take effect after a few seconds.</p>
-<p>Everyone in the network can read the announcement. It contains the name, the port, the version of the server, a random
-number that changes with every start, and <code>BASE_URL</code> if you have set it. The apps try the <code>BASE_URL</code> first and then the
-local addresses.</p>
-<p>When the apps don't find the server:</p>
+<p>The server announces itself with mDNS (DNS-SD with the service type <code>_anystream._tcp</code>), so the Android, Android TV, iOS,
+and desktop apps can <a href="../../3-clients-and-mobile/#finding-your-server">list it</a> and you don't have to enter its address.</p>
+<p>In <strong>Settings &gt; Network and access</strong> in the web client, you can change the <strong>Server name</strong> or turn off <strong>Local network
+discovery</strong>. Changes take effect after a few seconds.</p>
+<p>Everyone on the network can read the announcement. It contains the server's name, port, and version, a random number that changes
+each time the server starts, and <code>BASE_URL</code> if you've set it. The apps try <code>BASE_URL</code> first and then the local addresses.</p>
+<p>If the apps don't find the server:</p>
 <ul>
-<li>The app and the server have to be in the same network. Guest networks, VLANs and some mesh routers separate devices, and
-  a VPN on the phone can hide the local network.</li>
-<li>A firewall on the computer of the server has to allow UDP port 5353 beside the port of the server.</li>
-<li>In Docker the server needs the <a href="../docker/#finding-the-server">network of the host</a>.</li>
-<li>A server with <code>HOST</code> set to one address is only announced there, and not at all with <code>127.0.0.1</code>.</li>
-<li>The log of the server says at which addresses it is announced.</li>
+<li>Make sure the app and the server are on the same network. Guest networks, VLANs, and some mesh routers separate
+  devices, and a VPN on your phone can hide the local network.</li>
+<li>Allow UDP port 5353 in the server's firewall, in addition to the server's port.</li>
+<li>With Docker, use the <a href="../docker/#finding-the-server">host network</a>.</li>
+<li>If <code>HOST</code> is set to a specific address, the server is only announced there. With <code>127.0.0.1</code>, it isn't announced at all.</li>
+<li>Check the server log, which lists the addresses where the server is announced.</li>
 </ul>
-<p>Typing the address always works.</p>
+<p>You can always enter the address manually.</p>
 <h2 id="reverse-proxy">Reverse Proxy</h2>
-<p>When running AnyStream behind a reverse proxy (e.g. Nginx, Caddy, Traefik), set the <code>BASE_URL</code> environment variable
-or config option to your public URL so that redirects and OIDC callbacks work correctly. If it isn't set, AnyStream uses
-the <code>X-Forwarded-Proto</code>, <code>X-Forwarded-Host</code> and <code>X-Forwarded-Port</code> headers of the proxy.</p>
-<p>Let the proxy send <code>X-Forwarded-For</code> too. Otherwise all visitors share the address of the proxy, and anyone who knows
-your username can keep you from signing in by entering wrong passwords for it. Caddy and Traefik do this by default,
+<p>If you run AnyStream behind a reverse proxy (e.g. Nginx, Caddy, Traefik), set the <code>BASE_URL</code> environment variable or
+config option to your public URL so that redirects and OIDC callbacks work correctly. If it isn't set, AnyStream uses
+the proxy's <code>X-Forwarded-Proto</code>, <code>X-Forwarded-Host</code>, and <code>X-Forwarded-Port</code> headers.</p>
+<p>The proxy should also send <code>X-Forwarded-For</code>. Otherwise, all visitors share the proxy's address, and anyone who knows
+your username can keep you from signing in by entering wrong passwords for it. Caddy and Traefik do this by default.
 Nginx needs:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a><span class="k">proxy_set_header</span><span class="w"> </span><span class="s">Host</span><span class="w"> </span><span class="nv">$host</span><span class="p">;</span>
 <a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a><span class="k">proxy_set_header</span><span class="w"> </span><span class="s">X-Forwarded-For</span><span class="w"> </span><span class="nv">$remote_addr</span><span class="p">;</span>
@@ -1828,26 +1849,26 @@ Nginx needs:</p>
 <a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a><span class="w">    </span><span class="kn">''</span><span class="w"> </span><span class="s">close</span><span class="p">;</span>
 <a id="__codelineno-2-4" name="__codelineno-2-4" href="#__codelineno-2-4"></a><span class="p">}</span>
 </code></pre></div>
-<p>Every proxy has to forward WebSockets, or nothing can be played and pairing codes don't appear. Caddy and Traefik do. The
-body size allows <a href="../../2-library-management/#editing-titles">your own pictures</a> with up to 20 MB.</p>
-<p><code>$remote_addr</code> replaces an address that the visitor sent. Use <code>$proxy_add_x_forwarded_for</code> instead only when there is another proxy
-in front of Nginx.</p>
-<p>These headers are only believed when they come from a trusted proxy. By default these are all private addresses, which
-covers a proxy on the same computer, in a container or in your home network. Earlier versions believed every address.
-When the headers of another address are ignored, the server logs a warning with this address. The standard <code>Forwarded</code>
-header is not supported.</p>
-<p>The address also decides whether somebody is <a href="../../6-streaming/#outside-the-home">at home</a> and may use more bandwidth.</p>
-<p>Set <code>TRUSTED_PROXIES</code> to a comma separated list of addresses and networks when:</p>
+<p>Every proxy has to forward WebSockets. Otherwise, media doesn't play and pairing codes don't appear. Caddy and Traefik do this by
+default. The body size allows you to upload <a href="../../2-library-management/#editing-titles">your own artwork</a> up to 20 MB.</p>
+<p><code>$remote_addr</code> replaces any address sent by the visitor. Only use <code>$proxy_add_x_forwarded_for</code> instead if there's
+another proxy in front of Nginx.</p>
+<p>AnyStream only accepts these headers from trusted proxies. By default, these are all private addresses, which covers a
+proxy on the same computer, in a container, or in your home network. Earlier versions trusted every address. If the
+server ignores headers from an address, it logs a warning with that address. The standard <code>Forwarded</code> header isn't
+supported.</p>
+<p>The address also determines whether a user is <a href="../../6-streaming/#away-from-home">at home</a> and can use more bandwidth.</p>
+<p>Set <code>TRUSTED_PROXIES</code> to a comma-separated list of addresses and networks if:</p>
 <ul>
-<li>your proxy has a public address,</li>
-<li>your proxy reaches the server over Tailscale or another network that uses <code>100.64.0.0/10</code>, preferably with only the
-  address of the proxy, or</li>
-<li>you want to trust nobody else in your network, for example <code>172.18.0.2</code> or <code>10.0.0.0/24</code>.</li>
+<li>your proxy has a public address.</li>
+<li>your proxy reaches the server over Tailscale or another network that uses <code>100.64.0.0/10</code>. Preferably, only list the proxy's
+  address.</li>
+<li>you don't want to trust other devices in your network. For example, use <code>172.18.0.2</code> or <code>10.0.0.0/24</code>.</li>
 </ul>
-<p>Set it to <code>127.0.0.1</code> when there is no proxy but the server can be reached from the internet. This matters most with
-Docker, where visitors can appear with a private address and could otherwise invent their address. They still
-<a href="#protection-against-guessed-passwords">share the limit</a> for wrong passwords of each user then.</p>
-<p>In the config file it is a list:</p>
+<p>If the server can be reached from the internet without a proxy, set it to <code>127.0.0.1</code>. This matters most with Docker,
+where visitors can appear with a private address and could otherwise fake their address. They still <a href="#protection-against-guessed-passwords">share the
+limit</a> for wrong passwords of each user.</p>
+<p>In the config file, it's a list:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="nt">network</span><span class="p">:</span>
 <a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a><span class="w">  </span><span class="nt">trusted_proxies</span><span class="p">:</span>
 <a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a><span class="w">    </span><span class="p p-Indicator">-</span><span class="w"> </span><span class="l l-Scalar l-Scalar-Plain">172.18.0.2</span>

@@ -2,130 +2,134 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
     <url>
          <loc>https://docs.anystream.dev/v1.0.0-SNAPSHOT/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://docs.anystream.dev/v1.0.0-SNAPSHOT/10-api-reference/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://docs.anystream.dev/v1.0.0-SNAPSHOT/2-library-management/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://docs.anystream.dev/v1.0.0-SNAPSHOT/3-clients-and-mobile/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://docs.anystream.dev/v1.0.0-SNAPSHOT/3-music-apps/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://docs.anystream.dev/v1.0.0-SNAPSHOT/4-connecting-qbittorrent/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://docs.anystream.dev/v1.0.0-SNAPSHOT/5-oidc-authentication/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://docs.anystream.dev/v1.0.0-SNAPSHOT/6-streaming/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://docs.anystream.dev/v1.0.0-SNAPSHOT/7-maintenance/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://docs.anystream.dev/v1.0.0-SNAPSHOT/8-api-and-webhooks/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://docs.anystream.dev/v1.0.0-SNAPSHOT/8-moving-from-plex-and-jellyfin/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://docs.anystream.dev/v1.0.0-SNAPSHOT/9-plugins/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://docs.anystream.dev/v1.0.0-SNAPSHOT/development/app-design/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://docs.anystream.dev/v1.0.0-SNAPSHOT/development/app-layouts/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://docs.anystream.dev/v1.0.0-SNAPSHOT/development/automatic-quality/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://docs.anystream.dev/v1.0.0-SNAPSHOT/development/books/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://docs.anystream.dev/v1.0.0-SNAPSHOT/development/content-access/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://docs.anystream.dev/v1.0.0-SNAPSHOT/development/dash/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://docs.anystream.dev/v1.0.0-SNAPSHOT/development/database/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://docs.anystream.dev/v1.0.0-SNAPSHOT/development/devices-and-groups/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://docs.anystream.dev/v1.0.0-SNAPSHOT/development/documentation/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://docs.anystream.dev/v1.0.0-SNAPSHOT/development/downloads/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://docs.anystream.dev/v1.0.0-SNAPSHOT/development/hardware-conversion/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://docs.anystream.dev/v1.0.0-SNAPSHOT/development/household-profiles/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://docs.anystream.dev/v1.0.0-SNAPSHOT/development/library-activity/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
+    </url>
+    <url>
+         <loc>https://docs.anystream.dev/v1.0.0-SNAPSHOT/development/music-details/</loc>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://docs.anystream.dev/v1.0.0-SNAPSHOT/development/plugins/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://docs.anystream.dev/v1.0.0-SNAPSHOT/development/subtitles-in-streams/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://docs.anystream.dev/v1.0.0-SNAPSHOT/development/web-design/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://docs.anystream.dev/v1.0.0-SNAPSHOT/installation/configure-server/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://docs.anystream.dev/v1.0.0-SNAPSHOT/installation/docker/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://docs.anystream.dev/v1.0.0-SNAPSHOT/installation/getting-started/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
     <url>
          <loc>https://docs.anystream.dev/v1.0.0-SNAPSHOT/installation/hardware/</loc>
-         <lastmod>2026-12-25</lastmod>
+         <lastmod>2026-12-26</lastmod>
     </url>
 </urlset>

@@ -27,7 +27,7 @@
     
     
       
-        <title>Graphics Hardware - Docs</title>
+        <title>Hardware Acceleration - Docs</title>
       
     
     
@@ -70,7 +70,7 @@
     <div data-md-component="skip">
       
         
-        <a href="#graphics-hardware" class="md-skip">
+        <a href="#hardware-acceleration" class="md-skip">
           Skip to content
         </a>
       
@@ -109,7 +109,7 @@
         <div class="md-header__topic" data-md-component="header-topic">
           <span class="md-ellipsis">
             
-              Graphics Hardware
+              Hardware Acceleration
             
           </span>
         </div>
@@ -376,7 +376,7 @@
   <span class="md-ellipsis">
     
   
-    Graphics Hardware
+    Hardware Acceleration
   
 
     
@@ -394,7 +394,7 @@
   <span class="md-ellipsis">
     
   
-    Graphics Hardware
+    Hardware Acceleration
   
 
     
@@ -464,10 +464,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#test-everything" class="md-nav__link">
+  <a href="#run-the-full-test" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Test Everything
+        Run the Full Test
       
     </span>
   </a>
@@ -475,10 +475,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#find-faults" class="md-nav__link">
+  <a href="#troubleshooting" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Find Faults
+        Troubleshooting
       
     </span>
   </a>
@@ -1321,6 +1321,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../../development/music-details/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Music details
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -1399,10 +1427,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#test-everything" class="md-nav__link">
+  <a href="#run-the-full-test" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Test Everything
+        Run the Full Test
       
     </span>
   </a>
@@ -1410,10 +1438,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#find-faults" class="md-nav__link">
+  <a href="#troubleshooting" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Find Faults
+        Troubleshooting
       
     </span>
   </a>
@@ -1445,81 +1473,82 @@
   
 
 
-<h1 id="graphics-hardware">Graphics Hardware</h1>
-<p>AnyStream <a href="../../6-streaming/#hardware-encoding">converts videos</a> with the graphics hardware of the server when it can. It
-finds and tests the hardware by itself, so there is nothing to turn on. This page is about what the computer needs for that,
-and what to do when it doesn't work. Which hardware can do what is in
-<a href="../../6-streaming/#which-hardware-can-do-what">Streaming and Transcoding</a>.</p>
-<p>Administrators see what was found in <strong>Settings &gt; Conversion</strong>, with the reason for everything that doesn't work. After you
-changed a driver, a device or a permission, click <strong>Check again</strong> there. A new group of the user needs a restart of the server.</p>
+<h1 id="hardware-acceleration">Hardware Acceleration</h1>
+<p>If possible, AnyStream <a href="../../6-streaming/#hardware-acceleration">transcodes videos</a> with your server's GPU. It detects
+and tests the hardware automatically, so there's nothing to turn on. This page covers what your computer needs for that,
+and what to do if it doesn't work. For what each type of hardware supports, see <a href="../../6-streaming/#hardware-support">Streaming and
+Transcoding</a>.</p>
+<p>Administrators can see the detected hardware, and the reason for anything that doesn't work, in <strong>Settings &gt;
+Transcoding &gt; Hardware acceleration</strong>. After you change a driver, device, or permission, click <strong>Check again</strong> there. If
+you add the user to a group, restart the server.</p>
 <h2 id="linux">Linux</h2>
-<p>Use <a href="../docker/#graphics-hardware">Docker</a> when you can. The image contains the FFmpeg of Jellyfin with the drivers for Intel and
-AMD, which does more on the hardware than the one of most distributions. Without Docker, install the package
-<code>jellyfin-ffmpeg8</code> from its <a href="https://github.com/jellyfin/jellyfin-ffmpeg/releases">releases</a> and set <code>FFMPEG_PATH</code> to
-<code>/usr/lib/jellyfin-ffmpeg</code>.</p>
+<p>If possible, use <a href="../docker/#hardware-acceleration">Docker</a>. The image includes <code>jellyfin-ffmpeg</code> with the drivers for
+Intel and AMD, which supports more hardware steps than the FFmpeg of most distributions. Without Docker, install the
+package <code>jellyfin-ffmpeg8</code> from its <a href="https://github.com/jellyfin/jellyfin-ffmpeg/releases">releases</a> and set
+<code>FFMPEG_PATH</code> to <code>/usr/lib/jellyfin-ffmpeg</code>.</p>
 <ul>
 <li>
-<p><strong>Intel and AMD</strong> need access to <code>/dev/dri/renderD128</code>. Find the group that owns it, usually <code>render</code> or <code>video</code>, and add
-  the user that runs AnyStream. Then restart the server:</p>
+<p><strong>Intel and AMD</strong> require access to <code>/dev/dri/renderD128</code>. Find the group that owns it, usually <code>render</code> or <code>video</code>,
+  and add the user that runs AnyStream to it. Then restart the server:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-0-1" name="__codelineno-0-1" href="#__codelineno-0-1"></a>ls<span class="w"> </span>-l<span class="w"> </span>/dev/dri
 <a id="__codelineno-0-2" name="__codelineno-0-2" href="#__codelineno-0-2"></a>sudo<span class="w"> </span>usermod<span class="w"> </span>-aG<span class="w"> </span>render<span class="w"> </span>anystream
 </code></pre></div>
 </li>
 <li>
-<p><strong>Intel</strong> also needs OpenCL to convert some HDR videos, from the package <code>intel-opencl-icd</code> on Debian and Ubuntu.</p>
+<p><strong>Intel</strong> also requires OpenCL to convert some HDR videos. On Debian and Ubuntu, install the package <code>intel-opencl-icd</code>.</p>
 </li>
-<li><strong>NVIDIA</strong> needs the driver of NVIDIA, not Nouveau. On some distributions the libraries for video are packages of their
-  own, <code>libnvcuvid1</code> and <code>libnvidia-encode1</code> on Debian.</li>
-<li><strong>Rockchip</strong> needs the kernel of the maker (5.10 or 6.1) and the FFmpeg of Jellyfin. <code>/dev/mpp_service</code>, <code>/dev/rga</code>,
-  <code>/dev/dma_heap</code> and <code>/dev/dri</code> have to exist, and the user needs the group that owns them.
-  To convert HDR and deinterlace, it also needs the OpenCL driver of the Mali card and access to <code>/dev/mali0</code>.</li>
-<li><strong>Raspberry Pi</strong> converts with the processor. The encoder of the Raspberry Pi 4 doesn't repeat its headers with FFmpeg, and
-  the Raspberry Pi 5 has none.</li>
+<li><strong>NVIDIA</strong> requires the official NVIDIA driver, not Nouveau. Some distributions have separate packages for the video
+  libraries, such as <code>libnvcuvid1</code> and <code>libnvidia-encode1</code> on Debian.</li>
+<li><strong>Rockchip</strong> requires the manufacturer's kernel (5.10 or 6.1) and <code>jellyfin-ffmpeg</code>. <code>/dev/mpp_service</code>, <code>/dev/rga</code>,
+  <code>/dev/dma_heap</code>, and <code>/dev/dri</code> must exist, and the user must be in the group that owns them. To convert HDR and
+  deinterlace, it also requires the OpenCL driver for the Mali GPU and access to <code>/dev/mali0</code>.</li>
+<li><strong>Raspberry Pi</strong> transcodes with the CPU. With FFmpeg, the Raspberry Pi 4 encoder doesn't repeat its headers, and the
+  Raspberry Pi 5 has no encoder.</li>
 </ul>
-<p>Fedora, openSUSE and Manjaro ship Mesa without H.264 and HEVC. AMD cards then only work with the complete driver from another
+<p>Fedora, openSUSE, and Manjaro include Mesa without H.264 and HEVC. AMD cards then only work with the complete driver from another
 repository, or with Docker.</p>
-<p>New Intel graphics need a new kernel: 6.2 for Arc A, 6.7 for Meteor Lake, 6.11 for Arrow Lake, 6.12 for Lunar Lake and Arc B.
-Arc B also needs Resizable BAR in the BIOS. Jasper Lake and Elkhart Lake, like the N5105, only encode with the
-low power mode. AnyStream finds that out, but the kernel has to load the firmware for it, see
-<a href="https://jellyfin.org/docs/general/post-install/transcoding/hardware-acceleration/intel#low-power-encoding">Low-Power Encoding</a>.</p>
+<p>New Intel graphics require a recent kernel: 6.2 for Arc A, 6.7 for Meteor Lake, 6.11 for Arrow Lake, and 6.12 for Lunar
+Lake and Arc B. Arc B also requires Resizable BAR in the BIOS. Jasper Lake and Elkhart Lake, like the N5105, only encode
+in low-power mode. AnyStream detects this, but the kernel has to load the firmware for it. See <a href="https://jellyfin.org/docs/general/post-install/transcoding/hardware-acceleration/intel#low-power-encoding">Low-Power
+Encoding</a>.</p>
 <h2 id="macos">macOS</h2>
-<p>VideoToolbox is part of macOS and works with every Mac, also with the FFmpeg of Homebrew. Run AnyStream without Docker, as
-containers can't use the graphics hardware of a Mac. Macs from 2017 on decode and encode HEVC, those with an M3 or later also
-decode AV1.</p>
-<p>The FFmpeg of Jellyfin does a bit more on the hardware, like drawing subtitles. Download <code>portable_macarm64</code> or
-<code>portable_mac64</code> from its <a href="https://github.com/jellyfin/jellyfin-ffmpeg/releases">releases</a>, unpack it and set <code>FFMPEG_PATH</code> to
-the folder.</p>
+<p>VideoToolbox is part of macOS and works on every Mac, including with FFmpeg from Homebrew. Run AnyStream without Docker,
+because containers can't use a Mac's GPU. Macs from 2017 or later decode and encode HEVC, and those with an M3 or later
+also decode AV1.</p>
+<p><code>jellyfin-ffmpeg</code> supports more hardware steps, like burning in subtitles. Download <code>portable_macarm64</code> or
+<code>portable_mac64</code> from its <a href="https://github.com/jellyfin/jellyfin-ffmpeg/releases">releases</a>, extract it, and set
+<code>FFMPEG_PATH</code> to the folder.</p>
 <h2 id="windows">Windows</h2>
-<p>Install the current driver from <a href="https://www.nvidia.com/drivers">NVIDIA</a>, <a href="https://www.amd.com/support">AMD</a> or
-<a href="https://www.intel.com/content/www/us/en/download-center/home.html">Intel</a>, not only the one that Windows brings. The
-<a href="../getting-started/#ffmpeg">recommended FFmpeg builds</a> support all three, and so does <code>portable_win64</code> of the
-<a href="https://github.com/jellyfin/jellyfin-ffmpeg/releases">FFmpeg of Jellyfin</a>.</p>
+<p>Install the current driver from <a href="https://www.nvidia.com/drivers">NVIDIA</a>, <a href="https://www.amd.com/support">AMD</a>, or
+<a href="https://www.intel.com/content/www/us/en/download-center/home.html">Intel</a> instead of relying on the one included with
+Windows. The <a href="../getting-started/#ffmpeg">recommended FFmpeg builds</a> support all three, as does <code>portable_win64</code> of
+<a href="https://github.com/jellyfin/jellyfin-ffmpeg/releases">jellyfin-ffmpeg</a>.</p>
 <ul>
-<li>When it stops working while you are connected with Remote Desktop, disable <strong>Use hardware graphics adapters for all Remote
-  Desktop Services sessions</strong> in the group policies.</li>
-<li>Green pictures with HDR videos on Intel come from drivers 31.0.101.5186 to 31.0.101.5534, and errors with an AMD
-  RX 5000 or later from Adrenalin 24.1.1 to 24.4.1. Install a newer driver.</li>
-<li>Docker Desktop only gives containers access to NVIDIA cards. Run AnyStream without Docker for the others.</li>
+<li>If hardware acceleration stops working while you're connected with Remote Desktop, disable <strong>Use hardware graphics
+  adapters for all Remote Desktop Services sessions</strong> in the group policies.</li>
+<li>Green video with HDR on Intel is caused by drivers 31.0.101.5186 to 31.0.101.5534. Errors with an AMD RX 5000 or later
+  are caused by Adrenalin 24.1.1 to 24.4.1. Install a newer driver.</li>
+<li>Docker Desktop only gives containers access to NVIDIA cards. For others, run AnyStream without Docker.</li>
 </ul>
 <h2 id="proxmox-and-lxc">Proxmox and LXC</h2>
-<p>The driver of the kernel comes from the host, so set it up there first until <code>ls -l /dev/dri</code> shows a <code>renderD128</code>.</p>
+<p>The kernel driver comes from the host, so set it up there first. <code>ls -l /dev/dri</code> on the host has to list a <code>renderD128</code>.</p>
 <ol>
-<li>With Proxmox 8 or later, open the container, then <strong>Resources &gt; Add &gt; Device Passthrough</strong> as <code>root</code>. Enter
-   <code>/dev/dri/renderD128</code>, and in the advanced options the number of the group <code>render</code> <strong>inside</strong> the container, from
-   <code>getent group render</code>.</li>
-<li>Restart the container, and add the user of AnyStream to the group in it.</li>
-<li>When AnyStream runs with Docker inside the container, continue with <a href="../docker/#graphics-hardware">Docker</a> there.</li>
+<li>With Proxmox 8 or later, open the container and choose <strong>Resources &gt; Add &gt; Device Passthrough</strong> as <code>root</code>. Enter
+   <code>/dev/dri/renderD128</code>. In the advanced options, enter the number of the <code>render</code> group <strong>inside</strong> the container,
+   which you can find with <code>getent group render</code>.</li>
+<li>Restart the container, and add the AnyStream user to the group inside it.</li>
+<li>If AnyStream runs in Docker inside the container, continue with <a href="../docker/#hardware-acceleration">Docker</a> there.</li>
 </ol>
 <p>With Proxmox 7, use a privileged container and add this to <code>/etc/pve/lxc/&lt;number&gt;.conf</code>:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-1-1" name="__codelineno-1-1" href="#__codelineno-1-1"></a>lxc.cgroup2.devices.allow: c 226:128 rwm
 <a id="__codelineno-1-2" name="__codelineno-1-2" href="#__codelineno-1-2"></a>lxc.mount.entry: /dev/dri/renderD128 dev/dri/renderD128 none bind,optional,create=file
 </code></pre></div>
-<p>For NVIDIA, install the same version of the driver on the host and in the container, there without its kernel module
-(<code>--no-kernel-module</code>), and pass <code>/dev/nvidia0</code>, <code>/dev/nvidiactl</code> and <code>/dev/nvidia-uvm</code>. A virtual machine needs the whole
-card instead, which the host then can't use.</p>
-<h2 id="test-everything">Test Everything</h2>
-<p>The start only tests short pictures. This command converts videos in all ways that AnyStream uses, compares them with those of
-the processor, and prints a report. It takes some minutes, and works while the server is running:</p>
+<p>For NVIDIA, install the same driver version on the host and in the container, but without the kernel module in the
+container (<code>--no-kernel-module</code>). Then pass <code>/dev/nvidia0</code>, <code>/dev/nvidiactl</code>, and <code>/dev/nvidia-uvm</code>. A virtual machine
+needs the entire card instead, and the host can't use it then.</p>
+<h2 id="run-the-full-test">Run the Full Test</h2>
+<p>At startup, AnyStream only runs a short test. This command transcodes videos in every way that AnyStream uses, compares
+the results with the CPU's, and prints a report. It takes a few minutes and also works while the server is running:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-2-1" name="__codelineno-2-1" href="#__codelineno-2-1"></a><span class="c1"># Docker</span>
 <a id="__codelineno-2-2" name="__codelineno-2-2" href="#__codelineno-2-2"></a>docker<span class="w"> </span><span class="nb">exec</span><span class="w"> </span>anystream<span class="w"> </span>./entrypoint.sh<span class="w"> </span>--check-hardware
 <a id="__codelineno-2-3" name="__codelineno-2-3" href="#__codelineno-2-3"></a>
@@ -1529,19 +1558,19 @@ the processor, and prints a report. It takes some minutes, and works while the s
 <a id="__codelineno-2-7" name="__codelineno-2-7" href="#__codelineno-2-7"></a><span class="c1"># Windows</span>
 <a id="__codelineno-2-8" name="__codelineno-2-8" href="#__codelineno-2-8"></a>anystream<span class="w"> </span>--check-hardware
 </code></pre></div>
-<p>Set the same environment variables as for the server, above all <code>FFMPEG_PATH</code>.</p>
+<p>Use the same environment variables as for the server, especially <code>FFMPEG_PATH</code>.</p>
 <ul>
-<li><strong>OK</strong> shows what the hardware did, how many times faster than playing it was, and the average colors. The colors of
-  converted HDR videos differ a bit from those of the processor.</li>
-<li><strong>FAILED</strong> has the message of FFmpeg and the command, to run it again by hand. The files for it are kept. Below it, AnyStream
-  tries again with less help of the hardware, like it does while you watch.</li>
+<li><strong>OK</strong> shows what the hardware did, how much faster than real time it was, and the average colors. The colors of
+  converted HDR videos differ slightly from the CPU's.</li>
+<li><strong>FAILED</strong> shows the FFmpeg message and the command, so you can run it again yourself. The files it needs are kept.
+  Below it, AnyStream tries again with fewer hardware steps, like it does during playback.</li>
 </ul>
-<p>Attach the whole report when you <a href="https://github.com/DrewCarlson/AnyStream/issues">report a problem</a>. It contains the
+<p>Attach the entire report when you <a href="https://github.com/DrewCarlson/AnyStream/issues">report a problem</a>. It contains the
 names of your hardware and folders, but nothing about your library.</p>
-<h2 id="find-faults">Find Faults</h2>
-<p>Run these commands as the user of the server, in Docker with <code>docker exec anystream</code> before them. A container with
-<code>user: root</code> runs them as root, who may use every device, so only the test above shows missing permissions there. The paths
-are those of the Docker image, use your own <code>ffmpeg</code> otherwise.</p>
+<h2 id="troubleshooting">Troubleshooting</h2>
+<p>Run these commands as the server's user. With Docker, put <code>docker exec anystream</code> in front of them. A container with
+<code>user: root</code> runs them as root, which can use every device, so only the test above shows missing permissions there. The
+paths are those of the Docker image. Otherwise, use your own <code>ffmpeg</code>.</p>
 <table>
 <thead>
 <tr>
@@ -1551,15 +1580,15 @@ are those of the Docker image, use your own <code>ffmpeg</code> otherwise.</p>
 </thead>
 <tbody>
 <tr>
-<td>Is the device there, and which group owns it?</td>
+<td>Does the device exist, and which group owns it?</td>
 <td><code>ls -ln /dev/dri</code></td>
 </tr>
 <tr>
-<td>Which groups does the user have?</td>
+<td>Which groups is the user in?</td>
 <td><code>id</code></td>
 </tr>
 <tr>
-<td>What can the driver of Intel or AMD do?</td>
+<td>What does the Intel or AMD driver support?</td>
 <td><code>/usr/lib/jellyfin-ffmpeg/vainfo --display drm --device /dev/dri/renderD128</code></td>
 </tr>
 <tr>
@@ -1567,7 +1596,7 @@ are those of the Docker image, use your own <code>ffmpeg</code> otherwise.</p>
 <td><code>nvidia-smi</code></td>
 </tr>
 <tr>
-<td>Which encoders does FFmpeg have?</td>
+<td>Which encoders does FFmpeg include?</td>
 <td><code>/usr/lib/jellyfin-ffmpeg/ffmpeg -hide_banner -encoders</code></td>
 </tr>
 <tr>
@@ -1580,8 +1609,8 @@ are those of the Docker image, use your own <code>ffmpeg</code> otherwise.</p>
 </tr>
 </tbody>
 </table>
-<p>The last two end with an error about a missing output file, which is no problem. What counts are the lines before it.</p>
-<p>Encode a test picture without AnyStream:</p>
+<p>The last two end with an error about a missing output file, which you can ignore. The lines before it show whether it works.</p>
+<p>To encode a test video without AnyStream:</p>
 <div class="highlight"><pre><span></span><code><a id="__codelineno-3-1" name="__codelineno-3-1" href="#__codelineno-3-1"></a><span class="c1"># NVIDIA. Use h264_qsv for Intel, h264_amf for AMD on Windows, h264_videotoolbox for Macs, h264_rkmpp for Rockchip.</span>
 <a id="__codelineno-3-2" name="__codelineno-3-2" href="#__codelineno-3-2"></a>ffmpeg<span class="w"> </span>-f<span class="w"> </span>lavfi<span class="w"> </span>-i<span class="w"> </span><span class="nv">testsrc2</span><span class="o">=</span><span class="nv">s</span><span class="o">=</span>1920x1080<span class="w"> </span>-t<span class="w"> </span><span class="m">5</span><span class="w"> </span>-pix_fmt<span class="w"> </span>yuv420p<span class="w"> </span>-c:v<span class="w"> </span>h264_nvenc<span class="w"> </span>-f<span class="w"> </span>null<span class="w"> </span>-
 <a id="__codelineno-3-3" name="__codelineno-3-3" href="#__codelineno-3-3"></a>
@@ -1598,7 +1627,7 @@ are those of the Docker image, use your own <code>ffmpeg</code> otherwise.</p>
 <tbody>
 <tr>
 <td><code>Failed to open /dev/dri/renderD128</code>, <code>No VA display found</code></td>
-<td>The user may not use the device, or the driver is missing</td>
+<td>The user doesn't have access to the device, or the driver is missing</td>
 </tr>
 <tr>
 <td><code>No usable encoding profile found</code></td>
@@ -1606,24 +1635,24 @@ are those of the Docker image, use your own <code>ffmpeg</code> otherwise.</p>
 </tr>
 <tr>
 <td><code>Cannot load libnvidia-encode.so.1</code>, <code>Cannot load libcuda.so.1</code></td>
-<td>The driver is missing, or the container has no access to it</td>
+<td>The driver is missing, or the container doesn't have access to it</td>
 </tr>
 <tr>
 <td><code>Driver does not support the required nvenc API version</code></td>
-<td>The NVIDIA driver is too old, the message contains the one that is needed</td>
+<td>The NVIDIA driver is too old. The message contains the required version</td>
 </tr>
 <tr>
 <td><code>OpenEncodeSessionEx failed</code></td>
-<td>More videos at once than the driver of a GeForce card allows, newer ones allow more</td>
+<td>Too many videos at once for the driver of a GeForce card. Newer drivers allow more</td>
 </tr>
 <tr>
 <td><code>Failed setup for format</code></td>
-<td>The card can't decode this file, AnyStream decodes it with the processor instead</td>
+<td>The card can't decode this file, so AnyStream decodes it with the CPU</td>
 </tr>
 </tbody>
 </table>
-<p>When videos work but look wrong, turn off <strong>Convert HDR with the hardware</strong>, or the format of the video, in
-<strong>Settings &gt; Conversion</strong>. Please report it with the output of the test above.</p>
+<p>If videos play but look wrong, turn off <strong>Hardware tone mapping</strong> or the video's format in <strong>Settings &gt; Transcoding &gt;
+Hardware acceleration</strong>. Please report it with the output of the test above.</p>
 
 
 

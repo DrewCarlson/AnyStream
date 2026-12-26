@@ -365,7 +365,7 @@
   <span class="md-ellipsis">
     
   
-    Graphics Hardware
+    Hardware Acceleration
   
 
     
@@ -584,6 +584,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Music">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#look-up-music-online" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Look Up Music Online
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
         
           <li class="md-nav__item">
@@ -609,10 +626,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#details-of-books-from-the-internet" class="md-nav__link">
+  <a href="#look-up-books-online" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Details of Books from the Internet
+        Look Up Books Online
       
     </span>
   </a>
@@ -639,7 +656,7 @@
   <a href="#deleted-moved-and-replaced-files" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Deleted, Moved and Replaced Files
+        Deleted, Moved, and Replaced Files
       
     </span>
   </a>
@@ -769,10 +786,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#changing-several-titles" class="md-nav__link">
+  <a href="#changing-multiple-titles" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Changing Several Titles
+        Changing Multiple Titles
       
     </span>
   </a>
@@ -803,10 +820,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#something-random" class="md-nav__link">
+  <a href="#play-something-random" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Something Random
+        Play Something Random
       
     </span>
   </a>
@@ -915,6 +932,17 @@
         
       </ul>
     </nav>
+  
+</li>
+      
+        <li class="md-nav__item">
+  <a href="#files-that-need-attention" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Files That Need Attention
+      
+    </span>
+  </a>
   
 </li>
       
@@ -1724,6 +1752,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../development/music-details/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Music details
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -1861,6 +1917,23 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Music">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#look-up-music-online" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Look Up Music Online
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
         
           <li class="md-nav__item">
@@ -1886,10 +1959,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#details-of-books-from-the-internet" class="md-nav__link">
+  <a href="#look-up-books-online" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Details of Books from the Internet
+        Look Up Books Online
       
     </span>
   </a>
@@ -1916,7 +1989,7 @@
   <a href="#deleted-moved-and-replaced-files" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Deleted, Moved and Replaced Files
+        Deleted, Moved, and Replaced Files
       
     </span>
   </a>
@@ -2046,10 +2119,10 @@
 </li>
       
         <li class="md-nav__item">
-  <a href="#changing-several-titles" class="md-nav__link">
+  <a href="#changing-multiple-titles" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Changing Several Titles
+        Changing Multiple Titles
       
     </span>
   </a>
@@ -2080,10 +2153,10 @@
 </li>
         
           <li class="md-nav__item">
-  <a href="#something-random" class="md-nav__link">
+  <a href="#play-something-random" class="md-nav__link">
     <span class="md-ellipsis">
       
-        Something Random
+        Play Something Random
       
     </span>
   </a>
@@ -2196,6 +2269,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#files-that-need-attention" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Files That Need Attention
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#problem-reports" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2254,19 +2338,16 @@
 
 
 <h1 id="library-management">Library Management</h1>
-<p>AnyStream libraries represent a single kind of media (Movies, TV, etc.) and contain a list of content directories
-which are regularly scanned to download metadata (title, posters, ratings, etc.) and analyze media file contents
-(audio/video codecs, bitrate, etc.).</p>
+<p>Each AnyStream library holds one kind of media, such as movies or TV shows, and has a list of folders. AnyStream regularly
+scans these folders to download metadata (titles, posters, ratings) and analyze the files (codecs, bitrate).</p>
 <h2 id="file-and-directory-naming">File and Directory Naming</h2>
-<p>To understand the file and directory structure of your media files, they must follow specific naming conventions
-and folder structures.</p>
-<p>Without following these requirements, your library may still be understood by AnyStream but alternative
-naming/structures are not officially supported yet and may result in subtle issues viewing your library.</p>
+<p>AnyStream uses the names of your files and folders to recognize your media, so they need to follow the conventions below.</p>
+<p>Other names and structures may work, but they aren't officially supported yet and can cause problems in your library.</p>
 <h3 id="basic-requirements">Basic Requirements</h3>
-<p>There are two common requirements for proper scanning of your media library that apply to every kind of content:</p>
+<p>These requirements apply to every kind of media:</p>
 <ol>
 <li>
-<p>Each type of content (TV Shows, Movies, Music, etc.) are in their own directory.</p>
+<p>Each type of media (TV shows, movies, music, etc.) has its own folder.</p>
 <div class="highlight"><pre><span></span><code>/../media/TV/
 /../media/Movies/
 /../media/Music/
@@ -2275,30 +2356,29 @@ naming/structures are not officially supported yet and may result in subtle issu
 </code></pre></div>
 </li>
 <li>
-<p>Media files are not located directly within the content directory, i.e. <code>../videos/TV</code> and <code>../videos/Movies</code> only
-   contain other directories for specific shows and movies.</p>
+<p>Media files aren't directly in these folders. For example, <code>../media/TV</code> and <code>../media/Movies</code> only contain folders for
+   individual shows and movies.</p>
 <div class="highlight"><pre><span></span><code> /../media/TV/Noir (2001)/
  /../media/Movies/Primer (2004)/
  /../media/Music/Chairlift/
 </code></pre></div>
 </li>
 <li>
-<p>Content folders and files should include the original release year whenever possible to improve accuracy when
-   automatically matching metadata.</p>
+<p>Folder and file names include the original release year whenever possible, so AnyStream can match them more
+   accurately.</p>
 </li>
 </ol>
 <h3 id="movies">Movies</h3>
-<p>Movie files must be contained within a folder that shares the file's name.</p>
-<p>For example, AnyStream expects to find movies structured like:</p>
+<p>Each movie needs its own folder with the same name as the file.</p>
+<p>For example:</p>
 <div class="highlight"><pre><span></span><code>  /../Movies/The Cabinet of Dr. Caligari (1920)
   /../Movies/The Cabinet of Dr. Caligari (1920)/The Cabinet of Dr. Caligari (1920).mp4
 </code></pre></div>
-<p>Note the first line is the folder with the <code>&lt;movie title&gt; (&lt;year&gt;)</code> format, and the second line is the movie file with
-a matching name and the video file extension.</p>
-<p>Tags like <code>{tmdb-438631}</code> and <code>[tmdbid-438631]</code> in the names of movies and folders of shows are ignored.</p>
+<p>The folder uses the format <code>&lt;movie title&gt; (&lt;year&gt;)</code>, and the file has the same name plus its extension.</p>
+<p>Tags like <code>{tmdb-438631}</code> and <code>[tmdbid-438631]</code> in movie names and show folders are ignored.</p>
 <h4 id="versions-and-editions">Versions and Editions</h4>
-<p>Several files of a movie or episode are listed as one title. A menu below the play button chooses between them, grouped
-by their edition:</p>
+<p>Multiple files of the same movie or episode are shown as one title. Choose between them in the menu below the play button,
+where they're grouped by edition:</p>
 <table>
 <thead>
 <tr>
@@ -2309,7 +2389,7 @@ by their edition:</p>
 <tbody>
 <tr>
 <td><code>Alien (1979) - 1080p.mkv</code>, <code>Alien (1979) - 4K.mkv</code></td>
-<td>Two versions, told apart by their quality and size</td>
+<td>Two versions, labeled with their quality and size</td>
 </tr>
 <tr>
 <td><code>Alien (1979) {edition-Director's Cut}.mkv</code></td>
@@ -2317,7 +2397,7 @@ by their edition:</p>
 </tr>
 <tr>
 <td><code>Alien (1979) Directors Cut 1080p.mkv</code></td>
-<td>The same, other known names are Extended, Theatrical, Final and Ultimate Cut, Special, Collector's and Anniversary Edition, Unrated, Uncut, Redux and IMAX</td>
+<td>The same. Other recognized names are Extended, Theatrical, Final, and Ultimate Cut, Special, Collector's, and Anniversary Edition, Unrated, Uncut, Redux, and IMAX</td>
 </tr>
 <tr>
 <td><code>Alien (1979) - Colorized.mkv</code></td>
@@ -2325,29 +2405,25 @@ by their edition:</p>
 </tr>
 </tbody>
 </table>
-<p>Names of editions only count behind the year, so "The Final Cut (2004)" is a movie. The tag can have any name and also
-works in the name of the movie's folder and for episodes.</p>
-<p>Without a choice, the version that you are watching is played, then the one that you played last, then the one with the
-best picture. See <a href="../6-streaming/#playback-state">Playback State</a> for where another version continues.</p>
-<p>The server can also <a href="../6-streaming/#prepare-versions">convert versions in advance</a> for devices that can't play the original.
+<p>Edition names only count after the year, so "The Final Cut (2004)" is a movie. The tag can contain any name, and also works in
+the name of the movie's folder and for episodes.</p>
+<p>If you don't choose one, AnyStream plays the version you're currently watching, then the one you played last, then the one with
+the best picture quality. See <a href="../6-streaming/#playback-state">Playback State</a> for how positions work across versions.</p>
+<p>The server can also create <a href="../6-streaming/#optimized-versions">optimized versions</a> for devices that can't play the original.
 They aren't listed here.</p>
 <h3 id="tv-shows">TV Shows</h3>
-<p>TV Shows must have a directory with the show's title containing season folders which in turn contain individual episode
-video files.</p>
-<p>For example, AnyStream expects to find tv shows structured like:</p>
+<p>Each show needs a folder with its title. It contains season folders, which contain the episodes.</p>
+<p>For example:</p>
 <div class="highlight"><pre><span></span><code>  /../TV/Mister Rogers Neighborhood (1968)
   /../TV/Mister Rogers Neighborhood (1968)/Season 01/S01E01 - Change The First Program.mp4
   /../TV/Mister Rogers Neighborhood (1968)/Season 01/S01E02 - King Friday Challenges Change.mp4
 </code></pre></div>
-<p>Note each season has a folder with the <code>Season &lt;number&gt;</code> format where the number optionally contains a leading zero.</p>
-<p>Each episode is contained within its respective season folder using the
-<code>S&lt;season number&gt;E&lt;episode number&gt; - &lt;episode name&gt;</code> format where the season and episode numbers contain optional
-leading zeros.</p>
-<p>Season folders can have other names, like <code>Staffel 1</code>. A folder that directly contains the episodes of a show also works
-without season folders, but files that are directly in the library folder are not matched.</p>
-<p>Episode files may optionally use the <code>&lt;show name&gt; - S00E00 - &lt;episode title&gt;</code> format but the directory structure must
-still contain a parent show folder.</p>
-<p>These names are understood too:</p>
+<p>Season folders use the format <code>Season &lt;number&gt;</code>, and episodes use <code>S&lt;season number&gt;E&lt;episode number&gt; - &lt;episode name&gt;</code>. Leading
+zeros are optional.</p>
+<p>Season folders can have other names, like <code>Staffel 1</code>. Episodes can also be directly in the show's folder, without season
+folders. Files directly in the library folder aren't matched.</p>
+<p>Episodes can also use the format <code>&lt;show name&gt; - S00E00 - &lt;episode title&gt;</code>, but they still need to be in a show folder.</p>
+<p>AnyStream also recognizes these names:</p>
 <table>
 <thead>
 <tr>
@@ -2374,11 +2450,11 @@ still contain a parent show folder.</p>
 </tr>
 <tr>
 <td><code>The Daily Show 2024-03-15.mkv</code></td>
-<td>The one that aired on that day</td>
+<td>The episode that aired on that day</td>
 </tr>
 <tr>
 <td><code>[Group] Show - 05 [1080p].mkv</code>, <code>Show Episode 5.mkv</code></td>
-<td>The fifth of the whole show, without its specials</td>
+<td>The fifth episode of the show, not counting specials</td>
 </tr>
 <tr>
 <td><code>Season 2/05 - Title.mkv</code></td>
@@ -2390,121 +2466,131 @@ still contain a parent show folder.</p>
 </tr>
 </tbody>
 </table>
-<p>A file with several episodes appears for each of them. Finishing it marks all of them as watched, and the player
-continues with the first episode that isn't in the file. A file can have up to 10 episodes, which follow each other.</p>
-<p>Numbers without a season can mean different episodes. When a show has several seasons, or when an episode aired a day
-before or after the date in the name, the file is matched but also listed as a match that may be wrong, so that you can
-keep it or choose another one. Files in folders like <code>Extras</code> or <code>Trailers</code> that only have a number are not matched.</p>
-<p>When the metadata of a show doesn't have an episode yet, its file is listed as well. It is matched by itself once a refresh
-of the show finds the episode.</p>
-<p>Files that an older version of AnyStream could not match are tried again with "Retry processing" on their page in the
-activity of the web client.</p>
+<p>A file with multiple episodes appears under each of them. Finishing it marks all of them as watched, and the player continues
+with the first episode that isn't in the file. A file can contain up to 10 consecutive episodes.</p>
+<p>Numbers without a season can be ambiguous. If a show has several seasons, or if an episode aired a day before or after the date
+in the name, the file is matched but also listed as a possible mismatch, so you can keep the match or choose another one.
+Files in folders like <code>Extras</code> or <code>Trailers</code> that only have a number aren't matched.</p>
+<p>If a show's metadata doesn't include an episode yet, its file is listed too. It's matched automatically once a metadata
+refresh finds the episode.</p>
+<p>To retry files that an older version of AnyStream couldn't match, use "Retry processing" on their page in the activity view of
+the web client.</p>
 <h3 id="extras">Extras</h3>
-<p>Trailers, interviews and other bonus files are listed on the page of their movie or show, and are no titles of their
-own. They are recognized by their folder or by the end of their name:</p>
+<p>Trailers, interviews, and other bonus files are listed on the page of their movie or show, not as separate titles. AnyStream
+recognizes them by their folder or by the end of their name:</p>
 <div class="highlight"><pre><span></span><code>  /../Movies/Alien (1979)/Alien (1979).mkv
   /../Movies/Alien (1979)/Alien (1979)-trailer.mkv
   /../Movies/Alien (1979)/Interviews/Ridley Scott.mkv
   /../TV/Dark (2017)/Season 01/Extras/Making of.mkv
 </code></pre></div>
 <ul>
-<li><strong>Folders</strong> are called <code>Trailers</code>, <code>Featurettes</code>, <code>Behind The Scenes</code>, <code>Deleted Scenes</code>, <code>Interviews</code>, <code>Scenes</code>,
-  <code>Shorts</code>, <code>Extras</code>, <code>Bonus</code>, <code>Special Features</code>, <code>Other</code> or <code>Samples</code>. They are inside of the folder of a movie, show
-  or season. Folders directly in the library folder are not special, a show can be called "Extras".</li>
+<li><strong>Folders</strong> are named <code>Trailers</code>, <code>Featurettes</code>, <code>Behind The Scenes</code>, <code>Deleted Scenes</code>, <code>Interviews</code>, <code>Scenes</code>,
+  <code>Shorts</code>, <code>Extras</code>, <code>Bonus</code>, <code>Special Features</code>, <code>Other</code>, or <code>Samples</code>, and are inside a movie, show, or season
+  folder. Folders directly in the library folder aren't special, so a show can be called "Extras".</li>
 <li><strong>Names</strong> end with <code>-trailer</code>, <code>-featurette</code>, <code>-behindthescenes</code>, <code>-deleted</code>, <code>-interview</code>, <code>-scene</code>, <code>-short</code>,
-  <code>-other</code> or <code>-sample</code>, also with a number like <code>-trailer2</code>. The end of an episode's title doesn't count, as in
+  <code>-other</code>, or <code>-sample</code>, optionally with a number, like <code>-trailer2</code>. The end of an episode's title doesn't count, as in
   <code>dark-s01e03-the-interview</code>.</li>
 </ul>
-<p>An extra belongs to the video with the same name, or else to the movie or show in the folder around it. When there are
-several movies it stays without a title until you choose one with "Fix match". Extras of an episode are listed with its
-show. Samples are kept out of the list. Playing an extra leaves no position and changes nothing about what you have
-watched. Trailers can also play <a href="../3-clients-and-mobile/#cinema-mode">before other movies</a>.</p>
-<p>Files with the number of an episode, like <code>Extras/S00E03.mkv</code>, are episodes. To use another file in such a folder as an
-episode, choose the episode with "Fix match". The same works for a movie that looks like an extra, like
-<code>Animation/Shorts/Bao.mkv</code>: choose the movie. It becomes an extra instead when it is a trailer, or when the library has
-another file of that movie outside of the folder. Your choice stays when the library is scanned again.</p>
-<p>Bonus files next to a movie or episode that an older version of AnyStream took for movies are corrected by the next scan,
-together with their positions. The names of versions and editions are read then too. The length of MKV files is only known
-for those that are added or replaced from now on. Without it, the page of a movie doesn't show the position of
-another version, although the player continues there.</p>
+<p>An extra belongs to the video with the same name, or otherwise to the movie or show whose folder it's in. If there are several
+movies, it stays unmatched until you choose one with "Fix match". Extras of an episode are listed with its show. Samples aren't
+listed. Playing an extra doesn't save a position or change your watched state. Trailers can also play
+<a href="../3-clients-and-mobile/#cinema-mode">before other movies</a>.</p>
+<p>Files with an episode number, like <code>Extras/S00E03.mkv</code>, are episodes. To use another file in such a folder as an episode, choose
+the episode with "Fix match". You can do the same for a movie that looks like an extra, like <code>Animation/Shorts/Bao.mkv</code>. The file
+becomes an extra of the movie you choose if it's a trailer, or if the library has another file of that movie outside the folder.
+Your choice is kept when the library is scanned again.</p>
+<p>If an older version of AnyStream treated bonus files next to a movie or episode as movies, the next scan corrects them and their
+positions. It also reads the names of versions and editions. The length of MKV files is only known for files added or
+replaced from now on. Without it, a movie's page doesn't show the position of another version, but the player still continues
+there.</p>
 <h3 id="dvds-and-blu-rays">DVDs and Blu-rays</h3>
-<p>A copy of a DVD or Blu-ray with its original folders is one title, called like the folder around it:</p>
+<p>A copy of a DVD or Blu-ray with its original folders is shown as one title, named after the folder around it:</p>
 <div class="highlight"><pre><span></span><code>  /../Movies/Dune (2021)/BDMV/PLAYLIST/00800.mpls
   /../Movies/Dune (2021)/BDMV/STREAM/00001.m2ts
   /../Movies/Alien (1979)/VIDEO_TS/VTS_01_0.IFO
   /../Movies/Alien (1979)/VIDEO_TS/VTS_01_1.VOB
 </code></pre></div>
-<p><code>Dune (2021)/Disc 1/BDMV</code> works as well. AnyStream finds the longest film on the disc and plays only that, with its
-chapters, audio tracks and subtitles. The server always <a href="../6-streaming/#dvds-and-blu-rays">converts the video</a>. These are
-not supported:</p>
+<p><code>Dune (2021)/Disc 1/BDMV</code> works too. AnyStream finds the longest movie on the disc and plays only that, with its chapters, audio
+tracks, and subtitles. The server always <a href="../6-streaming/#dvds-and-blu-rays">transcodes the video</a>. The following isn't supported:</p>
 <ul>
-<li><strong>Encrypted discs.</strong> The page of the file says so, and nothing is decrypted.</li>
-<li><strong>ISO images</strong> and other images of discs. They are ignored, unpack them into a folder.</li>
-<li><strong>DVDs with several versions or angles of a film in the same files.</strong> Of Blu-rays, the first angle is played.</li>
-<li><strong>Several episodes on one disc.</strong> A disc is one movie or episode, save episodes as files of their own.</li>
+<li><strong>Encrypted discs.</strong> AnyStream doesn't decrypt them. The file's page tells you if a disc is encrypted.</li>
+<li><strong>ISO files</strong> and other disc images. They're ignored, so extract them to a folder.</li>
+<li><strong>DVDs with several versions or angles of a movie in the same files.</strong> For Blu-rays, the first angle is played.</li>
+<li><strong>Several episodes on one disc.</strong> A disc is one movie or episode, so save episodes as separate files.</li>
 </ul>
-<p>Discs that an older version of AnyStream took for many videos are corrected by the next scan.</p>
+<p>If an older version of AnyStream treated a disc as many videos, the next scan corrects it.</p>
 <h3 id="theme-music">Theme Music</h3>
-<p>The page of a movie or show can play music. Put a file called <code>theme</code> into its folder, or any files into a folder called
-<code>theme-music</code> there, of which the first one is used:</p>
+<p>Movie and show pages can play music. Add a file named <code>theme</code> to the title's folder, or add files to a <code>theme-music</code> folder inside
+it. AnyStream uses the first one:</p>
 <div class="highlight"><pre><span></span><code>  /../TV/Dark (2017)/theme.mp3
   /../Movies/Alien (1979)/theme-music/Main Title.mp3
 </code></pre></div>
-<p>Every device plays MP3 files. FLAC, M4A, AAC, OGG, Opus and WAV work on those that know them. Files over 20 MB are not
-played. The music is off until you <a href="../3-clients-and-mobile/#theme-music">turn it on</a>.</p>
+<p>MP3 files work on every device. FLAC, M4A, AAC, OGG, Opus, and WAV work on devices that support them. Files over 20 MB aren't
+played. Theme music is off until you <a href="../3-clients-and-mobile/#theme-music">turn it on</a>.</p>
 <h3 id="music">Music</h3>
-<p>Artists, albums and tracks come from the tags of your files: title, artist, album, album artist, track, disc, year and
-genre. Nothing is looked up on the internet. MP3, FLAC, M4A, AAC, Ogg, Opus, WAV, AIFF, WMA and other common formats are
-read. Whatever the tags don't tell comes from the names, so files without tags work too when they are organized with an
-artist directory containing album subdirectories:</p>
+<p>Artists, albums, and tracks come from your files' tags: title, artist, album, album artist, track, disc, year, and genre.
+AnyStream reads MP3, FLAC, M4A, AAC, Ogg, Opus, WAV, AIFF, WMA, and other common
+formats. Missing tags are filled in from the names, so files without tags also work if they're organized in artist and album
+folders:</p>
 <div class="highlight"><pre><span></span><code>  /../Music/Artist Name
   /../Music/Artist Name/Album Title (2020)
   /../Music/Artist Name/Album Title (2020)/01 - Track Title.flac
 </code></pre></div>
 <ul>
-<li><strong>Several discs</strong> belong to one album when their tags have the same album, or when they are in folders like <code>CD 1</code> and
-  <code>Disc 2</code> inside of the folder of the album.</li>
-<li><strong>Covers</strong> are images like <code>cover.jpg</code>, <code>folder.jpg</code> or <code>front.png</code> in the folder of the album, or the picture inside of
+<li><strong>Multiple discs</strong> belong to one album if their tags have the same album, or if they're in folders like <code>CD 1</code> and
+  <code>Disc 2</code> inside the album's folder.</li>
+<li><strong>Covers</strong> are images like <code>cover.jpg</code>, <code>folder.jpg</code>, or <code>front.png</code> in the album's folder, or the image embedded in
   its files. The image in the folder is preferred.</li>
-<li><strong>Compilations</strong> are listed under "Various Artists". An album is one when its tags say so, or when files without an
-  album artist in one folder have the same album but different artists. Set the album artist when that is wrong.</li>
-<li><strong>Changed tags</strong> are noticed by the next scan, and a file then moves to its new album or artist. Albums and artists
-  without files disappear.</li>
-<li><strong>Lyrics</strong> come from a file next to the track with the same name, <code>01 - Track Title.lrc</code> or <code>01 - Track Title.txt</code>, or
-  from the tags of the track. Those with a time for every line are preferred. They are read when somebody opens them, so
-  new files don't need a scan. Times in the <code>SYLT</code> frame of MP3 files are not supported. Nothing is looked up on the
-  internet.</li>
-<li><strong>Loudness</strong> comes from the ReplayGain or R128 tags of a file. Without them the server listens to the whole file once in
-  the background, one file after the other, and waits while it transcodes video for a player. Turn off <strong>Measure the
-  loudness of music</strong> in <strong>Settings &gt; Maintenance &gt; All server settings</strong> to stop it after the current file, what was already found is still used.</li>
+<li><strong>Compilations</strong> are listed under "Various Artists". An album is a compilation if its tags say so, or if files without an album
+  artist in one folder have the same album but different artists. If this is wrong, set the album artist.</li>
+<li><strong>Changed tags</strong> are detected by the next scan, and the file then moves to its new album or artist. Albums and artists without
+  files disappear.</li>
+<li><strong>Lyrics</strong> come from a file next to the track with the same name, <code>01 - Track Title.lrc</code> or <code>01 - Track Title.txt</code>, or from the
+  track's tags. Synced lyrics are preferred. They're read when you open them, so new files don't require a scan. Timestamps
+  in the <code>SYLT</code> frame of MP3 files aren't supported.</li>
+<li><strong>Loudness</strong> comes from the ReplayGain or R128 tags of a file. If there are none, the server analyzes the whole file once in the
+  background, one file at a time, and waits while it transcodes a stream. To stop it after the current file, turn off
+  <strong>Analyze music loudness</strong> in <strong>Settings &gt; Maintenance &gt; All server settings</strong>. Loudness that's already known is still used.</li>
 </ul>
+<h4 id="look-up-music-online">Look Up Music Online</h4>
+<p>Turn on <strong>Look up music online</strong> in <strong>Settings &gt; Maintenance &gt; All server settings</strong> to fill in missing covers, genres, and years
+of albums. They come from AnyStream's metadata service, which gets them from <a href="https://musicbrainz.org">MusicBrainz</a>, the
+<a href="https://coverartarchive.org">Cover Art Archive</a>, and <a href="https://www.wikidata.org">Wikidata</a>. Tags and images from your files
+always take priority.</p>
+<ul>
+<li><strong>Finding an album</strong> works best if its files have a MusicBrainz release ID, which many tagging programs add. Otherwise, the
+  title and artist have to match.</li>
+<li><strong>It takes time.</strong> The server looks up five albums per minute. It asks again after six months, or after a month if nothing was
+  found.</li>
+</ul>
+<p>The metadata service receives an album's title, artist, year, number of tracks, and MusicBrainz release ID.</p>
 <h3 id="audiobooks">Audiobooks</h3>
-<p>A book is one file with chapters, such as M4B or MP3, or a folder with its files. Title, author, narrator, series, year
-and genre come from the tags. Whatever the tags don't tell comes from the names:</p>
+<p>An audiobook is one file with chapters, such as M4B or MP3, or a folder of files. The title, author, narrator, series, year, and
+genre come from the tags. Missing tags are filled in from the names:</p>
 <div class="highlight"><pre><span></span><code>  /../Audiobooks/Author Name/Book Title (2020)/01 - Chapter Title.mp3
   /../Audiobooks/Author Name/Book Title (2020) {Narrator Name}.m4b
   /../Audiobooks/Author Name/Series Name/2 - Book Title/01 - Chapter Title.mp3
 </code></pre></div>
 <ul>
-<li><strong>Files in one folder</strong> belong to one book when their tags have the same album, or no album. Folders like <code>CD 1</code> and
-  <code>Part 2</code> inside of the folder of the book belong to it. M4B files with different names are books of their own.</li>
-<li><strong>The order</strong> comes from the disc and track numbers of the tags when all files have different ones, or else from the
-  names. In the names, 2 comes before 10.</li>
-<li><strong>Chapters</strong> are read from inside of the files. When there are none, every file is a chapter.</li>
-<li><strong>The narrator</strong> is read from the tags <code>narrator</code> and <code>composer</code>, the series from <code>series</code>, <code>series-part</code>, the movement
-  or a grouping like "The Expanse, Book 1".</li>
-<li><strong>Covers</strong> are found like those of music. An image in a folder with several books is not used.</li>
+<li><strong>Files in one folder</strong> belong to one book if their tags have the same album or no album. Folders like <code>CD 1</code> and
+  <code>Part 2</code> inside the book's folder also belong to it. M4B files with different names are separate books.</li>
+<li><strong>The order</strong> comes from the disc and track numbers in the tags if every file has a different one, or otherwise from
+  the names. In names, 2 comes before 10.</li>
+<li><strong>Chapters</strong> are read from the files. If there are none, each file is a chapter.</li>
+<li><strong>The narrator</strong> is read from the <code>narrator</code> and <code>composer</code> tags. The series is read from <code>series</code>, <code>series-part</code>, the
+  movement, or a grouping like "The Expanse, Book 1".</li>
+<li><strong>Covers</strong> work the same way as for music. An image in a folder with several books isn't used.</li>
 <li><strong>The same book in two formats</strong> is listed twice.</li>
-<li><strong>What is still missing</strong> is <a href="#details-of-books-from-the-internet">looked up online</a>.</li>
+<li><strong>Missing details</strong> can be <a href="#look-up-books-online">looked up online</a>.</li>
 </ul>
 <h3 id="books-and-comics">Books and Comics</h3>
-<p>Both are in one kind of library. AnyStream reads EPUB, PDF and CBZ files:</p>
+<p>Books and comics share one type of library. AnyStream reads EPUB, PDF, and CBZ files:</p>
 <ul>
-<li><strong>EPUB</strong> files tell their title, author, series, year, genres and description, also those from Calibre.</li>
-<li><strong>Comics</strong> (<code>.cbz</code>) are read with their <code>ComicInfo.xml</code> when they have one.</li>
-<li><strong>PDF</strong> files rarely have more than a title and an author. The cover is a picture of the first page.</li>
+<li><strong>EPUB</strong> files contain the title, author, series, year, genres, and description, including those added with Calibre.</li>
+<li><strong>Comics</strong> (<code>.cbz</code>) use their <code>ComicInfo.xml</code> file if they have one.</li>
+<li><strong>PDF</strong> files rarely contain more than a title and an author. The first page is used as the cover.</li>
 </ul>
-<p>Whatever a file doesn't tell comes from its name and folders:</p>
+<p>Anything the file doesn't contain comes from its name and folders:</p>
 <div class="highlight"><pre><span></span><code>  /../Books/Author/Title.epub
   /../Books/Author/Series/02 - Title.epub
   /../Books/Author - Title (1999).pdf
@@ -2512,340 +2598,370 @@ and genre come from the tags. Whatever the tags don't tell comes from the names:
   /../Books/Batman (2011)/Batman 001.cbz
   /../Books/Saga/004 - Title.cbz
 </code></pre></div>
-<p>Comics that start again with number 1 need the year, or both runs become one title.</p>
+<p>If a comic series restarted at number 1, include the year. Otherwise, both runs are combined into one title.</p>
 <ul>
-<li><strong>Several formats</strong> of one book are shown as one, when they have the same author, series and title, or when only the
-  extension of their files differs, like <code>Title.epub</code> and <code>Title.pdf</code>.</li>
-<li><strong>CBR</strong> files are only read when they are ZIP archives with a wrong extension, which is common. Convert others, which
-  are listed with the files that need attention, to CBZ.</li>
-<li><strong>Protected books</strong> from shops can't be read, and PDF files with a password neither.</li>
-<li><strong>Changed files</strong> are read again by the next scan. What users have read stays when only the title or author changes.</li>
+<li><strong>Multiple formats</strong> of a book are shown as one if they have the same author, series, and title, or if only their file extension
+  differs, like <code>Title.epub</code> and <code>Title.pdf</code>.</li>
+<li><strong>CBR</strong> files are only read if they're actually ZIP archives with the wrong extension, which is common. All others are
+  listed with the files that need attention. Convert them to CBZ.</li>
+<li><strong>Copy-protected books</strong> from stores and PDF files with a password can't be read.</li>
+<li><strong>Changed files</strong> are read again by the next scan. Reading progress is kept if only the title or author changes.</li>
 </ul>
-<h3 id="details-of-books-from-the-internet">Details of Books from the Internet</h3>
-<p>Turn on <strong>Look up books online</strong> in <strong>Settings &gt; Maintenance &gt; All server settings</strong> to get what the files of books and
-audiobooks don't tell from <a href="https://openlibrary.org">Open Library</a>: the description, genres, the year and a cover. The page of a book also has a picture and biography of its authors. Files always win, and
-comics are not looked up.</p>
+<h3 id="look-up-books-online">Look Up Books Online</h3>
+<p>Turn on <strong>Look up books online</strong> in <strong>Settings &gt; Maintenance &gt; All server settings</strong> to fill in missing details of books and
+audiobooks from <a href="https://openlibrary.org">Open Library</a>: the description, genres, year, and cover. Book pages then also show a
+photo and biography of the authors. Details from your files always take priority, and comics aren't looked up.</p>
 <ul>
-<li><strong>Finding a book</strong> needs its ISBN, or a title and author that fit exactly. EPUB files and some audiobooks have an ISBN,
-  a book without one and without an author is left alone. A wrong title or author has to be corrected in the file.</li>
-<li><strong>It takes a while</strong>: five books are looked up in a minute, new ones first. They are asked for again after half a year,
-  or a month when nothing was found, and when their title or author changes.</li>
-<li><strong>Refresh details</strong> in the menu of a book, in the browser and for those who manage the libraries, does it at once.</li>
-<li><strong>Turned off</strong> again, nobody is asked, and what was found stays.</li>
+<li><strong>Finding a book</strong> requires its ISBN, or an exact match of its title and author. EPUB files and some audiobooks contain an ISBN.
+  Books without an ISBN and an author are skipped. If a title or author is wrong, correct it in the file.</li>
+<li><strong>It takes time.</strong> The server looks up five books per minute, starting with new ones. It asks again after six months,
+  after a month if nothing was found, and when the title or author changes.</li>
+<li><strong>Refresh details</strong> in a book's menu looks it up right away. It's available in the web client for users who can manage
+  libraries.</li>
+<li><strong>If you turn it off</strong>, the server stops looking up books and keeps the details it already found.</li>
 </ul>
-<p>Open Library gets the ISBN, title and author of a book, and nothing about you or your server but its address.</p>
+<p>Open Library receives a book's ISBN, title, and author. It doesn't receive anything about you or your server except its
+IP address.</p>
+<p>To find more, also turn on <strong>Use AnyStream's metadata service for books</strong>. It combines Open Library with
+<a href="https://www.wikidata.org">Wikidata</a> and <a href="https://librivox.org">LibriVox</a>, and then receives the same details of your books. The
+server still asks Open Library directly for books that the service doesn't know.</p>
 <h3 id="subtitle-files">Subtitle Files</h3>
-<p>Subtitle files should be placed alongside their corresponding video file using the same base filename.
-Use language codes to indicate the subtitle language:</p>
+<p>Place subtitle files next to their video and give them the same name. Add a language code to indicate the language:</p>
 <div class="highlight"><pre><span></span><code>  /../Movies/Primer (2004)/Primer (2004).mp4
   /../Movies/Primer (2004)/Primer (2004).en.srt
   /../Movies/Primer (2004)/Primer (2004).es.srt
 </code></pre></div>
-<h2 id="deleted-moved-and-replaced-files">Deleted, Moved and Replaced Files</h2>
-<p>AnyStream watches the library folders and also scans them once a day, for changes that couldn't be noticed, for example
-on network drives. Change <strong>Scan interval</strong> in
-<strong>Settings &gt; Maintenance &gt; All server settings</strong> to do that more or less often.</p>
+<h2 id="deleted-moved-and-replaced-files">Deleted, Moved, and Replaced Files</h2>
+<p>AnyStream watches your library folders. It also scans them once a day to find changes it couldn't detect, for example on network
+drives. To scan more or less often, change <strong>Scan interval</strong> in <strong>Settings &gt; Maintenance &gt; All server settings</strong>.</p>
 <ul>
-<li><strong>Deleted files</strong> are hidden at once. When they come back they are shown again, with their title and playback
-  positions. Otherwise their entries and positions are removed after 30 days, which can be changed with <strong>Days to keep
-  missing files</strong>. What you have watched is always kept.</li>
-<li><strong>Moved and renamed files</strong> keep their title and playback positions, also in another library folder of the server. They
-  are recognized by their size and modification time, so nothing is recognized when several files share both. An episode
-  that gets another number, season or range of episodes is matched again. When the name of a movie or of the folder of
-  a show changes, apart from tags, the new name is looked up. The file keeps its title, also one that you chose,
-  unless the search finds one that fits the new name better. The match is listed as one that may be wrong when the old
-  title doesn't fit the new name, or only partly while the search found another one. Files can be played all the time.
-  When the metadata provider can't be reached, the next scans try again. Episodes that you move into the folder of
-  another show get the show of the files there.</li>
-<li><strong>Replaced files</strong> with the same name keep their title and playback positions. Their audio and subtitle tracks are read
-  again. A better version with another name is matched like a new file, and gets the positions of the file it replaces.</li>
+<li><strong>Deleted files</strong> are hidden immediately. If they come back, they reappear with their title and playback positions. Otherwise,
+  their entries and positions are removed after 30 days, which you can change with <strong>Keep missing files</strong>. What you've
+  watched is always kept.</li>
+<li><strong>Moved and renamed files</strong> keep their title and playback positions, even in another library folder on the server. AnyStream
+  recognizes them by their size and modification time, so this doesn't work if several files share both. An episode with a new
+  number, season, or episode range is matched again. If the name of a movie or show folder changes, apart from tags, AnyStream
+  looks up the new name. The file keeps its title, including one you chose yourself, unless the search finds a better
+  match for the new name. If the old title doesn't fit the new name, or if it only fits partly and the search found another one,
+  the file is listed as a possible mismatch. You can play files the whole time. If the metadata provider can't be reached, the
+  next scans try again. Episodes you move to another show's folder are matched to that show.</li>
+<li><strong>Replaced files</strong> with the same name keep their title and playback positions. Their audio and subtitle tracks are read again. A
+  better version with a different name is matched like a new file and takes over the positions of the file it replaces.</li>
 </ul>
-<p>To move a library to another disk, add the new folder and wait until it is scanned before you remove the old one. Titles
-and positions of the files in the old folder are lost when it is removed first.</p>
-<p>Nothing is hidden when a library folder is missing or empty, because its disk is probably disconnected. When a disk inside
-of a library folder is disconnected, its files are hidden until it is connected again, and are not removed after 30
-days. Servers on Windows can't tell that, turn the removal off there when you use such disks.</p>
-<p><strong>Settings &gt; Libraries</strong> shows the number of missing files of each library. Select it to list the files and to remove them
-earlier. Connect all disks before, files of a disk inside of a library folder are removed too.</p>
+<p>To move a library to another disk, add the new folder and wait until it's scanned before you remove the old one. If you remove the
+old folder first, the titles and positions of its files are lost.</p>
+<p>If a library folder is missing or empty, nothing is hidden, because its disk is probably disconnected. If a disk that's mounted
+inside a library folder is disconnected, its files are hidden until it's connected again, and they aren't removed after 30 days.
+Windows servers can't detect this, so turn off the automatic removal there if you use disks like this.</p>
+<p><strong>Settings &gt; Libraries</strong> shows how many files are missing from each library. Select the number to list the files or remove them
+right away. Connect all disks first, because files on disks inside a library folder are removed too.</p>
 <h2 id="storage">Storage</h2>
-<p><strong>Settings &gt; Libraries &gt; Storage</strong> in the web client and <strong>Profile &gt; Server &gt; Storage</strong> in the apps show what takes space, for
-users with the permission to manage libraries:</p>
+<p><strong>Settings &gt; Libraries &gt; Storage</strong> in the web client and <strong>Profile &gt; Server &gt; Storage</strong> in the apps show what's using space. Both
+require the permission to manage libraries. You can see:</p>
 <ul>
-<li>The size of each library, and the free space of each disk with its folders. Sizes are those of the last scan.</li>
-<li>The largest movies and shows, those with several versions, and those that nobody has watched for 3 months to 2 years. A
-  title that was added since then isn't listed. Files with exactly the same size are marked as duplicates.</li>
-<li>What the server made itself: prepared versions, converted downloads and pictures for seeking. You can delete them there,
-  your own files stay. Pictures are made again unless you turn them off, so that has to be done first.</li>
+<li>The size of each library, and the free space on each disk. Sizes are from the last scan.</li>
+<li>The largest movies and shows, titles with multiple versions, and titles that haven't been watched for 3 months to 2
+  years. Titles added during that time aren't listed. Files with exactly the same size are marked as duplicates.</li>
+<li>Files created by the server: optimized versions, transcoded downloads, and preview thumbnails. You can delete them here without
+  affecting your own files. To delete preview thumbnails, turn them off first, because the server would create them again.</li>
 </ul>
-<p>Select titles or single versions to remove them from the library. Their files stay on the disk and the next scan adds them
-again, unless an administrator also chooses <strong>Delete the files from the disk</strong>. This can't be undone:</p>
+<p>Select titles or individual versions to remove them from the library. Their files stay on the disk, and the next scan
+adds them again, unless an administrator also chooses to delete the files. This can't be undone:</p>
 <ul>
-<li>The videos are deleted, with the subtitles next to them that have the same name, and folders that are empty after that.
-  Folders with anything else in them stay.</li>
+<li>Videos are deleted together with subtitles of the same name next to them, and folders that are empty afterward.
+  Folders with other content are kept.</li>
 <li>A file with several episodes is deleted with all of them.</li>
-<li>Links to files are deleted instead of the files, and hard links only free the space once all of them are gone.</li>
-<li>Files stay if their disk is disconnected or read-only, if they changed since the last scan or since you opened the list,
-  or if a linked folder leads to them from another place in any library.</li>
+<li>For symbolic links, only the link is deleted, not the file. Hard links only free up space once all of them are deleted.</li>
+<li>Files are kept if their disk is disconnected or read-only, if they changed since the last scan or since you opened the
+  list, or if a linked folder in any library also leads to them.</li>
 </ul>
-<p>If you delete files on the disk yourself, AnyStream notices it, see <a href="#deleted-moved-and-replaced-files">above</a>.</p>
+<p>If you delete files on the disk yourself, AnyStream detects it. See
+<a href="#deleted-moved-and-replaced-files">Deleted, Moved, and Replaced Files</a>.</p>
 <h2 id="browsing">Browsing</h2>
-<p>Movie and TV libraries can be sorted by title, date added, release date, score, your own rating and when you last watched
-them, movies also by length and shows by their newest episode. Filters limit them to a genre, a decade, an age rating, a
-lowest score, a resolution, HDR, an audio language, what was added lately, or to what you have watched, started or not
-watched yet. With a resolution and HDR one file has to have both.</p>
-<p>Libraries with 60 titles or more that are sorted by title have letters at their side, which lead to the first title that
-starts with them. <code>#</code> stands for digits and signs. Albums and books have them too.</p>
-<p>Every device remembers for each user how a library was sorted and filtered last. In the web client these choices are also part
-of the address, so a filtered library can be bookmarked and shared. Such an address is used instead of the last choice.</p>
-<p>The search finds titles by their name or original name, episodes, people and collections. The page of a person lists
-everything they took part in. Only titles with a file on the server are found.</p>
+<p>You can sort movie and TV libraries by title, date added, release date, score, your own rating, and when you last watched a title.
+Movies can also be sorted by length, and shows by their newest episode. Filter them by genre, decade, age rating, minimum score,
+resolution, HDR, audio language, recently added titles, or by what you've watched, started, or not watched yet. If you filter by
+resolution and HDR, a single file has to match both.</p>
+<p>Libraries sorted by title with 60 or more titles have letters on the side that jump to the first title with that letter.
+<code>#</code> stands for digits and symbols. Albums and books have them too.</p>
+<p>Each device remembers how each user last sorted and filtered a library. In the web client, these choices are also part
+of the address, so you can bookmark or share a filtered library. An address like this overrides your last choice.</p>
+<p>Search finds titles by their name or original name, episodes, people, and collections. A person's page lists everything
+they've worked on. Search only finds titles with a file on the server.</p>
 <h2 id="editing-titles">Editing Titles</h2>
-<p>Users who manage libraries can correct the details of movies, shows, seasons and episodes in the web client: open the
-title and select <strong>More &gt; Edit details</strong>. What you enter stays when the metadata is updated, all other details
-still get the newest values of the metadata provider. "Undo edit" gives a single detail back to the provider. An empty field
-stays empty.</p>
+<p>Users who can manage libraries can edit the details of movies, shows, seasons, and episodes in the web client. Open the title and
+select <strong>More &gt; Edit details</strong>. Your changes are kept when the metadata is updated, and all other details still get the latest
+values from the metadata provider. "Undo edit" restores a single detail from the provider. If you clear a field, it stays empty.</p>
 <ul>
-<li><strong>Sort title</strong> is the name that a title is sorted by, for example <code>Alien 2</code> for "Aliens".</li>
-<li><strong>Age rating</strong> also decides who can see the title, see <a href="#limiting-users">Limiting Users</a>.</li>
-<li>Files are still recognized by the original title when you rename them.</li>
+<li><strong>Sort title</strong> is the name used for sorting, for example <code>Alien 2</code> for "Aliens".</li>
+<li><strong>Age rating</strong> also determines who can see the title. See <a href="#limiting-users">Limiting Users</a>.</li>
+<li>If you rename the files, AnyStream still recognizes them by the original title.</li>
 </ul>
-<p><strong>More &gt; Change artwork</strong> shows the pictures that the metadata provider has for the title, to choose another poster or
-background, and accepts your own pictures. They can be JPEG, PNG or WebP files with up to 20 MB, 12000 pixels on
-each side and 40 megapixels. "Automatic" goes back to the picture that the title has without your choice. The web client shows a
-change at once, the apps show it a little later, at the latest when they are started again after 10 minutes. The browser loads
-the pictures that aren't on the server yet from the metadata provider.</p>
+<p><strong>More &gt; Change artwork</strong> lets you choose another poster or background from the metadata provider, or upload your own
+image. Images can be JPEG, PNG, or WebP files up to 20 MB, 12,000 pixels per side, and 40 megapixels. "Automatic"
+restores the image the title would have without your choice. The web client shows changes immediately. The apps can take
+longer, until you restart them after 10 minutes. While you choose an image, your browser loads the options that aren't
+on the server yet directly from the metadata provider.</p>
 <h3 id="artwork-files">Artwork Files</h3>
-<p>A picture next to the files of a title is used instead of the one of the metadata provider, unless you chose another one:</p>
+<p>Images next to a title's files replace the ones from the metadata provider, unless you chose another image:</p>
 <div class="highlight"><pre><span></span><code>  /../Movies/Primer (2004)/poster.jpg
   /../Movies/Primer (2004)/fanart.jpg
   /../TV/Noir (2001)/poster.jpg
   /../TV/Noir (2001)/Season 01/poster.jpg
 </code></pre></div>
-<p><code>poster</code> is the poster and <code>fanart</code> the background, as <code>.jpg</code>, <code>.jpeg</code>, <code>.png</code> or <code>.webp</code>. The folder must belong to one
-movie, show or season only. AnyStream copies these pictures when it scans the folder, and forgets them when the file is
-deleted or the movie or show is moved to another folder.</p>
+<p><code>poster</code> is the poster and <code>fanart</code> is the background. Both can be <code>.jpg</code>, <code>.jpeg</code>, <code>.png</code>, or <code>.webp</code> files. The folder
+must belong to only one movie, show, or season. AnyStream copies these images when it scans the folder. It removes its
+copy if you delete the file or move the movie or show to another folder.</p>
 <h3 id="music_1">Music</h3>
-<p>Music libraries list their albums or artists. Albums can be sorted by title, artist, date added and release date, and
-limited to a genre or a decade. The search finds artists, albums and tracks.</p>
-<p>An album plays as a queue with next, previous, shuffle and repeat. The music goes on while you browse, and in the apps for
-Android and iOS also in the background and with the buttons of the lock screen, headphones and cars. A bar shows what is
-playing. Starting a video pauses the music, which can be continued afterwards.</p>
-<p>The menu (⋮) of an album or a track has <strong>Play next</strong> and <strong>Add to queue</strong>. <strong>Up next</strong> in the player lists what is still
-to come: choose a track to go there, and its menu to move or remove it. The queue stays on this device when you close the
-app or the tab, with the position in the current track, and waits paused until you continue. At most 500 tracks are kept.
-It is deleted when you sign out or change the profile.</p>
-<p>The bar also shows the <strong>lyrics</strong> of the track. When they have times, the current line is highlighted, and choosing
-another one continues there. In the browser it also has the <strong>queue</strong>, where any track
-can be chosen. How music sounds is explained under <a href="../6-streaming/#music-and-audiobooks">Music</a>.</p>
-<p>In the apps, press the bar to open the player. It lists the tracks that come next, press one to play it at once.</p>
-<p>The menu of an album, artist or track adds it to a <strong>music playlist</strong>, or to a new one, at the end. Albums and artists are
-added track by track in the order of their pages, and a track is in a playlist only once. "Playlists" in a music library
-lists your music playlists, apart from those with <a href="#playlists">movies and episodes</a>. A playlist can be played in order or
-shuffled, and the menu of a track moves or removes it. Tracks whose files are missing are hidden and come back to their place.
-You can <a href="#sharing-playlists">share them</a>.</p>
-<p>A music library starts with the albums that you <strong>played recently</strong>, and the albums and tracks that you <strong>played most</strong> in
-the last 90 days. A track counts once you have heard half of it, or 4 minutes of a long one. Skipping doesn't count, a
-repeated track does. When changed tags move a file to another album, what you have heard of it before is forgotten.</p>
-<p><strong>Play mix</strong> on the page of an artist, and in the menu of an album or track, plays about 50 tracks that fit to it: by the
-same artist or with the same genres, and rather those that you haven't heard lately. With few matching tracks, others
-from your music libraries follow. Every mix is different.</p>
-<p>Nobody else can see what you listen to, not even administrators, and music isn't in the <a href="../6-streaming/#history">history</a>.
-It is stored in the database though, and so in its <a href="../7-maintenance/#backups">backups</a>. <strong>Clear listening history</strong> under
-<strong>Settings &gt; Playback</strong> or <strong>Profile &gt; Playback</strong> forgets all of it.</p>
-<p>Music isn't listed under "Continue watching" and has no watched state.</p>
+<p>Music libraries list albums or artists. You can sort albums by title, artist, date added, and release date, and filter
+them by genre or decade. Search finds artists, albums, and tracks.</p>
+<p>Albums play as a queue with next, previous, shuffle, and repeat. Music continues while you browse. In the Android and iOS apps, it
+also continues in the background, and you can control it from the lock screen, headphones, and cars. A bar shows what's playing.
+Starting a video pauses the music, and you can continue it afterward.</p>
+<p>The menu (⋮) of an album or track has <strong>Play next</strong> and <strong>Add to queue</strong>. <strong>Up next</strong> in the player lists the upcoming
+tracks. Choose a track to skip to it, or use its menu to move or remove it. The queue and your position in the current
+track stay on the device when you close the app or tab, and are paused until you continue. A queue can have up to 500
+tracks. It's deleted when you sign out or switch profiles.</p>
+<p>The bar also shows the track's <strong>lyrics</strong>. If they're synced, the current line is highlighted, and you can choose
+another line to jump to it. In the web client, the bar also has the <strong>queue</strong>, where you can choose any track. See
+<a href="../6-streaming/#music-and-audiobooks">Music and Audiobooks</a> for how music sounds.</p>
+<p>In the apps, tap the bar to open the player. It lists the next tracks. Tap one to play it right away.</p>
+<p>Use the menu of an album, artist, or track to add it to the end of a <strong>music playlist</strong> or a new one. Albums and artists are added
+track by track in the order of their pages, and a track can only be in a playlist once. "Playlists" in a music library lists your
+music playlists, separately from those with <a href="#playlists">movies and episodes</a>. You can play a playlist in order or shuffled, and
+move or remove tracks in their menu. Tracks with missing files are hidden and return to their place when the files are back.
+You can also <a href="#sharing-playlists">share playlists</a>.</p>
+<p>At the top of a music library, you'll find your <strong>recently played</strong> albums, and your <strong>most played</strong> albums and tracks
+from the last 90 days. A track counts once you've listened to half of it, or to 4 minutes of a long one. Skipped tracks
+don't count, but repeated ones do. If changed tags move a file to another album, its previous plays are removed.</p>
+<p><strong>Play mix</strong> on an artist's page, and in the menu of an album or track, plays about 50 similar tracks. They're from the
+same artist or have the same genres, with a preference for tracks you haven't heard recently. If there aren't enough,
+other tracks from your music libraries follow. Every mix is different.</p>
+<p>Only you can see what you listen to. Administrators can't see it, and music doesn't appear in your
+<a href="../6-streaming/#history">history</a>. It's stored in the database, though, and therefore in its
+<a href="../7-maintenance/#backups">backups</a>. To delete all of it, use <strong>Clear listening history</strong> in <strong>Profile &gt; Playback</strong>, or
+<strong>Listening history</strong> in <strong>Settings &gt; Playback</strong> in the web client.</p>
+<p>Music doesn't appear in "Continue watching" and has no watched state.</p>
 <h3 id="audiobooks_1">Audiobooks</h3>
-<p>Audiobook libraries list their books, authors or series. The page of a book has its chapters, which can be played
-directly. The search finds books by their title and authors.</p>
-<p>Every user, and every profile, has a position in each book that counts for all of its files, so you continue on any
-device where you stopped. Books that you have started are in the same "Continue watching" list as everything else. A book
-is finished when less than a minute is left, or less than 5 % of a short one. <strong>Mark as finished</strong> on the
-page of the book changes that, and in the browser <strong>Mark as not started</strong> in its menu starts it from the beginning.</p>
-<p>The player goes 30 seconds back or forward, to the next or previous chapter, and plays from 0.5 to 3 times as fast. The
-speed is remembered for each book. The sleep timer pauses after some time or at the end of the chapter. Listening goes on
-in the background like music, and the lock screen and headphones skip 30 seconds instead of a whole file.</p>
-<p>Audiobooks can be <a href="../3-clients-and-mobile/#downloads">downloaded</a> in the apps. They can't be added to playlists, and don't show up in
-the history.</p>
+<p>Audiobook libraries list books, authors, or series. A book's page lists its chapters, and you can start playing from any
+of them. Search finds books by title and author.</p>
+<p>Each user and profile has one position per book, so you can continue where you stopped on any device. Books you've
+started appear in "Continue watching" with everything else. A book is finished when less than a minute is left, or less
+than 5% of a short book. Use <strong>Mark as finished</strong> on the book's page to do this yourself. In the web client, <strong>Mark as
+not started</strong> in the book's menu resets it to the beginning.</p>
+<p>The player can skip back or forward by 30 seconds or a chapter, and plays at 0.5 to 3 times the normal speed. It
+remembers the speed for each book. The sleep timer pauses after a set time or at the end of the chapter. Like music,
+audiobooks keep playing in the background. The lock screen and headphones skip 30 seconds instead of a whole file.</p>
+<p>You can <a href="../3-clients-and-mobile/#downloads">download</a> audiobooks in the apps. You can't add them to playlists, and they
+don't appear in your history.</p>
 <h4 id="podcasts">Podcasts</h4>
-<p><strong>Podcasts</strong> at the top of an audiobook library lists what you have subscribed to. Every user, and every profile, has a
-list of their own. <strong>Add podcast</strong> needs the address of the RSS feed, which most podcasts have on their website. There is
-no search, as that would tell another service what you look for. In the browser the menu of the list imports and exports
-an OPML file, to exchange the podcasts with other apps.</p>
-<p>The server reads the feeds every hour, and those that don't answer less often. Administrators can start the task "Check
-for new podcast episodes" at any time in the maintenance settings. New episodes are marked, and <strong>Next episodes</strong> has what
-you have started and then the newest. Episodes play like audiobooks, with their chapters, a position and a speed that is
-remembered for each podcast. The audio isn't stored, it comes from the server of the podcast through yours.</p>
-<p>Feeds have to be in the internet, the server doesn't connect to addresses in its own network. The page of a podcast has
-the newest 1000 episodes. When you unsubscribe, your positions in its episodes are forgotten.</p>
-<p>Podcasts have no age rating. Users with an age limit only see them when titles without a rating are allowed, and never
-those that are marked as explicit when they are younger than 18.</p>
+<p><strong>Podcasts</strong> at the top of an audiobook library lists your subscriptions. Each user and profile has their own list.
+<strong>Add podcast</strong> requires the address of the podcast's RSS feed, which you can usually find on its website. There's no
+podcast search, because it would tell another service what you're looking for. In the web client, you can import or
+export an OPML file in the list's menu to exchange podcasts with other apps.</p>
+<p>The server checks the feeds every hour, or less often if a feed doesn't respond. Administrators can start the task
+"Check for new podcast episodes" at any time in the maintenance settings. New episodes are marked. <strong>Next episodes</strong>
+lists episodes you've started, followed by the newest ones. Episodes play like audiobooks, with chapters, a saved
+position, and a speed that's remembered for each podcast. The server doesn't store the audio. It passes it on from the
+podcast's server.</p>
+<p>Feeds must be on the internet, because the server doesn't connect to addresses in its own network. A podcast's page
+lists its latest 1,000 episodes. If you unsubscribe, your positions in its episodes are deleted.</p>
+<p>Podcasts don't have age ratings. Users with an age limit only see podcasts if titles without a rating are allowed, and users
+under 18 never see podcasts marked as explicit.</p>
 <h3 id="books-and-comics_1">Books and Comics</h3>
-<p>These libraries list their books or series. Books can be sorted by title, author, date added and release date, and limited
-to a genre or a decade. The search finds them by title, author and series. A series has its books in the order of their
-numbers, and every book shows the others of its series.</p>
-<p>The server remembers for every user and profile where they stopped, on all devices. Books that were begun are on the home
-screen under "Continue reading" until their last page, or the end of the last chapter. <strong>Mark as read</strong> and
-<strong>Mark as unread</strong> change that. See <a href="../3-clients-and-mobile/#reading">Reading</a> for the readers.</p>
+<p>These libraries list books or series. You can sort books by title, author, date added, and release date, and filter them
+by genre or decade. Search finds them by title, author, and series. A series lists its books in order, and every book's
+page shows the others in its series.</p>
+<p>The server remembers each user's and profile's position on all devices. Books you've started appear on the home screen
+in "Continue reading" until you reach the last page or the end of the last chapter. You can also use <strong>Mark as read</strong>
+and <strong>Mark as unread</strong>. See <a href="../3-clients-and-mobile/#reading">Reading</a> for more about the readers.</p>
 <h3 id="nfo-files">NFO Files</h3>
-<p>NFO files next to the media describe it, in the format of Kodi that Jellyfin, Emby and others write too:</p>
+<p>NFO files next to your media describe it, in a format that many media apps read and write:</p>
 <div class="highlight"><pre><span></span><code>  /../Movies/Primer (2004)/Primer (2004).nfo
   /../Movies/Primer (2004)/movie.nfo
   /../TV/Noir (2001)/tvshow.nfo
   /../TV/Noir (2001)/Season 01/season.nfo
   /../TV/Noir (2001)/Season 01/Noir (2001) - S01E01.nfo
 </code></pre></div>
-<p>A <code>movie.nfo</code> counts when the folder belongs to one movie only, and <code>tvshow.nfo</code> and <code>season.nfo</code> in the folder of the
-show or season. The NFO file of an episode can have several <code>episodedetails</code>, one for each episode in the file. A DVD or
-Blu-ray folder is described by the <code>movie.nfo</code> next to it. NFO files of music, audiobooks and books are not read.</p>
-<p>The ids of TMDB, IMDb and TheTVDB in a <code>uniqueid</code>, or in a link to TMDB or IMDb, decide which movie or show it is,
-whatever the files are called. A file that only has a link is enough for that. Without an id, the title and year are looked
-up. For episodes, the season and episode number in their NFO file come before the ones in the name of the file. A title
-that you chose yourself stays. Titles that neither the metadata provider nor a <a href="../9-plugins/">plugin</a> knows can't be added
-with an NFO file.</p>
-<p>These details are used: titles, plot, tagline, dates, age rating, runtime, genres, studios, cast and crew, ratings of
-known sites and a trailer on YouTube. What you <a href="#editing-titles">edited</a> comes first, then the NFO file, then the metadata
-provider. Whatever the file leaves out comes from the provider, and so does the age rating when AnyStream doesn't know
-the age for the one in the file. Pictures that it links to are not loaded, use <a href="#artwork-files">artwork files</a> for your own.</p>
-<p>AnyStream reads new and changed NFO files when it scans the folder. When one is deleted, the title gets the details of the
-provider back. Files larger than 1 MB are ignored, and so is everything outside of the elements that describe a title, like
-a DTD.</p>
-<p>AnyStream can also write these files, so that other programs can read its details. Turn on "Write NFO files" when you edit a
-library in the settings of the web client, it is off by default. The files are written next to the media, and again when
-details change. This needs folders that AnyStream may write to, they are often mounted read-only for Docker.</p>
+<p><code>movie.nfo</code> is used if the folder belongs to only one movie, and <code>tvshow.nfo</code> and <code>season.nfo</code> if they're in the show's
+or season's folder. An episode's NFO file can contain several <code>episodedetails</code>, one for each episode in the file. For a
+DVD or Blu-ray folder, use a <code>movie.nfo</code> next to it. NFO files for music, audiobooks, and books aren't read.</p>
+<p>The TMDB, IMDb, and TheTVDB IDs in a <code>uniqueid</code>, or in a TMDB or IMDb link, determine the movie or show, regardless of
+the file names. A file that contains only a link is enough. Without an ID, AnyStream looks up the title and year. For
+episodes, the season and episode number in the NFO file take priority over the file name. A title you chose yourself is
+kept. You can't use an NFO file to add titles that neither the metadata provider nor a <a href="../9-plugins/">plugin</a> knows.</p>
+<p>AnyStream uses these details: titles, plot, tagline, dates, age rating, runtime, genres, studios, cast and crew, ratings
+from known sites, and a YouTube trailer. Your own <a href="#editing-titles">edits</a> take priority, followed by the NFO file and
+the metadata provider. Anything missing from the file comes from the provider, including the age rating if AnyStream
+doesn't recognize the one in the file. Linked images aren't downloaded, so use <a href="#artwork-files">artwork files</a> for your
+own images.</p>
+<p>AnyStream reads new and changed NFO files when it scans the folder. If you delete one, the title gets its details from
+the provider again. Files larger than 1 MB are ignored, as is anything outside the elements that describe a title, such
+as a DTD.</p>
+<p>AnyStream can also write NFO files, so other apps can read its metadata. Turn on "Write NFO files" when you edit a
+library in the web client's settings. It's off by default. The files are written next to your media and updated when the
+details change. AnyStream needs write access to the folders, which are often mounted read-only in Docker.</p>
 <ul>
-<li>A file that another program wrote, or that you changed, is never overwritten. It is read instead, so to change details
-  in AnyStream again, delete the file or edit the title.</li>
-<li>Nothing is written outside of the folders of the library, also not through symbolic links.</li>
-<li>Files are never deleted, also not when you turn this off again.</li>
+<li>AnyStream never overwrites a file that another program wrote or that you changed. It reads the file instead, so to
+  change details in AnyStream again, delete the file or edit the title.</li>
+<li>AnyStream never writes outside the library's folders, including through symbolic links.</li>
+<li>AnyStream never deletes NFO files, even if you turn this off again.</li>
 </ul>
 <h2 id="watched-state">Watched State</h2>
-<p>Every user has their own watched state. A title is marked as watched when you finish it, and movies, episodes, seasons
-and whole shows can be marked as watched or unwatched in their menu or on their page. Marking a show leaves its specials
-alone, they don't count as unwatched either. "Mark all before this as watched" in the <strong>More</strong> menu of an episode does it for
-every earlier episode of the show.</p>
-<p>The home screen lists what you started and the following episodes of your shows under "Continue watching", what you
-watched last comes first. A title can be removed from it without changing what you have watched, a show returns once you
-watch something of it again. "Undo" brings it back with its position, for some seconds after you removed it. "Start over" in the
-menu of a title plays it from the beginning. The player shows the same list <a href="../6-streaming/#playback-state">when the credits start</a>.</p>
-<h2 id="changing-several-titles">Changing Several Titles</h2>
-<p>In the web client, "Select" in the menu of a title in a movie or TV library starts a selection. A click then adds or
-removes a title, and with Shift everything from the title before. The bar at the bottom marks the selected titles as
-watched or unwatched, or adds them to your watchlist or a playlist. With the permission to manage libraries it also adds
-them to a collection or refreshes their metadata.</p>
-<p>Long libraries are loaded while you scroll. A selection with Shift and "Select the ... loaded" leave out what isn't
-loaded yet, the bar shows how many titles are selected. Escape, another filter or leaving the library ends the selection.
-If something can't be changed, the others still are, and a message tells how many weren't.</p>
+<p>Each user has their own watched state. A title is marked as watched when you finish it. You can also mark movies,
+episodes, seasons, and entire shows as watched or unwatched in their menu or on their page. Marking a show doesn't
+change its specials, and they don't count as unwatched. "Mark earlier episodes as watched" in an episode's <strong>More</strong> menu
+marks all earlier episodes of the show.</p>
+<p>"Continue watching" on the home screen lists titles you've started and the next episodes of your shows, with the most
+recently watched first. You can remove a title without changing what you've watched. A show returns when you watch
+another episode. "Undo" brings back the title with its position for a few seconds after you remove it. "Start over" in a
+title's menu plays it from the beginning. The player shows the same list <a href="../6-streaming/#playback-state">when the credits
+start</a>.</p>
+<h2 id="changing-multiple-titles">Changing Multiple Titles</h2>
+<p>In the web client, choose "Select" in the menu of a title in a movie or TV library to start selecting. Click titles to
+add or remove them, or hold Shift to select everything in between. The bar at the bottom lets you mark the selected
+titles as watched or unwatched, or add them to your watchlist or a playlist. If you can manage libraries, you can also
+add them to a collection or refresh their metadata.</p>
+<p>Long libraries load while you scroll. Selecting with Shift and "Select the ... loaded" only include titles that are already
+loaded, and the bar shows how many are selected. Pressing Escape, changing the filter, or leaving the library ends the selection.
+If some titles can't be changed, the others still are, and a message tells you how many failed.</p>
 <h2 id="suggestions">Suggestions</h2>
-<p>The home screen also helps to choose something new. Everything comes from your own library, no other service is asked:</p>
+<p>The home screen also helps you find something new. All suggestions come from your own library, without using other services:</p>
 <ul>
-<li><strong>Because you watched ...</strong> has titles with the same people or genres as something that you watched lately.</li>
-<li><strong>... you haven't seen</strong> has the best rated titles of the genres that you watch most.</li>
-<li><strong>Unfinished shows</strong> has shows with unwatched episodes that you don't continue at the moment, for example because you
-  removed them from "Continue watching" or watched their last episode first.</li>
+<li><strong>Because you watched ...</strong> lists titles with the same people or genres as something you watched recently.</li>
+<li><strong>... you haven't seen</strong> lists the highest-rated titles in the genres you watch most.</li>
+<li><strong>Unfinished shows</strong> lists shows with unwatched episodes that aren't in "Continue watching", for example because you
+  removed them or watched their last episode first.</li>
 </ul>
-<p>The first two leave out what you have started or watched. New titles can take 15 minutes to appear in these rows.</p>
-<p><strong>Settings &gt; Home screen</strong> hides rows or changes their order. This is stored on the server for every user, so all your
-devices show the same. Older versions of the apps keep the usual order.</p>
+<p>The first two leave out titles you've started or watched. New titles can take up to 15 minutes to appear.</p>
+<p>The home screen starts with what you watched last, books you're reading, everything added recently, your watchlist, and
+the titles you haven't seen. In <strong>Settings &gt; Home screen</strong> in the web client or <strong>Profile &gt; Home screen</strong> in the apps, you can show the other
+rows, hide or reorder them, and choose what "Recently added" includes. The server saves this for each user, so your home
+screen looks the same on all your devices.</p>
 <h3 id="your-own-rows">Your Own Rows</h3>
-<p>Choose "Show on home" in the menu of a collection, a playlist, or a library of movies or shows to add it as a row to your
-home screen. "Remove from home" in the same menu takes it away again. A library shows what was added to it last, a
-collection or playlist its first 20 titles. For the episodes of a playlist the row has their shows.</p>
-<p>You can have up to 20 rows of your own. New ones come after "Continue watching", the watchlist and the rows that you added
-before, and can be moved, hidden and removed like the others. Only you see them, on all your devices. A row is left out
-while nothing in it can be played, for example when its smart collection is empty or was deleted.</p>
-<h3 id="something-random">Something Random</h3>
-<p>"Play a random title" in a library plays something that you haven't watched and that matches the current filters. Of a show
-it plays the next episode.</p>
-<p>The <strong>More</strong> menu of a show has "Play a random episode", which goes on with the episode after it, and "Shuffle episodes",
-which goes on with other random episodes until all were played. Both leave out specials and include what you have watched.</p>
+<p>Choose "Show on home" in the menu of a collection, a playlist, or a movie or TV library to add it to your home screen as
+a row. "Remove from home" in the same menu removes it. A library's row shows its newest titles, and a collection's or
+playlist's row shows its first 20 titles. For episodes in a playlist, the row shows their shows.</p>
+<p>You can add up to 20 rows. New rows appear before the suggestions, after the rows you added earlier.
+You can move, hide, and remove them like the others. Only you can see them, and they're on all your devices. A row is
+hidden while it has nothing to play, for example because its smart collection is empty or was deleted.</p>
+<h3 id="play-something-random">Play Something Random</h3>
+<p>"Play a random title" in a library plays something you haven't watched that matches the current filters. For a show, it plays the
+next episode.</p>
+<p>"Play a random episode" in a show's <strong>More</strong> menu continues with the episodes that follow it. "Shuffle episodes" plays
+all episodes in random order. Both skip specials and include episodes you've watched.</p>
 <h2 id="title-pages">Title Pages</h2>
-<p>The page of a movie or episode shows the resolution, HDR and surround sound of the file that is played, and when it would end if
-you started now. A season shows how long all of its episodes take and how much of that is left, once the length of every
-file is known.</p>
+<p>A movie's or episode's page shows the resolution, HDR, and surround sound of the file that will be played, and when it
+would end if you started now. A season's page shows the total length of its episodes and how much is left, once the
+length of every file is known.</p>
+<p>In the apps, a show's page lists the episodes of one season. Select the season's name to choose another one, mark it as
+watched, or open its page with <strong>Open season</strong>.</p>
 <h2 id="watchlist">Watchlist</h2>
-<p>"Add to watchlist" (the bookmark) on the page of a movie or show remembers it for later. The home screen lists these titles with the
-last added first, and the menu of a card removes it again. Every user has their own watchlist, which works in the
-web client and the apps. Titles stay on it when they were watched, and also when their files are missing or deleted.</p>
+<p>Select "Add to watchlist" (the bookmark) on a movie's or show's page to save it for later. The home screen lists your
+watchlist with the newest additions first, and you can remove a title in its card's menu. <strong>Library &gt; Watchlist</strong> in the
+apps lists it too, even if you hide the row on the home screen. Each user has their own watchlist, which works in the
+web client and the apps. Titles stay on it after you watch them, and when their files are missing or deleted.</p>
 <h2 id="playlists">Playlists</h2>
-<p>"Add to playlist" in the <strong>More</strong> menu of a movie or episode puts it at the end of one of your playlists, or of a new one. On the
-page of a season or show it adds all episodes that have a file, for shows without their specials. A title is in a
-playlist only once. The web client lists the playlists in its menu, the apps list them under "Profile".</p>
-<p>The menu of a title in a playlist moves it up, down or to an end, or removes it. "Play" continues with the first title
-that you haven't watched, and the player then goes on with the next title of the playlist instead of the next episode.
-Titles whose files are missing keep their place and are skipped. When you change a playlist while it is playing, the
-player notices it near the end of the current title. Music has <a href="#music_1">playlists of its own</a>.</p>
+<p>"Add to playlist" in the <strong>More</strong> menu of a movie or episode adds it to the end of a playlist or a new one. On a
+season's or show's page, it adds all episodes that have a file. For shows, specials are left out. A title can only be in
+a playlist once. You'll find your playlists in the web client's menu, or under <strong>Library</strong> in the apps.</p>
+<p>Use a title's menu in a playlist to move it up, down, or to either end, or to remove it. "Play" starts with the first
+title you haven't watched, and the player then continues with the next title in the playlist instead of the next
+episode. Titles with missing files keep their place and are skipped. If you change a playlist while it's playing, the
+player picks up the change near the end of the current title. Music has <a href="#music_1">its own playlists</a>.</p>
 <h3 id="sharing-playlists">Sharing Playlists</h3>
-<p>Nobody else sees your playlists, until you choose "Share" in the menu of one. This works for videos and music:</p>
+<p>Only you can see your playlists until you choose "Share" in a playlist's menu. You can share both video and music playlists:</p>
 <ul>
-<li><strong>People in your household</strong> are listed there. Choose "Can view", or "Can edit" to let them add, move and remove titles too.</li>
-<li><strong>Other users</strong> are added by their username, as only administrators see who else uses the server. Profiles without a login
-  can't do this, but share with their household.</li>
+<li><strong>People in your household</strong> are listed there. Choose "Can view", or "Can edit" to let them add, move, and remove titles too.</li>
+<li><strong>Other users</strong> are added by username, because only administrators can see who else uses the server. Profiles without
+  a login can only share with their household.</li>
 </ul>
-<p>The playlist then appears among the playlists of the others, with your name. Everybody only sees the titles that they have
-access to, and has their own watched state. Changes show up on all devices at once. Only you can rename, share and delete
-it. "Not shared" takes the playlist back, and with "Leave playlist" in its menu others remove it from their lists.</p>
+<p>The playlist then appears in the other person's playlists with your name. Everyone only sees titles they have access to, and has
+their own watched state. Changes appear on all devices immediately. Only you can rename, share, and delete the playlist. "Not
+shared" stops sharing it, and others can use "Leave playlist" in its menu to remove it from their list.</p>
 <h2 id="collections">Collections</h2>
-<p>A library has a "Collections" button that lists collections with titles of this library. The page of a movie or show links
-to those that it is in. There are three kinds:</p>
+<p>The "Collections" button in a library lists collections with titles from that library. A movie's or show's page links to its
+collections. There are three kinds:</p>
 <ul>
-<li><strong>Automatic:</strong> movies that belong together according to the metadata provider, from the oldest to the newest. They
-  appear once the library has at least two of them, and can't be changed.</li>
-<li><strong>Your own:</strong> movies and shows in any order, also from several libraries. "Add to collection" in the <strong>More</strong> menu of a title
-  adds it to one of them or to a new one. The menu of a title in a collection moves or removes it.</li>
-<li><strong>Smart:</strong> filter a library and choose "Save as collection". It always shows the titles that match now, in the chosen
-  order. "Unwatched", "Started", "Last watched" and "My rating" refer to the person who looks at it. The
-  filters can't be changed afterwards.</li>
+<li><strong>Automatic:</strong> movies that belong together according to the metadata provider, from oldest to newest. They appear once
+  the library has at least two of the movies, and can't be changed.</li>
+<li><strong>Your own:</strong> movies and shows in any order, even from different libraries. "Add to collection" in a title's <strong>More</strong>
+  menu adds it to an existing or new collection. Use a title's menu in a collection to move or remove it.</li>
+<li><strong>Smart:</strong> filter a library and choose "Save as collection". It always shows the titles that currently match, in the
+  order you chose. "Unwatched", "Started", "Last watched", and "My rating" depend on who's looking at it. You can't
+  change the filters afterward.</li>
 </ul>
-<p>Everybody sees all collections, but only the titles that they may see, and no collection of which they may see nothing.
-Creating, changing and deleting them needs the permission to manage libraries. Titles stay in a collection while their
-files are missing.</p>
-<p>"Play all" starts with the first title that you haven't watched and goes on like a playlist. Shows are played with all of
+<p>All users can see collections, but only the titles they have access to. Collections without any accessible titles are
+hidden. Creating, changing, and deleting collections requires the permission to manage libraries. Titles stay in a
+collection while their files are missing.</p>
+<p>"Play all" starts with the first title you haven't watched and continues like a playlist. Shows are played with all of
 their episodes except specials. Only the first 500 titles of a collection are played.</p>
 <h2 id="personal-ratings">Personal Ratings</h2>
-<p>"Rate" (the star) on the page of a movie or show gives it 1 to 10 stars, which are shown next to the public ratings. Every user has
-their own ratings, nobody else sees them. Sort a library by "My rating" to find your favorites.</p>
+<p>Select "Rate" (the star) on a movie's or show's page to give it 1 to 10 stars, which appear next to the public ratings.
+Only you can see your ratings. Sort a library by "My rating" to find your favorites.</p>
 <h2 id="new-episodes">New Episodes</h2>
-<p>"Follow new episodes" in the <strong>More</strong> menu of a show tells you about its new episodes. Shows are followed by themselves when you watch one of
-their episodes, mark one as watched, or import it as watched from another server. You can turn that off on the list of
-new episodes, and stop following any show on its page. Shows that you had watched before the update to this version are
-followed, too.</p>
-<p>The list has the episodes of the last 30 days that you haven't watched and whose files can be played. It is behind
-the bell at the top of the web client and under <strong>Profile &gt; New episodes</strong> in the apps, with the number of those that
-arrived since you looked at it. The Android app also asks the server about every four hours and shows a notification
-for each show, if you allow it. Nothing is sent to anybody else for that. TVs and iPhones show new episodes only inside
-the app.</p>
+<p>"Follow new episodes" in a show's <strong>More</strong> menu lets you know about its new episodes. You automatically follow a show
+when you watch one of its episodes, mark one as watched, or import it as watched from another server. You can turn this
+off in the list of new episodes, and stop following any show on its page. You also follow the shows you watched before
+updating to this version.</p>
+<p>The list contains unwatched episodes from the last 30 days that you can play. Open it with the bell at the top of the
+web client or in <strong>Profile &gt; New episodes</strong> in the apps. A number shows how many episodes have arrived since you last
+checked. The Android app also checks the server about every four hours and shows a notification for each show if you
+allow it. No other service is involved. On TVs and iPhones, new episodes only appear in the app.</p>
 <h3 id="upcoming-episodes">Upcoming Episodes</h3>
-<p>Below the new episodes is what airs in the next 60 days: the episodes of the shows you follow that have no file yet, by
-day. The first and the last known episode of a season are marked. Specials are left out. The dates come from the metadata
-of the show, so they can change, and a new season appears once it is announced. The page of a show tells when its next
-episode airs, also when you don't follow it.</p>
-<p><strong>In your calendar:</strong> choose "Create a link" at the end of the page in the web client, copy the link, and subscribe to it
-in the calendar app of your phone or computer. The app needs to reach the server, and decides itself how often it looks
-for changes. Everyone who has the link can see your upcoming episodes, but nothing else. "Replace link" and "Remove link"
-make the old one useless.</p>
+<p>Below the new episodes, you'll see what's airing in the next 60 days: episodes of the shows you follow that don't have a
+file yet, grouped by day. The first and last known episodes of a season are marked. Specials are left out. The dates
+come from the show's metadata, so they can change, and a new season appears once it's announced. A show's page tells you
+when its next episode airs, even if you don't follow the show.</p>
+<p><strong>In your calendar:</strong> Choose "Create a link" at the bottom of the page in the web client, copy the link, and subscribe
+to it in the calendar app on your phone or computer. The app must be able to reach the server, and decides how often it
+checks for changes. Anyone with the link can see your upcoming episodes, but nothing else. "Replace link" and "Remove
+link" disable the old link.</p>
+<h2 id="files-that-need-attention">Files That Need Attention</h2>
+<p>The server can't always tell what a file is, or whether it found the right title. Administrators can find these files under
+<strong>Settings &gt; Libraries &gt; Needs attention</strong> in the web client. They're listed by show, or by the folder directly below your
+library folder, with the most files first. You'll see the show they were matched with, how many files have which problem,
+and the seasons they're in. Select a problem at the top to see only the folders with it.</p>
+<p>Open a folder to see its seasons and files. You can fix all files of the folder or a single season at once:</p>
+<ul>
+<li><strong>Choose show</strong> or <strong>Choose movie:</strong> Search for the correct title. The episodes still come from the file names. If the show
+  counts its seasons differently than your files, open the season and enter the season of the show. For example, season 3
+  of "Justice League" is season 1 of "Justice League Unlimited". You can only do this when the files belong to a single
+  season. Files without a matching episode stay in the list.</li>
+<li><strong>Keep matches:</strong> Confirm all matches the server wasn't sure about. It won't change them on its own afterwards.</li>
+<li><strong>Try again:</strong> Process the files again, for example after you renamed them or fixed the permissions of a folder.</li>
+</ul>
+<p><strong>Retry all</strong> at the top looks up all files with a problem again, for example after an update of the server.</p>
+<p>The server tells you how many files change before you confirm, and shows the progress in the overview of your libraries.
+To choose an episode for a single file, open the file. <strong>Show single files</strong> lists all of them without folders, including
+files that aren't ready because their processing was canceled.</p>
+<p>If the metadata provider can't be reached, the server tries again after 15 minutes, then less and less often for about a
+week. The list shows when the next attempt starts. A title that you chose yourself isn't tried again, so choose it again
+later.</p>
 <h2 id="problem-reports">Problem Reports</h2>
-<p>When something is wrong with a title, everybody can tell those who manage the libraries: "Report a problem" is on the
-page of every title, in the player, and below the error when a video doesn't play. On the page of a title it is in the
-<strong>More</strong> menu. Choose what kind of problem it is and describe it. A user can send 20 reports a day.</p>
-<p>Everyone with the permission to manage the libraries sees all reports under "Problem reports" in the menu of the web client,
-with the number of open ones. They can be filtered by state and kind. The server adds the name of the user, the path of
-the file, the position, the device, and how the file was played if it still was at that moment. Answer a report, and
-close it once the problem is solved.</p>
-<p>You find your own reports with their state and answer in the menu with your name in the web client, or under <strong>Profile &gt;
-Problem reports</strong> in the apps. Reports stay when their title or file is removed.</p>
+<p>If something is wrong with a title, you can let the people who manage the libraries know. "Report a problem" is in the
+<strong>More</strong> menu of every title's page, in the player, and below the error if a video doesn't play. Choose the type of
+problem and describe it. Each user can send 20 reports a day.</p>
+<p>Users with the permission to manage libraries see all reports under "Problem reports" in the web client's menu, along
+with the number of open reports. You can filter them by status and type. The server adds the user's name, the file path,
+the position, the device, and, if the title was still playing, how it was played. Answer a report, and close it once the
+problem is solved.</p>
+<p>To see your own reports with their status and answers, open the menu with your name in the web client, or <strong>Profile &gt;
+Problem reports</strong> in the apps. Reports are kept when their title or file is removed.</p>
 <h2 id="limiting-users">Limiting Users</h2>
-<p>Administrators choose what a user can see in the web client under <strong>Settings &gt; Users</strong>, or before they create
-an invite: some of the libraries, and titles up to an age. The age comes from the rating of a title in its country.
-Titles without a known rating are hidden from users with an age limit, unless you allow them with <strong>Show titles
-without a known rating</strong>. Music, audiobooks and books never have one, so all of them are hidden without that.</p>
-<p>A change applies at once and ends what is playing if it is no longer allowed. Users who manage libraries or the server
-always see everything. Older versions of the apps load pictures without telling who is signed in, so they only show those
-of titles that no user is barred from.</p>
+<p>Administrators can choose what a user has access to in <strong>Settings &gt; Users</strong> in the web client, or when they create an
+invite: all or some of the libraries, and titles up to a certain age rating. The age is based on the title's rating in
+its country. Titles without a recognized rating are hidden from users with an age limit, unless you turn on <strong>Show
+unrated titles</strong>. Music, audiobooks, and books never have a rating, so this applies to all of them.</p>
+<p>Changes apply immediately, and stop anything playing that's no longer allowed. Users who can manage libraries or the
+server always see everything. Older versions of the apps load artwork without identifying the user, so they only show
+artwork of titles that every user can access.</p>
 <p>Users can limit their own <a href="../3-clients-and-mobile/#household-profiles">household profiles</a>, for example for children.
-The limits of the user who manages a profile apply to it as well.</p>
-<p>What users can stream is limited <a href="../6-streaming/#limit-users">separately</a>.</p>
+The limits of the user who manages a profile also apply to the profile.</p>
+<p>Limits for streaming are <a href="../6-streaming/#limit-users">separate</a>.</p>
 <h2 id="metadata-updates">Metadata Updates</h2>
-<p>After an update of AnyStream that adds more details, existing titles are refreshed one after the other, starting with
-the newest. In a large library it can take a few hours until all titles have ratings, trailers and collections.</p>
+<p>If an update of AnyStream adds more details, existing titles are refreshed one at a time, starting with the newest. In a
+large library, it can take a few hours until all titles have ratings, trailers, and collections.</p>
 
 
 

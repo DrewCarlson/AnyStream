@@ -16,6 +16,8 @@
         <link rel="prev" href="../devices-and-groups/">
       
       
+        <link rel="next" href="../music-details/">
+      
       
         
       
@@ -363,7 +365,7 @@
   <span class="md-ellipsis">
     
   
-    Graphics Hardware
+    Hardware Acceleration
   
 
     
@@ -1308,6 +1310,34 @@
 
               
             
+              
+                
+  
+  
+  
+  
+    <li class="md-nav__item">
+      <a href="../music-details/" class="md-nav__link">
+        
+  
+  
+  <span class="md-ellipsis">
+    
+  
+    Music details
+  
+
+    
+  </span>
+  
+  
+
+      </a>
+    </li>
+  
+
+              
+            
           </ul>
         </nav>
       
@@ -1458,6 +1488,8 @@ all of its fields, while a book belongs to its files.</p>
   null for new books and after the title or author has changed. The <code>REFRESH_METADATA</code> stage does the rest.</li>
 <li><code>OpenLibrary</code> sends one request in a second and only <code>AnyStream</code> as its name. A search result counts when
   <code>BookMatching</code> finds the same title and author, otherwise there is no answer.</li>
+<li><code>BookCatalog</code> asks the metadata service first when <code>books.use_metadata_service</code> is on, and <code>OpenLibrary</code> when that has no
+  answer. It is a setting of its own, because <code>books.look_up_details</code> only ever named Open Library.</li>
 <li>The pictures of authors are in the <code>authors</code> folder of the data, and are only sent to those who can see one of their books.</li>
 </ul>
 <h2 id="reading">Reading</h2>
