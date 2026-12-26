@@ -19,6 +19,7 @@ package anystream.service.subtitles
 
 import anystream.db.MetadataDao
 import anystream.db.TrackPreferencesDao
+import anystream.db.defaultNumber
 import anystream.di.ServerScope
 import anystream.models.MediaLink
 import anystream.models.MediaLinkId
@@ -84,6 +85,7 @@ class SubtitleService(
         val isEpisode = metadata.mediaType == MediaType.TV_EPISODE
         val title = (if (isEpisode) metadata.rootId?.let { metadataDao.find(it) } else metadata)
             ?: throw SubtitleProviderException("Match this file to a show to search for subtitles.")
+        val number = if (isEpisode) metadata.defaultNumber else null
         return SubtitleQuery(
             language = language,
             fileName = mediaLink.filename,
@@ -92,8 +94,8 @@ class SubtitleService(
             hash = mediaLink.filePath?.let { findMovieHash(fs.getPath(it)) },
             imdbId = title.imdbId,
             tmdbId = title.tmdbId?.takeIf { it > 0 },
-            season = metadata.parentIndex.takeIf { isEpisode },
-            episode = metadata.index.takeIf { isEpisode },
+            season = number?.season,
+            episode = number?.episode,
         )
     }
 

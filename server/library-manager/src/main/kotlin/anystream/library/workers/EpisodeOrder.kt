@@ -21,6 +21,7 @@ import anystream.media.file.ParsedFileNameResult.Tv.EpisodeFile
 import anystream.metadata.core.episodeTitleKey
 import anystream.metadata.core.episodeTitleKeys
 import anystream.models.Metadata
+import anystream.models.MetadataId
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 
@@ -71,11 +72,13 @@ internal data class NamedEpisode(
  * titles in the names of the files tell which numbers are different, also for files between them without a usable title.
  *
  * @param showTitles Aren't titles of episodes.
+ * @param otherTitles Of episodes, which files can also have.
  */
 internal class EpisodeOrder(
     files: List<NamedEpisode>,
     episodes: List<Metadata>,
     showTitles: List<String> = emptyList(),
+    otherTitles: Map<MetadataId, String> = emptyMap(),
 ) {
     private val found = HashMap<NamedEpisode, FoundEpisodes>()
 
@@ -93,8 +96,8 @@ internal class EpisodeOrder(
         val (specials, regular) = episodes.filter { it.index != null && it.parentIndex != null }.partition { it.parentIndex == 0 }
         val (specialFiles, regularFiles) = files.partition { it.episode.seasonNumber == 0 }
         // Specials often have the titles of regular episodes, and their numbers are different everywhere.
-        val specialPool = EpisodePool(specialFiles, specials, ignored, true)
-        val regularPool = EpisodePool(regularFiles, regular, ignored, false, others = specialPool)
+        val specialPool = EpisodePool(specialFiles, specials, ignored, true, otherTitles)
+        val regularPool = EpisodePool(regularFiles, regular, ignored, false, otherTitles, others = specialPool)
         val pools = listOf(specialPool, regularPool)
         pools.forEach { found += it.solve() }
         val titled = pools.flatMap { it.titles }.toSet()
@@ -131,6 +134,7 @@ private class EpisodePool(
     episodes: List<Metadata>,
     ignoredTitles: Set<String>,
     private val isSpecial: Boolean,
+    otherTitles: Map<MetadataId, String>,
     /** Where files are looked up whose number is missing here. */
     private val others: EpisodePool? = null,
 ) {
@@ -184,7 +188,9 @@ private class EpisodePool(
         .sortedWith(compareBy(Metadata::parentIndex, Metadata::index))
         .mapIndexed { position, episode -> Entry(episode, position, episodeTitleKey(episode.title)?.let(::TitleKey)) }
     private val entriesById = entries.associateBy { it.metadata.id }
-    private val entriesByTitle = entries.filter { it.title != null }.groupBy { it.title!!.text }
+    private val entriesByTitle = entries
+        .flatMap { entry -> setOfNotNull(entry.title?.text, episodeTitleKey(otherTitles[entry.metadata.id])).map { it to entry } }
+        .groupBy({ it.first }, { it.second })
 
     /** By titles like "Show: The Trial" without the name of the show. */
     private val entriesByShortTitle = entries
@@ -309,7 +315,7 @@ private class EpisodePool(
             val isSame = titled == numbered || (titled != null && titled.size == 1 && titled.single() in numbered)
             if (isSame || (titled == null && numbered.any { it.hasTitleOf(file, title) })) {
                 // Two episodes in the name can be a single one elsewhere, which then has the whole title.
-                val isComplete = numbered.size == file.count ||
+                val isComplete = numbered.map { it.metadata.index }.distinct().size == file.count ||
                     (numbered.size == 1 && (titled == numbered || numbered.single().isWhole(title)))
                 return Match(numbered, Evidence.NUMBER_AND_TITLE, isCertain = isComplete)
             }

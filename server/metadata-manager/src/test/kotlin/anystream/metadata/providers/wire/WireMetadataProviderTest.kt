@@ -21,17 +21,24 @@ import anystream.commands.WorkerOutcome
 import anystream.commands.isRetriable
 import anystream.metadata.core.api.ExternalIds
 import anystream.metadata.core.api.ProviderCollection
+import anystream.metadata.core.api.ProviderImageSource
 import anystream.metadata.core.api.ProviderMatch
+import anystream.metadata.core.api.ProviderOrderEpisode
+import anystream.metadata.core.api.ProviderOrders
 import anystream.metadata.core.api.ProviderQuery
 import anystream.metadata.core.api.ProviderRating
 import anystream.metadata.core.api.ProviderRecord
 import anystream.metadata.core.api.QueriedEpisode
 import anystream.metadata.testing.WireFixtures
+import anystream.models.ImageType
 import anystream.models.MediaKind
 import anystream.models.RemoteId
+import anystream.models.api.EpisodeOrderKind
+import anystream.models.api.EpisodeOrderSource
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.comparables.shouldBeGreaterThanOrEqualTo
+import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.types.shouldBeInstanceOf
 import io.ktor.client.HttpClient
@@ -40,6 +47,7 @@ import io.ktor.client.engine.mock.respond
 import io.ktor.client.plugins.defaultRequest
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import io.ktor.http.fullPath
 import io.ktor.http.headersOf
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -53,6 +61,12 @@ import wire.client.WireApiClient
 import java.io.IOException
 import kotlin.time.Clock
 import kotlin.time.Instant
+
+private const val ORDERS = """{"id":"show","tmdbId":1,"episodes":["a","b","c","x"],
+    "defaultSeasons":[{"number":1,"episodes":[[1,0,2]]},{"number":2,"episodes":[[1,2,1]]}],
+    "orders":[{"order":{"id":"dvd","name":"DVD","kind":"DVD","source":"tvdb","seasonCount":1,"episodeCount":3,"otherIds":["other-dvd"]},
+    "seasons":[{"number":1,"episodes":[[1,2,1],[2,0,1],[3,3,1]]}]}],
+    "extraEpisodes":[{"id":"x","tvdbId":7,"title":"Unaired"}],"alternativeTitles":{"0":"The Pilot"},"sources":[{"provider":"tvdb"}]}"""
 
 /**
  * The DTO-only [WireMetadataProvider] does not write to the database and does
@@ -522,6 +536,89 @@ class WireMetadataProviderTest :
                 .seasonNumber shouldBe 0
         }
 
+        suspend fun WireMetadataProvider.findImages(
+            id: String,
+            rootId: String = id,
+        ) = findImages(RemoteId.parseOrThrow(id), RemoteId.parseOrThrow(rootId))
+
+        test("all pictures of movies, shows, seasons and episodes are found") {
+            val requested = mutableListOf<String>()
+            val client = HttpClient(
+                MockEngine { request ->
+                    requested += request.url.encodedPath
+                    respond(
+                        """{"images":[
+                        {"type":"Poster","url":"https://x/original/p.jpg","thumbnailUrl":"https://x/w300/p.jpg","width":2000,"height":3000,
+                        "language":"de","rating":8.0,"ratingCount":3,"source":"tmdb"},
+                        {"type":"Backdrop","url":"https://x/original/b.jpg","language":null,"source":"tmdb"},
+                        {"type":"Still","url":"https://x/original/s.jpg","source":"tmdb"},
+                        {"type":"Logo","url":"https://x/original/l.svg","source":"tmdb"},
+                        {"type":"Something new","url":"https://x/original/n.jpg","source":"tmdb"}]}""",
+                        HttpStatusCode.OK,
+                        headersOf(HttpHeaders.ContentType, "application/json"),
+                    )
+                },
+            ) { defaultRequest { url("http://wire.test/") } }
+            val provider = WireMetadataProvider(WireApiClient(client), imageHttp)
+            provider
+                .findImages("wire:movie:77")
+                .shouldBeInstanceOf<WorkerOutcome.Success<List<ProviderImageSource>>>()
+                .value shouldBe listOf(
+                ProviderImageSource(
+                    remoteUrl = "https://x/original/p.jpg",
+                    imageType = ImageType.POSTER,
+                    thumbnailUrl = "https://x/w300/p.jpg",
+                    width = 2000,
+                    height = 3000,
+                    language = "de",
+                ),
+                ProviderImageSource("https://x/original/b.jpg", ImageType.BACKDROP),
+                ProviderImageSource("https://x/original/s.jpg", ImageType.POSTER),
+                ProviderImageSource("https://x/original/l.svg", ImageType.LOGO),
+            )
+            listOf("wire:tv:1", "wire:tv:1-0", "wire:tv:1-2-3").forEach { provider.findImages(it, rootId = "wire:tv:1") }
+            // The records of the titles aren't loaded.
+            requested shouldBe listOf("/movie/77/images", "/tv/1/images", "/tv/1/season/0/images", "/tv/1/season/2/episode/3/images")
+        }
+
+        test("an older service without lists of pictures still offers those of the record") {
+            suspend fun find(
+                id: String,
+                rootId: String = id,
+            ) = provider
+                .findImages(id, rootId)
+                .shouldBeInstanceOf<WorkerOutcome.Success<List<ProviderImageSource>>>()
+                .value
+
+            val movie = provider
+                .fetch(RemoteId.parseOrThrow("wire:movie:77"))
+                .shouldBeInstanceOf<WorkerOutcome.Success<ProviderRecord>>()
+                .value
+                .shouldBeInstanceOf<ProviderRecord.Movie>()
+            find("wire:movie:77") shouldBe movie.images
+            val show = provider
+                .fetch(RemoteId.parseOrThrow("wire:tv:250307"))
+                .shouldBeInstanceOf<WorkerOutcome.Success<ProviderRecord>>()
+                .value
+                .shouldBeInstanceOf<ProviderRecord.TvShow>()
+            val season = show.seasons.first { it.images.isNotEmpty() }
+            val episode = show.seasons.flatMap { it.episodes }.first { it.images.isNotEmpty() }
+            find("wire:tv:250307") shouldBe show.images
+            find(season.remoteId.canonical, "wire:tv:250307") shouldBe season.images
+            find(episode.remoteId.canonical, "wire:tv:250307") shouldBe episode.images
+        }
+
+        test("a service that is busy or away is not the same as one without pictures") {
+            val busy = HttpClient(MockEngine { respond("", HttpStatusCode.ServiceUnavailable) }) {
+                defaultRequest { url("http://wire.test/") }
+            }
+            listOf(WireApiClient(busy), WireFixtures.wireApiThrowing(IOException("boom"))).forEach { api ->
+                WireMetadataProvider(api, imageHttp)
+                    .findImages("wire:movie:77")
+                    .shouldBeInstanceOf<WorkerOutcome.Failure.ProviderFailure>()
+            }
+        }
+
         test("fetch waits when Wire can't be reached, and fails when it doesn't know the title") {
             val memento = RemoteId.parseOrThrow("wire:movie:77")
             WireMetadataProvider(WireFixtures.wireApiThrowing(IOException("boom")), imageHttp)
@@ -530,6 +627,98 @@ class WireMetadataProviderTest :
             providerWith(MockEngine { respond("", HttpStatusCode.NotFound) })
                 .fetch(memento)
                 .shouldBeInstanceOf<WorkerOutcome.Failure.ProviderFailure>()
+        }
+
+        /** A service that has the show 1 with the seasons in an order called "dvd", and doesn't know other orders. */
+        fun orderService(
+            isOld: Boolean = false,
+            requested: MutableList<String> = mutableListOf(),
+        ) = providerWith(
+            MockEngine { request ->
+                requested += request.url.fullPath
+                val order = request.url.parameters["order"].takeUnless { isOld }
+                val episode = """"tmdbId":5,"title":"Pilot""""
+                val body = when {
+                    request.url.encodedPath.endsWith("/orders") -> {
+                        ORDERS.takeUnless { isOld }
+                    }
+
+                    order == null -> {
+                        """{"tmdbId":1,"title":"Show","overview":"","seasons":[{"tmdbId":9,"seasonNumber":1,"episodes":
+                        [{"seasonNumber":1,"episodeNumber":1,$episode}]}]}"""
+                    }
+
+                    order == "dvd" -> {
+                        """{"tmdbId":1,"title":"Show","overview":"","order":"dvd","orders":[{"id":"dvd","name":"DVD","kind":"DVD",
+                        "source":"tvdb","seasonCount":1,"episodeCount":1}],"orderSources":[{"provider":"tvdb","text":"Thanks","url":"https://tvdb.test"},
+                        {"provider":"tmdb"}],"seasons":[{"tmdbId":0,"seasonNumber":4,"title":"Disc 4","episodes":[{"seasonNumber":4,"episodeNumber":2,
+                        "defaultSeasonNumber":1,"defaultEpisodeNumber":1,$episode}]}]}"""
+                    }
+
+                    else -> {
+                        return@MockEngine respond("", HttpStatusCode.BadRequest)
+                    }
+                }
+                if (body == null) return@MockEngine respond("", HttpStatusCode.NotFound)
+                respond(body, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+            },
+        )
+
+        suspend fun WireMetadataProvider.fetchShow(order: String): ProviderRecord.TvShow =
+            fetchInOrder(RemoteId.parseOrThrow("wire:tv:1"), order)
+                .shouldBeInstanceOf<WorkerOutcome.Success<ProviderRecord>>()
+                .value
+                .shouldBeInstanceOf<ProviderRecord.TvShow>()
+
+        test("episodes keep the id of their default number in another order") {
+            val show = orderService().fetchShow("dvd")
+            show.order shouldBe "dvd"
+            show.orderSources shouldBe listOf(EpisodeOrderSource("tvdb", "Thanks", "https://tvdb.test"))
+            val season = show.seasons.single()
+            season.run { Triple(seasonNumber, title, tmdbId) } shouldBe Triple(4, "Disc 4", null)
+            season.episodes.single().run {
+                remoteId.canonical shouldBe "wire:tv:1-1-1"
+                (seasonNumber to episodeNumber) shouldBe (4 to 2)
+            }
+        }
+
+        test("without the order, the show comes back in the default one") {
+            val requested = mutableListOf<String>()
+            orderService(requested = requested).fetchShow("gone").run {
+                order shouldBe null
+                seasons.single().tmdbId shouldBe 9
+            }
+            requested shouldBe listOf("/tv/1?order=gone", "/tv/1")
+            orderService(isOld = true).fetchShow("dvd").run {
+                order shouldBe null
+                seasons.single().seasonNumber shouldBe 1
+            }
+        }
+
+        test("the orders of a show have the episodes with their ids") {
+            val showId = RemoteId.parseOrThrow("wire:tv:1")
+            val orders = orderService()
+                .findOrders(showId)
+                .shouldBeInstanceOf<WorkerOutcome.Success<ProviderOrders?>>()
+                .value
+                .shouldNotBeNull()
+            orders.default.run { listOf(id, seasonCount, episodeCount) } shouldBe listOf("default", 2, 3)
+            val first = RemoteId.parseOrThrow("wire:tv:1-1-1")
+            val dvd = orders.others.single()
+            orders.find("other-dvd") shouldBe dvd
+            dvd.kind shouldBe EpisodeOrderKind.DVD
+            dvd.episodes shouldBe listOf(
+                ProviderOrderEpisode(1, 1, RemoteId.parseOrThrow("wire:tv:1-2-1")),
+                ProviderOrderEpisode(1, 2, first),
+                ProviderOrderEpisode(1, 3, null, "Unaired"),
+            )
+            orders.otherTitles shouldBe mapOf(first to "The Pilot")
+            orders.sources.map { it.source } shouldBe listOf("tvdb")
+
+            orderService(isOld = true).findOrders(showId) shouldBe WorkerOutcome.Success(null)
+            providerWith(MockEngine { respond("", HttpStatusCode.Accepted) })
+                .findOrders(showId)
+                .shouldBeInstanceOf<WorkerOutcome.Failure.NotReady>()
         }
 
         test("fetch rejects non-wire remoteIds with ProviderFailure") {

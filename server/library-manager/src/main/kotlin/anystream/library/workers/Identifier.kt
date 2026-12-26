@@ -31,6 +31,7 @@ import anystream.db.MediaLinkDao
 import anystream.db.MediaLinkLabels
 import anystream.db.MediaLinkMetadataUpdate
 import anystream.db.MetadataDao
+import anystream.db.ShowOrderDao
 import anystream.db.isFromFile
 import anystream.db.missingEpisodeSuffix
 import anystream.di.ServerScope
@@ -113,6 +114,7 @@ class Identifier(
     private val mediaLinkDao: MediaLinkDao,
     private val libraryDao: LibraryDao,
     private val metadataDao: MetadataDao,
+    private val showOrderDao: ShowOrderDao,
     private val queue: JobQueue,
     private val coordinator: CommandCoordinator,
     private val core: CoreMetadataService,
@@ -133,7 +135,7 @@ class Identifier(
     private val showLocator = ShowLocator(libraryDao, mediaLinkDao, metadataDao, fs, tvParser)
     private val nfoMatcher = NfoMatcher(libraryDao, mediaLinkDao, metadataDao, core, fs, showLocator)
     private val showSearch = ShowSearch(core)
-    private val episodeOrders = EpisodeOrders(libraryDao, metadataDao, mediaLinkDao, showLocator, fs)
+    private val episodeOrders = EpisodeOrders(libraryDao, metadataDao, mediaLinkDao, showLocator, showOrderDao, core, fs)
 
     /** Shows that were loaded again lately because an episode is missing. */
     private val reloads = HashMap<MetadataId, Reload.Running>()
@@ -224,6 +226,11 @@ class Identifier(
         if (jobRow.payload.decodeJobPayload<JobPayload.Recheck>() != null && titleId != null && !link.isRenamed) {
             if (link.extraType != null) return WorkerOutcome.Success(JobResult.None)
             return recheck(link, titleId, rootJobId, scope, trigger)
+        }
+
+        if (jobRow.payload.decodeJobPayload<JobPayload.Renumber>() != null && titleId != null && !link.isRenamed) {
+            if (link.extraType != null || link.chosenAt != null) return WorkerOutcome.Success(JobResult.None)
+            return renumber(link, rootJobId, scope, trigger)
         }
 
         val resume = jobRow.payload.decodeJobPayload<JobPayload.Identify>()
@@ -512,6 +519,7 @@ class Identifier(
         resume: JobPayload.Identify? = null,
     ): WorkerOutcome<JobResult> {
         val name = episode?.let { findEpisodesByName(link, title, it, null, rootJobId, scope, trigger) }
+        name?.waiting?.let { return it }
         val targets = if (name == null) listOf(title) else name.episodes?.episodes
         if (replaces) {
             val current = listOfNotNull(link.metadataId) + mediaLinkDao.findAdditionalEpisodeIds(link.id)
@@ -609,6 +617,7 @@ class Identifier(
         }
 
         val name = findEpisodesByName(link, show, episode, refresh = null, rootJobId, scope, trigger)
+        name.waiting?.let { return it }
         findInRelatedShow(link, show, episode, name, replaces = true, rootJobId, scope, trigger)?.let { return it }
         if (name.episodes?.isCertain != true) return WorkerOutcome.Success(JobResult.None)
         if (!name.isShowConfirmed) {
@@ -624,6 +633,24 @@ class Identifier(
             val isSame = match?.remoteId == showId && listOf(ReleaseName(folder.name, folder.year)).fitOf(match) == TitleFit.SAME
             if (!isSame) return WorkerOutcome.Success(JobResult.None)
         }
+        val payload = JobPayload.Identify(showId, episode, filePath = link.filePath, replaces = true)
+        return linkByNfo(link, show, episode, replaces = true, rootJobId, scope, trigger, payload)
+    }
+
+    /** Gives [link] the episode that its name means in the order that was chosen for the files of its show. */
+    private suspend fun renumber(
+        link: MediaLink,
+        rootJobId: JobId,
+        scope: JobScope,
+        trigger: JobTrigger,
+    ): WorkerOutcome<JobResult> {
+        val show = link.rootMetadataId?.let { metadataDao.find(it) } ?: return WorkerOutcome.Success(JobResult.None)
+        val showId = show.remoteId?.let { RemoteId.parse(it) } ?: return WorkerOutcome.Success(JobResult.None)
+        val directory = libraryDao.fetchDirectory(link.directoryId) ?: return WorkerOutcome.Success(JobResult.None)
+        val file = fs.getPath(link.filePath ?: return WorkerOutcome.Success(JobResult.None))
+        // The number in its NFO file doesn't depend on the order.
+        if (nfoMatcher.findEpisode(file) != null) return WorkerOutcome.Success(JobResult.None)
+        val episode = showLocator.parseEpisode(directory, file.titleFile()) ?: return WorkerOutcome.Success(JobResult.None)
         val payload = JobPayload.Identify(showId, episode, filePath = link.filePath, replaces = true)
         return linkByNfo(link, show, episode, replaces = true, rootJobId, scope, trigger, payload)
     }
@@ -1096,6 +1123,7 @@ class Identifier(
             }
 
         var name = findName(refresh)
+        name.waiting?.let { return it }
         if (name.episodes?.canBeOutdated != false && resume?.isReloaded != true && remoteId != null) {
             when (val state = reload(show, rootJobId, scope, trigger)) {
                 is Reload.Running -> {
@@ -1108,6 +1136,7 @@ class Identifier(
 
                 is Reload.Finished -> {
                     name = findName(state.jobId)
+                    name.waiting?.let { return it }
                 }
 
                 is Reload.Failed -> {
@@ -1150,7 +1179,8 @@ class Identifier(
     ): FoundEpisodes? {
         val season = file.seasonNumber ?: return null
         val first = file.episodeNumber ?: return null
-        if (show.remoteId == null || name.isShowContradicted) return null
+        // Its number would mean another episode where the show is arranged differently.
+        if (show.remoteId == null || name.isShowContradicted || !name.isShown) return null
         val path = fs.getPath(link.filePath ?: return null).titleFile()
         val title = tvParser.episodeTitle(path.nameWithoutExtension)
         // Only a number says too little, unless the other files show that it is this show.
@@ -1184,6 +1214,9 @@ class Identifier(
         val isShowContradicted: Boolean = false,
         /** Whether the names of the files around were used too. */
         val isByOrder: Boolean = false,
+        /** See [OrderedEpisodes.isShown]. */
+        val isShown: Boolean = true,
+        val waiting: WorkerOutcome.Failure? = null,
     )
 
     /** @param refresh the job that loaded [show] for this file. */
@@ -1196,17 +1229,42 @@ class Identifier(
         scope: JobScope,
         trigger: JobTrigger,
     ): EpisodesByName {
-        // The numbers of an NFO file are those of the database.
+        // The numbers of an NFO file are always those of the default order.
         val isFromNfo = link.filePath?.let { nfoMatcher.findEpisode(fs.getPath(it)) } != null
-        val ordered = if (isFromNfo) null else episodeOrders.find(link, show.id, file, refresh)
-        ordered?.let { correctEpisodes(it.toCorrect, show, rootJobId, scope, trigger) }
+        if (isFromNfo) return EpisodesByName(findEpisodesInDefaultOrder(show, file))
+        val ordered = episodeOrders.find(link, show.id, file, refresh)
+        if (ordered == null) return EpisodesByName(findEpisodesByNumber(show, file))
+        correctEpisodes(ordered.toCorrect, show, rootJobId, scope, trigger)
+        if (ordered.hasNewOrder) followNewOrder(link, show, rootJobId, scope, trigger)
         return EpisodesByName(
-            episodes = ordered?.episodes ?: findEpisodes(show, file),
-            isShowConfirmed = ordered?.isShowConfirmed == true,
-            isForeign = ordered?.isForeign == true,
-            isShowContradicted = ordered?.isShowContradicted == true,
-            isByOrder = ordered != null,
+            // It can have been added since the others were read.
+            episodes = ordered.episodes ?: findEpisodesByNumber(show, file).takeIf { ordered.waiting == null },
+            isShowConfirmed = ordered.isShowConfirmed,
+            isForeign = ordered.isForeign,
+            isShowContradicted = ordered.isShowContradicted,
+            isByOrder = true,
+            isShown = ordered.isShown,
+            waiting = ordered.waiting,
         )
+    }
+
+    /** Moves the episodes of [show], and looks for those of the files that had none until now. */
+    private suspend fun followNewOrder(
+        link: MediaLink,
+        show: Metadata,
+        rootJobId: JobId,
+        scope: JobScope,
+        trigger: JobTrigger,
+    ) {
+        val order = showOrderDao.find(show.id)
+        if (order.display != order.applied) {
+            val command = LibraryCommand.RefreshMetadata(MetadataTarget.Show(show.id), RefreshDepth.SELF_AND_DESCENDANTS)
+            enqueueRefresh(command, rootJobId, scope, trigger)
+        }
+        mediaLinkDao
+            .findFilesMissingEpisode(show.id)
+            .filter { it.id != link.id }
+            .forEach { submit(Stage.IDENTIFY, it, rootJobId, scope, trigger) }
     }
 
     /** Files that got an episode by their numbers, before the others showed that this show has a different order. */
@@ -1282,6 +1340,7 @@ class Identifier(
                 ?.also { reloads[show.id] = it }
         }
 
+    /** By the number that is shown, which is also what users choose. */
     private suspend fun findEpisodes(
         show: Metadata,
         file: EpisodeFile,
@@ -1294,6 +1353,29 @@ class Identifier(
         }
         return episodes.filterNot { it.isFromFile }.findEpisodes(file)
     }
+
+    /** Null as well while the episodes still have to be moved to the order of the files. */
+    private suspend fun findEpisodesByNumber(
+        show: Metadata,
+        file: EpisodeFile,
+    ): FoundEpisodes? {
+        val order = showOrderDao.find(show.id)
+        return when (order.files) {
+            null -> findEpisodesInDefaultOrder(show, file)
+            order.applied -> findEpisodes(show, file)
+            else -> null
+        }
+    }
+
+    private suspend fun findEpisodesInDefaultOrder(
+        show: Metadata,
+        file: EpisodeFile,
+    ): FoundEpisodes? =
+        metadataDao
+            .findAllByRootIdAndType(show.id, MediaType.TV_EPISODE)
+            .filterNot { it.isFromFile }
+            .inDefaultOrder()
+            .findEpisodes(file)
 
     private suspend fun resumeAfterRefresh(
         link: MediaLink,

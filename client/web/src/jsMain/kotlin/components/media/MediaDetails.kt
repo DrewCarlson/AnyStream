@@ -61,6 +61,11 @@ internal class MediaDetails(
         is TvShowResponse -> response.extras
         else -> MediaExtras()
     }
+    val orderSources = when (response) {
+        is TvShowResponse -> response.orderSources
+        is SeasonResponse -> response.orderSources
+        else -> emptyList()
+    }
     val bonusFiles = when (response) {
         is MovieResponse -> response.bonusFiles
         is TvShowResponse -> response.bonusFiles

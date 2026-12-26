@@ -22,6 +22,7 @@ import anystream.db.FILE_PROVIDER
 import anystream.db.findMinimumAge
 import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.METADATA_FIELD_SOURCE
+import anystream.db.tables.references.SHOW_ORDER
 import anystream.di.ServerScope
 import anystream.metadata.core.api.ProviderId
 import anystream.metadata.core.api.ProviderImageSource
@@ -43,6 +44,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.serialization.Serializable
 import org.jooq.DSLContext
 import org.jooq.Field
+import org.jooq.impl.DSL.coalesce
 import org.slf4j.LoggerFactory
 import kotlin.time.Clock
 import kotlin.time.Duration
@@ -102,6 +104,20 @@ class MetadataWriter(
     internal val titleLocks = TitleLocks()
     internal val creditsWriter = MetadataCreditsWriter(db, tagMutex)
     internal val extrasWriter = MetadataExtrasWriter(db, tagMutex)
+    private val orderWriter = ShowOrderWriter(db)
+
+    /** The order that the show [remoteId], or the one of this season, is meant to have. Null for the default one and unknown titles. */
+    suspend fun findOrder(remoteId: RemoteId): String? =
+        db
+            .select(SHOW_ORDER.DISPLAY_ORDER)
+            .from(SHOW_ORDER)
+            .join(METADATA)
+            .on(SHOW_ORDER.METADATA_ID.eq(coalesce(METADATA.ROOT_ID, METADATA.ID)))
+            .where(METADATA.REMOTE_ID.eq(remoteId.canonical))
+            .fetchAsync()
+            .await()
+            .firstOrNull()
+            ?.value1()
 
     suspend fun write(
         record: ProviderRecord,
@@ -205,9 +221,10 @@ class MetadataWriter(
         val titleId = record.remoteId.canonical
         val now = Clock.System.now()
         val show = titleLocks.withLock(titleId) { writeShow(record, providerId, now) }
+        val arranged = titleLocks.withLock(titleId) { orderWriter.arrange(record, show.metadataId, providerId, now) }
         // An edit doesn't have to wait for all seasons.
-        val seasons = record.seasons.map { season ->
-            titleLocks.withLock(titleId) { writeSeason(season, show.metadataId, providerId, now) }
+        val seasons = arranged.seasons.map { season ->
+            titleLocks.withLock(titleId) { writeSeason(season, show.metadataId, providerId, now, season.remoteId in arranged.keptSeasons) }
         }
         return show.copy(
             seasonIds = seasons.map { it.id },
@@ -292,11 +309,13 @@ class MetadataWriter(
         val pendingImages: List<PendingImageDownload>,
     )
 
+    /** @param isKept whether only its episodes are written, because the provider has another season with this number now. */
     private suspend fun writeSeason(
         provided: ProviderRecord.TvSeason,
         showId: MetadataId,
         providerId: ProviderId,
         now: Instant,
+        isKept: Boolean,
     ): WrittenSeason {
         val episodeIds = mutableListOf<MetadataId>()
         val newEpisodeIds = mutableListOf<MetadataId>()
@@ -309,23 +328,27 @@ class MetadataWriter(
         val locked = db.findLockedFields(provisionalSeasonId)
         val nfoTitles = db.findNfoTitles(provisionalSeasonId)
         val season = provided.withNfo(nfoTitles[provisionalSeasonId])
-        val seasonId = upsertMetadataRow(
-            id = provisionalSeasonId,
-            remoteId = seasonRemote,
-            parentId = showId,
-            rootId = showId,
-            title = season.title ?: if (season.seasonNumber == 0) "Specials" else "Season ${season.seasonNumber}",
-            overview = season.overview ?: "",
-            tmdbId = season.tmdbId,
-            firstAvailableAt = season.airDate,
-            index = season.seasonNumber,
-            mediaType = MediaType.TV_SEASON,
-            mediaKind = MediaKind.TV,
-            providerId = providerId,
-            revision = seasonRevision,
-            now = now,
-            locked = locked,
-        )
+        val seasonId = if (isKept) {
+            provisionalSeasonId
+        } else {
+            upsertMetadataRow(
+                id = provisionalSeasonId,
+                remoteId = seasonRemote,
+                parentId = showId,
+                rootId = showId,
+                title = season.title ?: if (season.seasonNumber == 0) "Specials" else "Season ${season.seasonNumber}",
+                overview = season.overview ?: "",
+                tmdbId = season.tmdbId,
+                firstAvailableAt = season.airDate,
+                index = season.seasonNumber,
+                mediaType = MediaType.TV_SEASON,
+                mediaKind = MediaKind.TV,
+                providerId = providerId,
+                revision = seasonRevision,
+                now = now,
+                locked = locked,
+            )
+        }
         season.images.distinctBy { it.imageType }.forEach { src ->
             pending += PendingImageDownload(seasonId, src)
         }

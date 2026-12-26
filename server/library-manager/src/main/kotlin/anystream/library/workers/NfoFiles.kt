@@ -22,6 +22,7 @@ import anystream.commands.LibraryCommand
 import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
 import anystream.db.MetadataDao
+import anystream.db.defaultNumber
 import anystream.di.ServerScope
 import anystream.library.CommandCoordinator
 import anystream.library.jobs.JobPayload
@@ -233,7 +234,8 @@ class NfoFiles(
                 if (entries.isEmpty()) return@readTitle
                 val ids = listOf(link.metadataId!!) + mediaLinkDao.findAdditionalEpisodeIds(link.id)
                 val titles = metadataDao.findAllByIds(ids).mapNotNull { episode ->
-                    val entry = entries.firstOrNull { it.seasonNumber == episode.parentIndex && it.episodeNumber == episode.index }
+                    val number = episode.defaultNumber
+                    val entry = entries.firstOrNull { it.seasonNumber == number?.season && it.episodeNumber == number?.episode }
                         ?: entries.singleOrNull()?.takeIf { it.seasonNumber == null || it.episodeNumber == null }
                     entry?.let { episode to it.title }
                 }

@@ -67,7 +67,6 @@ private fun MediaDetailsPage(
 ) {
     val client = LocalAnyStreamClient.current
     var response by remember { mutableStateOf(model.response) }
-    LaunchedEffect(model.response) { response = model.response }
     val details = remember(response) { MediaDetails(response) }
     val toaster = LocalToaster.current
     LaunchedEffect(model.feedback) {
@@ -120,6 +119,12 @@ private fun MediaDetailsPage(
         mutableStateOf(if (isOutdated) 1 else 0)
     }
     LaunchedEffect(reloads) { if (reloads > 0) reload() }
+    LaunchedEffect(model.response) {
+        if (response === model.response) return@LaunchedEffect
+        response = model.response
+        // The season can be gone, or have other episodes after a change of their order.
+        if (model.seasons.none { it.id == selectedSeason }) selectedSeason = model.seasons.firstOrNull()?.id else reloads++
+    }
     PlaybackEndEffect { reloads++ }
     val states = rememberWatchStates(
         states = remember(response, season) { season?.watchStates().orEmpty() + response.watchStates() },
@@ -143,6 +148,7 @@ private fun MediaDetailsPage(
     }
     model.subtitleFinder?.let { SubtitleFinder(it, model.onSubtitleFinderClosed) }
     model.preparedVersions?.let { PreparedVersionsDialog(it) }
+    model.episodeOrders?.let { EpisodeOrdersDialog(it) }
     model.problemForm?.let { ProblemDialog(it) }
     Div({ classes("as-media-page") }) {
         Div({

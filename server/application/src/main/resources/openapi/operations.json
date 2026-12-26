@@ -708,6 +708,17 @@
         "summary": "Choose the work of a book or audiobook, or null to find it automatically",
         "body": "ChooseBookMatchBody"
       },
+      "GET /api/media/{metadataId}/episode-order": {
+        "summary": "The available episode orders of a show, and the current one",
+        "response": "EpisodeOrdersResponse"
+      },
+      "PUT /api/media/{metadataId}/episode-order": {
+        "summary": "Choose the episode order of a show. Files keep their episodes unless `matchFiles` is true",
+        "body": "ChooseEpisodeOrderBody"
+      },
+      "DELETE /api/media/{metadataId}/episode-order": {
+        "summary": "Choose the episode order of a show automatically"
+      },
       "GET /api/media/{metadataId}/images": {
         "summary": "The artwork available for a title",
         "response": "ImageOptionsResponse"

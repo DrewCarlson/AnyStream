@@ -83,15 +83,11 @@ import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
-import io.ktor.http.HttpHeaders
-import io.ktor.http.HttpStatusCode.Companion.BadGateway
 import io.ktor.http.HttpStatusCode.Companion.NotFound
-import io.ktor.http.HttpStatusCode.Companion.ServiceUnavailable
 import io.ktor.http.HttpStatusCode.Companion.UnprocessableEntity
 import io.ktor.server.auth.authenticate
 import io.ktor.server.auth.principal
 import io.ktor.server.request.receive
-import io.ktor.server.response.header
 import io.ktor.server.response.respond
 import io.ktor.server.routing.*
 import kotlinx.serialization.Serializable
@@ -305,14 +301,8 @@ class ActivityRoutes(
                 )
             }
 
-            is WorkerOutcome.Failure.NotReady -> {
-                val seconds = (result.retryAt - System.currentTimeMillis()) / 1000 + 1
-                call.response.header(HttpHeaders.RetryAfter, seconds.coerceAtLeast(1))
-                call.respond(ServiceUnavailable)
-            }
-
-            else -> {
-                call.respond(BadGateway)
+            is WorkerOutcome.Failure -> {
+                respondProviderFailure(result)
             }
         }
     }

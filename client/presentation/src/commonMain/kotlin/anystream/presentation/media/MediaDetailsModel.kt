@@ -221,6 +221,7 @@ fun MediaLookupResponse.toDetails(
                     "First aired" to tvShow.firstAirDate?.toDateString(),
                     "Network" to extras.network,
                     "Studio" to companies.joinToString { it.name },
+                    "Episode order" to orderSources.joinToString("\n") { it.credit },
                 ),
                 bonusFiles = bonusFiles,
             )
@@ -243,6 +244,7 @@ fun MediaLookupResponse.toDetails(
                     findNextAirDate(today)?.toNextEpisodeLabel(today),
                 ),
                 genres = genres.map { it.name },
+                information = information("Episode order" to orderSources.joinToString("\n") { it.credit }),
             )
         }
 

@@ -96,6 +96,15 @@ class ScrobbleDaoTest :
             waiting(user, TRAKT).map { (it.title as ScrobbleTitle.Episode).number } shouldBe listOf(2)
         }
 
+        test("episodes are sent with their default number") {
+            val user = library.addUser("user")
+            library.addShow("show", mapOf(1 to 1))
+            db.execute("UPDATE metadata SET remote_id = 'wire:tv:1-3-4' WHERE id = 'show-s1e1'")
+            dao.connect(user, TRAKT, "Lea", "secret")
+            watched.markWatched(user, MetadataId("show-s1e1"), now)
+            waiting(user, TRAKT).single().title shouldBe ScrobbleTitle.Episode(ScrobbleTitle.Movie("show"), season = 3, number = 4)
+        }
+
         test("a listen waits once for each service for music") {
             val user = library.addUser("user")
             library.addAlbum("album", artist = "artist")

@@ -19,7 +19,10 @@ package anystream.client.api
 
 import anystream.models.ImageType
 import anystream.models.MetadataId
+import anystream.models.api.ChooseEpisodeOrderBody
 import anystream.models.api.ChooseImageBody
+import anystream.models.api.EpisodeOrderOption
+import anystream.models.api.EpisodeOrdersResponse
 import anystream.models.api.ImageOption
 import anystream.models.api.ImageOptionsResponse
 import anystream.models.api.MediaEditBody
@@ -51,6 +54,35 @@ class MediaEditApiClient(
                     contentType(ContentType.Application.Json)
                     setBody(MediaEditBody(changes))
                 }.orThrow()
+        }
+    }
+
+    /** The ways to arrange the episodes of the show [id] in seasons. */
+    suspend fun findEpisodeOrders(id: MetadataId): EpisodeOrdersResponse = core.http.get("/api/media/$id/episode-order").bodyOrThrow()
+
+    /**
+     * Moves the episodes of the show [id] to another order, which is done when [EpisodeOrdersResponse.isUpdating] is false.
+     *
+     * @param matchFiles whether the names of the files are numbered in this order too, and have to be matched again by it.
+     */
+    suspend fun chooseEpisodeOrder(
+        id: MetadataId,
+        order: EpisodeOrderOption,
+        matchFiles: Boolean = false,
+    ) {
+        core.cache.changing("$LIBRARIES_PATH/", COLLECTIONS_PATH) {
+            core.http
+                .put("/api/media/$id/episode-order") {
+                    contentType(ContentType.Application.Json)
+                    setBody(ChooseEpisodeOrderBody(order.id, matchFiles))
+                }.orThrow()
+        }
+    }
+
+    /** Lets the server choose the order by the files of the show again. */
+    suspend fun resetEpisodeOrder(id: MetadataId) {
+        core.cache.changing("$LIBRARIES_PATH/", COLLECTIONS_PATH) {
+            core.http.delete("/api/media/$id/episode-order").orThrow()
         }
     }
 

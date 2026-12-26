@@ -43,6 +43,7 @@ typealias ExternalHttpHandler = MockRequestHandleScope.(HttpRequestData) -> Http
 class TestIOBindings(
     val fileSystem: FileSystem,
     private val httpHandler: ExternalHttpHandler = { null },
+    private val wireHandler: ExternalHttpHandler = { null },
 ) {
     @SingleIn(ServerScope::class)
     @Provides
@@ -51,10 +52,10 @@ class TestIOBindings(
     @SingleIn(ServerScope::class)
     @Provides
     fun provideHttpClient(): HttpClient {
-        val wireHandler = WireFixtures.wireRequestHandler()
+        val fixtureHandler = WireFixtures.wireRequestHandler()
         val engine = MockEngine { request ->
             if (request.url.host == "wire.anystream.dev") {
-                wireHandler(this, request)
+                wireHandler(request) ?: fixtureHandler(this, request)
             } else {
                 // Image downloads or any other 3rd-party call: return empty 200.
                 httpHandler(request) ?: respond(

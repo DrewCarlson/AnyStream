@@ -25,6 +25,7 @@ import anystream.metadata.core.api.ProviderId
 import anystream.metadata.core.api.ProviderImageBytes
 import anystream.metadata.core.api.ProviderImageSource
 import anystream.metadata.core.api.ProviderMatch
+import anystream.metadata.core.api.ProviderOrders
 import anystream.metadata.core.api.ProviderQuery
 import anystream.metadata.core.api.ProviderRecord
 import anystream.metadata.core.api.QueriedEpisode
@@ -38,6 +39,8 @@ import anystream.metadata.core.isRelatedName
 import anystream.metadata.core.toWords
 import anystream.metadata.core.withSuperscript
 import anystream.metadata.providers.wire.WireMappers.otherTitles
+import anystream.metadata.providers.wire.WireMappers.toImages
+import anystream.metadata.providers.wire.WireMappers.toProviderOrders
 import anystream.metadata.providers.wire.WireMappers.toRecord
 import anystream.models.ImageType
 import anystream.models.MediaKind
@@ -61,6 +64,7 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import org.slf4j.LoggerFactory
 import wire.client.WireApiClient
+import wire.models.WireArtworkList
 import wire.models.WireMovie
 import wire.models.WireTvShow
 import wire.models.api.WireMovieSearchResult
@@ -114,9 +118,79 @@ class WireMetadataProvider(
     }
 
     override suspend fun fetchCurrent(remoteId: RemoteId): WorkerOutcome<ProviderRecord> {
-        val tmdbId = remoteId.id.toIntOrNull()
-        if (remoteId.provider != WireMappers.PROVIDER || remoteId.kind != MediaKind.TV || tmdbId == null) return fetch(remoteId)
+        val tmdbId = findTmdbId(remoteId) ?: return fetch(remoteId)
         return wireCall { getTvShow(tmdbId, isCurrent = true).toRecord() }
+    }
+
+    /** An order that doesn't exist anymore is refused, and older services ignore it. */
+    override suspend fun fetchInOrder(
+        showId: RemoteId,
+        order: String,
+        isCurrent: Boolean,
+    ): WorkerOutcome<ProviderRecord> {
+        val tmdbId = findTmdbId(showId) ?: return fetch(showId)
+        return wireCall {
+            val arranged = try {
+                getTvShow(tmdbId, isCurrent = isCurrent, order = order)
+            } catch (e: ResponseException) {
+                if (e.response.status != HttpStatusCode.BadRequest) throw e
+                getTvShow(tmdbId, isCurrent = isCurrent)
+            }
+            // It can be stored with another id by now.
+            arranged.toRecord().run { if (this.order == null) this else copy(order = order) }
+        }
+    }
+
+    override suspend fun findOrders(showId: RemoteId): WorkerOutcome<ProviderOrders?> {
+        val tmdbId = findTmdbId(showId) ?: return WorkerOutcome.Success(null)
+        return wireCall { waits.ask("orders/$tmdbId") { wireApi.getTvShowOrders(tmdbId) }?.toProviderOrders() }
+    }
+
+    private fun findTmdbId(showId: RemoteId): Int? =
+        showId.takeIf { it.provider == WireMappers.PROVIDER && it.kind == MediaKind.TV }?.id?.toIntOrNull()
+
+    /** All pictures of the title, or those of its record when the service has no list of them. */
+    override suspend fun findImages(
+        remoteId: RemoteId,
+        rootId: RemoteId,
+    ): WorkerOutcome<List<ProviderImageSource>> =
+        when (val found = wireCall { findArtwork(remoteId) }) {
+            is WorkerOutcome.Success -> {
+                val artwork = found.value
+                if (artwork == null) super.findImages(remoteId, rootId) else WorkerOutcome.Success(artwork.toImages())
+            }
+
+            is WorkerOutcome.Failure -> {
+                found
+            }
+        }
+
+    /** Null when the service doesn't know the title, or is too old for this. */
+    private suspend fun findArtwork(remoteId: RemoteId): WireArtworkList? {
+        if (remoteId.provider != WireMappers.PROVIDER) return null
+        // Seasons and episodes add their numbers to the id of the show.
+        val numbers = remoteId.canonical
+            .substringAfterLast(':')
+            .split('-')
+            .map { it.toIntOrNull() ?: return null }
+        return when (remoteId.kind) {
+            MediaKind.MOVIE -> {
+                numbers.singleOrNull()?.let { wireApi.getMovieImages(it) }
+            }
+
+            MediaKind.TV -> {
+                when (numbers.size) {
+                    1 -> wireApi.getTvShowImages(numbers[0])
+                    2 -> wireApi.getTvSeasonImages(numbers[0], numbers[1])
+                    3 -> wireApi.getTvEpisodeImages(numbers[0], numbers[1], numbers[2])
+                    else -> null
+                }
+            }
+
+            else -> {
+                null
+            }
+        }
     }
 
     override suspend fun fetchImageBytes(source: ProviderImageSource): WorkerOutcome<ProviderImageBytes> {
@@ -446,7 +520,8 @@ class WireMetadataProvider(
         tmdbId: Int,
         isByUser: Boolean = false,
         isCurrent: Boolean = false,
-    ): WireTvShow = waits.ask("show/$tmdbId", isByUser) { wireApi.getTvShow(tmdbId, refresh = isCurrent) }
+        order: String? = null,
+    ): WireTvShow = waits.ask("show/$tmdbId/${order.orEmpty()}", isByUser) { wireApi.getTvShow(tmdbId, refresh = isCurrent, order = order) }
 
     private suspend fun safeGetMovie(
         tmdbId: Int,

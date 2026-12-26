@@ -18,15 +18,16 @@
 package anystream.library.workers
 
 import anystream.commands.JobId
+import anystream.commands.WorkerOutcome
 import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
 import anystream.db.MetadataDao
-import anystream.db.isFromFile
+import anystream.db.ShowOrderDao
 import anystream.media.file.ParsedFileNameResult.Tv.EpisodeFile
 import anystream.media.file.titleFile
+import anystream.metadata.core.CoreMetadataService
 import anystream.models.MediaLink
 import anystream.models.MediaLinkId
-import anystream.models.MediaType
 import anystream.models.Metadata
 import anystream.models.MetadataId
 import anystream.models.ProblemCode
@@ -41,6 +42,9 @@ import kotlin.time.Duration.Companion.seconds
  * @property isForeign Whether the season of the file can be another show.
  * @property toCorrect Other files whose titles belong to another episode than the one they have, and those whose uncertain match
  * is certain by now. Only returned once.
+ * @property hasNewOrder Whether the files turned out to be in another order than before. Only returned once.
+ * @property isShown Whether the numbers of the files are also those that the show is meant to have.
+ * @property waiting Why the episode can't be told now.
  */
 internal class OrderedEpisodes(
     val episodes: FoundEpisodes?,
@@ -48,6 +52,9 @@ internal class OrderedEpisodes(
     val isForeign: Boolean,
     val isShowContradicted: Boolean,
     val toCorrect: List<Pair<MediaLink, EpisodeFile>>,
+    val hasNewOrder: Boolean,
+    val isShown: Boolean,
+    val waiting: WorkerOutcome.Failure?,
 )
 
 /** Keeps the [EpisodeOrder] of the shows that are being identified, whose files usually come one after another. */
@@ -56,6 +63,8 @@ internal class EpisodeOrders(
     private val metadataDao: MetadataDao,
     private val mediaLinkDao: MediaLinkDao,
     private val showLocator: ShowLocator,
+    private val showOrderDao: ShowOrderDao,
+    core: CoreMetadataService,
     private val fs: FileSystem,
 ) {
     private data class Key(
@@ -65,14 +74,16 @@ internal class EpisodeOrders(
 
     /** @property refreshes The jobs that loaded the episodes, after which files were identified again. */
     private class Entry(
-        val order: EpisodeOrder,
+        val show: SolvedShow,
         val files: Map<MediaLinkId, NamedEpisode>,
         val revision: Int?,
         val createdAt: Long,
         val refreshes: Set<JobId>,
         var toCorrect: List<Pair<MediaLink, EpisodeFile>>,
+        var hasNewOrder: Boolean,
     )
 
+    private val fileOrders = FileOrders(metadataDao, showOrderDao, core)
     private val lock = Mutex()
     private val entries = LinkedHashMap<Key, Entry>()
 
@@ -91,12 +102,17 @@ internal class EpisodeOrders(
             if (name.episode != episode) return@useEntry null
             val toCorrect = entry.toCorrect.filter { (other, _) -> other.id != link.id }
             entry.toCorrect = emptyList()
+            val hasNewOrder = entry.hasNewOrder
+            entry.hasNewOrder = false
             OrderedEpisodes(
-                episodes = entry.order[name],
-                isShowConfirmed = entry.order.isConfirmed(name),
-                isForeign = entry.order.isForeign(name),
-                isShowContradicted = entry.order.isShowContradicted,
+                episodes = entry.show[name],
+                isShowConfirmed = entry.show.isConfirmed(name),
+                isForeign = entry.show.isForeign(name),
+                isShowContradicted = entry.show.isShowContradicted,
                 toCorrect = toCorrect,
+                hasNewOrder = hasNewOrder,
+                isShown = entry.show.stored.run { files == display },
+                waiting = entry.show.waitingFor(name),
             )
         }
 
@@ -104,7 +120,7 @@ internal class EpisodeOrders(
     suspend fun isShowContradicted(
         link: MediaLink,
         showId: MetadataId,
-    ): Boolean = useEntry(link, showId, refresh = null) { entry, _ -> entry.order.isShowContradicted } == true
+    ): Boolean = useEntry(link, showId, refresh = null) { entry, _ -> entry.show.isShowContradicted } == true
 
     private suspend fun <T : Any> useEntry(
         link: MediaLink,
@@ -116,16 +132,18 @@ internal class EpisodeOrders(
         val directory = libraryDao.fetchDirectory(link.directoryId) ?: return null
         val folder = showLocator.folderOfShow(directory, file) ?: return null
         val show = metadataDao.find(showId) ?: return null
+        val showOrder = showOrderDao.find(showId)
         val key = Key(showId, folder.toString())
         return lock.withLock {
             val now = System.currentTimeMillis()
             val known = entries.remove(key)
             val current = known?.takeIf {
-                now - it.createdAt < MAX_AGE && it.revision == show.metadataRevision &&
+                now - it.createdAt < MAX_AGE && it.revision == show.metadataRevision && it.show.stored == showOrder &&
+                    !it.show.isOutdated(now) &&
                     it.files[link.id]?.path == link.filePath && (refresh == null || refresh in it.refreshes)
             }
             val entry = current
-                ?: load(show, folder, showLocator.findEpisodeNames(directory, file), known?.refreshes.orEmpty() + setOfNotNull(refresh))
+                ?: load(show, folder, showLocator.findEpisodeNames(directory, file), known, refresh)
             entries[key] = entry
             if (entries.size > MAX_ENTRIES) entries.remove(entries.keys.first())
             entry.files[link.id]?.takeIf { it.path == link.filePath }?.let { use(entry, it) }
@@ -136,28 +154,31 @@ internal class EpisodeOrders(
         show: Metadata,
         folder: Path,
         files: List<Pair<MediaLink, NamedEpisode>>,
-        refreshes: Set<JobId>,
+        known: Entry?,
+        refresh: JobId?,
     ): Entry {
         val createdAt = System.currentTimeMillis()
-        val (ofFiles, episodes) = metadataDao.findAllByRootIdAndType(show.id, MediaType.TV_EPISODE).partition { it.isFromFile }
-        val ofFileIds = ofFiles.map { it.id }.toSet()
         val uncertain = mediaLinkDao.findIdsWithProblem(folder.toString(), ProblemCode.UNCERTAIN_MATCH)
-        val titles = listOf(show, metadataDao.findAsProvided(show)).mapNotNull { it.title }.distinct()
-        val order = EpisodeOrder(files.map { (_, name) -> name }, episodes, titles)
+        val solved = fileOrders.solve(show, files.map { (_, name) -> name })
         val toCorrect = files.filter { (link, name) ->
-            val found = order[name]
+            val found = solved[name]
             val canChange = link.metadataId != null && link.rootMetadataId == show.id && link.chosenAt == null && link.renamedAt == null
-            if (!canChange || found == null || !found.isCertain) return@filter false
+            if (!canChange || found == null || !found.isCertain || solved.waitingFor(name) != null) return@filter false
             val isOther = found.episodes.first().id != link.metadataId
-            (isOther && (found.isByTitle || link.metadataId in ofFileIds)) || (link.id in uncertain && order.isConfirmed(name))
+            val isMoved = solved.hasChanged || (link.id in uncertain && solved.isAbsolute(name))
+            (isOther && (isMoved || found.isByTitle || link.metadataId in solved.ofFiles)) ||
+                (link.id in uncertain && solved.isConfirmed(name))
         }
+        val corrected = toCorrect.map { (link, name) -> link to name.episode }
+        val correctedIds = corrected.map { (link, _) -> link.id }.toSet()
         return Entry(
-            order = order,
+            show = solved,
             files = files.associate { (link, name) -> link.id to name },
             revision = show.metadataRevision,
             createdAt = createdAt,
-            refreshes = refreshes,
-            toCorrect = toCorrect.map { (link, name) -> link to name.episode },
+            refreshes = known?.refreshes.orEmpty() + setOfNotNull(refresh),
+            toCorrect = corrected + known?.toCorrect.orEmpty().filter { (link, _) -> link.id !in correctedIds },
+            hasNewOrder = solved.hasChanged || known?.hasNewOrder == true,
         )
     }
 

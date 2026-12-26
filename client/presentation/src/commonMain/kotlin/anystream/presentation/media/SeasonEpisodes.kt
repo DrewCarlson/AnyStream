@@ -60,6 +60,14 @@ internal class KeptSeasons {
     var selectedId by mutableStateOf<MetadataId?>(null)
     var failedId by mutableStateOf<MetadataId?>(null)
     val loaded = mutableStateMapOf<MetadataId, Season>()
+    var reloads by mutableIntStateOf(0)
+        private set
+
+    /** The episodes are in other seasons now. */
+    fun reload() {
+        loaded.clear()
+        reloads += 1
+    }
 }
 
 /**
@@ -85,7 +93,7 @@ internal fun produceSeasonEpisodes(
         ?: return null
     if (isMarking) SideEffect { markedId = season.id }
     var retries by remember { mutableIntStateOf(0) }
-    LaunchedEffect(season.id, kept.isShown, changes.settledRevision, retries) {
+    LaunchedEffect(season.id, kept.isShown, changes.settledRevision, retries, kept.reloads) {
         if (!kept.isShown) return@LaunchedEffect
         kept.failedId = null
         val revision = changes.revision

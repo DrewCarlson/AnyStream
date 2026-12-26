@@ -112,6 +112,7 @@ internal suspend fun DSLContext.queueWatched(
         METADATA.FIRST_AVAILABLE_AT,
         METADATA.TMDB_ID,
         METADATA.IMDB_ID,
+        METADATA.REMOTE_ID,
         METADATA.PARENT_INDEX,
         METADATA.INDEX,
         show.TITLE,
@@ -126,17 +127,15 @@ internal suspend fun DSLContext.queueWatched(
         .fetchAsync()
         .await()
     titles.forEach { row ->
-        val season = row.value7()
-        val number = row.value8()
         val title = when (row.value2()) {
             MediaType.MOVIE -> {
                 ScrobbleTitle.Movie(row.value3().orEmpty(), row.value4()?.year, row.value5(), row.value6())
             }
 
             MediaType.TV_EPISODE -> {
-                if (season == null || number == null) return@forEach
-                val series = ScrobbleTitle.Movie(row.value9().orEmpty(), row.value10()?.year, row.value11(), row.value12())
-                ScrobbleTitle.Episode(series, season, number)
+                val number = findDefaultNumber(row.value7(), row.value8(), row.value9()) ?: return@forEach
+                val series = ScrobbleTitle.Movie(row.value10().orEmpty(), row.value11()?.year, row.value12(), row.value13())
+                ScrobbleTitle.Episode(series, number.season, number.episode)
             }
 
             else -> {

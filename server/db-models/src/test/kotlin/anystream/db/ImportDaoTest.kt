@@ -73,6 +73,14 @@ class ImportDaoTest :
                 listOf(movie to false, show to true, show to true)
         }
 
+        test("episodes are found by their default number while the show has another order") {
+            val show = library.addShow("show", mapOf(1 to 2))
+            db.execute("UPDATE metadata SET remote_id = 'wire:tv:1-2-5' WHERE id = 'show-s1e1'")
+            // Not one of a provider.
+            db.execute("UPDATE metadata SET remote_id = 'show-2' WHERE id = 'show-s1e2'")
+            dao.findEpisodes(show) shouldBe mapOf((2 to 5) to MetadataId("show-s1e1"), (1 to 2) to MetadataId("show-s1e2"))
+        }
+
         test("the newest time that something was watched stays") {
             val user = library.addUser("user")
             val (older, newer, unknown) = listOf("older", "newer", "unknown").map { library.addMovie(it) }

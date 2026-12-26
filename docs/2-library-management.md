@@ -103,6 +103,8 @@ Numbers without a season can be ambiguous. If a show has several seasons, or if 
 in the name, the file is matched but also listed as a possible mismatch, so you can keep the match or choose another one.
 Files in folders like `Extras` or `Trailers` that only have a number aren't matched.
 
+If the files of a show are numbered in another [episode order](#episode-order), like the DVD order, AnyStream usually notices.
+
 If a show's metadata doesn't include an episode yet, its file is listed too. It's matched automatically once a metadata
 refresh finds the episode.
 
@@ -377,6 +379,26 @@ restores the image the title would have without your choice. The web client show
 longer, until you restart them after 10 minutes. While you choose an image, your browser loads the options that aren't
 on the server yet directly from the metadata provider.
 
+### Episode Order
+
+Many shows are available in several orders: by air date, as on the DVDs, by story arc, or with one absolute number per episode.
+AnyStream uses the default order of the metadata provider, and compares it with the names of your files. If they don't fit, it
+looks for a better order:
+
+- The show switches to another order if the episode titles in your file names confirm it, or if it's the only order that has
+  all of the numbers. At least three files have to fit better. If several orders are possible, nothing changes, and the files are
+  listed under [Files That Need Attention](#files-that-need-attention).
+- Files with absolute numbers, like `Show - 0123.mkv`, are matched by the absolute order, but the show keeps its seasons. The
+  same applies to files that are all in one season while the show has several.
+- The show's other files are matched again after a switch. Files that you matched yourself are kept.
+
+Users who can manage libraries can choose the order of a show themselves with **More > Change episode order** on its page, or go
+back to the automatic one. The entry is only there if the show has several orders. A chosen order never
+changes on its own. Only the seasons and numbers change: watched states, ratings, playlists, edited details, and artwork stay with
+their episodes. Your files keep their episodes too, unless you choose to match them again because their names use the new order.
+
+[NFO files](#nfo-files) and [connected accounts](3-clients-and-mobile.md#connected-accounts) always use the numbers of the default order.
+
 ### Artwork Files
 
 Images next to a title's files replace the ones from the metadata provider, unless you chose another image:
@@ -493,7 +515,8 @@ DVD or Blu-ray folder, use a `movie.nfo` next to it. NFO files for music, audiob
 
 The TMDB, IMDb, and TheTVDB IDs in a `uniqueid`, or in a TMDB or IMDb link, determine the movie or show, regardless of
 the file names. A file that contains only a link is enough. Without an ID, AnyStream looks up the title and year. For
-episodes, the season and episode number in the NFO file take priority over the file name. A title you chose yourself is
+episodes, the season and episode number in the NFO file take priority over the file name. They always belong to the default
+[episode order](#episode-order). A title you chose yourself is
 kept. You can't use an NFO file to add titles that neither the metadata provider nor a [plugin](9-plugins.md) knows.
 
 AnyStream uses these details: titles, plot, tagline, dates, age rating, runtime, genres, studios, cast and crew, ratings

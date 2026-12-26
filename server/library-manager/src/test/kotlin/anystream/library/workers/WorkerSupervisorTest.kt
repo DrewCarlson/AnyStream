@@ -23,6 +23,7 @@ import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
 import anystream.db.MediaLinkMetadataUpdate
 import anystream.db.MetadataDao
+import anystream.db.ShowOrderDao
 import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
 import anystream.library.CommandCoordinator
@@ -181,6 +182,7 @@ class WorkerSupervisorTest :
                     mediaLinkDao = mediaLinkDao,
                     libraryDao = libraryDao,
                     metadataDao = metadataDao,
+                    showOrderDao = ShowOrderDao(db),
                     queue = queue,
                     coordinator = coordinator,
                     core = core,

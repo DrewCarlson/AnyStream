@@ -316,6 +316,7 @@ private val MenuOptionIcon.bootstrapIcon: String
         MenuOptionIcon.REFRESH -> "bi-arrow-repeat"
         MenuOptionIcon.PREVIEW -> "bi-images"
         MenuOptionIcon.VERSIONS -> "bi-file-earmark-play"
+        MenuOptionIcon.EPISODE_ORDER -> "bi-list-ol"
     }
 
 /** Only phones and tablets have the app. */

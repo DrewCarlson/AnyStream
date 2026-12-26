@@ -21,24 +21,36 @@ import anystream.metadata.core.api.ProviderCollection
 import anystream.metadata.core.api.ProviderCredit
 import anystream.metadata.core.api.ProviderCreditType
 import anystream.metadata.core.api.ProviderImageSource
+import anystream.metadata.core.api.ProviderOrder
+import anystream.metadata.core.api.ProviderOrderEpisode
+import anystream.metadata.core.api.ProviderOrders
 import anystream.metadata.core.api.ProviderRating
 import anystream.metadata.core.api.ProviderRecord
 import anystream.models.ImageType
 import anystream.models.MediaKind
 import anystream.models.RemoteId
+import anystream.models.api.DEFAULT_EPISODE_ORDER
+import anystream.models.api.EpisodeOrderKind
+import anystream.models.api.EpisodeOrderSource
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.atStartOfDayIn
 import kotlinx.datetime.toLocalDateTime
 import wire.models.WireAlternativeTitle
+import wire.models.WireArtworkList
+import wire.models.WireArtworkType
+import wire.models.WireAttribution
 import wire.models.WireCertification
 import wire.models.WireCoverType
 import wire.models.WireCredits
 import wire.models.WireImage
 import wire.models.WireMovie
+import wire.models.WireProvider
 import wire.models.WireRating
 import wire.models.WireTranslation
 import wire.models.WireTvEpisode
+import wire.models.WireTvEpisodeNumber
+import wire.models.WireTvOrders
 import wire.models.WireTvSeason
 import wire.models.WireTvShow
 import kotlin.math.roundToInt
@@ -128,8 +140,53 @@ internal object WireMappers {
             trailerId = youtubeTrailerId,
             recommendations = recommendations.map { showRemoteId(it.tmdbId) },
             seasons = seasons.map { it.toRecord(showId) },
+            order = order,
+            orderSources = orders.firstOrNull { it.id == order }?.let { applied -> orderSources.toSources(applied.source) }.orEmpty(),
         )
     }
+
+    fun WireTvOrders.toProviderOrders(): ProviderOrders {
+        val positions = positions(null)
+        val remoteIds = positions.mapValues { (_, number) -> episodeRemoteId(tmdbId, number.season, number.episode) }
+        val extraTitles = extraEpisodes.associate { it.id to it.title }
+
+        fun episodesOf(positions: Map<String, WireTvEpisodeNumber>) =
+            positions.mapNotNull { (id, number) ->
+                val remoteId = remoteIds[id]
+                if (remoteId == null && id !in extraTitles) return@mapNotNull null
+                ProviderOrderEpisode(number.season, number.episode, remoteId, title = extraTitles[id].takeIf { remoteId == null })
+            }
+
+        val regular = positions.values.filter { it.season > 0 }
+        return ProviderOrders(
+            default = ProviderOrder(
+                id = DEFAULT_EPISODE_ORDER,
+                name = "Default",
+                kind = EpisodeOrderKind.DEFAULT,
+                source = WireProvider.TMDB,
+                seasonCount = regular.map { it.season }.distinct().size,
+                episodeCount = regular.size,
+                episodes = episodesOf(positions),
+            ),
+            others = orders.map { (order) ->
+                ProviderOrder(
+                    id = order.id,
+                    name = order.name,
+                    kind = EpisodeOrderKind.entries.firstOrNull { it.name == order.kind.name } ?: EpisodeOrderKind.OTHER,
+                    source = order.source,
+                    seasonCount = order.seasonCount,
+                    episodeCount = order.episodeCount,
+                    episodes = episodesOf(positions(order.id)),
+                    otherIds = order.otherIds,
+                )
+            },
+            otherTitles = remoteIds.mapNotNull { (id, remoteId) -> alternativeTitle(id)?.let { remoteId to it } }.toMap(),
+            sources = sources.toSources(),
+        )
+    }
+
+    private fun List<WireAttribution>.toSources(source: String? = null): List<EpisodeOrderSource> =
+        filter { source == null || it.provider == source }.map { EpisodeOrderSource(it.provider, it.text, it.url) }
 
     private fun List<WireCertification>.findPreferred(): WireCertification? = find { it.country == "US" } ?: firstOrNull()
 
@@ -143,7 +200,8 @@ internal object WireMappers {
             title = title ?: if (seasonNumber == 0) "Specials" else "Season $seasonNumber",
             overview = overview.orEmpty(),
             airDate = airDate,
-            tmdbId = tmdbId,
+            // Seasons of other orders have none.
+            tmdbId = tmdbId.takeIf { it > 0 },
             images = images.toMovieOrShowImages(),
             episodes = episodes.map { it.toRecord(showRemoteId, seasonNumber) },
         )
@@ -154,7 +212,8 @@ internal object WireMappers {
         seasonNumber: Int,
     ): ProviderRecord.TvEpisode {
         val showTmdbId = showRemoteId.id.toIntOrNull() ?: -1
-        val episodeId = episodeRemoteId(showTmdbId, seasonNumber, episodeNumber)
+        // The id stays the same in every order.
+        val episodeId = episodeRemoteId(showTmdbId, defaultSeasonNumber ?: seasonNumber, defaultEpisodeNumber ?: episodeNumber)
         return ProviderRecord.TvEpisode(
             remoteId = episodeId,
             showRemoteId = showRemoteId,
@@ -236,6 +295,25 @@ internal object WireMappers {
     private fun List<WireImage>.toMovieOrShowImages(): List<ProviderImageSource> = mapNotNull { it.toMovieOrShowImage() }
 
     private fun List<WireImage>.toEpisodeImages(): List<ProviderImageSource> = mapNotNull { it.toEpisodeImage() }
+
+    /** Without the ratings, because the service already sorts by them and by the number of votes. */
+    fun WireArtworkList.toImages(): List<ProviderImageSource> =
+        images.mapNotNull { artwork ->
+            val type = when (artwork.type) {
+                WireArtworkType.Poster, WireArtworkType.Still -> ImageType.POSTER
+                WireArtworkType.Backdrop -> ImageType.BACKDROP
+                WireArtworkType.Logo -> ImageType.LOGO
+                WireArtworkType.Other -> null
+            } ?: return@mapNotNull null
+            ProviderImageSource(
+                remoteUrl = artwork.url,
+                imageType = type,
+                thumbnailUrl = artwork.thumbnailUrl,
+                width = artwork.width,
+                height = artwork.height,
+                language = artwork.language,
+            )
+        }
 
     private fun WireImage.toMovieOrShowImage(): ProviderImageSource? {
         val type = when (coverType) {

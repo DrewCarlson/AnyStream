@@ -134,6 +134,19 @@ class ImageEditorTest :
             store.get(movie.id, ImageType.POSTER)?.hash shouldBe secondHash
         }
 
+        test("a picture that is stored in another size isn't offered again") {
+            val movie = addMovie()
+            val tmdb = "https://image.tmdb.org/t/p"
+            val backdrops = listOf("a", "b").map {
+                ProviderImageSource("$tmdb/original/$it.jpg", ImageType.BACKDROP, thumbnailUrl = "$tmdb/w780/$it.jpg", language = "en")
+            }
+            provider.record = (provider.record as ProviderRecord.Movie).copy(images = backdrops)
+            val bytes = testPicture(1)
+            store.save(movie.id, ImageType.BACKDROP, ProviderImageBytes(bytes, "image/jpeg"), provider.id, "$tmdb/w1280/a.jpg")
+            editor.findOptions(movie).options.map { it.id ?: it.url } shouldBe
+                listOf(MetadataImageStore.sha256Hex(bytes), "$tmdb/original/b.jpg")
+        }
+
         test("the server only opens addresses of the provider, and only keeps pictures") {
             val movie = addMovie()
             provider.pictures["https://x/1"] = "<html>".encodeToByteArray()

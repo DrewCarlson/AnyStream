@@ -51,7 +51,7 @@ internal fun List<Metadata>.findEpisodes(file: EpisodeFile): FoundEpisodes? {
         val found = filter { it.parentIndex == season && it.index in number..<number + count }.sortedBy(Metadata::index)
         if (found.firstOrNull()?.index == number) {
             // Special episodes have other numbers elsewhere.
-            return FoundEpisodes(found, isCertain = found.size == count && (file.episodeNumber != null || season > 0))
+            return FoundEpisodes(found, isCertain = found.countNumbers() == count && (file.episodeNumber != null || season > 0))
         }
         // The numbers of a season can go on from the one before.
         if (file.episodeNumber != null || season == 0 || onlySeason != null) return null
@@ -61,6 +61,9 @@ internal fun List<Metadata>.findEpisodes(file: EpisodeFile): FoundEpisodes? {
     if (season != null && found.any { it.parentIndex != season }) return null
     return if (number == 0 || found.isEmpty()) null else FoundEpisodes(found, isCertain = false)
 }
+
+/** An order can count several episodes as one. */
+private fun List<Metadata>.countNumbers(): Int = map { it.index }.distinct().size
 
 private fun List<Metadata>.findAired(date: LocalDate): FoundEpisodes? {
     val day = date.toEpochDays()

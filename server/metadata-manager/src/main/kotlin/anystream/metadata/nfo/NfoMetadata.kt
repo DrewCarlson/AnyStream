@@ -17,6 +17,7 @@
  */
 package anystream.metadata.nfo
 
+import anystream.db.findDefaultNumber
 import anystream.db.tables.records.MetadataNfoRecord
 import anystream.db.tables.references.LIBRARY_NFO
 import anystream.db.tables.references.METADATA
@@ -197,6 +198,7 @@ class NfoMetadata(
                 .toList()
                 .map { ProviderRating(it.source, it.value, it.votes) }
                 .ifEmpty { listOfNotNull(percent?.let { ProviderRating("tmdb", it / 10.0) }) }
+            val number = if (kind == NfoKind.EPISODE) findDefaultNumber(row.remoteId, row.parentIndex, row.index) else null
             NfoEntry(
                 kind = kind,
                 title = NfoTitle(
@@ -223,8 +225,8 @@ class NfoMetadata(
                     ratings = ratings.sortedBy { it.source },
                 ),
                 ids = ExternalIds(tmdb = row.tmdbId, imdb = row.imdbId),
-                seasonNumber = if (kind == NfoKind.SEASON) row.index else row.parentIndex,
-                episodeNumber = row.index.takeIf { kind == NfoKind.EPISODE },
+                seasonNumber = if (kind == NfoKind.SEASON) row.index else number?.season,
+                episodeNumber = number?.episode,
             )
         }
 

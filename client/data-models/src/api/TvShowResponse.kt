@@ -68,6 +68,8 @@ class TvShowResponse(
     val isFollowing: Boolean? = null,
     /** Of the next episode without a file, null when it isn't known. */
     val nextAirDate: LocalDate? = null,
+    /** Has to be shown with the seasons when the show isn't in its default order. */
+    val orderSources: List<EpisodeOrderSource> = emptyList(),
 ) : MediaLookupResponse {
     override val title: String = tvShow.name
 }

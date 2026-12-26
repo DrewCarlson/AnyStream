@@ -104,10 +104,10 @@ class ImportDao(
             .await()
             .map { (id, type, tmdbId, imdbId) -> ImportableTitle(id!!, type == MediaType.TV_SHOW, tmdbId, imdbId) }
 
-    /** By season and number. */
+    /** By season and number of the default order, which other servers use. */
     suspend fun findEpisodes(showId: MetadataId): Map<Pair<Int, Int>, MetadataId> =
         db
-            .select(METADATA.PARENT_INDEX, METADATA.INDEX, METADATA.ID)
+            .select(METADATA.REMOTE_ID, METADATA.PARENT_INDEX, METADATA.INDEX, METADATA.ID)
             .from(METADATA)
             .where(
                 METADATA.ROOT_ID.eq(showId),
@@ -116,7 +116,10 @@ class ImportDao(
                 METADATA.INDEX.isNotNull,
             ).fetchAsync()
             .await()
-            .associate { (season, number, id) -> (season!! to number!!) to id!! }
+            .associate { (remoteId, season, number, id) ->
+                val (defaultSeason, defaultNumber) = findDefaultNumber(remoteId, season, number)!!
+                (defaultSeason to defaultNumber) to id!!
+            }
 
     suspend fun findFiles(): List<ImportableFile> =
         db

@@ -43,6 +43,19 @@ interface MetadataProvider {
     suspend fun fetchCurrent(remoteId: RemoteId): WorkerOutcome<ProviderRecord> = fetch(remoteId)
 
     /**
+     * The show [showId] with its seasons and episodes arranged in the [order]. [ProviderRecord.TvShow.order] is null when the
+     * provider returns the default order instead, because it doesn't have this one now. Episodes have the same ids in all orders.
+     */
+    suspend fun fetchInOrder(
+        showId: RemoteId,
+        order: String,
+        isCurrent: Boolean = false,
+    ): WorkerOutcome<ProviderRecord> = if (isCurrent) fetchCurrent(showId) else fetch(showId)
+
+    /** All ways to arrange the episodes of the show [showId], null when the provider only knows one. */
+    suspend fun findOrders(showId: RemoteId): WorkerOutcome<ProviderOrders?> = WorkerOutcome.Success(null)
+
+    /**
      * The pictures to choose from for a title, whose id is [remoteId] and that of its movie or show [rootId].
      * A provider that has more than those in its [ProviderRecord] can return all of them here.
      */

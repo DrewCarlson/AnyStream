@@ -25,7 +25,7 @@ qbittorrent-client = { module = "org.drewcarlson:qbittorrent-client", version.re
 jaffree = { module = "org.drewcarlson:jaffree", version.ref = "jaffree" }
 bouncyCastle = { module = "org.bouncycastle:bcprov-jdk18on", version.ref = "bouncy_castle" }
 logback = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }
-anystreamWire = "dev.anystream.wire:client:0.2.0"
+anystreamWire = "dev.anystream.wire:client:0.3.0"
 ktor-server-permissions = "org.drewcarlson:ktor-permissions:0.3.0"
 icu4j = { module = "com.ibm.icu:icu4j", version.ref = "icu4j" }
 icu4j-charset = { module = "com.ibm.icu:icu4j-charset", version.ref = "icu4j" }

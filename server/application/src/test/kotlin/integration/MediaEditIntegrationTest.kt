@@ -23,7 +23,11 @@ import anystream.metadata.testing.testPicture
 import anystream.models.ContentAccess
 import anystream.models.ImageType
 import anystream.models.MetadataId
+import anystream.models.api.ChooseEpisodeOrderBody
 import anystream.models.api.ChooseImageBody
+import anystream.models.api.DEFAULT_EPISODE_ORDER
+import anystream.models.api.EpisodeOrderKind
+import anystream.models.api.EpisodeOrdersResponse
 import anystream.models.api.ImageOptionsResponse
 import anystream.models.api.ImageOrigin
 import anystream.models.api.MAX_IMAGE_BYTES
@@ -31,6 +35,7 @@ import anystream.models.api.MediaEditBody
 import anystream.models.api.MediaEditResponse
 import anystream.models.api.MediaField
 import anystream.models.api.MovieResponse
+import anystream.models.api.TvShowResponse
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldNotBeEmpty
@@ -58,6 +63,20 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.http.headersOf
 import io.ktor.utils.io.ByteReadChannel
+
+private const val SHOW = """{"tmdbId":1,"title":"Show","overview":"","seasons":[{"tmdbId":9,"seasonNumber":1,"episodes":[
+    {"tmdbId":2,"seasonNumber":1,"episodeNumber":1,"title":"A"},{"tmdbId":3,"seasonNumber":1,"episodeNumber":2,"title":"B"}]}]}"""
+
+private const val SHOW_IN_DVD_ORDER = """{"tmdbId":1,"title":"Show","overview":"","order":"dvd",
+    "orders":[{"id":"dvd","name":"DVD","kind":"DVD","source":"tvdb","seasonCount":2,"episodeCount":2}],"seasons":[
+    {"tmdbId":0,"seasonNumber":1,"episodes":[{"tmdbId":3,"seasonNumber":1,"episodeNumber":1,"title":"B",
+        "defaultSeasonNumber":1,"defaultEpisodeNumber":2}]},
+    {"tmdbId":0,"seasonNumber":2,"episodes":[{"tmdbId":2,"seasonNumber":2,"episodeNumber":1,"title":"A",
+        "defaultSeasonNumber":1,"defaultEpisodeNumber":1}]}],"orderSources":[{"provider":"tvdb","text":"Thanks"}]}"""
+
+private const val ORDERS = """{"id":"show","tmdbId":1,"episodes":["a","b"],"defaultSeasons":[{"number":1,"episodes":[[1,0,2]]}],
+    "orders":[{"order":{"id":"dvd","name":"DVD","kind":"DVD","source":"tvdb","seasonCount":2,"episodeCount":2},
+    "seasons":[{"number":1,"episodes":[[1,1,1]]},{"number":2,"episodes":[[1,0,1]]}]}],"sources":[{"provider":"tvdb","text":"Thanks"}]}"""
 
 class MediaEditIntegrationTest :
     FunSpec({
@@ -130,6 +149,9 @@ class MediaEditIntegrationTest :
                 val routes = listOf(
                     HttpMethod.Get to "edit",
                     HttpMethod.Patch to "edit",
+                    HttpMethod.Get to "episode-order",
+                    HttpMethod.Put to "episode-order",
+                    HttpMethod.Delete to "episode-order",
                     HttpMethod.Get to "images",
                     HttpMethod.Put to "images/poster",
                     HttpMethod.Post to "images/poster",
@@ -148,6 +170,87 @@ class MediaEditIntegrationTest :
                     }
                 }
                 send(HttpMethod.Delete, "media/memento/images/logo", admin).status shouldBe HttpStatusCode.NotFound
+            }
+        }
+
+        test("a show can get another order of its episodes and the default one again") {
+            var ordersStatus = HttpStatusCode.OK
+            integrationTest(
+                wireHandler = { request ->
+                    val order = request.url.parameters["order"]
+                    val path = request.url.encodedPath
+                    val body = when {
+                        path.endsWith("/orders") -> ORDERS
+                        path.endsWith("/tv/1") -> if (order == "dvd") SHOW_IN_DVD_ORDER else SHOW
+                        else -> null
+                    }
+                    body?.let {
+                        val status = if (path.endsWith("/orders")) ordersStatus else HttpStatusCode.OK
+                        respond(it, status, headersOf(HttpHeaders.ContentType, "application/json"))
+                    }
+                },
+            ) {
+                val admin = signupAdmin()
+                addMemento()
+                TestLibrary(db).addShow("show", mapOf(1 to 2))
+                db.execute("UPDATE metadata SET provider_id = 'wire', remote_id = 'wire:tv:1' WHERE id = 'show'")
+                db.execute("UPDATE metadata SET provider_id = 'wire', remote_id = 'wire:tv:1-1' WHERE id = 'show-s1'")
+                listOf(1, 2).forEach {
+                    db.execute("UPDATE metadata SET provider_id = 'wire', remote_id = 'wire:tv:1-1-$it' WHERE id = 'show-s1e$it'")
+                }
+                val path = "media/show/episode-order"
+
+                suspend fun orders(show: String = "show") =
+                    send(HttpMethod.Get, "media/$show/episode-order", admin).body<EpisodeOrdersResponse>()
+
+                suspend fun choose(
+                    id: String,
+                    show: String = "show",
+                ) = send(HttpMethod.Put, "media/$show/episode-order", admin) {
+                    contentType(ContentType.Application.Json)
+                    setBody(ChooseEpisodeOrderBody(id))
+                }.status
+
+                suspend fun numbers() =
+                    db
+                        .fetch("SELECT id, parent_index, \"index\" FROM metadata WHERE root_id = 'show' AND media_type = 'TV_EPISODE'")
+                        .associate { "${it[0]}" to "${it[1]}x${it[2]}" }
+
+                orders().run {
+                    options.map { it.id to it.kind } shouldBe
+                        listOf(DEFAULT_EPISODE_ORDER to EpisodeOrderKind.DEFAULT, "dvd" to EpisodeOrderKind.DVD)
+                    listOf(current, isChosen, isUpdating) shouldBe listOf(DEFAULT_EPISODE_ORDER, false, false)
+                }
+                choose("unknown") shouldBe HttpStatusCode.UnprocessableEntity
+                send(HttpMethod.Put, path, admin) {
+                    contentType(ContentType.Application.Json)
+                    setBody("{}")
+                }.status shouldBe HttpStatusCode.UnprocessableEntity
+
+                choose("dvd") shouldBe HttpStatusCode.NoContent
+                awaitValue("the other order") { orders().takeIf { !it.isUpdating } }.run {
+                    current shouldBe "dvd"
+                    isChosen shouldBe true
+                }
+                numbers() shouldBe mapOf("show-s1e1" to "2x1", "show-s1e2" to "1x1")
+                send(HttpMethod.Get, "media/show", admin).body<TvShowResponse>().orderSources.map { it.text } shouldBe listOf("Thanks")
+
+                send(HttpMethod.Delete, path, admin).status shouldBe HttpStatusCode.NoContent
+                awaitValue("the default order") { orders().takeIf { !it.isUpdating } }.isChosen shouldBe false
+                numbers() shouldBe mapOf("show-s1e1" to "1x1", "show-s1e2" to "1x2")
+
+                // Without files nothing is refreshed that could be waited for.
+                TestLibrary(db).addShow("empty", mapOf(1 to 1), hasFile = { _, _ -> false })
+                db.execute("UPDATE metadata SET provider_id = 'wire', remote_id = 'wire:tv:2' WHERE id = 'empty'")
+                choose("dvd", "empty") shouldBe HttpStatusCode.NoContent
+                orders("empty").run { listOf(current, isUpdating) shouldBe listOf("dvd", false) }
+
+                send(HttpMethod.Get, "media/memento/episode-order", admin).status shouldBe HttpStatusCode.NotFound
+                ordersStatus = HttpStatusCode.Accepted
+                send(HttpMethod.Get, path, admin).run {
+                    status shouldBe HttpStatusCode.ServiceUnavailable
+                    headers[HttpHeaders.RetryAfter].shouldNotBeNull()
+                }
             }
         }
 

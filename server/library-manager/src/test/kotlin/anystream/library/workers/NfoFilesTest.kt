@@ -23,6 +23,7 @@ import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
 import anystream.db.MediaLinkMetadataUpdate
 import anystream.db.MetadataDao
+import anystream.db.ShowOrderDao
 import anystream.db.TestLibrary
 import anystream.db.bindFileSystem
 import anystream.db.bindForTest
@@ -160,6 +161,7 @@ class NfoFilesTest :
                 mediaLinkDao = mediaLinkDao,
                 libraryDao = libraryDao,
                 metadataDao = metadataDao,
+                showOrderDao = ShowOrderDao(db),
                 queue = queue,
                 coordinator = CommandCoordinator(jobDao, PolicyResolver(jobDao, SqliteCommandPolicyDao(db)), stubJobScopeResolver()),
                 core = CoreMetadataService(

@@ -22,6 +22,7 @@ import anystream.commands.flatMap
 import anystream.di.ServerScope
 import anystream.metadata.core.api.MetadataProvider
 import anystream.metadata.core.api.ProviderMatch
+import anystream.metadata.core.api.ProviderOrders
 import anystream.metadata.core.api.ProviderQuery
 import anystream.models.RemoteId
 import dev.zacsweers.metro.Inject
@@ -87,7 +88,7 @@ class CoreMetadataService(
     /**
      * Resolve the provider for [remoteId], fetch the full record, and persist
      * it via [MetadataWriter]. Image downloads are deferred via
-     * [MetadataMutation.pendingImages].
+     * [MetadataMutation.pendingImages]. A show is fetched in the order that it is meant to have.
      *
      * @param isCurrent whether the provider has to look for changes instead of using an older copy.
      */
@@ -100,9 +101,20 @@ class CoreMetadataService(
                 providerId = remoteId.provider,
                 cause = NoSuchElementException("No provider configured for ${remoteId.provider}"),
             )
-        val outcome = if (isCurrent) provider.fetchCurrent(remoteId) else provider.fetch(remoteId)
-        return outcome.flatMap { record ->
-            writer.write(record, provider.id)
+        while (true) {
+            val order = writer.findOrder(remoteId)
+            val fetched = when {
+                order != null -> provider.fetchInOrder(remoteId, order, isCurrent)
+                isCurrent -> provider.fetchCurrent(remoteId)
+                else -> provider.fetch(remoteId)
+            }
+            val written = fetched.flatMap { record -> writer.write(record, provider.id) }
+            // Whoever changed the order meanwhile relies on this import.
+            if (written !is WorkerOutcome.Success || writer.findOrder(remoteId) == order) return written
         }
     }
+
+    /** See [MetadataProvider.findOrders]. */
+    suspend fun findOrders(showId: RemoteId): WorkerOutcome<ProviderOrders?> =
+        chain.resolve(showId)?.findOrders(showId) ?: WorkerOutcome.Success(null)
 }

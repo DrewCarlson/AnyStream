@@ -58,6 +58,10 @@ sealed interface JobPayload {
     @Serializable
     data object Recheck : JobPayload
 
+    /** IDENTIFY: an administrator chose the order that the names of the files of a show are numbered in. */
+    @Serializable
+    data object Renumber : JobPayload
+
     /**
      * REFRESH_METADATA: how deep to fan out child refreshes, and whether images
      * that were fetched before are fetched again.
@@ -157,8 +161,11 @@ inline fun <reified T : JobPayload> String?.decodeJobPayload(): T? {
 
 /** Whether an IDENTIFY job only looks for another title of a file that has one. */
 internal fun String?.replacesTitle(): Boolean =
-    decodeJobPayload<JobPayload.NfoMatch>() != null || decodeJobPayload<JobPayload.Recheck>() != null ||
-        decodeJobPayload<JobPayload.Identify>()?.replaces == true
+    when (val payload = decodeJobPayload<JobPayload>()) {
+        JobPayload.NfoMatch, JobPayload.Recheck, JobPayload.Renumber -> true
+        is JobPayload.Identify -> payload.replaces
+        else -> false
+    }
 
 @PublishedApi
 internal fun String.decodeJobPayloadOrThrow(): JobPayload = payloadJson.decodeFromString(JobPayload.serializer(), this)

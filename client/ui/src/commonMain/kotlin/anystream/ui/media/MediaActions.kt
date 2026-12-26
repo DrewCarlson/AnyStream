@@ -54,6 +54,7 @@ import androidx.compose.material.icons.rounded.DownloadDone
 import androidx.compose.material.icons.rounded.DownloadForOffline
 import androidx.compose.material.icons.rounded.Downloading
 import androidx.compose.material.icons.rounded.Flag
+import androidx.compose.material.icons.rounded.FormatListNumbered
 import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Movie
@@ -499,6 +500,7 @@ private val MenuOptionIcon.vector: ImageVector
         MenuOptionIcon.REFRESH -> Icons.Rounded.Refresh
         MenuOptionIcon.PREVIEW -> Icons.Rounded.PhotoLibrary
         MenuOptionIcon.VERSIONS -> Icons.Rounded.HighQuality
+        MenuOptionIcon.EPISODE_ORDER -> Icons.Rounded.FormatListNumbered
     }
 
 /** Chooses how many of the next episodes are always on this device. */

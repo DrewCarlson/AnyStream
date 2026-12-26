@@ -95,6 +95,26 @@ which refuses addresses in the network of the server.
 
 Books are described in [Books](books.md).
 
+### Episode Orders
+
+`show_order` has the order of a show, as the ids that the provider has for its orders. Null is the default one.
+
+- `display_order` is the one that the show is meant to have, and `applied_order` the one that the numbers in `metadata` are in.
+  They differ until a refresh moved the episodes. `ShowOrderWriter` does that in one transaction: it only changes the season and
+  numbers of the existing rows, so everything that belongs to an episode stays.
+- `file_order` is the one that the names of the files are in. It is independent, because files with absolute numbers or in a
+  single season shouldn't put the whole show in one season. `FileOrders` and `OrderFinder` find it out, and `Identifier` matches
+  files by it. A show has only one, but files with absolute numbers that don't fit are always looked up in an absolute order.
+- `is_chosen` is set when an administrator chose the order. The server doesn't change any of them then.
+- `sources` has the attribution of the order, which has to be shown with it.
+
+The `remote_id` of an episode always has the numbers of the default order. Everything that exchanges numbers with others, like NFO
+files, scrobbling, imports and the search for subtitles, has to use `Metadata.defaultNumber` instead of `parent_index` and
+`index`. When the provider doesn't have the order anymore or doesn't support orders, the numbers stay as they are.
+
+The orders are only requested when at least three files don't fit. `EpisodeOrders` and `FileOrders` keep the answer while the
+files of a show are identified. While the provider prepares them, files without a certain match wait, the others go on.
+
 ## Migrations
 
 See [Flyway > Migrations](https://documentation.red-gate.com/flyway/flyway-concepts/migrations)

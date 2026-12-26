@@ -22,6 +22,7 @@ import io.ktor.client.engine.cio.CIO
 import io.ktor.client.engine.mock.MockEngine
 import io.ktor.client.engine.mock.MockRequestHandler
 import io.ktor.client.engine.mock.respond
+import io.ktor.client.engine.mock.respondError
 import io.ktor.client.plugins.defaultRequest
 import io.ktor.client.request.get
 import io.ktor.client.statement.bodyAsText
@@ -43,6 +44,7 @@ import kotlin.io.path.writeText
  *
  * Routing: `/movie/{any}` → Memento, `/tv/{any}` → The Pitt, `/search?filter=MOVIE` → Memento search,
  * `/search?filter=TV&query=$EMPTY_TV_QUERY` → empty, any other TV search → The Pitt search.
+ * Lists of pictures (`/images`) and orders of episodes (`/orders`) → 404, as from an older service.
  *
  * Flip [RECORD_MODE] to `true` to re-fetch every fixture from [WIRE_BASE_URL] into the source tree
  * before tests run, then flip it back before committing.
@@ -102,9 +104,10 @@ object WireFixtures {
         val searchPittJson = loadJson("search-tv-Pitt")
         val searchEmptyJson = loadJson("search-tv-empty")
 
-        return { request ->
+        return handler@{ request ->
             val path = request.url.encodedPath
             val params = request.url.parameters
+            if (path.endsWith("/images") || path.endsWith("/orders")) return@handler respondError(HttpStatusCode.NotFound)
             val body = when {
                 path.startsWith("/movie/") -> mementoJson
 

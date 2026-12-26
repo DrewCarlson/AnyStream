@@ -51,6 +51,7 @@ class MetadataDbQueries(
     private val playlistDao = PlaylistDao(db)
     private val collectionDao = CollectionDao(db)
     private val ratingDao = UserRatingDao(db)
+    private val showOrderDao = ShowOrderDao(db)
 
     suspend fun findMovies(
         access: ContentAccess,
@@ -258,6 +259,7 @@ class MetadataDbQueries(
             bonusFiles = if (includeLinks) findBonusFiles(show, access) else emptyList(),
             isFollowing = includePlaybackStateForUser?.let { newEpisodesDao.isFollowing(it, showId) },
             nextAirDate = upcomingEpisodesDao.findNextAirDate(showId, access),
+            orderSources = showOrderDao.findSources(showId),
         )
     }
 
@@ -329,6 +331,7 @@ class MetadataDbQueries(
                 shows = listOf(tvShowId),
                 seasons = listOf(seasonId),
             ),
+            orderSources = showOrderDao.findSources(tvShowId),
         )
     }
 

@@ -130,11 +130,14 @@ class MediaScreenPresenter(
         var state by remember { mutableStateOf<DataState>(kept?.state ?: DataState.Loading) }
         var isUpToDate by remember { mutableStateOf(false) }
         var reloads by remember { mutableIntStateOf(0) }
+        var hasNewOrder by remember { mutableStateOf(false) }
         LaunchedEffect(changes.settledRevision, reloads) {
             val revision = changes.revision
             try {
                 state = DataState.Loaded(client.library.lookupMedia(props.mediaId), revision)
                 isUpToDate = true
+                if (hasNewOrder) keptSeasons.reload()
+                hasNewOrder = false
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -147,7 +150,18 @@ class MediaScreenPresenter(
 
         return when (val state = state) {
             is DataState.Loaded -> {
-                produceLoadedState(state.response, state.revision, keptSeasons, changes, props, onReload = { reloads += 1 })
+                produceLoadedState(
+                    response = state.response,
+                    revision = state.revision,
+                    keptSeasons = keptSeasons,
+                    changes = changes,
+                    props = props,
+                    onReload = { reloads += 1 },
+                    onMoveEpisodes = {
+                        hasNewOrder = true
+                        reloads += 1
+                    },
+                )
             }
 
             DataState.Loading -> {
@@ -172,6 +186,7 @@ class MediaScreenPresenter(
         changes: WatchedChanges,
         props: MediaScreenProps,
         onReload: () -> Unit,
+        onMoveEpisodes: () -> Unit,
     ): MediaScreenModel.Loaded {
         val pending = changes.since(revision)
         val scope = rememberCoroutineScope()
@@ -188,10 +203,17 @@ class MediaScreenPresenter(
         val play = remember(response, pending, selectedFile) {
             response.toPlayModel(selectedFile, pending.changedIds)
         }
+        val episodeOrders = produceEpisodeOrders(
+            client = client,
+            showId = (response as? TvShowResponse)?.tvShow?.id?.takeIf { hasManagePermission },
+            onMove = onMoveEpisodes,
+            onFail = { feedback = CommandFeedback(it, level = FeedbackLevel.Error) },
+        )
         val menuOptions = if (hasManagePermission) {
             val isVideo = play != null && (response is MovieResponse || response is EpisodeResponse)
             val findSubtitles = MenuOptionModel("Find subtitles", MenuOptionIcon.SUBTITLES) { isFindingSubtitles = true }.takeIf { isVideo }
-            produceViewMenuOptions() + listOfNotNull(findSubtitles) +
+            val changeOrder = episodeOrders.onOpen?.let { MenuOptionModel("Change episode order", MenuOptionIcon.EPISODE_ORDER, it) }
+            produceViewMenuOptions() + listOfNotNull(findSubtitles, changeOrder) +
                 produceManageMenuOptions(response, client, scope) { feedback = it } +
                 MenuOptionModel("Create optimized versions", MenuOptionIcon.VERSIONS) { isPreparing = true }
         } else {
@@ -310,6 +332,7 @@ class MediaScreenPresenter(
                 isOpen = isPreparing,
                 onDismiss = { isPreparing = false },
             ),
+            episodeOrders = episodeOrders.model,
             follow = produceFollow(client, response, onFeedback = { feedback = it }),
             onReportProblem = {
                 // The play button of a show and season is about one of their episodes.

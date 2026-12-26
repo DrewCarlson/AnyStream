@@ -207,6 +207,7 @@ private fun MediaDetails(
     model.collectionPicker?.let { CollectionPicker(it) }
     model.subtitleFinder?.let { SubtitleFinderSheet(it, model.onSubtitleFinderClosed) }
     model.preparedVersions?.let { PreparedVersions(it) }
+    model.episodeOrders?.let { EpisodeOrdersSheet(it) }
     model.problemForm?.let { ProblemDialog(it) }
     Box(
         modifier = modifier

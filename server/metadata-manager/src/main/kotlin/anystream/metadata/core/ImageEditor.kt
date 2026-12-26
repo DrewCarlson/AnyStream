@@ -48,6 +48,8 @@ private val PICTURE_TIMEOUT = 30.seconds
 /** Of each type. Popular titles have hundreds, nobody looks at all of them. */
 private const val MAX_FOUND = 100
 
+private const val TMDB_PICTURES = "https://image.tmdb.org/t/p/"
+
 /** Lets users choose the pictures of a title. */
 @SingleIn(ServerScope::class)
 @Inject
@@ -176,8 +178,18 @@ private fun StoredImage.isSameAs(artwork: Artwork): Boolean =
     if (localPath != null && localPath == artwork.localPath) {
         true
     } else {
-        sourceUrl != null && (sourceUrl == artwork.image.remoteUrl || sourceUrl == artwork.image.thumbnailUrl)
+        sourceUrl != null && listOfNotNull(artwork.image.remoteUrl, artwork.image.thumbnailUrl).any { isSamePicture(it, sourceUrl) }
     }
+
+/** TMDB has every picture in several sizes, all with the same name. */
+private fun isSamePicture(
+    url: String,
+    other: String,
+): Boolean {
+    if (url == other) return true
+    val areOfTmdb = url.startsWith(TMDB_PICTURES) && other.startsWith(TMDB_PICTURES)
+    return areOfTmdb && url.substringAfterLast('/') == other.substringAfterLast('/')
+}
 
 private fun StoredImage.toOption(
     isShown: Boolean,

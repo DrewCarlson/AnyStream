@@ -37,6 +37,7 @@ import anystream.models.StreamEncoding
 import anystream.models.StreamEncodingId
 import anystream.models.StreamEncodingType
 import anystream.models.TagId
+import anystream.models.api.EpisodeOrderSource
 import anystream.models.api.EpisodeResponse
 import anystream.models.api.MovieResponse
 import anystream.models.api.SeasonResponse
@@ -187,6 +188,17 @@ class MediaDetailsModelTest :
             ).toDetails()
             details.facts shouldContainExactly listOf("1 season")
             details.information shouldContainExactly listOf("Status" to "Ended", "Network" to "HBO")
+        }
+
+        test("the source of another episode order is credited on the show and the season") {
+            val sources = listOf(
+                EpisodeOrderSource("tvdb", "Metadata provided by TheTVDB.", "https://thetvdb.com/series/show"),
+                EpisodeOrderSource("tmdb"),
+            )
+            val credit = listOf("Episode order" to "Metadata provided by TheTVDB.\nthetvdb.com/series/show\nTMDB")
+            TvShowResponse(show("Show"), listOf(season(1)), orderSources = sources).toDetails().information shouldBe credit
+            SeasonResponse(show("Show"), season(1), orderSources = sources).toDetails().information shouldBe credit
+            SeasonResponse(show("Show"), season(1)).toDetails().information.shouldBeEmpty()
         }
 
         test("a show and a season tell when the next episode airs") {

@@ -147,6 +147,7 @@ private fun findFacts(
         MediaFact("Studio", texts(item.companies.map { it.name })),
         MediaFact("Quality", texts(labels(StreamEncodingType.VIDEO) { quality() })),
         MediaFact("Audio", texts(labels(StreamEncodingType.AUDIO) { trackLabel() })),
+        MediaFact("Episode order", details.orderSources.map { source -> @Composable { OrderSourceLink(source) } }),
         MediaFact("Subtitles", texts(labels(StreamEncodingType.SUBTITLE) { languageName(language) })),
     ).filter { it.values.isNotEmpty() }
 }

@@ -34,6 +34,10 @@ import anystream.models.MetadataId
 import anystream.models.Permission
 import anystream.models.TvSeason
 import anystream.models.TvShow
+import anystream.models.api.EpisodeOrderKind
+import anystream.models.api.EpisodeOrderOption
+import anystream.models.api.EpisodeOrderSource
+import anystream.models.api.EpisodeOrdersResponse
 import anystream.models.api.MediaLookupResponse
 import anystream.models.api.SeasonResponse
 import anystream.models.api.TvShowResponse
@@ -167,6 +171,38 @@ class TitleEpisodesTest {
             openMenu(Permission.ManageCollection)
             val entries = root.all("[role=menu] [role]").map { it.textContent.orEmpty() }
             assertEquals(listOf("Edit details", "Change artwork"), entries.drop(entries.lastIndexOf("") + 1).take(2))
+        }
+
+    @Test
+    fun aShowIsMovedToAnotherOrder() =
+        runTest {
+            fun option(
+                id: String,
+                name: String,
+            ) = EpisodeOrderOption(id, name, EpisodeOrderKind.OTHER, "tvdb", seasonCount = 1, episodeCount = 3)
+            val path = "/api/media/show/episode-order"
+            val source = EpisodeOrderSource("tvdb", "Thanks", "https://thetvdb.com/series/show")
+            val orders = EpisodeOrdersResponse(listOf(option("default", "Default"), option("dvd", "DVD")), sources = listOf(source))
+            server.bodies[path] = json.encodeToString(orders)
+            openMenu(Permission.ManageCollection)
+            waitUntil { root.all("[role=menuitem]").any { it.textContent == "Change episode order" } }
+            root.all("[role=menuitem]").single { it.textContent == "Change episode order" }.click()
+            waitUntil { root.all("dialog .as-playlist-choice").size == 3 }
+            assertEquals(listOf("true", "false", "false"), root.all("dialog [aria-pressed]").map { it.getAttribute("aria-pressed") })
+            assertEquals(source.url, root.all("dialog a").single { it.textContent == "Thanks" }.getAttribute("href"))
+
+            // The season that was open is gone afterwards.
+            server.bodies[path] = json.encodeToString(orders.copy(current = "dvd", isChosen = true))
+            val changed = TvShowResponse(show, listOf(seasons[1]), orderSources = listOf(source))
+            server.bodies["/api/media/show"] = json.encodeToString<MediaLookupResponse>(changed)
+            server.bodies -= "/api/media/s1"
+            root.all("dialog .as-playlist-choice").single { "DVD" in it.textContent!! }.click()
+            waitUntil { episodes().size == 1 }
+            assertContains(server.requests, "PUT $path")
+            assertContains(server.changes.single(), "\"dvd\"")
+            assertEquals(listOf<String?>("1. Part 1"), episodes())
+            assertEquals(1, root.all(".as-media-facts a").count { it.textContent == "Thanks" })
+            assertEquals(1, root.all("dialog button").count { "Match files again" in it.textContent!! })
         }
 
     @Test

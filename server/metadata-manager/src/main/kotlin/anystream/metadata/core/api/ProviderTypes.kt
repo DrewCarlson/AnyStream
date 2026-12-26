@@ -20,6 +20,8 @@ package anystream.metadata.core.api
 import anystream.models.ImageType
 import anystream.models.MediaKind
 import anystream.models.RemoteId
+import anystream.models.api.EpisodeOrderKind
+import anystream.models.api.EpisodeOrderSource
 import kotlinx.serialization.Serializable
 import kotlin.jvm.JvmInline
 import kotlin.time.Duration
@@ -143,6 +145,10 @@ sealed interface ProviderRecord {
         /** Similar titles, best first. */
         val recommendations: List<RemoteId> = emptyList(),
         val seasons: List<TvSeason> = emptyList(),
+        /** The id of the order that the [seasons] are arranged in, null for the default one. */
+        val order: String? = null,
+        /** Have to be shown with the [order]. */
+        val orderSources: List<EpisodeOrderSource> = emptyList(),
     ) : ProviderRecord
 
     @Serializable
@@ -174,6 +180,42 @@ sealed interface ProviderRecord {
         val images: List<ProviderImageSource> = emptyList(),
     ) : ProviderRecord
 }
+
+/** The ways to arrange the episodes of a show. */
+data class ProviderOrders(
+    val default: ProviderOrder,
+    val others: List<ProviderOrder>,
+    /** Other titles of episodes, which files can also have. */
+    val otherTitles: Map<RemoteId, String> = emptyMap(),
+    val sources: List<EpisodeOrderSource> = emptyList(),
+) {
+    /** Null for one that the provider doesn't have anymore. */
+    fun find(id: String): ProviderOrder? = others.firstOrNull { it.id == id } ?: others.firstOrNull { id in it.otherIds }
+}
+
+data class ProviderOrder(
+    val id: String,
+    val name: String,
+    val kind: EpisodeOrderKind,
+    val source: String,
+    /** Without specials. */
+    val seasonCount: Int,
+    /** Without specials. */
+    val episodeCount: Int,
+    val episodes: List<ProviderOrderEpisode>,
+    /** Of the same order at other places. */
+    val otherIds: List<String> = emptyList(),
+)
+
+/** An order can count several episodes as one, which have the same number then. */
+data class ProviderOrderEpisode(
+    val seasonNumber: Int,
+    val episodeNumber: Int,
+    /** Null when the show itself doesn't have the episode, but only this order. */
+    val remoteId: RemoteId?,
+    /** Only of episodes without a [remoteId]. */
+    val title: String? = null,
+)
 
 @Serializable
 data class ProviderCredit(

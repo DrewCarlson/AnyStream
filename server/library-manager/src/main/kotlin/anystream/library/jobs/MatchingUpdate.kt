@@ -34,7 +34,7 @@ import org.jooq.impl.DSL.or
 import org.slf4j.LoggerFactory
 
 /** Has to be increased when files that couldn't be matched before, or only with an uncertain title, can be matched now. */
-internal const val MATCHING_VERSION = 1
+internal const val MATCHING_VERSION = 2
 
 /** Looks at files with open problems again after an update of the server that changes how they are matched. */
 internal class MatchingUpdate(

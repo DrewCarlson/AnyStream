@@ -88,6 +88,8 @@ sealed interface MediaScreenModel : ScreenModel {
         val onSubtitleFinderClosed: () -> Unit = {},
         /** Shown while somebody manages the versions that are converted in advance. */
         val preparedVersions: PreparedVersionsModel? = null,
+        /** Shown while somebody chooses how the episodes of a show are arranged. */
+        val episodeOrders: EpisodeOrdersModel? = null,
         /** Null when it can't be followed. */
         val follow: FollowModel? = null,
         val onReportProblem: () -> Unit = {},

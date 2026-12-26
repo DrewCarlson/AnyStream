@@ -17,9 +17,14 @@
  */
 package anystream.client.api
 
+import anystream.client.json
 import anystream.models.ImageType
 import anystream.models.MetadataId
+import anystream.models.api.ChooseEpisodeOrderBody
 import anystream.models.api.EditedField
+import anystream.models.api.EpisodeOrderKind
+import anystream.models.api.EpisodeOrderOption
+import anystream.models.api.EpisodeOrdersResponse
 import anystream.models.api.ImageOption
 import anystream.models.api.ImageOrigin
 import anystream.models.api.MediaField
@@ -63,5 +68,23 @@ class MediaEditApiClientTest :
             upload.method shouldBe HttpMethod.Post
             upload.body.toByteArray() shouldBe byteArrayOf(1, 2)
             reset.method shouldBe HttpMethod.Delete
+        }
+
+        test("an episode order is chosen by its id and given back") {
+            val order = EpisodeOrderOption("dvd", "DVD", EpisodeOrderKind.DVD, "tvdb", seasonCount = 2, episodeCount = 20)
+            val (core, engine) = fakeCore { _ ->
+                respondJson(json.encodeToString(EpisodeOrdersResponse(listOf(order), current = "dvd", isUpdating = true)))
+            }
+            val client = MediaEditApiClient(core)
+            client.findEpisodeOrders(id) shouldBe EpisodeOrdersResponse(listOf(order), current = "dvd", isUpdating = true)
+            client.chooseEpisodeOrder(id, order)
+            client.chooseEpisodeOrder(id, order, matchFiles = true)
+            client.resetEpisodeOrder(id)
+            engine.requestHistory.map { it.method.value to it.url.encodedPath } shouldBe
+                listOf("GET", "PUT", "PUT", "DELETE").map { it to "/api/media/m-1/episode-order" }
+            engine.requestHistory
+                .mapNotNull { it.body as? TextContent }
+                .map { json.decodeFromString<ChooseEpisodeOrderBody>(it.text) } shouldBe
+                listOf(ChooseEpisodeOrderBody("dvd"), ChooseEpisodeOrderBody("dvd", matchFiles = true))
         }
     })

@@ -24,4 +24,4 @@ data class MenuOptionModel(
 )
 
 /** What an option is about, every client has its own pictures. */
-enum class MenuOptionIcon { SUBTITLES, REFRESH, PREVIEW, VERSIONS }
+enum class MenuOptionIcon { SUBTITLES, REFRESH, PREVIEW, VERSIONS, EPISODE_ORDER }

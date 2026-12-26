@@ -83,6 +83,7 @@ import kotlin.time.TimeSource
  *  - a [MockEngine] [HttpClient] that serves [WireFixtures] for `wire.anystream.dev` and
  *    empty 200s for any other URL (covers ImageStore image downloads).
  *
+ * [wireHandler] can answer requests to `wire.anystream.dev` instead of the fixtures.
  * [prepare] fills the migrated database before the server starts.
  *
  * Usage:
@@ -97,6 +98,7 @@ fun integrationTest(
     libraryFileTree: String? = null,
     oidc: AnyStreamConfig.Oidc = AnyStreamConfig.Oidc(enable = false),
     httpHandler: ExternalHttpHandler = { null },
+    wireHandler: ExternalHttpHandler = { null },
     baseUrl: String? = null,
     qbittorrent: AnyStreamConfig.QbittorrentCredentials? = null,
     timeout: Duration = 60.seconds,
@@ -151,7 +153,7 @@ fun integrationTest(
 
             application {
                 serverGraph = createDynamicGraphFactory<ServerGraph.Factory>(
-                    TestIOBindings(fs, httpHandler),
+                    TestIOBindings(fs, httpHandler, wireHandler),
                 ).create(testConfig, background)
                 module(serverGraph)
                 server = this
