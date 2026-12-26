@@ -22,6 +22,7 @@ import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -46,10 +47,13 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import anystream.presentation.app.AppUiModel
+import anystream.presentation.books.BookReaderScreenModel
 import anystream.presentation.player.VideoPlayerModel
 import anystream.routing.Routes
 import anystream.ui.theme.Motion
 import anystream.ui.util.prefersReducedMotion
+import dev.chrisbanes.haze.HazeState
+import dev.chrisbanes.haze.hazeSource
 
 private const val PLAYER_KEY = "player"
 
@@ -66,6 +70,8 @@ internal class OpenScreen(
     /** All that are open in [tab] together with it. */
     val keys: List<String>,
     val tab: Routes,
+    /** Videos and web pages can't be drawn into the layer that is recorded for blurring. */
+    val isRecordable: Boolean = true,
 ) {
     val isPlayer: Boolean get() = key == PLAYER_KEY
 
@@ -80,6 +86,7 @@ internal fun AppUiModel.openScreen(): OpenScreen =
         key = if (screen is VideoPlayerModel) PLAYER_KEY else screenKeys.last(),
         keys = screenKeys,
         tab = selectedTab,
+        isRecordable = screen !is VideoPlayerModel && screen !is BookReaderScreenModel,
     )
 
 internal enum class ScreenChange {
@@ -149,6 +156,7 @@ private fun ScreenChange.toTransform(distance: Int): ContentTransform {
 /**
  * Shows [page] of [screen], and what was there before while it leaves. That one keeps the last page it had and can't be used anymore.
  *
+ * @param blurSource gets what is shown. It gets the whole transition, as bars would show a single screen where it was a frame ago.
  * @param states keeps what was scrolled and entered, see [rememberScreenStates].
  */
 @Suppress("ktlint:compose:content-slot-reused")
@@ -158,14 +166,20 @@ internal fun <T : Any> ScreenTransitions(
     page: T,
     states: SaveableStateHolder,
     modifier: Modifier = Modifier,
+    blurSource: HazeState? = null,
     content: @Composable (page: T, isOpen: Boolean) -> Unit,
 ) {
     val currentScreen by rememberUpdatedState(screen)
     val currentPage by rememberUpdatedState(page)
     val isReduced = prefersReducedMotion()
     val distance = with(LocalDensity.current) { DISTANCE.roundToPx() }
-    AnimatedContent(
-        targetState = screen,
+    val transition = updateTransition(screen, label = "screen")
+    val isRecordable = transition.currentState.isRecordable && transition.targetState.isRecordable
+
+    @Composable
+    fun Modifier.recordedIf(isRecorded: Boolean): Modifier = if (blurSource != null && isRecorded) hazeSource(blurSource) else this
+
+    transition.AnimatedContent(
         contentKey = OpenScreen::key,
         transitionSpec = {
             if (isReduced) {
@@ -174,15 +188,15 @@ internal fun <T : Any> ScreenTransitions(
                 ScreenChange.of(initialState, targetState).toTransform(distance)
             }
         },
-        label = "screen",
-        modifier = modifier,
+        modifier = modifier.recordedIf(isRecordable),
     ) { shown ->
         val isOpen = shown == currentScreen
         val last = remember { Last(currentPage) }
         if (isOpen) last.page = currentPage
         // What is behind a page must not be visible through it. The player draws its own background.
         val background = if (shown.isPlayer) Color.Unspecified else MaterialTheme.colorScheme.background
-        Box(Modifier.fillMaxSize().background(background).then(if (isOpen) Modifier else Modifier.ignoresTouches())) {
+        val recorded = Modifier.recordedIf(!isRecordable && shown.isRecordable)
+        Box(recorded.fillMaxSize().background(background).then(if (isOpen) Modifier else Modifier.ignoresTouches())) {
             // An open screen never changes between the player and others.
             if (shown.isPlayer) {
                 content(last.page, isOpen)

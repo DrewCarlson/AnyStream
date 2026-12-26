@@ -80,7 +80,6 @@ import anystream.presentation.app.AppUiModel
 import anystream.presentation.app.AuthState
 import anystream.presentation.auth.login.LoginScreenModel
 import anystream.presentation.auth.signup.SignupScreenModel
-import anystream.presentation.books.BookReaderScreenModel
 import anystream.presentation.home.HomeScreenModel
 import anystream.presentation.media.MediaScreenModel
 import anystream.presentation.music.produceAddToMusicPlaylist
@@ -128,7 +127,6 @@ import dev.chrisbanes.haze.blur.HazeProgressive
 import dev.chrisbanes.haze.blur.blurEffect
 import dev.chrisbanes.haze.blur.materials.HazeMaterials
 import dev.chrisbanes.haze.hazeEffect
-import dev.chrisbanes.haze.hazeSource
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.collectLatest
@@ -348,8 +346,9 @@ fun App(
                             page = page,
                             states = rememberScreenStates(appUiModel.openScreenKeys),
                             modifier = Modifier.fillMaxSize(),
+                            blurSource = blurSource,
                         ) { shown, isOpen ->
-                            Box(Modifier.placeScreen(shown, blurSource).fillMaxSize()) {
+                            Box(Modifier.placeScreen(shown).fillMaxSize()) {
                                 RememberFocus(isOpen) {
                                     CompositionLocalProvider(LocalBottomSpace provides shown.padding.calculateBottomPadding()) {
                                         AppScreen(
@@ -416,26 +415,15 @@ private fun Modifier.behindPlayer(sheet: MusicSheetState): Modifier =
         .drawWithContent { if (sheet.player.progress < 1f) drawContent() }
         .focusProperties { onEnter = { if (sheet.player.isOpen) cancelFocusChange() } }
 
-/** @param blurSource null when nothing is blurred. */
 @Composable
-private fun Modifier.placeScreen(
-    page: ScreenPage,
-    blurSource: HazeState?,
-): Modifier {
-    val recorded = if (blurSource == null) this else hazeSource(blurSource)
+private fun Modifier.placeScreen(page: ScreenPage): Modifier {
     val sides = Modifier
         .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
         .padding(start = page.startWidth, end = page.endMargin, bottom = page.musicHeight)
         .consumeWindowInsets(PaddingValues(bottom = page.musicHeight))
     return when (page.model.screen) {
-        // Videos and web pages can't be drawn into the layer that is recorded for blurring.
-        is VideoPlayerModel -> this
-
-        is BookReaderScreenModel -> then(sides)
-
-        is PairingScannerScreenModel -> recorded
-
-        else -> recorded.then(sides)
+        is VideoPlayerModel, is PairingScannerScreenModel -> this
+        else -> then(sides)
     }
 }
 
