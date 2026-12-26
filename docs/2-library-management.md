@@ -202,15 +202,17 @@ folders:
 #### Look Up Music Online
 
 Turn on **Look up details online** when you add or edit a music library to fill in missing covers, genres, and years
-of albums. They come from AnyStream's metadata service, which gets them from [MusicBrainz](https://musicbrainz.org), the
+of albums, and the photos and biographies of artists. They come from AnyStream's metadata service, which gets them from [MusicBrainz](https://musicbrainz.org), the
 [Cover Art Archive](https://coverartarchive.org), and [Wikidata](https://www.wikidata.org). Tags and images from your files
 always take priority.
 
 - **Finding an album** works best if its files have a MusicBrainz release ID, which many tagging programs add. Otherwise, the
   title and artist have to match. If nothing or something else was found, choose the right album or artist with
   [Fix match](#fixing-matches).
-- **It takes time.** The server looks up five albums per minute. It asks again after six months, or after a month if nothing was
-  found. **Refresh metadata** in the menu of an album or artist looks it up right away.
+- **It takes time.** The server looks up five albums per minute, and then their artists. It asks again after six months, or after
+  a month if nothing was found. **Refresh metadata** in the menu of an album or artist looks it up right away.
+- **If the metadata service is busy**, the server keeps trying until it gets an answer. Titles without a picture or genres are
+  checked again the next day.
 
 The metadata service receives an album's title, artist, year, number of tracks, and MusicBrainz release ID.
 

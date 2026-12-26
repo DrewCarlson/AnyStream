@@ -267,7 +267,7 @@ class MusicDetailsUpdaterTest :
             val other = FoundPicture("https://example.org/other.jpg", credit = "Ann")
             coEvery { catalog.getAlbum("other") } returns
                 FoundAlbum("other", null, null, 1977, listOf("Jazz"), other, title = "Other album", artist = "Someone")
-            choose(ALBUM, "other") shouldBe true
+            choose(ALBUM, "other") shouldBe MatchResult.DONE
             repeat(2) {
                 metadataDao.find(ALBUM)?.run { title to overview?.ifEmpty { null } } shouldBe ("Other album" to null)
                 year(ALBUM) shouldBe "1977"
@@ -278,7 +278,7 @@ class MusicDetailsUpdaterTest :
             }
             coVerify(exactly = 1) { catalog.findAlbum(any()) }
 
-            choose(ALBUM, null) shouldBe true
+            choose(ALBUM, null) shouldBe MatchResult.DONE
             metadataDao.find(ALBUM)?.run { title to overview } shouldBe ("Album" to "About the album")
             year(ALBUM) shouldBe "1999"
             images.get(ALBUM, ImageType.POSTER)?.path?.readText() shouldBe cover.url
@@ -288,7 +288,7 @@ class MusicDetailsUpdaterTest :
         test("a chosen artist can have another name") {
             addAlbum(tags)
             coEvery { catalog.getArtist("other") } returns FoundArtist("other", listOf("Else"), "About somebody else", emptyList(), photo)
-            choose(ARTIST, "other") shouldBe true
+            choose(ARTIST, "other") shouldBe MatchResult.DONE
             update(ARTIST)
             coVerify(exactly = 0) { catalog.findArtist(any()) }
             metadataDao.find(ARTIST)?.run { title to overview } shouldBe ("Artist" to "About somebody else")
@@ -317,7 +317,7 @@ class MusicDetailsUpdaterTest :
             coroutineScope {
                 launch { update(ALBUM) }
                 isAsked.await()
-                launch { updater.choose(metadataDao.find(ALBUM).shouldNotBeNull(), "other") shouldBe true }
+                launch { updater.choose(metadataDao.find(ALBUM).shouldNotBeNull(), "other") shouldBe MatchResult.DONE }
                 yield()
                 answer.complete(foundAlbum)
             }
@@ -325,11 +325,108 @@ class MusicDetailsUpdaterTest :
             metadataDao.find(ALBUM)?.title shouldBe "Chosen"
         }
 
+        test("what a user asks for is looked up later, also when that isn't done for others") {
+            lookUpMusic(false)
+            addAlbum(tags)
+            coEvery { catalog.findAlbum(any()) } throws MusicNotReadyException(2.hours, IOException())
+            updater.update(metadataDao.find(ALBUM).shouldNotBeNull(), isRequested = true).shouldBeNull()
+            details.isLookupRequested(ALBUM) shouldBe true
+            nextLookup(ALBUM).shouldNotBeNull() shouldBeGreaterThan (Clock.System.now() + 1.hours).toEpochMilliseconds()
+
+            coEvery { catalog.findAlbum(any()) } throws IOException("Unreadable")
+            update(ALBUM).shouldBeInstanceOf<WorkerOutcome.Failure.ProviderFailure>()
+            details.isLookupRequested(ALBUM) shouldBe true
+
+            coEvery { catalog.findAlbum(any()) } returns foundAlbum
+            update(ALBUM).shouldBeNull()
+            metadataDao.find(ALBUM)?.overview shouldBe "About the album"
+            details.isLookupRequested(ALBUM) shouldBe false
+        }
+
+        test("an artist that was found by its name is corrected by an album") {
+            addAlbum(tags)
+            coEvery { catalog.findArtist(any()) } returns null
+            update(ARTIST)
+            val before = nextLookup(ARTIST).shouldNotBeNull()
+            update(ALBUM)
+            nextLookup(ARTIST).shouldNotBeNull() shouldBeLessThan before
+            update(ARTIST)
+            details.find(ARTIST)?.foundId shouldBe foundAlbum.artistId
+        }
+
+        test("a match is kept until its details can be loaded") {
+            lookUpMusic(false)
+            addAlbum(tags)
+            val notReady = MusicNotReadyException(1.hours, IOException())
+            coEvery { catalog.getAlbum("other") } throws notReady
+            coEvery { catalog.getArtist("other") } throws notReady
+            choose(ALBUM, "other") shouldBe MatchResult.LATER
+            choose(ARTIST, "other") shouldBe MatchResult.LATER
+            details.find(ALBUM)?.run { foundId to isChosen } shouldBe ("other" to true)
+
+            coEvery { catalog.getAlbum("other") } returns foundAlbum.copy(id = "other", title = "Chosen", artist = "Somebody")
+            coEvery { catalog.getArtist("other") } returns foundArtist.copy(id = "other", names = listOf("Else"))
+            update(ALBUM)
+            update(ARTIST)
+            metadataDao.find(ALBUM)?.run { title to overview } shouldBe ("Chosen" to "About the album")
+            images.get(ALBUM, ImageType.POSTER)?.path?.readText() shouldBe cover.url
+            details.find(ALBUM)?.run { listOf(isChosen, title, artist) } shouldBe listOf(true, "Chosen", "Somebody")
+            metadataDao.find(ARTIST)?.overview shouldBe "About the artist"
+            coVerify(exactly = 0) { catalog.findAlbum(any()) }
+        }
+
+        test("what a user asked for stays requested until its picture can be loaded") {
+            lookUpMusic(false)
+            addAlbum(tags)
+            coEvery { catalog.loadPicture(any()) } returns null
+            choose(ALBUM, "album-id") shouldBe MatchResult.DONE
+            details.isLookupRequested(ALBUM) shouldBe true
+            coEvery { catalog.loadPicture(any()) } returns "cover".encodeToByteArray()
+            update(ALBUM)
+            images.get(ALBUM, ImageType.POSTER)?.path?.readText() shouldBe "cover"
+            details.isLookupRequested(ALBUM) shouldBe false
+        }
+
+        test("a picture and text of somebody else with the same name go away") {
+            addAlbum(tags)
+            coEvery { catalog.findArtist(any()) } returns foundArtist.copy(id = "namesake", picture = photo.copy(url = "wrong"))
+            update(ARTIST)
+            images.get(ARTIST, ImageType.POSTER)?.path?.readText() shouldBe "wrong"
+            coEvery { catalog.getArtist("artist-id") } returns foundArtist.copy(biography = null, picture = null)
+            update(ALBUM)
+            update(ARTIST)
+            images.get(ARTIST, ImageType.POSTER).shouldBeNull()
+            metadataDao.find(ARTIST)?.overview.shouldBeNull()
+        }
+
+        test("a match that is found again without a text is done") {
+            addAlbum(tags)
+            coEvery { catalog.findAlbum(any()) } returns foundAlbum.copy(description = null)
+            choose(ALBUM, null) shouldBe MatchResult.DONE
+            details.find(ALBUM)?.foundId shouldBe "album-id"
+        }
+
+        test("an incomplete answer is checked the next day, and then less often") {
+            addAlbum(tags)
+            coEvery { catalog.findAlbum(any()) } returns foundAlbum.copy(cover = null, genres = emptyList())
+            coEvery { catalog.getAlbum("album-id") } returns foundAlbum.copy(cover = null, genres = emptyList())
+            for (days in listOf(1, 30)) {
+                update(ALBUM)
+                val next = nextLookup(ALBUM).shouldNotBeNull()
+                next shouldBeGreaterThan (Clock.System.now() + (days.days - 1.hours)).toEpochMilliseconds()
+                next shouldBeLessThan (Clock.System.now() + (days.days + 1.hours)).toEpochMilliseconds()
+            }
+            coEvery { catalog.getAlbum("album-id") } returns foundAlbum
+            update(ALBUM)
+            images.get(ALBUM, ImageType.POSTER)?.path?.readText() shouldBe cover.url
+            nextLookup(ALBUM).shouldNotBeNull() shouldBeGreaterThan (Clock.System.now() + 100.days).toEpochMilliseconds()
+        }
+
         test("nothing changes when a match is gone") {
             addAlbum(tags)
             update(ALBUM)
             coEvery { catalog.getAlbum("gone") } returns null
-            choose(ALBUM, "gone") shouldBe false
+            choose(ALBUM, "gone") shouldBe MatchResult.GONE
             details.find(ALBUM)?.foundId shouldBe "album-id"
         }
     })

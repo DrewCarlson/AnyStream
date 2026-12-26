@@ -155,6 +155,24 @@ class ManagementTest :
             server.sent().first().third shouldBe """{"id":"2"}"""
         }
 
+        test("a match whose details follow later is told") {
+            val server = FakeServer()
+            val path = "/api/media/a/music-matches"
+            server.bodies[path] = {
+                json.encodeToString(MusicMatchesResponse(listOf(MusicMatch("1", "Album"), MusicMatch("2", "Album")), currentId = "1"))
+            }
+            manage(server) { models ->
+                models.open(ManagementAction.MATCH)
+                val found = models.awaitModel<ManagementModel> { it.matching?.options != null && !it.matching.isBusy }.matching!!
+                server.statuses[path] = HttpStatusCode.Accepted
+                found.options!!.last().onChoose()
+                val chosen = models.awaitModel<ManagementModel> { it.matching?.message != null && !it.matching.isBusy }.matching!!
+                chosen.message shouldBe "The match was changed. Its details will be added as soon as they're available."
+                chosen.options!!.map { it.isCurrent } shouldBe listOf(false, true)
+                changes shouldBe 1
+            }
+        }
+
         test("another search replaces one that takes long") {
             val server = FakeServer()
             val path = "/api/media/a/music-matches"

@@ -35,11 +35,13 @@ import anystream.models.api.BookMatch
 import anystream.models.api.BookMatchesResponse
 import anystream.models.api.ChooseBookMatchBody
 import anystream.models.api.Notification
+import anystream.music.MatchResult
 import anystream.util.contentAccess
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
+import io.ktor.http.HttpStatusCode.Companion.Accepted
 import io.ktor.http.HttpStatusCode.Companion.BadGateway
 import io.ktor.http.HttpStatusCode.Companion.NoContent
 import io.ktor.http.HttpStatusCode.Companion.NotFound
@@ -110,10 +112,15 @@ class BookMatchRoutes(
         val match = body.match
         if (match != null && !WORK_ID.matches(match.workId)) return call.respond(UnprocessableEntity)
         // A part of it would leave the text of one book with the cover of another one.
-        val isFound = withContext(NonCancellable) {
-            online { bookDetails.choose(book, match) }.also { if (it == true) publishChange(book.id) }
+        val result = withContext(NonCancellable) {
+            online { bookDetails.choose(book, match) }.also { if (it != null && it != MatchResult.GONE) publishChange(book.id) }
         } ?: return call.respond(BadGateway)
-        call.respond(if (isFound) NoContent else NotFound)
+        val status = when (result) {
+            MatchResult.DONE -> NoContent
+            MatchResult.LATER -> Accepted
+            MatchResult.GONE -> NotFound
+        }
+        call.respond(status)
     }
 
     /** Null when nobody answered. */

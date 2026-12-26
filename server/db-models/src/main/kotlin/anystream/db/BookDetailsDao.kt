@@ -23,6 +23,7 @@ import anystream.db.tables.references.BOOK_DETAILS
 import anystream.db.tables.references.BOOK_DETAILS_AUTHOR
 import anystream.db.tables.references.BOOK_TITLE
 import anystream.db.tables.references.METADATA
+import anystream.db.tables.references.REQUESTED_LOOKUP
 import anystream.di.ServerScope
 import anystream.models.ContentAccess
 import anystream.models.MetadataId
@@ -188,16 +189,36 @@ class BookDetailsDao(
             .await()
             .associate { it.value1()!! to it.value2()!! }
 
+    /** @param isRequested whether a user still waits for an answer. */
     suspend fun setNextLookup(
         bookId: MetadataId,
         time: Instant,
-    ) = db.setNextLookup(bookId, time)
+        isRequested: Boolean = false,
+    ) = db.setNextLookup(bookId, time, isRequested)
+
+    suspend fun isLookupRequested(bookId: MetadataId): Boolean = db.isLookupRequested(bookId)
 }
+
+internal suspend fun DSLContext.isLookupRequested(id: MetadataId): Boolean =
+    selectFrom(REQUESTED_LOOKUP)
+        .where(REQUESTED_LOOKUP.METADATA_ID.eq(id))
+        .fetchAsync()
+        .await()
+        .isNotEmpty
 
 internal suspend fun DSLContext.setNextLookup(
     id: MetadataId,
     time: Instant,
+    isRequested: Boolean,
 ) {
+    if (isRequested) {
+        insertInto(REQUESTED_LOOKUP)
+            .set(REQUESTED_LOOKUP.METADATA_ID, id)
+            .onConflictDoNothing()
+            .awaitFirstOrNull()
+    } else {
+        deleteFrom(REQUESTED_LOOKUP).where(REQUESTED_LOOKUP.METADATA_ID.eq(id)).awaitFirstOrNull()
+    }
     update(METADATA)
         .set(METADATA.NEXT_REFRESH_AT, time.toEpochMilliseconds())
         .where(METADATA.ID.eq(id))

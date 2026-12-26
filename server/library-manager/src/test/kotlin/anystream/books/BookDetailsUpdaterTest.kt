@@ -59,6 +59,7 @@ import anystream.models.api.BookFormat
 import anystream.models.api.BookMatch
 import anystream.models.api.MediaField
 import anystream.music.CoverImages
+import anystream.music.MatchResult
 import anystream.music.MusicCoverReader
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.comparables.shouldBeGreaterThan
@@ -71,7 +72,11 @@ import io.mockk.clearMocks
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.future.await
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
 import java.io.IOException
 import java.nio.file.Path
 import kotlin.io.path.deleteExisting
@@ -282,7 +287,7 @@ class BookDetailsUpdaterTest :
             val own = info.copy(title = "Teh Title", author = "Unknown", description = "From the file")
             val id = addBook(own)
             val match = BookMatch("OL1W", "The Title", listOf("Ann Writer"))
-            updater.choose(metadataDao.find(id).shouldNotBeNull(), match) shouldBe true
+            updater.choose(metadataDao.find(id).shouldNotBeNull(), match) shouldBe MatchResult.DONE
             repeat(2) {
                 book(id).run {
                     listOf(book.title, book.author, description) shouldBe listOf("The Title", "Ann Writer", "From the internet")
@@ -295,24 +300,24 @@ class BookDetailsUpdaterTest :
             coVerify(exactly = 0) { catalog.findBook(any(), any(), any()) }
 
             coEvery { catalog.findBook(any(), any(), any()) } returns null
-            updater.choose(metadataDao.find(id).shouldNotBeNull(), match = null) shouldBe true
+            updater.choose(metadataDao.find(id).shouldNotBeNull(), match = null) shouldBe MatchResult.DONE
             coVerify { catalog.findBook("Teh Title", "Unknown", null) }
             book(id).run { book.title to description } shouldBe ("Teh Title" to "From the file")
         }
 
         test("the cover of a wrong work goes away with it, unless the user chose it too") {
-            lookUpBooks(false)
+            coEvery { catalog.findBook(any(), any(), any()) } returns null
             val id = addBook(info)
             val match = BookMatch("OL1W", "Wrong", emptyList())
 
-            suspend fun reset() = updater.choose(metadataDao.find(id).shouldNotBeNull(), match = null) shouldBe true
-            updater.choose(metadataDao.find(id).shouldNotBeNull(), match) shouldBe true
+            suspend fun reset() = updater.choose(metadataDao.find(id).shouldNotBeNull(), match = null) shouldBe MatchResult.DONE
+            updater.choose(metadataDao.find(id).shouldNotBeNull(), match) shouldBe MatchResult.DONE
             val cover = images.findAll(id, ImageType.POSTER).single()
             reset()
             images.findAll(id, ImageType.POSTER) shouldBe emptyList()
             cover.path.exists() shouldBe false
 
-            updater.choose(metadataDao.find(id).shouldNotBeNull(), match) shouldBe true
+            updater.choose(metadataDao.find(id).shouldNotBeNull(), match) shouldBe MatchResult.DONE
             images.select(id, ImageType.POSTER, cover.hash) shouldBe true
             reset()
             images.findAll(id, ImageType.POSTER).single().hash shouldBe cover.hash
@@ -321,12 +326,65 @@ class BookDetailsUpdaterTest :
         test("a match is reset when nobody answers, and looked up later") {
             for (error in listOf(BookNotReadyException(20.seconds), IOException("No connection"))) {
                 val id = library.addBook("$error").also { store(it, info) }
-                updater.choose(metadataDao.find(id).shouldNotBeNull(), BookMatch("OL1W", "Wrong", emptyList())) shouldBe true
+                updater.choose(metadataDao.find(id).shouldNotBeNull(), BookMatch("OL1W", "Wrong", emptyList())) shouldBe MatchResult.DONE
                 coEvery { catalog.findBook(any(), any(), any()) } throws error
-                updater.choose(metadataDao.find(id).shouldNotBeNull(), match = null) shouldBe true
+                updater.choose(metadataDao.find(id).shouldNotBeNull(), match = null) shouldBe MatchResult.LATER
                 book(id).book.title shouldBe "The Title"
                 nextLookup(id).shouldNotBeNull() shouldBeLessThan (Clock.System.now() + 1.hours).toEpochMilliseconds()
             }
+        }
+
+        test("a match is kept until its details can be loaded, also when other books aren't looked up") {
+            lookUpBooks(false)
+            for (error in listOf(BookNotReadyException(20.seconds), IOException("No connection"))) {
+                val id = library.addBook("$error").also { store(it, info) }
+                coEvery { catalog.getBook("OL1W") } throws error
+                val match = BookMatch("OL1W", "Right", listOf("Bob"))
+                updater.choose(metadataDao.find(id).shouldNotBeNull(), match) shouldBe MatchResult.LATER
+                book(id).run { listOf(book.title, book.author, description) } shouldBe listOf("Right", "Bob", "")
+                details.isLookupRequested(id) shouldBe true
+
+                coEvery { catalog.getBook("OL1W") } returns found
+                update(id).shouldBeNull()
+                book(id).run { listOf(book.title, description) } shouldBe listOf("Right", "From the internet")
+                book(id).book.coverId shouldBe id
+                details.isLookupRequested(id) shouldBe false
+            }
+        }
+
+        test("a match stays when its author or cover can't be loaded, and both follow later") {
+            lookUpBooks(false)
+            val id = addBook(info)
+            coEvery { catalog.getAuthor("OL1A") } throws IOException("No connection")
+            coEvery { catalog.loadCover(5) } returns null
+            updater.choose(metadataDao.find(id).shouldNotBeNull(), BookMatch("OL1W", "Right", emptyList())) shouldBe MatchResult.DONE
+            book(id).run { book.title to description } shouldBe ("Right" to "From the internet")
+            details.isLookupRequested(id) shouldBe true
+
+            coEvery { catalog.getAuthor("OL1A") } returns OpenLibraryAuthor("Ann Writer", "She writes.", 7)
+            coEvery { catalog.loadCover(5) } returns "cover".encodeToByteArray()
+            update(id)
+            book(id).run { aboutAuthors.map { it.name } to book.coverId } shouldBe (listOf("Ann Writer") to id)
+            details.isLookupRequested(id) shouldBe false
+        }
+
+        test("a match that is chosen while the book is looked up stays") {
+            val id = addBook(info)
+            val isAsked = CompletableDeferred<Unit>()
+            val answer = CompletableDeferred<Unit>()
+            coEvery { catalog.findBook(any(), any(), any()) } coAnswers {
+                isAsked.complete(Unit)
+                answer.await()
+                found.copy(workId = "OL2W")
+            }
+            coroutineScope {
+                launch { update(id) }
+                isAsked.await()
+                launch { updater.choose(metadataDao.find(id).shouldNotBeNull(), BookMatch("OL1W", "Chosen", emptyList())) }
+                yield()
+                answer.complete(Unit)
+            }
+            details.find(id).shouldNotBeNull().run { workId to isChosen } shouldBe ("OL1W" to true)
         }
 
         test("a book is looked up with the names and the ISBN that a user has entered") {

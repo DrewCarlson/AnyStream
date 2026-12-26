@@ -24,6 +24,7 @@ import anystream.db.LOOK_UP_MUSIC_SETTING
 import anystream.db.SettingsDao
 import anystream.db.tables.references.JOB
 import anystream.db.tables.references.METADATA
+import anystream.db.tables.references.REQUESTED_LOOKUP
 import anystream.di.ServerScope
 import anystream.models.MediaKind
 import anystream.models.MediaType
@@ -36,6 +37,7 @@ import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.future.await
 import org.jooq.Condition
 import org.jooq.DSLContext
+import org.jooq.impl.DSL
 import org.slf4j.LoggerFactory
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
@@ -57,7 +59,7 @@ fun interface RefreshCommandSink {
 /**
  * Periodically polls the `metadata` table for rows with
  * `next_refresh_at <= now()` and submits a [LibraryCommand.RefreshMetadata]
- * for each movie, show, book or album through the configured [RefreshCommandSink]. The conflict policy
+ * for each movie, show, book, album or artist through the configured [RefreshCommandSink]. The conflict policy
  * inside the coordinator handles overlap, so re-issuing on a record that's
  * already mid-refresh just `Coalesces`.
  *
@@ -81,20 +83,34 @@ class RefreshScheduler(
         val titles = findTitles(isDue.and(METADATA.MEDIA_KIND.notIn(MediaKind.MUSIC, MediaKind.AUDIOBOOK, MediaKind.BOOK)), batchSize)
         val settings = SettingsDao(db)
         val isNew = METADATA.NEXT_REFRESH_AT.isNull
-        val books = if (settings.getBoolean(LOOK_UP_BOOKS_SETTING, default = false)) {
-            findLookups(isDue.or(isNew), MAX_BOOKS, MediaKind.AUDIOBOOK, MediaKind.BOOK)
-        } else {
-            emptyList()
-        }
-        val music = if (settings.getBoolean(LOOK_UP_MUSIC_SETTING, default = false)) {
-            // The number of tracks is needed to find an album, so all of its files have to be read before.
-            val isComplete = METADATA.CREATED_AT.le(Instant.fromEpochMilliseconds(nowEpochMillis) - MUSIC_DELAY)
-            // Apps can't show a text or picture of an artist yet, so nobody is asked for them.
-            val isAlbum = METADATA.MEDIA_TYPE.eq(MediaType.MUSIC_ALBUM)
-            findLookups(isAlbum.and(isDue.or(isNew.and(isComplete))), MAX_ALBUMS, MediaKind.MUSIC)
-        } else {
-            emptyList()
-        }
+        val isRequested = isDue.or(isNew).and(METADATA.ID.`in`(DSL.select(REQUESTED_LOOKUP.METADATA_ID).from(REQUESTED_LOOKUP)))
+        val looksUpBooks = settings.getBoolean(LOOK_UP_BOOKS_SETTING, default = false)
+        val books = findLookups(
+            conditions = listOfNotNull(isRequested, isDue.or(isNew).takeIf { looksUpBooks }),
+            maxOpen = MAX_BOOKS,
+            MediaKind.AUDIOBOOK,
+            MediaKind.BOOK,
+        )
+        // The number of tracks is needed to find an album, so all of its files have to be read before.
+        val isComplete = METADATA.CREATED_AT.le(Instant.fromEpochMilliseconds(nowEpochMillis) - MUSIC_DELAY)
+        val looksUpMusic = settings.getBoolean(LOOK_UP_MUSIC_SETTING, default = false)
+        val isMusicDue = isDue.or(isNew.and(isComplete))
+        val music = findLookups(
+            conditions = listOfNotNull(
+                isRequested,
+                METADATA.MEDIA_TYPE
+                    .eq(MediaType.MUSIC_ALBUM)
+                    .and(isMusicDue)
+                    .takeIf { looksUpMusic },
+                // Artists are found by their albums, and not only by a name that others can have.
+                METADATA.MEDIA_TYPE
+                    .eq(MediaType.MUSIC_ARTIST)
+                    .and(isMusicDue)
+                    .takeIf { looksUpMusic },
+            ),
+            maxOpen = MAX_MUSIC,
+            MediaKind.MUSIC,
+        )
         var dispatched = 0
         for ((id, type) in titles + books + music) {
             val target = targetFor(id, type)
@@ -120,9 +136,13 @@ class RefreshScheduler(
         return dispatched
     }
 
-    /** No more than [maxOpen] of these [kinds] are in the queue at a time, however long each one takes. */
+    /**
+     * No more than [maxOpen] of these [kinds] are in the queue at a time, however long each one takes.
+     *
+     * @param conditions the first one that a title meets, the others wait for it.
+     */
     private suspend fun findLookups(
-        condition: Condition,
+        conditions: List<Condition>,
         maxOpen: Int,
         vararg kinds: MediaKind,
     ): List<Pair<MetadataId, MediaType>> {
@@ -137,7 +157,8 @@ class RefreshScheduler(
             .await()
             .single()
             .value1()
-        return if (open < maxOpen) findTitles(isKind.and(condition), maxOpen - open) else emptyList()
+        if (open >= maxOpen) return emptyList()
+        return conditions.firstNotNullOfOrNull { findTitles(isKind.and(it), maxOpen - open).ifEmpty { null } }.orEmpty()
     }
 
     /** The [limit] that are due the longest. */
@@ -169,9 +190,9 @@ class RefreshScheduler(
             MediaType.TV_EPISODE -> MetadataTarget.Episode(id)
 
             // Only the id is used of a target, the kind is that of the title.
-            MediaType.AUDIOBOOK, MediaType.BOOK, MediaType.MUSIC_ALBUM -> MetadataTarget.Book(id)
+            MediaType.AUDIOBOOK, MediaType.BOOK, MediaType.MUSIC_ALBUM, MediaType.MUSIC_ARTIST -> MetadataTarget.Book(id)
 
-            MediaType.MUSIC_ARTIST, MediaType.MUSIC_TRACK -> error("$type is never refreshed on its own")
+            MediaType.MUSIC_TRACK -> error("$type is never refreshed on its own")
         }
 
     companion object {
@@ -179,7 +200,7 @@ class RefreshScheduler(
 
         /** In the queue at the same time. Each one needs several requests, for which the others would have to wait. */
         private const val MAX_BOOKS = 5
-        private const val MAX_ALBUMS = 5
+        private const val MAX_MUSIC = 5
         private val MUSIC_DELAY: Duration = 10.minutes
     }
 }

@@ -28,6 +28,7 @@ import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
 import anystream.db.tables.references.JOB
 import anystream.db.tables.references.METADATA
+import anystream.db.tables.references.REQUESTED_LOOKUP
 import anystream.db.tables.references.SETTING
 import anystream.models.MediaKind
 import anystream.models.MediaType
@@ -224,7 +225,7 @@ class RefreshSchedulerTest :
                 scheduler.tick(nowEpochMillis = 10_000L) shouldBe 0
             }
 
-        test("albums are looked up when all of their files were read, but not their artists")
+        test("albums are looked up when all of their files were read, and their artists after them")
             .config(timeout = Duration.parse("10s")) {
                 seedMetadata("artist", MediaType.MUSIC_ARTIST, nextRefreshAt = null)
                 seedMetadata("album", MediaType.MUSIC_ALBUM, nextRefreshAt = null)
@@ -232,15 +233,58 @@ class RefreshSchedulerTest :
                 val sink = RecordingSink()
                 val scheduler = RefreshScheduler(db, sink)
                 val now = System.currentTimeMillis()
-                scheduler.tick(now + 1.hours.inWholeMilliseconds) shouldBe 0
+                val later = now + 1.hours.inWholeMilliseconds
+                scheduler.tick(later) shouldBe 0
 
                 set(LOOK_UP_MUSIC_SETTING, isEnabled = true)
                 scheduler.tick(now) shouldBe 0
-                scheduler.tick(now + 1.hours.inWholeMilliseconds) shouldBe 1
+                repeat(2) { scheduler.tick(later) shouldBe 1 }
+                scheduler.tick(later) shouldBe 0
+                sink.commands.map {
+                    it
+                        .shouldBeInstanceOf<LibraryCommand.RefreshMetadata>()
+                        .target.id.value
+                } shouldBe
+                    listOf("album", "artist")
+            }
+
+        test("what a user still waits for comes before everything else")
+            .config(timeout = Duration.parse("10s")) {
+                set(LOOK_UP_MUSIC_SETTING, isEnabled = true)
+                repeat(6) { seedMetadata("album-$it", MediaType.MUSIC_ALBUM, nextRefreshAt = 0L) }
+                seedMetadata("artist", MediaType.MUSIC_ARTIST, nextRefreshAt = 5_000L)
+                db
+                    .insertInto(REQUESTED_LOOKUP)
+                    .set(REQUESTED_LOOKUP.METADATA_ID, MetadataId("artist"))
+                    .executeAsync()
+                    .await()
+                val sink = RecordingSink()
+                RefreshScheduler(db, sink).tick(nowEpochMillis = 10_000L) shouldBe 1
                 sink.commands
                     .single()
                     .shouldBeInstanceOf<LibraryCommand.RefreshMetadata>()
-                    .target.id.value shouldBe "album"
+                    .target.id.value shouldBe "artist"
+            }
+
+        test("what a user still waits for is looked up when others aren't")
+            .config(timeout = Duration.parse("10s")) {
+                for ((id, type) in listOf("album" to MediaType.MUSIC_ALBUM, "book" to MediaType.BOOK)) {
+                    seedMetadata(id, type, nextRefreshAt = 5_000L)
+                    seedMetadata("other-$id", type, nextRefreshAt = 5_000L)
+                    db
+                        .insertInto(REQUESTED_LOOKUP)
+                        .set(REQUESTED_LOOKUP.METADATA_ID, MetadataId(id))
+                        .executeAsync()
+                        .await()
+                }
+                val sink = RecordingSink()
+                RefreshScheduler(db, sink).tick(nowEpochMillis = 10_000L) shouldBe 2
+                sink.commands.map {
+                    it
+                        .shouldBeInstanceOf<LibraryCommand.RefreshMetadata>()
+                        .target.id.value
+                } shouldContainExactlyInAnyOrder
+                    listOf("album", "book")
             }
 
         test("tick is a no-op when nothing is due")

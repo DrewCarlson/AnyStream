@@ -193,10 +193,14 @@ class MusicDetailsDao(
         }
     }
 
+    /** @param isRequested whether a user still waits for an answer. */
     suspend fun setNextLookup(
         id: MetadataId,
         time: Instant,
-    ) = db.setNextLookup(id, time)
+        isRequested: Boolean = false,
+    ) = db.setNextLookup(id, time, isRequested)
+
+    suspend fun isLookupRequested(id: MetadataId): Boolean = db.isLookupRequested(id)
 }
 
 /** Whether a user has chosen what the title is. */

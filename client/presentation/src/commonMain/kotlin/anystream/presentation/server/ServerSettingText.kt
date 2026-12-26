@@ -88,8 +88,8 @@ private val TEXTS = mapOf(
     ),
     "music.look_up_details" to SettingText(
         "Look up music online",
-        "Gets missing covers, genres, and years from AnyStream's metadata service, which receives the names of your albums " +
-            "and their artists.",
+        "Gets missing covers, genres, and years of albums, and photos and biographies of artists, from AnyStream's metadata " +
+            "service, which receives the names of your albums and their artists.",
     ),
     "previews.enabled" to SettingText("Preview thumbnails", "Creates small images of every video to show while seeking."),
     "watcher.debounce_ms" to SettingText("Delay before reading changed files", "In milliseconds. Gives files time to finish copying."),

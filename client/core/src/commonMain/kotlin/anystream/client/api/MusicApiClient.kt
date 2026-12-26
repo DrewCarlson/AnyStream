@@ -34,6 +34,7 @@ import io.ktor.client.request.parameter
 import io.ktor.client.request.put
 import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
+import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -122,15 +123,20 @@ class MusicApiClient(
                 parameter("artist", artist)
             }.bodyOrThrow()
 
-    /** Null to find it without help again. */
+    /**
+     * @param matchId null to find it without help again.
+     * @return false when the details follow later, because the metadata service couldn't answer.
+     */
     suspend fun chooseMatch(
         id: MetadataId,
         matchId: String?,
-    ) {
-        core.http
+    ): Boolean {
+        val response = core.http
             .put("/api/media/${id.value}/music-matches") {
                 contentType(ContentType.Application.Json)
                 setBody(ChooseMusicMatchBody(matchId))
-            }.orThrow()
+            }
+        response.orThrow()
+        return response.status != HttpStatusCode.Accepted
     }
 }

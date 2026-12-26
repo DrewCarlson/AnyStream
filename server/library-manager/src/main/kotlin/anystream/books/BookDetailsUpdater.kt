@@ -28,6 +28,7 @@ import anystream.db.SettingsDao
 import anystream.db.StoredBookAuthor
 import anystream.di.ServerScope
 import anystream.metadata.core.MetadataImageStore
+import anystream.metadata.core.TitleLocks
 import anystream.metadata.core.api.ProviderId
 import anystream.metadata.core.api.ProviderImageBytes
 import anystream.metadata.providers.openlibrary.OpenLibraryBook
@@ -41,6 +42,7 @@ import anystream.models.Metadata
 import anystream.models.MetadataId
 import anystream.models.api.BookFormat
 import anystream.models.api.BookMatch
+import anystream.music.MatchResult
 import anystream.music.MusicCoverReader
 import anystream.music.convert
 import dev.zacsweers.metro.Inject
@@ -48,12 +50,18 @@ import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CancellationException
 import org.slf4j.LoggerFactory
 import kotlin.time.Clock
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.minutes
 
 private val FOUND_AGAIN_AFTER = 180.days
+
+/** The first time something is missing, a source can have been busy. */
+private val INCOMPLETE_AGAIN_AFTER = 1.days
+private val STILL_INCOMPLETE_AGAIN_AFTER = 30.days
 private val MISSING_AGAIN_AFTER = 30.days
 private val NOT_READY_AGAIN_AFTER = 10.minutes
+private val FAILED_AGAIN_AFTER = 30.minutes
 private val AUTHOR_AGAIN_AFTER = 90.days
 
 /** Open Library knows few single issues, and would answer with other books of that name. */
@@ -76,6 +84,9 @@ class BookDetailsUpdater(
 ) {
     private val logger = LoggerFactory.getLogger(this::class.java)
 
+    /** The answer for a lookup can arrive after a user has chosen another match. */
+    private val locks = TitleLocks()
+
     /**
      * Null when nothing had to be done, or why it has to be tried again.
      *
@@ -85,17 +96,28 @@ class BookDetailsUpdater(
         book: Metadata,
         isRequested: Boolean = false,
     ): WorkerOutcome.Failure? {
-        if (!isRequested && !settings.getBoolean(LOOK_UP_BOOKS_SETTING, default = false)) return null
+        // It could not be answered when the user asked for it.
+        val isWaiting = isRequested || dao.isLookupRequested(book.id)
+        if (!isWaiting && !settings.getBoolean(LOOK_UP_BOOKS_SETTING, default = false)) return null
+        return locks.withLock(book.id.value) { tryLookUp(book.id, isWaiting) }
+    }
+
+    private suspend fun tryLookUp(
+        id: MetadataId,
+        isWaiting: Boolean,
+    ): WorkerOutcome.Failure? {
+        val book = metadataDao.find(id) ?: return null
         return try {
-            lookUp(book)
+            lookUp(book, isWaiting)
             null
         } catch (e: BookNotReadyException) {
-            dao.setNextLookup(book.id, Clock.System.now() + maxOf(e.retryAfter, NOT_READY_AGAIN_AFTER))
+            dao.setNextLookup(book.id, Clock.System.now() + maxOf(e.retryAfter, NOT_READY_AGAIN_AFTER), isWaiting)
             null
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
             logger.debug("Looking up {} failed", book.id, e)
+            if (isWaiting) dao.setNextLookup(book.id, Clock.System.now() + FAILED_AGAIN_AFTER, isRequested = true)
             WorkerOutcome.Failure.ProviderFailure(providerId = OPEN_LIBRARY.value, cause = e)
         }
     }
@@ -111,44 +133,59 @@ class BookDetailsUpdater(
         author: String,
     ): List<OpenLibraryMatch> = catalog.search(title, author)
 
-    /**
-     * Takes everything about the book from the [match] until another one is chosen, or finds it again without help.
-     *
-     * @return false when there is no such work anymore.
-     * @throws java.io.IOException when nobody answers.
-     */
+    /** Takes everything about the book from the [match] until another one is chosen, or finds it again without help. */
     suspend fun choose(
         book: Metadata,
         match: BookMatch?,
-    ): Boolean {
+    ): MatchResult = locks.withLock(book.id.value) { use(book, match) }
+
+    private suspend fun use(
+        book: Metadata,
+        match: BookMatch?,
+    ): MatchResult {
         if (match == null) {
             dao.save(book.id, BookDetails(lookedUp = ""), emptyList())
             images.remove(book.id, ImageType.POSTER, OPEN_LIBRARY)
             refresh(book)
-            lookUpAgain(metadataDao.find(book.id) ?: return false)
-            return true
+            // The match is reset already, so it is only tried again later when nobody answers.
+            tryLookUp(book.id, isWaiting = true)
+            val isAnswered = !dao.isLookupRequested(book.id) || dao.find(book.id)?.workId != null
+            return if (isAnswered) MatchResult.DONE else MatchResult.LATER
         }
-        val found = catalog.getBook(match.workId) ?: return false
+        val found = try {
+            catalog.getBook(match.workId) ?: return MatchResult.GONE
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logger.debug("The details of {} follow later", match.workId, e)
+            null
+        }
         val details = BookDetails(
             lookedUp = "",
-            workId = found.workId,
-            description = found.description,
-            year = found.year ?: match.year,
-            genres = found.genres,
+            workId = found?.workId ?: match.workId,
+            description = found?.description,
+            year = found?.year ?: match.year,
+            genres = found?.genres.orEmpty(),
             isChosen = true,
             title = match.title.ifBlank { null },
             authors = match.authors,
         )
-        store(book, details, found, replacesCover = true)
-        return true
+        // Without it the cover of another work would stay when the new one can't be loaded.
+        images.remove(book.id, ImageType.POSTER, OPEN_LIBRARY)
+        if (found == null) {
+            dao.save(book.id, details, emptyList())
+            refresh(book)
+            dao.setNextLookup(book.id, Clock.System.now() + NOT_READY_AGAIN_AFTER, isRequested = true)
+            return MatchResult.LATER
+        }
+        store(book, details, found, known = null, isRequested = true)
+        return MatchResult.DONE
     }
 
-    /** The match is reset already, so it is only tried again later when nobody answers. */
-    private suspend fun lookUpAgain(book: Metadata) {
-        if (update(book) != null) dao.setNextLookup(book.id, Clock.System.now() + NOT_READY_AGAIN_AFTER)
-    }
-
-    private suspend fun lookUp(book: Metadata) {
+    private suspend fun lookUp(
+        book: Metadata,
+        isRequested: Boolean,
+    ) {
         val now = Clock.System.now()
         val files = if (book.mediaKind == MediaKind.BOOK) bookFiles.findFiles(book.id).map { (_, info) -> info } else emptyList()
         val stored = dao.find(book.id)
@@ -174,19 +211,42 @@ class BookDetailsUpdater(
             title = known?.title,
             authors = known?.authors.orEmpty(),
         )
-        store(book, details, found, replacesCover = false)
+        store(book, details, found, stored, isRequested)
     }
 
     private suspend fun store(
         book: Metadata,
         details: BookDetails,
         found: OpenLibraryBook?,
-        replacesCover: Boolean,
+        known: BookDetails?,
+        isRequested: Boolean,
     ) {
-        dao.save(book.id, details, found?.authorIds.orEmpty().filter { updateAuthor(it) })
+        var missingAuthorAfter: Duration? = null
+        val authorIds = found?.authorIds.orEmpty().filter { authorId ->
+            try {
+                updateAuthor(authorId)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                logger.debug("Looking up the author {} failed", authorId, e)
+                missingAuthorAfter = maxOf((e as? BookNotReadyException)?.retryAfter ?: FAILED_AGAIN_AFTER, NOT_READY_AGAIN_AFTER)
+                dao.findAuthor(authorId) != null
+            }
+        }
+        dao.save(book.id, details, authorIds)
         refresh(book)
-        found?.coverId?.let { updateCover(book.id, it, replacesCover) }
-        dao.setNextLookup(book.id, Clock.System.now() + if (found == null) MISSING_AGAIN_AFTER else FOUND_AGAIN_AFTER)
+        found?.coverId?.let { updateCover(book.id, it) }
+        val hasCover = images.findWithImage(listOf(book.id), ImageType.POSTER).isNotEmpty()
+        val isKnown = found?.workId == known?.workId && details.lookedUp == known?.lookedUp
+        val nextLookup = when {
+            found == null -> MISSING_AGAIN_AFTER
+            missingAuthorAfter != null -> missingAuthorAfter
+            details.genres.isNotEmpty() && hasCover && (details.description != null || isKnown) -> FOUND_AGAIN_AFTER
+            isKnown -> STILL_INCOMPLETE_AGAIN_AFTER
+            else -> INCOMPLETE_AGAIN_AFTER
+        }
+        // The rest can only have been busy.
+        dao.setNextLookup(book.id, Clock.System.now() + nextLookup, isRequested && nextLookup <= INCOMPLETE_AGAIN_AFTER)
     }
 
     private suspend fun refresh(book: Metadata) {
@@ -209,18 +269,12 @@ class BookDetailsUpdater(
         return true
     }
 
-    /**
-     * One from the files that is found later is newer, and shown instead.
-     *
-     * @param replacesFound whether the one that was found before can be the one of another book.
-     */
+    /** One from the files that is found later is newer, and shown instead. */
     private suspend fun updateCover(
         bookId: MetadataId,
         coverId: Int,
-        replacesFound: Boolean,
     ) {
-        val sources = images.findAll(bookId, ImageType.POSTER).map { it.source }
-        if (sources.any { it != OPEN_LIBRARY } || (sources.isNotEmpty() && !replacesFound)) return
+        if (images.findAll(bookId, ImageType.POSTER).isNotEmpty()) return
         val image = catalog.loadCover(coverId)?.let { coverReader.convert(it) } ?: return
         images.save(bookId, ImageType.POSTER, ProviderImageBytes(image, "image/jpeg"), OPEN_LIBRARY, coverUrl(coverId))
     }

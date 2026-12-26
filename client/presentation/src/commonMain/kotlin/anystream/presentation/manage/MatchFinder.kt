@@ -31,6 +31,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
+private const val LATER_MESSAGE = "The match was changed. Its details will be added as soon as they're available."
+
 /** What can be looked up under another name. */
 enum class MatchKind(
     val titleLabel: String,
@@ -63,7 +65,7 @@ data class MatchFinderModel(
     val isSearching: Boolean = false,
     /** Nothing else can be done until it is over, unlike a search, which can take a while for names that nobody asked for before. */
     val isChoosing: Boolean = false,
-    /** What went wrong, or that nothing was found. */
+    /** What went wrong, that nothing was found, or that the details follow later. */
     val message: String? = null,
     val onTitleChange: (String) -> Unit = {},
     val onCreatorChange: (String) -> Unit = {},
@@ -75,7 +77,7 @@ data class MatchFinderModel(
     val canSearch: Boolean get() = !isChoosing && title.isNotBlank()
 }
 
-/** @param onDismiss also after one was chosen. */
+/** @param onDismiss also after one was chosen, unless its details follow later. */
 @Composable
 fun produceMatchFinder(
     client: AnyStreamClient,
@@ -97,6 +99,8 @@ fun produceMatchFinder(
     // Another one takes its place.
     var request by remember(id) { mutableStateOf<Job?>(null) }
     var error by remember(id) { mutableStateOf<String?>(null) }
+    // Differs from what was found when the details follow later.
+    var chosenId by remember(id) { mutableStateOf<String?>(null) }
 
     fun request(
         failure: String,
@@ -128,19 +132,28 @@ fun produceMatchFinder(
         }
     }
 
-    fun choose(choice: suspend () -> Unit) =
-        request("Couldn't change the match. Try again later.", isChoice = true) {
-            choice()
-            currentOnChange()
-            currentOnDismiss()
-        }
+    fun choose(
+        matchId: String?,
+        choice: suspend () -> Boolean,
+    ) = request("Couldn't change the match. Try again later.", isChoice = true) {
+        val isComplete = choice()
+        chosenId = matchId.orEmpty()
+        currentOnChange()
+        if (isComplete) currentOnDismiss() else error = LATER_MESSAGE
+    }
 
     LaunchedEffect(id) { search() }
     return MatchFinderModel(
         kind = kind,
         title = titleText,
         creator = creatorText,
-        options = found?.map { match -> match.option.copy(onChoose = { choose(match.choose) }) },
+        options = found?.map { match ->
+            val option = match.option
+            option.copy(
+                isCurrent = chosenId?.let { it == option.id } ?: option.isCurrent,
+                onChoose = { choose(option.id, match.choose) },
+            )
+        },
         isSearching = isSearching,
         isChoosing = isChoosing,
         message = error ?: kind.emptyMessage.takeIf { found?.isEmpty() == true && !isSearching && !isChoosing },
@@ -148,7 +161,12 @@ fun produceMatchFinder(
         onCreatorChange = { creatorText = it },
         onSearch = ::search,
         onFindAutomatically = {
-            choose { if (kind == MatchKind.BOOK) client.books.chooseMatch(id, null) else client.music.chooseMatch(id, null) }
+            choose(matchId = null) {
+                when (kind) {
+                    MatchKind.BOOK -> client.books.chooseMatch(id, null)
+                    MatchKind.ALBUM, MatchKind.ARTIST -> client.music.chooseMatch(id, null)
+                }
+            }
         },
         onDismiss = { currentOnDismiss() },
     )
@@ -156,7 +174,7 @@ fun produceMatchFinder(
 
 private class FoundMatch(
     val option: MatchOption,
-    val choose: suspend () -> Unit,
+    val choose: suspend () -> Boolean,
 )
 
 private suspend fun AnyStreamClient.findMatches(

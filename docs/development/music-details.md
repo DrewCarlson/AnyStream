@@ -8,7 +8,9 @@ what is missing when `music.look_up_details` is on, which it isn't by default.
 - An album is looked up by the release id in its tags, otherwise by a search that only counts when the service is certain.
 - `RefreshScheduler` submits albums as `MetadataTarget.Book`, where only the id matters. It keeps at most five lookups open, with
   a lower priority than everything else, so new movies and shows don't wait for them.
-- An answer that isn't ready yet is asked for again after ten minutes or more. Nothing waits for it.
-- A picture for an artist is only looked up when somebody opens its artwork. The chosen one is shown with its credit.
-- Artists can be looked up too, but nothing calls it yet. The apps have no place for the text. Once they have, artists have to wait for their albums, because an artist
-  is found by them and not only by a name.
+- An answer that isn't ready yet is asked for again after ten minutes or more. Nothing waits for it. When a user asked for it,
+  `requested_lookup` remembers that, so it also happens while the setting is off.
+- The service answers with what it has when one of its sources is busy, and doesn't say so. What has no picture, genres
+  or text is therefore asked for again after a day. Without a picture or genres it's then asked for every month.
+- Artists wait until all albums that are due were looked up, because an artist is found by them and not only by a name. The
+  picture of one is shown with its credit.

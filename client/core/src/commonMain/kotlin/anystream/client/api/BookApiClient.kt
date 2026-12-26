@@ -43,6 +43,7 @@ import io.ktor.client.request.post
 import io.ktor.client.request.put
 import io.ktor.client.request.setBody
 import io.ktor.http.ContentType
+import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -135,17 +136,22 @@ class BookApiClient(
                 parameter("author", author)
             }.bodyOrThrow()
 
-    /** Null to find it without help again. */
+    /**
+     * @param match null to find it without help again.
+     * @return false when the details follow later, because nobody could answer.
+     */
     suspend fun chooseMatch(
         bookId: MetadataId,
         match: BookMatch?,
-    ) {
-        core.http
+    ): Boolean {
+        val response = core.http
             .put("/api/media/${bookId.value}/book-matches") {
                 contentType(ContentType.Application.Json)
                 setBody(ChooseBookMatchBody(match))
-            }.orThrow()
+            }
+        response.orThrow()
         onChanged()
+        return response.status != HttpStatusCode.Accepted
     }
 
     /** With absolute addresses, which work without the session of the user. Also sends a position that couldn't be saved before. */

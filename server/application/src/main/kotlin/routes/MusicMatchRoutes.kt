@@ -32,12 +32,14 @@ import anystream.models.Permission
 import anystream.models.api.ChooseMusicMatchBody
 import anystream.models.api.MusicMatchesResponse
 import anystream.models.api.Notification
+import anystream.music.MatchResult
 import anystream.music.MusicDetailsUpdater
 import anystream.util.contentAccess
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
+import io.ktor.http.HttpStatusCode.Companion.Accepted
 import io.ktor.http.HttpStatusCode.Companion.BadGateway
 import io.ktor.http.HttpStatusCode.Companion.NoContent
 import io.ktor.http.HttpStatusCode.Companion.NotFound
@@ -107,10 +109,15 @@ class MusicMatchRoutes(
         val id = body.id
         if (id != null && !MUSICBRAINZ_ID.matches(id)) return call.respond(UnprocessableEntity)
         // A part of it would leave the text of one album with the cover of another one.
-        val isFound = withContext(NonCancellable) {
-            online { musicDetails.choose(title, id) }.also { if (it == true) publishChange(title) }
+        val result = withContext(NonCancellable) {
+            online { musicDetails.choose(title, id) }.also { if (it != null && it != MatchResult.GONE) publishChange(title) }
         } ?: return call.respond(BadGateway)
-        call.respond(if (isFound) NoContent else NotFound)
+        val status = when (result) {
+            MatchResult.DONE -> NoContent
+            MatchResult.LATER -> Accepted
+            MatchResult.GONE -> NotFound
+        }
+        call.respond(status)
     }
 
     /** Null when nobody answered. */
