@@ -20,6 +20,7 @@ package anystream.ui.components
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 
 @Composable
 internal actual fun isQrScannerSupported(): Boolean = false
@@ -27,6 +28,8 @@ internal actual fun isQrScannerSupported(): Boolean = false
 @Composable
 internal actual fun QrScannerNative(
     onScan: (String) -> Unit,
+    onUnreadCode: (Rect) -> Unit,
+    onCameraStart: (QrCamera) -> Unit,
     onError: (String?) -> Unit,
     modifier: Modifier,
 ) {

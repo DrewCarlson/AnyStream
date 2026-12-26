@@ -48,6 +48,7 @@ fun DevicePairingScannerScreen(
     ) {
         QrScanner(
             onScan = model.onScanned,
+            isEnabled = !model.hasFailed,
         )
         if (model.hasFailed) {
             ErrorState(

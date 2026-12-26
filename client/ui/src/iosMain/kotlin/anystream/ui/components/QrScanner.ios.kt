@@ -21,12 +21,16 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.viewinterop.UIKitInteropProperties
 import androidx.compose.ui.viewinterop.UIKitView
 import kotlinx.cinterop.*
 import kotlinx.coroutines.*
 import platform.AVFoundation.*
+import platform.CoreGraphics.CGPointMake
 import platform.CoreGraphics.CGRect
 import platform.CoreGraphics.CGRectZero
 import platform.QuartzCore.CALayer
@@ -55,6 +59,8 @@ internal actual fun isQrScannerSupported(): Boolean = true
 @Composable
 internal actual fun QrScannerNative(
     onScan: (String) -> Unit,
+    onUnreadCode: (Rect) -> Unit,
+    onCameraStart: (QrCamera) -> Unit,
     onError: (String?) -> Unit,
     modifier: Modifier,
 ) {
@@ -90,6 +96,8 @@ internal actual fun QrScannerNative(
                 UIKitScannerView(
                     camera = camera,
                     onScan = onScan,
+                    onUnreadCode = onUnreadCode,
+                    onCameraStart = onCameraStart,
                     onError = onError,
                 )
             }
@@ -110,6 +118,8 @@ internal actual fun QrScannerNative(
 private fun UIKitScannerView(
     camera: AVCaptureDevice,
     onScan: (String) -> Unit,
+    onUnreadCode: (Rect) -> Unit,
+    onCameraStart: (QrCamera) -> Unit,
     onError: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -117,6 +127,7 @@ private fun UIKitScannerView(
         CameraScannerController(
             camera = camera,
             onScan = onScan,
+            onUnreadCode = onUnreadCode,
         )
     }
 
@@ -142,7 +153,8 @@ private fun UIKitScannerView(
             object : UIView(cValue { CGRectZero }) {
                 init {
                     backgroundColor = UIColor.clearColor
-                    if (!cameraScannerController.setup(layer)) onError(CAMERA_UNAVAILABLE)
+                    val started = cameraScannerController.setup(layer)
+                    if (started == null) onError(CAMERA_UNAVAILABLE) else onCameraStart(started)
                 }
 
                 override fun layoutSubviews() {
@@ -166,31 +178,30 @@ private fun UIKitScannerView(
 private class CameraScannerController(
     private val camera: AVCaptureDevice,
     private val onScan: (String) -> Unit,
+    private val onUnreadCode: (Rect) -> Unit,
 ) : NSObject(),
     AVCaptureMetadataOutputObjectsDelegateProtocol {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default.limitedParallelism(1))
     private lateinit var cameraPreview: AVCaptureVideoPreviewLayer
     private lateinit var captureSession: AVCaptureSession
 
-    /** @return whether the camera can be used. */
-    fun setup(viewLayer: CALayer): Boolean {
+    /** @return null when the camera can't be used. */
+    fun setup(viewLayer: CALayer): QrCamera? {
         check(!::captureSession.isInitialized) {
             "setup(..) cannot be called twice on the same CameraScannerController"
         }
         captureSession = AVCaptureSession()
 
         val cameraInput = AVCaptureDeviceInput.deviceInputWithDevice(camera, error = null)
-        if (cameraInput == null || !captureSession.canAddInput(cameraInput)) return false
+        if (cameraInput == null || !captureSession.canAddInput(cameraInput)) return null
         captureSession.addInput(cameraInput)
 
         val metadataOutput = AVCaptureMetadataOutput()
-        if (captureSession.canAddOutput(metadataOutput)) {
-            captureSession.addOutput(metadataOutput)
-            metadataOutput.setMetadataObjectsDelegate(this, dispatch_get_main_queue())
-            metadataOutput.setMetadataObjectTypes(metadataOutput.availableMetadataObjectTypes)
-        } else {
-            return false
-        }
+        if (!captureSession.canAddOutput(metadataOutput)) return null
+        captureSession.addOutput(metadataOutput)
+        if (AVMetadataObjectTypeQRCode !in metadataOutput.availableMetadataObjectTypes) return null
+        metadataOutput.setMetadataObjectsDelegate(this, dispatch_get_main_queue())
+        metadataOutput.setMetadataObjectTypes(listOf(AVMetadataObjectTypeQRCode))
 
         cameraPreview = AVCaptureVideoPreviewLayer(session = captureSession).apply {
             videoGravity = AVLayerVideoGravityResizeAspectFill
@@ -199,7 +210,7 @@ private class CameraScannerController(
         }
 
         scope.launch { captureSession.startRunning() }
-        return true
+        return PreviewedCamera(camera, cameraPreview)
     }
 
     fun setFrame(
@@ -235,13 +246,22 @@ private class CameraScannerController(
         didOutputMetadataObjects: List<*>,
         fromConnection: AVCaptureConnection,
     ) {
-        didOutputMetadataObjects
-            .firstOrNull()
-            ?.let { it as? AVMetadataMachineReadableCodeObject }
-            ?.takeIf { it.type == AVMetadataObjectTypeQRCode && !it.stringValue.isNullOrBlank() }
-            ?.stringValue
-            ?.run(onScan)
+        val codes = didOutputMetadataObjects.filterIsInstance<AVMetadataMachineReadableCodeObject>()
+        val text = codes.firstNotNullOfOrNull { code -> code.stringValue?.takeIf { it.isNotBlank() } }
+        if (text != null) {
+            onScan(text)
+        } else {
+            codes.firstOrNull()?.let { onUnreadCode(it.bounds.toRect()) }
+        }
     }
+
+    private fun CValue<CGRect>.toRect(): Rect =
+        useContents {
+            Rect(
+                offset = Offset(origin.x.toFloat(), origin.y.toFloat()),
+                size = Size(size.width.toFloat(), size.height.toFloat()),
+            )
+        }
 
     /** Remove all session configuration and stop it. */
     private fun AVCaptureSession.dispose() {
@@ -260,4 +280,41 @@ private class CameraScannerController(
             UIInterfaceOrientationPortraitUpsideDown -> AVCaptureVideoOrientationPortraitUpsideDown
             else -> AVCaptureVideoOrientationPortrait
         }
+}
+
+private class PreviewedCamera(
+    private val camera: AVCaptureDevice,
+    private val preview: AVCaptureVideoPreviewLayer,
+) : QrCamera {
+    override val zoomRange: ClosedFloatingPointRange<Float>
+        get() = camera.minAvailableVideoZoomFactor().toFloat()..camera.maxAvailableVideoZoomFactor().toFloat()
+
+    override fun setZoom(ratio: Float) =
+        camera.configure {
+            // Anything else ends the app.
+            setVideoZoomFactor(ratio.toDouble().coerceIn(minAvailableVideoZoomFactor(), maxAvailableVideoZoomFactor()))
+        }
+
+    /** Also adjusts the brightness, a screen in a dark room is too bright otherwise. */
+    override fun focus(point: Offset) {
+        val devicePoint = preview.bounds.useContents {
+            preview.captureDevicePointOfInterestForPoint(CGPointMake(point.x * size.width, point.y * size.height))
+        }
+        camera.configure {
+            if (isFocusPointOfInterestSupported() && isFocusModeSupported(AVCaptureFocusModeContinuousAutoFocus)) {
+                setFocusPointOfInterest(devicePoint)
+                setFocusMode(AVCaptureFocusModeContinuousAutoFocus)
+            }
+            if (isExposurePointOfInterestSupported() && isExposureModeSupported(AVCaptureExposureModeContinuousAutoExposure)) {
+                setExposurePointOfInterest(devicePoint)
+                setExposureMode(AVCaptureExposureModeContinuousAutoExposure)
+            }
+        }
+    }
+
+    private fun AVCaptureDevice.configure(change: AVCaptureDevice.() -> Unit) {
+        if (!lockForConfiguration(null)) return
+        change()
+        unlockForConfiguration()
+    }
 }

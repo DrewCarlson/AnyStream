@@ -17,6 +17,7 @@
  */
 package anystream.ui.components
 
+import androidx.compose.ui.geometry.Rect
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeReader
 import com.google.zxing.qrcode.QRCodeWriter
@@ -46,5 +47,25 @@ class QrScannerTest {
     @Test
     fun `a picture without a code is nothing`() {
         assertNull(QRCodeReader().decode(ByteArray(SIZE * SIZE), SIZE, SIZE, SIZE))
+    }
+
+    @Test
+    fun `a code that can't be read is found by its corners`() {
+        val luminance = image(SIZE)
+        // Without most of its content.
+        for (y in 85 until SIZE) luminance.fill(-1, y * SIZE + 85, (y + 1) * SIZE)
+        val found = mutableListOf<Rect>()
+        assertNull(QRCodeReader().decode(luminance, SIZE, SIZE, SIZE) { found += it })
+        val bounds = found.single()
+        listOf(bounds.left, bounds.top).forEach { assertEquals(0.185f, it, 0.03f) }
+        listOf(bounds.right, bounds.bottom).forEach { assertEquals(0.815f, it, 0.03f) }
+    }
+
+    @Test
+    fun `only what can't be read is reported`() {
+        val found = mutableListOf<Rect>()
+        QRCodeReader().decode(image(SIZE), SIZE, SIZE, SIZE) { found += it }
+        QRCodeReader().decode(ByteArray(SIZE * SIZE), SIZE, SIZE, SIZE) { found += it }
+        assertEquals(emptyList<Rect>(), found)
     }
 }
