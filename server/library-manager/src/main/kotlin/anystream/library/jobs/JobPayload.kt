@@ -54,6 +54,10 @@ sealed interface JobPayload {
     @Serializable
     data object NfoMatch : JobPayload
 
+    /** IDENTIFY: a file with an uncertain title or an episode that only its name tells is compared with what is known by now. */
+    @Serializable
+    data object Recheck : JobPayload
+
     /**
      * REFRESH_METADATA: how deep to fan out child refreshes, and whether images
      * that were fetched before are fetched again.
@@ -85,6 +89,7 @@ sealed interface JobPayload {
      * @property replaces Whether the file can have another title until now, which an NFO file or its name contradicts.
      * @property isReloaded Whether the show was loaded again because the episode is missing.
      * @property isNumberFromName Whether only the show was chosen, so that the names of its files tell the episodes.
+     * @property isRelated Whether the show was found because another one doesn't have the episode.
      */
     @Serializable
     data class Identify(
@@ -100,6 +105,7 @@ sealed interface JobPayload {
         val replaces: Boolean = false,
         val isReloaded: Boolean = false,
         val isNumberFromName: Boolean = false,
+        val isRelated: Boolean = false,
     ) : JobPayload {
         constructor(
             rootRemoteId: RemoteId,
@@ -110,6 +116,7 @@ sealed interface JobPayload {
             replaces: Boolean = false,
             isReloaded: Boolean = false,
             isNumberFromName: Boolean = false,
+            isRelated: Boolean = false,
         ) : this(
             rootRemoteId = rootRemoteId,
             seasonNumber = episode?.seasonNumber,
@@ -123,6 +130,7 @@ sealed interface JobPayload {
             replaces = replaces,
             isReloaded = isReloaded,
             isNumberFromName = isNumberFromName,
+            isRelated = isRelated,
         )
 
         val episode: EpisodeFile?
@@ -149,7 +157,8 @@ inline fun <reified T : JobPayload> String?.decodeJobPayload(): T? {
 
 /** Whether an IDENTIFY job only looks for another title of a file that has one. */
 internal fun String?.replacesTitle(): Boolean =
-    decodeJobPayload<JobPayload.NfoMatch>() != null || decodeJobPayload<JobPayload.Identify>()?.replaces == true
+    decodeJobPayload<JobPayload.NfoMatch>() != null || decodeJobPayload<JobPayload.Recheck>() != null ||
+        decodeJobPayload<JobPayload.Identify>()?.replaces == true
 
 @PublishedApi
 internal fun String.decodeJobPayloadOrThrow(): JobPayload = payloadJson.decodeFromString(JobPayload.serializer(), this)

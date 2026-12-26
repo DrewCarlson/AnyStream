@@ -150,6 +150,25 @@ class ExtraClassifierTest :
             classify("Dark/Season 1/Dark S01E01 {edition-Extended}.mkv", MediaKind.TV) shouldBe FileLabels(edition = "Extended Cut")
         }
 
+        listOf(
+            "Show/Show - Opening Theme.mkv",
+            "Show/Show - End Theme {C_P}.avi",
+            "Show/Season 1/Show - NCOP1.mkv",
+            "Show/Season 1/[Group] Show - NCED [1080p].mkv",
+            "Show/Show - Creditless Opening.mkv",
+        ).forEach { path ->
+            test("$path is an extra") { classify(path, MediaKind.TV) shouldBe FileLabels(extraType = "OTHER") }
+        }
+
+        listOf(
+            "Show/Season 1/Show - S01E02 - The Opening Theme.mkv",
+            "Show/Season 1/Show - 1x04 - Theme Song.mkv",
+            "Show/Season 0/Show - S00E03 - NCOP.mkv",
+            "Show/Show - Finale.mkv",
+        ).forEach { path ->
+            test("$path is no extra") { classify(path, MediaKind.TV) shouldBe FileLabels() }
+        }
+
         test("other libraries have none") {
             classify("Artist/Extras/Song.mp3", MediaKind.MUSIC) shouldBe FileLabels()
         }

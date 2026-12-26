@@ -17,6 +17,7 @@
  */
 package anystream.routes
 
+import anystream.db.MATCHING_VERSION_SETTING
 import anystream.db.tables.references.SETTING
 import anystream.di.ServerScope
 import anystream.models.Permission
@@ -102,7 +103,8 @@ class SettingsRoutes(
                 SETTING.CONSTRAINTS,
                 SETTING.UPDATED_AT,
             ).from(SETTING)
-        val query = if (tier != null) select.where(SETTING.TIER.eq(tier)) else select
+            .where(SETTING.KEY.ne(MATCHING_VERSION_SETTING))
+        val query = if (tier != null) select.and(SETTING.TIER.eq(tier)) else select
         val rows = query
             .orderBy(SETTING.TIER, SETTING.CATEGORY, SETTING.KEY)
             .fetchAsync()

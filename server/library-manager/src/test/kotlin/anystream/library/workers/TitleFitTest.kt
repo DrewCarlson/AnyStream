@@ -96,4 +96,19 @@ class TitleFitTest :
             fit("Ghosts (US)", null, "Ghosts", 2021, isOnlyOfName = false) shouldBe TitleFit.UNCERTAIN
             fit("Ghosts (US)", null, "Ghosts", 2021, isOnlyOfName = false, isConfirmed = true) shouldBe TitleFit.SAME
         }
+
+        test("a movie of another time with only a similar name is worse than none") {
+            fun isUnrelated(
+                name: String,
+                nameYear: Int?,
+                title: String,
+                year: Int?,
+            ) = listOf(ReleaseName(name, nameYear)).areUnrelated(
+                ProviderMatch(ProviderId("wire"), RemoteId.parseOrThrow("wire:movie:1"), MediaKind.MOVIE, title, year),
+            )
+            isUnrelated("Alien 3", 1992, "The Alien Hand 3", 2024) shouldBe true
+            isUnrelated("Alien 3", null, "The Alien Hand 3", 2024) shouldBe false
+            isUnrelated("Alien 3", 1992, "Alien\u00B3", 1992) shouldBe false
+            isUnrelated("Shortcut to Happiness", 2003, "Shortcut to Happiness", 2007) shouldBe false
+        }
     })

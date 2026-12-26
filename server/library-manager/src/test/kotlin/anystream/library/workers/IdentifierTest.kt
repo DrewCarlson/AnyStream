@@ -31,11 +31,14 @@ import anystream.db.TestLibrary
 import anystream.db.bindFileSystem
 import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
+import anystream.db.isFromFile
 import anystream.db.pojos.toMediaLink
 import anystream.db.tables.references.MEDIA_LINK
 import anystream.db.tables.references.METADATA
+import anystream.db.tables.references.WATCHED_MEDIA
 import anystream.library.CommandCoordinator
 import anystream.library.jobs.JobPayload
+import anystream.library.jobs.JobProblem
 import anystream.library.jobs.JobResult
 import anystream.library.jobs.SqliteJobDao
 import anystream.library.jobs.SqliteJobQueue
@@ -631,7 +634,7 @@ class IdentifierTest :
                     .shouldHaveSize(1)
             }
 
-        test("TV episode: show in DB but episode S/E not present → fails the link after a single refresh of the show")
+        test("TV episode: show in DB but episode S/E not present → gets the title of the file after a single refresh of the show")
             .config(timeout = testTimeout) {
                 val (link, _, _) = seedScannedEpisode()
                 val showRemote = RemoteId.parseOrThrow("wire:tv:5555")
@@ -683,12 +686,14 @@ class IdentifierTest :
                 second.row.parentJobId shouldBe refresh.row.id
                 identifier
                     .run(second)
-                    .shouldBeInstanceOf<WorkerOutcome.Failure.Problem>()
-                    .code shouldBe ProblemCode.NEEDS_EPISODE
+                    .shouldBeInstanceOf<WorkerOutcome.Success<JobResult>>()
+                    .value.problem shouldBe null
 
                 jobDao.runningJobs().map { it.stage }.toSet() shouldBe setOf(Stage.IDENTIFY)
                 queue.claimNext(Stage.REFRESH_METADATA, "test") shouldBe null
-                mediaLinkDao.getLifecycleState(link.id) shouldBe LifecycleState.FAILED
+                mediaLinkDao.getLifecycleState(link.id) shouldBe LifecycleState.MATCHED
+                val episode = metadataDao.find(mediaLinkDao.findById(link.id)!!.metadataId!!)!!
+                listOf(episode.title, episode.parentIndex, episode.index, episode.isFromFile) shouldBe listOf("Pilot", 1, 3, true)
             }
 
         test("TV episode resume: refresh produced the show + episode → links episode")
@@ -725,7 +730,7 @@ class IdentifierTest :
                     .shouldHaveSize(1)
             }
 
-        test("TV episode resume: show present but episode S/E missing under it → fails")
+        test("TV episode resume: show present but episode S/E missing under it and not certain → fails")
             .config(timeout = testTimeout) {
                 val (link, _, _) = seedScannedEpisode()
                 val showRemote = RemoteId.parseOrThrow("wire:tv:8888")
@@ -755,6 +760,7 @@ class IdentifierTest :
                                 rootRemoteId = showRemote,
                                 seasonNumber = 1,
                                 episodeNumber = 3,
+                                uncertain = true,
                                 isReloaded = true,
                             ).encode(),
                         nextAttemptAt = 0,
@@ -2314,5 +2320,203 @@ class IdentifierTest :
                 identifier.run(queue.claimNext(Stage.IDENTIFY, "test")!!)
             }
             searches shouldBe 1
+        }
+
+        // ---- rechecks ----------------------------------------------------------
+
+        /** Runs a job with [payload] for all [files] in one run, and those that follow. Shows don't have to be loaded again. */
+        suspend fun runAll(
+            provider: MetadataProvider,
+            files: List<MediaLinkId>,
+            payload: JobPayload? = JobPayload.Recheck,
+        ) {
+            val (identifier, jobDao, queue) = makeIdentifier(provider)
+            val root = queue.submit(testNewJobRow(Stage.DISCOVER, TargetKind.DIRECTORY, "x", "/x", nextAttemptAt = 0))
+            files.forEach { file ->
+                queue.submit(
+                    testNewJobRow(
+                        stage = Stage.IDENTIFY,
+                        targetKind = TargetKind.MEDIA_LINK,
+                        targetId = file.value,
+                        targetPath = "/x",
+                        payload = payload?.encode(),
+                        nextAttemptAt = 0,
+                        rootJobId = root,
+                    ),
+                )
+            }
+            while (true) {
+                val refresh = queue.claimNext(Stage.REFRESH_METADATA, "test")
+                if (refresh != null) jobDao.complete(refresh.row.id, 1)
+                val job = queue.claimNext(Stage.IDENTIFY, "test") ?: if (refresh == null) break else continue
+                when (val outcome = identifier.run(job)) {
+                    is WorkerOutcome.Success -> {
+                        jobDao.complete(job.row.id, 1, outcome.value)
+                    }
+
+                    is WorkerOutcome.Failure -> {
+                        jobDao.fail(job.row.id, "", 1, terminal = true, problem = outcome.toProblem(Stage.IDENTIFY))
+                    }
+                }
+            }
+        }
+
+        suspend fun isUncertain(file: MediaLinkId) = mediaLinkDao.hasProblem(file, ProblemCode.UNCERTAIN_MATCH)
+
+        fun match(
+            remoteId: String,
+            title: String,
+            kind: MediaKind = MediaKind.TV,
+            year: Int? = null,
+        ) = ProviderMatch(ProviderId("wire"), RemoteId.parseOrThrow(remoteId), kind, title, year, isConfirmed = kind == MediaKind.TV)
+
+        suspend fun markUncertain(files: List<MediaLinkId>) {
+            val dao = SqliteJobDao(db)
+            files.forEach { file ->
+                val job = dao.enqueue(testNewJobRow(Stage.IDENTIFY, TargetKind.MEDIA_LINK, file.value, "/x", nextAttemptAt = 0))
+                dao.claim(Stage.IDENTIFY, "test", 0).shouldNotBeNull()
+                dao.complete(job, 1, JobResult(problem = JobProblem(ProblemCode.UNCERTAIN_MATCH, "Uncertain", target = "match")))
+            }
+        }
+
+        test("a recheck settles matches that the titles of the files confirm, and leaves the others alone") {
+            val stargirl = seedShow("DC's Stargirl", "wire:tv:80986")
+            setTitles(stargirl, 1, "Pilot", "S.T.R.I.P.E.", "Icicle")
+            val certain = listOf("Pilot", "S.T.R.I.P.E", "Icicle").mapIndexed { index, title ->
+                seedEpisodeFile("/tv/Stargirl/Season 1/Stargirl - S01E0${index + 1} - $title.mkv").also { linkTo(it, stargirl, index + 1) }
+            }
+            val other = seedShow("Night Shift", "wire:tv:2")
+            setTitles(other, 1, "Alpha", "Beta", "Gamma")
+            val open = listOf("Storm", "River", "Castle").mapIndexed { index, title ->
+                seedEpisodeFile("/tv/Shift/Season 1/Shift - S01E0${index + 1} - $title.mkv").also { linkTo(it, other, index + 1) }
+            }
+            markUncertain(certain + open)
+
+            runAll(SearchOnlyProvider(emptyList()), certain + open)
+
+            certain.map { isUncertain(it) } shouldBe listOf(false, false, false)
+            certain.map { episodesOf(it) } shouldBe listOf("1x01", "1x02", "1x03")
+            open.map { isUncertain(it) } shouldBe listOf(true, true, true)
+            open.map { showOf(it) }.toSet() shouldBe setOf(other)
+        }
+
+        test("a movie is rechecked, but not replaced by one that fits less") {
+            val now = Clock.System.now()
+
+            suspend fun movie(
+                title: String,
+                year: Int,
+                remoteId: String,
+            ) = metadataDao.insertMetadata(
+                Metadata(
+                    id = MetadataId(ObjectId.next()),
+                    remoteId = remoteId,
+                    title = title,
+                    firstAvailableAt = Instant.parse("$year-06-01T00:00:00Z"),
+                    mediaKind = MediaKind.MOVIE,
+                    mediaType = MediaType.MOVIE,
+                    createdAt = now,
+                    updatedAt = now,
+                ),
+            )
+            val (link) = seedScannedMovie()
+            val current = movie("My Movie", 2020, "wire:movie:1")
+            movie("Another Movie", 1950, "wire:movie:2")
+            mediaLinkDao.updateMetadataIds(MediaLinkMetadataUpdate(link.id, current, current))
+            mediaLinkDao.setLifecycleState(link.id, LifecycleState.READY)
+            markUncertain(listOf(link.id))
+            val provider = SearchOnlyProvider(listOf(match("wire:movie:2", "Another Movie", MediaKind.MOVIE, 1950)))
+            runAll(provider, listOf(link.id))
+            mediaLinkDao.findById(link.id)!!.metadataId shouldBe current
+            isUncertain(link.id) shouldBe false
+        }
+
+        listOf(true, false).forEach { isLinked ->
+            test("a season that the provider has as a show of its own is linked to that one, when linked before: $isLinked") {
+                val show = seedShow("Justice League", "wire:tv:1618", episodes = 1..3)
+                setTitles(show, 1, "Secret Origins (1)", "In Blackest Night (1)", "The Enemy Below (1)")
+                (1..3).forEach { addEpisode(show, season = 3, it) }
+                val unlimited = seedShow("Justice League Unlimited", "wire:tv:84200", episodes = 1..6)
+                val titles = listOf("Initiation", "Kid Stuff", "Hawk and Dove", "Fearful Symmetry", "Wake the Dead", "Dark Heart")
+                setTitles(unlimited, 1, *titles.toTypedArray())
+                setTitles(show, 3, "Alpha", "Beta", "Gamma")
+                val first = listOf("Secret Origins (1)", "In Blackest Night (1)", "The Enemy Below (1)").mapIndexed { index, title ->
+                    seedEpisodeFile("/tv/Justice League/Season 1/Justice League - S01E0${index + 1} - $title.mkv")
+                        .also { linkTo(it, show, index + 1) }
+                }
+                val third = titles.mapIndexed { index, title ->
+                    seedEpisodeFile("/tv/Justice League/Season 3/Justice League - S03E0${index + 1} - $title.mkv")
+                }
+                if (isLinked) {
+                    third.take(3).forEachIndexed { index, file -> linkTo(file, show, index + 1) }
+                    markUncertain(third.take(3))
+                }
+                val queries = mutableListOf<ProviderQuery>()
+                val provider = object : MetadataProvider by SearchOnlyProvider(emptyList()) {
+                    override suspend fun search(query: ProviderQuery): WorkerOutcome<List<ProviderMatch>> {
+                        queries += query
+                        val isRelated = query.relatedTo?.canonical == "wire:tv:1618"
+                        val found = if (isRelated) {
+                            match("wire:tv:84200", "Justice League Unlimited")
+                        } else {
+                            match("wire:tv:1618", "Justice League")
+                        }
+                        return WorkerOutcome.Success(listOf(found))
+                    }
+                }
+
+                runAll(provider, third)
+
+                first.map { showOf(it) }.toSet() shouldBe setOf(show)
+                third.map { showOf(it) }.toSet() shouldBe setOf(unlimited)
+                third.map { episodesOf(it) } shouldBe (1..6).map { "1x0$it" }
+                third.map { isUncertain(it) }.toSet() shouldBe setOf(false)
+                val related = queries.single { it.relatedTo != null }
+                related.episodes.map { it.title } shouldBe titles
+            }
+        }
+
+        test("episodes that the provider doesn't have get the title of the file until it knows them") {
+            val show = seedShow("Samurai Jack", "wire:tv:2723")
+            val user = TestLibrary(db).addUser("user")
+            val certain = seedEpisodeFile("/tv/Samurai Jack/Season 1/Samurai Jack - S01E01.mkv").also { linkTo(it, show) }
+            val file = seedEpisodeFile("/tv/Samurai Jack/Season 4/Samurai Jack - S04E12 - Jack and the Gangsters.mkv")
+            val copy = seedEpisodeFile("/tv/Samurai Jack/Season 4/Samurai Jack - S04E12 - Jack and the Gangsters 720p.mkv")
+            val untitled = seedEpisodeFile("/tv/Samurai Jack/Season 4/Samurai Jack - S04E13.mkv")
+            runAll(SearchOnlyProvider(emptyList()), listOf(file, copy, untitled), payload = null)
+
+            showOf(file) shouldBe show
+            ProblemCode.entries.filter { mediaLinkDao.hasProblem(file, it) } shouldBe emptyList()
+            val episode = metadataDao.find(mediaLinkDao.findById(file)!!.metadataId!!)!!
+            episode.title shouldBe "Jack and the Gangsters"
+            episodesOf(file) shouldBe "4x12"
+            mediaLinkDao.findById(copy)!!.metadataId shouldBe episode.id
+            metadataDao.find(episode.parentId!!)!!.run { title to index } shouldBe ("Season 4" to 4)
+            mediaLinkDao.findById(untitled)!!.metadataId shouldBe null
+            mediaLinkDao.findFilesWithOwnEpisode(show).map { it.id }.toSet() shouldBe setOf(file, copy)
+
+            db.execute("INSERT INTO watched_media (user_id, metadata_id, watched_at) VALUES (?, ?, 5)", user.value, episode.id.value)
+            // It has another number there.
+            addEpisode(show, season = 1, 7)
+            db
+                .update(METADATA)
+                .set(METADATA.TITLE, "Jack and the Gangsters")
+                .where(METADATA.REMOTE_ID.eq("${show.value}-1-7"))
+                .execute()
+            runAll(SearchOnlyProvider(emptyList()), listOf(file, copy))
+            episodesOf(file) shouldBe "1x07"
+            episodesOf(copy) shouldBe "1x07"
+            metadataDao.find(episode.id) shouldBe null
+            metadataDao.find(episode.parentId!!) shouldBe null
+            db.fetchCount(WATCHED_MEDIA, WATCHED_MEDIA.METADATA_ID.eq(mediaLinkDao.findById(file)!!.metadataId)) shouldBe 1
+            episodesOf(certain) shouldBe "1x01"
+        }
+
+        test("openings that were seen as unknown episodes become extras") {
+            val show = seedShow("Dark", "wire:tv:1")
+            seedEpisodeFile("/tv/Dark/Dark - S01E01.mkv").also { linkTo(it, show) }
+            val opening = seedEpisodeFile("/tv/Dark/Dark - Opening Theme.mkv")
+            runAll(SearchOnlyProvider(emptyList()), listOf(opening), payload = null)
+            mediaLinkDao.findById(opening)!!.run { extraType to rootMetadataId } shouldBe ("OTHER" to show)
         }
     })

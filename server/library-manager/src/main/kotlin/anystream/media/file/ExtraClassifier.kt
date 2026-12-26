@@ -134,6 +134,7 @@ internal object ExtraClassifier {
         val suffix = suffixOf(file, mediaKind)
         // Without a folder of its own, nothing tells what a file called "trailer" belongs to.
         if (suffix != null && (suffix.name.isNotBlank() || file.parent != root)) return suffix.type
+        if (mediaKind == MediaKind.TV && file.parent != root && isThemeSong(file)) return ExtraType.OTHER
         val extrasFolder = findExtrasFolder(file, root) ?: return null
         val folders = file.foldersBelow(root)
         val isTitle = when (mediaKind) {
@@ -142,6 +143,10 @@ internal object ExtraClassifier {
         }
         return if (isTitle) null else folders.firstNotNullOf { extrasFolderType(it.name) }
     }
+
+    /** Openings and endings without credits, which come with many shows. With a number they can be special episodes. */
+    private fun isThemeSong(file: Path): Boolean =
+        file.nameWithoutExtension.let { THEME_SONG.containsMatchIn(it) && tvParser.parseFile(it) == null }
 
     /** The folder next to the movie or episodes. One at the top is a category, or a show called "Extras". */
     private fun findExtrasFolder(
@@ -163,6 +168,11 @@ internal object ExtraClassifier {
     }
 }
 
+private val THEME_SONG = Regex(
+    """(?<![\p{L}\d])(?:nc[\s._-]?(?:op|ed)\d*|(?:creditless|textless|clean)[\s._-]+(?:op|ed|opening|ending|intro|outro)\d*|""" +
+        """(?:opening|ending|end|closing|main|title)[\s._-]+(?:theme|song|credits)|theme[\s._-]+song)(?![\p{L}\d])""",
+    RegexOption.IGNORE_CASE,
+)
 private val EDITION_TAG = Regex("""\{edition-([^{}]+)\}""", RegexOption.IGNORE_CASE)
 
 /** Without apostrophes, in the order in which several are named. */

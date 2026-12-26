@@ -79,6 +79,10 @@ internal class PluginMetadata(
         val text = query.text
         return attempt("Title search") {
             when {
+                query.relatedTo != null -> {
+                    emptyList()
+                }
+
                 remoteId != null -> {
                     listOfNotNull(if (remoteId.provider == pluginId) load(remoteId)?.toMatch(query.mediaKind) else null)
                 }

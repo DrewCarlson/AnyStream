@@ -24,8 +24,10 @@ import anystream.metadata.core.api.ProviderMatch
 import anystream.metadata.core.api.ProviderQuery
 import anystream.metadata.core.api.QueriedEpisode
 import anystream.models.MediaKind
+import anystream.models.RemoteId
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.nio.file.Path
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
@@ -36,6 +38,8 @@ internal class ShowSearch(
     private data class Key(
         val folder: ShowFolder,
         val rootJobId: JobId,
+        val relatedTo: RemoteId? = null,
+        val season: Int? = null,
     )
 
     private class Answer(
@@ -62,9 +66,45 @@ internal class ShowSearch(
         folder: ShowFolder,
         rootJobId: JobId,
         episodes: suspend () -> List<QueriedEpisode>,
+    ): WorkerOutcome<List<ProviderMatch>> =
+        find(Key(folder, rootJobId)) {
+            ProviderQuery(
+                mediaKind = MediaKind.TV,
+                text = folder.name,
+                year = folder.year,
+                firstResultOnly = true,
+                episodes = episodes(),
+            )
+        }
+
+    /**
+     * Another show that has the [episodes] of a season, which the one with the id [relatedTo] and the [title] doesn't have.
+     *
+     * @param folder of the season.
+     */
+    suspend fun findRelated(
+        title: String,
+        relatedTo: RemoteId,
+        folder: Path,
+        season: Int?,
+        rootJobId: JobId,
+        episodes: List<QueriedEpisode>,
+    ): WorkerOutcome<List<ProviderMatch>> =
+        find(Key(ShowFolder(folder, title, year = null), rootJobId, relatedTo, season)) {
+            ProviderQuery(
+                mediaKind = MediaKind.TV,
+                text = title,
+                firstResultOnly = true,
+                episodes = episodes,
+                relatedTo = relatedTo,
+            )
+        }
+
+    private suspend fun find(
+        key: Key,
+        query: suspend () -> ProviderQuery,
     ): WorkerOutcome<List<ProviderMatch>> {
         val search = lock.withLock {
-            val key = Key(folder, rootJobId)
             val known = searches.remove(key) ?: Search()
             searches[key] = known
             if (searches.size > MAX_SEARCHES) searches.remove(searches.keys.first())
@@ -72,14 +112,7 @@ internal class ShowSearch(
         }
         return search.lock.withLock {
             search.answer?.takeIf { it.isCurrent(System.currentTimeMillis()) }?.let { return@withLock it.outcome }
-            val query = ProviderQuery(
-                mediaKind = MediaKind.TV,
-                text = folder.name,
-                year = folder.year,
-                firstResultOnly = true,
-                episodes = episodes(),
-            )
-            core.search(query).also { search.answer = Answer(it, System.currentTimeMillis()) }
+            core.search(query()).also { search.answer = Answer(it, System.currentTimeMillis()) }
         }
     }
 

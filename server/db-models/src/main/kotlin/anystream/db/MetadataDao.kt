@@ -28,6 +28,7 @@ import anystream.db.tables.references.METADATA_FIELD_SOURCE
 import anystream.db.tables.references.METADATA_GENRE
 import anystream.db.tables.references.TAG
 import anystream.db.tables.references.USER_RATING
+import anystream.db.tables.references.WATCHED_MEDIA
 import anystream.db.util.*
 import anystream.db.util.awaitFirstOrNullInto
 import anystream.di.ServerScope
@@ -38,6 +39,7 @@ import anystream.models.LibraryFilters
 import anystream.models.LibraryId
 import anystream.models.LibraryQuery
 import anystream.models.LibrarySort
+import anystream.models.MediaKind
 import anystream.models.MediaType
 import anystream.models.Metadata
 import anystream.models.MetadataId
@@ -45,6 +47,7 @@ import anystream.models.UserId
 import anystream.models.isSameLanguage
 import anystream.models.languageName
 import anystream.models.normalizeLanguage
+import anystream.util.ObjectId
 import anystream.util.isRemoteId
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -66,9 +69,15 @@ import org.jooq.impl.DSL.lower
 import org.jooq.impl.DSL.noCondition
 import org.jooq.impl.DSL.select
 import org.jooq.impl.DSL.selectOne
+import org.jooq.impl.DSL.`val`
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Instant
+
+/** The provider of seasons and episodes that are only known from the names of files. */
+const val FILE_PROVIDER = "file"
+
+val Metadata.isFromFile: Boolean get() = providerId == FILE_PROVIDER
 
 internal val PLAYABLE_DESCRIPTORS = Descriptor.entries.filter { it.isMediaFileLink() }
 
@@ -556,6 +565,70 @@ class MetadataDao(
         db
             .delete(METADATA)
             .where(METADATA.ROOT_ID.eq(rootId))
+            .awaitFirstOrNull()
+    }
+
+    /** An episode that the provider of [show] doesn't have, with what the name of its file tells. */
+    suspend fun findOrAddEpisodeOfFile(
+        show: Metadata,
+        season: Int,
+        number: Int,
+        title: String,
+    ): Metadata {
+        val known = findAllByRootIdAndParentIndexAndType(show.id, season, MediaType.TV_EPISODE)
+        known.firstOrNull { it.isFromFile && it.index == number && it.title == title }?.let { return it }
+        val now = Clock.System.now()
+        val episode = Metadata(
+            id = MetadataId(ObjectId.next()),
+            rootId = show.id,
+            title = title,
+            createdAt = now,
+            updatedAt = now,
+            mediaKind = MediaKind.TV,
+            mediaType = MediaType.TV_EPISODE,
+            providerId = FILE_PROVIDER,
+        )
+        val seasonId = findAllByRootIdAndType(show.id, MediaType.TV_SEASON).firstOrNull { it.index == season }?.id
+            ?: insertMetadata(
+                episode.copy(
+                    id = MetadataId(ObjectId.next()),
+                    parentId = show.id,
+                    index = season,
+                    title = if (season == 0) "Specials" else "Season $season",
+                    mediaType = MediaType.TV_SEASON,
+                ),
+            )
+        return episode.copy(parentId = seasonId, parentIndex = season, index = number).also { insertMetadata(it) }
+    }
+
+    /** Marks [newId] as watched for all users who watched [oldId], whose file belongs to it now. */
+    suspend fun moveWatchedState(
+        oldId: MetadataId,
+        newId: MetadataId,
+    ) {
+        db
+            .insertInto(WATCHED_MEDIA, WATCHED_MEDIA.USER_ID, WATCHED_MEDIA.METADATA_ID, WATCHED_MEDIA.WATCHED_AT)
+            .select(
+                select(WATCHED_MEDIA.USER_ID, `val`(newId, WATCHED_MEDIA.METADATA_ID), WATCHED_MEDIA.WATCHED_AT)
+                    .from(WATCHED_MEDIA)
+                    .where(WATCHED_MEDIA.METADATA_ID.eq(oldId)),
+            ).onConflictDoNothing()
+            .awaitFirstOrNull()
+    }
+
+    /** Removes the episodes of [showId] that were only known from the names of files, and have none anymore. */
+    suspend fun deleteUnusedEpisodesOfFiles(showId: MetadataId) {
+        db
+            .deleteFrom(METADATA)
+            .where(METADATA.ROOT_ID.eq(showId), METADATA.PROVIDER_ID.eq(FILE_PROVIDER), METADATA.MEDIA_TYPE.eq(MediaType.TV_EPISODE))
+            .and(METADATA.ID.notIn(select(MEDIA_LINK.METADATA_ID).from(MEDIA_LINK).where(MEDIA_LINK.METADATA_ID.isNotNull)))
+            .and(METADATA.ID.notIn(select(MEDIA_LINK_EPISODE.METADATA_ID).from(MEDIA_LINK_EPISODE)))
+            .awaitFirstOrNull()
+        val episode = METADATA.`as`("episode")
+        db
+            .deleteFrom(METADATA)
+            .where(METADATA.ROOT_ID.eq(showId), METADATA.PROVIDER_ID.eq(FILE_PROVIDER), METADATA.MEDIA_TYPE.eq(MediaType.TV_SEASON))
+            .and(METADATA.ID.notIn(select(episode.PARENT_ID).from(episode).where(episode.ROOT_ID.eq(showId), episode.PARENT_ID.isNotNull)))
             .awaitFirstOrNull()
     }
 }

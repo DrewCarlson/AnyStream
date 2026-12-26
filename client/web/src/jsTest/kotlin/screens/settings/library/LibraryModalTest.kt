@@ -204,6 +204,7 @@ class LibraryModalTest {
             button("Add folder").click()
             waitUntil { root.all(".as-folder-row").isNotEmpty() }
             assertEquals(true, switches.last().checked)
+            server.bodies["/api/medialink/libraries/list-files"] = """{"folders":["/media/books"]}"""
             root.all("[aria-label='Open media']").single().click()
             waitUntil { !button("Add this folder").hasAttribute("disabled") }
             button("Add this folder").click()

@@ -18,8 +18,10 @@
 package anystream.metadata.core
 
 import anystream.commands.WorkerOutcome
+import anystream.db.MetadataDao
 import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
+import anystream.db.isFromFile
 import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.METADATA_FIELD_SOURCE
 import anystream.db.util.fetchCountAsync
@@ -306,6 +308,58 @@ class MetadataWriterTest :
                 .fetchAsync()
                 .await()
             titleProvenance shouldHaveSize 1
+        }
+
+        test("episodes that were only known from the names of files keep their ids when the provider gets them") {
+            val showRemote = RemoteId.parseOrThrow("wire:tv:9001")
+
+            fun show(vararg titles: String) =
+                ProviderRecord.TvShow(
+                    remoteId = showRemote,
+                    title = "Test Show",
+                    tmdbId = 9001,
+                    seasons = listOfNotNull(
+                        ProviderRecord
+                            .TvSeason(
+                                remoteId = RemoteId.parseOrThrow("wire:tv:9001-2"),
+                                showRemoteId = showRemote,
+                                seasonNumber = 2,
+                                episodes = titles.mapIndexed { index, title ->
+                                    ProviderRecord.TvEpisode(
+                                        remoteId = RemoteId.parseOrThrow("wire:tv:9001-2-${index + 1}"),
+                                        showRemoteId = showRemote,
+                                        seasonNumber = 2,
+                                        episodeNumber = index + 1,
+                                        title = title,
+                                    )
+                                },
+                            ).takeIf { titles.isNotEmpty() },
+                    ),
+                )
+
+            suspend fun write(record: ProviderRecord.TvShow) =
+                writer
+                    .write(record, wireProvider)
+                    .shouldBeInstanceOf<WorkerOutcome.Success<MetadataMutation>>()
+                    .value
+                    .shouldBeInstanceOf<MetadataMutation.TvShow>()
+            val dao = MetadataDao(db)
+            val row = dao.find(write(show()).metadataId)!!
+            val same = dao.findOrAddEpisodeOfFile(row, season = 2, number = 1, title = "The Trial, Part 1")
+            val other = dao.findOrAddEpisodeOfFile(row, season = 2, number = 2, title = "Something Else")
+            dao.findOrAddEpisodeOfFile(row, season = 2, number = 2, title = "Something Else").id shouldBe other.id
+
+            write(show("The Trial (1)", "The Verdict")).newEpisodeIds.size shouldBe 1
+
+            val adopted = dao.find(same.id)!!
+            listOf(adopted.remoteId, adopted.title, adopted.isFromFile) shouldBe listOf("wire:tv:9001-2-1", "The Trial (1)", false)
+            adopted.parentId shouldBe same.parentId
+            dao.find(same.parentId!!)!!.remoteId shouldBe "wire:tv:9001-2"
+            dao.find(other.id)!!.isFromFile shouldBe true
+
+            dao.deleteUnusedEpisodesOfFiles(row.id)
+            dao.find(other.id) shouldBe null
+            dao.find(same.id)!!.id shouldBe same.id
         }
 
         test("write dedupes pending images per (record, imageType) so providers returning many variants don't explode the queue") {

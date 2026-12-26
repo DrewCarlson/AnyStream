@@ -183,33 +183,37 @@ internal class ProviderRetries(
             .and(MEDIA_LINK_PROBLEM.RETRY_AT.le(now))
             .and(isPresent())
 
-    private fun List<Directory>.containing(filePath: String?): Directory? {
-        val path = Path.of(filePath ?: return null)
-        return firstOrNull { path.startsWith(Path.of(it.filePath)) }
-    }
-
-    private fun Directory.newJob(
-        stage: Stage,
-        kind: TargetKind,
-        targetId: String,
-        path: String,
-        payload: JobPayload?,
-        now: Long,
-    ) = NewJobRow(
-        stage = stage,
-        targetKind = kind,
-        targetId = targetId,
-        targetPath = path,
-        libraryId = libraryId,
-        directoryId = id,
-        payload = payload?.encode(),
-        nextAttemptAt = now,
-        cause = RunCause.SCHEDULE,
-    )
-
     private companion object {
         /** The rest follows in the next minutes. */
         const val MAX_FILES = 1000
         const val MAX_TITLES = 20
     }
 }
+
+internal fun List<Directory>.containing(filePath: String?): Directory? {
+    val path = Path.of(filePath ?: return null)
+    return firstOrNull { path.startsWith(Path.of(it.filePath)) }
+}
+
+/** A job of a run that belongs to this library folder. */
+internal fun Directory.newJob(
+    stage: Stage,
+    kind: TargetKind,
+    targetId: String,
+    path: String,
+    payload: JobPayload?,
+    now: Long,
+    cause: RunCause = RunCause.SCHEDULE,
+    priority: Int = DEFAULT_JOB_PRIORITY,
+) = NewJobRow(
+    stage = stage,
+    targetKind = kind,
+    targetId = targetId,
+    targetPath = path,
+    libraryId = libraryId,
+    directoryId = id,
+    payload = payload?.encode(),
+    nextAttemptAt = now,
+    priority = priority,
+    cause = cause,
+)

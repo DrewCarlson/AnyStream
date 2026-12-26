@@ -311,12 +311,12 @@ class TelevisionTest :
             ).use { screen ->
                 screen.press(Key.DirectionDown, times = 2)
                 screen.press(Key.DirectionRight, times = 6)
-                screen.focused shouldStartWith "Show 8"
+                screen.focused shouldStartWith "Show 7"
                 screen.open("movie")
                 screen.focused shouldBe "Resume"
                 screen.press(Key.DirectionDown, times = 2)
                 screen.open("home")
-                screen.focused shouldStartWith "Show 8"
+                screen.focused shouldStartWith "Show 7"
             }
         }
 

@@ -44,6 +44,8 @@ data class ProviderQuery(
     val episodeNumber: Int? = null,
     /** What the names of the files of a show tell about their episodes. Of several shows with one name, it is the one that has them. */
     val episodes: List<QueriedEpisode> = emptyList(),
+    /** Only looks for another show with a related name that has the [episodes], as later seasons can be a show of their own. */
+    val relatedTo: RemoteId? = null,
 )
 
 @Serializable

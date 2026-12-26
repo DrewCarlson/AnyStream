@@ -65,5 +65,6 @@ class EpisodeTitlesTest :
             episodeTitleKeys("The Trial Parts 1 & 2").first() shouldBe listOf("thetrial1", "thetrial2")
             episodeTitleKeys("The Trial + The Verdict") shouldBe listOf(listOf("thetrial", "theverdict"))
             episodeTitleKeys("The Trial") shouldBe emptyList()
+            episodeTitleKeys("Lost & Found (1) / Lost & Found (2)").first() shouldBe listOf("lostfound1", "lostfound2")
         }
     })

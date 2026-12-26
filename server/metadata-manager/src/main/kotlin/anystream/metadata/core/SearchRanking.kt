@@ -30,6 +30,8 @@ private const val UNRELATED = 10
 /** How many results are loaded to look at their other titles. */
 private const val MAX_LOADED = 3
 
+private const val MIN_SERIES_WORDS = 3
+
 private val COMBINING_MARKS = Regex("\\p{M}+")
 
 /** The result that fits [title] and [year] best, preferring the order of the provider. */
@@ -139,6 +141,15 @@ internal fun hasSimilarWords(
     title: String,
     other: String,
 ): Boolean = titleDistance(title, other) < UNRELATED
+
+/** Whether both could be parts of the same series, like "Ghost in the Shell: Arise" and "Ghost in the Shell: SAC_2045". */
+internal fun isRelatedName(
+    title: String,
+    other: String,
+): Boolean {
+    val names = listOf(title, other).map { it.substringBefore(':') }
+    return hasSimilarWords(title, other) || (names.all { it.toWords().size >= MIN_SERIES_WORDS } && hasSameWords(names[0], names[1]))
+}
 
 private fun titleDistance(
     expected: String,

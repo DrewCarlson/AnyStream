@@ -26,6 +26,9 @@ import kotlinx.serialization.json.Json
 import org.jooq.DSLContext
 import kotlin.time.Duration
 
+/** Which rules files were matched with. It is kept by the server and no setting to change. */
+const val MATCHING_VERSION_SETTING = "libraries.matching_version"
+
 /** Reads the values that administrators can change, the default is used for missing and invalid ones. */
 @SingleIn(ServerScope::class)
 @Inject
@@ -57,6 +60,25 @@ class SettingsDao(
     ): Duration {
         val value = read(key)?.trim()?.trim('"') ?: return default
         return if (value == "0") Duration.ZERO else Duration.parseOrNull(value) ?: default
+    }
+
+    suspend fun saveMatchingVersion(version: Int) {
+        db
+            .insertInto(SETTING)
+            .set(SETTING.KEY, MATCHING_VERSION_SETTING)
+            .set(SETTING.VALUE, version.toString())
+            .set(SETTING.TYPE, "int")
+            .set(SETTING.TIER, "advanced")
+            .set(SETTING.CATEGORY, "libraries")
+            .set(SETTING.TITLE, "Matching version")
+            .set(SETTING.DESCRIPTION, "The rules that files were matched with.")
+            .set(SETTING.DEFAULT_VALUE, "0")
+            .set(SETTING.UPDATED_AT, System.currentTimeMillis())
+            .onConflict(SETTING.KEY)
+            .doUpdate()
+            .set(SETTING.VALUE, version.toString())
+            .set(SETTING.UPDATED_AT, System.currentTimeMillis())
+            .awaitFirstOrNull()
     }
 
     private suspend inline fun <reified T> find(key: String): T? =

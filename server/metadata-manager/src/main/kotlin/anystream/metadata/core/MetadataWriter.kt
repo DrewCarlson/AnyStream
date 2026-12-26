@@ -18,6 +18,7 @@
 package anystream.metadata.core
 
 import anystream.commands.WorkerOutcome
+import anystream.db.FILE_PROVIDER
 import anystream.db.findMinimumAge
 import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.METADATA_FIELD_SOURCE
@@ -30,6 +31,7 @@ import anystream.metadata.nfo.withNfo
 import anystream.models.MediaKind
 import anystream.models.MediaType
 import anystream.models.MetadataId
+import anystream.models.RemoteId
 import anystream.models.api.MediaField
 import anystream.util.ObjectId
 import dev.zacsweers.metro.Inject
@@ -288,6 +290,7 @@ class MetadataWriter(
         val newEpisodeIds = mutableListOf<MetadataId>()
         val pending = mutableListOf<PendingImageDownload>()
         val seasonRemote = provided.remoteId.canonical
+        adoptEpisodesOfFiles(provided, showId)
         val provisionalSeasonId = resolveOrAllocateId(seasonRemote)
         val seasonExisting = currentRevisionByRemoteId(seasonRemote)
         val seasonRevision = (seasonExisting ?: 0) + 1
@@ -348,6 +351,51 @@ class MetadataWriter(
             }
         }
         return WrittenSeason(seasonId, episodeIds, newEpisodeIds, pending)
+    }
+
+    /**
+     * Seasons and episodes that were only known from the names of files get the ids of the provider, so that the files and
+     * what was watched stay with them.
+     */
+    private suspend fun adoptEpisodesOfFiles(
+        season: ProviderRecord.TvSeason,
+        showId: MetadataId,
+    ) {
+        val number = season.seasonNumber
+        val local = db
+            .select(METADATA.ID, METADATA.MEDIA_TYPE, METADATA.INDEX, METADATA.TITLE)
+            .from(METADATA)
+            .where(METADATA.ROOT_ID.eq(showId), METADATA.PROVIDER_ID.eq(FILE_PROVIDER), METADATA.REMOTE_ID.isNull)
+            .and(
+                METADATA.PARENT_INDEX
+                    .eq(number)
+                    .or(METADATA.MEDIA_TYPE.eq(MediaType.TV_SEASON).and(METADATA.INDEX.eq(number))),
+            ).fetchAsync()
+            .await()
+
+        suspend fun adopt(
+            id: MetadataId?,
+            remoteId: RemoteId,
+        ) {
+            if (id == null || currentRevisionByRemoteId(remoteId.canonical) != null) return
+            db
+                .update(METADATA)
+                .set(METADATA.REMOTE_ID, remoteId.canonical)
+                .where(METADATA.ID.eq(id))
+                .executeAsync()
+                .await()
+        }
+        for ((id, type, index, title) in local) {
+            if (type == MediaType.TV_SEASON) {
+                adopt(id, season.remoteId)
+                continue
+            }
+            val key = episodeTitleKey(title)
+            season.episodes
+                .firstOrNull { it.episodeNumber == index }
+                ?.takeIf { key == null || (episodeTitleKey(it.title) ?: key) == key }
+                ?.let { adopt(id, it.remoteId) }
+        }
     }
 
     // ---- helpers ------------------------------------------------------------

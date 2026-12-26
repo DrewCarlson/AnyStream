@@ -35,7 +35,8 @@ import anystream.metadata.core.fetchImage
 import anystream.metadata.core.findBestMatch
 import anystream.metadata.core.findByOtherTitle
 import anystream.metadata.core.hasSameWords
-import anystream.metadata.core.hasSimilarWords
+import anystream.metadata.core.isRelatedName
+import anystream.metadata.core.toWords
 import anystream.metadata.core.withSuperscript
 import anystream.metadata.providers.wire.WireMappers.otherTitles
 import anystream.metadata.providers.wire.WireMappers.toRecord
@@ -192,6 +193,10 @@ class WireMetadataProvider(
                     listOfNotNull(findTvShow(query.externalIds, query))
                 }
 
+                query.text != null && query.relatedTo != null -> {
+                    listOfNotNull(findRelatedShow(query.text, query.relatedTo, query.episodes)).also { isConfirmed = it.isNotEmpty() }
+                }
+
                 query.text != null -> {
                     val results = wireApi.searchTv(query.text).tvShows
                     if (query.firstResultOnly) {
@@ -239,10 +244,7 @@ class WireMetadataProvider(
         val fit = WireEpisodes(likeliest)
         if (query.episodes.isEmpty() || !fit.contradicts(query.episodes)) return likeliest
         val name = query.text ?: likeliest.title
-        val others = filter { it.tmdbId != likeliest.tmdbId && hasSimilarWords(name, it.title) }
-            .sortedBy { !hasSameWords(name, it.title) }
-            .take(MAX_OTHER_SHOWS)
-            .mapNotNull { safeGetTvShow(it.tmdbId) }
+        val others = othersThan(likeliest.tmdbId, name).mapNotNull { safeGetTvShow(it.tmdbId) }
         val titled = fit.countTitles(query.episodes)
         val best = others.maxByOrNull { WireEpisodes(it).countTitles(query.episodes) }
         if (best != null && WireEpisodes(best).run { confirm(query.episodes) && countTitles(query.episodes) > titled * 2 }) return best
@@ -254,9 +256,28 @@ class WireMetadataProvider(
             ?: likeliest
     }
 
+    private fun List<WireTvShowSearchResult>.othersThan(
+        tmdbId: Int,
+        name: String,
+    ): List<WireTvShowSearchResult> =
+        filter { it.tmdbId != tmdbId && isRelatedName(name, it.title) }
+            .sortedWith(compareBy({ !hasSameWords(name, it.title) }, { !it.title.startsWith(name, ignoreCase = true) }))
+            .take(MAX_OTHER_SHOWS)
+
+    private suspend fun findRelatedShow(
+        name: String,
+        relatedTo: RemoteId,
+        episodes: List<QueriedEpisode>,
+    ): WireTvShow? {
+        val tmdbId = relatedTo.id.toIntOrNull()?.takeIf { relatedTo.provider == WireMappers.PROVIDER } ?: return null
+        return wireApi.searchTv(name).tvShows.othersThan(tmdbId, name).firstNotNullOfOrNull { result ->
+            safeGetTvShow(result.tmdbId)?.takeIf { WireEpisodes(it).isRelated(name, episodes) }
+        }
+    }
+
     /** Compares the episodes of a show with those in the names of files. */
     private class WireEpisodes(
-        show: WireTvShow,
+        private val show: WireTvShow,
     ) {
         private val seasons = show.seasons
             .filter { it.episodes.isNotEmpty() }
@@ -278,6 +299,28 @@ class WireMetadataProvider(
         fun confirm(episodes: List<QueriedEpisode>): Boolean {
             val count = countTitles(episodes)
             return count >= 2 && count * 2 >= titlesOf(episodes).size
+        }
+
+        /** The name of another show says little, so its titles have to be the same. A single one has to be an unusual one. */
+        fun isRelated(
+            name: String,
+            episodes: List<QueriedEpisode>,
+        ): Boolean {
+            val named = titlesOf(episodes)
+            val count = countTitles(episodes)
+            if (count >= MIN_TITLES) return count * 2 >= named.size
+            val isUnusual = count > 0 && count == named.size && named.any { it.length >= UNUSUAL_LENGTH }
+            return (isUnusual && show.title.startsWith(name, ignoreCase = true)) || hasNumberedWords(episodes)
+        }
+
+        /** Whether the titles have the same words at the same numbers, for shows that call their episodes after the guests. */
+        private fun hasNumberedWords(episodes: List<QueriedEpisode>): Boolean {
+            val titled = episodes.filter { episodeTitleKey(it.title) != null }.distinct()
+            val words = show.seasons.flatMap { it.episodes }.associate { (it.seasonNumber to it.episodeNumber) to it.title.toWords() }
+            val count = titled.count { episode ->
+                words[episode.seasonNumber to episode.episodeNumber]?.containsAll(episode.title.orEmpty().toWords()) == true
+            }
+            return count >= MIN_NUMBERED && count * 5 >= titled.size * 4
         }
 
         fun contradicts(episodes: List<QueriedEpisode>): Boolean {
@@ -391,9 +434,13 @@ class WireMetadataProvider(
     private companion object {
         /** How many search results are loaded to compare their ids. */
         const val MAX_CANDIDATES = 5
-        const val MAX_OTHER_SHOWS = 3
+        const val MAX_OTHER_SHOWS = 4
         const val MAX_SEASON = 1000
         const val MIN_TITLES = 3
+        const val MIN_NUMBERED = 5
+
+        /** Shorter titles are more often used by several shows. */
+        const val UNUSUAL_LENGTH = 12
         val json = Json {
             ignoreUnknownKeys = true
             coerceInputValues = true

@@ -245,6 +245,68 @@ class WireMetadataProviderTest :
             requested shouldBe listOf("/search", "/tv/71365")
         }
 
+        test("a related show needs the titles of the files") {
+            val unlimited = listOf("Initiation", "Kid Stuff", "Hawk and Dove", "Fearful Symmetry")
+            val guests = List(6) { "Guest ${'A' + it}, Wayne Brady, Colin Mochrie" }
+            val shows = mapOf(
+                68837 to show(68837, "Justice League Action", 2016, mapOf(1 to listOf("Shazam Slam", "Classic Rock"))),
+                1618 to show(1618, "Justice League", 2001, mapOf(1 to listOf("Secret Origins (1)", "Kid Stuff"))),
+                84200 to show(84200, "Justice League Unlimited", 2004, mapOf(1 to unlimited)),
+                64978 to show(64978, "Whose Line Is It Anyway?", 2013, mapOf(1 to listOf("Lauren Cohan"))),
+                61018 to show(61018, "Whose Line Is It Anyway?", 1998, mapOf(1 to guests)),
+            )
+
+            suspend fun find(
+                name: String,
+                relatedTo: Int,
+                vararg titles: String,
+            ): Int? {
+                val client = HttpClient(
+                    MockEngine { request ->
+                        val path = request.url.encodedPath
+                        val body = if (path == "/search") {
+                            val word = name.substringBefore(' ')
+                            val names = mapOf(
+                                68837 to "Justice League Action",
+                                1618 to "Justice League",
+                                84200 to "Justice League Unlimited",
+                                64978 to "Whose Line Is It Anyway?",
+                                61018 to "Whose Line Is It Anyway?",
+                            ).filterValues { it.startsWith(word) }
+                            val found = names.map { (id, title) -> """{"tmdbId":$id,"title":"$title","year":2000}""" }
+                            """{"query":"","tvShows":[${found.joinToString()}]}"""
+                        } else {
+                            shows.getValue(path.substringAfterLast('/').toInt())
+                        }
+                        respond(body, HttpStatusCode.OK, headersOf(HttpHeaders.ContentType, "application/json"))
+                    },
+                ) { defaultRequest { url("http://wire.test/") } }
+                val query = ProviderQuery(
+                    mediaKind = MediaKind.TV,
+                    text = name,
+                    firstResultOnly = true,
+                    episodes = titles.mapIndexed { index, title -> QueriedEpisode(1, index + 1, title) },
+                    relatedTo = RemoteId.parseOrThrow("wire:tv:$relatedTo"),
+                )
+                return WireMetadataProvider(WireApiClient(client), imageHttp)
+                    .search(query)
+                    .shouldBeInstanceOf<WorkerOutcome.Success<List<ProviderMatch>>>()
+                    .value
+                    .onEach { it.isConfirmed shouldBe true }
+                    .singleOrNull()
+                    ?.remoteId
+                    ?.id
+                    ?.toInt()
+            }
+            find("Justice League", 1618, "Initiation", "Hawk and Dove", "Kid Stuff", "Unknown") shouldBe 84200
+            find("Justice League", 1618, "Fearful Symmetry") shouldBe 84200
+            find("Justice League", 1618, "Kid Stuff") shouldBe null
+            find("Justice League", 1618, "Initiation", "Other", "Another", "More", "Kid Stuff") shouldBe null
+            val names = Array(6) { "Guest ${'A' + it}" }
+            find("Whose Line Is It Anyway?", 64978, *names) shouldBe 61018
+            find("Whose Line Is It Anyway?", 64978, *names.reversedArray()) shouldBe null
+        }
+
         test("the current record of a show is requested, or the usual one when that fails") {
             val requested = mutableListOf<String>()
 

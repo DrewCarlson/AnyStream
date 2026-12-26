@@ -576,6 +576,16 @@ class MediaLinkDao(
             ).awaitFirstOrNull()
     }
 
+    /** Files with episodes of the show [showId] that were only known from their names, see [FILE_PROVIDER]. */
+    suspend fun findFilesWithOwnEpisode(showId: MetadataId): List<MediaLink> =
+        db
+            .select(MEDIA_LINK)
+            .from(MEDIA_LINK)
+            .join(METADATA)
+            .on(METADATA.ID.eq(MEDIA_LINK.METADATA_ID))
+            .where(METADATA.ROOT_ID.eq(showId), METADATA.PROVIDER_ID.eq(FILE_PROVIDER), isPresent())
+            .awaitInto()
+
     /**
      * The files at or below [basePath] whose new name wasn't looked up, although nothing works on that. Those with an
      * episode that their new show doesn't have are left out, only new metadata can help them.

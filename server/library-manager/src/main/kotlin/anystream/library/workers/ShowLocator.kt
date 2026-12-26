@@ -206,7 +206,8 @@ internal class ShowLocator(
             }
     }
 
-    private suspend fun rootOf(directory: Directory): Directory? {
+    /** The library folder that contains [directory]. */
+    suspend fun rootOf(directory: Directory): Directory? {
         val parentId = directory.parentId ?: return directory
         return libraryDao.fetchDirectory(parentId)?.let { rootOf(it) }
     }
@@ -375,6 +376,15 @@ internal fun List<ReleaseName>.fitOf(match: ProviderMatch): TitleFit {
     // There can be one of each country.
     val isOfOtherCountry = named.isNotEmpty() && named.all { name -> titles.none { name.title.comparableTitle() == it.comparableTitle() } }
     return if (isOfOtherCountry) TitleFit.UNCERTAIN else fit
+}
+
+/** Whether [match] is neither called like the file nor from a similar time. */
+internal fun List<ReleaseName>.areUnrelated(match: ProviderMatch): Boolean {
+    val titles = listOf(match.title) + match.otherTitles
+    return all { name ->
+        val year = match.year
+        name.year != null && (year == null || abs(name.year - year) > MAX_YEAR_DISTANCE) && titles.none { hasSameName(name.title, it) }
+    }
 }
 
 private val COUNTRY = Regex("""(?<=\S)\s+(?:\((?i:US|UK|AU|CA|NZ|IE|JP|KR)\)|US|UK)$""")

@@ -19,7 +19,9 @@ package anystream.library.workers
 
 import anystream.commands.JobId
 import anystream.db.LibraryDao
+import anystream.db.MediaLinkDao
 import anystream.db.MetadataDao
+import anystream.db.isFromFile
 import anystream.media.file.ParsedFileNameResult.Tv.EpisodeFile
 import anystream.media.file.titleFile
 import anystream.models.MediaLink
@@ -27,18 +29,24 @@ import anystream.models.MediaLinkId
 import anystream.models.MediaType
 import anystream.models.Metadata
 import anystream.models.MetadataId
+import anystream.models.ProblemCode
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.nio.file.FileSystem
+import java.nio.file.Path
 import kotlin.time.Duration.Companion.seconds
 
 /**
  * @property episodes Null when neither titles nor numbers tell the episode.
- * @property toCorrect Other files whose titles belong to another episode than the one they have. Only returned once.
+ * @property isForeign Whether the season of the file can be another show.
+ * @property toCorrect Other files whose titles belong to another episode than the one they have, and those whose uncertain match
+ * is certain by now. Only returned once.
  */
 internal class OrderedEpisodes(
     val episodes: FoundEpisodes?,
     val isShowConfirmed: Boolean,
+    val isForeign: Boolean,
+    val isShowContradicted: Boolean,
     val toCorrect: List<Pair<MediaLink, EpisodeFile>>,
 )
 
@@ -46,6 +54,7 @@ internal class OrderedEpisodes(
 internal class EpisodeOrders(
     private val libraryDao: LibraryDao,
     private val metadataDao: MetadataDao,
+    private val mediaLinkDao: MediaLinkDao,
     private val showLocator: ShowLocator,
     private val fs: FileSystem,
 ) {
@@ -82,7 +91,13 @@ internal class EpisodeOrders(
             if (name.episode != episode) return@useEntry null
             val toCorrect = entry.toCorrect.filter { (other, _) -> other.id != link.id }
             entry.toCorrect = emptyList()
-            OrderedEpisodes(entry.order[name], entry.order.isShowConfirmed, toCorrect)
+            OrderedEpisodes(
+                episodes = entry.order[name],
+                isShowConfirmed = entry.order.isConfirmed(name),
+                isForeign = entry.order.isForeign(name),
+                isShowContradicted = entry.order.isShowContradicted,
+                toCorrect = toCorrect,
+            )
         }
 
     /** Whether the names of [link] and the files around it speak for another show than [showId]. */
@@ -110,7 +125,7 @@ internal class EpisodeOrders(
                     it.files[link.id]?.path == link.filePath && (refresh == null || refresh in it.refreshes)
             }
             val entry = current
-                ?: load(show, showLocator.findEpisodeNames(directory, file), known?.refreshes.orEmpty() + setOfNotNull(refresh))
+                ?: load(show, folder, showLocator.findEpisodeNames(directory, file), known?.refreshes.orEmpty() + setOfNotNull(refresh))
             entries[key] = entry
             if (entries.size > MAX_ENTRIES) entries.remove(entries.keys.first())
             entry.files[link.id]?.takeIf { it.path == link.filePath }?.let { use(entry, it) }
@@ -119,17 +134,22 @@ internal class EpisodeOrders(
 
     private suspend fun load(
         show: Metadata,
+        folder: Path,
         files: List<Pair<MediaLink, NamedEpisode>>,
         refreshes: Set<JobId>,
     ): Entry {
         val createdAt = System.currentTimeMillis()
-        val episodes = metadataDao.findAllByRootIdAndType(show.id, MediaType.TV_EPISODE)
+        val (ofFiles, episodes) = metadataDao.findAllByRootIdAndType(show.id, MediaType.TV_EPISODE).partition { it.isFromFile }
+        val ofFileIds = ofFiles.map { it.id }.toSet()
+        val uncertain = mediaLinkDao.findIdsWithProblem(folder.toString(), ProblemCode.UNCERTAIN_MATCH)
         val titles = listOf(show, metadataDao.findAsProvided(show)).mapNotNull { it.title }.distinct()
         val order = EpisodeOrder(files.map { (_, name) -> name }, episodes, titles)
         val toCorrect = files.filter { (link, name) ->
             val found = order[name]
             val canChange = link.metadataId != null && link.rootMetadataId == show.id && link.chosenAt == null && link.renamedAt == null
-            canChange && found != null && found.isByTitle && found.isCertain && found.episodes.first().id != link.metadataId
+            if (!canChange || found == null || !found.isCertain) return@filter false
+            val isOther = found.episodes.first().id != link.metadataId
+            (isOther && (found.isByTitle || link.metadataId in ofFileIds)) || (link.id in uncertain && order.isConfirmed(name))
         }
         return Entry(
             order = order,

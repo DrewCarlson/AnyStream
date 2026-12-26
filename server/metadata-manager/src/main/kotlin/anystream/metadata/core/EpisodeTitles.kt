@@ -55,6 +55,7 @@ private val GENERIC = Regex(
     RegexOption.IGNORE_CASE,
 )
 private val AND = Regex("""\band\b""", RegexOption.IGNORE_CASE)
+private val SLASH = Regex("""\s*[+/;]\s*""")
 private val TITLE_SEPARATOR = Regex("""\s*(?:\+|/|;|&|,|\band\b| - )\s*""", RegexOption.IGNORE_CASE)
 
 /**
@@ -87,13 +88,16 @@ fun episodeTitleKeys(title: String?): List<List<String>> {
         val name = text.replaceRange(match.range, " ").lettersAndDigits()
         (first..last).map { "$name$it" }.takeIf { name.isNotEmpty() && it.size > 1 }
     }
-    val titles = TITLE_SEPARATOR
-        .split(text)
-        .filter(String::isNotEmpty)
-        .map { episodeTitleKey(it) }
-        .takeIf { it.size > 1 && null !in it }
-        ?.filterNotNull()
-    return listOfNotNull(parts, titles)
+    // "Lost & Found (1) / Lost & Found (2)" are only two titles.
+    val titles = listOf(SLASH, TITLE_SEPARATOR).mapNotNull { separator ->
+        separator
+            .split(text)
+            .filter(String::isNotEmpty)
+            .map { episodeTitleKey(it) }
+            .takeIf { it.size > 1 && null !in it }
+            ?.filterNotNull()
+    }
+    return (listOfNotNull(parts) + titles).distinct()
 }
 
 private fun String.toNumber(): Int = NUMBER_WORDS[lowercase()] ?: toInt()

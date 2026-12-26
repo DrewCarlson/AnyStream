@@ -138,8 +138,9 @@ class MetadataRefresher(
                     JobScope(job.row.libraryId, job.row.directoryId),
                     job.row.trigger,
                 )
-                if (mutation is MetadataMutation.TvShow && !mutation.inserted && mutation.newEpisodeIds.isNotEmpty()) {
-                    retryMissingEpisodes(mutation.metadataId, job)
+                if (mutation is MetadataMutation.TvShow && !mutation.inserted) {
+                    if (mutation.newEpisodeIds.isNotEmpty()) retryMissingEpisodes(mutation.metadataId, job)
+                    metadataDao.deleteUnusedEpisodesOfFiles(mutation.metadataId)
                 }
                 publishRefresh(metadataId)
                 nfoExporter.write(mutation.metadataId)
@@ -172,7 +173,10 @@ class MetadataRefresher(
         showId: MetadataId,
         job: ClaimedJob,
     ) {
-        for (link in mediaLinkDao.findFilesMissingEpisode(showId)) {
+        val missing = mediaLinkDao.findFilesMissingEpisode(showId).associateWith { null }
+        // They have the title in their name until now.
+        val named = mediaLinkDao.findFilesWithOwnEpisode(showId).associateWith { JobPayload.Recheck.encode() }
+        for ((link, payload) in missing + named) {
             queue.submit(
                 NewJobRow(
                     stage = Stage.IDENTIFY,
@@ -182,6 +186,7 @@ class MetadataRefresher(
                     libraryId = job.row.libraryId,
                     directoryId = link.directoryId,
                     trigger = job.row.trigger,
+                    payload = payload,
                     rootJobId = job.rootJobIdForChildren,
                     nextAttemptAt = System.currentTimeMillis(),
                 ),

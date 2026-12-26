@@ -26,6 +26,7 @@ import anystream.models.MetadataId
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import kotlin.time.Clock
+import kotlin.time.Instant
 
 class EpisodeOrderTest :
     FunSpec({
@@ -198,6 +199,35 @@ class EpisodeOrderTest :
             val episodes = show(1 to listOf("A1", "A2")) +
                 show(2 to listOf(null, null, null)).map { it.copy(index = it.index!! + 2) }
             episodes.solve("S02E01", "S02E02") shouldBe "2x03? 2x04?"
+        }
+
+        test("a season with nothing in common can be another show") {
+            val titles = List(6) { "Known Title ${'A' + it}" }
+            val known = titles.mapIndexed { index, title -> "S01E0${index + 1} - $title" }
+            val others = listOf("Initiation", "Ultimatum", "Kid Stuff", "Dark Heart", "Clash", "Flashpoint")
+                .mapIndexed { index, title -> "S03E0${index + 1} - $title" }
+            val files = (known + others).map(::file)
+            val order = EpisodeOrder(files, show(1 to titles, 3 to List(6) { "Different ${'A' + it}" }))
+            files.map(order::isForeign) shouldBe List(6) { false } + List(6) { true }
+            files.map(order::isConfirmed).take(6) shouldBe List(6) { true }
+        }
+
+        test("seasons that are named by their year are found by when the episodes were shown") {
+            val titles = listOf("Alaska Special", "James Bond Special (1)", "Lead Balloon", "Airplane on a Conveyor Belt")
+            val dates = listOf("2007-12-05", "2008-01-16", "2008-01-23", "2008-01-30")
+            val episodes = show(6 to titles).mapIndexed { index, episode ->
+                episode.copy(firstAvailableAt = Instant.parse("${dates[index]}T00:00:00Z"))
+            }
+            episodes.solve("S2008E01 - James Bond Special - Part 1", "S2008E02 - Lead Balloon", "S2008E03 - Airplane on a Conveyor Belt") shouldBe
+                "6x02 6x03 6x04"
+        }
+
+        test("titles that only count can't contradict the show") {
+            val names = listOf("The Beginning", "First Fight", "Under the Sea", "Hunters", "Woolies")
+                .mapIndexed { index, title -> "S01E0${index + 1} - $title" }
+                .toTypedArray()
+            show(1 to listOf("I", "II", "III", "IV", "V")).solve(*names) shouldBe "1x01 1x02 1x03 1x04 1x05"
+            show(1 to listOf("Red", "Green", "Blue", "White", "Black")).solve(*names) shouldBe "1x01? 1x02? 1x03? 1x04? 1x05?"
         }
 
         test("the titles of its episodes confirm a show") {
