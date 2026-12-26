@@ -69,7 +69,9 @@ import anystream.models.api.RemoteDevice
 import anystream.models.api.RemotePlayer
 import anystream.ui.components.SecondaryLabelColor
 import anystream.ui.components.SheetTitle
+import anystream.ui.theme.Corners
 import anystream.ui.theme.colors
+import anystream.ui.util.focusShape
 import anystream.ui.util.leavesUpAndDown
 import anystream.ui.util.takesFocus
 import anystream.util.formatted
@@ -240,6 +242,7 @@ private fun ChoiceRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .focusShape(Corners.small)
             .selectable(selected = isSelected, role = Role.RadioButton, onClick = onClick)
             .heightIn(min = 48.dp)
             .padding(horizontal = 24.dp),
@@ -278,6 +281,7 @@ internal fun RemotePlayerBar(
             Row(
                 modifier = Modifier
                     .weight(1f)
+                    .focusShape(Corners.small)
                     .clickable(onClickLabel = "Open controls", role = Role.Button, onClick = onOpen)
                     .heightIn(min = 56.dp)
                     .padding(horizontal = 16.dp),

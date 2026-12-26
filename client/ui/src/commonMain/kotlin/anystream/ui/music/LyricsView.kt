@@ -47,6 +47,8 @@ import anystream.presentation.music.INSTRUMENTAL_LINE
 import anystream.presentation.music.LyricsState
 import anystream.presentation.music.message
 import anystream.ui.components.SecondaryLabelColor
+import anystream.ui.theme.Corners
+import anystream.ui.util.focusShape
 import anystream.ui.util.scrollsWithKeys
 import kotlin.time.Duration
 
@@ -90,6 +92,7 @@ private fun LineText(
         Modifier.scrollsWithKeys().padding(vertical = 2.dp)
     } else {
         Modifier
+            .focusShape(Corners.small)
             .clickable(onClickLabel = "Play from here") { onSeek(start) }
             .semantics { selected = isCurrent }
             .heightIn(min = 48.dp)

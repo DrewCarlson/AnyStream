@@ -45,10 +45,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Home
 import androidx.compose.material.icons.outlined.Person
@@ -69,6 +72,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -98,10 +102,12 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
+import anystream.models.Library
 import anystream.models.UserPublic
 import anystream.presentation.newepisodes.toBadge
 import anystream.routing.Routes
@@ -111,6 +117,7 @@ import anystream.ui.theme.Space
 import anystream.ui.theme.colors
 import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.TV_MARGIN
+import anystream.ui.util.focusShape
 import anystream.ui.util.prefersReducedMotion
 
 private class NavigationTab(
@@ -120,12 +127,12 @@ private class NavigationTab(
     val selectedIcon: ImageVector,
 )
 
-private val TABS = listOf(
-    NavigationTab(Routes.Home, "Home", Icons.Outlined.Home, Icons.Rounded.Home),
-    NavigationTab(Routes.Libraries, "Library", Icons.Outlined.VideoLibrary, Icons.Rounded.VideoLibrary),
-    NavigationTab(Routes.Search, "Search", Icons.Outlined.Search, Icons.Rounded.Search),
-    NavigationTab(Routes.Profile, "Profile", Icons.Outlined.Person, Icons.Rounded.Person),
-)
+private val HOME = NavigationTab(Routes.Home, "Home", Icons.Outlined.Home, Icons.Rounded.Home)
+private val LIBRARY = NavigationTab(Routes.Libraries, "Library", Icons.Outlined.VideoLibrary, Icons.Rounded.VideoLibrary)
+private val SEARCH = NavigationTab(Routes.Search, "Search", Icons.Outlined.Search, Icons.Rounded.Search)
+private val PROFILE = NavigationTab(Routes.Profile, "Profile", Icons.Outlined.Person, Icons.Rounded.Person)
+
+private val TABS = listOf(HOME, LIBRARY, SEARCH, PROFILE)
 
 private val selectedColor = colors.primary
 
@@ -141,6 +148,7 @@ private const val MAX_LABEL_SCALE = 1.3f
 
 private val SIDE_TAB_SIZE = 48.dp
 private val OPEN_SIDE_TAB_WIDTH = 208.dp
+private val MAX_SIDE_LABEL_WIDTH = OPEN_SIDE_TAB_WIDTH - SIDE_TAB_SIZE - Space.m
 
 /** How far the shade reaches over the screen while the labels are shown. */
 private val SHADE_WIDTH = 480.dp
@@ -195,7 +203,7 @@ private fun BottomTab(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically),
         modifier = modifier
-            .clip(Corners.medium)
+            .focusShape(Corners.medium)
             .selectable(
                 selected = isSelected,
                 interactionSource = interactions,
@@ -224,6 +232,8 @@ private fun BottomTab(
 /**
  * The tabs of wide windows, where a bar at the bottom would take too much of the height. Only icons, whose labels appear on top of
  * the screen while the focus of a remote control or the pointer is here.
+ *
+ * @param libraries have their own places on TVs, where the way through the page of all libraries is long.
  */
 @Composable
 internal fun SideNavigation(
@@ -232,6 +242,7 @@ internal fun SideNavigation(
     modifier: Modifier = Modifier,
     newEpisodesCount: Int? = null,
     user: UserPublic? = null,
+    libraries: List<Library> = emptyList(),
 ) {
     val keyFocus = LocalKeyFocus.current
     val focusManager = LocalFocusManager.current
@@ -257,8 +268,32 @@ internal fun SideNavigation(
             }
         }
     }
+    val libraryTabs = remember(libraries, isTelevision) {
+        if (!isTelevision) return@remember emptyList<NavigationTab>()
+        libraries.map { NavigationTab(Routes.Library(it.id), it.name, it.mediaKind.icon, it.mediaKind.icon) }
+    }
+    // A library that is gone or not known yet has no place.
+    val hasPlace = selectedTab !is Routes.Library || libraryTabs.any { it.route == selectedTab }
+    val selectedRoute = if (hasPlace) selectedTab else Routes.Libraries
+
+    @Composable
+    fun Tab(tab: NavigationTab) =
+        SideTab(
+            tab = tab,
+            isSelected = tab.route == selectedRoute,
+            isOpen = isOpen,
+            openness = { openness.value },
+            badge = badgeOf(tab.route, newEpisodesCount),
+            user = user,
+            onClick = {
+                onTabClick(tab.route)
+                // The page of the tab takes the focus then, which also closes the labels.
+                if (keyFocus.isShown) focusManager.clearFocus()
+            },
+            focusRequester = selected.takeIf { tab.route == selectedRoute },
+        )
     // Back can select another tab.
-    LaunchedEffect(selectedTab) { if (keyFocus.isNavigationFocused) selected.requestFocus() }
+    LaunchedEffect(selectedRoute) { if (keyFocus.isNavigationFocused) selected.requestFocus() }
     val shade = remember { listOf(colors.background, colors.background.copy(alpha = 0.92f), Color.Transparent) }
     Box(
         modifier = modifier
@@ -309,23 +344,20 @@ internal fun SideNavigation(
                 }.focusGroup()
                 .selectableGroup(),
         ) {
-            TABS.forEach { tab ->
-                if (tab.route == Routes.Profile) Spacer(Modifier.weight(1f))
-                SideTab(
-                    tab = tab,
-                    isSelected = tab.route == selectedTab,
-                    isOpen = isOpen,
-                    openness = { openness.value },
-                    badge = badgeOf(tab.route, newEpisodesCount),
-                    user = user,
-                    onClick = {
-                        onTabClick(tab.route)
-                        // The page of the tab takes the focus then, which also closes the labels.
-                        if (keyFocus.isShown) focusManager.clearFocus()
-                    },
-                    focusRequester = selected.takeIf { tab.route == selectedTab },
-                )
+            if (isTelevision) {
+                Tab(HOME)
+                Tab(SEARCH)
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), Arrangement.spacedBy(Space.xxs)) {
+                    libraryTabs.forEach { tab -> key(tab.route) { Tab(tab) } }
+                }
+                Tab(LIBRARY)
+            } else {
+                Tab(HOME)
+                Tab(LIBRARY)
+                Tab(SEARCH)
+                Spacer(Modifier.weight(1f))
             }
+            Tab(PROFILE)
         }
     }
 }
@@ -388,7 +420,8 @@ private fun SideTab(
                 style = MaterialTheme.typography.titleLarge,
                 color = textColor,
                 maxLines = 1,
-                modifier = Modifier.padding(start = Space.xxs).graphicsLayer {
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(start = Space.xxs).widthIn(max = MAX_SIDE_LABEL_WIDTH).graphicsLayer {
                     alpha = openness()
                     translationX = (openness() - 1f) * Space.xs.toPx()
                 },

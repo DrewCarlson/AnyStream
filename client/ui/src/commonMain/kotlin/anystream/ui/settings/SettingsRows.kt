@@ -74,6 +74,7 @@ import anystream.ui.theme.Motion
 import anystream.ui.theme.Space
 import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.arrowKeys
+import anystream.ui.util.focusShape
 import anystream.ui.util.keepsFocus
 import anystream.ui.util.prefersReducedMotion
 import anystream.ui.util.takesFocus
@@ -151,7 +152,7 @@ internal fun NavigationRow(
         description = description,
         isEnabled = true,
         icon = icon,
-        modifier = modifier.keepsFocus(isFirst).clickable(role = Role.Button, onClick = onClick),
+        modifier = modifier.keepsFocus(isFirst).focusShape(Corners.medium).clickable(role = Role.Button, onClick = onClick),
     ) {
         value?.let { RowValue(it) }
         badge?.let { Badge(containerColor = MaterialTheme.colorScheme.primary, contentColor = Color.White) { Text(it) } }
@@ -176,7 +177,7 @@ internal fun ActionRow(
         description = null,
         isEnabled = true,
         icon = icon,
-        modifier = modifier.keepsFocus().clickable(role = Role.Button, onClick = onClick),
+        modifier = modifier.keepsFocus().focusShape(Corners.medium).clickable(role = Role.Button, onClick = onClick),
     ) {}
 }
 
@@ -196,6 +197,7 @@ internal fun ExpandableRow(
         isEnabled = true,
         modifier = modifier
             .keepsFocus(isFirst)
+            .focusShape(Corners.medium)
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { stateDescription = if (isExpanded) "Expanded" else "Collapsed" },
     ) {
@@ -253,6 +255,7 @@ internal fun <T> ChoiceRow(
         isEnabled = isEnabled,
         modifier = modifier
             .keepsFocus(isFirst)
+            .focusShape(Corners.medium)
             .clickable(
                 enabled = isEnabled || LocalKeyFocus.current.isShown,
                 onClickLabel = "Change",
@@ -277,6 +280,7 @@ internal fun <T> ChoiceRow(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .takesFocus(value == selected)
+                                .focusShape(Corners.small)
                                 .selectable(selected = value == selected, role = Role.RadioButton) {
                                     isChoosing = false
                                     onSelect(value)
@@ -313,6 +317,7 @@ internal fun ToggleRow(
         isEnabled = isEnabled,
         modifier = modifier
             .keepsFocus(isFirst)
+            .focusShape(Corners.medium)
             .toggleable(
                 value = isChecked,
                 enabled = isEnabled || LocalKeyFocus.current.isShown,

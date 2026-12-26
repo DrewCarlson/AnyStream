@@ -36,7 +36,10 @@ internal data class OpenScreens(
     /** The screens of the selected tab, the last one is shown. */
     val stack: List<Routes> get() = stacks.getValue(tab)
 
-    val canGoBack: Boolean get() = stack.size > 1 || (tab in Routes.TABS && tab != Routes.Home)
+    val canGoBack: Boolean get() = stack.size > 1 || (Routes.isTab(tab) && tab != Routes.Home)
+
+    /** The library that is shown, or that led to what is shown. */
+    val library: Routes.Library? get() = stack.filterIsInstance<Routes.Library>().lastOrNull()?.let { Routes.Library(it.libraryId) }
 
     /** Identifies every page that is open, see [keyOf]. */
     fun keys(): Set<String> = stacks.flatMapTo(mutableSetOf<String>()) { (tab, routes) -> routes.map { keyOf(tab, it) } }
@@ -103,7 +106,7 @@ internal class ComposeRouter(
     /** Shows [stack], which begins with its tab, instead of what was open in that tab. */
     fun openTab(stack: List<Routes>) {
         val others = screens.stacks
-            .filterKeys { it in Routes.TABS }
+            .filterKeys { Routes.isTab(it) }
             // They would start again as soon as the user returns.
             .mapValues { (_, routes) -> routes.dropLastWhile { it is Routes.Player || it == Routes.PairingScanner } }
         screens = OpenScreens(stack.first(), others + (stack.first() to stack))

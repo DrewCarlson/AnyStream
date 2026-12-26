@@ -22,8 +22,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.outlined.CheckCircle
@@ -59,6 +57,7 @@ import anystream.presentation.media.PlaylistEdit
 import anystream.ui.theme.Space
 import anystream.ui.theme.colors
 import anystream.ui.util.menuKeys
+import anystream.ui.util.scrollsVertically
 import anystream.ui.util.takesFocus
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -77,7 +76,7 @@ internal fun BottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
+                .scrollsVertically()
                 .padding(bottom = 16.dp),
         ) {
             content()

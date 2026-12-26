@@ -120,7 +120,8 @@ internal fun CardRow(
         else -> null
     }
     val keyFocus = LocalKeyFocus.current
-    val isStill = prefersReducedMotion()
+    // On TVs a row already moves with the focus, and its cards would move on their own when coming back to the screen.
+    val isStill = prefersReducedMotion() || keyFocus.isTelevision
     val listState = rememberLazyListState()
     val firstId = section.items.firstOrNull()?.id
     // Saved, because a card moves to the start while it is watched in the player.

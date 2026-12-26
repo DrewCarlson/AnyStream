@@ -61,9 +61,11 @@ import anystream.ui.components.gridPadding
 import anystream.ui.media.WithLetters
 import anystream.ui.theme.Motion
 import anystream.ui.theme.Space
+import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.prefersReducedMotion
 import anystream.ui.util.screenEndMargin
 import anystream.ui.util.screenMargin
+import anystream.ui.util.scrollsToEnds
 import anystream.ui.util.windowSize
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
@@ -99,7 +101,7 @@ internal fun CoverGrid(
     LazyVerticalGrid(
         columns = GridCells.Adaptive(minCardWidth.asCardWidth()),
         state = state,
-        modifier = modifier.fillMaxSize(),
+        modifier = modifier.fillMaxSize().scrollsToEnds(state),
         verticalArrangement = Arrangement.spacedBy(size.cardSpacing + 4.dp),
         horizontalArrangement = Arrangement.spacedBy(size.cardSpacing),
         contentPadding = gridPadding(),
@@ -114,19 +116,22 @@ internal fun LoadingCovers(
     minCardWidth: Dp = windowSize.posterWidth,
 ) = Skeleton { SkeletonGrid(aspectRatio = aspectRatio, minCardWidth = minCardWidth.asCardWidth()) }
 
-/** A card appears and moves to its new place gently when the titles change. */
+/**
+ * A card appears and disappears gently when the titles change. It never flies to another place, which would be anywhere in the grid.
+ * On TVs everything stands still, the focus already moves there.
+ */
 @Composable
 context(item: LazyGridItemScope)
 internal fun Modifier.cardMotion(): Modifier {
-    if (prefersReducedMotion()) return this
-    return with(item) { animateItem(fadeInSpec = Motion.enter(), placementSpec = Motion.enter(), fadeOutSpec = Motion.exit()) }
+    if (prefersReducedMotion() || LocalKeyFocus.current.isTelevision) return this
+    return with(item) { animateItem(fadeInSpec = Motion.enter(), placementSpec = null, fadeOutSpec = Motion.exit()) }
 }
 
-/** [cardMotion] for a list. */
+/** Of a list, whose rows make room for each other. They stand still on TVs as well. */
 @Composable
 context(item: LazyItemScope)
 internal fun Modifier.rowMotion(): Modifier {
-    if (prefersReducedMotion()) return this
+    if (prefersReducedMotion() || LocalKeyFocus.current.isTelevision) return this
     return with(item) { animateItem(fadeInSpec = null, placementSpec = Motion.enter(), fadeOutSpec = Motion.exit()) }
 }
 

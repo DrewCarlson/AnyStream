@@ -44,7 +44,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
@@ -54,6 +53,7 @@ import anystream.presentation.library.Paging
 import anystream.ui.components.SecondaryLabelColor
 import anystream.ui.theme.Corners
 import anystream.ui.theme.Space
+import anystream.ui.util.focusShape
 import anystream.ui.util.navigationBarHeight
 import anystream.ui.util.screenEndMargin
 import anystream.ui.util.screenMargin
@@ -125,7 +125,7 @@ private fun Letters(
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 24.dp)
-                    .clip(Corners.full)
+                    .focusShape(Corners.full)
                     .clickable(role = Role.Button) { onSelect(offset) }
                     .semantics { contentDescription = "Jump to $letter" },
             ) {

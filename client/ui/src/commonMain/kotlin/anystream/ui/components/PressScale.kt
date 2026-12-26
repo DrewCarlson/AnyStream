@@ -23,24 +23,25 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import anystream.ui.theme.Motion
+import anystream.ui.util.focusRing
+import anystream.ui.util.focusShape
 import anystream.ui.util.prefersReducedMotion
 
 private const val PRESSED_SCALE = 0.97f
 
-/** Clips a card to its [shape], in the same layer that makes it a little smaller while it is pressed. */
+/** [focusShape] for a card, in the same layer that makes it a little smaller while it is pressed. */
 @Composable
 internal fun Modifier.pressScale(
     interactions: InteractionSource,
     shape: Shape,
 ): Modifier {
-    if (prefersReducedMotion()) return clip(shape)
+    if (prefersReducedMotion()) return focusShape(shape)
     val isPressed by interactions.collectIsPressedAsState()
     val scale = animateFloatAsState(if (isPressed) PRESSED_SCALE else 1f, Motion.enter(Motion.QUICK))
-    return graphicsLayer {
+    return focusRing(shape).graphicsLayer {
         scaleX = scale.value
         scaleY = scale.value
         this.shape = shape

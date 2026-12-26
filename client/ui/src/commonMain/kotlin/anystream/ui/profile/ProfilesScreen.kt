@@ -30,14 +30,12 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextObfuscationMode
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Edit
@@ -56,7 +54,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -87,8 +84,10 @@ import anystream.ui.util.BackHandler
 import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.arrowKeys
 import anystream.ui.util.bottomInset
+import anystream.ui.util.focusShape
 import anystream.ui.util.keepsFocus
 import anystream.ui.util.listWidth
+import anystream.ui.util.scrollsVertically
 import anystream.ui.util.takesFocus
 
 @Composable
@@ -166,7 +165,7 @@ private fun ProfileList(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .scrollsVertically()
             .listWidth()
             .padding(horizontal = Space.m, vertical = Space.l)
             .bottomInset(),
@@ -251,7 +250,8 @@ private fun AddTile(onClick: () -> Unit) {
     }
 }
 
-private fun Modifier.tileShape(): Modifier = width(112.dp).clip(Corners.medium)
+@Composable
+private fun Modifier.tileShape(): Modifier = width(112.dp).focusShape(Corners.medium)
 
 @Composable
 private fun Tile(

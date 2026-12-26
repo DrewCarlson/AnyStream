@@ -38,6 +38,7 @@ import anystream.ui.components.MediaImage
 import anystream.ui.theme.Corners
 import anystream.ui.theme.Space
 import anystream.ui.util.LocalImageProvider
+import anystream.ui.util.focusShape
 import anystream.ui.util.keepsFocus
 import anystream.ui.util.listWidth
 
@@ -56,7 +57,7 @@ internal fun ShowEpisodeRow(
             .listWidth()
             .padding(horizontal = Space.xs)
             .keepsFocus(isFirst)
-            .clip(Corners.small)
+            .focusShape(Corners.small)
             .clickable(onClickLabel = "Open details", role = Role.Button, onClick = onClick)
             .padding(Space.xs),
         horizontalArrangement = Arrangement.spacedBy(Space.s),

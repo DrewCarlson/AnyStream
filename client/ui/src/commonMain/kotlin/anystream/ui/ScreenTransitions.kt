@@ -27,8 +27,10 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.SideEffect
@@ -38,6 +40,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.SaveableStateHolder
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -53,8 +56,8 @@ private const val PLAYER_KEY = "player"
 /** How far a page moves when it opens or closes. */
 private val DISTANCE = 32.dp
 
-/** How long the next tab waits until most of the last one is gone. */
-private const val TAB_DELAY = 60
+/** How long the next screen waits until the last one is gone, so that they are never visible through each other. */
+private const val SCREEN_DELAY = Motion.QUICK
 
 /** An open screen. It stays the same one while its content changes. */
 @Immutable
@@ -106,12 +109,12 @@ internal enum class ScreenChange {
 }
 
 private fun ScreenChange.toTransform(distance: Int): ContentTransform {
-    val enter = fadeIn(Motion.enter(Motion.SCREEN))
+    fun <T> enter(duration: Int) = tween<T>(duration, delayMillis = SCREEN_DELAY, easing = Motion.Enter)
     val exit = fadeOut(Motion.exit())
 
     fun slide(direction: Int) =
         ContentTransform(
-            targetContentEnter = enter + slideInHorizontally(Motion.enter(Motion.SCREEN)) { distance * direction },
+            targetContentEnter = fadeIn(enter(Motion.SCREEN)) + slideInHorizontally(enter(Motion.SCREEN)) { distance * direction },
             initialContentExit = exit + slideOutHorizontally(Motion.exit()) { -distance * direction / 2 },
             sizeTransform = null,
         )
@@ -125,8 +128,11 @@ private fun ScreenChange.toTransform(distance: Int): ContentTransform {
         }
 
         ScreenChange.SWITCH -> {
-            val spec = tween<Float>(Motion.STANDARD, delayMillis = TAB_DELAY, easing = Motion.Enter)
-            ContentTransform(fadeIn(spec) + scaleIn(spec, initialScale = 0.985f), exit, sizeTransform = null)
+            ContentTransform(
+                targetContentEnter = fadeIn(enter(Motion.STANDARD)) + scaleIn(enter(Motion.STANDARD), initialScale = 0.985f),
+                initialContentExit = exit,
+                sizeTransform = null,
+            )
         }
 
         // Not every system can draw a video that is partly transparent, so only the other screen changes.
@@ -135,7 +141,7 @@ private fun ScreenChange.toTransform(distance: Int): ContentTransform {
         }
 
         ScreenChange.END_PLAYER -> {
-            ContentTransform(enter, ExitTransition.None, sizeTransform = null)
+            ContentTransform(fadeIn(Motion.enter(Motion.SCREEN)), ExitTransition.None, sizeTransform = null)
         }
     }
 }
@@ -174,7 +180,9 @@ internal fun <T : Any> ScreenTransitions(
         val isOpen = shown == currentScreen
         val last = remember { Last(currentPage) }
         if (isOpen) last.page = currentPage
-        Box(if (isOpen) Modifier.fillMaxSize() else Modifier.fillMaxSize().ignoresTouches()) {
+        // What is behind a page must not be visible through it. The player draws its own background.
+        val background = if (shown.isPlayer) Color.Unspecified else MaterialTheme.colorScheme.background
+        Box(Modifier.fillMaxSize().background(background).then(if (isOpen) Modifier else Modifier.ignoresTouches())) {
             // An open screen never changes between the player and others.
             if (shown.isPlayer) {
                 content(last.page, isOpen)

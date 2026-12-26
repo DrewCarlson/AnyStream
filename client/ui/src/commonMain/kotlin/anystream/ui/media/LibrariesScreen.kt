@@ -72,6 +72,7 @@ import anystream.ui.books.BookLibraryScreen
 import anystream.ui.components.MediaImage
 import anystream.ui.components.MessageBar
 import anystream.ui.components.RefreshBox
+import anystream.ui.components.RefreshButton
 import anystream.ui.components.ScreenHeader
 import anystream.ui.components.Skeleton
 import anystream.ui.components.SkeletonBox
@@ -90,6 +91,7 @@ import anystream.ui.theme.Space
 import anystream.ui.util.LocalImageProvider
 import anystream.ui.util.focusHighlight
 import anystream.ui.util.navigationBarHeight
+import anystream.ui.util.scrollsToEnds
 import anystream.ui.util.windowSize
 import kotlinx.coroutines.flow.Flow
 
@@ -199,12 +201,12 @@ private fun AllLibraries(
     val libraries = model.libraries
     val spacing = windowSize.cardSpacing
     Column(modifier.fillMaxSize()) {
-        ScreenHeader("Library", onBackClick = null)
+        ScreenHeader("Library", onBackClick = null) { RefreshButton(model.isRefreshing, model.onRefresh) }
         RefreshBox(isRefreshing = model.isRefreshing, onRefresh = model.onRefresh) {
             LazyVerticalGrid(
                 columns = GridCells.Adaptive(150.dp.withTextSize()),
                 state = state,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.fillMaxSize().scrollsToEnds(state),
                 verticalArrangement = Arrangement.spacedBy(spacing),
                 horizontalArrangement = Arrangement.spacedBy(spacing),
                 contentPadding = gridPadding(),

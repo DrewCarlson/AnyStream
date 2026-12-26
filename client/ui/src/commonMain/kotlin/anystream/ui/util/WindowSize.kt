@@ -46,8 +46,11 @@ internal enum class WindowSize(
     /** Phones, and small ones in landscape as well. */
     COMPACT(posterWidth = 120.dp, stillWidth = 220.dp, minGridPosterWidth = 96.dp, cardSpacing = 12.dp),
 
-    /** Tablets in portrait and everything that is wide but not high, like TVs and phones in landscape. */
+    /** Tablets in portrait and everything that is wide but not high, like phones in landscape. */
     MEDIUM(posterWidth = 150.dp, stillWidth = 280.dp, minGridPosterWidth = 140.dp, cardSpacing = 16.dp),
+
+    /** As wide as [MEDIUM], but seen as a whole. The focus moves from card to card, so more of them fit. Never the result of [of]. */
+    TELEVISION(posterWidth = 96.dp, stillWidth = 184.dp, minGridPosterWidth = 88.dp, cardSpacing = 12.dp),
 
     /** Unfolded phones, large tablets in portrait and small windows on a desktop. */
     EXPANDED(posterWidth = 180.dp, stillWidth = 320.dp, minGridPosterWidth = 160.dp, cardSpacing = 16.dp),
@@ -72,7 +75,7 @@ private val SIDE_TABS_WIDTH = 600.dp
 private val SHORT_HEIGHT = 600.dp
 
 internal val windowSize: WindowSize
-    @Composable get() = fromWindow(WindowSize::of)
+    @Composable get() = if (LocalKeyFocus.current.isTelevision) WindowSize.TELEVISION else fromWindow(WindowSize::of)
 
 /** Whether the tabs are at the side, because a bar at the bottom would take too much of the height. */
 internal val hasSideTabs: Boolean

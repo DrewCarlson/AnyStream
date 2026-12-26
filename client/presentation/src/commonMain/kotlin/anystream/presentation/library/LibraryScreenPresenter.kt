@@ -194,8 +194,8 @@ class LibraryScreenPresenter(
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Throwable) {
-                    if (shown == null || !isUpToDate) {
-                        content = null
+                    // What was there before stays when the screen is opened again.
+                    if (shown == null) {
                         hasFailed = true
                     } else {
                         if (shown.query != query || isRefreshing) message = "Couldn't update the library."

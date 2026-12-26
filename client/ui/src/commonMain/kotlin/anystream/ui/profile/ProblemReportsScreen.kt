@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material3.MaterialTheme
@@ -33,7 +34,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import anystream.models.MetadataId
@@ -50,9 +50,11 @@ import anystream.ui.settings.RetryMessage
 import anystream.ui.settings.SettingsMessage
 import anystream.ui.theme.Corners
 import anystream.ui.theme.Space
+import anystream.ui.util.focusShape
 import anystream.ui.util.keepsFocus
 import anystream.ui.util.listWidth
 import anystream.ui.util.navigationBarHeight
+import anystream.ui.util.scrollsToEnds
 import anystream.ui.util.scrollsWithKeys
 
 @Composable
@@ -81,8 +83,10 @@ private fun ReportList(
     reports: List<ProblemReport>,
     onMediaClick: (metadataId: MetadataId) -> Unit,
 ) {
+    val state = rememberLazyListState()
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        state = state,
+        modifier = Modifier.fillMaxSize().scrollsToEnds(state),
         contentPadding = PaddingValues(bottom = Space.l + navigationBarHeight()),
     ) {
         items(reports, key = { it.id }, contentType = { "report" }) { report ->
@@ -124,7 +128,7 @@ private fun ReportRow(
                 } else {
                     Modifier
                         .keepsFocus(isFirst)
-                        .clip(Corners.small)
+                        .focusShape(Corners.small)
                         .clickable(onClickLabel = "Open details", role = Role.Button, onClick = onClick)
                 },
             ).padding(Space.xs),

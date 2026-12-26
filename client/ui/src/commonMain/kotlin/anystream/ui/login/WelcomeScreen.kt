@@ -28,8 +28,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -45,6 +43,7 @@ import anystream.ui.generated.resources.Res
 import anystream.ui.generated.resources.logo_login
 import anystream.ui.theme.Space
 import anystream.ui.util.keepsFocus
+import anystream.ui.util.scrollsVertically
 import org.jetbrains.compose.resources.painterResource
 
 @Composable
@@ -53,7 +52,7 @@ internal fun WelcomeScreen(model: WelcomeScreenModel) {
         modifier = Modifier
             .fillMaxSize()
             .windowInsetsPadding(WindowInsets.safeDrawing)
-            .verticalScroll(rememberScrollState())
+            .scrollsVertically()
             .padding(Space.l),
         verticalArrangement = Arrangement.spacedBy(Space.m, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,

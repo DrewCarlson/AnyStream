@@ -32,7 +32,6 @@ import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -41,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import anystream.ui.theme.Corners
 import anystream.ui.theme.Space
 import anystream.ui.util.LocalKeyFocus
+import anystream.ui.util.focusShape
 import anystream.ui.util.keepsFocus
 import anystream.ui.util.screenEndMargin
 import anystream.ui.util.screenMargin
@@ -59,7 +59,8 @@ internal fun SectionHeader(
     linkLabel: String = "Show all",
     onClick: (() -> Unit)? = null,
 ) {
-    val link = onClick.takeUnless { LocalKeyFocus.current.isTelevision }
+    val isTelevision = LocalKeyFocus.current.isTelevision
+    val link = onClick.takeUnless { isTelevision }
     // The background of a pressed or focused title is a little wider than its text.
     val inset = Space.xs
     Row(modifier.fillMaxWidth().padding(start = screenMargin - inset, end = screenEndMargin - inset)) {
@@ -67,9 +68,9 @@ internal fun SectionHeader(
             horizontalArrangement = Arrangement.spacedBy(Space.xxs),
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
-                .clip(Corners.small)
+                .focusShape(Corners.small)
                 .then(if (link == null) Modifier else Modifier.link(linkLabel, link))
-                .heightIn(min = 48.dp)
+                .heightIn(min = if (isTelevision) 36.dp else 48.dp)
                 .padding(horizontal = inset),
         ) {
             Text(

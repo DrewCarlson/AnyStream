@@ -27,6 +27,8 @@ data class AppUiModel(
     val showTabs: Boolean,
     /** The tab that [screen] belongs to. */
     val selectedTab: Routes,
+    /** The library that is shown, or that led to [screen]. TVs have it next to the tabs, where it can be selected as well. */
+    val selectedLibrary: Routes.Library? = null,
     /** Identifies the open screens of the tab, the last one is [screen] and going back leads to the one before. */
     val screenKeys: List<String>,
     /** Those of all tabs. */

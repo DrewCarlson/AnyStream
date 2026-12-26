@@ -21,8 +21,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import anystream.models.KNOWN_LANGUAGES
@@ -34,6 +32,7 @@ import anystream.ui.components.ScreenHeader
 import anystream.ui.theme.Space
 import anystream.ui.util.bottomInset
 import anystream.ui.util.listWidth
+import anystream.ui.util.scrollsVertically
 
 private val audioLanguages = listOf(null to "File default") + KNOWN_LANGUAGES.toList()
 
@@ -83,7 +82,7 @@ internal fun SettingsScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(rememberScrollState())
+                .scrollsVertically()
                 .listWidth()
                 .bottomInset()
                 .padding(bottom = Space.l),

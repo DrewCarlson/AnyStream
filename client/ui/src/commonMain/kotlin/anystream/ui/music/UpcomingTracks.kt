@@ -48,7 +48,9 @@ import anystream.presentation.music.MusicQueue
 import anystream.ui.components.MenuAction
 import anystream.ui.components.SecondaryLabelColor
 import anystream.ui.components.SectionHeader
+import anystream.ui.theme.Corners
 import anystream.ui.theme.Space
+import anystream.ui.util.focusShape
 import anystream.ui.util.screenEndMargin
 import anystream.ui.util.screenMargin
 
@@ -109,6 +111,7 @@ private fun UpcomingTrack(
         Row(
             modifier = Modifier
                 .weight(1f)
+                .focusShape(Corners.small)
                 .clickable(onClickLabel = "Play", role = Role.Button, onClick = onPlay)
                 .padding(start = screenMargin, top = Space.xs, end = Space.xs, bottom = Space.xs),
             horizontalArrangement = Arrangement.spacedBy(Space.s),

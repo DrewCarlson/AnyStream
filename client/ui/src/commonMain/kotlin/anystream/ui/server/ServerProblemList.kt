@@ -26,9 +26,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material3.AlertDialog
@@ -42,7 +41,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -66,9 +64,12 @@ import anystream.ui.settings.SettingsMessage
 import anystream.ui.theme.Corners
 import anystream.ui.theme.Space
 import anystream.ui.util.arrowKeys
+import anystream.ui.util.focusShape
 import anystream.ui.util.keepsFocus
 import anystream.ui.util.listWidth
 import anystream.ui.util.navigationBarHeight
+import anystream.ui.util.scrollsToEnds
+import anystream.ui.util.scrollsVertically
 import anystream.ui.util.takesFocus
 import anystream.util.formatted
 
@@ -116,8 +117,10 @@ private fun ReportRows(
     reports: List<ProblemReport>,
     onClick: (ProblemReport) -> Unit,
 ) {
+    val state = rememberLazyListState()
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        state = state,
+        modifier = Modifier.fillMaxSize().scrollsToEnds(state),
         contentPadding = PaddingValues(top = Space.xs, bottom = Space.xs + navigationBarHeight()),
     ) {
         items(reports, key = { it.id }, contentType = { "report" }) { report -> ReportRow(report, onClick = { onClick(report) }) }
@@ -142,7 +145,7 @@ private fun ReportRow(
             .listWidth()
             .padding(horizontal = Space.xs)
             .keepsFocus()
-            .clip(Corners.small)
+            .focusShape(Corners.small)
             .clickable(onClickLabel = "Open report", role = Role.Button, onClick = onClick)
             .padding(Space.xs),
         verticalArrangement = Arrangement.spacedBy(Space.xxs),
@@ -175,7 +178,7 @@ private fun ReportDialog(
         modifier = Modifier.arrowKeys(),
         title = { Text(report.heading) },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+            Column(Modifier.scrollsVertically(), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                 Text(report.summary, style = MaterialTheme.typography.bodyMedium)
                 if (report.text.isNotEmpty()) Text(report.text, style = MaterialTheme.typography.bodyLarge)
                 ReportDetails(report)

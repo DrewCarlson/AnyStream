@@ -40,6 +40,7 @@ import anystream.ui.components.MediaMenu
 import anystream.ui.components.MessageBar
 import anystream.ui.components.POSTER_ASPECT_RATIO
 import anystream.ui.components.RefreshBox
+import anystream.ui.components.RefreshButton
 import anystream.ui.components.ScreenHeader
 import anystream.ui.music.LoadingCovers
 import anystream.ui.util.navigationBarHeight
@@ -63,7 +64,9 @@ internal fun WatchlistScreen(
                 ?.size
                 ?.takeIf { it > 0 }
                 ?.let { if (it == 1) "1 title" else "$it titles" },
-        )
+        ) {
+            if (loaded != null) RefreshButton(loaded.isRefreshing, loaded.onRefresh)
+        }
         LibraryStateContent(model) { targetState ->
             when (targetState) {
                 is WatchlistScreenModel.Loaded -> Titles(targetState, onMediaClick, onPlayMediaClick)

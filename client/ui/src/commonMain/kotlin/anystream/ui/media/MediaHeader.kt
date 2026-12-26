@@ -45,7 +45,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
@@ -78,6 +77,7 @@ import anystream.ui.theme.Motion
 import anystream.ui.theme.Space
 import anystream.ui.util.LocalImageProvider
 import anystream.ui.util.LocalKeyFocus
+import anystream.ui.util.focusShape
 import anystream.ui.util.hasWideDetails
 import anystream.ui.util.isShortWindow
 import anystream.ui.util.keepsFocus
@@ -101,7 +101,11 @@ internal val headerTop: Dp
     }
 
 private val headerPosterWidth: Dp
-    @Composable get() = if (isShortWindow) windowSize.posterWidth else 200.dp
+    @Composable get() = when {
+        LocalKeyFocus.current.isTelevision -> 128.dp
+        isShortWindow -> windowSize.posterWidth
+        else -> 200.dp
+    }
 
 /**
  * The title and the actions in front of the backdrop. Wide windows also have room for the poster and the summary.
@@ -287,7 +291,7 @@ private fun ParentLink(
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier
-            .clip(Corners.small)
+            .focusShape(Corners.small)
             .keepsFocus()
             .clickable(onClickLabel = "Open details", role = Role.Button, onClick = onClick),
     )
@@ -384,7 +388,7 @@ internal fun ExpandableText(
     val label = if (isExpanded) "Show less" else "Show more"
     val toggle = if (hasMore) {
         Modifier
-            .clip(Corners.small)
+            .focusShape(Corners.small)
             .keepsFocus()
             .clickable(onClickLabel = label, role = Role.Button) { isExpanded = !isExpanded }
     } else if (isAlwaysReachable) {

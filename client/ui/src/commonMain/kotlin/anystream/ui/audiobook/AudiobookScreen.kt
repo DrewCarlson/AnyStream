@@ -69,7 +69,9 @@ import anystream.ui.music.HeaderDownload
 import anystream.ui.music.HeaderDownloadState
 import anystream.ui.music.HeaderLink
 import anystream.ui.music.headerMenuAction
+import anystream.ui.theme.Corners
 import anystream.ui.theme.Space
+import anystream.ui.util.focusShape
 import anystream.ui.util.keepsFocus
 import anystream.ui.util.navigationBarHeight
 import anystream.ui.util.playsWithKey
@@ -215,6 +217,7 @@ internal fun ChapterRow(
         modifier = modifier
             .fillMaxWidth()
             .keepsFocus()
+            .focusShape(Corners.small)
             .clickable(onClickLabel = "Play", role = Role.Button, onClick = onClick)
             .semantics { selected = isPlaying }
             .heightIn(min = 48.dp)

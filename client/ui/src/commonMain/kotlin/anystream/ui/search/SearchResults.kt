@@ -90,11 +90,13 @@ import anystream.ui.theme.Space
 import anystream.ui.util.LocalImageProvider
 import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.focusInside
+import anystream.ui.util.focusShape
 import anystream.ui.util.keepsFocus
 import anystream.ui.util.navigationBarHeight
 import anystream.ui.util.playsWithKey
 import anystream.ui.util.screenEndMargin
 import anystream.ui.util.screenMargin
+import anystream.ui.util.scrollsToEnds
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 
@@ -138,7 +140,7 @@ internal fun SearchResults(
         LazyVerticalGrid(
             columns = GridCells.Adaptive(MIN_ROW_WIDTH),
             state = gridState,
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.fillMaxSize().scrollsToEnds(gridState),
             horizontalArrangement = Arrangement.spacedBy(Space.xs),
             // The rows have room around them for the color of the pressed one.
             contentPadding = PaddingValues(
@@ -283,7 +285,7 @@ private fun Modifier.resultClickable(
     }
     return playsWithKey(play)
         .opensMenu(openMenu)
-        .clip(shape)
+        .focusShape(shape)
         .combinedClickable(
             interactionSource = null,
             indication = ripple(focusRingShape = shape),

@@ -45,7 +45,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
@@ -66,6 +65,7 @@ import anystream.ui.components.icon
 import anystream.ui.theme.Corners
 import anystream.ui.theme.Space
 import anystream.ui.util.LocalKeyFocus
+import anystream.ui.util.focusShape
 import anystream.ui.util.keepsFocus
 import anystream.ui.util.screenEndMargin
 import anystream.ui.util.screenMargin
@@ -147,7 +147,7 @@ private fun LibraryName(
         Row(
             modifier = Modifier
                 .keepsFocus()
-                .clip(Corners.small)
+                .focusShape(Corners.small)
                 .clickable(onClickLabel = "Switch library", role = Role.Button) { isChoosing = true }
                 .semantics { heading() },
             verticalAlignment = Alignment.CenterVertically,

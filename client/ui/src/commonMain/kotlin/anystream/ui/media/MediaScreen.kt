@@ -79,6 +79,7 @@ import anystream.ui.util.prefersReducedMotion
 import anystream.ui.util.rememberLinkSharing
 import anystream.ui.util.screenEndMargin
 import anystream.ui.util.screenMargin
+import anystream.ui.util.scrollsToEnds
 import anystream.ui.util.windowSize
 import kotlinx.coroutines.launch
 import kotlin.time.Duration
@@ -227,7 +228,7 @@ private fun MediaDetails(
         if (seasonEpisodes != null) LaunchedEffect(Unit) { seasonEpisodes.onShown() }
         LazyColumn(
             state = listState,
-            modifier = Modifier.fillMaxSize().focusRequester(list),
+            modifier = Modifier.fillMaxSize().focusRequester(list).scrollsToEnds(listState),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(Space.m),
             contentPadding = PaddingValues(bottom = Space.l + navigationBarHeight()),

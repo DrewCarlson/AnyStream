@@ -41,6 +41,7 @@ import anystream.presentation.music.countLabel
 import anystream.ui.components.ChoiceChip
 import anystream.ui.components.MessageBar
 import anystream.ui.components.RefreshBox
+import anystream.ui.components.RefreshButton
 import anystream.ui.components.UpdatingBar
 import anystream.ui.media.ActiveFilters
 import anystream.ui.media.ChipRow
@@ -86,7 +87,10 @@ internal fun MusicLibraryScreen(
             onBackClick = onBackClick,
             subtitle = loaded?.countLabel(),
         ) {
-            if (loaded != null) MusicActions(loaded)
+            if (loaded != null) {
+                RefreshButton(loaded.isRefreshing, loaded.onRefresh)
+                MusicActions(loaded)
+            }
         }
         MusicChips(loaded, listOf(LibraryLink("Playlists", Icons.AutoMirrored.Rounded.QueueMusic, onPlaylistsClick)) + links)
         LibraryStateContent(model) { targetState ->

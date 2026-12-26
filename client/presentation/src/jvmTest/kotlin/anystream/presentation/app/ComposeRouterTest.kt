@@ -118,6 +118,22 @@ class ComposeRouterTest :
             router.popCurrentRoute() shouldBe false
         }
 
+        test("a library can be a tab of its own, which is saved and leads back to home") {
+            val router = router()
+            val tab = Routes.Library(library)
+            router.selectTab(tab)
+            router.pushRoute(show)
+            router.screens.library shouldBe tab
+            val saved = SavedScreens.of(user, router.screens).shouldNotBeNull().encode()
+            SavedScreens.decode(saved).shouldNotBeNull().toOpenScreens() shouldBe router.screens
+            router.selectTab(Routes.Search)
+            router.screens.library.shouldBeNull()
+            router.selectTab(tab)
+            router.screens.stack shouldContainExactly listOf(tab, show)
+            repeat(2) { router.popCurrentRoute() shouldBe true }
+            router.screens.tab shouldBe Routes.Home
+        }
+
         test("a page is only open once in a tab, and links to a tab select it") {
             val router = router()
             listOf(show, episode, show).forEach(router::pushRoute)

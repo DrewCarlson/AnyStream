@@ -31,10 +31,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.History
@@ -100,6 +98,7 @@ import anystream.ui.util.keepsFocus
 import anystream.ui.util.prefersReducedMotion
 import anystream.ui.util.screenEndMargin
 import anystream.ui.util.screenMargin
+import anystream.ui.util.scrollsVertically
 import kotlinx.coroutines.flow.Flow
 
 private const val SEARCH_LABEL = "Search your library"
@@ -308,7 +307,7 @@ private fun SearchStart(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .scrollsVertically()
             .padding(start = screenMargin, end = screenEndMargin, bottom = Space.l)
             .bottomInset(),
     ) {

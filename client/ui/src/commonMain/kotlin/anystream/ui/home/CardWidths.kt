@@ -21,14 +21,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.dp
 import anystream.ui.components.POSTER_ASPECT_RATIO
-import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.screenMargin
 import anystream.ui.util.windowSize
 import kotlin.math.floor
-
-private val TV_POSTER_WIDTH = 120.dp
 
 /** How much of the last card in sight is shown at least, and how much is cut off. */
 private const val MIN_PEEK = 0.25f
@@ -51,9 +47,7 @@ internal data class CardWidths(
 @Composable
 internal fun cardWidths(available: Dp?): CardWidths {
     val size = windowSize
-    if (available == null) {
-        return CardWidths(if (LocalKeyFocus.current.isTelevision) TV_POSTER_WIDTH else size.posterWidth, size.stillWidth)
-    }
+    if (available == null) return CardWidths(size.posterWidth, size.stillWidth)
     val scale = (1f + (LocalDensity.current.fontScale - 1f) * TEXT_SHARE).coerceIn(1f, MAX_TEXT_SCALE)
     val rowWidth = available - screenMargin
     return CardWidths(

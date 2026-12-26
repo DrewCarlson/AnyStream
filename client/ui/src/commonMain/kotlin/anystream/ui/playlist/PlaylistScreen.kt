@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.automirrored.rounded.PlaylistPlay
@@ -90,12 +91,14 @@ import anystream.ui.theme.Corners
 import anystream.ui.theme.Space
 import anystream.ui.util.LocalImageProvider
 import anystream.ui.util.focusHighlight
+import anystream.ui.util.focusShape
 import anystream.ui.util.hasWideDetails
 import anystream.ui.util.keepsFocus
 import anystream.ui.util.navigationBarHeight
 import anystream.ui.util.playsWithKey
 import anystream.ui.util.screenEndMargin
 import anystream.ui.util.screenMargin
+import anystream.ui.util.scrollsToEnds
 import anystream.ui.util.windowSize
 import org.jetbrains.compose.resources.painterResource
 
@@ -170,7 +173,12 @@ private fun PlaylistTitles(
     }
     var menuId by remember { mutableStateOf<MetadataId?>(null) }
     val isWide = hasWideDetails
-    LazyColumn(contentPadding = PaddingValues(bottom = Space.l + navigationBarHeight())) {
+    val state = rememberLazyListState()
+    LazyColumn(
+        state = state,
+        modifier = Modifier.scrollsToEnds(state),
+        contentPadding = PaddingValues(bottom = Space.l + navigationBarHeight()),
+    ) {
         if (isWide || model.play != null) {
             item(key = "header") {
                 Row(
@@ -233,6 +241,7 @@ private fun PlaylistRow(
             .keepsFocus(isFirst)
             .playsWithKey(onClick.takeIf { hasFile })
             .opensMenu(onMenuClick)
+            .focusShape(Corners.small)
             .combinedClickable(
                 onClickLabel = if (hasFile) "Play" else "Open details",
                 role = Role.Button,

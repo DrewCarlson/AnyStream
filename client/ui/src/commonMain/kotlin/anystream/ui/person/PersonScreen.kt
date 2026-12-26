@@ -72,6 +72,7 @@ import anystream.ui.theme.Space
 import anystream.ui.util.navigationBarHeight
 import anystream.ui.util.screenEndMargin
 import anystream.ui.util.screenMargin
+import anystream.ui.util.scrollsToEnds
 import anystream.ui.util.windowSize
 
 @Composable
@@ -129,7 +130,7 @@ private fun PersonTitles(
     LazyVerticalGrid(
         columns = GridCells.Adaptive(windowSize.minGridPosterWidth.asCardWidth()),
         state = state,
-        modifier = modifier.contentWidth(),
+        modifier = modifier.contentWidth().scrollsToEnds(state),
         verticalArrangement = Arrangement.spacedBy(spacing + 4.dp),
         horizontalArrangement = Arrangement.spacedBy(spacing),
         contentPadding = PaddingValues(

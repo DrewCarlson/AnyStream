@@ -44,8 +44,10 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import anystream.presentation.server.StorageRemoval
+import anystream.ui.theme.Corners
 import anystream.ui.theme.Space
 import anystream.ui.util.arrowKeys
+import anystream.ui.util.focusShape
 import anystream.ui.util.scrollsWithKeys
 import anystream.ui.util.takesFocus
 
@@ -104,6 +106,7 @@ private fun DeleteFilesRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .focusShape(Corners.small)
             .toggleable(value = isChecked, role = Role.Switch, onValueChange = onChange)
             .heightIn(min = 48.dp),
         horizontalArrangement = Arrangement.spacedBy(Space.m),

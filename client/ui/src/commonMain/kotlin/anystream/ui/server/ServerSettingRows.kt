@@ -20,11 +20,9 @@ package anystream.ui.server
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextObfuscationMode
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
@@ -71,6 +69,7 @@ import anystream.ui.settings.ToggleRow
 import anystream.ui.theme.Space
 import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.arrowKeys
+import anystream.ui.util.scrollsVertically
 import anystream.ui.util.takesFocus
 
 private const val MAX_SHOWN_LENGTH = 40
@@ -210,7 +209,7 @@ private fun SettingDialog(
         modifier = Modifier.arrowKeys(),
         title = { Text(setting.label) },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
+            Column(Modifier.scrollsVertically(), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
                 setting.hint?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
                 OutlineTextField(
                     textFieldValue = entered,

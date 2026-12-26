@@ -62,6 +62,7 @@ import anystream.ui.theme.Corners
 import anystream.ui.theme.Space
 import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.arrowKeys
+import anystream.ui.util.focusShape
 import anystream.ui.util.keepsFocus
 import anystream.ui.util.takesFocus
 import anystream.util.ignoreFailure
@@ -94,7 +95,7 @@ private fun ConnectionRow(
         label = service.label,
         description = listOfNotNull(connection.details, connection.warning).joinToString("\n"),
         isEnabled = true,
-        modifier = Modifier.keepsFocus().clickable(role = Role.Button) {
+        modifier = Modifier.keepsFocus().focusShape(Corners.medium).clickable(role = Role.Button) {
             if (needsLogin) model.onConnect(service) else isAsking = true
         },
     ) {

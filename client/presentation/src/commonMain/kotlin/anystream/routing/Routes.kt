@@ -283,6 +283,9 @@ sealed class Routes {
         /** The first page of each tab in the apps. */
         val TABS: List<Routes> by lazy { listOf(Home, Libraries, Search, Profile) }
 
+        /** TVs also have a tab for each library. Elsewhere libraries open on top of one of the [TABS]. */
+        fun isTab(route: Routes): Boolean = route in TABS || (route is Library && route.genre == null)
+
         fun isOnboardingRoute(route: Routes): Boolean {
             return when (route) {
                 Login,

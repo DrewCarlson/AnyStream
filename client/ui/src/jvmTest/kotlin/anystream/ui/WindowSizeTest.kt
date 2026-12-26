@@ -132,7 +132,7 @@ class WindowSizeTest :
                 withClue(width) { (widthOfCard(width, 1366) in expected * 0.85f..expected * 1.15f).shouldBeTrue() }
             }
             // The one with the focus is larger.
-            widthOfCard(960, 540, isTelevision = true) shouldBe 294f
+            (widthOfCard(960, 540, isTelevision = true) in 193f..194f).shouldBeTrue()
         }
 
         test("the first row is in sight in every window") {

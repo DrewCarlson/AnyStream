@@ -101,6 +101,7 @@ import anystream.ui.util.LocalImageProvider
 import anystream.ui.util.WindowSize
 import anystream.ui.util.focusHighlight
 import anystream.ui.util.focusInside
+import anystream.ui.util.focusShape
 import anystream.ui.util.keepsFocus
 import anystream.ui.util.playsWithKey
 import anystream.ui.util.screenEndMargin
@@ -198,7 +199,6 @@ internal fun EpisodeCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .focusHighlight()
-                .clip(Corners.small)
                 .pressable(
                     item = item,
                     actions = actions,
@@ -237,6 +237,7 @@ private fun Modifier.pressable(
     this
         .playsWithKey(item.mediaLinkId?.let { { actions.onPlay(it) } })
         .opensMenu(onMenu)
+        .focusShape(Corners.small)
         .combinedClickable(
             interactionSource = null,
             indication = ripple(focusRingShape = Corners.small),
@@ -412,7 +413,7 @@ private fun SeasonPicker(
     var isOpen by rememberSaveable { mutableStateOf(false) }
     Row(
         modifier = Modifier
-            .clip(Corners.small)
+            .focusShape(Corners.small)
             .keepsFocus()
             .clickable(
                 interactionSource = null,

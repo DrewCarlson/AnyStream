@@ -32,7 +32,9 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import anystream.presentation.music.ListensRemoval
+import anystream.ui.theme.Corners
 import anystream.ui.util.arrowKeys
+import anystream.ui.util.focusShape
 import anystream.ui.util.keepsFocus
 import anystream.ui.util.takesFocus
 
@@ -45,6 +47,7 @@ internal fun ListensRemovalRow(removal: ListensRemoval) {
         isEnabled = true,
         modifier = Modifier
             .keepsFocus()
+            .focusShape(Corners.medium)
             .clickable(role = Role.Button) { isAsking = true }
             .semantics { liveRegion = LiveRegionMode.Polite },
     ) {}

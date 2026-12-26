@@ -47,6 +47,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import anystream.models.Library
 import anystream.models.MetadataId
 import anystream.models.TagId
 import anystream.routing.Routes
@@ -93,10 +94,15 @@ internal class ScreenFixture(
     density: Density = Density(1f),
     isTelevision: Boolean = true,
     hasTabs: Boolean = true,
+    libraries: List<Library> = emptyList(),
     private val screens: Map<String, @Composable () -> Unit>,
 ) : AutoCloseable {
-    constructor(isTelevision: Boolean = true, hasTabs: Boolean = true, content: @Composable () -> Unit) :
-        this(isTelevision = isTelevision, hasTabs = hasTabs, screens = mapOf("screen" to content))
+    constructor(
+        isTelevision: Boolean = true,
+        hasTabs: Boolean = true,
+        libraries: List<Library> = emptyList(),
+        content: @Composable () -> Unit,
+    ) : this(isTelevision = isTelevision, hasTabs = hasTabs, libraries = libraries, screens = mapOf("screen" to content))
 
     var current by mutableStateOf(screens.keys.first())
     val tabs = mutableListOf<Routes>()
@@ -112,7 +118,7 @@ internal class ScreenFixture(
                 Surface {
                     KeyNavigation(isEnabled = true, modifier = Modifier.fillMaxSize(), isTelevision = isTelevision) {
                         keyFocus = LocalKeyFocus.current
-                        if (hasTabs) SideNavigation(Routes.Home, onTabClick = { tabs += it })
+                        if (hasTabs) SideNavigation(Routes.Home, onTabClick = { tabs += it }, libraries = libraries)
                         Box(Modifier.weight(1f).focusGroup().background(MaterialTheme.colorScheme.background)) {
                             val open = screens.keys.toList().let { it.take(it.indexOf(current) + 1) }
                             ScreenTransitions(

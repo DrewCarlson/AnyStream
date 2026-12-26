@@ -35,7 +35,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -45,6 +44,7 @@ import anystream.ui.components.BottomSheet
 import anystream.ui.components.MenuRow
 import anystream.ui.components.SheetTitle
 import anystream.ui.theme.Space
+import anystream.ui.util.focusShape
 import anystream.ui.util.takesFocus
 
 /** One star for every point, the choice closes it. */
@@ -75,7 +75,7 @@ internal fun RatingSheet(
                         .weight(1f)
                         .height(48.dp)
                         .takesFocus(value == current.coerceAtLeast(1))
-                        .clip(CircleShape)
+                        .focusShape(CircleShape)
                         .selectable(selected = value == current, role = Role.RadioButton) { choose(value) }
                         .semantics { contentDescription = "$value of ${PersonalRating.MAX}" },
                     contentAlignment = Alignment.Center,

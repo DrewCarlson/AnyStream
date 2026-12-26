@@ -332,6 +332,7 @@ class AppUiPresenter(
                 currentRoute !is Routes.ReadBook &&
                 currentRoute != Routes.PairingScanner,
             selectedTab = screens.tab,
+            selectedLibrary = screens.library,
             screenKeys = screenKeys,
             openScreenKeys = openScreenKeys,
             onSelectTab = internalRouter::selectTab,

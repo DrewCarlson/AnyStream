@@ -84,6 +84,7 @@ import anystream.ui.theme.colors
 import anystream.ui.util.LocalImageProvider
 import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.WindowSize
+import anystream.ui.util.focusShape
 import anystream.ui.util.isShortWindow
 import anystream.ui.util.leavesUpAndDown
 import anystream.ui.util.listWidth
@@ -117,7 +118,7 @@ internal fun MusicBar(
                 Row(
                     modifier = Modifier
                         .weight(1f)
-                        .clip(Corners.small)
+                        .focusShape(Corners.small)
                         .clickable(onClickLabel = "Show player", role = Role.Button) { isSheetOpen = true }
                         .padding(Space.xxs),
                     horizontalArrangement = Arrangement.spacedBy(Space.s),

@@ -44,6 +44,7 @@ import anystream.ui.components.MediaMenu
 import anystream.ui.components.MessageBar
 import anystream.ui.components.POSTER_ASPECT_RATIO
 import anystream.ui.components.RefreshBox
+import anystream.ui.components.RefreshButton
 import anystream.ui.components.UpdatingBar
 import anystream.ui.music.LoadingCovers
 import anystream.ui.util.navigationBarHeight
@@ -80,6 +81,7 @@ internal fun LibraryScreen(
             onBackClick = onBackClick,
             subtitle = loaded?.run { library.countLabel(total) },
         ) {
+            if (loaded != null) RefreshButton(loaded.isRefreshing, loaded.onRefresh)
             if (loaded != null && filters != null) LibraryActions(loaded, filters)
         }
         val collections = loaded?.library?.takeIf { filters?.hasCollections == true }?.let { library ->

@@ -44,20 +44,27 @@ import anystream.models.*
 import anystream.presentation.home.*
 import anystream.presentation.media.MediaCardModel
 import anystream.ui.components.*
+import anystream.ui.components.RefreshButton
 import anystream.ui.theme.Corners
 import anystream.ui.theme.Motion
 import anystream.ui.theme.Space
 import anystream.ui.util.BackHandler
 import anystream.ui.util.LocalKeyFocus
+import anystream.ui.util.TV_MARGIN
 import anystream.ui.util.WindowSize
 import anystream.ui.util.prefersReducedMotion
+import anystream.ui.util.screenEndMargin
 import anystream.ui.util.screenMargin
+import anystream.ui.util.scrollsToEnds
 import anystream.ui.util.windowSize
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
 
-/** On TVs one row with its title and the captions fits below the top of the screen, which stays while the rows move. */
-private val TV_ROWS_HEIGHT = 290.dp
+/** On TVs nearly two rows fit below the top of the screen, which stays while the rows move. */
+private val TV_ROWS_HEIGHT = 372.dp
+
+private val rowSpacing: Dp
+    @Composable get() = if (LocalKeyFocus.current.isTelevision) Space.s else Space.m
 
 /** Of the featured title, the first row has to stay in sight. */
 @Composable
@@ -144,7 +151,7 @@ private fun HomeSkeleton(modifier: Modifier = Modifier) {
             val topHeight = if (isTelevision) maxHeight - TV_ROWS_HEIGHT else heroHeight(maxHeight)
             Column(
                 modifier = Modifier.wrapContentHeight(Alignment.Top, unbounded = true),
-                verticalArrangement = Arrangement.spacedBy(Space.m),
+                verticalArrangement = Arrangement.spacedBy(rowSpacing),
             ) {
                 Column(
                     modifier = Modifier
@@ -239,6 +246,11 @@ private fun HomeScreenContent(
 
             isTelevision -> {
                 TelevisionHome(model.sections, actions, scrollState, modifier)
+                RefreshButton(
+                    isRefreshing = model.isRefreshing,
+                    onRefresh = model.onRefresh,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(top = TV_MARGIN, end = screenEndMargin - Space.s),
+                )
             }
 
             else -> {
@@ -249,8 +261,8 @@ private fun HomeScreenContent(
                     val widths = cardWidths(maxWidth)
                     LazyColumn(
                         state = listState,
-                        modifier = Modifier.fillMaxSize(),
-                        verticalArrangement = Arrangement.spacedBy(Space.m),
+                        modifier = Modifier.fillMaxSize().scrollsToEnds(listState),
+                        verticalArrangement = Arrangement.spacedBy(rowSpacing),
                     ) {
                         item(key = "top") {
                             if (featured == null) {
@@ -327,8 +339,8 @@ private fun BoxScope.TelevisionHome(
             TelevisionHero({ hero.value }, Modifier.fillMaxHeight())
         }
         Column(
-            modifier = Modifier.height(TV_ROWS_HEIGHT).verticalScroll(scrollState),
-            verticalArrangement = Arrangement.spacedBy(Space.m),
+            modifier = Modifier.height(TV_ROWS_HEIGHT).scrollsToEnds(scrollState).verticalScroll(scrollState),
+            verticalArrangement = Arrangement.spacedBy(rowSpacing),
         ) {
             val widths = cardWidths(available = null)
             sections.forEachIndexed { index, section ->

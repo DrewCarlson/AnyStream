@@ -23,11 +23,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -54,8 +52,11 @@ import anystream.models.api.MAX_PROBLEM_TEXT_LENGTH
 import anystream.presentation.problem.ProblemFormModel
 import anystream.presentation.problem.label
 import anystream.ui.login.OutlineTextField
+import anystream.ui.theme.Corners
 import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.arrowKeys
+import anystream.ui.util.focusShape
+import anystream.ui.util.scrollsVertically
 import anystream.ui.util.takesFocus
 
 private const val TEXT_LABEL = "What's wrong?"
@@ -89,13 +90,14 @@ internal fun ProblemDialog(model: ProblemFormModel) {
 
 @Composable
 private fun ProblemFields(model: ProblemFormModel) {
-    Column(Modifier.verticalScroll(rememberScrollState())) {
+    Column(Modifier.scrollsVertically()) {
         Column(Modifier.selectableGroup()) {
             ProblemType.entries.forEach { type ->
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .takesFocus(type == ProblemType.entries.first())
+                        .focusShape(Corners.small)
                         .selectable(selected = type == model.type, role = Role.RadioButton) { model.onTypeChanged(type) }
                         .heightIn(min = 48.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),

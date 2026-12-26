@@ -32,16 +32,21 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import anystream.models.api.Scene
 import anystream.ui.components.MediaImage
 import anystream.ui.theme.Corners
 import anystream.ui.theme.Space
+import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.focusHighlight
+import anystream.ui.util.focusShape
 import anystream.ui.util.playsWithKey
+import anystream.ui.util.windowSize
 import anystream.util.formatted
 
-private val SceneWidth = 208.dp
+private val sceneWidth: Dp
+    @Composable get() = if (LocalKeyFocus.current.isTelevision) windowSize.stillWidth else 208.dp
 
 /** The chapters of a movie, each one plays from there. */
 @Composable
@@ -54,11 +59,11 @@ internal fun SceneRow(
         Column(
             modifier = Modifier
                 .focusHighlight()
-                .clip(Corners.medium)
+                .focusShape(Corners.medium)
                 .playsWithKey { onSceneClick(scene) }
                 .clickable(onClickLabel = "Play from here", role = Role.Button) { onSceneClick(scene) }
                 .padding(Space.xxs)
-                .width(SceneWidth),
+                .width(sceneWidth),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             MediaImage(

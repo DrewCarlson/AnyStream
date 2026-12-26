@@ -23,12 +23,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextObfuscationMode
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Dns
@@ -89,6 +87,7 @@ import anystream.ui.util.TV_SIDE_MARGIN
 import anystream.ui.util.WindowSize
 import anystream.ui.util.isShortWindow
 import anystream.ui.util.keepsFocus
+import anystream.ui.util.scrollsVertically
 import anystream.ui.util.takesFocus
 import anystream.ui.util.windowSize
 import org.jetbrains.compose.resources.painterResource
@@ -142,7 +141,7 @@ internal fun LoginScreen(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .verticalScroll(rememberScrollState())
+                    .scrollsVertically()
                     .padding(vertical = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
@@ -197,7 +196,7 @@ private fun PairingPanel(
     // Smaller in narrow windows.
     val codeModifier = Modifier.widthIn(max = codeSize).aspectRatio(1f)
     Column(
-        modifier = modifier.verticalScroll(rememberScrollState()).padding(vertical = 16.dp),
+        modifier = modifier.scrollsVertically().padding(vertical = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {

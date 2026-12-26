@@ -24,6 +24,8 @@ import androidx.compose.animation.core.snap
 import androidx.compose.animation.fadeIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.indication
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -36,6 +38,7 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -43,27 +46,32 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusRestorer
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import anystream.models.BonusFile
 import anystream.models.CollectionId
 import anystream.models.MediaCollection
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
+import anystream.models.Person
 import anystream.models.TagId
 import anystream.models.UserMediaState
 import anystream.presentation.media.FileModel
@@ -80,7 +88,11 @@ import anystream.ui.theme.Corners
 import anystream.ui.theme.Motion
 import anystream.ui.theme.Space
 import anystream.ui.util.FocusedInPlace
+import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.focusHighlight
+import anystream.ui.util.focusRing
+import anystream.ui.util.focusShape
+import anystream.ui.util.keepsFocus
 import anystream.ui.util.keepsFocusInside
 import anystream.ui.util.playsWithKey
 import anystream.ui.util.prefersReducedMotion
@@ -90,7 +102,8 @@ import anystream.ui.util.scrollsWithKeys
 import anystream.ui.util.takesFocus
 import anystream.ui.util.windowSize
 
-private val PersonImageSize = 104.dp
+private val personImageSize: Dp
+    @Composable get() = if (LocalKeyFocus.current.isTelevision) 80.dp else 104.dp
 
 /** @param title null when something else is above the row. */
 @Composable
@@ -146,7 +159,7 @@ internal fun ExtrasRow(
         Row(
             modifier = Modifier
                 .focusHighlight()
-                .clip(Corners.medium)
+                .focusShape(Corners.medium)
                 .playsWithKey { onPlayClick(extra.mediaLinkId) }
                 .clickable(onClickLabel = "Play", role = Role.Button) { onPlayClick(extra.mediaLinkId) }
                 .background(CardColor)
@@ -195,34 +208,55 @@ internal fun PeopleRow(
     modifier: Modifier = Modifier,
 ) {
     SectionRow("Cast & crew", people, key = { it.person.id.value }, modifier) { (person, role) ->
-        Column(
+        PersonCard(person, role, onClick = { onPersonClick(person.id) })
+    }
+}
+
+/** Only the picture shows the focus and presses, a frame around its texts would be larger than the cards of titles. */
+@Composable
+private fun PersonCard(
+    person: Person,
+    role: String,
+    onClick: () -> Unit,
+) {
+    val isTelevision = LocalKeyFocus.current.isTelevision
+    val interactions = remember { MutableInteractionSource() }
+    var isFocused by remember { mutableStateOf(false) }
+    Column(
+        modifier = Modifier
+            .keepsFocus()
+            .onFocusChanged { isFocused = it.isFocused }
+            .clickable(interactions, indication = null, onClickLabel = "Show titles", role = Role.Button, onClick = onClick)
+            .padding(4.dp)
+            // Names are often longer than the smaller picture.
+            .width(if (isTelevision) personImageSize + Space.m else personImageSize),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        PersonImage(
+            person = person,
+            size = personImageSize,
             modifier = Modifier
-                .focusHighlight()
-                .clip(Corners.medium)
-                .clickable(onClickLabel = "Show titles", role = Role.Button) { onPersonClick(person.id) }
-                .padding(4.dp)
-                .width(PersonImageSize),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            PersonImage(person, PersonImageSize)
+                .focusRing(CircleShape, isFocused)
+                .clip(CircleShape)
+                .indication(interactions, ripple(enableFocusIndication = false)),
+        )
+        Text(
+            text = person.name,
+            style = MaterialTheme.typography.run { if (isTelevision) titleSmall else titleMedium },
+            textAlign = TextAlign.Center,
+            overflow = TextOverflow.Ellipsis,
+            maxLines = 1,
+        )
+        if (role.isNotEmpty()) {
             Text(
-                text = person.name,
-                style = MaterialTheme.typography.titleMedium,
+                text = role,
+                style = MaterialTheme.typography.bodySmall,
+                color = SecondaryTextColor,
                 textAlign = TextAlign.Center,
                 overflow = TextOverflow.Ellipsis,
-                maxLines = 1,
+                maxLines = 2,
             )
-            if (role.isNotEmpty()) {
-                Text(
-                    text = role,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = SecondaryTextColor,
-                    textAlign = TextAlign.Center,
-                    overflow = TextOverflow.Ellipsis,
-                    maxLines = 2,
-                )
-            }
         }
     }
 }
@@ -289,6 +323,7 @@ private fun FileCard(
         Row(
             modifier = Modifier
                 .takesFocus(isFirst)
+                .focusShape(Corners.medium)
                 .clickable(onClickLabel = if (isExpanded) "Hide details" else "Show details", role = Role.Button) {
                     isExpanded = !isExpanded
                 }.semantics { stateDescription = if (isExpanded) "Expanded" else "Collapsed" }

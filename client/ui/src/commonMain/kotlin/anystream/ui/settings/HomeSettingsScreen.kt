@@ -24,8 +24,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -53,6 +51,7 @@ import anystream.ui.components.StatusScreen
 import anystream.ui.theme.Space
 import anystream.ui.util.bottomInset
 import anystream.ui.util.listWidth
+import anystream.ui.util.scrollsVertically
 
 /** Which rows the home screen has, and in which order. Every change is applied at once. */
 @Composable
@@ -99,7 +98,7 @@ private fun HomeRows(
     Column(
         Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .scrollsVertically()
             .listWidth()
             .bottomInset()
             .padding(bottom = Space.m),

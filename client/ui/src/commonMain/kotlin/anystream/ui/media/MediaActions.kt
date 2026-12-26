@@ -81,7 +81,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -113,6 +112,7 @@ import anystream.ui.theme.Space
 import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.endTimeLabel
 import anystream.ui.util.focusHighlight
+import anystream.ui.util.focusShape
 import anystream.ui.util.keepsFocus
 import anystream.ui.util.playsWithKey
 import anystream.ui.util.prefersReducedMotion
@@ -338,7 +338,7 @@ private fun QuietAction(
     Column(
         modifier = modifier
             .focusHighlight(isFirst)
-            .clip(Corners.medium)
+            .focusShape(Corners.medium)
             .clickable(
                 interactionSource = null,
                 indication = ripple(focusRingShape = Corners.medium),

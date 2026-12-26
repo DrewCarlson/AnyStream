@@ -81,6 +81,7 @@ import anystream.ui.util.keepsFocus
 import anystream.ui.util.navigationBarHeight
 import anystream.ui.util.screenEndMargin
 import anystream.ui.util.screenMargin
+import anystream.ui.util.scrollsToEnds
 import anystream.ui.util.windowSize
 
 /**
@@ -133,6 +134,7 @@ internal fun CoverHeader(
 
 private val coverHeight: Dp
     @Composable get() = when {
+        LocalKeyFocus.current.isTelevision -> 160.dp
         isShortWindow -> 200.dp
         windowSize == WindowSize.COMPACT -> 240.dp
         else -> 280.dp
@@ -258,7 +260,7 @@ internal fun <T> CoverPage(
         ) {
             LazyColumn(
                 state = listState,
-                modifier = Modifier.contentWidth().fadesIn(hadSkeleton).focusRequester(list),
+                modifier = Modifier.contentWidth().fadesIn(hadSkeleton).focusRequester(list).scrollsToEnds(listState),
                 contentPadding = PaddingValues(top = titleBarHeight, bottom = Space.l + navigationBarHeight()),
             ) { content(it) }
         }

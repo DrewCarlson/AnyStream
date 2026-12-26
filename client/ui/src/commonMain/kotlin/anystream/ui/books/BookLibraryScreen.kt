@@ -43,6 +43,7 @@ import anystream.ui.components.ErrorState
 import anystream.ui.components.MessageBar
 import anystream.ui.components.POSTER_ASPECT_RATIO
 import anystream.ui.components.RefreshBox
+import anystream.ui.components.RefreshButton
 import anystream.ui.components.ScreenHeader
 import anystream.ui.components.UpdatingBar
 import anystream.ui.components.icon
@@ -93,7 +94,10 @@ internal fun BookLibraryScreen(
             onBackClick = onBackClick,
             subtitle = loaded?.countLabel,
         ) {
-            if (loaded != null) BookActions(loaded)
+            if (loaded != null) {
+                RefreshButton(loaded.isRefreshing, loaded.onRefresh)
+                BookActions(loaded)
+            }
         }
         BookChips(loaded, links)
         LibraryStateContent(model) { targetState ->

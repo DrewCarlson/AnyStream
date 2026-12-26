@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.runtime.Composable
@@ -44,6 +45,7 @@ import anystream.ui.settings.SettingsMessage
 import anystream.ui.theme.Space
 import anystream.ui.util.listWidth
 import anystream.ui.util.navigationBarHeight
+import anystream.ui.util.scrollsToEnds
 import kotlin.time.Clock
 
 private const val FOLLOW_LABEL = "Follow shows you watch"
@@ -95,8 +97,10 @@ private fun EpisodeList(
 ) {
     val days = remember(episodes) { episodes.groupByDay(Clock.System.now()) }
     val upcomingDays = remember(model.upcoming) { model.upcoming.groupByAirDate(Clock.System.now()) }
+    val state = rememberLazyListState()
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        state = state,
+        modifier = Modifier.fillMaxSize().scrollsToEnds(state),
         contentPadding = PaddingValues(bottom = Space.l + navigationBarHeight()),
     ) {
         if (episodes.isEmpty()) {

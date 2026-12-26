@@ -48,8 +48,10 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import anystream.ui.theme.Corners
 import anystream.ui.theme.Space
 import anystream.ui.util.WindowSize
+import anystream.ui.util.focusShape
 import anystream.ui.util.takesFocus
 import anystream.ui.util.windowSize
 
@@ -176,6 +178,7 @@ internal fun MenuRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .focusShape(Corners.small)
             .then(pressable)
             .heightIn(min = 48.dp)
             .padding(horizontal = Space.l, vertical = Space.xs),

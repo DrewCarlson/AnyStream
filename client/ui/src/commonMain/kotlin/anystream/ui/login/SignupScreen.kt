@@ -20,11 +20,9 @@ package anystream.ui.login
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.TextObfuscationMode
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Key
@@ -66,6 +64,7 @@ import anystream.ui.components.PrimaryButton
 import anystream.ui.generated.resources.Res
 import anystream.ui.generated.resources.logo_login
 import anystream.ui.theme.Space
+import anystream.ui.util.scrollsVertically
 import org.jetbrains.compose.resources.painterResource
 
 @Composable
@@ -87,7 +86,7 @@ internal fun SignupScreen(
                     detectTapGestures {
                         focusManager.clearFocus(force = true)
                     }
-                }.verticalScroll(rememberScrollState())
+                }.scrollsVertically()
                 .padding(vertical = Space.m, horizontal = Space.l),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center,

@@ -67,7 +67,9 @@ import anystream.ui.music.CoverHeader
 import anystream.ui.music.CoverPage
 import anystream.ui.music.HeaderButton
 import anystream.ui.music.HeaderLink
+import anystream.ui.theme.Corners
 import anystream.ui.theme.Space
+import anystream.ui.util.focusShape
 import anystream.ui.util.keepsFocus
 import anystream.ui.util.navigationBarHeight
 import anystream.ui.util.screenMargin
@@ -215,6 +217,7 @@ private fun FileRow(
             modifier = Modifier
                 .weight(1f)
                 .keepsFocus()
+                .focusShape(Corners.small)
                 .clickable(onClickLabel = if (canRead) "Read" else "Open in another app", role = Role.Button, onClick = onClick)
                 .heightIn(min = 48.dp)
                 .padding(horizontal = screenMargin, vertical = Space.xs),

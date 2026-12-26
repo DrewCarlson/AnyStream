@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
@@ -45,7 +46,6 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import anystream.models.LibraryId
@@ -72,10 +72,12 @@ import anystream.ui.settings.SettingsMessage
 import anystream.ui.theme.Corners
 import anystream.ui.theme.Space
 import anystream.ui.util.BackHandler
+import anystream.ui.util.focusShape
 import anystream.ui.util.keepsFocus
 import anystream.ui.util.keepsFocusInside
 import anystream.ui.util.listWidth
 import anystream.ui.util.navigationBarHeight
+import anystream.ui.util.scrollsToEnds
 
 private val UNWATCHED_DAYS = listOf(90 to "3 months", 180 to "6 months", 365 to "1 year", 730 to "2 years")
 private const val REMOVE = "Remove from library"
@@ -104,8 +106,10 @@ internal fun StorageList(
             }
         }
         UpdatingBar(model.isBusy, "Working")
+        val state = rememberLazyListState()
         LazyColumn(
-            modifier = Modifier.keepsFocusInside().fillMaxSize(),
+            state = state,
+            modifier = Modifier.keepsFocusInside().fillMaxSize().scrollsToEnds(state),
             contentPadding = PaddingValues(bottom = Space.l + navigationBarHeight()),
         ) {
             item(key = "summary") { StorageSummaryRows(model, Modifier.listWidth()) }
@@ -234,7 +238,7 @@ private fun VersionsRows(
                 .fillMaxWidth()
                 .padding(horizontal = Space.xs)
                 .keepsFocus()
-                .clip(Corners.small)
+                .focusShape(Corners.small)
                 .clickable(onClickLabel = "Open details", role = Role.Button) { onMediaClick(title.id) }
                 .heightIn(min = 48.dp)
                 .padding(horizontal = Space.xs),
@@ -297,7 +301,7 @@ private fun SelectableRow(
             modifier = Modifier
                 .weight(1f)
                 .keepsFocus()
-                .clip(Corners.small)
+                .focusShape(Corners.small)
                 .toggleable(value = isSelected, role = Role.Checkbox, onValueChange = { onToggle() })
                 .heightIn(min = 56.dp)
                 .padding(Space.xs),

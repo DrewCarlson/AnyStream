@@ -50,7 +50,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -94,6 +93,7 @@ import anystream.ui.music.cardMotion
 import anystream.ui.theme.Corners
 import anystream.ui.theme.Space
 import anystream.ui.util.arrowKeys
+import anystream.ui.util.focusShape
 import anystream.ui.util.keepsFocus
 import anystream.ui.util.listWidth
 import anystream.ui.util.navigationBarHeight
@@ -317,7 +317,7 @@ private fun EpisodeRow(
             modifier = Modifier
                 .weight(1f)
                 .keepsFocus(isFirst)
-                .clip(Corners.small)
+                .focusShape(Corners.small)
                 .clickable(onClickLabel = "Open episode", role = Role.Button, onClick = onClick)
                 .padding(Space.xs),
             horizontalArrangement = Arrangement.spacedBy(Space.s),

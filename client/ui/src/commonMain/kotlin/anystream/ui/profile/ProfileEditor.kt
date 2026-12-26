@@ -45,7 +45,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -77,6 +76,7 @@ import anystream.ui.settings.SettingsMessage
 import anystream.ui.settings.SettingsScreen
 import anystream.ui.settings.ToggleRow
 import anystream.ui.theme.Space
+import anystream.ui.util.focusShape
 import anystream.ui.util.keepsFocus
 
 private const val PIN_DESCRIPTION = "Required to switch to this profile."
@@ -177,7 +177,7 @@ private fun ColorChoice(
                     modifier = Modifier
                         .keepsFocus()
                         .size(48.dp)
-                        .clip(CircleShape)
+                        .focusShape(CircleShape)
                         .selectable(selected = isSelected, role = Role.RadioButton) { onChange(color) }
                         .semantics { contentDescription = color?.label ?: "Default" },
                 ) {

@@ -26,8 +26,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material3.Button
@@ -52,6 +50,7 @@ import androidx.compose.ui.unit.dp
 import anystream.ui.theme.Motion
 import anystream.ui.theme.Space
 import anystream.ui.util.keepsFocus
+import anystream.ui.util.scrollsVertically
 
 private const val RETRY_LABEL = "Try again"
 
@@ -144,7 +143,7 @@ private fun StateColumn(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .then(if (constraints.hasBoundedHeight) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+                .then(if (constraints.hasBoundedHeight) Modifier.scrollsVertically() else Modifier)
                 .padding(Space.l),
             verticalArrangement = Arrangement.spacedBy(Space.m, Alignment.CenterVertically),
             horizontalAlignment = Alignment.CenterHorizontally,

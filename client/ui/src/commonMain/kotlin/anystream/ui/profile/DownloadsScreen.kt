@@ -87,9 +87,11 @@ import anystream.ui.theme.Space
 import anystream.ui.util.LocalImageProvider
 import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.arrowKeys
+import anystream.ui.util.focusShape
 import anystream.ui.util.keepsFocus
 import anystream.ui.util.listWidth
 import anystream.ui.util.navigationBarHeight
+import anystream.ui.util.scrollsToEnds
 import anystream.ui.util.scrollsWithKeys
 import anystream.ui.util.takesFocus
 import kotlinx.coroutines.launch
@@ -134,7 +136,7 @@ internal fun DownloadsScreen(
             } else {
                 LazyColumn(
                     state = listState,
-                    modifier = Modifier.fillMaxSize(),
+                    modifier = Modifier.fillMaxSize().scrollsToEnds(listState),
                     contentPadding = PaddingValues(bottom = Space.l + navigationBarHeight()),
                 ) {
                     if (count == 0) {
@@ -321,7 +323,7 @@ private fun DownloadRow(
                     if (canPlay || canRetry) {
                         Modifier
                             .keepsFocus(isFirst)
-                            .clip(Corners.small)
+                            .focusShape(Corners.small)
                             .clickable(
                                 onClickLabel = if (canPlay) "Play" else "Download again",
                                 role = Role.Button,

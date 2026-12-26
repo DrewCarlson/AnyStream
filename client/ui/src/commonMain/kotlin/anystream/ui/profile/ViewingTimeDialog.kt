@@ -22,8 +22,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -54,6 +52,7 @@ import anystream.ui.settings.LoadingRows
 import anystream.ui.settings.SettingsMessage
 import anystream.ui.theme.Space
 import anystream.ui.util.arrowKeys
+import anystream.ui.util.scrollsVertically
 
 /** How long and when a managed profile can watch, for the user who manages it. */
 @Composable
@@ -64,7 +63,7 @@ internal fun ViewingTimeDialog(model: ViewingTimeModel) {
         modifier = Modifier.arrowKeys(),
         title = { Text("Viewing time for ${model.name}") },
         text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+            Column(Modifier.scrollsVertically()) {
                 model.failure?.let { SettingsMessage(it, isError = true) }
                 when {
                     viewingTime != null -> ViewingTimeFields(model, viewingTime)

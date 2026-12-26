@@ -36,7 +36,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
@@ -49,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import anystream.ui.theme.Corners
 import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.focusHighlight
+import anystream.ui.util.focusShape
 
 /**
  * A secondary action. Its [label] is a tooltip and what screen readers say.
@@ -84,7 +84,7 @@ internal fun RoundIconButton(
                 modifier = Modifier
                     .focusHighlight(isFirst, scale = 1.1f)
                     .size(48.dp)
-                    .clip(Corners.full)
+                    .focusShape(Corners.full)
                     .background(if (isFilled) MaterialTheme.colorScheme.surfaceContainerHighest else Color.Transparent)
                     .clickable(
                         interactionSource = null,

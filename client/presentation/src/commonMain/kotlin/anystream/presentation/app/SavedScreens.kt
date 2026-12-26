@@ -39,7 +39,7 @@ internal data class SavedScreens(
             userId: UserId?,
             screens: OpenScreens,
         ): SavedScreens? {
-            if (userId == null || screens.tab !in Routes.TABS) return null
+            if (userId == null || !Routes.isTab(screens.tab)) return null
             val stacks = listOf(screens.stack) + (screens.stacks - screens.tab).values
             return SavedScreens(userId, stacks.map { stack -> stack.filterNot { it is Routes.Player || it == Routes.PairingScanner } })
         }
@@ -48,6 +48,8 @@ internal data class SavedScreens(
         fun decode(text: String): SavedScreens? =
             runCatching { json.decodeFromString<SavedScreens>(text) }
                 .getOrNull()
-                ?.takeIf { saved -> saved.stacks.isNotEmpty() && saved.stacks.all { it.firstOrNull() in Routes.TABS } }
+                ?.takeIf { saved ->
+                    saved.stacks.isNotEmpty() && saved.stacks.all { stack -> stack.isNotEmpty() && Routes.isTab(stack.first()) }
+                }
     }
 }

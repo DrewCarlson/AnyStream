@@ -66,6 +66,8 @@ import anystream.models.api.WatchGroup
 import anystream.ui.components.BottomSheet
 import anystream.ui.components.SecondaryLabelColor
 import anystream.ui.components.SheetTitle
+import anystream.ui.theme.Corners
+import anystream.ui.util.focusShape
 import anystream.ui.util.rememberLinkSharing
 import anystream.ui.util.takesFocus
 import kotlinx.coroutines.CancellationException
@@ -284,6 +286,7 @@ internal fun SheetRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .focusShape(Corners.small)
             .then(if (onClick != null) Modifier.clickable(role = Role.Button, onClick = onClick) else Modifier.semantics(true) {})
             .heightIn(min = 52.dp)
             .padding(horizontal = 24.dp, vertical = 6.dp),

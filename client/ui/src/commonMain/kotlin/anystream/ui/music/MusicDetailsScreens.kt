@@ -83,8 +83,10 @@ import anystream.ui.media.TitleBar
 import anystream.ui.media.fadesIn
 import anystream.ui.media.isScrolledPast
 import anystream.ui.media.titleBarHeight
+import anystream.ui.theme.Corners
 import anystream.ui.theme.Space
 import anystream.ui.util.focusInside
+import anystream.ui.util.focusShape
 import anystream.ui.util.keepsFocus
 import anystream.ui.util.playsWithKey
 import anystream.ui.util.screenEndMargin
@@ -314,6 +316,7 @@ internal fun TrackRow(
             .keepsFocus()
             .focusInside()
             .playsWithKey(onClick)
+            .focusShape(Corners.small)
             .clickable(onClickLabel = "Play", role = Role.Button, onClick = onClick)
             .semantics { selected = isPlaying }
             .heightIn(min = 48.dp)

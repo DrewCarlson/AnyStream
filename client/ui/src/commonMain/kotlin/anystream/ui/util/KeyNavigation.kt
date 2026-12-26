@@ -19,19 +19,25 @@ package anystream.ui.util
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.border
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.BringIntoViewSpec
 import androidx.compose.foundation.gestures.LocalBringIntoViewSpec
-import androidx.compose.foundation.indication
-import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.gestures.ScrollableState
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LocalRippleConfiguration
 import androidx.compose.material3.LocalRippleThemeConfiguration
 import androidx.compose.material3.RippleConfiguration
 import androidx.compose.material3.RippleDefaults
-import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositeKeyHashCode
 import androidx.compose.runtime.CompositionLocalProvider
@@ -43,6 +49,7 @@ import androidx.compose.runtime.currentCompositeKeyHashCode
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -51,6 +58,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
@@ -58,6 +66,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusTarget
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -71,9 +80,13 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
+import anystream.ui.theme.Corners
 import anystream.ui.video.moveFocus
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration.Companion.milliseconds
 
@@ -98,6 +111,9 @@ internal class KeyFocus(
     var navigation: FocusRequester? by mutableStateOf(null)
 
     var isNavigationFocused: Boolean by mutableStateOf(false)
+
+    /** What scrolls around the focus, the last one is the innermost. The page behind a dialog keeps its focus. */
+    val scrolling = mutableListOf<ScrollEnds>()
 
     /** @param isCanceled Android does that when the menu opens, although OK is still held. */
     fun onOk(
@@ -270,8 +286,10 @@ internal fun KeyNavigation(
         if (isLeaving()) focusManager.clearFocus()
         if (isUnfocused) root.requestFocus()
     }
-    val margin = with(LocalDensity.current) { FOCUS_MARGIN.toPx() }
-    val scrolling = remember(keyFocus, margin) { KeepSurroundingsVisible(keyFocus, margin) }
+    val density = LocalDensity.current
+    val scrolling = remember(keyFocus, density) {
+        with(density) { KeepSurroundingsVisible(keyFocus, margin = FOCUS_MARGIN.toPx(), endDistance = END_DISTANCE.toPx()) }
+    }
     CompositionLocalProvider(
         LocalKeyFocus provides keyFocus,
         LocalBringIntoViewSpec provides scrolling,
@@ -331,14 +349,195 @@ private val Key.isOk: Boolean get() = this == Key.DirectionCenter || this == Key
 private class KeepSurroundingsVisible(
     private val keyFocus: KeyFocus,
     private val margin: Float,
+    private val endDistance: Float,
 ) : BringIntoViewSpec {
     override fun calculateScrollDistance(
         offset: Float,
         size: Float,
         containerSize: Float,
     ): Float {
-        val space = if (keyFocus.isShown) minOf(margin, (containerSize - size) / 2).coerceAtLeast(0f) else 0f
+        if (!keyFocus.isShown) return super.calculateScrollDistance(offset, size, containerSize)
+        val isFirst = keyFocus.screen?.isAtFirst == true
+        keyFocus.scrolling
+            .asReversed()
+            .firstNotNullOfOrNull { it.distanceToEnd(offset, size, containerSize, endDistance, isFirst) }
+            ?.let { return it }
+        val space = minOf(margin, (containerSize - size) / 2).coerceAtLeast(0f)
         return super.calculateScrollDistance(offset - space, size + 2 * space, containerSize)
+    }
+}
+
+/** From the first and last element that can have the focus, it is at most this far to the end of what scrolls. */
+private val END_DISTANCE = 240.dp
+
+/** How much of what is in sight moves on when only text follows. */
+private const val TEXT_STEP = 0.5f
+
+/**
+ * The content of something that scrolls, seen from the top edge of what is in sight.
+ *
+ * @param top null while the first item is too far away.
+ * @param firstEnd the end of the first item, which can be a high header.
+ */
+private class ContentPlace(
+    val viewport: Int,
+    val top: Float?,
+    val firstEnd: Float,
+    val bottom: Float?,
+    val lastStart: Float,
+)
+
+private fun ScrollableState.contentPlace(): ContentPlace? =
+    when (this) {
+        is ScrollState -> {
+            val top = -value.toFloat()
+            val bottom = top + maxValue + viewportSize
+            ContentPlace(viewportSize, top, top, bottom, bottom)
+        }
+
+        is LazyListState -> {
+            val layout = layoutInfo
+            val first = layout.visibleItemsInfo.firstOrNull()?.takeIf { it.index == 0 }
+            val last = layout.visibleItemsInfo.lastOrNull()?.takeIf { it.index == layout.totalItemsCount - 1 }
+            contentPlace(
+                layout.viewportSize.height,
+                layout.beforeContentPadding,
+                layout.afterContentPadding,
+                first?.offset,
+                first?.size,
+                last?.offset,
+                last?.size,
+            )
+        }
+
+        is LazyGridState -> {
+            val layout = layoutInfo
+            val first = layout.visibleItemsInfo.firstOrNull()?.takeIf { it.index == 0 }
+            val last = layout.visibleItemsInfo.lastOrNull()?.takeIf { it.index == layout.totalItemsCount - 1 }
+            // The last row is as high as its highest card.
+            val lastHeight = last?.let { layout.visibleItemsInfo.filter { item -> item.row == it.row }.maxOf { item -> item.size.height } }
+            contentPlace(
+                layout.viewportSize.height,
+                layout.beforeContentPadding,
+                layout.afterContentPadding,
+                first?.offset?.y,
+                first?.size?.height,
+                last?.offset?.y,
+                lastHeight,
+            )
+        }
+
+        else -> {
+            null
+        }
+    }
+
+/** Items start below the padding, which belongs to the content. */
+private fun contentPlace(
+    viewport: Int,
+    paddingBefore: Int,
+    paddingAfter: Int,
+    firstOffset: Int?,
+    firstSize: Int?,
+    lastOffset: Int?,
+    lastSize: Int?,
+) = ContentPlace(
+    viewport = viewport,
+    top = firstOffset?.toFloat(),
+    firstEnd = if (firstOffset == null || firstSize == null) 0f else (paddingBefore + firstOffset + firstSize).toFloat(),
+    bottom = if (lastOffset == null || lastSize == null) null else (paddingBefore + lastOffset + lastSize + paddingAfter).toFloat(),
+    lastStart = if (lastOffset == null) 0f else (paddingBefore + lastOffset).toFloat(),
+)
+
+/** Knows how far the start and end of what [state] scrolls are away from the focus. */
+internal class ScrollEnds(
+    private val state: ScrollableState,
+) {
+    /** Where the element with the focus is, it can be higher than what is in sight. */
+    private var offset = 0f
+    private var size = 0f
+    private var reading: Job? = null
+
+    /**
+     * @param isFirst whether the focus starts at the element, then only pictures and text are above it.
+     * @return null when the start and end aren't close to the element, or it would be out of sight there.
+     */
+    fun distanceToEnd(
+        offset: Float,
+        size: Float,
+        containerSize: Float,
+        endDistance: Float,
+        isFirst: Boolean = false,
+    ): Float? {
+        val content = state.contentPlace() ?: return null
+        // Rows inside of it scroll in the other direction.
+        if (content.viewport.toFloat() != containerSize) return null
+        this.offset = offset
+        this.size = size
+        if (content.top != null) {
+            val above = offset - content.top
+            val isClose = isFirst || offset < content.firstEnd || above <= endDistance
+            if (isClose && above + size <= containerSize) return content.top
+        }
+        if (content.bottom != null) {
+            val below = content.bottom - offset - size
+            val isClose = offset + size > content.lastStart || below <= endDistance
+            if (isClose && below + size <= containerSize) return (content.bottom - containerSize).coerceAtLeast(0f)
+        }
+        return null
+    }
+
+    /** Whether the text with the focus goes on in the [direction]. */
+    fun hasMoreText(direction: Int): Boolean {
+        val viewport = state.contentPlace()?.viewport ?: return false
+        if (size <= viewport) return false
+        return if (direction < 0) offset < 0 else offset + size > viewport
+    }
+
+    /** @return whether there is anything to scroll to in the [direction]. */
+    fun read(
+        direction: Int,
+        scope: CoroutineScope,
+        isStill: Boolean,
+    ): Boolean {
+        val canScroll = if (direction < 0) state.canScrollBackward else state.canScrollForward
+        if (!canScroll) return false
+        val viewport = state.contentPlace()?.viewport ?: return false
+        if (reading?.isActive == true) return true
+        reading = scope.launch {
+            val distance = direction * viewport * TEXT_STEP
+            offset -= if (isStill) state.scrollBy(distance) else state.animateScrollBy(distance)
+        }
+        return true
+    }
+}
+
+/**
+ * Up and Down reach the very start and end of what [state] scrolls, also when only text or pictures are there. Has to be in front of
+ * what scrolls.
+ */
+@Composable
+internal fun Modifier.scrollsToEnds(state: ScrollableState): Modifier {
+    val keyFocus = LocalKeyFocus.current
+    val focusManager = LocalFocusManager.current
+    val scope = rememberCoroutineScope()
+    val isStill = prefersReducedMotion()
+    val ends = remember(state) { ScrollEnds(state) }
+    DisposableEffect(keyFocus, ends) {
+        onDispose { keyFocus.scrolling -= ends }
+    }
+    return onFocusChanged {
+        keyFocus.scrolling -= ends
+        if (it.hasFocus) keyFocus.scrolling += ends
+    }.onKeyEvent { event ->
+        val direction = when (event.key) {
+            Key.DirectionUp -> -1
+            Key.DirectionDown -> 1
+            else -> return@onKeyEvent false
+        }
+        if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
+        if (ends.hasMoreText(direction) && ends.read(direction, scope, isStill)) return@onKeyEvent true
+        focusManager.moveFocus(event) || ends.read(direction, scope, isStill)
     }
 }
 
@@ -390,7 +589,37 @@ internal fun Modifier.keepsFocusInside(): Modifier {
     return focusRequester(row).onFocusChanged { if (it.hasFocus) screen.onRowFocused(id) }
 }
 
-/** Lifts the focused element, its indication draws the ring. Has to be in front of what makes it focusable. */
+/** A column that scrolls and [scrollsToEnds]. */
+@Composable
+internal fun Modifier.scrollsVertically(state: ScrollState = rememberScrollState()): Modifier = scrollsToEnds(state).verticalScroll(state)
+
+private val RING_WIDTH = 2.dp
+
+/**
+ * The ring of the focus along the corners of a [shape], inside of it so that no list cuts it off. A dark line keeps it visible on
+ * pictures.
+ */
+@Composable
+internal fun Modifier.focusRing(
+    shape: Shape,
+    isFocused: Boolean,
+): Modifier {
+    if (!isFocused || !LocalKeyFocus.current.isShown) return this
+    return border(RING_WIDTH, Color.White, shape).border(RING_WIDTH * 2, Color.Black, shape)
+}
+
+/** [focusRing] of the element behind it, on top of the straight one that the indication draws. */
+@Composable
+internal fun Modifier.focusRing(shape: Shape): Modifier {
+    var isFocused by remember { mutableStateOf(false) }
+    return onFocusChanged { isFocused = it.isFocused }.focusRing(shape, isFocused)
+}
+
+/** Clips something that can be pressed to its [shape], which the [focusRing] follows. Has to be in front of what makes it focusable. */
+@Composable
+internal fun Modifier.focusShape(shape: Shape): Modifier = focusRing(shape).clip(shape)
+
+/** Lifts the focused element. Has to be in front of what makes it focusable. */
 @Composable
 internal fun Modifier.focusHighlight(
     isFirst: Boolean = false,
@@ -411,8 +640,7 @@ internal fun Modifier.focusHighlight(
 @Composable
 internal fun Modifier.scrollsWithKeys(isFirst: Boolean = false): Modifier {
     if (!LocalKeyFocus.current.isShown) return this
-    val interactions = remember { MutableInteractionSource() }
-    return keepsFocus(isFirst).focusable(interactionSource = interactions).indication(interactions, ripple())
+    return keepsFocus(isFirst).focusRing(Corners.small).focusable()
 }
 
 /** The play key of a remote control plays what has the focus, without opening it first. Elsewhere it belongs to what plays music. */

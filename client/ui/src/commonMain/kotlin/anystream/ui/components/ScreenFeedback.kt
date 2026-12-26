@@ -29,6 +29,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
@@ -48,6 +52,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
@@ -56,13 +61,14 @@ import anystream.ui.theme.Motion
 import anystream.ui.theme.Space
 import anystream.ui.theme.colors
 import anystream.ui.util.ComposePlatform
+import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.composePlatform
 import anystream.ui.util.navigationBarHeight
 import anystream.ui.util.prefersReducedMotion
 import anystream.ui.util.screenEndMargin
 import anystream.ui.util.screenMargin
 
-/** Content that is loaded again by pulling it down on touch devices. */
+/** Content that is loaded again by pulling it down on touch devices. TVs need a [RefreshButton] on the screen. */
 @Composable
 internal fun RefreshBox(
     isRefreshing: Boolean,
@@ -71,8 +77,9 @@ internal fun RefreshBox(
     indicatorPadding: Dp = 0.dp,
     content: @Composable BoxScope.() -> Unit,
 ) {
-    // Turning the wheel of a mouse would pull as well.
-    if (composePlatform == ComposePlatform.DESKTOP) {
+    // Turning the wheel of a mouse would pull as well, and so would moving the focus up.
+    val keyFocus = LocalKeyFocus.current
+    if (composePlatform == ComposePlatform.DESKTOP || keyFocus.isTelevision) {
         Box(modifier.fillMaxSize(), content = content)
         return
     }
@@ -81,6 +88,7 @@ internal fun RefreshBox(
         isRefreshing = isRefreshing,
         onRefresh = onRefresh,
         state = state,
+        enabled = !keyFocus.isShown,
         indicator = {
             PullToRefreshDefaults.Indicator(
                 state = state,
@@ -93,6 +101,26 @@ internal fun RefreshBox(
         modifier = modifier.fillMaxSize(),
         content = content,
     )
+}
+
+/** Loads the content of a [RefreshBox] again on TVs, where nothing can be pulled down. */
+@Composable
+internal fun RefreshButton(
+    isRefreshing: Boolean,
+    onRefresh: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (!LocalKeyFocus.current.isTelevision) return
+    Box(modifier, contentAlignment = Alignment.Center) {
+        RoundIconButton(
+            icon = Icons.Rounded.Refresh,
+            label = "Refresh",
+            onClick = { if (!isRefreshing) onRefresh() },
+            isFilled = false,
+            state = if (isRefreshing) "Refreshing" else null,
+        )
+        if (isRefreshing) CircularProgressIndicator(Modifier.size(36.dp).clearAndSetSemantics {}, color = Color.White, strokeWidth = 2.dp)
+    }
 }
 
 /** Shows [message] for some seconds, longer with a button for [onUndo]. */

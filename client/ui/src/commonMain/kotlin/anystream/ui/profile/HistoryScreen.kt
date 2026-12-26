@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Close
@@ -75,9 +76,11 @@ import anystream.ui.theme.Space
 import anystream.ui.util.LocalImageProvider
 import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.arrowKeys
+import anystream.ui.util.focusShape
 import anystream.ui.util.keepsFocus
 import anystream.ui.util.listWidth
 import anystream.ui.util.navigationBarHeight
+import anystream.ui.util.scrollsToEnds
 import anystream.ui.util.scrollsWithKeys
 import anystream.ui.util.takesFocus
 import kotlin.time.Clock
@@ -145,8 +148,10 @@ private fun EntryList(
     onMediaClick: (metadataId: MetadataId) -> Unit,
 ) {
     val days = remember(entries) { entries.groupByDay(Clock.System.now()) }
+    val state = rememberLazyListState()
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        state = state,
+        modifier = Modifier.fillMaxSize().scrollsToEnds(state),
         contentPadding = PaddingValues(bottom = Space.l + navigationBarHeight()),
     ) {
         days.forEach { (day, dayEntries) ->
@@ -198,7 +203,7 @@ private fun EntryRow(
                     } else {
                         Modifier
                             .keepsFocus(isFirst)
-                            .clip(Corners.small)
+                            .focusShape(Corners.small)
                             .clickable(onClickLabel = "Open details", role = Role.Button, onClick = onClick)
                     },
                 ).padding(Space.xs),

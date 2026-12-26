@@ -85,10 +85,12 @@ import anystream.ui.components.RoundIconButton
 import anystream.ui.components.ScreenHeader
 import anystream.ui.components.SheetTitle
 import anystream.ui.components.StatusScreen
+import anystream.ui.theme.Corners
 import anystream.ui.theme.Space
 import anystream.ui.theme.colors
 import anystream.ui.util.BackHandler
 import anystream.ui.util.arrowKeys
+import anystream.ui.util.focusShape
 import anystream.util.ignoreFailure
 import kotlinx.coroutines.flow.filterNotNull
 
@@ -228,6 +230,7 @@ private fun ContentsSheet(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .focusShape(Corners.small)
                         .selectable(selected = isCurrent, role = Role.Button, onClick = { onSelect(entry) })
                         .heightIn(min = 48.dp)
                         .padding(horizontal = Space.l, vertical = Space.s)

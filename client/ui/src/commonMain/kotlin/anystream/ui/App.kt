@@ -199,13 +199,15 @@ fun App(
             ) {
                 HandleBack(appUiModel, onScrollToTop = { scrollToTopRequests.tryEmit(Unit) })
                 if (hasSideNavigation) {
+                    val libraries by client.library.libraries.collectAsState()
                     // On top of the screens, so that they keep their size when it opens and disappears.
                     Box(Modifier.zIndex(1f).width(0.dp).wrapContentWidth(Alignment.Start, unbounded = true)) {
                         SideNavigation(
-                            selectedTab = appUiModel.selectedTab,
+                            selectedTab = appUiModel.selectedLibrary?.takeIf { isTelevision } ?: appUiModel.selectedTab,
                             onTabClick = onTabClick,
                             newEpisodesCount = appUiModel.newEpisodesCount,
                             user = user,
+                            libraries = libraries,
                         )
                     }
                 }

@@ -17,10 +17,18 @@
  */
 package anystream.ui
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.semantics.Role
@@ -28,6 +36,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.unit.dp
 import anystream.client.downloads.DownloadItem
 import anystream.client.downloads.DownloadRecord
 import anystream.client.downloads.DownloadStatus
@@ -90,6 +99,7 @@ import anystream.presentation.search.SearchScreenModel
 import anystream.presentation.settings.HomeSettingsScreenModel
 import anystream.presentation.stats.StatsScreenModel
 import anystream.routing.Routes
+import anystream.ui.components.RoundIconButton
 import anystream.ui.home.HomeScreen
 import anystream.ui.login.LoginScreen
 import anystream.ui.login.SignupScreen
@@ -106,6 +116,7 @@ import anystream.ui.profile.ProfilesScreen
 import anystream.ui.profile.StatsScreen
 import anystream.ui.search.SearchScreen
 import anystream.ui.settings.HomeSettingsScreen
+import anystream.ui.util.scrollsVertically
 import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.FunSpec
@@ -113,6 +124,7 @@ import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.ints.shouldBeGreaterThan
+import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldStartWith
 import kotlinx.coroutines.flow.emptyFlow
@@ -144,9 +156,12 @@ class TelevisionTest :
                 screen.press(Key.DirectionUp)
                 // Where the row was left.
                 screen.focused shouldStartWith "Watching 3"
-                // Nothing is above it.
                 screen.press(Key.DirectionUp)
-                screen.focused shouldStartWith "Watching 3"
+                screen.focused shouldBe "Refresh"
+                screen.press(Key.DirectionUp)
+                screen.focused shouldBe "Refresh"
+                screen.press(Key.DirectionDown)
+                screen.focused shouldStartWith "Watching"
             }
         }
 
@@ -268,15 +283,19 @@ class TelevisionTest :
         }
 
         test("the tabs are next to the screen") {
-            home().use { screen ->
+            val libraries = homeModel.sections.mapNotNull { it.library }
+            ScreenFixture(libraries = libraries) { HomeScreen(homeModel, {}, {}, {}, emptyFlow()) }.use { screen ->
                 screen.press(Key.DirectionRight, times = 2)
                 screen.press(Key.DirectionDown)
                 screen.press(Key.DirectionLeft, times = 4)
                 screen.focused shouldBe "Home"
-                screen.press(Key.DirectionDown)
-                screen.focused shouldBe "Library"
+                listOf("Search", "Movies", "Shows", "Library", "Profile").forEach {
+                    screen.press(Key.DirectionDown)
+                    screen.focused shouldBe it
+                }
+                screen.press(Key.DirectionUp, times = 2)
                 screen.press(Key.DirectionCenter)
-                screen.tabs shouldBe listOf(Routes.Libraries)
+                screen.tabs shouldBe listOf(Routes.Library(libraries.last().id))
                 screen.focused shouldStartWith "Film 1"
                 screen.press(Key.DirectionDown, times = 5)
                 screen.focused shouldStartWith "Show"
@@ -356,6 +375,69 @@ class TelevisionTest :
                 (screen.boundsOf("Details").bottom < 540).shouldBeTrue()
                 repeat(4) { if (screen.focused != "Resume") screen.press(Key.DirectionUp) }
                 screen.focused shouldBe "Resume"
+            }
+        }
+
+        test("a page moves back to its very top together with the focus") {
+            val overview = "It is about something. ".repeat(12)
+            val model = movieModel.copy(details = movieModel.details.copy(overview = overview))
+            ScreenFixture { MediaScreen(model, {}, {}, {}, {}) }.use { screen ->
+                val top = screen.boundsOf("Resume").top
+                screen.press(Key.DirectionDown, times = 5)
+                repeat(6) { if (screen.focused != "Resume") screen.press(Key.DirectionUp) }
+                screen.focused shouldBe "Resume"
+                screen.boundsOf("Resume").top shouldBe top
+            }
+        }
+
+        test("text without anything to press is read with the arrows") {
+            ScreenFixture {
+                Column(Modifier.fillMaxSize().scrollsVertically()) {
+                    Text("Start")
+                    Spacer(Modifier.height(700.dp))
+                    RoundIconButton(Icons.Rounded.Refresh, "Button", {}, isFirst = true)
+                    Spacer(Modifier.height(900.dp))
+                    Text("End")
+                }
+            }.use { screen ->
+                screen.press(Key.DirectionDown, times = 5)
+                screen.focused shouldBe "Button"
+                (screen.boundsOf("End").run { height > 0 && bottom <= 540 }).shouldBeTrue()
+                screen.press(Key.DirectionUp, times = 7)
+                (screen.boundsOf("Start").run { height > 0 && top >= 0 }).shouldBeTrue()
+            }
+        }
+
+        test("a library stands still when coming back to it") {
+            ScreenFixture(
+                screens = mapOf(
+                    "library" to { LibraryScreen(libraryModel, {}, {}, {}) },
+                    "movie" to { MediaScreen(movieModel, {}, {}, {}, {}) },
+                ),
+            ).use { screen ->
+                screen.press(Key.DirectionDown, times = 3)
+                screen.press(Key.DirectionRight)
+                val name = screen.focused.shouldNotBeNull()
+                val place = screen.boundsOf(name)
+                screen.open("movie")
+                screen.current = "library"
+                screen.advance(200.milliseconds)
+                val top = screen.boundsOf(name).top
+                screen.advance(500.milliseconds)
+                screen.focused shouldBe name
+                screen.boundsOf(name) shouldBe place
+                // Only as much as the focused card grows.
+                (top - place.top in -6f..6f).shouldBeTrue()
+            }
+        }
+
+        test("a library is refreshed with a button instead of moving the focus up") {
+            var refreshes = 0
+            ScreenFixture { LibraryScreen(libraryModel.copy(onRefresh = { refreshes++ }), {}, {}, {}) }.use { screen ->
+                screen.press(Key.DirectionUp, times = 4)
+                refreshes shouldBe 0
+                screen.click("Refresh")
+                refreshes shouldBe 1
             }
         }
 
@@ -499,16 +581,16 @@ class TelevisionTest :
             var opened: MetadataId? = null
             ScreenFixture { LibraryScreen(libraryModel, { opened = it }, {}, {}) }.use { screen ->
                 screen.press(Key.DirectionDown)
-                screen.focused shouldStartWith "Film 6"
+                screen.focused shouldStartWith "Film 9"
                 screen.press(Key.DirectionCenter, holdFor = 1.seconds)
                 screen.focused shouldBe "Play"
                 screen.press(Key.DirectionDown)
                 screen.focused shouldBe "Mark as watched"
                 screen.press(Key.DirectionCenter)
-                screen.focused shouldStartWith "Film 6"
+                screen.focused shouldStartWith "Film 9"
                 opened shouldBe null
                 screen.press(Key.DirectionCenter)
-                opened shouldBe MetadataId("Film 6")
+                opened shouldBe MetadataId("Film 9")
             }
         }
 
@@ -523,7 +605,7 @@ class TelevisionTest :
                 played shouldBe null
                 screen.focused shouldBe "Play"
                 screen.press(Key.DirectionCenter)
-                played shouldBe MediaLinkId("Film 6")
+                played shouldBe MediaLinkId("Film 9")
             }
         }
 
