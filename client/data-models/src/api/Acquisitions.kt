@@ -34,6 +34,9 @@ import anystream.models.ImportStep
 import anystream.models.LibraryId
 import anystream.models.MediaKind
 import anystream.models.MetadataId
+import anystream.models.OtherReleaseState
+import anystream.models.ProviderProblem
+import anystream.models.ProviderProblemSerializer
 import anystream.models.RecycledFileId
 import anystream.models.TolerantEnumSerializer
 import anystream.models.WantedVersionId
@@ -54,6 +57,8 @@ internal object AcquisitionItemStateSerializer : TolerantEnumSerializer<Acquisit
 internal object AcquisitionFileKindSerializer : TolerantEnumSerializer<AcquisitionFileKind>(AcquisitionFileKind.entries)
 
 internal object AcquisitionEventKindSerializer : TolerantEnumSerializer<AcquisitionEventKind>(AcquisitionEventKind.entries)
+
+internal object OtherReleaseStateSerializer : TolerantEnumSerializer<OtherReleaseState>(OtherReleaseState.entries)
 
 internal object AcquisitionKeptReasonSerializer : TolerantEnumSerializer<AcquisitionKeptReason>(AcquisitionKeptReason.entries)
 
@@ -153,6 +158,9 @@ class AcquisitionInfo(
     /** Why it's still there although it shouldn't be seeded. */
     @Serializable(AcquisitionKeptReasonSerializer::class)
     val keptReason: AcquisitionKeptReason? = null,
+    /** Set when this one can't be used and there is no other yet. */
+    @Serializable(OtherReleaseStateSerializer::class)
+    val otherRelease: OtherReleaseState? = null,
     /** Set while the import copies files to another disk. */
     @Serializable(CopyStepSerializer::class)
     val copyStep: CopyStep? = null,
@@ -164,6 +172,8 @@ class AcquisitionInfo(
     val isSuperseded: Boolean = false,
     @Serializable(AcquisitionStartSerializer::class)
     val startedBy: AcquisitionStart? = null,
+    /** The download that failed or has no sources, and that this one is tried instead of. */
+    val previousId: AcquisitionId? = null,
     val canPause: Boolean = false,
     val createdAt: Instant,
     val completedAt: Instant? = null,
@@ -427,6 +437,15 @@ enum class AcquisitionProblem {
 
     /** The metadata provider doesn't answer. */
     PROVIDER_UNREACHABLE,
+
+    /** The results of a search are only kept for a while. */
+    SEARCH_NOT_FOUND,
+
+    /** Something speaks against the release, see [FoundRelease.refusals]. */
+    RELEASE_REFUSED,
+
+    /** The site didn't give the release, see [AcquisitionError.providerProblem]. */
+    RELEASE_NOT_LOADED,
 }
 
 internal object AcquisitionProblemSerializer : TolerantEnumSerializer<AcquisitionProblem>(AcquisitionProblem.entries)
@@ -439,6 +458,8 @@ class AcquisitionError(
     val problem: AcquisitionProblem?,
     @Serializable(ClientDownloadsProblemSerializer::class)
     val clientProblem: ClientDownloadsProblem? = null,
+    @Serializable(ProviderProblemSerializer::class)
+    val providerProblem: ProviderProblem? = null,
 )
 
 /** What everybody who can see a title is told about its download. */
@@ -457,4 +478,7 @@ class TitleAcquisition(
     /** Why it needs attention. Only for users who manage downloads. */
     @Serializable(AcquisitionReasonSerializer::class)
     val reason: AcquisitionReason? = null,
+    /** Set when this one can't be used and there is no other yet. */
+    @Serializable(OtherReleaseStateSerializer::class)
+    val otherRelease: OtherReleaseState? = null,
 )

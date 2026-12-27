@@ -23,6 +23,7 @@ import anystream.db.ReleaseBlocking
 import anystream.di.ServerScope
 import anystream.models.AcquisitionEventKind
 import anystream.models.AcquisitionId
+import anystream.models.AcquisitionKeptReason
 import anystream.models.AcquisitionReason
 import anystream.models.AcquisitionRemoval
 import anystream.models.AcquisitionRow
@@ -104,6 +105,23 @@ class AcquisitionStates(
         val transition =
             AcquisitionTransition(to, clock.now(), reason, reasonDetail, removal, event, blocking, userId, items, quality, change)
         return dao.move(id, setOf(from), transition)?.also { changeFlow.tryEmit(AcquisitionChange(it, from)) }
+    }
+
+    /**
+     * Nothing is left to remove from the client.
+     *
+     * @param keptReason why it stays there, null when it's gone.
+     */
+    suspend fun endRemoval(
+        acquisition: AcquisitionRow,
+        keptReason: AcquisitionKeptReason? = null,
+    ) {
+        val changed = dao.update(acquisition.id) {
+            // A person can have decided meanwhile to remove it after all.
+            val isDecided = keptReason != null && it.clientRemoval != acquisition.clientRemoval
+            if (isDecided) it else it.copy(clientRemoval = null, keptReason = keptReason ?: it.keptReason)
+        }
+        changed?.let { changeFlow.tryEmit(AcquisitionChange(it, it.state)) }
     }
 
     /** @param reason null when it goes on. */

@@ -104,7 +104,7 @@ class AcquisitionDaoTest :
             blocked.metadataId.shouldBeNull()
 
             dao.findTracked().map { it.id } shouldContainExactly listOf(id)
-            dao.finishRemoval(id)
+            dao.update(id) { it.copy(clientRemoval = null) }
             dao.findTracked().shouldBeEmpty()
         }
 

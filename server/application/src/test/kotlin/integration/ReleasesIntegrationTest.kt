@@ -1,0 +1,741 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.integration
+
+import anystream.acquisition.download.ClientDownloadState
+import anystream.acquisition.download.ClientFile
+import anystream.db.AcquisitionDao
+import anystream.db.TestLibrary
+import anystream.json
+import anystream.library.files.MeasuredFile
+import anystream.models.AcquisitionId
+import anystream.models.AcquisitionReason
+import anystream.models.AcquisitionStart
+import anystream.models.AcquisitionState
+import anystream.models.ContentAccess
+import anystream.models.DownloadClientType
+import anystream.models.MediaKind
+import anystream.models.MediaLinkId
+import anystream.models.MetadataId
+import anystream.models.Permission
+import anystream.models.ProviderProblem
+import anystream.models.RefusalReason
+import anystream.models.ReleaseProviderId
+import anystream.models.SearchCategory
+import anystream.models.StreamEncoding
+import anystream.models.StreamEncodingId
+import anystream.models.StreamEncodingType
+import anystream.models.api.API_KEY_HEADER
+import anystream.models.api.AcquisitionDetails
+import anystream.models.api.AcquisitionError
+import anystream.models.api.AcquisitionInfo
+import anystream.models.api.AcquisitionProblem
+import anystream.models.api.AcquisitionTarget
+import anystream.models.api.AcquisitionsResponse
+import anystream.models.api.AddWantedBody
+import anystream.models.api.BlockedReleasesResponse
+import anystream.models.api.CreateApiKeyBody
+import anystream.models.api.CreateApiKeyResponse
+import anystream.models.api.DownloadClientBody
+import anystream.models.api.DownloadClientSettings
+import anystream.models.api.DownloadReleaseBody
+import anystream.models.api.FileNamePatterns
+import anystream.models.api.FoundRelease
+import anystream.models.api.HealthCheck
+import anystream.models.api.HealthStatus
+import anystream.models.api.LibraryImportSettings
+import anystream.models.api.MediaLookupResponse
+import anystream.models.api.MovieResponse
+import anystream.models.api.QualityProfilesResponse
+import anystream.models.api.RELEASE_SEARCH_LENGTH_MAX
+import anystream.models.api.ReleaseProviderBody
+import anystream.models.api.ReleaseProviderCheck
+import anystream.models.api.ReleaseProviderInfo
+import anystream.models.api.ReleaseProviderSettings
+import anystream.models.api.ReleaseProvidersResponse
+import anystream.models.api.ReleaseSearchInfo
+import anystream.models.api.SearchReleasesBody
+import anystream.models.api.SearchableProvidersResponse
+import anystream.models.api.SearchedProviderState
+import anystream.models.api.WantedTitleInfo
+import anystream.models.api.WantedVersion
+import anystream.service.acquisition.FakeDownloadClients
+import anystream.service.acquisition.FakeDownloadProgram
+import ch.qos.logback.classic.Level
+import ch.qos.logback.classic.Logger
+import ch.qos.logback.classic.spi.ILoggingEvent
+import ch.qos.logback.classic.spi.ThrowableProxyUtil
+import ch.qos.logback.core.AppenderBase
+import io.kotest.assertions.withClue
+import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.booleans.shouldBeFalse
+import io.kotest.matchers.booleans.shouldBeTrue
+import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldContain
+import io.kotest.matchers.collections.shouldHaveSize
+import io.kotest.matchers.nulls.shouldBeNull
+import io.kotest.matchers.nulls.shouldNotBeNull
+import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
+import io.ktor.client.call.body
+import io.ktor.client.engine.mock.respond
+import io.ktor.client.engine.mock.respondError
+import io.ktor.client.request.header
+import io.ktor.client.request.request
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.HttpResponse
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.contentType
+import org.slf4j.LoggerFactory
+import java.nio.file.FileSystem
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlin.io.path.createDirectories
+import kotlin.io.path.exists
+import kotlin.io.path.extension
+import kotlin.io.path.walk
+import kotlin.io.path.writeBytes
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
+
+private const val LIBRARIES = """
+/media
+├── [Movies]
+└── [TV]
+"""
+private const val KEY = "0123secretkey"
+private const val MEMENTO = "wire:movie:77"
+private const val MEGABYTE = 1024 * 1024
+private const val BEST = "Memento.2000.1080p.BluRay.x264-BEST"
+private const val SECOND = "Memento.2000.1080p.WEB-DL.x264-SECOND"
+private const val OTHER = "Hidden.Movie.2020.1080p.BluRay.x264-GROUP"
+private val PIRATE_BAY = ReleaseProviderId("piratebay")
+private val NZBGEEK = ReleaseProviderId("nzbgeek")
+private val RUNTIME = 10.minutes
+
+/** Parts of links, also of the trackers that the search adds. */
+private val SECRETS = listOf(KEY, "magnet:", "btih", "announce", "t=get", "right password", "right key")
+private val NAMES = LibraryImportSettings(FileNamePatterns("{Movie Title} ({Release Year})", "{Movie Title} ({Release Year})"))
+
+private fun hash(number: Int): String = number.toString(16).padStart(40, 'a')
+
+private fun torrent(
+    number: Int,
+    name: String,
+    seeders: Int = 20,
+): String =
+    """{"id":"$number","name":"$name","info_hash":"${hash(number).uppercase()}","leechers":"1","seeders":"$seeders","num_files":"1",
+        "size":"500000000","username":"someone","added":"1700000000","status":"vip","category":"207"}"""
+
+private const val EMPTY = """[{"id":"0","name":"No results","info_hash":"0000000000000000000000000000000000000000"}]"""
+
+private fun nzb(name: String): String {
+    val link = "https://nzb.test/api?t=get&amp;id=abc&amp;apikey=$KEY"
+    return """<?xml version="1.0"?><rss version="2.0" xmlns:newznab="http://www.newznab.com/DTD/2010/feeds/attributes/"><channel>
+        <item><title>$name</title><guid>https://nzb.test/details/abc?apikey=$KEY</guid><link>$link</link>
+        <comments>https://nzb.test/details/abc?apikey=$KEY</comments>
+        <enclosure url="$link" length="500000000" type="application/x-nzb"/><newznab:attr name="category" value="2040"/>
+        </item></channel></rss>"""
+}
+
+private const val REFUSED = """<?xml version="1.0"?><error code="100" description="Incorrect user credentials"/>"""
+
+/** Both sites, with answers that a test chooses. */
+private class FakeSites {
+    val urls = CopyOnWriteArrayList<String>()
+
+    @Volatile
+    var torrents = listOf(torrent(1, BEST), torrent(2, SECOND), torrent(3, OTHER))
+
+    @Volatile
+    var isDown = false
+
+    val handler: ExternalHttpHandler = { request ->
+        val address = request.url.toString()
+        when (request.url.host) {
+            "apibay.org" -> {
+                urls += address
+                if (isDown) respondError(HttpStatusCode.Forbidden) else respond(torrents.joinToString(",", "[", "]").ifEmptyList())
+            }
+
+            "api.nzbgeek.info" -> {
+                urls += address
+                respond(if (request.url.parameters["apikey"] == KEY) nzb(BEST) else REFUSED)
+            }
+
+            "nzb.test" -> {
+                urls += address
+                respond("""<?xml version="1.0"?><nzb xmlns="http://www.newzbin.com/DTD/2003/nzb"></nzb>""")
+            }
+
+            else -> {
+                null
+            }
+        }
+    }
+
+    private fun String.ifEmptyList() = if (this == "[]") EMPTY else this
+}
+
+/** Everything that is logged, except by the client of the tests, which writes what it sends and receives. */
+private class LogRecorder : AppenderBase<ILoggingEvent>() {
+    private val lines = CopyOnWriteArrayList<String>()
+
+    override fun append(event: ILoggingEvent) {
+        if (event.loggerName.startsWith("io.ktor.client")) return
+        lines += event.formattedMessage + event.throwableProxy?.let(ThrowableProxyUtil::asString).orEmpty()
+    }
+
+    fun find(text: String): List<String> = lines.filter { text in it }
+}
+
+private suspend fun recordLogs(block: suspend () -> Unit): LogRecorder {
+    val root = LoggerFactory.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME) as Logger
+    val present = root.level
+    val recorder = LogRecorder().apply {
+        context = root.loggerContext
+        start()
+    }
+    root.level = Level.DEBUG
+    root.addAppender(recorder)
+    try {
+        block()
+    } finally {
+        root.detachAppender(recorder)
+        root.level = present
+    }
+    return recorder
+}
+
+private fun measured(): MeasuredFile {
+    val video = StreamEncoding(
+        id = StreamEncodingId("video"),
+        mediaLinkId = MediaLinkId("measured"),
+        codecName = "h264",
+        type = StreamEncodingType.VIDEO,
+        width = 1920,
+        height = 1080,
+        duration = RUNTIME,
+        default = true,
+    )
+    val sound = video.copy(id = StreamEncodingId("sound"), codecName = "ac3", type = StreamEncodingType.AUDIO, width = null, height = null)
+    return MeasuredFile(RUNTIME, listOf(video, sound))
+}
+
+private suspend fun IntegrationTestScope.send(
+    session: String,
+    method: HttpMethod,
+    path: String,
+    body: String? = null,
+): HttpResponse {
+    val response = client.request("/api/$path") {
+        this.method = method
+        withSession(session)
+        if (body != null) {
+            contentType(ContentType.Application.Json)
+            setBody(body)
+        }
+    }
+    val text = response.bodyAsText()
+    withClue("${method.value} $path") { SECRETS.forEach { text shouldNotContain it } }
+    return response
+}
+
+private suspend inline fun <reified T : Any> IntegrationTestScope.get(
+    session: String,
+    path: String,
+): T {
+    val response = send(session, HttpMethod.Get, path)
+    withClue(path) { response.status shouldBe HttpStatusCode.OK }
+    return json.decodeFromString(response.bodyAsText())
+}
+
+private suspend fun HttpResponse.shouldFailWith(
+    expected: HttpStatusCode,
+    problem: AcquisitionProblem,
+) {
+    status shouldBe expected
+    body<AcquisitionError>().problem shouldBe problem
+}
+
+private suspend fun IntegrationTestScope.saveSite(
+    session: String,
+    id: ReleaseProviderId = PIRATE_BAY,
+    settings: ReleaseProviderSettings = ReleaseProviderSettings(isEnabled = true),
+    key: String? = null,
+): HttpResponse = send(session, HttpMethod.Put, "release-providers/$id", json.encodeToString(ReleaseProviderBody(settings, key)))
+
+private suspend fun IntegrationTestScope.createClient(
+    session: String,
+    type: DownloadClientType = DownloadClientType.QBITTORRENT,
+) {
+    val isTorrentClient = type == DownloadClientType.QBITTORRENT
+    val settings = DownloadClientSettings(type = type, name = type.name, url = "http://client.test:8080", username = "admin")
+    val body = DownloadClientBody(settings, secret = if (isTorrentClient) "right password" else "right key")
+    send(session, HttpMethod.Post, "download-clients", json.encodeToString(body)).status shouldBe HttpStatusCode.OK
+}
+
+/** Adds the movie with everything that an import needs. */
+private suspend fun IntegrationTestScope.addMemento(session: String): MetadataId {
+    val library = listLibraries(session).single { it.mediaKind == MediaKind.MOVIE }.id
+    val body = json.encodeToString(AddWantedBody(MEMENTO, WantedVersion(libraryId = library)))
+    val response = send(session, HttpMethod.Post, "wanted", body)
+    response.status shouldBe HttpStatusCode.OK
+    val id = response.body<WantedTitleInfo>().metadataId
+    // The files of the tests can't be as large as those of a whole movie.
+    db.execute("UPDATE metadata SET runtime = ? WHERE id = ?", RUNTIME.toIsoString(), id.value)
+    send(session, HttpMethod.Put, "library-imports/$library", json.encodeToString(NAMES)).status shouldBe HttpStatusCode.OK
+    return id
+}
+
+private suspend fun IntegrationTestScope.startSearch(
+    session: String,
+    body: SearchReleasesBody,
+): HttpResponse = send(session, HttpMethod.Post, "releases/searches", json.encodeToString(body))
+
+/** Until all sites have answered. */
+private suspend fun IntegrationTestScope.search(
+    session: String,
+    body: SearchReleasesBody,
+): ReleaseSearchInfo {
+    val started = startSearch(session, body)
+    started.status shouldBe HttpStatusCode.OK
+    val id = started.body<ReleaseSearchInfo>().id
+    return awaitValue("the end of the search") { get<ReleaseSearchInfo>(session, "releases/searches/$id").takeUnless { it.isRunning } }
+}
+
+private fun ReleaseSearchInfo.find(title: String): FoundRelease = releases.single { it.title == title }
+
+private suspend fun IntegrationTestScope.download(
+    session: String,
+    search: ReleaseSearchInfo,
+    body: DownloadReleaseBody,
+): HttpResponse = send(session, HttpMethod.Post, "releases/searches/${search.id}/download", json.encodeToString(body))
+
+private suspend fun IntegrationTestScope.awaitDetails(
+    session: String,
+    id: AcquisitionId,
+    state: AcquisitionState,
+): AcquisitionDetails =
+    awaitValue("the state $state") {
+        graph.acquisitionTracker.wake()
+        get<AcquisitionDetails>(session, "acquisitions/$id").takeIf { it.acquisition.state == state }
+    }
+
+private suspend fun FakeDownloadProgram.awaitDownload(count: Int): String {
+    awaitValue("download $count in the client") { requests.takeIf { it.size >= count } }
+    return "added-$count"
+}
+
+private fun FakeDownloadProgram.startLoading(
+    id: String,
+    file: String,
+    /** Nothing is loaded before the server has looked at the files. */
+    isNew: Boolean = false,
+) {
+    files[id] = listOf(ClientFile(0, file, 16L * MEGABYTE))
+    update(id, ClientDownloadState.DOWNLOADING) {
+        folder = "/downloads"
+        sizeBytes = 16L * MEGABYTE
+        leftBytes = if (isNew) sizeBytes else sizeBytes / 2
+        isPrivate = false
+    }
+}
+
+private fun FakeDownloadProgram.finishLoading(
+    fs: FileSystem,
+    id: String,
+    file: String,
+) {
+    val path = fs.getPath("/downloads/$file")
+    path.parent.createDirectories()
+    path.writeBytes(ByteArray(16 * MEGABYTE))
+    update(id, ClientDownloadState.SEEDING) { leftBytes = 0 }
+}
+
+private fun FileSystem.findVideos() = getPath("/media/Movies").walk().filter { it.extension == "mkv" }.toList()
+
+class ReleasesIntegrationTest :
+    FunSpec({
+        test("a chosen release has a program in it, so it's blocked and the next one is imported") {
+            val sites = FakeSites()
+            val programs = FakeDownloadClients()
+            val program = programs.qBittorrent
+            val logs = recordLogs {
+                integrationTest(LIBRARIES, downloadClients = programs, httpHandler = sites.handler, measure = { measured() }) {
+                    val admin = signupAdmin()
+                    createClient(admin)
+                    val movie = addMemento(admin)
+                    saveSite(admin).status shouldBe HttpStatusCode.OK
+
+                    val found = search(admin, SearchReleasesBody(AcquisitionTarget(movie)))
+                    found.providers.single().run {
+                        id shouldBe PIRATE_BAY
+                        state shouldBe SearchedProviderState.DONE
+                        resultCount shouldBe 3
+                    }
+                    found.releases.map { it.title } shouldBe listOf(BEST, SECOND, OTHER)
+                    found.find(BEST).run {
+                        withClue(refusals) { isAccepted.shouldBeTrue() }
+                        quality shouldBe "1080p Blu-ray"
+                        items shouldBe listOf(movie)
+                    }
+                    found.find(OTHER).refusals.map { it.reason } shouldContain RefusalReason.OTHER_TITLE
+
+                    val response = download(admin, found, DownloadReleaseBody(found.find(BEST).id))
+                    response.status shouldBe HttpStatusCode.OK
+                    val first = response.body<AcquisitionInfo>()
+                    first.startedBy shouldBe AcquisitionStart.SEARCH_RESULT
+                    download(admin, found, DownloadReleaseBody(found.find(BEST).id)).status shouldBe HttpStatusCode.Conflict
+
+                    program.startLoading(program.awaitDownload(1), "$BEST/$BEST.mkv.exe", isNew = true)
+                    val failed = awaitDetails(admin, first.id, AcquisitionState.FAILED).acquisition
+                    failed.reason shouldBe AcquisitionReason.DANGEROUS_FILE
+
+                    val key = program.awaitDownload(2)
+                    val next = awaitValue("the next release") {
+                        get<AcquisitionsResponse>(admin, "acquisitions").acquisitions.singleOrNull()
+                    }
+                    next.previousId shouldBe first.id
+                    next.releaseTitle shouldBe SECOND
+                    next.startedBy shouldBe AcquisitionStart.NEXT_RELEASE
+                    fs.findVideos().shouldBeEmpty()
+                    program.startLoading(key, "$SECOND/$SECOND.mkv")
+                    awaitDetails(admin, next.id, AcquisitionState.DOWNLOADING)
+                    program.finishLoading(fs, key, "$SECOND/$SECOND.mkv")
+                    awaitDetails(admin, next.id, AcquisitionState.SEEDING)
+                    fs.findVideos() shouldHaveSize 1
+                    program.requests shouldHaveSize 2
+
+                    // Nobody can download it anymore, also not on purpose or without a title.
+                    val again = search(admin, SearchReleasesBody(AcquisitionTarget(movie)))
+                    again.find(BEST).run {
+                        canDownload.shouldBeFalse()
+                        refusals.map { it.reason } shouldContain RefusalReason.DANGEROUS_FILE
+                    }
+                    again.find(SECOND).refusals.map { it.reason } shouldContain RefusalReason.ALREADY_IMPORTED
+                    download(admin, again, DownloadReleaseBody(again.find(BEST).id, ignoresRefusals = true))
+                        .shouldFailWith(HttpStatusCode.Conflict, AcquisitionProblem.RELEASE_REFUSED)
+                    val unlinked = search(admin, SearchReleasesBody(text = "memento"))
+                    download(admin, unlinked, DownloadReleaseBody(unlinked.find(BEST).id))
+                        .shouldFailWith(HttpStatusCode.Conflict, AcquisitionProblem.RELEASE_REFUSED)
+                    val blocked = get<BlockedReleasesResponse>(admin, "blocked-releases").releases.single()
+                    blocked.releaseTitle shouldBe BEST
+                    send(admin, HttpMethod.Delete, "blocked-releases/${blocked.id}").status shouldBe HttpStatusCode.NoContent
+                    get<BlockedReleasesResponse>(admin, "blocked-releases").releases.shouldBeEmpty()
+                }
+            }
+            listOf("magnet:", "btih", "announce").forEach { logs.find(it).shouldBeEmpty() }
+        }
+
+        test("a result can be downloaded without a title, and is never imported") {
+            val sites = FakeSites()
+            val programs = FakeDownloadClients()
+            val program = programs.qBittorrent
+            integrationTest(LIBRARIES, downloadClients = programs, httpHandler = sites.handler, measure = { measured() }) {
+                val admin = signupAdmin()
+                createClient(admin)
+                saveSite(admin).status shouldBe HttpStatusCode.OK
+                val found = search(admin, SearchReleasesBody(text = "hidden movie", category = SearchCategory.MOVIES))
+                sites.urls.single() shouldContain "hidden"
+                found.target.shouldBeNull()
+                found.releases shouldHaveSize 3
+                found.find(OTHER).isAccepted.shouldBeTrue()
+
+                val response = download(admin, found, DownloadReleaseBody(found.find(OTHER).id))
+                response.status shouldBe HttpStatusCode.OK
+                val id = response.body<AcquisitionInfo>().id
+                val key = program.awaitDownload(1)
+                program.startLoading(key, "$OTHER/$OTHER.mkv")
+                program.finishLoading(fs, key, "$OTHER/$OTHER.mkv")
+                val details = awaitDetails(admin, id, AcquisitionState.SEEDING).acquisition
+                details.metadataId.shouldBeNull()
+                details.importedAt.shouldBeNull()
+                details.startedBy shouldBe AcquisitionStart.UNLINKED
+                fs.findVideos().shouldBeEmpty()
+                fs.getPath("/downloads/$OTHER/$OTHER.mkv").exists().shouldBeTrue()
+                program.changes.none { it.startsWith("remove") }.shouldBeTrue()
+            }
+        }
+
+        test("an NZB file is loaded with the key, which nobody sees") {
+            val sites = FakeSites()
+            val programs = FakeDownloadClients()
+            val logs = recordLogs {
+                integrationTest(LIBRARIES, downloadClients = programs, httpHandler = sites.handler, measure = { measured() }) {
+                    val admin = signupAdmin()
+                    createClient(admin, DownloadClientType.SABNZBD)
+                    val movie = addMemento(admin)
+                    saveSite(admin, NZBGEEK).run {
+                        status shouldBe HttpStatusCode.UnprocessableEntity
+                        bodyAsText() shouldContain "key"
+                    }
+                    val saved = saveSite(admin, NZBGEEK, key = KEY)
+                    saved.status shouldBe HttpStatusCode.OK
+                    saved.body<ReleaseProviderInfo>().hasKey.shouldBeTrue()
+
+                    val found = search(admin, SearchReleasesBody(AcquisitionTarget(movie)))
+                    val release = found.releases.single()
+                    withClue(release.refusals) { release.isAccepted.shouldBeTrue() }
+                    release.locations
+                        .single()
+                        .detailsUrl
+                        .shouldBeNull()
+                    val response = download(admin, found, DownloadReleaseBody(release.id))
+                    response.status shouldBe HttpStatusCode.OK
+                    programs.sabnzbd.awaitDownload(1)
+                    programs.sabnzbd.requests
+                        .single()
+                        .source.nzbFile
+                        .shouldNotBeNull()
+                    sites.urls.last() shouldContain "https://nzb.test/api"
+                    val id = response.body<AcquisitionInfo>().id
+                    listOf(
+                        "acquisitions",
+                        "acquisitions/$id",
+                        "acquisitions/history",
+                        "releases/providers",
+                        "release-providers",
+                        "settings",
+                    ).forEach { send(admin, HttpMethod.Get, it).status shouldBe HttpStatusCode.OK }
+                }
+            }
+            logs.find(KEY).shouldBeEmpty()
+        }
+
+        test("the settings of sites are only for administrators at a device") {
+            val sites = FakeSites()
+            integrationTest(httpHandler = sites.handler) {
+                val admin = signupAdmin()
+                val downloader = signup("downloader", createInvite(admin, ContentAccess.All, Permission.ManageTorrents))
+                val key = send(admin, HttpMethod.Post, "api-keys", json.encodeToString(CreateApiKeyBody("Script")))
+                    .body<CreateApiKeyResponse>()
+                    .key
+                val body = json.encodeToString(ReleaseProviderBody(ReleaseProviderSettings(isEnabled = true)))
+                listOf(
+                    Triple(HttpMethod.Get, "release-providers", null),
+                    Triple(HttpMethod.Put, "release-providers/piratebay", body),
+                    Triple(HttpMethod.Post, "release-providers/piratebay/check", body),
+                ).forEach { (method, path, content) ->
+                    withClue("${method.value} $path") {
+                        send(downloader, method, path, content).status shouldBe HttpStatusCode.Forbidden
+                        val request = client.request("/api/$path") {
+                            this.method = method
+                            header(API_KEY_HEADER, key)
+                            contentType(ContentType.Application.Json)
+                            setBody(content ?: "")
+                        }
+                        request.status shouldBe HttpStatusCode.Forbidden
+                        client.request("/api/$path") { this.method = method }.status shouldBe HttpStatusCode.Unauthorized
+                    }
+                }
+                get<ReleaseProvidersResponse>(admin, "release-providers").providers.run {
+                    size shouldBe 6
+                    none { it.settings.isEnabled }.shouldBeTrue()
+                }
+                get<SearchableProvidersResponse>(downloader, "releases/providers").providers.shouldBeEmpty()
+                saveSite(admin, ReleaseProviderId("unknown")).status shouldBe HttpStatusCode.NotFound
+                send(admin, HttpMethod.Post, "release-providers/unknown/check", body).status shouldBe HttpStatusCode.NotFound
+                send(admin, HttpMethod.Put, "release-providers/piratebay", "{").status shouldBe HttpStatusCode.UnprocessableEntity
+                saveSite(admin, settings = ReleaseProviderSettings(address = "ftp://site.test")).status shouldBe
+                    HttpStatusCode.UnprocessableEntity
+                sites.urls.shouldBeEmpty()
+
+                saveSite(admin).status shouldBe HttpStatusCode.OK
+                get<SearchableProvidersResponse>(downloader, "releases/providers").providers.single().id shouldBe PIRATE_BAY
+            }
+        }
+
+        test("a test tells what is wrong with a site, also in the health of the server") {
+            val sites = FakeSites()
+            integrationTest(httpHandler = sites.handler) {
+                val admin = signupAdmin()
+
+                suspend fun check(key: String): ReleaseProviderCheck {
+                    val body = json.encodeToString(ReleaseProviderBody(ReleaseProviderSettings(isEnabled = true), key))
+                    return send(admin, HttpMethod.Post, "release-providers/nzbgeek/check", body).body()
+                }
+
+                suspend fun findHealth() = get<List<HealthCheck>>(admin, "admin/health").filter { it.name == "Release search" }
+                check("wrong key").run {
+                    isWorking.shouldBeFalse()
+                    problem shouldBe ProviderProblem.LOGIN_REFUSED
+                }
+                check(KEY).isWorking.shouldBeTrue()
+                // Nothing of it was saved.
+                get<ReleaseProvidersResponse>(admin, "release-providers").providers.none { it.hasKey }.shouldBeTrue()
+
+                saveSite(admin, NZBGEEK, key = "wrong key").status shouldBe HttpStatusCode.OK
+                findHealth().shouldBeEmpty()
+                val count = sites.urls.size
+                val found = search(admin, SearchReleasesBody(text = "memento", category = SearchCategory.MOVIES))
+                found.providers.single().problem shouldBe ProviderProblem.LOGIN_REFUSED
+                findHealth().single().status shouldBe HealthStatus.WARNING
+                // It isn't tried again with the same key.
+                search(admin, SearchReleasesBody(text = "memento", category = SearchCategory.MOVIES))
+                    .providers
+                    .single()
+                    .state shouldBe SearchedProviderState.SKIPPED
+                sites.urls.size shouldBe count + 1
+            }
+        }
+
+        test("limited users only search titles that they can see, and don't see the names of others") {
+            val sites = FakeSites()
+            val programs = FakeDownloadClients()
+            integrationTest(downloadClients = programs, httpHandler = sites.handler) {
+                val admin = signupAdmin()
+                createClient(admin)
+                saveSite(admin).status shouldBe HttpStatusCode.OK
+                val titles = TestLibrary(db)
+                val visible = titles.addMovie("visible", minAge = 12)
+                titles.addMovie("hidden-by-age", minAge = 18)
+                val library = titles.libraryId(MediaKind.MOVIE)
+                val hiddenDirectory = titles.addDirectory(MediaKind.MOVIE)
+                val inOther = titles.addMovie("hidden-by-library", hasFile = false, minAge = 6)
+                titles.addFile(inOther, directory = hiddenDirectory)
+                db.execute(
+                    "UPDATE metadata SET title = 'Memento', first_available_at = '2000-09-05T00:00:00Z', runtime = 'PT10M' WHERE id = 'visible'",
+                )
+
+                val access = ContentAccess(setOf(library), maxAge = 12)
+                val limited = signup("limited", createInvite(admin, access, Permission.ManageTorrents))
+                val unlimited = signup("unlimited", createInvite(admin, ContentAccess.All, Permission.ManageTorrents))
+                val viewer = signupInvited(admin, "viewer", ContentAccess.All)
+                val target = AcquisitionTarget(visible, libraryId = library)
+
+                listOf("hidden-by-age", "hidden-by-library", "unknown").forEach { id ->
+                    startSearch(limited, SearchReleasesBody(AcquisitionTarget(MetadataId(id))))
+                        .shouldFailWith(HttpStatusCode.NotFound, AcquisitionProblem.TITLE_NOT_FOUND)
+                }
+                listOf(SearchReleasesBody(text = "hidden"), SearchReleasesBody(target, text = "hidden")).forEach { body ->
+                    startSearch(limited, body).shouldFailWith(HttpStatusCode.Forbidden, AcquisitionProblem.LIBRARY_NOT_ALLOWED)
+                }
+                startSearch(limited, SearchReleasesBody(AcquisitionTarget(visible, libraryId = hiddenDirectory.libraryId)))
+                    .shouldFailWith(HttpStatusCode.Forbidden, AcquisitionProblem.LIBRARY_NOT_ALLOWED)
+                sites.urls.shouldBeEmpty()
+
+                val all = search(unlimited, SearchReleasesBody(target))
+                val own = search(limited, SearchReleasesBody(target))
+                withClue(all.releases) { own.releases.map { it.title }.toSet() shouldBe setOf(BEST, SECOND) }
+                all.releases shouldHaveSize 3
+                // The ids of torrents are the same in every search.
+                download(limited, own, DownloadReleaseBody(all.find(OTHER).id, ignoresRefusals = true))
+                    .shouldFailWith(HttpStatusCode.NotFound, AcquisitionProblem.SEARCH_NOT_FOUND)
+                val forHidden = DownloadReleaseBody(own.find(BEST).id, AcquisitionTarget(MetadataId("hidden-by-age")))
+                download(limited, own, forHidden).shouldFailWith(HttpStatusCode.NotFound, AcquisitionProblem.TITLE_NOT_FOUND)
+
+                // Searches belong to one user.
+                val path = "releases/searches/${all.id}"
+                listOf(admin, limited).forEach { other ->
+                    send(other, HttpMethod.Get, path).shouldFailWith(HttpStatusCode.NotFound, AcquisitionProblem.SEARCH_NOT_FOUND)
+                    send(other, HttpMethod.Delete, path).status shouldBe HttpStatusCode.NotFound
+                    download(other, all, DownloadReleaseBody(all.find(BEST).id)).status shouldBe HttpStatusCode.NotFound
+                }
+                listOf("releases/providers", "quality-profiles", path).forEach {
+                    withClue(it) { send(viewer, HttpMethod.Get, it).status shouldBe HttpStatusCode.Forbidden }
+                }
+                startSearch(viewer, SearchReleasesBody(target)).status shouldBe HttpStatusCode.Forbidden
+                download(viewer, all, DownloadReleaseBody(all.find(BEST).id)).status shouldBe HttpStatusCode.Forbidden
+                AcquisitionDao(db).findEntries(ContentAccess.All, AcquisitionState.entries.toSet()).shouldBeEmpty()
+                programs.qBittorrent.requests.shouldBeEmpty()
+
+                send(unlimited, HttpMethod.Delete, path).status shouldBe HttpStatusCode.NoContent
+                send(unlimited, HttpMethod.Get, path).status shouldBe HttpStatusCode.NotFound
+            }
+        }
+
+        test("a read-only key sees sites, but searches and downloads nothing") {
+            integrationTest {
+                val admin = signupAdmin()
+                val key = send(admin, HttpMethod.Post, "api-keys", json.encodeToString(CreateApiKeyBody("Dashboard", isReadOnly = true)))
+                    .body<CreateApiKeyResponse>()
+                    .key
+
+                suspend fun ask(
+                    method: HttpMethod,
+                    path: String,
+                ) = client
+                    .request("/api/$path") {
+                        this.method = method
+                        header(API_KEY_HEADER, key)
+                        contentType(ContentType.Application.Json)
+                        if (method != HttpMethod.Get) setBody("{}")
+                    }.status
+                ask(HttpMethod.Get, "releases/providers") shouldBe HttpStatusCode.OK
+                ask(HttpMethod.Get, "quality-profiles") shouldBe HttpStatusCode.OK
+                ask(HttpMethod.Post, "releases/searches") shouldBe HttpStatusCode.Forbidden
+                ask(HttpMethod.Post, "releases/searches/id/download") shouldBe HttpStatusCode.Forbidden
+                ask(HttpMethod.Delete, "releases/searches/id") shouldBe HttpStatusCode.Forbidden
+            }
+        }
+
+        test("what isn't valid or possible is told") {
+            val sites = FakeSites()
+            integrationTest(LIBRARIES, downloadClients = FakeDownloadClients(), httpHandler = sites.handler, timeout = 90.seconds) {
+                val admin = signupAdmin()
+                val movie = addMemento(admin)
+                saveSite(admin).status shouldBe HttpStatusCode.OK
+                val target = AcquisitionTarget(movie)
+                listOf("{}", "{", """{"text":"  "}""", """{"text":"${"a".repeat(RELEASE_SEARCH_LENGTH_MAX + 1)}"}""").forEach { body ->
+                    withClue(body.take(20)) {
+                        send(admin, HttpMethod.Post, "releases/searches", body).status shouldBe HttpStatusCode.UnprocessableEntity
+                    }
+                }
+                send(admin, HttpMethod.Get, "releases/searches/unknown")
+                    .shouldFailWith(HttpStatusCode.NotFound, AcquisitionProblem.SEARCH_NOT_FOUND)
+                get<QualityProfilesResponse>(admin, "quality-profiles").profiles.run {
+                    size shouldBe 4
+                    count { it.isDefault } shouldBe 1
+                }
+
+                // Nothing can load it yet.
+                val found = search(admin, SearchReleasesBody(target))
+                found.find(BEST).run {
+                    canDownload.shouldBeFalse()
+                    refusals.map { it.reason } shouldBe listOf(RefusalReason.NO_CLIENT)
+                }
+                createClient(admin)
+                download(admin, found, DownloadReleaseBody("unknown"))
+                    .shouldFailWith(HttpStatusCode.NotFound, AcquisitionProblem.SEARCH_NOT_FOUND)
+                download(admin, found, DownloadReleaseBody(found.find(OTHER).id))
+                    .shouldFailWith(HttpStatusCode.Conflict, AcquisitionProblem.RELEASE_REFUSED)
+                send(admin, HttpMethod.Post, "releases/searches/${found.id}/download", "{}").status shouldBe
+                    HttpStatusCode.UnprocessableEntity
+                saveSite(admin, settings = ReleaseProviderSettings(isEnabled = false)).status shouldBe HttpStatusCode.OK
+                download(admin, found, DownloadReleaseBody(found.find(BEST).id)).run {
+                    status shouldBe HttpStatusCode.BadGateway
+                    val error = body<AcquisitionError>()
+                    error.problem shouldBe AcquisitionProblem.RELEASE_NOT_LOADED
+                    error.providerProblem shouldBe ProviderProblem.NOT_FOUND
+                }
+
+                saveSite(admin).status shouldBe HttpStatusCode.OK
+                sites.isDown = true
+                search(admin, SearchReleasesBody(target)).run {
+                    releases.shouldBeEmpty()
+                    providers.single().state shouldBe SearchedProviderState.FAILED
+                    providers.single().problem shouldBe ProviderProblem.BLOCKED
+                }
+                (get<MediaLookupResponse>(admin, "media/$movie") as MovieResponse).mediaLinks.shouldBeEmpty()
+            }
+        }
+    })

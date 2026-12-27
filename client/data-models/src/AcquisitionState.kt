@@ -94,6 +94,9 @@ enum class AcquisitionReason {
     /** The video can't be read. */
     BROKEN_FILE,
 
+    /** The video can be read, but has no sound. Silent movies don't have any either. */
+    NO_SOUND,
+
     /** The server couldn't look into the video, which says nothing about it. */
     NOT_CHECKED,
 
@@ -149,6 +152,7 @@ enum class AcquisitionReason {
             FILE_EXISTS,
             SAVED_IN_LIBRARY,
             IMPORT_NOT_SET_UP,
+            NO_SOUND,
             NOT_CHECKED,
             DUPLICATE,
             EXTRA,
@@ -178,8 +182,14 @@ enum class AcquisitionStart {
     FEED,
     PLANNED_SEARCH,
 
-    /** A person chose it for a title. */
+    /** A person chose it for a title, or against the advice of the server. */
     USER,
+
+    /** A person chose it from a search and nothing spoke against it, so the server judges its files itself. */
+    SEARCH_RESULT,
+
+    /** The server chose it, because the one before failed. */
+    NEXT_RELEASE,
 
     /** A person downloaded it without a title. */
     UNLINKED,
@@ -191,7 +201,7 @@ enum class AcquisitionStart {
     TAKEN_OVER,
 }
 
-/** Why a finished download stays in the client. */
+/** Why a finished or failed download stays in the client. */
 enum class AcquisitionKeptReason {
     /** It's from a private tracker, or nobody knows, and those are still seeded. */
     PRIVATE_TRACKER,
@@ -204,6 +214,24 @@ enum class AcquisitionKeptReason {
 
     /** Finished downloads are never removed. */
     REMOVAL_TURNED_OFF,
+
+    /** A file in the library is one of its files, or could be. */
+    USED_BY_LIBRARY,
+
+    /** Its files were there before the server started it, or could have been. */
+    FILES_WERE_THERE,
+
+    /** A person downloaded it without a title and only chose one later. */
+    ADDED_BY_PERSON,
+}
+
+/** What comes after a release that was bad or has no sources. */
+enum class OtherReleaseState {
+    /** The server is going to try another one. */
+    SEARCHING,
+
+    /** None of the others can be used, or too many were tried. A person has to choose one. */
+    NOT_FOUND,
 }
 
 /** What an import does with a file on another disk. */
@@ -218,6 +246,9 @@ enum class CopyStep {
 enum class AcquisitionRemoval {
     KEEP_FILES,
     WITH_FILES,
+
+    /** Nobody asked for it, the release failed. Whether something needs the files is checked right before. */
+    WITH_REFUSED_FILES,
 }
 
 enum class AcquisitionItemState {

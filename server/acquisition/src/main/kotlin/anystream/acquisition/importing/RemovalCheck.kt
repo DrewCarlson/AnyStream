@@ -18,6 +18,7 @@
 package anystream.acquisition.importing
 
 import anystream.db.AcquisitionDao
+import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
 import anystream.db.MediaLinkReleaseDao
 import anystream.di.ServerScope
@@ -38,6 +39,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runInterruptible
 import java.io.IOException
 import java.nio.file.FileSystem
+import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
 import kotlin.io.path.fileSize
@@ -49,6 +51,17 @@ private val UNNEEDED_VIDEOS = setOf(AcquisitionReason.SAMPLE, AcquisitionReason.
 /** The library has these subtitles already. */
 private val UNNEEDED_SUBTITLES = setOf(AcquisitionReason.FILE_EXISTS)
 
+/**
+ * A file or folder of a download as its client has it.
+ *
+ * @property path where the server should see it, null when it doesn't know.
+ */
+class DownloadedPath(
+    val name: String,
+    val path: Path?,
+    val sizeBytes: Long = 0,
+)
+
 /** Tells whether the files of a download can be deleted, since the library has everything that is worth keeping. */
 @SingleIn(ServerScope::class)
 @Inject
@@ -56,6 +69,7 @@ class RemovalCheck(
     private val dao: AcquisitionDao,
     private val mediaLinkDao: MediaLinkDao,
     private val releaseDao: MediaLinkReleaseDao,
+    private val libraryDao: LibraryDao,
     private val library: LibraryFiles,
     private val downloadFiles: DownloadFiles,
     private val fs: FileSystem,
@@ -90,13 +104,68 @@ class RemovalCheck(
             ?: if (isUnclear) Result.Unknown else Result.Removable
     }
 
+    /**
+     * For a download whose release was refused, so that the library shouldn't have anything of it.
+     *
+     * @param files all that the client would delete.
+     * @return why they have to stay, null when nothing needs them.
+     */
+    suspend fun findReasonToKeep(
+        acquisition: AcquisitionRow,
+        files: List<DownloadedPath>,
+    ): AcquisitionKeptReason? {
+        if (dao.findFiles(acquisition.id).any { it.step !in UNSTARTED_STEPS }) return AcquisitionKeptReason.PARTLY_IMPORTED
+        val roots = libraryDao.fetchLibraryRootDirectories().map { fs.getPath(it.filePath) }
+        // Nobody can tell what is on a disk that is away.
+        val isInLibrary = roots.any { !library.isConnected(it) } || files.any { canBeInLibrary(it, roots) }
+        return AcquisitionKeptReason.USED_BY_LIBRARY.takeIf { isInLibrary }
+    }
+
+    private suspend fun canBeInLibrary(
+        file: DownloadedPath,
+        roots: List<Path>,
+    ): Boolean {
+        val path = file.path
+        if (path != null) {
+            // Another mount of the same folder has another path.
+            val isBelowRoot = generateSequence(path) { it.parent }.any { folder -> roots.any { canBeSameFile(it, folder) } }
+            if (isBelowRoot || mediaLinkDao.findByBasePath(path.toString(), includeMissing = true).isNotEmpty()) return true
+        }
+        val presentSize = path?.sizeOrNull()
+        val links = mediaLinkDao.findByNameOrSize(file.name, presentSize ?: file.sizeBytes)
+        return if (path != null && presentSize != null) {
+            links.mapNotNull { link -> link.filePath?.let(fs::getPath) }.any { !library.isConnected(it) || canBeSameFile(it, path) }
+        } else {
+            // It can be somewhere else, so one that looks the same could be it. The size can have changed since, but not both.
+            links.any {
+                it.sizeBytes == null || it.sizeBytes == file.sizeBytes || it.filePath?.fileName.equals(
+                    file.name,
+                    ignoreCase = true,
+                )
+            }
+        }
+    }
+
+    /** Only a file that is surely gone is another one, and not one that can't be read. */
+    private suspend fun canBeSameFile(
+        known: Path,
+        file: Path,
+    ): Boolean =
+        runInterruptible(Dispatchers.IO) {
+            try {
+                Files.isSameFile(known, file)
+            } catch (_: IOException) {
+                !Files.notExists(known, NOFOLLOW_LINKS) && Files.exists(file, NOFOLLOW_LINKS)
+            }
+        }
+
     /** Without looking at the disk. */
     suspend fun isCompletelyImported(id: AcquisitionId): Boolean = isCompletelyImported(dao.findFiles(id))
 
     private fun isCompletelyImported(files: List<AcquisitionFileRow>): Boolean {
         val videos = files.filter { it.kind == AcquisitionFileKind.VIDEO }
         val present = videos.filter { it.step == ImportStep.DONE || it.isAsGoodInLibrary }.flatMap { it.metadataIds }.toSet()
-        return videos.any { it.step == ImportStep.DONE } && files.all { it.isSettled(present) }
+        return present.isNotEmpty() && files.all { it.isSettled(present) }
     }
 
     private suspend fun find(

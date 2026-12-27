@@ -19,6 +19,7 @@ package anystream.metadata.core
 
 import anystream.commands.WorkerOutcome
 import anystream.db.TagsDao
+import anystream.db.TitleSearchDao
 import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
 import anystream.db.tables.references.METADATA
@@ -28,12 +29,14 @@ import anystream.db.tables.references.METADATA_FIELD_SOURCE
 import anystream.db.tables.references.METADATA_RATING
 import anystream.db.tables.references.METADATA_RECOMMENDATION
 import anystream.db.tables.references.TAG
+import anystream.metadata.core.api.ProviderAlias
 import anystream.metadata.core.api.ProviderCollection
 import anystream.metadata.core.api.ProviderId
 import anystream.metadata.core.api.ProviderRating
 import anystream.metadata.core.api.ProviderRecord
 import anystream.models.RemoteId
 import anystream.models.ShowStatus
+import anystream.models.TitleSearchInfoRow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainAll
@@ -100,6 +103,17 @@ class MetadataExtrasWriterTest :
             db.fetchCount(TAG) shouldBe 3
             db.fetchCount(METADATA_RATING) shouldBe 1
             db.fetchCount(METADATA_RECOMMENDATION) shouldBe 2
+        }
+
+        test("names and ids for searching are replaced with each refresh") {
+            val dao = TitleSearchDao(db)
+            val names = listOf("Film 1", "Der Film", " Le Film ", "Der Film", "").map { ProviderAlias(it, "de") }
+            val id = write(movie().copy(imdbId = "tt0000001", originalLanguage = "de", aliases = names))
+            dao.findAliases(id).map { it.title } shouldBe listOf("Der Film", "Le Film")
+            dao.findInfo(id) shouldBe TitleSearchInfoRow(id, "tt0000001", null, "de")
+
+            write(movie().copy(aliases = listOf(ProviderAlias("El Film"))))
+            dao.findAliases(id).map { it.title } shouldBe listOf("El Film")
         }
 
         test("invalid trailers and ratings are ignored") {

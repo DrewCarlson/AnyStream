@@ -86,6 +86,13 @@ data class ProviderMatch(
     val isConfirmed: Boolean = false,
 )
 
+/** Another name of a title. @property language as the provider gives it. */
+@Serializable
+data class ProviderAlias(
+    val title: String,
+    val language: String? = null,
+)
+
 @Serializable
 sealed interface ProviderRecord {
     val remoteId: RemoteId
@@ -117,6 +124,10 @@ sealed interface ProviderRecord {
         val collection: ProviderCollection? = null,
         /** Similar titles, best first. */
         val recommendations: List<RemoteId> = emptyList(),
+        /** As the provider gives it. */
+        val originalLanguage: String? = null,
+        /** Other names, which releases can have. */
+        val aliases: List<ProviderAlias> = emptyList(),
     ) : ProviderRecord
 
     @Serializable
@@ -149,6 +160,12 @@ sealed interface ProviderRecord {
         val order: String? = null,
         /** Have to be shown with the [order]. */
         val orderSources: List<EpisodeOrderSource> = emptyList(),
+        val imdbId: String? = null,
+        val tvdbId: Int? = null,
+        /** As the provider gives it. */
+        val originalLanguage: String? = null,
+        /** Other names, which releases can have. */
+        val aliases: List<ProviderAlias> = emptyList(),
     ) : ProviderRecord
 
     @Serializable

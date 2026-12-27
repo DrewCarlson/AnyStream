@@ -181,6 +181,7 @@ class ClientDownloadContentsTest :
 
             val found = contents.read(acquisition).shouldBeInstanceOf<DownloadContent.Complete>()
             found.files.map { it.index } shouldContainExactly listOf(0)
+            found.unwantedFiles.map { it.index } shouldContainExactly listOf(1)
             val stored = acquisition.copy(folder = found.folder)
             contents.find(stored, "Movie/movie.mkv").toString() shouldBe "/data/Movie/movie.mkv"
             contents.isRemovedAfterwards(stored) shouldBe false

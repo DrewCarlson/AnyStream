@@ -22,6 +22,7 @@ import anystream.acquisition.decision.QualityProfile
 import anystream.acquisition.decision.Replacement
 import anystream.acquisition.decision.refusalsFor
 import anystream.acquisition.files.FileNameValues
+import anystream.db.AcquisitionDao
 import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
 import anystream.db.MediaLinkReleaseDao
@@ -106,6 +107,7 @@ class NewVideo(
 @SingleIn(ServerScope::class)
 @Inject
 class ImportTargets(
+    private val acquisitionDao: AcquisitionDao,
     private val libraryDao: LibraryDao,
     private val wantedTitleDao: WantedTitleDao,
     private val mediaLinkDao: MediaLinkDao,
@@ -264,20 +266,13 @@ class ImportTargets(
             .filter { it.release?.acquisitionId != acquisition.id && it.release?.versionId !in others }
             .filterNot { file -> file.path?.let { downloadFiles.isOneOf(ownFiles, it) } == true }
         val covered = candidates.filter { video.broughtItems.containsAll(it.titleIds) }
-        val replaced = when {
-            acquisition.keepsOthers -> {
-                emptyList()
-            }
-
-            acquisition.isChosenByPerson -> {
-                covered
-            }
-
-            else -> {
-                val bound = covered.filter { it.release?.versionId != null && it.release?.versionId == acquisition.versionId }
-                if (bound.any { !it.isWorseThan(video, profile) }) return ImportTarget(path, null, emptyList(), ImportObstacle.AS_GOOD)
-                bound
-            }
+        val replaced = if (acquisition.keepsOthers) {
+            emptyList()
+        } else {
+            val (agreed, others) = covered.partition { acquisition.isChosenInsteadOf(it) }
+            val bound = others.filter { it.release?.versionId != null && it.release?.versionId == acquisition.versionId }
+            if (bound.any { !it.isWorseThan(video, profile) }) return ImportTarget(path, null, emptyList(), ImportObstacle.AS_GOOD)
+            agreed + bound
         }
 
         val exists = runInterruptible(Dispatchers.IO) { path.exists(NOFOLLOW_LINKS) }
@@ -314,6 +309,15 @@ class ImportTargets(
         }
     }
 
+    /** Whether a person wants this download instead of the file. Nobody has decided about one that came later. */
+    private suspend fun AcquisitionRow.isChosenInsteadOf(file: ReplaceableFile): Boolean {
+        if (!isChosenByPerson) return false
+        // Large downloads can take longer than others that were chosen after them.
+        val other = file.release?.acquisitionId?.let { acquisitionDao.find(it) }
+        if (other != null) return other.createdAt <= createdAt
+        return presentFiles?.contains(file.link.id) != false
+    }
+
     private fun ReplaceableFile.isWorseThan(
         video: NewVideo,
         profile: QualityProfile?,
@@ -325,12 +329,14 @@ class ImportTargets(
             points = video.release.points ?: 0,
             items = video.broughtItems,
         )
+        val name = release?.release?.let(::decodeRelease)
         val present = PresentFile(
             id = link.id,
             items = titleIds,
             isBound = true,
-            release = release?.release?.let(::decodeRelease),
-            tier = release?.tier,
+            release = name,
+            // The profile can have changed since the import.
+            tier = if (name == null) release?.tier else profile.tierOf(name.quality),
             points = release?.points ?: 0,
             importedAt = release?.importedAt,
         )

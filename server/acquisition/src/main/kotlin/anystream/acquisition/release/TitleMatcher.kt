@@ -28,7 +28,7 @@ data class KnownTitle(
     val year: Int? = null,
     /** Other years with a release, since festivals and other countries can have an earlier or later one. */
     val otherYears: Set<Int> = emptySet(),
-    /** Where it's from, as ISO 3166-1 codes. Shows with the same title are often told apart by them. */
+    /** Where it's from, as ISO 3166-1 codes. Shows with the same title are often told apart by them. Empty when nobody knows. */
     val countries: Set<String> = emptySet(),
     /** Names of single seasons, which releases of anime use instead of a number. */
     val seasonNames: Map<String, Int> = emptyMap(),
@@ -58,12 +58,21 @@ class TitleMatcher(
         val canBeOther = fitting.all { it.year != null } && namesakes.any { (title, keys) ->
             release.writtenTitles(title.isShow).any { it.isYearInTitle && keys.fits(it) }
         }
-        val matches = fitting.map { matchYear(it, sameNamed) }.toSet()
+        val matches = fitting
+            .map { title ->
+                val match = matchYear(title, sameNamed)
+                // It can be the show of the other country, unless the year says that it isn't.
+                if (match == TitleMatch.EXACT && title.year == null && names.hasUnknownCountry(title.text)) TitleMatch.UNCERTAIN else match
+            }.toSet()
         val match = matches.firstOrNull { it == TitleMatch.EXACT } ?: matches.firstOrNull { it == TitleMatch.UNCERTAIN } ?: matches.first()
         // The language of the release can also be the last word of a longer title.
         val canBeLongerTitle = ReleasePart.TITLE in release.unclear && fitting.any { it.isFirst }
         return if (match == TitleMatch.EXACT && (canBeOther || canBeLongerTitle)) TitleMatch.UNCERTAIN else match
     }
+
+    /** Whether the title has a country behind it. Then there is another show with the same title, but maybe only on the sites. */
+    fun hasCountry(release: ReleaseName): Boolean =
+        wanted.isShow && release.writtenTitles(isShow = true).any { names.hasAnyCountry(it.text) }
 
     /** The season that the title of the [release] is the name of. */
     fun findSeason(release: ReleaseName): Int? = release.titles.firstNotNullOfOrNull { names.seasonOf(it) }
@@ -124,7 +133,7 @@ private fun ReleaseName.writtenTitles(isShow: Boolean): List<WrittenTitle> {
 }
 
 private class TitleKeys(
-    title: KnownTitle,
+    private val title: KnownTitle,
 ) {
     private val nameKeys = title.names.flatMap(::titleKeys).toSet()
     private val countries = title.countries.map { if (it == "GB") "UK" else it }.toSet()
@@ -134,13 +143,15 @@ private class TitleKeys(
         }
     }
 
-    fun fits(written: WrittenTitle): Boolean = hasKeyOf(written.text) || hasCountry(written.text)
+    fun fits(written: WrittenTitle): Boolean = hasKeyOf(written.text) || hasCountry(written.text) || hasUnknownCountry(written.text)
 
-    /** Whether the title has the country behind it, like in "Title US". */
-    private fun hasCountry(text: String): Boolean {
-        val country = text.substringAfterLast(' ')
-        return country in countries && country in TITLE_COUNTRIES && hasKeyOf(text.substringBeforeLast(' '))
-    }
+    private fun hasCountry(text: String): Boolean = hasAnyCountry(text) && text.substringAfterLast(' ') in countries
+
+    /** Whether nobody can tell if it's the right one. */
+    fun hasUnknownCountry(text: String): Boolean = title.isShow && countries.isEmpty() && !hasKeyOf(text) && hasAnyCountry(text)
+
+    /** Whether the title has a country behind it, like in "Title US". */
+    fun hasAnyCountry(text: String): Boolean = text.substringAfterLast(' ') in TITLE_COUNTRIES && hasKeyOf(text.substringBeforeLast(' '))
 
     fun seasonOf(title: String): Int? = titleKeys(title).firstNotNullOfOrNull { seasons[it] }
 
@@ -206,6 +217,23 @@ private val CONNECTING_WORDS = setOf("and", "&")
 internal fun titleKeys(title: String): Set<String> {
     val lowercase = Normalizer.normalize(title, Normalizer.Form.NFC).lowercase()
     return setOf(titleKey(lowercase), titleKey(lowercase.replaceLetters(UMLAUTS))).filterTo(mutableSetOf(), String::isNotEmpty)
+}
+
+private val LATIN_ACCENT = Regex("(?<=\\p{IsLatin})\\p{M}+")
+private val NO_SEARCH_TEXT = Regex("[^\\p{L}\\p{M}\\p{N}]+")
+
+/** The [title] in the way in which sites find it: without accents and punctuation. Letters of other scripts stay as they are. */
+internal fun searchText(title: String): String {
+    val lowercase = Normalizer.normalize(title, Normalizer.Form.NFC).lowercase()
+    val plain = Normalizer
+        .normalize(lowercase.replaceLetters(SPECIAL_LETTERS), Normalizer.Form.NFD)
+        .replace(LATIN_ACCENT, "")
+    return Normalizer
+        .normalize(plain, Normalizer.Form.NFC)
+        .replace(APOSTROPHE, "")
+        .replace("&", " and ")
+        .replace(NO_SEARCH_TEXT, " ")
+        .trim()
 }
 
 private fun titleKey(lowercase: String): String {

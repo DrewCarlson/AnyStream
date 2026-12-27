@@ -60,10 +60,16 @@ internal val UNSTARTED_STEPS = setOf(ImportStep.PLANNED, ImportStep.SKIPPED)
 internal val PRESENT_STEPS = setOf(ImportStep.REGISTERED, ImportStep.REPLACING, ImportStep.DONE)
 
 /** What a person can accept by trying again. */
-internal val ACCEPTABLE_REASONS = setOf(AcquisitionReason.WRONG_QUALITY, AcquisitionReason.WRONG_LANGUAGE)
+internal val ACCEPTABLE_REASONS =
+    setOf(AcquisitionReason.WRONG_QUALITY, AcquisitionReason.WRONG_LANGUAGE, AcquisitionReason.NO_SOUND, AcquisitionReason.SAMPLE)
 
-internal val AcquisitionRow.isChosenByPerson: Boolean
-    get() = startedBy == AcquisitionStart.USER || startedBy == AcquisitionStart.ASSIGNED || startedBy == AcquisitionStart.UNLINKED
+private val STARTS_BY_PERSON =
+    setOf(AcquisitionStart.USER, AcquisitionStart.SEARCH_RESULT, AcquisitionStart.ASSIGNED, AcquisitionStart.UNLINKED)
+
+internal val AcquisitionRow.isChosenByPerson: Boolean get() = startedBy in STARTS_BY_PERSON
+
+/** Whether only that person can tell if its files are right. For a result of a search, the next one is tried instead. */
+internal val AcquisitionRow.isJudgedByPerson: Boolean get() = isChosenByPerson && startedBy != AcquisitionStart.SEARCH_RESULT
 
 class ImportPlan(
     /** Without those that are in the library already. */
@@ -111,7 +117,7 @@ class ImportPlanner(
             val rows = result.files.map { it.toRow(acquisition, choices[it.file.index]) }
             return ImportPlan(
                 rows,
-                problem.reason,
+                if (check.isSure(result)) problem.reason else AcquisitionReason.FILES_UNCLEAR,
                 result.causes
                     .firstOrNull()
                     ?.file
@@ -126,6 +132,22 @@ class ImportPlanner(
         val others = result.files.filter { it.kind != FileKind.SUBTITLE && !it.isVideo && it.file.index !in startedIndexes }
         val rows = videos + subtitles + others.map { it.toRow(acquisition, choice = null) }
         return ImportPlan(rows.map { it.keepAccepted(known) }.sortedBy { it.fileIndex })
+    }
+
+    /**
+     * Whether the files that were left out have a video that could be the right one, so that the release isn't to blame for the
+     * rest. The server itself only leaves out other episodes.
+     */
+    fun hasOtherVideo(
+        acquisition: AcquisitionRow,
+        title: ImportTitle,
+        items: Set<MetadataId>,
+        files: List<ClientFile>,
+        unwantedFiles: List<ClientFile>,
+    ): Boolean {
+        val left = unwantedFiles.map { it.path }.toSet()
+        val result = check.check(files + unwantedFiles, expect(acquisition, title, items))
+        return result.files.any { it.file.path in left && it.kind == FileKind.VIDEO && it.problem != FileProblem.OTHER_CONTENT }
     }
 
     private fun expect(

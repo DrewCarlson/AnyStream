@@ -288,4 +288,11 @@ class FileListCheckTest :
             result.files.map { it.episodes } shouldContainExactly listOf(ids(13), ids(14), emptyList())
             result.kinds().last() shouldBe FileKind.EXTRA
         }
+
+        test("names of releases that are programs") {
+            val programs = listOf("Quiet.River.2024.1080p.mkv.exe", "Quiet.River.2024.avi.scr ", "Quiet.River.2024.mp4.com")
+            programs.filterNot(::isNameOfProgram) shouldBe emptyList()
+            val releases = listOf("Quiet.River.2024.1080p.WEB-DL.x264-GROUP", "Quiet.River.2024.SCR", "Quiet.River.2024.x264-site.com")
+            releases.filter(::isNameOfProgram) shouldBe emptyList()
+        }
     })

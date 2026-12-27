@@ -22,6 +22,11 @@ import anystream.acquisition.SecretStore
 import anystream.acquisition.download.BuiltInDownloadClients
 import anystream.acquisition.download.DownloadClientFactory
 import anystream.acquisition.importing.Importer
+import anystream.acquisition.provider.BuiltInReleaseProviders
+import anystream.acquisition.provider.ReleaseFileLoader
+import anystream.acquisition.provider.ReleaseProviderFactory
+import anystream.acquisition.search.NextRelease
+import anystream.acquisition.search.ReleaseSearches
 import anystream.acquisition.tracking.AcquisitionTracker
 import anystream.config.AnyStreamConfig
 import anystream.db.MetadataDao
@@ -46,7 +51,11 @@ import anystream.metadata.core.RefreshCommandSink
 import anystream.music.MusicCoverReader
 import anystream.routes.RoutingControllers
 import anystream.service.acquisition.DownloadSettings
+import anystream.service.acquisition.DownloadSourceReader
 import anystream.service.acquisition.LibraryImportChecks
+import anystream.service.acquisition.OwnNetworkCheck
+import anystream.service.acquisition.ProviderSettings
+import anystream.service.acquisition.PublicReleaseFiles
 import anystream.service.acquisition.VaultSecretStore
 import anystream.service.backup.DatabaseBackups
 import anystream.service.discovery.ServerAnnouncer
@@ -127,6 +136,9 @@ interface ServerGraph {
     val plugins: Plugins
     val scrobbling: Scrobbling
     val downloadSettings: DownloadSettings
+    val providerSettings: ProviderSettings
+    val releaseSearches: ReleaseSearches
+    val nextRelease: NextRelease
     val importer: Importer
     val acquisitionTracker: AcquisitionTracker
     val libraryImportChecks: LibraryImportChecks
@@ -316,6 +328,17 @@ interface ServerGraph {
     @SingleIn(ServerScope::class)
     @Provides
     fun provideDownloadClientFactory(http: HttpClient): DownloadClientFactory = BuiltInDownloadClients(http.engine)
+
+    @SingleIn(ServerScope::class)
+    @Provides
+    fun provideReleaseFileLoader(reader: DownloadSourceReader): ReleaseFileLoader = PublicReleaseFiles(reader)
+
+    @SingleIn(ServerScope::class)
+    @Provides
+    fun provideReleaseProviderFactory(
+        http: HttpClient,
+        files: ReleaseFileLoader,
+    ): ReleaseProviderFactory = BuiltInReleaseProviders(http.engine, files, OwnNetworkCheck())
 
     @DependencyGraph.Factory
     fun interface Factory {

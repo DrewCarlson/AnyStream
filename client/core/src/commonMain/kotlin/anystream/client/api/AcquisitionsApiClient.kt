@@ -24,7 +24,9 @@ import anystream.models.DownloadClientId
 import anystream.models.LibraryId
 import anystream.models.MediaKind
 import anystream.models.MetadataId
+import anystream.models.ProviderProblem
 import anystream.models.RecycledFileId
+import anystream.models.ReleaseSearchId
 import anystream.models.api.AcquisitionDetails
 import anystream.models.api.AcquisitionError
 import anystream.models.api.AcquisitionFilesResponse
@@ -40,14 +42,21 @@ import anystream.models.api.BlockedReleasesResponse
 import anystream.models.api.ClientDownloadsProblem
 import anystream.models.api.DownloadLibrariesResponse
 import anystream.models.api.DownloadLibrary
+import anystream.models.api.DownloadReleaseBody
 import anystream.models.api.FileAssignment
 import anystream.models.api.FileNamePreviewBody
 import anystream.models.api.FileNamePreviewResponse
 import anystream.models.api.LibraryImportSettings
 import anystream.models.api.LibraryImportsResponse
 import anystream.models.api.Notification
+import anystream.models.api.QualityProfileInfo
+import anystream.models.api.QualityProfilesResponse
 import anystream.models.api.RecycledFileInfo
 import anystream.models.api.RecycledFilesResponse
+import anystream.models.api.ReleaseSearchInfo
+import anystream.models.api.SearchReleasesBody
+import anystream.models.api.SearchableProvider
+import anystream.models.api.SearchableProvidersResponse
 import anystream.models.api.UpdateWantedBody
 import anystream.models.api.WantedLookupResponse
 import anystream.models.api.WantedLookupResult
@@ -80,7 +89,9 @@ class AcquisitionsException(
     val problem: AcquisitionProblem?,
     /** Set when the download client is the reason. */
     val clientProblem: ClientDownloadsProblem? = null,
-) : Exception("Download: ${clientProblem ?: problem}")
+    /** Set when a site that was searched is the reason. */
+    val providerProblem: ProviderProblem? = null,
+) : Exception("Download: ${clientProblem ?: providerProblem ?: problem}")
 
 /**
  * What the server downloads for its libraries. [ServerDownloadsApiClient] has everything in the download clients instead.
@@ -219,6 +230,49 @@ class AcquisitionsApiClient(
         core.http.delete("$BLOCKED/$id").checked()
     }
 
+    /** The sites that can be searched. */
+    suspend fun getSearchableProviders(): List<SearchableProvider> =
+        core.http
+            .get("$RELEASES/providers")
+            .checked()
+            .body<SearchableProvidersResponse>()
+            .providers
+
+    /** Returns at once, the results come with [getSearch]. */
+    suspend fun startSearch(body: SearchReleasesBody): ReleaseSearchInfo =
+        core.http
+            .post(SEARCHES) { jsonBody(body) }
+            .checked()
+            .body()
+
+    /** With all results until now. */
+    suspend fun getSearch(id: ReleaseSearchId): ReleaseSearchInfo =
+        core.http
+            .get("$SEARCHES/$id")
+            .checked()
+            .body()
+
+    /** Stops it and forgets its results. */
+    suspend fun cancelSearch(id: ReleaseSearchId) {
+        core.http.delete("$SEARCHES/$id").checked()
+    }
+
+    suspend fun downloadRelease(
+        id: ReleaseSearchId,
+        body: DownloadReleaseBody,
+    ): AcquisitionInfo =
+        core.http
+            .post("$SEARCHES/$id/download") { jsonBody(body) }
+            .checked()
+            .body()
+
+    suspend fun getQualityProfiles(): List<QualityProfileInfo> =
+        core.http
+            .get("/api/quality-profiles")
+            .checked()
+            .body<QualityProfilesResponse>()
+            .profiles
+
     /** Searches the metadata provider, also for titles that the server doesn't have. */
     suspend fun lookUp(
         query: String,
@@ -299,7 +353,7 @@ class AcquisitionsApiClient(
         } catch (_: SerializationException) {
             null
         }
-        if (error != null) throw AcquisitionsException(error.problem, error.clientProblem)
+        if (error != null) throw AcquisitionsException(error.problem, error.clientProblem, error.providerProblem)
         orThrow()
         return this
     }
@@ -307,6 +361,8 @@ class AcquisitionsApiClient(
     private companion object {
         const val ACQUISITIONS = "/api/acquisitions"
         const val BLOCKED = "/api/blocked-releases"
+        const val RELEASES = "/api/releases"
+        const val SEARCHES = "$RELEASES/searches"
         const val WANTED = "/api/wanted"
         const val IMPORTS = "/api/library-imports"
     }

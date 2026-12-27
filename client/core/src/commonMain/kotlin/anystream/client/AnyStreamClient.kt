@@ -44,6 +44,7 @@ import anystream.client.api.PlaylistsApiClient
 import anystream.client.api.PodcastsApiClient
 import anystream.client.api.PreparedVersionsApiClient
 import anystream.client.api.ProblemsApiClient
+import anystream.client.api.ReleaseProvidersApiClient
 import anystream.client.api.SceneApiClient
 import anystream.client.api.ScrobblingApiClient
 import anystream.client.api.ServerDownloadsApiClient
@@ -99,6 +100,7 @@ class AnyStreamClient(
     val admin = AdminApiClient(core = core, notifications = notifications)
     val serverImport = ImportApiClient(core = core)
     val serverDownloads = ServerDownloadsApiClient(core = core)
+    val releaseProviders = ReleaseProvidersApiClient(core = core)
     val acquisitions = AcquisitionsApiClient(core = core, notifications = notifications.notifications)
     val images = ImagesApiClient(core = core)
     val themes = ThemeApiClient(core = core)

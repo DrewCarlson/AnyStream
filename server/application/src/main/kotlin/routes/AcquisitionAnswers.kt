@@ -47,7 +47,7 @@ internal suspend inline fun <reified T : Any> RoutingContext.answerAcquisition(r
     val result = try {
         request()
     } catch (e: AcquisitionException) {
-        return call.respond(e.problem.status, AcquisitionError(e.problem))
+        return call.respond(e.problem.status, AcquisitionError(e.problem, providerProblem = e.providerProblem))
     } catch (e: DownloadClientException) {
         return call.respond(BadGateway, AcquisitionError(AcquisitionProblem.CLIENT, e.problem.toModel()))
     } catch (e: ClientDownloadsException) {
@@ -90,6 +90,7 @@ internal val AcquisitionProblem.status: HttpStatusCode
         AcquisitionProblem.TITLE_NOT_FOUND,
         AcquisitionProblem.EPISODES_NOT_FOUND,
         AcquisitionProblem.FILE_GONE,
+        AcquisitionProblem.SEARCH_NOT_FOUND,
         -> NotFound
 
         AcquisitionProblem.LIBRARY_NOT_ALLOWED -> Forbidden
@@ -102,10 +103,12 @@ internal val AcquisitionProblem.status: HttpStatusCode
         AcquisitionProblem.LIBRARY_DISCONNECTED,
         AcquisitionProblem.NOT_WRITABLE,
         AcquisitionProblem.IMPORT_RUNNING,
+        AcquisitionProblem.RELEASE_REFUSED,
         -> Conflict
 
         AcquisitionProblem.PROVIDER_UNREACHABLE,
         AcquisitionProblem.CLIENT,
+        AcquisitionProblem.RELEASE_NOT_LOADED,
         -> BadGateway
 
         AcquisitionProblem.TITLE_NOT_SUPPORTED,

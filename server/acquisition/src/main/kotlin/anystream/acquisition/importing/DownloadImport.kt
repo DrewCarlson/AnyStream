@@ -187,12 +187,15 @@ class DownloadImport(
         private val release = planner.readRelease(acquisition)
         private val measured = mutableMapOf<Int, MeasuredFile?>()
 
+        /** Whether somebody has left out a video in the client that could be the right one. */
+        private var hasOtherVideo = false
+
         suspend fun run(): ImportProgress {
             goOnWithStarted()
             val libraryId = acquisition.libraryId ?: attention(AcquisitionReason.IMPORT_NOT_SET_UP)
             if (needsPlan()) {
                 val settings = importDao.find(libraryId) ?: attention(AcquisitionReason.IMPORT_NOT_SET_UP)
-                val title = acquisition.metadataId?.let { titles.load(it) } ?: attention(AcquisitionReason.CLIENT_ERROR)
+                val title = titles.load(acquisition) ?: attention(AcquisitionReason.CLIENT_ERROR)
                 val version = acquisition.versionId?.let { wantedTitleDao.findVersion(it) }
                 val profile = version?.let { profileDao.find(it.qualityProfileId) }?.toProfile()
                 plan(title)
@@ -307,6 +310,7 @@ class DownloadImport(
             val items = dao.findItems(id).map { it.metadataId }.toSet()
             val known = dao.findFiles(id)
             val present = if (acquisition.protocol == DownloadProtocol.USENET) found.files.withKnownIndexes(known) else found.files
+            hasOtherVideo = planner.hasOtherVideo(acquisition, title, items, present, found.unwantedFiles)
             val plan = planner.plan(acquisition, title, items, present, known)
             val saved = dao.saveFiles(id, plan.files)
             plan.problem?.let { stop(it, plan.problemDetail) }
@@ -340,14 +344,17 @@ class DownloadImport(
                 }
                 inspectVideo(file, title, release, values, profile)?.let { problems[file] = it }
             }
-            val question = problems.entries.firstOrNull { it.value in ACCEPTABLE_REASONS && acquisition.isChosenByPerson }
+            val isAnyUsable = planned.any { it !in problems } || videos.any { it.step in PRESENT_STEPS }
+            val question = problems.entries.firstOrNull { (_, reason) ->
+                // Without a fault of the release, nobody would try another one either.
+                reason in ACCEPTABLE_REASONS && (acquisition.isJudgedByPerson || (!isAnyUsable && !reason.isFaultOfRelease))
+            }
             if (question != null) {
                 moveToAttention(question.value, question.key.sourcePath.shownName)
                 // From now on, trying again means that the person takes it as it is.
                 problems.filterValues { it in ACCEPTABLE_REASONS }.forEach { (file, reason) -> saveProblem(file, reason, detail = null) }
                 throw Ended(ImportProgress.FINISHED)
             }
-            val isAnyUsable = planned.any { it !in problems } || videos.any { it.step in PRESENT_STEPS }
             if (!isAnyUsable) problems.entries.first().let { (file, reason) -> stop(reason, file.sourcePath.shownName) }
             problems.forEach { (file, reason) -> skip(file, reason) }
         }
@@ -604,23 +611,24 @@ class DownloadImport(
             reason: AcquisitionReason,
             detail: String?,
         ): Nothing {
-            val isAsked = acquisition.isChosenByPerson &&
-                (reason in ACCEPTABLE_REASONS || reason == AcquisitionReason.WRONG_CONTENT)
+            val isAsked = acquisition.isJudgedByPerson && reason == AcquisitionReason.WRONG_CONTENT
             if (!reason.isFaultOfRelease || isAsked) attention(reason, detail)
-            // Private trackers count it against their users when a torrent is removed early. What isn't seeded is only removed
-            // after a successful import.
-            val isKept = acquisition.protocol == DownloadProtocol.TORRENT &&
-                (acquisition.isPrivate != false || !contents.isSeeded(acquisition))
+            if (hasOtherVideo && reason != AcquisitionReason.DANGEROUS_FILE) attention(AcquisitionReason.FILES_UNCLEAR, detail)
+            val keptReason = if (dao.findFiles(id).any { it.step !in UNSTARTED_STEPS }) {
+                AcquisitionKeptReason.PARTLY_IMPORTED
+            } else {
+                contents.findReasonToKeep(acquisition, reason)
+            }
             val failed = states.move(
                 id = id,
                 from = AcquisitionState.IMPORTING,
                 to = AcquisitionState.FAILED,
                 reason = reason,
                 reasonDetail = detail,
-                removal = AcquisitionRemoval.WITH_FILES.takeUnless { isKept },
+                removal = AcquisitionRemoval.WITH_REFUSED_FILES.takeIf { keptReason == null },
                 event = AcquisitionEventKind.FAILED,
                 blocking = ReleaseBlocking(expiresAt = null, isForAllTitles = reason == AcquisitionReason.DANGEROUS_FILE),
-            )
+            ) { it.copy(keptReason = keptReason) }
             if (failed != null) logger.info("The download {} can't be imported: {}", id, reason)
             throw Ended(ImportProgress.FINISHED)
         }
@@ -707,7 +715,7 @@ internal suspend fun MediaLinkDao.findTitles(link: MediaLink): List<MetadataId> 
 
 internal suspend fun Path.isPresent(): Boolean = runInterruptible(Dispatchers.IO) { exists(NOFOLLOW_LINKS) }
 
-private suspend fun Path.sizeOrNull(): Long? =
+internal suspend fun Path.sizeOrNull(): Long? =
     runInterruptible(Dispatchers.IO) {
         try {
             fileSize()

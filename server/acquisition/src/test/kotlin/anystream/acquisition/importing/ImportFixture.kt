@@ -109,7 +109,7 @@ internal class ImportFixture(
     val titles = StoredTitleLoader(metadata, orders, wanted, imports)
     val planner = ImportPlanner(clock)
     private val downloadFiles = DownloadFiles(dao, contents, operations)
-    val targets = ImportTargets(libraries, wanted, links, releases, downloadFiles, operations, fs, clock)
+    val targets = ImportTargets(dao, libraries, wanted, links, releases, downloadFiles, operations, fs, clock)
     val users = TestLibrary(db)
     lateinit var files: LibraryFiles
         private set
@@ -131,7 +131,7 @@ internal class ImportFixture(
         crashes.reset()
         files = createFiles(this)
         val importer = FileImporter(dao, links, releases, recycled, files, downloadFiles, operations, { playing }, copies, fs, clock)
-        removals = RemovalCheck(dao, links, releases, files, downloadFiles, fs)
+        removals = RemovalCheck(dao, links, releases, libraries, files, downloadFiles, fs)
         val locks = TitleLocks()
         downloads = DownloadImport(
             dao = dao,

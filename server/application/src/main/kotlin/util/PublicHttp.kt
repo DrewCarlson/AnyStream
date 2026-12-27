@@ -52,6 +52,11 @@ class MagnetRedirectException(
     val link: String,
 ) : IOException("The address leads to a magnet link")
 
+/** The host is the server itself or something in its network. */
+class NotPublicException(
+    message: String,
+) : UnknownHostException(message)
+
 /** Loads addresses that any user can enter, so it never connects to the server itself or to devices in its network. */
 class PublicHttp(
     createClient: () -> HttpClient = { createPublicClient() },
@@ -153,7 +158,7 @@ private class AllowedAddresses(
 ) : DnsResolver {
     override fun resolve(host: String): Array<InetAddress> =
         InetAddress.getAllByName(host).filter(isAllowed).toTypedArray().ifEmpty {
-            throw UnknownHostException("$host doesn't have a public address")
+            throw NotPublicException("$host doesn't have a public address")
         }
 
     override fun resolveCanonicalHostname(host: String): String = host

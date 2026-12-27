@@ -48,6 +48,7 @@ downloads for titles that you have access to. **History** shows what was added, 
 | The disk of the client is full, or it can't write to its folder | Solve that where the client runs, then click **Try again**.                                                   |
 | The client saved the file directly in the library        | Move it to another folder in the client, then click **Try again**.                                                   |
 | The video has another quality or language                | **Import anyway** adds it as it is. **Remove** takes the download off the list.                                      |
+| The video has no sound, or is much shorter than the title | **Import anyway** adds it as it is, for example a silent movie. **Remove** takes the download off the list.        |
 | The copy isn't the same as the downloaded file           | Nothing was replaced or removed. Check the disks and the memory of the server, then click **Try again**.             |
 | The video couldn't be checked                            | Check that FFmpeg works and the disk can be read, then click **Try again**. Nothing was removed.                     |
 | Anything else, such as a folder AnyStream can't write to | Solve the problem, then click **Try again**.                                                                         |
@@ -169,8 +170,9 @@ they're finished.
 **When it's finished**, the files are checked again, together with whether they fit the title. If their names look like something else,
 AnyStream asks you, because you chose the title.
 
-**Before a file is added**, AnyStream reads the video. A file fails if it can't be read, has no video or sound, or is less than half as
-long as the title.
+**Before a file is added**, AnyStream reads the video. A file fails if it can't be read, has no video, or is less than half as long as
+the title. If you chose the release for the title yourself, AnyStream asks you about a video that is too short, as the known length can be
+wrong. It also asks when no video has sound, since silent movies don't have any either, and when you left out a video in the client.
 
 This is what it can't do:
 
@@ -193,6 +195,13 @@ decide when to remove it:
 - AnyStream can't tell, for example because a disk is disconnected. It looks again later.
 
 If another torrent uses the same files, only the torrent is removed and the files stay.
+
+A download that failed because of its release, such as a broken video or the wrong language, is removed with its files. It stays if
+something of it was already added to your library, if your library may use its files, if some of its files were there before the
+download, or if you downloaded it without a title at first.
+Torrents of private trackers stay too, once they have loaded something. With **Don't seed**, there are
+[more cases](4-connecting-qbittorrent.md#refused-torrents) in which a refused torrent stays. Problems of the server, a disk, or the
+client never remove anything.
 
 Turn off **Remove finished downloads** under **Advanced** in the settings of the client to keep them there.
 

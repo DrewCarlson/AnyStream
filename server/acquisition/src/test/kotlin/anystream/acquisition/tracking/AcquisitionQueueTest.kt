@@ -18,12 +18,15 @@
 package anystream.acquisition.tracking
 
 import anystream.acquisition.AcquisitionException
+import anystream.acquisition.decision.SeedingMinimum
+import anystream.acquisition.decision.SeedingTarget
 import anystream.acquisition.download.DownloadClientException
 import anystream.acquisition.download.DownloadClientProblem
 import anystream.acquisition.download.FakeTorrent
 import anystream.acquisition.download.FakeTorrentFile
 import anystream.acquisition.provider.DownloadSource
 import anystream.db.BlockedReleaseDao
+import anystream.db.ReleaseBlocking
 import anystream.db.WantedTitleDao
 import anystream.db.bindTestDatabase
 import anystream.models.AcquisitionId
@@ -37,6 +40,9 @@ import anystream.models.DownloadClientType
 import anystream.models.LibraryId
 import anystream.models.MediaKind
 import anystream.models.MetadataId
+import anystream.models.ProviderProblem
+import anystream.models.ReleaseProviderId
+import anystream.models.ReleaseSearchId
 import anystream.models.api.AcquisitionAction
 import anystream.models.api.AcquisitionProblem
 import anystream.models.api.AcquisitionTarget
@@ -50,6 +56,7 @@ import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldNotContain
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 
 private val CLIENT = DownloadClientId("torrents")
@@ -104,6 +111,104 @@ class AcquisitionQueueTest :
                 problemOf { add(targetOf("movie")) } shouldBe AcquisitionProblem.ALREADY_DOWNLOADING
                 problemOf { add(target = null) } shouldBe AcquisitionProblem.ALREADY_DOWNLOADING
                 queue.findAll(ContentAccess.All).acquisitions shouldHaveSize 1
+            }
+        }
+
+        context("a result of a search") {
+            fun release(
+                infoHash: String? = HASH,
+                searchId: ReleaseSearchId? = null,
+                previousId: AcquisitionId? = null,
+                ignoresBlocking: Boolean = false,
+            ) = ChosenRelease(
+                providerId = ReleaseProviderId("site"),
+                providerName = "Site",
+                key = "42",
+                title = MOVIE,
+                start = AcquisitionStart.SEARCH_RESULT,
+                infoHash = infoHash,
+                detailsUrl = "https://site.test/42",
+                sizeBytes = 4_000,
+                tier = 1,
+                points = 5,
+                seedingTarget = SeedingTarget(ratio = 2.0, time = 3.hours, needsBoth = true),
+                seedingMinimum = SeedingMinimum(time = 1.hours),
+                searchId = searchId,
+                previousId = previousId,
+                ignoresBlocking = ignoresBlocking,
+            )
+
+            test("keeps what is known about it") {
+                setUp().run {
+                    addMovie()
+                    val info = queue.addRelease(magnet(), release(searchId = ReleaseSearchId("search")), targetOf("movie"), everybody)
+                    info.providerName shouldBe "Site"
+                    info.startedBy shouldBe AcquisitionStart.SEARCH_RESULT
+                    row(info.id).run {
+                        listOf(providerId?.value, releaseKey, searchId?.value) shouldBe listOf("site", "42", "search")
+                        listOf(tier, points, seedMinutesGoal, minimumSeedMinutes) shouldBe listOf(1, 5, 180, 60)
+                        ratioGoal shouldBe 2.0
+                        needsBothGoals shouldBe true
+                    }
+                }
+            }
+
+            test("stays without a title when it has none") {
+                setUp().run {
+                    val info = queue.addRelease(magnet(), release(searchId = ReleaseSearchId("search")), target = null, everybody)
+                    info.startedBy shouldBe AcquisitionStart.UNLINKED
+                    info.metadataId.shouldBeNull()
+                    row(info.id).searchId.shouldBeNull()
+                }
+            }
+
+            test("isn't another torrent than the one that was chosen") {
+                setUp().run {
+                    addMovie()
+                    val error = shouldThrow<AcquisitionException> {
+                        queue.addRelease(magnet(), release(infoHash = OTHER_HASH), targetOf("movie"), everybody)
+                    }
+                    error.problem shouldBe AcquisitionProblem.RELEASE_NOT_LOADED
+                    error.providerProblem shouldBe ProviderProblem.UNEXPECTED_ANSWER
+                    queue.findAll(ContentAccess.All).acquisitions.shouldBeEmpty()
+                }
+            }
+
+            test("is only downloaded when it's blocked if a person knows that, and never with a program in it") {
+                setUp().run {
+                    val movie = targetOf("movie")
+                    val id = startMovie()
+                    queue.remove(id, withFiles = true, isBlocked = true, everybody)
+                    poll()
+                    problemOf { queue.addRelease(magnet(), release(), movie, everybody) } shouldBe AcquisitionProblem.RELEASE_REFUSED
+                    val second = queue.addRelease(magnet(), release(ignoresBlocking = true), movie, everybody)
+                    second.blockedReason shouldBe AcquisitionReason.BY_USER
+
+                    states.move(
+                        second.id,
+                        AcquisitionState.SENDING,
+                        AcquisitionState.FAILED,
+                        AcquisitionReason.DANGEROUS_FILE,
+                        blocking = ReleaseBlocking(expiresAt = null, isForAllTitles = true),
+                    )
+                    val known = release(ignoresBlocking = true)
+                    problemOf { queue.addRelease(magnet(), known, movie, everybody) } shouldBe AcquisitionProblem.RELEASE_REFUSED
+                    problemOf { queue.addRelease(magnet(), known, null, everybody) } shouldBe AcquisitionProblem.RELEASE_REFUSED
+                }
+            }
+
+            test("takes the place of a failed one only once") {
+                setUp().run {
+                    addMovie()
+                    val movie = targetOf("movie")
+                    val failed = add(movie, magnet("a".repeat(40)))
+                    val search = addSearch(failed)
+                    states.move(failed, AcquisitionState.SENDING, AcquisitionState.FAILED, AcquisitionReason.STALLED)
+                    queue.addRelease(magnet(), release(searchId = search, previousId = failed), movie, everybody).previousId shouldBe failed
+                    val other = release(infoHash = OTHER_HASH, searchId = search, previousId = failed)
+                    problemOf { queue.addRelease(magnet(OTHER_HASH), other, movie, everybody) } shouldBe
+                        AcquisitionProblem.ALREADY_DOWNLOADING
+                }
             }
         }
 

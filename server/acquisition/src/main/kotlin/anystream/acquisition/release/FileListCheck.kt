@@ -160,6 +160,9 @@ private const val MAX_EPISODES_IN_FILE = 4
 
 private val VIDEO_EXTENSIONS =
     setOf("mkv", "mp4", "avi", "m4v", "mov", "wmv", "m2ts", "mts", "ts", "mpg", "mpeg", "webm", "flv", "ogm", "divx", "vob")
+
+/** Endings of programs that no name of a release has by chance. */
+private val CLEAR_PROGRAM_EXTENSIONS = setOf("exe", "bat", "cmd", "pif", "lnk", "msi", "vbs", "jar", "ps1")
 private val SUBTITLE_EXTENSIONS = setOf("srt", "ass", "ssa", "vtt", "sub", "idx", "sup", "smi")
 private val AUDIO_EXTENSIONS = setOf("mka", "ac3", "eac3", "dts", "flac", "mp3", "aac", "m4a", "ogg", "opus", "wav", "thd")
 private val IMAGE_EXTENSIONS = setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "tbn")
@@ -312,6 +315,22 @@ class FileListCheck(
         }
         return if (expected.episodes == null) checkMovie(kinds, expected) else checkEpisodes(kinds, expected, expected.episodes)
     }
+
+    /**
+     * Whether the release is to blame for the problem of [result]. Anime often has names for its seasons, whose episodes start with
+     * 1 again, so that a file without a season can still be the right one.
+     */
+    fun isSure(result: FileListResult): Boolean =
+        when (result.problem) {
+            FileProblem.OTHER_CONTENT -> result.causes.all { isSureOfEpisode(it) }
+            else -> result.problem?.reason != AcquisitionReason.FILES_UNCLEAR
+        }
+
+    fun isSureOfEpisode(file: CheckedFile): Boolean =
+        when (parser.parseFile(file.file.name).episodes) {
+            null, is ReleaseEpisodes.Numbers, is ReleaseEpisodes.AirDate -> true
+            else -> false
+        }
 
     /**
      * SABnzbd starts again with `Movie.1.mkv` when it was killed while it loaded `Movie.mkv`, and keeps both. The first one has its
@@ -650,3 +669,10 @@ private val ClientFile.isNamedSample: Boolean
 
 private val ClientFile.isExtra: Boolean
     get() = folders.any { EXTRAS_FOLDER.matches(spacedText(it)) } || EXTRA_NAME.containsMatchIn(spacedText(name.substringBeforeLast('.')))
+
+/** Whether the name of a release of a movie or show is the one of a program, like `Movie.2024.mkv.exe`. */
+internal fun isNameOfProgram(name: String): Boolean {
+    val words = name.trimEnd(' ', '.').lowercase().split('.')
+    val ending = words.last()
+    return ending in CLEAR_PROGRAM_EXTENSIONS || (ending in PROGRAM_EXTENSIONS && words.getOrNull(words.size - 2) in VIDEO_EXTENSIONS)
+}

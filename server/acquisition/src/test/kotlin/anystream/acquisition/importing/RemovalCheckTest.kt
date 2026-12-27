@@ -21,10 +21,12 @@ import anystream.db.bindFileSystem
 import anystream.db.bindTestDatabase
 import anystream.db.createTestDatabase
 import anystream.models.AcquisitionFileKind
+import anystream.models.AcquisitionFileRow
 import anystream.models.AcquisitionId
 import anystream.models.AcquisitionKeptReason
 import anystream.models.AcquisitionReason
 import anystream.models.AcquisitionRemoval
+import anystream.models.AcquisitionStart
 import anystream.models.AcquisitionState
 import anystream.models.Descriptor
 import anystream.models.ImportStep
@@ -39,6 +41,7 @@ import kotlin.io.path.createSymbolicLinkPointingTo
 import kotlin.io.path.deleteExisting
 import kotlin.io.path.moveTo
 import kotlin.io.path.writeBytes
+import kotlin.time.Duration.Companion.minutes
 
 class RemovalCheckTest :
     FunSpec({
@@ -304,17 +307,68 @@ class RemovalCheckTest :
             }
         }
 
-        for ((isSeeded, removal) in listOf(true to AcquisitionRemoval.WITH_FILES, false to null)) {
-            test("a failed import of a torrent that ${if (isSeeded) "is" else "isn't"} seeded") {
+        for (reason in listOf(null, AcquisitionKeptReason.PRIVATE_TRACKER)) {
+            test("a refused release that ${if (reason == null) "can be removed" else "has to stay"}") {
                 setUp().run {
-                    contents.isSeeded = isSeeded
+                    contents.keptReason = reason
                     val id = addMovieDownload(ByteArray(1_500_000)) { it.copy(isPrivate = false) }
                     run(id)
                     row(id).run {
                         state shouldBe AcquisitionState.FAILED
-                        clientRemoval shouldBe removal
+                        clientRemoval shouldBe AcquisitionRemoval.WITH_REFUSED_FILES.takeIf { reason == null }
+                        // People see that it still takes up space.
+                        keptReason shouldBe reason
                     }
                 }
+            }
+        }
+
+        test("a release that is refused after a file of it was imported") {
+            setUp().run {
+                val name = "Dark.Harbor.S01.1080p.WEB-DL.x264-GROUP"
+                val files = mapOf(
+                    "$name/Dark.Harbor.S01E01.1080p.WEB-DL.x264-GROUP.mkv" to createVideo(megabytes = 3.5, mark = "new"),
+                    "$name/setup.exe" to ByteArray(10),
+                )
+                for ((index, step) in listOf(ImportStep.DONE, ImportStep.REPLACING, ImportStep.REGISTERED).withIndex()) {
+                    val id = addDownload(name, "show", ids("e1", "e2"), files, "download$index") { it.copy(isPrivate = false) }
+                    val video = AcquisitionFileRow(
+                        acquisitionId = id,
+                        fileIndex = 5,
+                        kind = AcquisitionFileKind.VIDEO,
+                        sourcePath = "$name/other.mkv",
+                        sizeBytes = 1,
+                        metadataIds = ids("e2"),
+                        isAssigned = false,
+                        step = step,
+                    )
+                    dao.saveFiles(id, listOf(video))
+                    removals.findReasonToKeep(row(id), emptyList()) shouldBe AcquisitionKeptReason.PARTLY_IMPORTED
+                    if (step != ImportStep.DONE) continue
+                    dao.saveFiles(id, listOf(video, video.copy(fileIndex = 6, step = ImportStep.PLANNED)))
+                    run(id)
+                    row(id).run {
+                        state shouldBe AcquisitionState.FAILED
+                        reason shouldBe AcquisitionReason.DANGEROUS_FILE
+                        clientRemoval.shouldBeNull()
+                        keptReason shouldBe AcquisitionKeptReason.PARTLY_IMPORTED
+                    }
+                }
+            }
+        }
+
+        test("a download that the library had better already") {
+            setUp().run {
+                val version = addVersion("movie")
+                val first = addMovieDownload(id = "first") { it.copy(versionId = version.id, startedBy = AcquisitionStart.SEARCH_RESULT) }
+                clock.advance(1.minutes)
+                val second = addMovieDownload(id = "second") { it.copy(versionId = version.id, startedBy = AcquisitionStart.SEARCH_RESULT) }
+                run(second)
+                run(first)
+                file(first).step shouldBe ImportStep.SKIPPED
+                check(first) shouldBe RemovalCheck.Result.Removable
+                db.execute("DELETE FROM media_link")
+                shouldKeep(first, AcquisitionKeptReason.LIBRARY_FILE_MISSING)
             }
         }
     })

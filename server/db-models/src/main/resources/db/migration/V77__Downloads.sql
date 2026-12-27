@@ -184,6 +184,8 @@ CREATE TABLE acquisition
     waiting_reason       TEXT,
     -- Since when it waits for that.
     waiting_at           TEXT,
+    -- Whether its files were in the client's folder before the server started it. Null until it's started.
+    had_files            BOOLEAN,
     -- Whether another release may be downloaded instead, while this one stays in the client.
     is_superseded        BOOLEAN NOT NULL,
     send_count           INTEGER NOT NULL,
@@ -191,9 +193,19 @@ CREATE TABLE acquisition
     user_id              VARCHAR(24),
     -- Whether present files stay.
     keeps_others         BOOLEAN NOT NULL,
+    -- The files that a person saw when choosing it, a JSON list. Later ones aren't replaced without comparing them.
+    present_files        TEXT,
+    -- How the numbers of its episodes were understood, which can change for the show while it loads.
+    episode_order        TEXT,
     release_title        TEXT    NOT NULL,
     -- What was read from its name as JSON, null when nothing was.
     release              TEXT,
+    -- The search that it was chosen from, whose other results are tried when it fails.
+    search_id            VARCHAR(24),
+    -- The one that failed or has no sources, and that this one is tried instead of.
+    previous_id          VARCHAR(24),
+    -- Since when no other release is tried anymore, although the title still needs one.
+    gave_up_at           TEXT,
     provider_id          VARCHAR(24),
     provider_name        TEXT,
     -- The id of the release at the provider.
@@ -231,6 +243,9 @@ CREATE INDEX acquisition_state ON acquisition (state);
 CREATE INDEX acquisition_info_hash ON acquisition (info_hash);
 CREATE INDEX acquisition_client_key ON acquisition (client_id, client_key);
 CREATE INDEX acquisition_metadata_id ON acquisition (metadata_id);
+CREATE INDEX acquisition_search_id ON acquisition (search_id);
+-- Only one can take the place of another, also when the server stops in between.
+CREATE UNIQUE INDEX acquisition_previous_id ON acquisition (previous_id);
 
 -- What to send to the client, encrypted. Files can be large, so they aren't part of the rows that are read all the time.
 CREATE TABLE acquisition_source
@@ -393,3 +408,123 @@ CREATE TABLE blocked_release
 
 CREATE INDEX blocked_release_info_hash ON blocked_release (info_hash);
 CREATE INDEX blocked_release_title ON blocked_release (release_title);
+
+-- Settings of the sites that are searched. Those without a row have never been turned on.
+CREATE TABLE release_provider
+(
+    id                     VARCHAR(24) PRIMARY KEY NOT NULL,
+    is_enabled             BOOLEAN NOT NULL,
+    -- Null for the usual address.
+    address                TEXT,
+    -- The key of the user, encrypted.
+    secret                 TEXT,
+    -- The lowest wins between releases that are equally good.
+    priority               INTEGER NOT NULL,
+    minimum_seeders        INTEGER NOT NULL,
+    ratio_goal             DOUBLE,
+    seed_minutes_goal      INTEGER,
+    needs_both_goals       BOOLEAN NOT NULL,
+    -- For whole seasons.
+    pack_ratio_goal        DOUBLE,
+    pack_seed_minutes_goal INTEGER,
+    pack_needs_both_goals  BOOLEAN NOT NULL,
+    -- What MULTI stands for there, a JSON list of ISO 639-2/T codes.
+    multi_languages        TEXT    NOT NULL,
+    -- In 24 hours, null without a limit.
+    search_limit           INTEGER,
+    download_limit         INTEGER
+);
+
+-- How the last requests went, so that a restart doesn't ask a site again too early.
+CREATE TABLE release_provider_status
+(
+    provider_id   VARCHAR(24) PRIMARY KEY NOT NULL,
+    -- Null when the last request worked.
+    problem       TEXT,
+    failed_at     TEXT,
+    -- Since when nothing has worked.
+    failing_at    TEXT,
+    succeeded_at  TEXT,
+    -- How long it waits after an error, as the place in the list of waiting times.
+    failure_level INTEGER NOT NULL,
+    -- Nothing is asked before that.
+    retry_at      TEXT
+);
+
+-- The requests of the last 24 hours, for their limits.
+CREATE TABLE release_provider_request
+(
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    provider_id  VARCHAR(24) NOT NULL,
+    -- Otherwise a search.
+    is_download  BOOLEAN     NOT NULL,
+    requested_at TEXT        NOT NULL
+);
+
+CREATE INDEX release_provider_request_time ON release_provider_request (provider_id, requested_at);
+
+-- The search that a download was chosen from. Exists as long as another result can take its place.
+CREATE TABLE release_search
+(
+    id           VARCHAR(24) PRIMARY KEY NOT NULL,
+    -- The movie or the show.
+    metadata_id  VARCHAR(24) NOT NULL,
+    library_id   VARCHAR(24) NOT NULL,
+    version_id   VARCHAR(24) NOT NULL,
+    -- The movie or the episodes that were searched, a JSON list.
+    item_ids     TEXT        NOT NULL,
+    keeps_others BOOLEAN     NOT NULL,
+    -- What the person chose, null for what is set for the client.
+    seeds        BOOLEAN,
+    user_id      VARCHAR(24),
+    searched_at  TEXT        NOT NULL,
+    FOREIGN KEY (version_id) REFERENCES wanted_version (id) ON DELETE CASCADE
+);
+
+-- Its accepted results that haven't been tried, the best one first.
+CREATE TABLE release_search_result
+(
+    search_id            VARCHAR(24) NOT NULL,
+    position             INTEGER     NOT NULL,
+    provider_id          VARCHAR(24) NOT NULL,
+    protocol             TEXT        NOT NULL,
+    release_key          TEXT        NOT NULL,
+    release_title        TEXT        NOT NULL,
+    -- What the provider needs to load it, encrypted.
+    link                 TEXT,
+    info_hash            TEXT,
+    details_url          TEXT,
+    size_bytes           BIGINT,
+    published_at         TEXT,
+    seeders              INTEGER,
+    minimum_ratio        DOUBLE,
+    minimum_seed_minutes INTEGER,
+    -- What the provider says that it is.
+    imdb_id              TEXT,
+    tmdb_id              INTEGER,
+    tvdb_id              INTEGER,
+    PRIMARY KEY (search_id, position),
+    FOREIGN KEY (search_id) REFERENCES release_search (id) ON DELETE CASCADE
+);
+
+-- Other names of a movie or show, which releases can have.
+CREATE TABLE title_alias
+(
+    metadata_id VARCHAR(24) NOT NULL,
+    title       TEXT        NOT NULL,
+    -- Like the metadata provider gives it.
+    language    TEXT,
+    PRIMARY KEY (metadata_id, title),
+    FOREIGN KEY (metadata_id) REFERENCES metadata (id) ON DELETE CASCADE
+);
+
+-- What else is needed to search a movie or show.
+CREATE TABLE title_search_info
+(
+    metadata_id       VARCHAR(24) PRIMARY KEY NOT NULL,
+    imdb_id           TEXT,
+    tvdb_id           INTEGER,
+    -- Like the metadata provider gives it.
+    original_language TEXT,
+    FOREIGN KEY (metadata_id) REFERENCES metadata (id) ON DELETE CASCADE
+);

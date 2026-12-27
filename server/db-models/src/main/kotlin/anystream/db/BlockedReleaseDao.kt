@@ -21,6 +21,7 @@ import anystream.db.tables.references.BLOCKED_RELEASE
 import anystream.db.tables.references.METADATA
 import anystream.db.util.awaitInto
 import anystream.di.ServerScope
+import anystream.models.AcquisitionReason
 import anystream.models.BlockedReleaseRow
 import anystream.models.ContentAccess
 import anystream.models.DownloadProtocol
@@ -44,6 +45,23 @@ class BlockedReleasePage(
     val releases: List<BlockedReleaseEntry>,
     val nextCursor: Int?,
 )
+
+/**
+ * The entry for a torrent or a release with this name. Of several reasons, it's the one that nobody can ignore.
+ *
+ * @receiver what [BlockedReleaseDao.findFor] has found.
+ */
+fun Collection<BlockedReleaseRow>.findBlocking(
+    infoHash: String?,
+    releaseTitle: String,
+): BlockedReleaseRow? =
+    filter {
+        if (it.infoHash != null && infoHash != null) {
+            it.infoHash.equals(infoHash, ignoreCase = true)
+        } else {
+            it.releaseTitle.equals(releaseTitle, ignoreCase = true)
+        }
+    }.maxByOrNull { it.reason == AcquisitionReason.DANGEROUS_FILE }
 
 /** Releases that aren't downloaded again. [AcquisitionDao.move] adds them. */
 @SingleIn(ServerScope::class)
@@ -107,14 +125,7 @@ class BlockedReleaseDao(
         infoHash: String?,
         releaseTitle: String,
         now: Instant,
-    ): BlockedReleaseRow? =
-        findFor(metadataId, protocol, now).firstOrNull {
-            if (it.infoHash != null && infoHash != null) {
-                it.infoHash.equals(infoHash, ignoreCase = true)
-            } else {
-                it.releaseTitle.equals(releaseTitle, ignoreCase = true)
-            }
-        }
+    ): BlockedReleaseRow? = findFor(metadataId, protocol, now).findBlocking(infoHash, releaseTitle)
 
     /** Returns false when it doesn't exist or the user can't see it. */
     suspend fun delete(

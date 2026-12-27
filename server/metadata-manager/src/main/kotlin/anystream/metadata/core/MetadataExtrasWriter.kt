@@ -17,6 +17,7 @@
  */
 package anystream.metadata.core
 
+import anystream.db.replaceTitleSearch
 import anystream.db.tables.records.MetadataCompanyRecord
 import anystream.db.tables.records.MetadataGenreRecord
 import anystream.db.tables.records.MetadataRatingRecord
@@ -29,6 +30,7 @@ import anystream.db.tables.references.METADATA_GENRE
 import anystream.db.tables.references.METADATA_RATING
 import anystream.db.tables.references.METADATA_RECOMMENDATION
 import anystream.db.tables.references.TAG
+import anystream.metadata.core.api.ProviderAlias
 import anystream.metadata.core.api.ProviderCollection
 import anystream.metadata.core.api.ProviderRating
 import anystream.metadata.core.api.ProviderRecord
@@ -38,6 +40,8 @@ import anystream.models.MetadataId
 import anystream.models.RemoteId
 import anystream.models.TagId
 import anystream.models.TagType
+import anystream.models.TitleAliasRow
+import anystream.models.TitleSearchInfoRow
 import anystream.models.api.MediaField
 import anystream.util.ObjectId
 import kotlinx.coroutines.Dispatchers
@@ -68,6 +72,15 @@ private fun ProviderRating.validOrNull(): ProviderRating? {
     if (!RATING_SOURCE.matches(source) || rounded <= 0 || rounded > highest) return null
     return ProviderRating(source, rounded, votes?.takeIf { it > 0 })
 }
+
+/** Without those that are stored as the title already. */
+private fun List<ProviderAlias>.toRows(
+    metadataId: MetadataId,
+    title: String,
+    originalTitle: String?,
+): List<TitleAliasRow> =
+    map { TitleAliasRow(metadataId, it.title.trim(), it.language?.ifBlank { null }) }
+        .filter { it.title.isNotEmpty() && it.title != title && it.title != originalTitle }
 
 /** Writes what the details of a movie or show contain next to its main fields and credits. */
 internal class MetadataExtrasWriter(
@@ -104,6 +117,8 @@ internal class MetadataExtrasWriter(
             tx.replaceRatings(metadataId, record.ratings)
             tx.replaceRecommendations(metadataId, record.recommendations)
             tx.replaceCollection(record.remoteId, record.collection)
+            val info = TitleSearchInfoRow(metadataId, record.imdbId, originalLanguage = record.originalLanguage)
+            tx.replaceTitleSearch(info, record.aliases.toRows(metadataId, record.title, record.originalTitle))
         }
     }
 
@@ -135,6 +150,8 @@ internal class MetadataExtrasWriter(
             tx.replaceGenres(metadataId, record.genres)
             tx.replaceRatings(metadataId, record.ratings)
             tx.replaceRecommendations(metadataId, record.recommendations)
+            val info = TitleSearchInfoRow(metadataId, record.imdbId, record.tvdbId, record.originalLanguage)
+            tx.replaceTitleSearch(info, record.aliases.toRows(metadataId, record.title, record.originalTitle))
         }
     }
 

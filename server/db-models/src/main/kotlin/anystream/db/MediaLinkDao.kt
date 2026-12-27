@@ -1014,6 +1014,18 @@ class MediaLinkDao(
             ).awaitInto()
     }
 
+    /** Records of any kind, also of missing files, with this size or name. Size counts for renamed files and hard links. */
+    suspend fun findByNameOrSize(
+        name: String,
+        sizeBytes: Long,
+    ): List<MediaLink> {
+        val hasSize = if (sizeBytes == 0L) DSL.falseCondition() else MEDIA_LINK.SIZE_BYTES.eq(sizeBytes)
+        return db
+            .selectFrom(MEDIA_LINK)
+            .where(MEDIA_LINK.TYPE.eq(MediaLinkType.LOCAL), hasSize.or(MEDIA_LINK.FILE_PATH.endsWith(name)))
+            .awaitInto()
+    }
+
     /** The movie or episodes that an import has put, or is about to put, at [path]. Empty when there was none. */
     suspend fun findImportedTitleIds(path: String): List<MetadataId> {
         val ids = AcquisitionDao(db).findFileByTarget(path)?.metadataIds ?: return emptyList()

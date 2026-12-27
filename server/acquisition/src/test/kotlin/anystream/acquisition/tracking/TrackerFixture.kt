@@ -38,6 +38,7 @@ import anystream.acquisition.importing.ClientDownloadContents
 import anystream.acquisition.importing.CopyActivity
 import anystream.acquisition.importing.CrashPoints
 import anystream.acquisition.importing.DiskFileOperations
+import anystream.acquisition.importing.DownloadContents
 import anystream.acquisition.importing.DownloadFiles
 import anystream.acquisition.importing.FakeLibraryFiles
 import anystream.acquisition.importing.ImportEpisode
@@ -49,6 +50,7 @@ import anystream.acquisition.provider.DownloadSource
 import anystream.acquisition.release.EpisodeNumbers
 import anystream.acquisition.release.NumberedEpisode
 import anystream.acquisition.release.NumberedOrder
+import anystream.acquisition.search.ReleaseJudges
 import anystream.db.ACQUISITION_TIME
 import anystream.db.AcquisitionDao
 import anystream.db.BlockedReleaseDao
@@ -59,8 +61,11 @@ import anystream.db.MediaLinkDao
 import anystream.db.MediaLinkReleaseDao
 import anystream.db.MetadataDao
 import anystream.db.QualityProfileDao
+import anystream.db.ReleaseSearchDao
 import anystream.db.TestLibrary
+import anystream.db.TitleSearchDao
 import anystream.db.WantedTitleDao
+import anystream.db.createReleaseSearch
 import anystream.library.files.KnownFile
 import anystream.models.AcquisitionFileKind
 import anystream.models.AcquisitionFileRow
@@ -75,6 +80,7 @@ import anystream.models.DownloadClientType
 import anystream.models.ImportStep
 import anystream.models.MediaKind
 import anystream.models.MetadataId
+import anystream.models.ReleaseSearchId
 import anystream.models.api.AcquisitionTarget
 import com.google.common.jimfs.Configuration
 import com.google.common.jimfs.Jimfs
@@ -160,13 +166,13 @@ internal class TrackerFixture(
     val usenet = FakeSabnzbd()
     val importer = FakeImporter()
     val everybody = Requester(userId = null, access = ContentAccess.All)
-    private val titles = mutableMapOf<MetadataId, ImportTitle>()
+    val titles = mutableMapOf<MetadataId, ImportTitle>()
     private val clientDao = DownloadClientDao(db)
-    private val metadataDao = MetadataDao(db)
+    val metadataDao = MetadataDao(db)
     private val libraryDao = LibraryDao(db)
     private val importDao = LibraryImportDao(db)
-    private val wantedDao = WantedTitleDao(db)
-    private val fs = Jimfs.newFileSystem(Configuration.unix()).also { it.getPath("/data").createDirectories() }
+    val wantedDao = WantedTitleDao(db)
+    private val fs = Jimfs.newFileSystem(Configuration.unix()).also { it.getPath("/data/anystream").createDirectories() }
     private val links = MediaLinkDao(db)
     val files = FakeLibraryFiles(db, fs, clock, CrashPoints())
     val copies = CopyActivity()
@@ -177,6 +183,12 @@ internal class TrackerFixture(
     lateinit var scope: CoroutineScope
         private set
     lateinit var clients: DownloadClients
+        private set
+    lateinit var contents: DownloadContents
+        private set
+    lateinit var targets: AcquisitionTargets
+        private set
+    lateinit var judges: ReleaseJudges
         private set
 
     init {
@@ -206,26 +218,44 @@ internal class TrackerFixture(
         clients = DownloadClients(clientDao, ReversedSecrets, KnownSecrets { }, factory, folders, fs)
         val downloads = TrackedDownloads(clients, dao, clock)
         val content = ContentCheck(dao, TitleLoader { titles[it] }, clock)
-        val contents = ClientDownloadContents(clients, DiskFileOperations())
-        val removals = RemovalCheck(dao, links, MediaLinkReleaseDao(db), files, DownloadFiles(dao, contents, DiskFileOperations()), fs)
+        contents = ClientDownloadContents(clients, DiskFileOperations())
+        val removals =
+            RemovalCheck(dao, links, MediaLinkReleaseDao(db), libraryDao, files, DownloadFiles(dao, contents, DiskFileOperations()), fs)
         val steps = DownloadSteps(dao, states, importer, content, ReversedSecrets, removals, contents, clock)
         tracker = AcquisitionTracker(dao, states, clients, downloads, steps, importer, scope)
+        targets = AcquisitionTargets(
+            metadataDao,
+            libraryDao,
+            wantedDao,
+            MediaLinkReleaseDao(db),
+            QualityProfileDao(db),
+            { titles[it] },
+            clock,
+        )
+        judges = ReleaseJudges(
+            targets = targets,
+            titles = { titles[it] },
+            searchDao = TitleSearchDao(db),
+            metadataDao = metadataDao,
+            libraryDao = libraryDao,
+            wantedDao = wantedDao,
+            profileDao = QualityProfileDao(db),
+            releaseDao = MediaLinkReleaseDao(db),
+            acquisitionDao = dao,
+            blockedDao = BlockedReleaseDao(db),
+            clients = clients,
+            operations = DiskFileOperations(),
+            fs = fs,
+            clock = clock,
+        )
         queue = AcquisitionQueue(
             dao = dao,
             importDao = importDao,
             states = states,
             clients = clients,
             downloads = downloads,
-            targets = AcquisitionTargets(
-                metadataDao,
-                libraryDao,
-                wantedDao,
-                MediaLinkReleaseDao(db),
-                QualityProfileDao(db),
-                { titles[it] },
-                clock,
-            ),
-            infos = AcquisitionInfos(metadataDao, libraryDao, wantedDao, clientDao, downloads, copies),
+            targets = targets,
+            infos = AcquisitionInfos(metadataDao, libraryDao, wantedDao, clientDao, downloads, copies, dao),
             tracker = tracker,
             importer = importer,
             contents = contents,
@@ -233,6 +263,20 @@ internal class TrackerFixture(
             blockedDao = BlockedReleaseDao(db),
             clock = clock,
         )
+    }
+
+    /** As if the download was chosen from the results of a search. */
+    suspend fun addSearch(id: AcquisitionId): ReleaseSearchId {
+        val row = row(id)
+        val version = wantedDao
+            .find(row.metadataId.shouldNotBeNull())
+            .shouldNotBeNull()
+            .versions
+            .single()
+        val search = createReleaseSearch(ReleaseSearchId("search"), version)
+        ReleaseSearchDao(db).save(search, emptyList())
+        dao.update(id) { it.copy(searchId = search.id) }
+        return search.id
     }
 
     /** With short limits, which are 10 minutes for the metadata and the start and 20 later. */
@@ -272,16 +316,32 @@ internal class TrackerFixture(
     suspend fun addMovie(
         id: String = "movie",
         hasFile: Boolean = false,
+        title: String = id,
+        year: Int? = null,
+        imdbId: String? = null,
     ) {
         library.libraryId(MediaKind.MOVIE)
         library.addMovie(id, hasFile)
-        titles[MetadataId(id)] = ImportTitle(MetadataId(id), MediaKind.MOVIE, id, runtime = 100.minutes)
+        addTitle(id, title, year, imdbId)
+    }
+
+    /** For a movie that is in the database already. */
+    fun addTitle(
+        id: String = "movie",
+        title: String = "Quiet River",
+        year: Int? = 2024,
+        imdbId: String? = null,
+    ) {
+        titles[MetadataId(id)] =
+            ImportTitle(MetadataId(id), MediaKind.MOVIE, title, year = year, imdbId = imdbId, runtime = 100.minutes)
     }
 
     /** One season with episodes like `show-s1e1`. */
     suspend fun addShow(
         id: String = "show",
         episodes: Int = 3,
+        title: String = id,
+        imdbId: String? = null,
     ) {
         library.libraryId(MediaKind.TV)
         library.addShow(id, mapOf(1 to episodes), hasFile = { _, _ -> false })
@@ -289,7 +349,8 @@ internal class TrackerFixture(
         titles[MetadataId(id)] = ImportTitle(
             id = MetadataId(id),
             kind = MediaKind.TV,
-            title = id,
+            title = title,
+            imdbId = imdbId,
             runtime = 40.minutes,
             episodes = numbered.map { ImportEpisode(it.id, it.season, it.number) },
             numbers = EpisodeNumbers(listOf(NumberedOrder("default", numbered))),
@@ -306,6 +367,11 @@ internal class TrackerFixture(
         repeat((duration / 5.minutes).toInt() + 1) { poll(5.minutes) }
     }
 
+    /** Can't be read anymore. */
+    suspend fun forgetSource(id: AcquisitionId) {
+        db.execute("DELETE FROM acquisition_source WHERE acquisition_id = ?", id.value)
+    }
+
     suspend fun row(id: AcquisitionId): AcquisitionRow = dao.find(id).shouldNotBeNull()
 
     suspend fun add(
@@ -313,6 +379,12 @@ internal class TrackerFixture(
         source: DownloadSource = magnet(),
         name: String? = null,
     ): AcquisitionId = queue.add(source, name, target, everybody).id
+
+    /** As if a person had moved it in the client. */
+    fun moveTo(folder: String) {
+        torrent().savePath = folder
+        torrent().folder = folder
+    }
 
     fun torrent(hash: String = HASH): FakeTorrent = torrents.torrents.first { it.hash == hash }
 
@@ -384,6 +456,28 @@ internal class TrackerFixture(
 
     fun writeLink(path: String) {
         Files.createLink(fs.getPath("/data/$path").createParentDirectories(), libraryFile)
+    }
+
+    suspend fun registerFile(path: String) {
+        val titles = listOf(MetadataId("movie"))
+        files.register(KnownFile(fs.getPath(path), library.libraryId(MediaKind.MOVIE), titles))
+    }
+
+    /** The same for one that a client has, as if a folder of downloads was a part of the library. */
+    suspend fun registerDownloaded(path: String) {
+        writeLibraryFile("a movie")
+        registerFile(libraryFile.toString())
+        db.execute("UPDATE media_link SET file_path = ?", "/data/$path")
+        deleteLibraryFile()
+    }
+
+    fun replaceLibraryFileWithLink(path: String) {
+        deleteLibraryFile()
+        Files.createSymbolicLink(libraryFile, fs.getPath(path))
+    }
+
+    fun renameLibraryFile(name: String) {
+        Files.move(libraryFile, libraryFile.resolveSibling(name))
     }
 
     fun deleteLibraryFile() = libraryFile.deleteExisting()

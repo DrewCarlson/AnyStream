@@ -28,6 +28,7 @@ import anystream.util.MagnetRedirectException
 import anystream.util.PublicHttp
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import io.ktor.client.statement.HttpResponse
 import io.ktor.http.parseQueryString
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -78,10 +79,9 @@ class DownloadSourceReader(
     }
 
     private suspend fun load(address: String): DownloadSource? {
-        if (address.startsWith(MAGNET, ignoreCase = true) || address.any { it.isWhitespace() || it.isISOControl() }) return null
-        if (!address.startsWith("http://", ignoreCase = true) && !address.startsWith("https://", ignoreCase = true)) return null
+        if (!isWebAddress(address)) return null
         val content = try {
-            withTimeout(TIMEOUT) { http.get(address) { it.readBytes(MAX_DOWNLOAD_FILE_BYTES.toLong()) } }
+            get(address) { it.readBytes(MAX_DOWNLOAD_FILE_BYTES.toLong()) }
         } catch (e: MagnetRedirectException) {
             return readMagnetLink(e.link)
         } catch (e: Exception) {
@@ -92,6 +92,17 @@ class DownloadSourceReader(
         }
         return readFile(content)
     }
+
+    /** Only from public addresses. Throws a [MagnetRedirectException], or whatever else a connection can fail with. */
+    internal suspend fun <T : Any> get(
+        address: String,
+        read: suspend (HttpResponse) -> T,
+    ): T = withTimeout(TIMEOUT) { http.get(address) { read(it) } }
+}
+
+internal fun isWebAddress(address: String): Boolean {
+    if (address.any { it.isWhitespace() || it.isISOControl() }) return false
+    return address.startsWith("http://", ignoreCase = true) || address.startsWith("https://", ignoreCase = true)
 }
 
 internal fun readUpload(content: ByteArray): DownloadSource? {
@@ -99,7 +110,7 @@ internal fun readUpload(content: ByteArray): DownloadSource? {
     return readFile(content)
 }
 
-private fun readMagnetLink(link: String): DownloadSource? =
+internal fun readMagnetLink(link: String): DownloadSource? =
     link.takeIf { findMagnetHashes(it).isNotEmpty() }?.let(DownloadSource::ofMagnetLink)
 
 /** By the content, as the name and the type that websites send are often wrong. */

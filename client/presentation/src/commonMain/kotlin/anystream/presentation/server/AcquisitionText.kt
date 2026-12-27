@@ -160,7 +160,7 @@ fun AcquisitionInfo.details(
         if (isDownloading) "${formatBytes(bytesPerSecond)}/s" else null,
         if (isDownloading) secondsLeft?.let(::formatTimeLeft) else null,
         if (isSeeding && seeds) seedingText else null,
-        if (isSeeding) keptText else null,
+        keptText.takeIf { isSeeding || (state == AcquisitionState.FAILED && keptReason != null) },
         if (isSeeding && uploadBytesPerSecond > 0) "Uploading at ${formatBytes(uploadBytesPerSecond)}/s" else null,
         quality,
         sizeBytes?.takeIf { it > 0 }?.let(formatBytes),
@@ -189,14 +189,15 @@ val AcquisitionInfo.seedingText: String?
         ).joinToString(" · ").ifEmpty { null }
     }
 
-/** Why it's still in the client although it isn't supposed to be seeded. */
+/** Why it's still in the client although it failed or isn't supposed to be seeded. */
 val AcquisitionInfo.keptText: String?
     get() = when (keptReason) {
         AcquisitionKeptReason.PRIVATE_TRACKER -> {
+            val start = if (state == AcquisitionState.FAILED) "Stays in ${clientName ?: OTHER_CLIENT}" else "Seeds"
             when (isPrivate) {
-                true -> "Seeds because it's from a private tracker"
-                false -> "Seeds because its site requires it"
-                null -> "Seeds because its tracker may be private"
+                true -> "$start because it's from a private tracker"
+                false -> "$start because its site requires seeding"
+                null -> "$start because its tracker may be private"
             }
         }
 
@@ -210,6 +211,18 @@ val AcquisitionInfo.keptText: String?
 
         AcquisitionKeptReason.REMOVAL_TURNED_OFF -> {
             "Stays until you remove it"
+        }
+
+        AcquisitionKeptReason.USED_BY_LIBRARY -> {
+            "Your library may use its files, so it stays until you remove it"
+        }
+
+        AcquisitionKeptReason.FILES_WERE_THERE -> {
+            "Some of its files may have been there before, so it stays until you remove it"
+        }
+
+        AcquisitionKeptReason.ADDED_BY_PERSON -> {
+            "You downloaded it before you chose its title, so it stays until you remove it"
         }
 
         null -> {
@@ -312,7 +325,11 @@ fun AcquisitionInfo.adviceFor(reader: AdviceReader): String? =
             if (reader == AdviceReader.USER) "Ask a server administrator to set them up." else null
         }
 
-        AcquisitionReason.WRONG_QUALITY, AcquisitionReason.WRONG_LANGUAGE -> {
+        AcquisitionReason.WRONG_QUALITY,
+        AcquisitionReason.WRONG_LANGUAGE,
+        AcquisitionReason.NO_SOUND,
+        AcquisitionReason.SAMPLE,
+        -> {
             "You can still add it to your library as it is.".takeIf { action == AcquisitionAction.TRY_AGAIN }
         }
 
@@ -332,9 +349,17 @@ val AcquisitionInfo.actionLabel: String?
         else -> action?.label
     }
 
-/** Whether the video can be imported although it isn't what the name says. */
+/** Whether the video can be imported although it isn't what was expected. */
 val AcquisitionInfo.isAcceptable: Boolean
-    get() = reason == AcquisitionReason.WRONG_QUALITY || reason == AcquisitionReason.WRONG_LANGUAGE
+    get() = when (reason) {
+        AcquisitionReason.WRONG_QUALITY,
+        AcquisitionReason.WRONG_LANGUAGE,
+        AcquisitionReason.NO_SOUND,
+        AcquisitionReason.SAMPLE,
+        -> true
+
+        else -> false
+    }
 
 val AcquisitionAction.label: String
     get() = when (this) {
@@ -451,6 +476,10 @@ fun AcquisitionReason.text(
 
         AcquisitionReason.BROKEN_FILE -> {
             "The video can't be read"
+        }
+
+        AcquisitionReason.NO_SOUND -> {
+            "The video has no sound"
         }
 
         AcquisitionReason.NOT_CHECKED -> {
@@ -665,6 +694,9 @@ val AcquisitionProblem?.text: String
         AcquisitionProblem.FILE_IN_USE -> "The file is being played. Try again later."
         AcquisitionProblem.FILES_SHARED -> "Another torrent uses the same files. You can still remove this download and keep the files."
         AcquisitionProblem.PROVIDER_UNREACHABLE -> "The metadata provider isn't responding. Try again later."
+        AcquisitionProblem.SEARCH_NOT_FOUND -> "The results of this search are no longer available. Search again."
+        AcquisitionProblem.RELEASE_REFUSED -> "This release can't be downloaded."
+        AcquisitionProblem.RELEASE_NOT_LOADED -> "The site didn't provide this release. Try another one."
         null -> "Something went wrong on the server."
     }
 

@@ -1,0 +1,255 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.presentation.server
+
+import anystream.models.DownloadProtocol
+import anystream.models.ProviderProblem
+import anystream.models.Refusal
+import anystream.models.RefusalReason
+import anystream.models.languageName
+import anystream.presentation.downloads.formatBytes
+
+private const val MANY_LANGUAGES = "MULTI"
+
+/** What speaks against a release, as a short sentence without a dot at the end. */
+val Refusal.text: String
+    get() = when (reason) {
+        RefusalReason.NAME_NOT_UNDERSTOOD -> {
+            "The name of the release can't be read"
+        }
+
+        RefusalReason.OTHER_TITLE -> {
+            "It's another title" + actual.inBrackets()
+        }
+
+        RefusalReason.OTHER_YEAR -> {
+            "It's from another year" + actual.inBrackets()
+        }
+
+        RefusalReason.UNCERTAIN_TITLE -> {
+            "It could be another title with the same name"
+        }
+
+        RefusalReason.OTHER_EPISODE -> {
+            "It has other episodes"
+        }
+
+        RefusalReason.UNCERTAIN_EPISODE -> {
+            "It isn't clear which episode it is"
+        }
+
+        RefusalReason.TOO_MANY_EPISODES -> {
+            "It has too many episodes that you don't need"
+        }
+
+        RefusalReason.PARTIAL_SEASON -> {
+            "It's only a part of a season"
+        }
+
+        RefusalReason.SEVERAL_SEASONS -> {
+            actual?.let { "It has $it seasons" } ?: "It has several seasons"
+        }
+
+        RefusalReason.MOVIE_IN_PARTS -> {
+            "It's only a part of the movie"
+        }
+
+        RefusalReason.BONUS_MATERIAL -> {
+            "It only has bonus material"
+        }
+
+        RefusalReason.NOT_AVAILABLE_YET -> {
+            "It isn't available yet"
+        }
+
+        RefusalReason.SEASON_NOT_OVER -> {
+            "The season isn't over yet"
+        }
+
+        RefusalReason.PUBLISHED_TOO_EARLY -> {
+            "It was published before the episode aired"
+        }
+
+        RefusalReason.QUALITY_UNKNOWN -> {
+            "Its quality isn't known"
+        }
+
+        RefusalReason.QUALITY_NOT_WANTED -> {
+            actual?.let { "$it isn't in the quality profile" } ?: "Its quality isn't in the quality profile"
+        }
+
+        RefusalReason.REQUIRED_PREFERENCE_MISSING -> {
+            "It doesn't have what the quality profile requires" + expected.inBrackets()
+        }
+
+        RefusalReason.UNWANTED_PREFERENCE -> {
+            "It has what the quality profile excludes" + actual.inBrackets()
+        }
+
+        RefusalReason.TOO_FEW_POINTS -> {
+            "It has too few points" + compared()
+        }
+
+        RefusalReason.OTHER_LANGUAGE -> {
+            otherLanguageText()
+        }
+
+        RefusalReason.BURNED_IN_SUBTITLES -> {
+            "Subtitles are part of the picture"
+        }
+
+        RefusalReason.TOO_SMALL -> {
+            "It's too small for its quality" + sizes("at least")
+        }
+
+        RefusalReason.TOO_LARGE -> {
+            "It's too large" + sizes("at most")
+        }
+
+        RefusalReason.SIZE_UNKNOWN -> {
+            "Its size isn't known"
+        }
+
+        RefusalReason.FILE_AS_GOOD -> {
+            "Your file is as good or better" + expected.inBrackets()
+        }
+
+        RefusalReason.TARGET_REACHED -> {
+            "Your file already has the wanted quality" + expected.inBrackets()
+        }
+
+        RefusalReason.UPGRADES_OFF -> {
+            "The quality profile doesn't replace files"
+        }
+
+        RefusalReason.FILE_SOURCE_UNKNOWN -> {
+            "The quality of your file isn't known"
+        }
+
+        RefusalReason.FILE_NOT_BOUND -> {
+            "Your file wasn't downloaded by this server"
+        }
+
+        RefusalReason.FILE_HAS_OTHER_EDITION -> {
+            "Your file is another edition" + expected.inBrackets()
+        }
+
+        RefusalReason.FILE_HAS_MORE_EPISODES -> {
+            "Your file has more episodes, which would be lost"
+        }
+
+        RefusalReason.ALREADY_DOWNLOADING -> {
+            "The same or a better release is already downloading"
+        }
+
+        RefusalReason.CORRECTION_OF_OTHER_GROUP -> {
+            "It corrects a release of another group"
+        }
+
+        RefusalReason.ALREADY_IMPORTED -> {
+            "It's already in your library"
+        }
+
+        RefusalReason.BLOCKED -> {
+            "The release is blocked"
+        }
+
+        RefusalReason.TOO_FEW_SEEDERS -> {
+            "It has too few seeders" + compared()
+        }
+
+        RefusalReason.PROVIDER_PAUSED -> {
+            "The site isn't used at the moment"
+        }
+
+        RefusalReason.NO_CLIENT -> {
+            val kind = if (expected == DownloadProtocol.USENET.name) "Usenet" else "torrents"
+            "No download client is set up for $kind"
+        }
+
+        RefusalReason.NOT_ENOUGH_SPACE -> {
+            val needed = actual.toSize()
+            val free = expected.toSize()
+            "There isn't enough space" + if (needed != null && free != null) " ($needed needed, $free free)" else ""
+        }
+
+        RefusalReason.DANGEROUS_FILE -> {
+            "It contains a program or script"
+        }
+
+        RefusalReason.NOT_MONITORED -> {
+            "The title isn't monitored"
+        }
+
+        RefusalReason.AUTOMATIC_DOWNLOADS_OFF -> {
+            "Automatic downloads are off"
+        }
+
+        RefusalReason.WAITING_FOR_BETTER -> {
+            "The server is waiting for a better release"
+        }
+
+        RefusalReason.WAITING_FOR_PROTOCOL -> {
+            "The server is waiting for the preferred kind of download"
+        }
+
+        null -> {
+            "The server refused it"
+        }
+    }
+
+/** Why a site didn't answer, as a short sentence without a dot at the end. Null is a problem that only newer servers know. */
+val ProviderProblem?.text: String
+    get() = when (this) {
+        ProviderProblem.UNREACHABLE -> "The site can't be reached"
+        ProviderProblem.TOO_SLOW -> "The site took too long to answer"
+        ProviderProblem.BLOCKED -> "The site refuses requests from this server"
+        ProviderProblem.LIMIT_REACHED -> "The limit of the site is reached"
+        ProviderProblem.LOGIN_REFUSED -> "The site refused the API key"
+        ProviderProblem.UNEXPECTED_ANSWER -> "The site sent an unexpected answer"
+        ProviderProblem.NOT_FOUND -> "The site doesn't have the release anymore"
+        null -> "The site can't be searched"
+    }
+
+private fun Refusal.otherLanguageText(): String {
+    val present = actual
+        ?.split(' ')
+        ?.filter { it != MANY_LANGUAGES }
+        ?.map(::languageName)
+        .orEmpty()
+    val wanted = expected?.let(::languageName)
+    return when {
+        present.isNotEmpty() -> "It's in ${present.joinToString()}" + wanted?.let { " instead of $it" }.orEmpty()
+        wanted != null -> "It may not be in $wanted"
+        else -> "It may be in another language"
+    }
+}
+
+private fun Refusal.compared(): String {
+    val present = actual ?: return ""
+    return expected?.let { " ($present of $it)" }.orEmpty()
+}
+
+private fun Refusal.sizes(limit: String): String {
+    val size = actual.toSize() ?: return ""
+    return expected.toSize()?.let { " ($size, $limit $it)" } ?: " ($size)"
+}
+
+private fun String?.toSize(): String? = this?.toLongOrNull()?.let(::formatBytes)
+
+private fun String?.inBrackets(): String = if (isNullOrBlank()) "" else " ($this)"

@@ -19,21 +19,29 @@ package anystream.service.acquisition
 
 import anystream.db.ACQUISITION_TIME
 import anystream.db.createAcquisition
+import anystream.models.AcquisitionKeptReason
 import anystream.models.AcquisitionReason
 import anystream.models.AcquisitionRow
 import anystream.models.AcquisitionState
 import anystream.models.DirectoryId
+import anystream.models.DownloadProtocol
 import anystream.models.FileTransfer
 import anystream.models.LibraryId
 import anystream.models.MetadataId
+import anystream.models.ProviderProblem
+import anystream.models.ReleaseProviderId
 import anystream.models.api.ClientDownloadsProblem
 import anystream.models.api.DownloadClientCheck
 import anystream.models.api.DownloadClientWarning
 import anystream.models.api.DownloadClientWarningKind
 import anystream.models.api.HealthStatus
 import anystream.models.api.LibraryFolderCheck
+import anystream.models.api.ReleaseProviderInfo
+import anystream.models.api.ReleaseProviderSettings
+import anystream.models.api.ReleaseProviderStatus
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import kotlin.time.Duration
@@ -67,9 +75,41 @@ class DownloadHealthTest :
             check(waiting("new", AcquisitionReason.FILES_UNCLEAR, since = 1.hours)).shouldBeEmpty()
             check(unclear) shouldBe listOf("1 download has needed attention for more than a day.")
             check(unclear, unclear, unclear.copy(state = AcquisitionState.SEEDING)).single() shouldContain "2 downloads"
+            // Those that failed for good are left to a person, too.
+            val failed = unclear.copy(state = AcquisitionState.FAILED)
+            check(failed).shouldBeEmpty()
+            check(failed.copy(gaveUpAt = ACQUISITION_TIME - 2.days)) shouldHaveSize 1
+            check(failed.copy(keptReason = AcquisitionKeptReason.PRIVATE_TRACKER)) shouldHaveSize 1
             // Several of the same library are one problem.
             val withoutNames = List(2) { waiting("$it", AcquisitionReason.IMPORT_NOT_SET_UP, since = 1.hours, library = shows) }
             check(*withoutNames.toTypedArray()).single() shouldContain "Shows"
+        }
+
+        test("only sites that are on and need somebody are told") {
+            fun site(
+                problem: ProviderProblem?,
+                needsAttention: Boolean = true,
+                isEnabled: Boolean = true,
+                isKeyUnreadable: Boolean = false,
+            ) = ReleaseProviderInfo(
+                id = ReleaseProviderId("site"),
+                name = "Site",
+                protocol = DownloadProtocol.TORRENT,
+                settings = ReleaseProviderSettings(isEnabled = isEnabled),
+                isKeyUnreadable = isKeyUnreadable,
+                status = ReleaseProviderStatus(problem, needsAttention = needsAttention),
+            )
+            val fine = listOf(
+                site(problem = null, needsAttention = false),
+                site(ProviderProblem.UNREACHABLE, needsAttention = false),
+                site(ProviderProblem.LOGIN_REFUSED, isEnabled = false),
+            )
+            checkReleaseProviders(fine).shouldBeEmpty()
+            val checks = checkReleaseProviders(ProviderProblem.entries.map { site(it) })
+            checks.size shouldBe ProviderProblem.entries.size
+            checks.all { it.status == HealthStatus.WARNING && "Site" in it.message } shouldBe true
+            checkReleaseProviders(listOf(site(ProviderProblem.LOGIN_REFUSED, isKeyUnreadable = true))).single().message shouldContain
+                "Enter it again"
         }
 
         test("nothing else is checked when the client can't be asked") {

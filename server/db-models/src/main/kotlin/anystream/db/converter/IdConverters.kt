@@ -89,3 +89,9 @@ class AcquisitionIdConverter : IdConverter<AcquisitionId>(::AcquisitionId, Acqui
 
 @Suppress("UNUSED")
 class RecycledFileIdConverter : IdConverter<RecycledFileId>(::RecycledFileId, RecycledFileId::class)
+
+@Suppress("UNUSED")
+class ReleaseProviderIdConverter : IdConverter<ReleaseProviderId>(::ReleaseProviderId, ReleaseProviderId::class)
+
+@Suppress("UNUSED")
+class ReleaseSearchIdConverter : IdConverter<ReleaseSearchId>(::ReleaseSearchId, ReleaseSearchId::class)

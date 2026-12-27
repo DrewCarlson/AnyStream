@@ -17,10 +17,13 @@
  */
 package anystream.acquisition
 
+import anystream.models.ProviderProblem
 import anystream.models.api.AcquisitionProblem
 
 /** Something that a person asked for wasn't done. Problems of a client are a [anystream.acquisition.download.DownloadClientException]. */
 class AcquisitionException(
     val problem: AcquisitionProblem,
+    /** Set when a site is the reason. */
+    val providerProblem: ProviderProblem? = null,
     cause: Throwable? = null,
 ) : Exception("Download: $problem", cause)

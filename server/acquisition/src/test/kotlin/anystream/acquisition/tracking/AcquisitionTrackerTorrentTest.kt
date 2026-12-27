@@ -515,6 +515,29 @@ class AcquisitionTrackerTorrentTest :
             }
         }
 
+        test("a private torrent that goes on after another release took its place") {
+            setUp().run {
+                val id = startMovie(isPrivate = true)
+                torrent().load(0.5)
+                poll()
+                torrent().state = "stalledDL"
+                pollFor(1.hours)
+                addSearch(id)
+                val next = createAcquisition("next", MetadataId("movie"), state = AcquisitionState.FINISHED).copy(previousId = id)
+                states.add(next, listOf(MetadataId("movie"))) shouldBe true
+                row(id).startedBy shouldBe AcquisitionStart.USER
+
+                torrent().load(1.0)
+                poll()
+                row(id).run {
+                    state shouldBe AcquisitionState.IMPORTING
+                    // The import compares it with the file that is there by now, whoever chose it.
+                    startedBy shouldBe AcquisitionStart.NEXT_RELEASE
+                }
+                changes("delete").shouldBeEmpty()
+            }
+        }
+
         test("a magnet link without anybody who knows its files") {
             setUp().run {
                 addMovie()

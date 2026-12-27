@@ -26,6 +26,7 @@ import anystream.db.createTestDatabase
 import anystream.models.AcquisitionId
 import anystream.models.AcquisitionKeptReason
 import anystream.models.AcquisitionReason
+import anystream.models.AcquisitionRemoval
 import anystream.models.AcquisitionState
 import anystream.models.DownloadClientRow
 import anystream.models.DownloadClientType
@@ -36,6 +37,7 @@ import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.ints.shouldBeGreaterThan
 import io.kotest.matchers.nulls.shouldBeNull
+import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import kotlin.time.Duration.Companion.hours
 
@@ -366,6 +368,389 @@ class UnseededTorrentTest :
                 torrents.refused.clear()
                 repeat(3) { poll(1.hours) }
                 torrents.torrents.shouldBeEmpty()
+            }
+        }
+
+        /** What the importer does with a release that isn't what it says. */
+        suspend fun TrackerFixture.refuseImport(id: AcquisitionId) {
+            val kept = contents.findReasonToKeep(row(id), AcquisitionReason.WRONG_QUALITY)
+            states
+                .move(
+                    id = id,
+                    from = AcquisitionState.IMPORTING,
+                    to = AcquisitionState.FAILED,
+                    reason = AcquisitionReason.WRONG_QUALITY,
+                    removal = AcquisitionRemoval.WITH_REFUSED_FILES.takeIf { kept == null },
+                ) { it.copy(keptReason = kept) }
+                .shouldNotBeNull()
+        }
+
+        suspend fun TrackerFixture.shouldStay(
+            id: AcquisitionId,
+            reason: AcquisitionKeptReason,
+        ) {
+            repeat(3) { poll(1.hours) }
+            shouldBeKept()
+            row(id).run {
+                state shouldBe AcquisitionState.FAILED
+                clientRemoval.shouldBeNull()
+                keptReason shouldBe reason
+            }
+        }
+
+        /** With a program in it, before anything is loaded. */
+        suspend fun TrackerFixture.refuseFiles(isPrivate: Boolean?): AcquisitionId {
+            addMovie()
+            val id = add(targetOf("movie"))
+            poll()
+            torrent().isPrivate = isPrivate
+            torrent().findMetadata(MOVIE, FakeTorrentFile("$MOVIE/movie.mkv.exe", 2_000 * MB))
+            poll()
+            row(id).run { state to reason } shouldBe (AcquisitionState.FAILED to AcquisitionReason.DANGEROUS_FILE)
+            return id
+        }
+
+        test("a refused public torrent is removed with its files") {
+            setUp().run {
+                val id = completeMovie()
+                writeFile("anystream/$MOVIE/movie.mkv")
+                refuseImport(id)
+                repeat(2) { poll() }
+                torrents.torrents.shouldBeEmpty()
+                changes("delete").single()["deleteFiles"] shouldBe "true"
+                row(id).run {
+                    clientRemoval.shouldBeNull()
+                    keptReason.shouldBeNull()
+                }
+            }
+        }
+
+        test("a public torrent with a program is removed before it's loaded") {
+            setUp().run {
+                refuseFiles(isPrivate = false)
+                repeat(2) { poll() }
+                torrents.torrents.shouldBeEmpty()
+                changes("start").shouldBeEmpty()
+            }
+        }
+
+        test("a refused torrent that is private or could be stays") {
+            for (isPrivate in listOf(true, null)) {
+                for (seedsPrivate in listOf(true, false)) {
+                    for (isComplete in listOf(true, false)) {
+                        withClue("isPrivate $isPrivate, seedsPrivate $seedsPrivate, isComplete $isComplete") {
+                            val (connection, own) = createTestDatabase()
+                            connection.use {
+                                TrackerFixture(own).run {
+                                    addClient(DownloadClientType.QBITTORRENT) { it.copy(seeds = false, seedsPrivate = seedsPrivate) }
+                                    val id = if (isComplete) {
+                                        startMovie(isPrivate = true).also {
+                                            own.execute("UPDATE acquisition SET is_private = NULL")
+                                            torrent().isPrivate = isPrivate
+                                            torrent().load(1.0)
+                                            poll()
+                                            refuseImport(it)
+                                        }
+                                    } else {
+                                        refuseFiles(isPrivate)
+                                    }
+                                    shouldStay(id, AcquisitionKeptReason.PRIVATE_TRACKER)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        test("a refused torrent stays when its site wants a minimum") {
+            setUp().run {
+                val id = completeMovie()
+                dao.update(id) { it.copy(minimumRatio = 1.0) }
+                refuseImport(id)
+                shouldStay(id, AcquisitionKeptReason.PRIVATE_TRACKER)
+            }
+        }
+
+        test("a refused torrent turns out to be private right before the removal") {
+            setUp().run {
+                val id = completeMovie()
+                refuseImport(id)
+                row(id).clientRemoval shouldBe AcquisitionRemoval.WITH_REFUSED_FILES
+                torrent().isPrivate = true
+                shouldStay(id, AcquisitionKeptReason.PRIVATE_TRACKER)
+            }
+        }
+
+        test("a refused torrent stays when finished downloads aren't removed") {
+            setUp { it.copy(removesFinished = false) }.run {
+                val id = completeMovie()
+                refuseImport(id)
+                shouldStay(id, AcquisitionKeptReason.REMOVAL_TURNED_OFF)
+            }
+        }
+
+        for (seeds in listOf(true, false)) {
+            val client = "a client that ${if (seeds) "seeds" else "doesn't seed"}"
+
+            test("a refused torrent of which something was imported stays in $client") {
+                setUp { it.copy(seeds = seeds) }.run {
+                    val id = completeMovie()
+                    addToLibrary(id)
+                    refuseImport(id)
+                    shouldStay(id, AcquisitionKeptReason.PARTLY_IMPORTED)
+                }
+            }
+
+            test("a refused torrent whose file is the one in the library stays in $client") {
+                val path = "anystream/$MOVIE/movie.mkv"
+                val cases = mapOf<String, suspend TrackerFixture.() -> Unit>(
+                    "in the download folder" to {
+                        writeFile(path)
+                        registerDownloaded(path)
+                    },
+                    "in the download folder, but gone now" to { registerDownloaded(path) },
+                    "hard link with another name" to {
+                        writeLibraryFile("content")
+                        writeLink(path)
+                        registerFile("/movie/Quiet River.mkv")
+                    },
+                    "saved in the folder of the library" to { moveTo("/movie") },
+                    "moved to where the server doesn't see it" to {
+                        writeLibraryFile("content")
+                        registerFile("/movie/Quiet River.mkv")
+                        torrent().files = listOf(FakeTorrentFile("$MOVIE/movie.mkv", "content".length.toLong()))
+                        torrent().load(1.0)
+                        moveTo("/elsewhere")
+                    },
+                )
+                for ((name, prepare) in cases) {
+                    withClue(name) {
+                        val (connection, own) = createTestDatabase()
+                        connection.use {
+                            TrackerFixture(own).run {
+                                addClient(DownloadClientType.QBITTORRENT) { it.copy(seeds = seeds) }
+                                val id = completeMovie()
+                                prepare()
+                                refuseImport(id)
+                                shouldStay(id, AcquisitionKeptReason.USED_BY_LIBRARY)
+                            }
+                        }
+                    }
+                }
+            }
+
+            test("a refused torrent that was downloaded without a title at first stays in $client") {
+                setUp { it.copy(seeds = seeds) }.run {
+                    addMovie()
+                    val id = add(target = null)
+                    poll()
+                    torrent().findMetadata(MOVIE, FakeTorrentFile("$MOVIE/movie.rar", 2_000 * MB))
+                    torrent().load(1.0)
+                    poll()
+                    val clientId = checkNotNull(row(id).clientId)
+                    queue.assign(clientId, HASH, targetOf("movie"), everybody).id shouldBe id
+                    poll()
+                    row(id).reason shouldBe AcquisitionReason.ARCHIVE
+                    shouldStay(id, AcquisitionKeptReason.ADDED_BY_PERSON)
+                }
+            }
+        }
+
+        for (seeds in listOf(true, false)) {
+            val client = "a client that ${if (seeds) "seeds" else "doesn't seed"}"
+            val program = "anystream/$MOVIE/movie.mkv.exe"
+            val video = "anystream/$MOVIE/movie.mkv"
+
+            test("files that aren't from a torrent stay when it's refused before its start in $client") {
+                setUp { it.copy(seeds = seeds) }.run {
+                    writeFile(program)
+                    refuseFiles(isPrivate = false)
+                    repeat(2) { poll() }
+                    torrents.torrents.shouldBeEmpty()
+                    changes("delete").single()["deleteFiles"] shouldBe "false"
+                }
+            }
+
+            test("a torrent that is refused before its start stays when $client finds its files") {
+                setUp { it.copy(seeds = seeds) }.run {
+                    addMovie()
+                    val id = add(targetOf("movie"))
+                    poll()
+                    torrent().isPrivate = false
+                    torrent().findMetadata(MOVIE, FakeTorrentFile("$MOVIE/movie.mkv.exe", 2_000 * MB))
+                    torrent().load(1.0)
+                    torrent().state = "stoppedUP"
+                    poll()
+                    row(id).reason shouldBe AcquisitionReason.DANGEROUS_FILE
+                    shouldStay(id, AcquisitionKeptReason.FILES_WERE_THERE)
+                }
+            }
+
+            test("a refused import stays when its files were there before the start in $client") {
+                val cases = mapOf<String, TrackerFixture.() -> Unit>(
+                    "seen by the server" to { writeFile(video) },
+                    "only partly loaded" to { writeFile("$video.!qB") },
+                    "not visible to the server" to {
+                        torrent().downloadPath = "/elsewhere"
+                        torrent().folder = "/elsewhere"
+                    },
+                    "in the final folder" to {
+                        writeFile(video)
+                        torrent().downloadPath = "/downloads/incomplete"
+                        torrent().folder = "/downloads/incomplete"
+                    },
+                    "found by the client" to {
+                        torrent().load(1.0)
+                        torrent().state = "stoppedUP"
+                    },
+                )
+                for ((name, prepare) in cases) {
+                    withClue(name) {
+                        val (connection, own) = createTestDatabase()
+                        connection.use {
+                            TrackerFixture(own).run {
+                                addClient(DownloadClientType.QBITTORRENT) { it.copy(seeds = seeds) }
+                                addMovie()
+                                val id = add(targetOf("movie"))
+                                poll()
+                                torrent().isPrivate = false
+                                torrent().findMetadata(MOVIE, FakeTorrentFile("$MOVIE/movie.mkv", 2_000 * MB))
+                                prepare()
+                                poll()
+                                row(id).state shouldBe AcquisitionState.DOWNLOADING
+                                torrent().load(1.0)
+                                torrent().folder = torrent().savePath
+                                restart()
+                                poll()
+                                refuseImport(id)
+                                shouldStay(id, AcquisitionKeptReason.FILES_WERE_THERE)
+                            }
+                        }
+                    }
+                }
+            }
+
+            test("a refused torrent stays when a disk of the library is away in $client") {
+                setUp { it.copy(seeds = seeds) }.run {
+                    val id = completeMovie()
+                    writeFile(video)
+                    refuseImport(id)
+                    files.isConnected = false
+                    shouldStay(id, AcquisitionKeptReason.USED_BY_LIBRARY)
+                }
+            }
+
+            test("a refused torrent stays when a link in the library leads nowhere in $client") {
+                setUp { it.copy(seeds = seeds) }.run {
+                    val id = completeMovie()
+                    writeFile(video)
+                    writeLibraryFile("small")
+                    registerFile("/movie/Quiet River.mkv")
+                    replaceLibraryFileWithLink("/away/movie.mkv")
+                    refuseImport(id)
+                    shouldStay(id, AcquisitionKeptReason.USED_BY_LIBRARY)
+                }
+            }
+
+            test("a refused torrent stays when the library has a file of its name that the server can't compare in $client") {
+                setUp { it.copy(seeds = seeds) }.run {
+                    val id = completeMovie()
+                    writeLibraryFile("edited since")
+                    renameLibraryFile("movie.mkv")
+                    registerFile("/movie/movie.mkv")
+                    moveTo("/elsewhere")
+                    refuseImport(id)
+                    shouldStay(id, AcquisitionKeptReason.USED_BY_LIBRARY)
+                }
+            }
+
+            test("a person keeps the files while the server is about to delete them in $client") {
+                setUp { it.copy(seeds = seeds) }.run {
+                    val id = completeMovie()
+                    refuseImport(id)
+                    var isDecided = false
+                    torrents.beforeAnswer = { path ->
+                        if (path == "torrents/files" && !isDecided) {
+                            isDecided = true
+                            queue.remove(id, withFiles = false, isBlocked = false, everybody)
+                        }
+                    }
+                    repeat(3) { poll(1.hours) }
+                    isDecided shouldBe true
+                    torrents.torrents.shouldBeEmpty()
+                    changes("delete").single()["deleteFiles"] shouldBe "false"
+                }
+            }
+
+            test("a torrent that was never sent doesn't stay in $client") {
+                setUp { it.copy(seeds = seeds) }.run {
+                    addMovie()
+                    val id = add(targetOf("movie"))
+                    forgetSource(id)
+                    poll()
+                    row(id).run {
+                        reason shouldBe AcquisitionReason.CLIENT_ERROR
+                        state shouldBe AcquisitionState.FAILED
+                        keptReason.shouldBeNull()
+                    }
+                }
+            }
+        }
+
+        test("an old copy in the library doesn't keep a refused torrent") {
+            setUp().run {
+                val id = completeMovie()
+                writeFile("anystream/$MOVIE/movie.mkv")
+                writeLibraryFile("small")
+                registerFile("/movie/Quiet River.mkv")
+                refuseImport(id)
+                repeat(2) { poll() }
+                torrents.torrents.shouldBeEmpty()
+                hasLibraryFile() shouldBe true
+            }
+        }
+
+        test("a refused torrent that a person added isn't touched") {
+            setUp().run {
+                addMovie()
+                torrents.torrents += FakeTorrent(HASH, category = "mine").apply {
+                    isPrivate = false
+                    savePath = "/downloads/anystream"
+                    folder = savePath
+                    files = listOf(FakeTorrentFile("$MOVIE/movie.rar", 2_000 * MB))
+                    load(1.0)
+                }
+                val id = add(targetOf("movie"))
+                repeat(5) { poll() }
+                row(id).run {
+                    state shouldBe AcquisitionState.FAILED
+                    reason shouldBe AcquisitionReason.ARCHIVE
+                    isBorrowed shouldBe true
+                }
+                torrents.torrents shouldHaveSize 1
+                torrents.changes.shouldBeEmpty()
+            }
+        }
+
+        test("a person can remove a refused torrent that was kept") {
+            setUp().run {
+                val id = completeMovie()
+                addToLibrary(id)
+                refuseImport(id)
+                shouldStay(id, AcquisitionKeptReason.PARTLY_IMPORTED)
+                queue.remove(id, withFiles = true, isBlocked = false, everybody)
+                repeat(2) { poll() }
+                torrents.torrents.shouldBeEmpty()
+            }
+        }
+
+        test("a choice of not seeding for one download also counts when it's refused") {
+            setUp { it.copy(seeds = true, removesFinished = false) }.run {
+                val id = completeMovie()
+                dao.update(id) { it.copy(seeds = false) }
+                refuseImport(id)
+                shouldStay(id, AcquisitionKeptReason.REMOVAL_TURNED_OFF)
             }
         }
 

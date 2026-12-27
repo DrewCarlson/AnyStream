@@ -34,6 +34,7 @@ import anystream.library.files.RecycleRefusal
 import anystream.library.files.RecycleRequest
 import anystream.library.files.RecycleResult
 import anystream.library.files.RestoreResult
+import anystream.models.AcquisitionKeptReason
 import anystream.models.AcquisitionReason
 import anystream.models.AcquisitionRow
 import anystream.models.ContentAccess
@@ -94,6 +95,9 @@ internal class CrashPoints {
         if (count++ >= last) throw Crash()
     }
 }
+
+/** As the language of a video without any sound. */
+internal const val SILENT = "silent"
 
 /** What a video has is written at its start, like `1080 1 eng` for its height, minutes and language. */
 internal fun createVideo(
@@ -249,7 +253,7 @@ internal class FakeLibraryFiles(
         val link = MediaLinkId("none")
         return MeasuredFile(
             duration = words[1].toInt().minutes,
-            streams = listOf(
+            streams = listOfNotNull(
                 StreamEncoding(
                     id = id,
                     codecName = "h264",
@@ -266,7 +270,7 @@ internal class FakeLibraryFiles(
                     type = StreamEncodingType.AUDIO,
                     mediaLinkId = link,
                     default = true,
-                ),
+                ).takeIf { words[2] != SILENT },
             ),
         )
     }
@@ -410,8 +414,13 @@ internal class FakeContents(
 ) : DownloadContents {
     /** What the client says of each download, whether or not the files are really there. */
     val files = mutableMapOf<String, List<ClientFile>>()
+
+    /** Those that somebody has left out in the client. */
+    val unwanted = mutableMapOf<String, List<ClientFile>>()
     var isRemoved = false
-    var isSeeded = true
+
+    /** Why the client keeps what was refused. */
+    var keptReason: AcquisitionKeptReason? = null
     var isUnreachable = false
     var isGone = false
 
@@ -441,12 +450,16 @@ internal class FakeContents(
             else -> DownloadContent.Complete(
                 folder = folderOf(acquisition).toString(),
                 files = list(acquisition).filter { !isRemoved || find(acquisition, it.path) != null },
+                unwantedFiles = unwanted[acquisition.id.value].orEmpty(),
             )
         }
 
     override suspend fun isRemovedAfterwards(acquisition: AcquisitionRow): Boolean = isRemoved
 
-    override suspend fun isSeeded(acquisition: AcquisitionRow): Boolean = isSeeded
+    override suspend fun findReasonToKeep(
+        acquisition: AcquisitionRow,
+        reason: AcquisitionReason,
+    ): AcquisitionKeptReason? = keptReason
 
     override suspend fun isUsedByOthers(
         clientId: DownloadClientId,

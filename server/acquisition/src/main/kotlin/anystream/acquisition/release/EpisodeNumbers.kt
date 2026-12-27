@@ -57,6 +57,8 @@ class NumberedOrder(
 
     internal fun findAbsolute(numbers: List<Int>): List<NumberedEpisode>? = numbers.map { byAbsolute[it] ?: return null }
 
+    internal fun findAbsoluteOf(id: MetadataId): Int? = byAbsolute.entries.firstOrNull { it.value.id == id }?.key
+
     internal fun findSeasons(seasons: List<Int>): List<NumberedEpisode>? =
         seasons.flatMap { season -> episodes.filter { it.season == season }.ifEmpty { return null } }
 }
@@ -70,6 +72,17 @@ class EpisodeNumbers(
     /** The order that a person chose for the releases of this show, or that earlier ones had. */
     private val confirmedOrderId: String? = null,
 ) {
+    /** The same orders, of which a person has chosen one. */
+    fun withConfirmedOrder(id: String): EpisodeNumbers = EpisodeNumbers(orders, id)
+
+    /** The episode in every order that has it, the confirmed one first. */
+    internal fun findNumbers(id: MetadataId): List<NumberedEpisode> =
+        orders.sortedByDescending { it.id == confirmedOrderId }.mapNotNull { order -> order.episodes.find { it.id == id } }
+
+    /** Its numbers through all seasons, in the same order. */
+    internal fun findAbsoluteNumbers(id: MetadataId): List<Int> =
+        orders.sortedByDescending { it.id == confirmedOrderId }.mapNotNull { it.findAbsoluteOf(id) }.distinct()
+
     /** @param namedSeason The season that the title of the release is the name of, see [TitleMatcher.findSeason]. */
     fun match(
         release: ReleaseName,

@@ -77,10 +77,10 @@ If you choose **Don't seed** under **After the download**, AnyStream stops a tor
 library, and removes it from qBittorrent together with the downloaded files. You can also choose this for a single torrent, under
 **More options** when you add it.
 
-A torrent is only removed when all of its videos and subtitles are in your library, and AnyStream has looked again that these files
-are there with the right size. Otherwise, it stays in qBittorrent and doesn't seed:
+After an import, a torrent is only removed when all of its videos and subtitles are in your library, and AnyStream has looked again
+that these files are there with the right size. Otherwise, it stays in qBittorrent and doesn't seed:
 
-- When the import fails, waits for something, or needs your attention
+- When the import waits for something or needs your attention, for example because a disk is full or a folder can't be written to
 - When only a part of it could be added to your library. The queue shows this under **Not seeding**, and you decide when to remove it.
   Samples, extras, and other files that are never added don't count. Neither do episodes that your library has in the same or a better
   quality.
@@ -96,6 +96,25 @@ they are private.
 A change of these settings also applies to torrents that are loading or seeding. AnyStream stops or starts each torrent only once, so you
 can still start one yourself in qBittorrent. Torrents that you added in qBittorrent, or in AnyStream without a title, are never stopped
 or removed.
+
+#### Refused Torrents
+
+AnyStream refuses a torrent if its files aren't what they should be, such as a program, a sample, a broken video, or the wrong
+quality or language. With **Don't seed**, a refused torrent of a public tracker is removed from qBittorrent **together with its
+downloaded files**, and the next release is tried if there is one. It stays until you remove it:
+
+- When it's from a private tracker, its site requires seeding, or qBittorrent doesn't tell whether it's private
+- When any of its files has already been added to your library
+- When a file in your library is one of its files or could be, for example a hard link, a download folder inside a library folder, or
+  while a disk of a library is disconnected
+- When some of its files may have been in the download folder before, for example from an earlier torrent whose files you kept, or
+  when AnyStream couldn't see that folder before the start, which includes a folder that the first download creates
+- When you added it in qBittorrent, or downloaded it without a title at first
+- When **Remove finished downloads** is off
+
+A torrent that is refused before anything of it was downloaded is removed without deleting files, as none of them are from it.
+
+The queue shows why it stays. If AnyStream asks you what to do, nothing is removed until you decide.
 
 ### Login
 

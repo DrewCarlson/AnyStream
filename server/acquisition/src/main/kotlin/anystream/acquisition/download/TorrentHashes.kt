@@ -18,6 +18,7 @@
 package anystream.acquisition.download
 
 import io.ktor.http.parseQueryString
+import java.io.ByteArrayOutputStream
 import java.math.BigInteger
 import java.security.MessageDigest
 
@@ -25,6 +26,9 @@ private const val MAGNET = "magnet:?"
 private const val BASE32 = "abcdefghijklmnopqrstuvwxyz234567"
 private const val HASH_LENGTH = 40
 private const val MAX_DEPTH = 64
+
+/** What stays of a .torrent file besides its trackers, in the order of the format. */
+private val TORRENT_FILE_KEYS = listOf("comment", "created by", "creation date", "encoding", "info", "piece layers")
 private const val MAX_DIGITS = 9
 private val HASH = Regex("[0-9a-f]{40}|[0-9a-f]{64}")
 private val V1_TOPIC = Regex("urn:btih:(?:([0-9a-f]{40})|([a-z2-7]{32}))")
@@ -37,7 +41,10 @@ fun parseTorrentHash(text: String): String? = text.lowercase().takeIf(HASH::matc
  * The hashes that a client can know the torrent of a magnet link by, a link can have one of each version of the
  * protocol. Empty when [link] isn't a single magnet link of a torrent.
  */
-fun findMagnetHashes(link: String): Set<String> {
+fun findMagnetHashes(link: String): Set<String> = findMagnetTopics(link).mapNotNull(::hashOf).toSet()
+
+/** The parts of a magnet link that name its torrent, like "urn:btih:" and a hash. Nothing else is in them. */
+internal fun findMagnetTopics(link: String): Set<String> {
     // Clients read one address per line.
     if (!link.startsWith(MAGNET, ignoreCase = true) || link.any { it.isWhitespace() || it.isISOControl() }) return emptySet()
     val parameters = runCatching { parseQueryString(link.drop(MAGNET.length)) }.getOrNull() ?: return emptySet()
@@ -45,7 +52,8 @@ fun findMagnetHashes(link: String): Set<String> {
         .entries()
         .filter { (name) -> name == "xt" || name.startsWith("xt.") }
         .flatMap { (_, topics) -> topics }
-        .mapNotNull { hashOf(it.lowercase()) }
+        .map { it.lowercase() }
+        .filter { hashOf(it) != null }
         .toSet()
 }
 
@@ -82,6 +90,56 @@ internal fun findTorrentFileName(content: ByteArray): String? =
         null
     }
 
+/** The addresses of all trackers, those in the first list are asked first. Null when it isn't a .torrent file. */
+internal fun findTorrentFileTrackers(content: ByteArray): List<List<String>>? =
+    try {
+        val values = BencodeReader(content).findValues()
+        val tiers = values["announce-list"]?.let { BencodeReader(content).readTextLists(it) }.orEmpty().filter { it.isNotEmpty() }
+        val single = values["announce"]?.let { BencodeReader(content).readTextAt(it) }
+        if ("info" in values) tiers.ifEmpty { listOfNotNull(single?.let(::listOf)) } else null
+    } catch (_: IllegalArgumentException) {
+        null
+    }
+
+/** The same torrent with these [trackers], and without everything else that a client would connect to. */
+internal fun replaceTorrentFileTrackers(
+    content: ByteArray,
+    trackers: List<List<String>>,
+): ByteArray {
+    val values = BencodeReader(content).findValues()
+    val output = ByteArrayOutputStream()
+
+    fun write(text: String) {
+        val bytes = text.encodeToByteArray()
+        output.write("${bytes.size}:".encodeToByteArray())
+        output.write(bytes)
+    }
+    output.write('d'.code)
+    // The keys have to be sorted.
+    trackers.firstOrNull()?.let { tier ->
+        write("announce")
+        write(tier.first())
+    }
+    if (trackers.sumOf { it.size } > 1) {
+        write("announce-list")
+        output.write('l'.code)
+        trackers.forEach { tier ->
+            output.write('l'.code)
+            tier.forEach(::write)
+            output.write('e'.code)
+        }
+        output.write('e'.code)
+    }
+    for (key in TORRENT_FILE_KEYS) {
+        val range = values[key] ?: continue
+        write(key)
+        // Byte for byte, or it would be another torrent.
+        output.write(content, range.first, range.last + 1 - range.first)
+    }
+    output.write('e'.code)
+    return output.toByteArray()
+}
+
 private fun hashInfo(info: ByteArray): Set<String> {
     val version = BencodeReader(info).findValue("meta version")?.let { info.decodeToString(it.first, it.last + 1) }
     return buildSet {
@@ -101,19 +159,39 @@ private class BencodeReader(
 ) {
     private var position = 0
 
-    /** Where the value of this key is in the outermost dictionary. The whole file is read, so that a cut one isn't accepted. */
-    fun findValue(key: String): IntRange? {
-        var found: IntRange? = null
+    fun findValue(key: String): IntRange? = findValues()[key]
+
+    /** Where the values of the outermost dictionary are. The whole file is read, so that a cut one isn't accepted. */
+    fun findValues(): Map<String, IntRange> {
+        val found = mutableMapOf<String, IntRange>()
         require(next() == 'd')
         while (peek() != 'e') {
             val name = readText()
             val start = position
             skipValue(depth = 1)
-            if (name == key) found = start until position
+            found[name] = start until position
         }
         position++
         require(position == bytes.size)
         return found
+    }
+
+    fun readTextAt(range: IntRange): String {
+        position = range.first
+        return readText()
+    }
+
+    fun readTextLists(range: IntRange): List<List<String>> {
+        position = range.first
+        return readList { readList { readText() } }
+    }
+
+    private fun <T> readList(read: () -> T): List<T> {
+        require(next() == 'l')
+        val entries = mutableListOf<T>()
+        while (peek() != 'e') entries += read()
+        position++
+        return entries
     }
 
     private fun skipValue(depth: Int) {

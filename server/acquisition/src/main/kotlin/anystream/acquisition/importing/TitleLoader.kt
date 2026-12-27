@@ -18,6 +18,7 @@
 package anystream.acquisition.importing
 
 import anystream.acquisition.release.EpisodeNumbers
+import anystream.models.AcquisitionRow
 import anystream.models.MediaKind
 import anystream.models.MetadataId
 import kotlinx.datetime.LocalDate
@@ -27,6 +28,12 @@ import kotlin.time.Duration
 fun interface TitleLoader {
     /** @param id of the movie or show. Null when it's gone or something else. */
     suspend fun load(id: MetadataId): ImportTitle?
+
+    /** With the order of the episodes that the download was chosen with. */
+    suspend fun load(acquisition: AcquisitionRow): ImportTitle? {
+        val title = acquisition.metadataId?.let { load(it) } ?: return null
+        return acquisition.episodeOrder?.let(title::withConfirmedOrder) ?: title
+    }
 }
 
 class ImportTitle(
@@ -49,6 +56,22 @@ class ImportTitle(
     private val episodesById = episodes.associateBy { it.id }
 
     fun findEpisode(id: MetadataId): ImportEpisode? = episodesById[id]
+
+    internal fun withConfirmedOrder(id: String): ImportTitle =
+        ImportTitle(
+            id = this.id,
+            kind = kind,
+            title = title,
+            originalTitle = originalTitle,
+            year = year,
+            collection = collection,
+            certification = certification,
+            imdbId = imdbId,
+            tmdbId = tmdbId,
+            runtime = runtime,
+            episodes = episodes,
+            numbers = numbers?.withConfirmedOrder(id),
+        )
 }
 
 class ImportEpisode(

@@ -80,6 +80,13 @@ class JooqStrategy : DefaultGeneratorStrategy() {
             "media_link_release",
             "recycled_file",
             "blocked_release",
+            "release_provider",
+            "release_provider_status",
+            "release_provider_request",
+            "release_search",
+            "release_search_result",
+            "title_alias",
+            "title_search_info",
         )
     }
 }

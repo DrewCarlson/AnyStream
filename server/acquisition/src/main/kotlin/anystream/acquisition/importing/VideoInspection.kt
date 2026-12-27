@@ -46,12 +46,17 @@ internal fun inspectVideo(
     profile: QualityProfile?,
 ): AcquisitionReason? =
     when {
-        measured.mainVideo == null || measured.sounds.isEmpty() -> AcquisitionReason.BROKEN_FILE
+        measured.mainVideo == null -> AcquisitionReason.BROKEN_FILE
+
+        // A person takes it as it is.
+        file.problem in ACCEPTABLE_REASONS -> null
+
+        measured.sounds.isEmpty() -> AcquisitionReason.NO_SOUND
 
         // A person has seen how long it is.
         !file.isAssigned && isTooShort(file, title, measured) -> AcquisitionReason.SAMPLE
 
-        file.problem in ACCEPTABLE_REASONS || profile == null -> null
+        profile == null -> null
 
         isWorseThanStated(release, measured, profile) -> AcquisitionReason.WRONG_QUALITY
 

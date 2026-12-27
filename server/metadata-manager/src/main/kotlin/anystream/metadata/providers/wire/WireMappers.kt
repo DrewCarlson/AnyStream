@@ -17,6 +17,7 @@
  */
 package anystream.metadata.providers.wire
 
+import anystream.metadata.core.api.ProviderAlias
 import anystream.metadata.core.api.ProviderCollection
 import anystream.metadata.core.api.ProviderCredit
 import anystream.metadata.core.api.ProviderCreditType
@@ -92,6 +93,8 @@ internal object WireMappers {
             remoteId = movieRemoteId(tmdbId),
             title = title,
             originalTitle = originalTitle,
+            originalLanguage = originalLanguage,
+            aliases = alternativeTitles.map { ProviderAlias(it.title, it.language) },
             year = year,
             overview = overview,
             tagline = tagline,
@@ -124,6 +127,8 @@ internal object WireMappers {
             remoteId = showId,
             title = title,
             originalTitle = originalTitle,
+            originalLanguage = originalLanguage,
+            aliases = alternativeTitles.map { ProviderAlias(it.title, it.language) },
             overview = overview,
             status = status?.name,
             firstAirDate = firstAirDate,
@@ -131,6 +136,8 @@ internal object WireMappers {
             certification = certifications.findPreferred()?.certification,
             certificationCountry = certifications.findPreferred()?.country,
             tmdbId = tmdbId,
+            imdbId = imdbId,
+            tvdbId = tvdbId,
             tmdbRating = ratings.tmdbRatingPercent(),
             genres = genres,
             networks = listOfNotNull(network),

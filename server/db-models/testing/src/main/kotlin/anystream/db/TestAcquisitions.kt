@@ -30,6 +30,10 @@ import anystream.models.MetadataId
 import anystream.models.QualityProfileId
 import anystream.models.RecycledFileId
 import anystream.models.RecycledFileRow
+import anystream.models.ReleaseProviderId
+import anystream.models.ReleaseSearchId
+import anystream.models.ReleaseSearchResultRow
+import anystream.models.ReleaseSearchRow
 import anystream.models.WantedTitleRow
 import anystream.models.WantedVersionId
 import anystream.models.WantedVersionRow
@@ -120,4 +124,34 @@ fun createRecycledFile(
         title = metadataId.value,
         sizeBytes = 1_000,
         plannedAt = ACQUISITION_TIME,
+    )
+
+/** For the title of the [version], which has to be stored. */
+fun createReleaseSearch(
+    id: ReleaseSearchId,
+    version: WantedVersionRow,
+): ReleaseSearchRow =
+    ReleaseSearchRow(
+        id = id,
+        metadataId = version.metadataId,
+        libraryId = version.libraryId,
+        versionId = version.id,
+        itemIds = listOf(version.metadataId),
+        keepsOthers = false,
+        searchedAt = ACQUISITION_TIME,
+    )
+
+/** Has the hash and the key of its [position]. */
+fun createReleaseSearchResult(
+    searchId: ReleaseSearchId,
+    position: Int,
+): ReleaseSearchResultRow =
+    ReleaseSearchResultRow(
+        searchId = searchId,
+        position = position,
+        providerId = ReleaseProviderId("site"),
+        protocol = DownloadProtocol.TORRENT,
+        releaseKey = "$position",
+        releaseTitle = "Movie.2024.1080p.WEB-DL.x264-GROUP$position",
+        infoHash = position.toString(16).padStart(40, '0'),
     )

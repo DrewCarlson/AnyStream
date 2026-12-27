@@ -208,6 +208,11 @@ fun Application.module(serverGraph: ServerGraph) {
             log.error("Couldn't read the download clients", e)
         }
         try {
+            serverGraph.providerSettings.start()
+        } catch (e: Exception) {
+            log.error("Couldn't read the sites for releases", e)
+        }
+        try {
             // A scan would take a file for deleted that was being replaced when the server stopped.
             serverGraph.importer.start()
         } catch (e: Exception) {
@@ -237,6 +242,7 @@ fun Application.module(serverGraph: ServerGraph) {
         serverGraph.workerSupervisor.start()
         serverGraph.fileSystemWatcher.start()
         serverGraph.acquisitionTracker.start()
+        serverGraph.nextRelease.start(applicationScope)
         launch(Dispatchers.IO) { serverGraph.serverTasks.run() }
         launch(Dispatchers.IO) { serverGraph.webhookEvents.run() }
         launch(Dispatchers.IO) { serverGraph.libraryImportChecks.run() }

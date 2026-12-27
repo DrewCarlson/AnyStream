@@ -142,6 +142,8 @@ class AcquisitionTargets(
             ?: throw AcquisitionException(AcquisitionProblem.LIBRARY_REQUIRED)
     }
 
+    internal suspend fun findConfirmedOrder(target: FoundTarget): String? = wantedDao.find(target.title.id)?.title?.confirmedOrder
+
     /** The version that the files will belong to. A new one isn't monitored, so nothing else is downloaded for it. */
     internal suspend fun addVersion(
         target: FoundTarget,

@@ -65,6 +65,9 @@ public class ReleaseProviderAbilities {
     public var findsTmdbIds: Boolean = false
     public var findsTvdbIds: Boolean = false
 
+    /** Whether [findsImdbIds] is only true for movies. */
+    public var showsNeedTvdbIds: Boolean = false
+
     /** Whether [ReleaseQuery.season] and [ReleaseQuery.episode] are used, or have to be part of the text. */
     public var findsEpisodeNumbers: Boolean = false
     public var secondsBetweenRequests: Int = 2

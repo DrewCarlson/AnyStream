@@ -169,6 +169,20 @@ class AcquisitionTextTest :
                 "Ratio 2 · Stays until you remove it · Seeds because it's from a private tracker · 1080p WEB-DL · 1000 B"
         }
 
+        test("a refused torrent only says something about its client when it stays there") {
+            fun failed(
+                reason: AcquisitionKeptReason?,
+                isPrivate: Boolean? = false,
+            ) = acquisition(AcquisitionState.FAILED, seeds = false, keptReason = reason, isPrivate = isPrivate).line()
+            failed(null) shouldBe "Failed · 1080p WEB-DL · 1000 B"
+            failed(AcquisitionKeptReason.PRIVATE_TRACKER, isPrivate = true) shouldBe
+                "Failed · Stays in Home because it's from a private tracker · 1080p WEB-DL · 1000 B"
+            failed(AcquisitionKeptReason.FILES_WERE_THERE) shouldBe
+                "Failed · Some of its files may have been there before, so it stays until you remove it · 1080p WEB-DL · 1000 B"
+            failed(AcquisitionKeptReason.USED_BY_LIBRARY) shouldBe
+                "Failed · Your library may use its files, so it stays until you remove it · 1080p WEB-DL · 1000 B"
+        }
+
         test("copying and comparing are shown with their progress") {
             acquisition(AcquisitionState.IMPORTING, copyStep = CopyStep.COPYING, copyProgress = 0.21f).line() shouldBe
                 "Copying to your library · 21% · 1080p WEB-DL · 1000 B"

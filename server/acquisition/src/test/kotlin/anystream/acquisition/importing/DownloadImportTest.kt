@@ -17,16 +17,19 @@
  */
 package anystream.acquisition.importing
 
+import anystream.acquisition.download.ClientFile
 import anystream.db.EpisodePlace
 import anystream.db.ShowOrder
 import anystream.db.bindFileSystem
 import anystream.db.bindTestDatabase
+import anystream.db.createTestDatabase
 import anystream.media.file.MovieFileNameParser
 import anystream.media.file.ParsedFileNameResult
 import anystream.media.file.TvFileNameParser
 import anystream.models.AcquisitionEventKind
 import anystream.models.AcquisitionId
 import anystream.models.AcquisitionItemState
+import anystream.models.AcquisitionKeptReason
 import anystream.models.AcquisitionReason
 import anystream.models.AcquisitionRemoval
 import anystream.models.AcquisitionRow
@@ -42,6 +45,7 @@ import anystream.models.MetadataId
 import anystream.models.WantedVersionId
 import com.google.common.jimfs.Configuration
 import com.google.common.jimfs.Jimfs
+import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
@@ -62,6 +66,7 @@ import kotlin.io.path.exists
 import kotlin.io.path.moveTo
 import kotlin.io.path.writeBytes
 import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.minutes
 
 class DownloadImportTest :
     FunSpec({
@@ -660,7 +665,7 @@ class DownloadImportTest :
                     val id = addMovieDownload(video = ByteArray(1_500_000)) { it.copy(isPrivate = false) }
                     run(id) shouldBe ImportProgress.FINISHED
                     row(id).run { Triple(state, reason, clientRemoval) } shouldBe
-                        Triple(AcquisitionState.FAILED, AcquisitionReason.BROKEN_FILE, AcquisitionRemoval.WITH_FILES)
+                        Triple(AcquisitionState.FAILED, AcquisitionReason.BROKEN_FILE, AcquisitionRemoval.WITH_REFUSED_FILES)
                     eventKinds(id) shouldContainExactly listOf(AcquisitionEventKind.FAILED, AcquisitionEventKind.STARTED)
                     history.findBlocked(ContentAccess.All).releases shouldHaveSize 1
                     markOf(MOVIE_PATH) shouldBe "old"
@@ -684,6 +689,7 @@ class DownloadImportTest :
 
             test("a torrent of a private tracker isn't removed early") {
                 with(create()) {
+                    contents.keptReason = AcquisitionKeptReason.PRIVATE_TRACKER
                     val id = addMovieDownload(video = ByteArray(1_500_000)) { it.copy(isPrivate = true) }
                     run(id)
                     row(id).run { state to clientRemoval } shouldBe (AcquisitionState.FAILED to null)
@@ -702,14 +708,113 @@ class DownloadImportTest :
                 }
             }
 
-            test("nobody is asked about one that the server has chosen") {
-                with(create()) {
-                    val version = addVersion("movie")
-                    val id = addMovieDownload(createVideo(height = 480)) {
-                        it.copy(versionId = version.id, startedBy = AcquisitionStart.PLANNED_SEARCH)
+            for (start in listOf(AcquisitionStart.PLANNED_SEARCH, AcquisitionStart.SEARCH_RESULT, AcquisitionStart.NEXT_RELEASE)) {
+                test("nobody is asked about a $start, as there can be another release") {
+                    with(create()) {
+                        val version = addVersion("movie")
+                        val id = addMovieDownload(createVideo(height = 480)) { it.copy(versionId = version.id, startedBy = start) }
+                        run(id) shouldBe ImportProgress.FINISHED
+                        row(id).run { state to reason } shouldBe (AcquisitionState.FAILED to AcquisitionReason.WRONG_QUALITY)
                     }
-                    run(id) shouldBe ImportProgress.FINISHED
-                    row(id).run { state to reason } shouldBe (AcquisitionState.FAILED to AcquisitionReason.WRONG_QUALITY)
+                }
+            }
+        }
+
+        context("what isn't surely the fault of the release needs a person") {
+            val starts = listOf(AcquisitionStart.USER, AcquisitionStart.SEARCH_RESULT, AcquisitionStart.NEXT_RELEASE, AcquisitionStart.FEED)
+
+            /** Nothing is lost, and the release can be downloaded again. */
+            suspend fun ImportFixture.shouldAsk(
+                id: AcquisitionId,
+                reason: AcquisitionReason,
+            ) {
+                run(id) shouldBe ImportProgress.FINISHED
+                shouldNeedAttention(id, reason)
+                row(id).clientRemoval.shouldBeNull()
+                history.findBlocked(ContentAccess.All).releases.shouldBeEmpty()
+            }
+
+            for (start in starts) {
+                test("an anime episode without its season, after $start") {
+                    with(create()) {
+                        val files = mapOf("[Group] Dark Harbor - 01 [1080p].mkv" to createVideo())
+                        val id = addDownload("[Group] Dark Harbor S2 - 01 [1080p]", "show", ids("e2"), files) { it.copy(startedBy = start) }
+                        shouldAsk(id, AcquisitionReason.FILES_UNCLEAR)
+                    }
+                }
+
+                test("a movie whose video was left out in the client, after $start") {
+                    for (name in listOf("info.nfo", "sample.mkv")) {
+                        withClue(name) {
+                            val (connection, own) = createTestDatabase()
+                            connection.use {
+                                ImportFixture(own, fs, "/$name").prepare().run {
+                                    val files = mapOf(name to createVideo(megabytes = 0.1))
+                                    val release = "Quiet.River.2024.1080p.WEB-DL.x264-GROUP"
+                                    val id = addDownload(release, "movie", ids("movie"), files) { it.copy(startedBy = start) }
+                                    contents.unwanted[id.value] = listOf(ClientFile(1, "$release.mkv", 1_500_000))
+                                    shouldAsk(id, AcquisitionReason.FILES_UNCLEAR)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                test("a silent movie, after $start") {
+                    with(create()) {
+                        val id = addMovieDownload(createVideo(language = SILENT)) { it.copy(startedBy = start) }
+                        shouldAsk(id, AcquisitionReason.NO_SOUND)
+                        filesIn("/movies").shouldBeEmpty()
+                        retry(id) shouldBe ImportProgress.FINISHED
+                        row(id).state shouldBe AcquisitionState.SEEDING
+                        filesIn("/movies") shouldContainExactly listOf(MOVIE_PATH)
+                    }
+                }
+            }
+
+            test("a short video that a person has chosen, as the known length can be wrong") {
+                with(create()) {
+                    val id = addMovieDownload(createVideo(minutes = 0))
+                    shouldAsk(id, AcquisitionReason.SAMPLE)
+                    retry(id) shouldBe ImportProgress.FINISHED
+                    row(id).state shouldBe AcquisitionState.SEEDING
+                }
+            }
+
+            test("a program is refused, whatever was left out") {
+                with(create()) {
+                    val files = mapOf("setup.exe" to ByteArray(10))
+                    val id = addDownload("Quiet.River.2024.1080p.WEB-DL.x264-GROUP", "movie", ids("movie"), files)
+                    contents.unwanted[id.value] = listOf(ClientFile(1, "movie.mkv", 1_500_000))
+                    run(id)
+                    row(id).run { state to reason } shouldBe (AcquisitionState.FAILED to AcquisitionReason.DANGEROUS_FILE)
+                }
+            }
+
+            test("a broken episode is refused, although the server left out another episode") {
+                with(create()) {
+                    val files = mapOf("Dark.Harbor.S01E01.mkv" to ByteArray(1_500_000))
+                    val id = addDownload("Dark.Harbor.S01.1080p.WEB-DL.x264-GROUP", "show", ids("e1"), files)
+                    contents.unwanted[id.value] = listOf(ClientFile(1, "Dark.Harbor.S01E02.mkv", 1_500_000))
+                    run(id)
+                    row(id).run { state to reason } shouldBe (AcquisitionState.FAILED to AcquisitionReason.BROKEN_FILE)
+                }
+            }
+
+            test("an episode without sound doesn't stop the others") {
+                with(create()) {
+                    val files = mapOf(
+                        "Dark.Harbor.S01E01.mkv" to createVideo(mark = "good"),
+                        "Dark.Harbor.S01E02.mkv" to createVideo(language = SILENT),
+                    )
+                    val id = addDownload("Dark.Harbor.S01.1080p.WEB-DL.x264-GROUP", "show", ids("e1", "e2"), files) {
+                        it.copy(startedBy = AcquisitionStart.NEXT_RELEASE)
+                    }
+                    run(id)
+                    row(id).state shouldBe AcquisitionState.SEEDING
+                    file(id, 1).run { step to problem } shouldBe (ImportStep.SKIPPED to AcquisitionReason.NO_SOUND)
+                    // So the download isn't removed.
+                    removals.isCompletelyImported(id) shouldBe false
                 }
             }
         }
@@ -870,5 +975,73 @@ class DownloadImportTest :
                         links.all() shouldHaveSize 1
                     }
                 }
+        }
+
+        context("downloads of a person that finish in another order") {
+            val chosen = { it: AcquisitionRow -> it.copy(startedBy = AcquisitionStart.SEARCH_RESULT, presentFiles = emptyList()) }
+
+            test("a worse movie that was chosen earlier doesn't replace the better one") {
+                with(create()) {
+                    val version = addVersion("movie")
+                    val first = addMovieDownload(createVideo(mark = "first"), id = "first") { chosen(it).copy(versionId = version.id) }
+                    clock.advance(1.minutes)
+                    val name = "Quiet.River.2024.2160p.WEB-DL.x265-GROUP"
+                    val video = createVideo(height = 2160, mark = "second")
+                    val second = addDownload(name, "movie", ids("movie"), mapOf("$name/$name.mkv" to video), "second") {
+                        chosen(it).copy(versionId = version.id)
+                    }
+                    run(second) shouldBe ImportProgress.FINISHED
+                    run(first) shouldBe ImportProgress.FINISHED
+                    marksIn("/movies") shouldBe listOf("second")
+                    recycledFiles().shouldBeEmpty()
+                    file(first).run { step to problem } shouldBe (ImportStep.SKIPPED to null)
+                }
+            }
+
+            test("a season doesn't replace the episode that was chosen after it") {
+                with(create()) {
+                    val version = addVersion("show")
+                    val pack = addEpisodeDownload("S01E01", "S01E02", items = ids("e1", "e2"), id = "pack") {
+                        chosen(it).copy(versionId = version.id)
+                    }
+                    clock.advance(1.minutes)
+                    val single = addEpisodeDownload("S01E01", items = ids("e1"), id = "single") { chosen(it).copy(versionId = version.id) }
+                    run(single) shouldBe ImportProgress.FINISHED
+                    val before = file(single).mediaLinkId
+                    run(pack) shouldBe ImportProgress.FINISHED
+                    file(pack, 0).step shouldBe ImportStep.SKIPPED
+                    file(pack, 1).step shouldBe ImportStep.DONE
+                    links.findByMetadataIds(ids("e1"), ContentAccess.All).map { it.id } shouldBe listOf(before)
+                    recycledFiles().shouldBeEmpty()
+                }
+            }
+
+            test("the last choice replaces what an earlier one has imported") {
+                with(create()) {
+                    val version = addVersion("movie")
+                    val first = addMovieDownload(createVideo(mark = "first"), id = "first") { chosen(it).copy(versionId = version.id) }
+                    clock.advance(1.minutes)
+                    val second = addMovieDownload(createVideo(height = 720, mark = "second"), id = "second") {
+                        chosen(it).copy(versionId = version.id, startedBy = AcquisitionStart.USER)
+                    }
+                    run(first) shouldBe ImportProgress.FINISHED
+                    run(second) shouldBe ImportProgress.FINISHED
+                    markOf(MOVIE_PATH) shouldBe "second"
+                }
+            }
+
+            test("only files that were there before are replaced without a question") {
+                with(create()) {
+                    val old = addPresent(MOVIE_PATH, ids("movie"))
+                    val id = addMovieDownload { chosen(it).copy(presentFiles = emptyList()) }
+                    run(id) shouldBe ImportProgress.FINISHED
+                    shouldNeedAttention(id, AcquisitionReason.FILE_EXISTS)
+                    markOf(MOVIE_PATH) shouldBe "old"
+
+                    val known = addMovieDownload(id = "known") { chosen(it).copy(presentFiles = listOf(old.id)) }
+                    run(known) shouldBe ImportProgress.FINISHED
+                    markOf(MOVIE_PATH) shouldBe "new"
+                }
+            }
         }
     })

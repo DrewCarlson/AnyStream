@@ -179,6 +179,9 @@ public class ClientDownload(
     /** Where its files are, in the file system of the client. Null until it's known. */
     public var folder: String? = null
 
+    /** Where they go once they are complete. Null when it isn't known or the same. */
+    public var finalFolder: String? = null
+
     /** Whether nothing else is in the [folder], so that it can be read to find the files. */
     public var isFolderExclusive: Boolean = false
 

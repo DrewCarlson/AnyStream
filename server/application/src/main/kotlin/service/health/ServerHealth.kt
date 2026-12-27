@@ -24,11 +24,12 @@ import anystream.db.AcquisitionDao
 import anystream.db.LibraryDao
 import anystream.db.SettingsDao
 import anystream.di.ServerScope
-import anystream.models.AcquisitionState
 import anystream.models.ContentAccess
 import anystream.models.api.HealthCheck
 import anystream.models.api.HealthStatus
 import anystream.service.acquisition.DOWNLOAD_CLIENT_CHECK
+import anystream.service.acquisition.ProviderSettings
+import anystream.service.acquisition.checkReleaseProviders
 import anystream.service.acquisition.checkWaitingDownloads
 import anystream.service.acquisition.toHealthChecks
 import anystream.service.backup.DatabaseBackups
@@ -78,6 +79,7 @@ class ServerHealth(
     private val previewGenerator: PreviewGenerator,
     private val downloadClients: DownloadClients,
     private val acquisitions: AcquisitionDao,
+    private val providers: ProviderSettings,
     private val fs: FileSystem,
     scope: CoroutineScope,
 ) {
@@ -110,10 +112,11 @@ class ServerHealth(
             listOf(database.await()) + checks.awaitAll() + stored
         }
 
-    private suspend fun findStoredChecks(): List<HealthCheck> = checkLibraries() + checkDownloadClients() + checkDownloads()
+    private suspend fun findStoredChecks(): List<HealthCheck> =
+        checkLibraries() + checkDownloadClients() + checkDownloads() + checkReleaseProviders(providers.findAll())
 
     private suspend fun checkDownloads(): List<HealthCheck> {
-        val waiting = acquisitions.findEntries(ContentAccess.All, setOf(AcquisitionState.NEEDS_ATTENTION)).map { it.acquisition }
+        val waiting = acquisitions.findRelevant(ContentAccess.All).map { it.acquisition }
         if (waiting.isEmpty()) return emptyList()
         return checkWaitingDownloads(waiting, libraryDao.fetchLibraries().associate { it.id to it.name }, Clock.System.now())
     }

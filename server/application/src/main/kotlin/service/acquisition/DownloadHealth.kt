@@ -21,11 +21,13 @@ import anystream.models.AcquisitionReason
 import anystream.models.AcquisitionRow
 import anystream.models.AcquisitionState
 import anystream.models.LibraryId
+import anystream.models.ProviderProblem
 import anystream.models.api.ClientDownloadsProblem
 import anystream.models.api.DownloadClientCheck
 import anystream.models.api.DownloadClientWarningKind
 import anystream.models.api.HealthCheck
 import anystream.models.api.HealthStatus
+import anystream.models.api.ReleaseProviderInfo
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Instant
 
@@ -59,7 +61,7 @@ internal fun checkWaitingDownloads(
     libraryNames: Map<LibraryId, String>,
     now: Instant,
 ): List<HealthCheck> {
-    val waiting = downloads.filter { it.state == AcquisitionState.NEEDS_ATTENTION }
+    val waiting = downloads.filter { it.state == AcquisitionState.NEEDS_ATTENTION || it.isLeftToPerson }
     // It can be solved for all of them at once.
     val (withoutNames, others) = waiting.partition { it.reason == AcquisitionReason.IMPORT_NOT_SET_UP }
     val libraries = withoutNames
@@ -76,6 +78,41 @@ internal fun checkWaitingDownloads(
     }
     return (libraries + listOfNotNull(attention)).map { HealthCheck("Downloads", HealthStatus.WARNING, it) }
 }
+
+/** Nothing else is tried for its title, or its files take up space in the client until somebody removes them. */
+private val AcquisitionRow.isLeftToPerson: Boolean
+    get() = state == AcquisitionState.FAILED && (gaveUpAt != null || keptReason != null)
+
+/** Sites that can't be searched until somebody does something, or haven't worked for hours. Empty when there are none. */
+internal fun checkReleaseProviders(providers: List<ReleaseProviderInfo>): List<HealthCheck> =
+    providers.filter { it.settings.isEnabled && it.status.needsAttention }.map { site ->
+        val message = when (site.status.problem) {
+            ProviderProblem.LOGIN_REFUSED -> {
+                if (site.isKeyUnreadable) {
+                    "The key of ${site.name} can't be read anymore. Enter it again in the settings."
+                } else {
+                    "${site.name} refused the key. Check it in the settings."
+                }
+            }
+
+            ProviderProblem.UNREACHABLE, ProviderProblem.TOO_SLOW -> {
+                "The server hasn't been able to connect to ${site.name} for hours. Check its address."
+            }
+
+            ProviderProblem.BLOCKED -> {
+                "${site.name} has refused requests of the server for hours. It may only work with another address."
+            }
+
+            ProviderProblem.LIMIT_REACHED -> {
+                "${site.name} hasn't allowed any more requests for hours."
+            }
+
+            ProviderProblem.UNEXPECTED_ANSWER, ProviderProblem.NOT_FOUND, null -> {
+                "${site.name} has sent unexpected answers for hours. Check its address."
+            }
+        }
+        HealthCheck("Release search", HealthStatus.WARNING, message)
+    }
 
 private fun DownloadClientCheck.checkFolder(name: String): HealthCheck {
     val notes = warnings.mapNotNull {

@@ -161,6 +161,8 @@ internal class FakeQBittorrent(
     /** What a new torrent looks like, null to refuse it. */
     var createTorrent: (Map<String, String>) -> FakeTorrent? = { null }
 
+    /** With the path of each request, before it's answered. */
+    var beforeAnswer: suspend (String) -> Unit = {}
     var beforeChange: () -> Unit = {}
     var afterChange: () -> Unit = {}
     private var session = 0
@@ -176,6 +178,7 @@ internal class FakeQBittorrent(
         if (isUnreachable) throw IOException("Connection refused")
         val path = request.url.encodedPath.removePrefix("/api/v2/")
         paths += path
+        beforeAnswer(path)
         val form = request.readForm()
         val (status, body) = when {
             path == "auth/login" -> {

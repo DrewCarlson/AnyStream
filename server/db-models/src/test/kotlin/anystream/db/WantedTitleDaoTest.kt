@@ -138,4 +138,14 @@ class WantedTitleDaoTest :
             dao.findAll().shouldBeEmpty()
             dao.delete(directory.libraryId).shouldBeFalse()
         }
+
+        test("the order of the episodes can be confirmed") {
+            val library = TestLibrary(db)
+            val dao = WantedTitleDao(db)
+            val show = library.addShow("show", mapOf(1 to 1))
+            dao.setConfirmedOrder(show, "aired") shouldBe false
+            dao.add(createWantedTitle(show), createWantedVersion(show, library.libraryId(MediaKind.TV)))
+            dao.setConfirmedOrder(show, "aired") shouldBe true
+            dao.find(show)?.title shouldBe createWantedTitle(show).copy(confirmedOrder = "aired")
+        }
     })

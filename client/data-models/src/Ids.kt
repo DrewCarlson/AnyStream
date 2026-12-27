@@ -141,6 +141,22 @@ value class AcquisitionId(
     override fun toString(): String = value
 }
 
+/** A site that is searched for releases. */
+@JvmInline @Serializable
+value class ReleaseProviderId(
+    override val value: String,
+) : IdBase {
+    override fun toString(): String = value
+}
+
+/** One search for releases, and what is left of its results for a download. */
+@JvmInline @Serializable
+value class ReleaseSearchId(
+    override val value: String,
+) : IdBase {
+    override fun toString(): String = value
+}
+
 /** A replaced file that can still be restored. */
 @JvmInline @Serializable
 value class RecycledFileId(

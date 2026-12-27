@@ -1,0 +1,291 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.acquisition.search
+
+import anystream.acquisition.decision.DecisionState
+import anystream.acquisition.decision.PresentFile
+import anystream.acquisition.decision.ProviderRules
+import anystream.acquisition.decision.QualityProfile
+import anystream.acquisition.decision.ReleaseCandidate
+import anystream.acquisition.decision.ReleaseDecision
+import anystream.acquisition.decision.ReleaseRanking
+import anystream.acquisition.decision.ReleaseRules
+import anystream.acquisition.decision.WantedRelease
+import anystream.acquisition.importing.ImportTitle
+import anystream.acquisition.provider.ReleaseMatch
+import anystream.acquisition.release.EpisodeChoice
+import anystream.acquisition.release.EpisodeMatch
+import anystream.acquisition.release.EpisodeNumbers
+import anystream.acquisition.release.ReleaseIdentity
+import anystream.acquisition.release.ReleaseName
+import anystream.acquisition.release.ReleaseParser
+import anystream.acquisition.release.TitleMatch
+import anystream.acquisition.release.TitleMatcher
+import anystream.acquisition.release.isNameOfProgram
+import anystream.acquisition.tracking.FoundTarget
+import anystream.acquisition.tracking.UNNAMED_RELEASE
+import anystream.acquisition.tracking.cleanReleaseTitle
+import anystream.db.findBlocking
+import anystream.models.AcquisitionReason
+import anystream.models.BlockedReleaseRow
+import anystream.models.DownloadProtocol
+import anystream.models.MediaLinkId
+import anystream.models.MetadataId
+import anystream.models.Refusal
+import anystream.models.RefusalReason
+import anystream.models.ReleaseNumbering
+import anystream.models.ReleaseProviderId
+
+/** A result of one site. */
+class LocatedRelease(
+    val providerId: ReleaseProviderId,
+    val providerName: String,
+    val protocol: DownloadProtocol,
+    val rules: ProviderRules,
+    val match: ReleaseMatch,
+)
+
+/** Results with the same hash are one release. */
+class SearchedRelease(
+    /** The same for the same release in every search. */
+    val key: String,
+    /** The one that it's downloaded from is the first. Another one is used when that doesn't work. */
+    val locations: List<LocatedRelease>,
+    /** Null when it wasn't understood. */
+    val name: ReleaseName?,
+    /** All reasons against it. */
+    val refusals: List<Refusal>,
+    /** Null in a search without a title. */
+    val decision: ReleaseDecision? = null,
+    /** When its numbers can mean different episodes. */
+    val episodeChoices: List<EpisodeChoice> = emptyList(),
+    /** What a download of it is for: all that it has and that is needed. What was searched when that isn't clear. */
+    val broughtItems: Set<MetadataId> = emptySet(),
+    /** Whether that would move files into the recycle bin. */
+    val replacesFiles: Boolean = false,
+) {
+    val isAccepted: Boolean get() = refusals.isEmpty()
+
+    /** Why nobody can download it. */
+    val finalRefusals: List<Refusal> get() = refusals.filter { it.reason?.canBeIgnored == false }
+}
+
+/** What a search and its results are about. */
+internal class SearchedTitle(
+    val found: FoundTarget,
+    val title: ImportTitle,
+    val profile: QualityProfile,
+    val wanted: WantedRelease,
+    /** Every present file of the version, and those that belong to none. */
+    val files: List<PresentFile>,
+    val keepsOthers: Boolean,
+    val matcher: TitleMatcher,
+    /** Null for movies. */
+    val numbers: EpisodeNumbers?,
+    /** Names of releases in the library, in lower case. */
+    val importedReleases: Set<String>,
+    val numbering: ReleaseNumbering?,
+    val searchNames: SearchNames,
+) {
+    /** Whether a download with these would replace any. */
+    fun replacesFiles(items: Set<MetadataId>): Boolean = !keepsOthers && files.any { items.containsAll(it.items) }
+
+    /** Those with any of the [items]. */
+    fun findPresent(items: Set<MetadataId>): List<MediaLinkId> = files.filter { file -> file.items.any { it in items } }.map { it.id }
+
+    /**
+     * Those of the [items] that nothing has come for since a person chose a release: neither a file nor another download.
+     *
+     * @param present the files at that time, null when nobody has looked.
+     */
+    fun findNeeded(
+        items: Collection<MetadataId>,
+        present: List<MediaLinkId>?,
+    ): List<MetadataId> {
+        val added = if (keepsOthers || present == null) emptySet() else files.filter { it.id !in present }.flatMap { it.items }.toSet()
+        val loading = wanted.items
+            .filter { item -> item.downloads.any { !it.isStalled } }
+            .map { it.id }
+            .toSet()
+        return items.filter { it !in added && it !in loading }
+    }
+}
+
+/** What sites know a title by. Two are of different titles when one kind of id says so and none is the same. */
+private fun ReleaseMatch.findIdMatch(title: SearchNames): Boolean? {
+    val same = listOfNotNull(
+        imdbId?.toImdbNumber()?.let { id -> title.imdbId?.toImdbNumber()?.let { it == id } },
+        tmdbId?.let { id -> title.tmdbId?.let { it == id } },
+        tvdbId?.let { id -> title.tvdbId?.let { it == id } },
+    )
+    return if (same.isEmpty()) null else same.any { it }
+}
+
+/** Some leave out zeros at the start. */
+private fun String.toImdbNumber(): Long? = removePrefix("tt").toLongOrNull()?.takeIf { it > 0 }
+
+/** The names and ids that sites are asked for. */
+internal class SearchNames(
+    val title: String,
+    /** Those that are tried after it, the best one first. */
+    val others: List<String>,
+    val year: Int?,
+    val imdbId: String?,
+    val tmdbId: Int?,
+    val tvdbId: Int?,
+    /** An ISO 639-2/T code. */
+    val originalLanguage: String?,
+)
+
+/** What decides about all results of a search, as it was when it started. Nothing is loaded anymore. */
+internal class ReleaseJudge(
+    /** Null in a search without a title. */
+    val subject: SearchedTitle?,
+    private val state: DecisionState,
+    /** The free space of the clients. Missing when it isn't known. */
+    private val freeBytes: Map<DownloadProtocol, Long>,
+    private val blocked: Map<DownloadProtocol, List<BlockedReleaseRow>>,
+    private val parser: ReleaseParser,
+    /** The order that a person has just chosen for the episodes. */
+    private val chosenOrder: String? = null,
+) {
+    private val ranking = subject?.let { ReleaseRanking(it.profile, it.wanted, state.now) }
+
+    /** Whether results of the search have a country behind the title of the show, so that others can be of the other country. */
+    private var hasCountries = false
+
+    /**
+     * Has to see all results before they are judged.
+     *
+     * @return whether those that were judged before have to be judged again.
+     */
+    fun compare(releases: Collection<LocatedRelease>): Boolean {
+        if (hasCountries || subject?.wanted?.isShow != true) return false
+        hasCountries = releases.any { release ->
+            val name = cleanReleaseTitle(release.match.title)?.let(parser::parse)
+            name != null && subject.matcher.hasCountry(name)
+        }
+        return hasCountries
+    }
+
+    /**
+     * What the names and the ids of the sites say together. Movies are told apart by them, while sites also use the id of an
+     * episode for its show.
+     */
+    private fun SearchedTitle.matchTitle(
+        name: ReleaseName,
+        locations: List<LocatedRelease>,
+    ): TitleMatch {
+        val byName = matcher.match(name)
+        val byIds = locations.mapNotNull { it.match.findIdMatch(searchNames) }
+        return when {
+            byName == TitleMatch.OTHER_TITLE || byName == TitleMatch.OTHER_YEAR -> byName
+            false in byIds -> if (wanted.isShow) TitleMatch.UNCERTAIN else TitleMatch.OTHER_TITLE
+            true in byIds -> TitleMatch.EXACT
+            hasCountries && name.year == null && !matcher.hasCountry(name) -> TitleMatch.UNCERTAIN
+            else -> byName
+        }
+    }
+
+    /** @param locations of the same release, at least one. */
+    fun judge(locations: List<LocatedRelease>): SearchedRelease {
+        val sorted = locations.sortedWith(compareBy<LocatedRelease> { it.rules.priority }.thenByDescending { it.match.seeders ?: 0 })
+        val first = sorted.first()
+        val title = cleanReleaseTitle(first.match.title) ?: UNNAMED_RELEASE
+        val name = parser.parse(title)
+        // The same torrent can have a harmless name on another site.
+        val names = sorted.map { cleanReleaseTitle(it.match.title) ?: UNNAMED_RELEASE }.distinct()
+        val blockings = names.mapNotNull { blocked[first.protocol].orEmpty().findBlocking(first.match.infoHash, it) }
+        val blocking = blockings.find { it.isDangerous } ?: blockings.firstOrNull()
+        if (subject == null) {
+            val refusals = listOfNotNull(
+                blocking?.let { Refusal(if (it.isDangerous) RefusalReason.DANGEROUS_FILE else RefusalReason.BLOCKED) },
+                Refusal(RefusalReason.NO_CLIENT, expected = first.protocol.name).takeIf { first.protocol !in state.protocols },
+            )
+            return SearchedRelease(first.key, sorted, name, refusals)
+        }
+        val episodes = name?.let { subject.findEpisodes(it) }
+        val candidate = ReleaseCandidate(
+            providerId = first.providerId.value,
+            releaseId = first.match.id,
+            protocol = first.protocol,
+            name = name,
+            identity = name?.let { ReleaseIdentity(subject.matchTitle(it, sorted), episodes) },
+            sizeBytes = first.match.sizeBytes ?: sorted.firstNotNullOfOrNull { it.match.sizeBytes },
+            publishedAt = first.match.publishedAt ?: sorted.firstNotNullOfOrNull { it.match.publishedAt },
+            grabs = sorted.mapNotNull { it.match.grabs }.maxOrNull(),
+            seeders = sorted.mapNotNull { it.match.seeders }.maxOrNull(),
+            infoHash = first.match.infoHash,
+            downloadFactor = first.match.downloadFactor,
+            // Paused sites aren't asked, and one that was paused since says so when the release is loaded.
+            provider = first.rules.copy(isPaused = false),
+            isBlocked = blocking != null && !blocking.isDangerous,
+            isImported = title.lowercase() in subject.importedReleases,
+            hasDangerousFile = blocking?.isDangerous == true || sorted.any { isNameOfProgram(it.match.title) },
+        )
+        val decision = ReleaseRules.decide(
+            candidate,
+            subject.wanted,
+            subject.profile,
+            state.copy(freeDownloadBytes = freeBytes[first.protocol]),
+        )
+        val searched = subject.wanted.searchedItems
+        val brought = (decision.items - decision.skippedItems).takeIf { items -> items.any { it in searched } } ?: searched
+        return SearchedRelease(
+            key = first.key,
+            locations = sorted,
+            name = name,
+            refusals = decision.refusals,
+            decision = decision,
+            episodeChoices = (episodes as? EpisodeMatch.Uncertain)?.possible.orEmpty(),
+            broughtItems = brought,
+            replacesFiles = subject.replacesFiles(brought),
+        )
+    }
+
+    /** The best one first. Without a title, the one with the most seeders or the newest. */
+    fun sort(releases: Collection<SearchedRelease>): List<SearchedRelease> =
+        if (ranking == null) {
+            releases.sortedWith(
+                compareByDescending<SearchedRelease> { release -> release.locations.maxOf { it.match.seeders ?: 0 } }
+                    .thenByDescending {
+                        it.locations
+                            .first()
+                            .match.publishedAt
+                    }.thenBy { it.key },
+            )
+        } else {
+            releases.sortedWith { first, second -> ranking.compare(first.decision!!, second.decision!!) }
+        }
+
+    private fun SearchedTitle.findEpisodes(name: ReleaseName): EpisodeMatch? {
+        val match = numbers?.match(name, matcher.findSeason(name)) ?: return null
+        val chosen = (match as? EpisodeMatch.Uncertain)?.possible?.find { it.orderId == chosenOrder } ?: return match
+        val seasons = title.episodes.filter { it.id in chosen.episodes }.map { it.season }
+        return EpisodeMatch.Certain(chosen.episodes, seasonCount = seasons.distinct().size.coerceAtLeast(1))
+    }
+
+    private val BlockedReleaseRow.isDangerous: Boolean get() = reason == AcquisitionReason.DANGEROUS_FILE
+}
+
+/** The same for a torrent on every site. */
+internal val LocatedRelease.key: String get() = match.infoHash?.lowercase() ?: "$providerId-${match.id}"
+
+/** Puts the results of all sites together. */
+internal fun Collection<LocatedRelease>.merge(): Map<String, List<LocatedRelease>> =
+    distinctBy { it.providerId to it.match.id }.groupBy { it.key }

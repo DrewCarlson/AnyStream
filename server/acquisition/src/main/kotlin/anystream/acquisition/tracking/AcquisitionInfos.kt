@@ -20,12 +20,14 @@ package anystream.acquisition.tracking
 import anystream.acquisition.decision.toText
 import anystream.acquisition.download.toModel
 import anystream.acquisition.importing.CopyActivity
+import anystream.db.AcquisitionDao
 import anystream.db.AcquisitionEntry
 import anystream.db.DownloadClientDao
 import anystream.db.LibraryDao
 import anystream.db.MetadataDao
 import anystream.db.WantedTitleDao
 import anystream.di.ServerScope
+import anystream.models.AcquisitionId
 import anystream.models.AcquisitionItemRow
 import anystream.models.AcquisitionKeptReason
 import anystream.models.AcquisitionReason
@@ -35,6 +37,7 @@ import anystream.models.DownloadProtocol
 import anystream.models.MediaType
 import anystream.models.Metadata
 import anystream.models.MetadataId
+import anystream.models.OtherReleaseState
 import anystream.models.api.AcquisitionAction
 import anystream.models.api.AcquisitionEpisode
 import anystream.models.api.AcquisitionInfo
@@ -61,6 +64,7 @@ class AcquisitionInfos(
     private val clientDao: DownloadClientDao,
     private val downloads: TrackedDownloads,
     private val copies: CopyActivity,
+    private val dao: AcquisitionDao,
 ) {
     /** With what the clients said the last time, they aren't asked for it. */
     internal suspend fun create(
@@ -78,6 +82,7 @@ class AcquisitionInfos(
             .filter { it.versions.size > 1 }
             .flatMap { it.versions }
             .associate { it.id to it.label }
+        val otherReleases = findOtherReleases(entries.map { it.acquisition })
         return entries.map { (acquisition, items) ->
             val client = acquisition.clientId?.let(clients::get)
             val download = downloads.findLast(acquisition).takeUnless { acquisition.state.isFinal }
@@ -124,7 +129,7 @@ class AcquisitionInfos(
                 isPrivate = isPrivate,
                 seeds = isSeeded,
                 keptReason = when {
-                    client == null || !acquisition.isUnwantedToSeed(client) -> {
+                    client == null || acquisition.state.isFinal || !acquisition.isUnwantedToSeed(client) -> {
                         acquisition.keptReason
                     }
 
@@ -142,10 +147,12 @@ class AcquisitionInfos(
                         acquisition.keptReason
                     }
                 },
+                otherRelease = otherReleases[acquisition.id],
                 copyStep = copying?.step,
                 copyProgress = copying?.progress,
                 isBorrowed = acquisition.isBorrowed,
                 isSuperseded = acquisition.isSuperseded,
+                previousId = acquisition.previousId,
                 startedBy = acquisition.startedBy,
                 canPause = acquisition.canPause(clientState),
                 createdAt = acquisition.createdAt,
@@ -154,6 +161,21 @@ class AcquisitionInfos(
                 finishedAt = acquisition.finishedAt,
             )
         }
+    }
+
+    /** For those that can't be used and have no other one yet. */
+    internal suspend fun findOtherReleases(acquisitions: List<AcquisitionRow>): Map<AcquisitionId, OtherReleaseState> {
+        val unusable = acquisitions.filter { it.searchId != null && (it.isSuperseded || it.state == AcquisitionState.FAILED) }
+        if (unusable.isEmpty()) return emptyMap()
+        val searched = dao.findWithoutNext(unusable.map { it.id })
+        return unusable
+            .mapNotNull { acquisition ->
+                when {
+                    acquisition.id in searched -> acquisition.id to OtherReleaseState.SEARCHING
+                    acquisition.gaveUpAt != null -> acquisition.id to OtherReleaseState.NOT_FOUND
+                    else -> null
+                }
+            }.toMap()
     }
 
     private fun findEpisodes(

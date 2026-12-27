@@ -113,6 +113,21 @@ class WantedTitleDao(
             .awaitFirstOrNull() == 1
 
     /**
+     * The episode order that releases of the show use from now on.
+     *
+     * @return false when it isn't wanted.
+     */
+    suspend fun setConfirmedOrder(
+        metadataId: MetadataId,
+        order: String,
+    ): Boolean =
+        db
+            .update(WANTED_TITLE)
+            .set(WANTED_TITLE.CONFIRMED_ORDER, order)
+            .where(WANTED_TITLE.METADATA_ID.eq(metadataId))
+            .awaitFirstOrNull() == 1
+
+    /**
      * Makes these the only versions of the title. Those that stay keep their time and folder, unless they move into another
      * library or folder.
      */

@@ -29,6 +29,7 @@ import anystream.acquisition.download.toModel
 import anystream.acquisition.importing.DownloadContents
 import anystream.acquisition.importing.Importer
 import anystream.acquisition.provider.DownloadSource
+import anystream.acquisition.provider.ReleaseProtocol
 import anystream.acquisition.release.ReleaseParser
 import anystream.db.AcquisitionDao
 import anystream.db.AcquisitionEntry
@@ -48,6 +49,8 @@ import anystream.models.ContentAccess
 import anystream.models.DownloadClientId
 import anystream.models.DownloadProtocol
 import anystream.models.MetadataId
+import anystream.models.OtherReleaseState
+import anystream.models.ProviderProblem
 import anystream.models.UserId
 import anystream.models.api.AcquisitionInfo
 import anystream.models.api.AcquisitionProblem
@@ -60,6 +63,7 @@ import anystream.util.ObjectId
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlin.time.Clock
+import kotlin.time.Duration
 
 /** How often a change is tried again when the state was changed meanwhile. */
 private const val MAX_TRIES = 3
@@ -71,6 +75,7 @@ private val TITLE_STATES = listOf(
     AcquisitionState.CHECKING,
     AcquisitionState.SENDING,
     AcquisitionState.NEEDS_ATTENTION,
+    AcquisitionState.FAILED,
 )
 
 /** Who wants something, and which titles and libraries they can use. */
@@ -104,13 +109,13 @@ class AcquisitionQueue(
 ) {
     private val parser = ReleaseParser(clock)
 
-    /** With the present speed and progress of the clients. @param states null for all that aren't finished. */
+    /** With the present speed and progress of the clients. @param states null for all that aren't finished or that somebody should know of. */
     suspend fun findAll(
         access: ContentAccess,
         states: Set<AcquisitionState>? = null,
     ): AcquisitionsResponse {
         val answers = downloads.findRecent()
-        val entries = dao.findEntries(access, states)
+        val entries = if (states == null) dao.findRelevant(access) else dao.findEntries(access, states)
         val ids = entries.map { it.acquisition.id }.toSet()
         val statuses = answers.map { answer ->
             val settings = answer.connection.settings
@@ -146,23 +151,35 @@ class AcquisitionQueue(
         if (ids.isEmpty()) return emptyMap()
         val wanted = ids.toSet()
         // What is in the library already isn't of interest anymore, or never comes.
-        val entries = dao
-            .findOpenByTitles(ids, access)
-            .filter { it.acquisition.state in TITLE_STATES && !it.acquisition.isSuperseded }
-            .sortedWith(compareBy({ TITLE_STATES.indexOf(it.acquisition.state) }, { it.acquisition.leftBytes ?: Long.MAX_VALUE }))
+        val shown = dao.findRelevantByTitles(ids, access).filter { it.acquisition.state in TITLE_STATES }
+        val otherReleases = infos.findOtherReleases(shown.map { it.acquisition })
+        val replaced = dao.findWithNext(shown.filter { it.acquisition.isSuperseded }.map { it.acquisition.id })
+        val entries = shown
+            .filter { it.acquisition.state != AcquisitionState.FAILED || it.acquisition.id in otherReleases }
+            .filter { it.acquisition.id !in replaced }
+            .sortedWith(
+                compareBy(
+                    { it.acquisition.isSuperseded },
+                    { TITLE_STATES.indexOf(it.acquisition.state) },
+                    { it.acquisition.leftBytes ?: Long.MAX_VALUE },
+                ),
+            )
         val found = HashMap<MetadataId, TitleAcquisition>()
         for ((acquisition, items) in entries) {
             val open = items.filter { it.state == AcquisitionItemState.WANTED }.map { it.metadataId }
             val titles = (listOfNotNull(acquisition.metadataId) + open).filter { it in wanted && it !in found }
             if (titles.isNotEmpty()) {
-                val described = acquisition.describeForTitle(canManage)
+                val described = acquisition.describeForTitle(canManage, otherReleases[acquisition.id])
                 titles.forEach { found[it] = described }
             }
         }
         return found
     }
 
-    private fun AcquisitionRow.describeForTitle(canManage: Boolean): TitleAcquisition {
+    private fun AcquisitionRow.describeForTitle(
+        canManage: Boolean,
+        otherRelease: OtherReleaseState?,
+    ): TitleAcquisition {
         val download = downloads.findLast(this)?.takeIf { it.sizeBytes > 0 }
         val size = download?.sizeBytes ?: sizeBytes ?: 0L
         val left = download?.leftBytes ?: leftBytes
@@ -173,6 +190,7 @@ class AcquisitionQueue(
             acquisitionId = id.takeIf { canManage },
             isComplete = completedAt != null,
             reason = reason.takeIf { canManage },
+            otherRelease = otherRelease,
         )
     }
 
@@ -202,13 +220,7 @@ class AcquisitionQueue(
         val found = target?.let { targets.find(it, requester.access) }
         val protocol = source.protocol.toModel()
         val connection = clients.findEnabled(protocol) ?: throw noClient()
-        val hashes = source.findHashes()
-        if (protocol == DownloadProtocol.TORRENT && hashes.isEmpty()) {
-            throw DownloadClientException(DownloadClientProblem.INVALID_SOURCE, "It's neither a magnet link nor a torrent file")
-        }
-        // A torrent can have one hash for each version of the protocol.
-        val isKnown = hashes.any { dao.findByInfoHash(it)?.state?.isFinal == false }
-        if (isKnown) throw AcquisitionException(AcquisitionProblem.ALREADY_DOWNLOADING)
+        val hashes = findNewHashes(source)
 
         val names = listOfNotNull(name, source.findName())
         val titles = names.mapNotNull(::cleanReleaseTitle)
@@ -227,6 +239,75 @@ class AcquisitionQueue(
         // A person can still have it, but should know.
         return store(acquisition, found, target, requester, stored, blocked?.reason)
     }
+
+    /**
+     * The same as [add] for a result of a search, which has a name and a provider already.
+     *
+     * Throws [AcquisitionProblem.RELEASE_REFUSED] when it's blocked, and [AcquisitionProblem.RELEASE_NOT_LOADED] when the
+     * [source] is another torrent than the one that was chosen.
+     */
+    suspend fun addRelease(
+        source: DownloadSource,
+        release: ChosenRelease,
+        target: AcquisitionTarget?,
+        requester: Requester,
+    ): AcquisitionInfo {
+        val found = target?.let { targets.find(it, requester.access) }
+        val protocol = source.protocol.toModel()
+        val connection = clients.findEnabled(protocol) ?: throw noClient()
+        val hashes = findNewHashes(source)
+        val isOther = release.infoHash != null && hashes.isNotEmpty() && hashes.none { it.equals(release.infoHash, ignoreCase = true) }
+        if (isOther) throw AcquisitionException(AcquisitionProblem.RELEASE_NOT_LOADED, ProviderProblem.UNEXPECTED_ANSWER)
+
+        val title = cleanReleaseTitle(release.title) ?: UNNAMED_RELEASE
+        val blocked = blockedDao.findBlocking(found?.title?.id, protocol, hashes.firstOrNull(), title, clock.now())
+        val isRefused = blocked != null && (!release.ignoresBlocking || blocked.reason == AcquisitionReason.DANGEROUS_FILE)
+        if (isRefused) throw AcquisitionException(AcquisitionProblem.RELEASE_REFUSED)
+
+        val isTorrent = protocol == DownloadProtocol.TORRENT
+        val acquisition = createRow(
+            protocol = protocol,
+            clientId = connection.settings.id,
+            title = title,
+            start = if (found == null) AcquisitionStart.UNLINKED else release.start,
+            requester = requester,
+        ).copy(
+            infoHash = hashes.firstOrNull(),
+            seeds = release.seeds.takeIf { isTorrent },
+            searchId = release.searchId.takeIf { found != null },
+            previousId = release.previousId,
+            presentFiles = release.presentFiles,
+            episodeOrder = release.episodeOrder,
+            providerId = release.providerId,
+            providerName = release.providerName,
+            releaseKey = release.key,
+            detailsUrl = release.detailsUrl,
+            publishedAt = release.publishedAt,
+            sizeBytes = release.sizeBytes,
+            tier = release.tier,
+            points = release.points,
+            ratioGoal = release.seedingTarget?.ratio,
+            seedMinutesGoal = release.seedingTarget?.time?.inWholeMinutesOrMax(),
+            needsBothGoals = release.seedingTarget?.needsBoth == true,
+            minimumRatio = release.seedingMinimum.ratio,
+            minimumSeedMinutes = release.seedingMinimum.time?.inWholeMinutesOrMax(),
+        )
+        val password = if (isTorrent) null else listOfNotNull(release.title, source.findName()).firstNotNullOfOrNull(::findPassword)
+        return store(acquisition, found, target, requester, secrets.encryptSource(source, password), blocked?.reason)
+    }
+
+    /** Fails when it isn't a torrent, or is being downloaded already. A torrent can have one hash for each version of the protocol. */
+    private suspend fun findNewHashes(source: DownloadSource): Set<String> {
+        val hashes = source.findHashes()
+        if (source.protocol == ReleaseProtocol.TORRENT && hashes.isEmpty()) {
+            throw DownloadClientException(DownloadClientProblem.INVALID_SOURCE, "It's neither a magnet link nor a torrent file")
+        }
+        val isKnown = hashes.any { dao.findByInfoHash(it)?.state?.isFinal == false }
+        if (isKnown) throw AcquisitionException(AcquisitionProblem.ALREADY_DOWNLOADING)
+        return hashes
+    }
+
+    private fun Duration.inWholeMinutesOrMax(): Int = inWholeMinutes.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
 
     /** Whether the name has more than a title. */
     private fun String.describesRelease(): Boolean {
@@ -287,6 +368,7 @@ class AcquisitionQueue(
             libraryId = version.libraryId,
             versionId = version.id,
             keepsOthers = target.keepsOthers,
+            episodeOrder = episodeOrder ?: targets.findConfirmedOrder(found),
         )
     }
 
@@ -365,6 +447,7 @@ class AcquisitionQueue(
                 libraryId = linked.libraryId,
                 versionId = linked.versionId,
                 keepsOthers = linked.keepsOthers,
+                episodeOrder = linked.episodeOrder,
                 startedBy = AcquisitionStart.ASSIGNED,
                 userId = requester.userId,
                 completedAt = null,
@@ -504,7 +587,7 @@ class AcquisitionQueue(
             event = AcquisitionEventKind.REMOVED,
             blocking = if (isBlocked) ReleaseBlocking(expiresAt = null) else null,
             userId = requester.userId,
-        ) != null
+        ) { it.copy(keptReason = null, gaveUpAt = null) } != null
     }
 
     private suspend fun findRow(

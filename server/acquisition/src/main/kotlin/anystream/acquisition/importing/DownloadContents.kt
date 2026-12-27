@@ -26,8 +26,9 @@ import anystream.acquisition.download.DownloadClientException
 import anystream.acquisition.download.DownloadClientProblem
 import anystream.acquisition.download.DownloadClients
 import anystream.acquisition.download.withoutTags
-import anystream.acquisition.tracking.isSeeded
+import anystream.acquisition.tracking.findReasonToKeep
 import anystream.di.ServerScope
+import anystream.models.AcquisitionKeptReason
 import anystream.models.AcquisitionReason
 import anystream.models.AcquisitionRow
 import anystream.models.DownloadClientId
@@ -59,6 +60,8 @@ sealed interface DownloadContent {
         val folder: String,
         /** Without those that nobody wants. */
         val files: List<ClientFile>,
+        /** Were left out by the server or by a person. */
+        val unwantedFiles: List<ClientFile> = emptyList(),
     ) : DownloadContent
 
     /** The client can't be asked. */
@@ -85,8 +88,11 @@ interface DownloadContents {
     /** Whether the server deletes the files after the import, so that they can be moved. */
     suspend fun isRemovedAfterwards(acquisition: AcquisitionRow): Boolean
 
-    /** Whether the torrent is shared after the download, and not stopped and removed with its files. */
-    suspend fun isSeeded(acquisition: AcquisitionRow): Boolean
+    /** Why a complete download stays in its client although its release was refused. Null when it can be removed. */
+    suspend fun findReasonToKeep(
+        acquisition: AcquisitionRow,
+        reason: AcquisitionReason,
+    ): AcquisitionKeptReason?
 
     /**
      * Whether a client has another torrent with one of the files of this one, like the same release from a second site. In doubt it
@@ -166,14 +172,14 @@ class ClientDownloadContents(
             }
         }
         val folder = download.folder ?: return DownloadContent.Unavailable(AcquisitionReason.FOLDER_NOT_FOUND)
-        val files = client.ask { findFiles(key) }.filter { it.isWanted }
+        val (files, unwantedFiles) = client.ask { findFiles(key) }.partition { it.isWanted }
         if (files.any { it.leftBytes > 0 }) return DownloadContent.Unfinished
         if (files.isEmpty()) return readFolder(client, download, folder)
         val serverFolder = client.paths.toServer(folder)
         return if (serverFolder == null || !isFolder(serverFolder)) {
             DownloadContent.Unavailable(AcquisitionReason.FOLDER_NOT_FOUND, nameOf(folder))
         } else {
-            DownloadContent.Complete(folder, files)
+            DownloadContent.Complete(folder, files, unwantedFiles)
         }
     }
 
@@ -216,9 +222,13 @@ class ClientDownloadContents(
         return !client.abilities.seeds && !acquisition.isBorrowed && client.settings.removesFinished
     }
 
-    override suspend fun isSeeded(acquisition: AcquisitionRow): Boolean {
-        val client = acquisition.clientId?.let { clients.find(it) } ?: return true
-        return acquisition.isSeeded(client.settings, acquisition.isPrivate)
+    override suspend fun findReasonToKeep(
+        acquisition: AcquisitionRow,
+        reason: AcquisitionReason,
+    ): AcquisitionKeptReason? {
+        // Nothing can be removed from a client that is gone.
+        val client = acquisition.clientId?.let { clients.find(it) } ?: return null
+        return acquisition.findReasonToKeep(client.settings, reason, acquisition.isPrivate, hasLoaded = true)
     }
 
     override suspend fun isUsedByOthers(

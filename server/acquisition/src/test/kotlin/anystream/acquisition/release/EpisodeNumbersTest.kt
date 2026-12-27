@@ -176,4 +176,17 @@ class EpisodeNumbersTest :
                 EpisodeMatch.Certain(listOf(MetadataId("a")))
             numbers.match("[Foxes] Silver Coast - 11.5 [1080p]") shouldBe EpisodeMatch.None
         }
+
+        test("the numbers of an episode in every order, the confirmed one first") {
+            val numbers = EpisodeNumbers(listOf(order("default", 3, 3), order("aired", 2, 4)))
+            numbers.findNumbers(MetadataId("e3")).map { it.season to it.number } shouldBe listOf(1 to 3, 2 to 1)
+            numbers.findAbsoluteNumbers(MetadataId("e3")) shouldBe listOf(3)
+            numbers.findNumbers(MetadataId("other")) shouldBe emptyList()
+
+            val release = "Silver.Coast.S02E01.1080p.WEB.H264-FOX"
+            numbers.withConfirmedOrder("aired").run {
+                findNumbers(MetadataId("e3")).map { it.season to it.number } shouldBe listOf(2 to 1, 1 to 3)
+                match(release) shouldBe certain(3)
+            }
+        }
     })

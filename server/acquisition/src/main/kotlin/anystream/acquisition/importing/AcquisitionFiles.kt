@@ -63,7 +63,7 @@ class AcquisitionFiles(
         access: ContentAccess,
     ): AcquisitionFilesResponse? {
         val entry = dao.findEntry(id, access) ?: return null
-        val title = entry.acquisition.metadataId?.let { titles.load(it) }
+        val title = titles.load(entry.acquisition)
         return toResponse(entry, title, findRows(entry, title))
     }
 
@@ -78,7 +78,7 @@ class AcquisitionFiles(
     ): AcquisitionFilesResponse {
         val entry = dao.findEntry(id, access) ?: throw AcquisitionException(AcquisitionProblem.DOWNLOAD_NOT_FOUND)
         val acquisition = entry.acquisition
-        val title = acquisition.metadataId?.let { titles.load(it) } ?: throw AcquisitionException(AcquisitionProblem.TITLE_NOT_FOUND)
+        val title = titles.load(acquisition) ?: throw AcquisitionException(AcquisitionProblem.TITLE_NOT_FOUND)
         if (!acquisition.canAssign) throw AcquisitionException(AcquisitionProblem.NOT_POSSIBLE_NOW)
         val choices = files.associate { it.index to title.sort(it.metadataIds) }
         val known = if (title.kind == MediaKind.MOVIE) setOf(title.id) else title.episodes.map { it.id }.toSet()

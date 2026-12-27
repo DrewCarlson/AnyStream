@@ -306,6 +306,7 @@ class QBittorrentDownloadClient internal constructor(
             secondsLeft = torrent.eta.takeIf { it in 0 until ENDLESS_SECONDS && state == ClientDownloadState.DOWNLOADING }
             addedAt = torrent.addedOn.takeIf { it > 0 }?.let(Instant::fromEpochSeconds)
             folder = torrent.findFolder(state.isComplete)
+            finalFolder = torrent.savePath.ifEmpty { null }.takeIf { it != folder }
             if (state == ClientDownloadState.FAILED) {
                 failure = failureOf(error)
                 message = cleanClientText(error, config.secret).ifEmpty { null }

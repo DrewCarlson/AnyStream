@@ -139,4 +139,13 @@ class TitleMatcherTest :
             titleKeys("100% Wool") shouldBe titleKeys("100 Percent Wool")
             titleKeys("Тихая река") shouldNotBe titleKeys("Тихая вода")
         }
+
+        test("titles are searched without accents and punctuation") {
+            searchText("Río Tranquilo: Part II") shouldBe "rio tranquilo part ii"
+            searchText("Don't Look & Run!") shouldBe "dont look and run"
+            searchText("Straße nach Øst") shouldBe "strasse nach ost"
+            // Marks belong to the letters of other scripts.
+            searchText("ガラスの森") shouldBe "ガラスの森"
+            searchText("?!") shouldBe ""
+        }
     })

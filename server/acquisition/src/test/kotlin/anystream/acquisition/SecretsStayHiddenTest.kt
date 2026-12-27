@@ -21,10 +21,13 @@ import anystream.acquisition.download.DownloadClientConfig
 import anystream.acquisition.download.DownloadRequest
 import anystream.acquisition.provider.DownloadSource
 import anystream.acquisition.provider.ReleaseMatch
+import anystream.acquisition.provider.ReleaseProviderConfig
 import anystream.models.DownloadClientType
 import anystream.models.api.AddClientDownloadBody
 import anystream.models.api.DownloadClientBody
 import anystream.models.api.DownloadClientSettings
+import anystream.models.api.ReleaseProviderBody
+import anystream.models.api.ReleaseProviderSettings
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.string.shouldNotContain
 
@@ -39,6 +42,8 @@ class SecretsStayHiddenTest :
                 ReleaseMatch("id", "title").apply { link = "hidden" },
                 DownloadClientConfig("id", "name", "http://localhost", null, "hidden", "anystream", null),
                 DownloadClientBody(settings, secret = "hidden"),
+                ReleaseProviderConfig("https://site.test", "hidden"),
+                ReleaseProviderBody(ReleaseProviderSettings(), key = "hidden"),
                 AddClientDownloadBody(link = "hidden", file = "hidden"),
             ).forEach { it.toString() shouldNotContain "hidden" }
         }

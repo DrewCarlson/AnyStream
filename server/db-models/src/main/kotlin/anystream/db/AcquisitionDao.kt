@@ -33,6 +33,7 @@ import anystream.db.tables.references.BLOCKED_RELEASE
 import anystream.db.tables.references.MEDIA_LINK
 import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.RECYCLED_FILE
+import anystream.db.tables.references.RELEASE_SEARCH
 import anystream.db.util.awaitFirstOrNullInto
 import anystream.db.util.awaitInto
 import anystream.db.util.fetchCountAsync
@@ -47,6 +48,7 @@ import anystream.models.AcquisitionReason
 import anystream.models.AcquisitionRemoval
 import anystream.models.AcquisitionReplacedFileRow
 import anystream.models.AcquisitionRow
+import anystream.models.AcquisitionStart
 import anystream.models.AcquisitionState
 import anystream.models.AcquisitionWaitingReason
 import anystream.models.BlockedReleaseRow
@@ -56,6 +58,7 @@ import anystream.models.ImportStep
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.RecycledFileId
+import anystream.models.ReleaseSearchRow
 import anystream.models.UserId
 import anystream.models.api.ClientDownloadState
 import dev.zacsweers.metro.Inject
@@ -82,6 +85,9 @@ private val UNSTARTED_STEPS = setOf(ImportStep.PLANNED, ImportStep.SKIPPED)
 
 /** After these, nothing is left to do for the files themselves. */
 private val ENDED_STEPS = UNSTARTED_STEPS + setOf(ImportStep.REPLACING, ImportStep.DONE)
+
+/** Whoever starts one of these doesn't want what was chosen before anymore. */
+private val STARTS_BY_PERSON = setOf(AcquisitionStart.USER, AcquisitionStart.SEARCH_RESULT, AcquisitionStart.ASSIGNED)
 
 /** A download with the movie or the episodes that it's for. */
 data class AcquisitionEntry(
@@ -143,10 +149,10 @@ class AcquisitionDao(
     private val db: DSLContext,
 ) {
     /**
-     * Stores a download before it's sent.
+     * Stores a download before it's sent. One of a person ends the search for other releases of the same movie or episodes.
      *
      * @param source what to send, encrypted. Null for one that is in a client already.
-     * @return false when an unfinished one has the same hash.
+     * @return false when it's being downloaded already, or when the one before doesn't need another release anymore.
      */
     suspend fun insert(
         acquisition: AcquisitionRow,
@@ -156,9 +162,14 @@ class AcquisitionDao(
         db.transactionCoroutine { configuration ->
             val tx = configuration.dsl()
             val hash = acquisition.infoHash
-            val isKnown = hash != null &&
-                tx.fetchCountAsync(ACQUISITION, ACQUISITION.INFO_HASH.eq(hash), ACQUISITION.STATE.`in`(OPEN_STATES)) > 0
+            val isSame = if (hash == null) acquisition.isSameRelease() else ACQUISITION.INFO_HASH.eq(hash)
+            val isKnown = isSame != null && tx.fetchCountAsync(ACQUISITION, isSame, ACQUISITION.STATE.`in`(OPEN_STATES)) > 0
             if (isKnown) return@transactionCoroutine false
+            // A person can have cancelled or resumed it since somebody looked.
+            val previous = acquisition.previousId
+            val isNeeded = previous == null || tx.fetchCountAsync(ACQUISITION, ACQUISITION.ID.eq(previous), isWithoutNext()) > 0
+            if (!isNeeded) return@transactionCoroutine false
+            tx.endOlderSearches(acquisition, items)
             tx.insertInto(ACQUISITION).set(AcquisitionRecord(acquisition)).awaitFirstOrNull()
             if (source != null) {
                 tx
@@ -171,6 +182,42 @@ class AcquisitionDao(
             tx.addEvent(acquisition.toEvent(AcquisitionEventKind.STARTED, acquisition.createdAt, items, acquisition.userId))
             true
         }
+
+    /** Null when it can't be told. Files of Usenet have no hash. */
+    private fun AcquisitionRow.isSameRelease(): Condition? {
+        val key = releaseKey ?: return null
+        return ACQUISITION.RELEASE_KEY
+            .eq(key)
+            .and(ACQUISITION.PROVIDER_ID.isNotDistinctFrom(providerId))
+            .and(ACQUISITION.VERSION_ID.isNotDistinctFrom(versionId))
+    }
+
+    private suspend fun DSLContext.endOlderSearches(
+        acquisition: AcquisitionRow,
+        items: Collection<MetadataId>,
+    ) {
+        val versionId = acquisition.versionId ?: return
+        if (acquisition.startedBy !in STARTS_BY_PERSON || acquisition.keepsOthers) return
+        val chosen = items.toSet()
+        val searches = selectFrom(RELEASE_SEARCH).where(RELEASE_SEARCH.VERSION_ID.eq(versionId)).awaitInto<ReleaseSearchRow>()
+        for (search in searches.filter { it.id != acquisition.searchId }) {
+            val left = search.itemIds - chosen
+            if (left.isEmpty()) {
+                deleteFrom(RELEASE_SEARCH).where(RELEASE_SEARCH.ID.eq(search.id)).awaitFirstOrNull()
+            } else if (left.size < search.itemIds.size) {
+                update(RELEASE_SEARCH).set(RELEASE_SEARCH.ITEM_IDS, left).where(RELEASE_SEARCH.ID.eq(search.id)).awaitFirstOrNull()
+            }
+        }
+        update(ACQUISITION)
+            .setNull(ACQUISITION.GAVE_UP_AT)
+            .where(
+                ACQUISITION.VERSION_ID.eq(versionId),
+                ACQUISITION.GAVE_UP_AT.isNotNull,
+                ACQUISITION.ID.`in`(
+                    select(ACQUISITION_ITEM.ACQUISITION_ID).from(ACQUISITION_ITEM).where(ACQUISITION_ITEM.METADATA_ID.`in`(items)),
+                ),
+            ).awaitFirstOrNull()
+    }
 
     suspend fun find(id: AcquisitionId): AcquisitionRow? = db.selectFrom(ACQUISITION).where(ACQUISITION.ID.eq(id)).awaitFirstOrNullInto()
 
@@ -198,6 +245,42 @@ class AcquisitionDao(
         access: ContentAccess,
         states: Set<AcquisitionState>? = null,
     ): List<AcquisitionEntry> = findEntries(ACQUISITION.STATE.`in`(states ?: OPEN_STATES).and(access.allowsAcquisition()))
+
+    /**
+     * Those that aren't finished, and the failed ones that somebody should know of: whose files are still in the client, or whose
+     * title waits for another release or gets none. The newest first.
+     */
+    suspend fun findRelevant(access: ContentAccess): List<AcquisitionEntry> = findEntries(isRelevant().and(access.allowsAcquisition()))
+
+    /** The same for any of these movies or episodes, or for a whole show of them. */
+    suspend fun findRelevantByTitles(
+        titleIds: Collection<MetadataId>,
+        access: ContentAccess,
+    ): List<AcquisitionEntry> = findEntries(isRelevant().and(isAbout(titleIds)).and(access.allowsAcquisition()))
+
+    private fun isRelevant(): Condition {
+        val isKept = ACQUISITION.KEPT_REASON.isNotNull.and(ACQUISITION.CLIENT_REMOVAL.isNull)
+        val isFailed = ACQUISITION.STATE.eq(AcquisitionState.FAILED)
+        return ACQUISITION.STATE.`in`(OPEN_STATES).or(isFailed.and(isKept.or(ACQUISITION.GAVE_UP_AT.isNotNull).or(isWithoutNext())))
+    }
+
+    /** Those of [ids] that another release is looked for. */
+    suspend fun findWithoutNext(ids: Collection<AcquisitionId>): Set<AcquisitionId> =
+        db
+            .select(ACQUISITION.ID)
+            .from(ACQUISITION)
+            .where(ACQUISITION.ID.`in`(ids), isWithoutNext())
+            .awaitInto<AcquisitionId>()
+            .toSet()
+
+    /** Those of [ids] that another release was downloaded instead of. */
+    suspend fun findWithNext(ids: Collection<AcquisitionId>): Set<AcquisitionId> =
+        db
+            .select(ACQUISITION.PREVIOUS_ID)
+            .from(ACQUISITION)
+            .where(ACQUISITION.PREVIOUS_ID.`in`(ids))
+            .awaitInto<AcquisitionId>()
+            .toSet()
 
     private suspend fun findEntries(condition: Condition): List<AcquisitionEntry> {
         val acquisitions = db.selectFrom(ACQUISITION).where(condition).awaitInto<AcquisitionRow>()
@@ -227,6 +310,9 @@ class AcquisitionDao(
             .awaitInto<AcquisitionRow>()
             .maxByOrNull { it.createdAt }
 
+    /** Whether another release was downloaded in its place. */
+    suspend fun hasNext(id: AcquisitionId): Boolean = db.fetchCountAsync(ACQUISITION, ACQUISITION.PREVIOUS_ID.eq(id)) > 0
+
     /** What the server does with downloads of a client, by their id in it. */
     suspend fun findByClient(clientId: DownloadClientId): Map<String, AcquisitionRow> =
         db
@@ -240,15 +326,17 @@ class AcquisitionDao(
     suspend fun findOpenByTitles(
         titleIds: Collection<MetadataId>,
         access: ContentAccess = ContentAccess.All,
-    ): List<AcquisitionEntry> {
-        val items = select(ACQUISITION_ITEM.ACQUISITION_ID).from(ACQUISITION_ITEM).where(ACQUISITION_ITEM.METADATA_ID.`in`(titleIds))
-        val isAbout = ACQUISITION.METADATA_ID.`in`(titleIds).or(ACQUISITION.ID.`in`(items))
-        return findEntries(
+    ): List<AcquisitionEntry> =
+        findEntries(
             ACQUISITION.STATE
                 .`in`(OPEN_STATES)
-                .and(isAbout)
+                .and(isAbout(titleIds))
                 .and(access.allowsAcquisition()),
         )
+
+    private fun isAbout(titleIds: Collection<MetadataId>): Condition {
+        val items = select(ACQUISITION_ITEM.ACQUISITION_ID).from(ACQUISITION_ITEM).where(ACQUISITION_ITEM.METADATA_ID.`in`(titleIds))
+        return ACQUISITION.METADATA_ID.`in`(titleIds).or(ACQUISITION.ID.`in`(items))
     }
 
     /**
@@ -276,6 +364,12 @@ class AcquisitionDao(
             if (transition.items != null) {
                 tx.deleteFrom(ACQUISITION_ITEM).where(ACQUISITION_ITEM.ACQUISITION_ID.eq(id)).awaitFirstOrNull()
                 tx.insertItems(id, transition.items)
+                tx.endOlderSearches(row, transition.items)
+            }
+            // Whoever removes it doesn't want another one either, unless that is there already.
+            val endedSearch = row.searchId.takeIf { transition.event == AcquisitionEventKind.REMOVED }
+            if (endedSearch != null && tx.fetchCountAsync(ACQUISITION, ACQUISITION.PREVIOUS_ID.eq(id)) == 0) {
+                tx.deleteFrom(RELEASE_SEARCH).where(RELEASE_SEARCH.ID.eq(endedSearch)).awaitFirstOrNull()
             }
             if (transition.to !in UNSENT_STATES) {
                 tx.deleteFrom(ACQUISITION_SOURCE).where(ACQUISITION_SOURCE.ACQUISITION_ID.eq(id)).awaitFirstOrNull()
@@ -354,15 +448,6 @@ class AcquisitionDao(
                     .awaitFirstOrNull()
             }
         }
-    }
-
-    /** The download is gone from the client. */
-    suspend fun finishRemoval(id: AcquisitionId) {
-        db
-            .update(ACQUISITION)
-            .setNull(ACQUISITION.CLIENT_REMOVAL)
-            .where(ACQUISITION.ID.eq(id))
-            .awaitFirstOrNull()
     }
 
     suspend fun findItems(id: AcquisitionId): List<AcquisitionItemRow> =

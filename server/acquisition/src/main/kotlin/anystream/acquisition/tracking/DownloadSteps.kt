@@ -27,6 +27,7 @@ import anystream.acquisition.download.AlreadyAddedException
 import anystream.acquisition.download.ClientDownload
 import anystream.acquisition.download.ClientDownloadFailure
 import anystream.acquisition.download.ClientDownloadState
+import anystream.acquisition.download.ClientFile
 import anystream.acquisition.download.ConnectedDownloadClient
 import anystream.acquisition.download.DownloadClientException
 import anystream.acquisition.download.DownloadClientProblem
@@ -34,8 +35,11 @@ import anystream.acquisition.download.DownloadRequest
 import anystream.acquisition.download.toModel
 import anystream.acquisition.download.toReason
 import anystream.acquisition.importing.DownloadContents
+import anystream.acquisition.importing.DownloadedPath
 import anystream.acquisition.importing.Importer
 import anystream.acquisition.importing.RemovalCheck
+import anystream.acquisition.importing.fileName
+import anystream.acquisition.importing.isPresent
 import anystream.acquisition.release.ReleaseParser
 import anystream.db.AcquisitionDao
 import anystream.db.AcquisitionProgress
@@ -44,6 +48,7 @@ import anystream.di.ServerScope
 import anystream.models.AcquisitionEventKind
 import anystream.models.AcquisitionId
 import anystream.models.AcquisitionItemState
+import anystream.models.AcquisitionKeptReason
 import anystream.models.AcquisitionReason
 import anystream.models.AcquisitionRemoval
 import anystream.models.AcquisitionRow
@@ -183,7 +188,7 @@ class DownloadSteps(
     /** The settings of the client were deleted, or there is none for new downloads. */
     internal suspend fun followWithoutClient(acquisition: AcquisitionRow) {
         when {
-            acquisition.state.isFinal -> dao.finishRemoval(acquisition.id)
+            acquisition.state.isFinal -> states.endRemoval(acquisition)
             acquisition.state == AcquisitionState.SENDING -> waitForClient(acquisition)
             else -> finishAbsent(acquisition, AcquisitionReason.CLIENT_DELETED)
         }
@@ -266,7 +271,7 @@ class DownloadSteps(
         val storedPassword = stored?.password
         val source = stored?.toSource()
         if (source == null) {
-            fail(counted, AcquisitionReason.CLIENT_ERROR)
+            fail(counted, AcquisitionReason.CLIENT_ERROR, download = null)
             return
         }
         val hasTitle = counted.metadataId != null
@@ -415,11 +420,11 @@ class DownloadSteps(
         if (acquisition.metadataId == null) return startLoading(acquisition, progress)
         when (download.state) {
             ClientDownloadState.FAILED, ClientDownloadState.FILES_MISSING -> return stop(acquisition, download)
-            ClientDownloadState.LOADING_METADATA -> return waitForFiles(acquisition, progress)
+            ClientDownloadState.LOADING_METADATA -> return waitForFiles(acquisition, download, progress)
             else -> Unit
         }
         val files = connection.ask { findFiles(download.id) }
-        if (files.isEmpty() && connection.abilities.listsFinalFiles) return waitForFiles(acquisition, progress)
+        if (files.isEmpty() && connection.abilities.listsFinalFiles) return waitForFiles(acquisition, download, progress)
         val result = if (files.isEmpty()) ContentResult(problem = null) else content.check(acquisition, files)
         result.problem?.let { return refuse(acquisition, download, it) }
         if (result.missingItems.isNotEmpty()) dao.setItemState(acquisition.id, result.missingItems, AcquisitionItemState.NOT_INCLUDED)
@@ -441,6 +446,9 @@ class DownloadSteps(
         val isStopped = download.state == ClientDownloadState.WAITING_FOR_START || download.state == ClientDownloadState.PAUSED ||
             // A torrent whose files are there already, which should be shared.
             (download.state == ClientDownloadState.FINISHED && connection.abilities.seeds)
+        if (connection.abilities.seeds && acquisition.hadFiles == null) {
+            hadFiles(download, files)?.let { hadFiles -> dao.update(acquisition.id) { it.copy(hadFiles = hadFiles) } }
+        }
         if (isStopped || skipped.isNotEmpty()) {
             connection.ask { start(download.id, skipped) }
             hasStarted.set(true)
@@ -449,12 +457,30 @@ class DownloadSteps(
         return startLoading(acquisition, progress)
     }
 
+    /** Whether there is something where the client is going to write to. Null when the server doesn't see one of the folders. */
+    private suspend fun Round.hadFiles(
+        download: ClientDownload,
+        files: List<ClientFile>,
+    ): Boolean? {
+        if (download.loadedBytes > 0) return true
+        val folders = listOfNotNull(download.folder, download.finalFolder)
+        val hasFile = folders.any { folder ->
+            // The client creates empty files by itself.
+            files.filter { it.sizeBytes > 0 }.any { file ->
+                listOf(file.path, file.path + UNFINISHED_ENDING).any { connection.paths.toServer(folder, it)?.isPresent() == true }
+            }
+        }
+        val isSure = folders.isNotEmpty() && folders.all { connection.paths.toServer(it)?.isPresent() == true }
+        return if (hasFile) true else false.takeIf { isSure }
+    }
+
     private suspend fun Round.waitForFiles(
         acquisition: AcquisitionRow,
+        download: ClientDownload,
         progress: AcquisitionProgress,
     ): Boolean {
         if (acquisition.isBorrowed || progress.idleSeconds < settings.metadataLimitMinutes.minutes.inWholeSeconds) return false
-        return fail(acquisition, AcquisitionReason.NO_METADATA)
+        return fail(acquisition, AcquisitionReason.NO_METADATA, download)
     }
 
     private suspend fun Round.hasSpaceFor(bytes: Long): Boolean {
@@ -511,7 +537,7 @@ class DownloadSteps(
             if (acquisition.isSuperseded && progress.idleSeconds == 0L) dao.update(acquisition.id) { it.copy(isSuperseded = false) }
             return false
         }
-        if (!isKeptForSite(acquisition, download)) return fail(acquisition, AcquisitionReason.STALLED)
+        if (!isKeptForSite(acquisition, download)) return fail(acquisition, AcquisitionReason.STALLED, download)
         if (!acquisition.isSuperseded) dao.update(acquisition.id) { it.copy(isSuperseded = true) }
         return false
     }
@@ -522,7 +548,7 @@ class DownloadSteps(
         download: ClientDownload,
     ): Boolean =
         acquisition.protocol == DownloadProtocol.TORRENT &&
-            (download.isPrivate ?: acquisition.isPrivate) != false &&
+            acquisition.isForPrivateTracker(download.isPrivate) &&
             download.loadedBytes > 0
 
     private suspend fun Round.complete(
@@ -541,9 +567,15 @@ class DownloadSteps(
             isTorrent -> AcquisitionState.SEEDING
             else -> AcquisitionState.FINISHED
         }
+        // Another release has taken its place, so whoever chose this one, it may not replace a better file anymore.
+        val isLate = hasTitle && dao.hasNext(acquisition.id)
         val now = clock.now()
         val completed = states.move(acquisition.id, AcquisitionState.DOWNLOADING, next) {
-            it.with(progress).copy(completedAt = now, isSuperseded = false)
+            it.with(progress).copy(
+                completedAt = now,
+                isSuperseded = false,
+                startedBy = if (isLate) AcquisitionStart.NEXT_RELEASE else it.startedBy,
+            )
         }
         if (completed != null && hasTitle) {
             try {
@@ -638,7 +670,7 @@ class DownloadSteps(
     // Ending
 
     /** The client can't go on. */
-    private suspend fun stop(
+    private suspend fun Round.stop(
         acquisition: AcquisitionRow,
         download: ClientDownload,
     ): Boolean {
@@ -646,10 +678,10 @@ class DownloadSteps(
         // Somebody stopped it there.
         val reason = failure.toReason() ?: AcquisitionReason.REMOVED_IN_CLIENT
         if (!reason.isFaultOfRelease || acquisition.metadataId == null) return stopForPerson(acquisition, reason)
-        return fail(acquisition, reason, isKept = isKeptForSite(acquisition, download))
+        return fail(acquisition, reason, download)
     }
 
-    private suspend fun refuse(
+    private suspend fun Round.refuse(
         acquisition: AcquisitionRow,
         download: ClientDownload,
         problem: ContentProblem,
@@ -657,7 +689,7 @@ class DownloadSteps(
         // Only the person who chose the title can tell what the files are.
         val isAsked = problem.reason == AcquisitionReason.WRONG_CONTENT && acquisition.isChosenForTitle
         if (isAsked) return stopForPerson(acquisition, problem.reason, problem.detail)
-        return fail(acquisition, problem.reason, problem.detail, isKeptForSite(acquisition, download))
+        return fail(acquisition, problem.reason, download, problem.detail)
     }
 
     private suspend fun stopForPerson(
@@ -669,22 +701,24 @@ class DownloadSteps(
         return true
     }
 
-    private suspend fun fail(
+    private suspend fun Round.fail(
         acquisition: AcquisitionRow,
         reason: AcquisitionReason,
+        download: ClientDownload?,
         detail: String? = null,
-        isKept: Boolean = false,
     ): Boolean {
+        // Without a download, nothing can stay.
+        val keptReason = download?.takeIf { reason.isFaultOfRelease }?.let { acquisition.findReasonToKeep(settings, reason, it) }
         val failed = states.move(
             id = acquisition.id,
             from = acquisition.state,
             to = AcquisitionState.FAILED,
             reason = reason,
             reasonDetail = detail,
-            removal = AcquisitionRemoval.WITH_FILES.takeUnless { isKept },
+            removal = AcquisitionRemoval.WITH_REFUSED_FILES.takeIf { keptReason == null && reason.isFaultOfRelease },
             event = AcquisitionEventKind.FAILED,
             blocking = findBlocking(reason),
-        )
+        ) { it.copy(keptReason = keptReason) }
         if (failed != null) logger.info("The download {} failed: {}", acquisition.id, reason)
         return true
     }
@@ -744,32 +778,43 @@ class DownloadSteps(
             if (acquisition.canHaveForgottenFiles) {
                 if (!memory.canTry(acquisition.id)) return false
                 if (acquisition.isRemovedAfterImport) checkRemoval(acquisition)?.let { return it }
+                if (isStillNeeded(acquisition, download = null, withFiles = true)) return true
+                if (hasChangedRemoval(acquisition)) return false
                 memory.countAttempt(acquisition.id)
                 connection.deleteForgottenFiles(tagOf(acquisition.id))
             }
-            dao.finishRemoval(acquisition.id)
+            states.endRemoval(acquisition)
             return true
         }
         memory.countPresent(acquisition.id)
         val isTakenOver = acquisition.protocol == DownloadProtocol.TORRENT && !download.isStillOf(acquisition)
         if (!acquisition.isBorrowed && !isTakenOver) {
             if (!memory.canTry(acquisition.id)) return false
-            var withFiles = acquisition.clientRemoval == AcquisitionRemoval.WITH_FILES
+            // What is there before the server has started a torrent isn't from it.
+            val isUnstarted = acquisition.clientRemoval == AcquisitionRemoval.WITH_REFUSED_FILES &&
+                connection.abilities.seeds && acquisition.hadFiles == null
+            var withFiles = acquisition.clientRemoval != AcquisitionRemoval.KEEP_FILES && !isUnstarted
             if (withFiles && acquisition.isRemovedAfterImport) {
                 // The files can have been moved in the client since.
                 checkRemoval(acquisition.copy(folder = download.folder ?: acquisition.folder))?.let { return it }
             }
+            if (isStillNeeded(acquisition, download, withFiles)) return true
             if (withFiles && connection.abilities.seeds && contents.isUsedByOthers(settings.id, download.id)) {
                 logger.info("The files of the download {} stay, as another torrent uses them", acquisition.id)
                 withFiles = false
             }
+            if (hasChangedRemoval(acquisition)) return false
             memory.countAttempt(acquisition.id)
             connection.remove(download.id, withFiles)
             if (connection.ask { find(ids = setOf(download.id)) }.any { it.id == download.id }) return false
         }
-        dao.finishRemoval(acquisition.id)
+        states.endRemoval(acquisition)
         return true
     }
+
+    /** All the questions before a removal take time, in which a person can have decided to keep the files. */
+    private suspend fun hasChangedRemoval(acquisition: AcquisitionRow): Boolean =
+        dao.find(acquisition.id)?.clientRemoval != acquisition.clientRemoval
 
     /**
      * Hours can have passed since the last look at the library.
@@ -787,11 +832,45 @@ class DownloadSteps(
             }
 
             is RemovalCheck.Result.Kept -> {
-                logger.warn("The download {} stays in {} after all: {}", acquisition.id, settings.name, result.reason)
-                dao.update(acquisition.id) { it.copy(clientRemoval = null, keptReason = result.reason) }
+                keep(acquisition, result.reason)
                 true
             }
         }
+
+    /** Whether a download that failed has to stay after all. Settings, the library and what the client says can have changed since. */
+    private suspend fun Round.isStillNeeded(
+        acquisition: AcquisitionRow,
+        download: ClientDownload?,
+        withFiles: Boolean,
+    ): Boolean {
+        if (acquisition.clientRemoval != AcquisitionRemoval.WITH_REFUSED_FILES) return false
+        val reason = acquisition.reason?.let { acquisition.findReasonToKeep(settings, it, download) }
+            ?: (if (withFiles) removals.findReasonToKeep(acquisition, findPaths(acquisition, download)) else null)
+            ?: return false
+        keep(acquisition, reason)
+        return true
+    }
+
+    private suspend fun Round.findPaths(
+        acquisition: AcquisitionRow,
+        download: ClientDownload?,
+    ): List<DownloadedPath> {
+        val folder = download?.folder ?: acquisition.folder
+        if (!connection.abilities.seeds) return listOfNotNull(folder?.let { DownloadedPath(it.fileName, connection.paths.toServer(it)) })
+        if (download == null) return emptyList()
+        // Also those that weren't wanted, as they can have been there before.
+        return connection.ask { findFiles(download.id) }.map { file ->
+            DownloadedPath(file.path.fileName, folder?.let { connection.paths.toServer(it, file.path) }, file.sizeBytes)
+        }
+    }
+
+    private suspend fun Round.keep(
+        acquisition: AcquisitionRow,
+        reason: AcquisitionKeptReason,
+    ) {
+        logger.warn("The download {} stays in {} after all: {}", acquisition.id, settings.name, reason)
+        states.endRemoval(acquisition, reason)
+    }
 }
 
 /** Not when a person has added the same torrent again, or has given the tag to another one. */
@@ -821,7 +900,11 @@ private val AcquisitionRow.isChosenForTitle: Boolean
 
 /** Clients of Usenet don't delete finished files themselves, and can forget where they are. */
 private val AcquisitionRow.canHaveForgottenFiles: Boolean
-    get() = protocol == DownloadProtocol.USENET && clientRemoval == AcquisitionRemoval.WITH_FILES && !isBorrowed && clientKey != null
+    get() = protocol == DownloadProtocol.USENET &&
+        clientRemoval != null &&
+        clientRemoval != AcquisitionRemoval.KEEP_FILES &&
+        !isBorrowed &&
+        clientKey != null
 
 /** By the server after the import, and not by a person. */
 private val AcquisitionRow.isRemovedAfterImport: Boolean
@@ -855,6 +938,48 @@ internal fun AcquisitionRow.isUnwantedToSeed(settings: DownloadClientRow): Boole
 
 private fun AcquisitionRow.isForPrivateTracker(isPrivate: Boolean?): Boolean =
     (isPrivate ?: this.isPrivate) != false || minimumRatio != null || minimumSeedMinutes != null
+
+/** What qBittorrent can add to the names of files that aren't complete. */
+private const val UNFINISHED_ENDING = ".!qB"
+
+/** Nothing in such a torrent was refused, it just doesn't load. */
+private val SOURCE_REASONS = setOf(AcquisitionReason.NO_METADATA, AcquisitionReason.STALLED)
+
+private fun AcquisitionRow.findReasonToKeep(
+    settings: DownloadClientRow,
+    reason: AcquisitionReason,
+    download: ClientDownload?,
+): AcquisitionKeptReason? =
+    findReasonToKeep(settings, reason, download?.isPrivate, hasLoaded = download != null && download.loadedBytes > 0)
+
+/**
+ * Why a download that failed stays in its client. Null when it can be removed with its files, if the library doesn't use them.
+ *
+ * @param isPrivate null when the client doesn't say it, which counts as private.
+ */
+internal fun AcquisitionRow.findReasonToKeep(
+    settings: DownloadClientRow,
+    reason: AcquisitionReason,
+    isPrivate: Boolean?,
+    hasLoaded: Boolean,
+): AcquisitionKeptReason? {
+    val isRefused = isUnwantedToSeed(settings) && reason !in SOURCE_REASONS
+    return when {
+        startedBy == AcquisitionStart.ASSIGNED && !isBorrowed -> AcquisitionKeptReason.ADDED_BY_PERSON
+
+        protocol != DownloadProtocol.TORRENT -> null
+
+        // Its site can count it against the user.
+        isForPrivateTracker(isPrivate) && (hasLoaded || isRefused) -> AcquisitionKeptReason.PRIVATE_TRACKER
+
+        isRefused && !settings.removesFinished -> AcquisitionKeptReason.REMOVAL_TURNED_OFF
+
+        // Before the server has started it, nothing of it should be there.
+        !isBorrowed && (hadFiles ?: hasLoaded) -> AcquisitionKeptReason.FILES_WERE_THERE
+
+        else -> null
+    }
+}
 
 /** How long it's seeded. Null when it stays until somebody removes it. */
 internal fun AcquisitionRow.findGoal(

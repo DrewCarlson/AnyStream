@@ -23,13 +23,11 @@ import anystream.acquisition.importing.ImportTitle
 import anystream.acquisition.importing.TitleLoader
 import anystream.acquisition.importing.decodeRelease
 import anystream.acquisition.importing.listFiles
-import anystream.acquisition.release.CheckedFile
 import anystream.acquisition.release.ExpectedContent
 import anystream.acquisition.release.ExpectedEpisodes
 import anystream.acquisition.release.FileListCheck
 import anystream.acquisition.release.FileListResult
 import anystream.acquisition.release.FileProblem
-import anystream.acquisition.release.ReleaseEpisodes
 import anystream.acquisition.release.ReleaseName
 import anystream.acquisition.release.ReleaseParser
 import anystream.db.AcquisitionDao
@@ -80,14 +78,13 @@ class ContentCheck(
     private val titles: TitleLoader,
     clock: Clock,
 ) {
-    private val parser = ReleaseParser(clock)
-    private val check = FileListCheck(parser)
+    private val check = FileListCheck(ReleaseParser(clock))
 
     internal suspend fun check(
         acquisition: AcquisitionRow,
         files: List<ClientFile>,
     ): ContentResult {
-        val title = acquisition.metadataId?.let { titles.load(it) }
+        val title = titles.load(acquisition)
         // Without the title, only what no title may have is known.
         val expected = title?.let { findExpected(acquisition, it) } ?: ExpectedContent(acquisition.protocol)
         val result = check.check(files, expected)
@@ -106,10 +103,11 @@ class ContentCheck(
 
                 it.reason == AcquisitionReason.DANGEROUS_FILE -> true
 
-                else -> title != null && isSure(it, result)
+                // What isn't clear doesn't stop a download, as a person can still assign its files.
+                else -> title != null && check.isSure(result)
             }
         }
-        val others = if (title == null) emptyList() else result.files.filter { it.problem == FileProblem.OTHER_CONTENT && it.isSure() }
+        val others = result.files.filter { title != null && it.problem == FileProblem.OTHER_CONTENT && check.isSureOfEpisode(it) }
         return ContentResult(
             problem = problem?.toProblem(result),
             skippedFiles = if (result.isAccepted) others.map { it.file.index }.toSet() - assigned else emptySet(),
@@ -156,23 +154,6 @@ class ContentCheck(
             runtimeMinutes = runtime?.inWholeMinutes?.toInt(),
         )
     }
-
-    /** What isn't clear doesn't stop a download, as a person can still assign its files. */
-    private fun isSure(
-        problem: FileProblem,
-        result: FileListResult,
-    ): Boolean =
-        when (problem) {
-            FileProblem.OTHER_CONTENT -> result.causes.all { it.isSure() }
-            else -> problem.reason != AcquisitionReason.FILES_UNCLEAR
-        }
-
-    /** Anime often has names for its seasons, whose episodes start with 1 again. */
-    private fun CheckedFile.isSure(): Boolean =
-        when (parser.parseFile(file.path.replace('\\', '/').substringAfterLast('/')).episodes) {
-            null, is ReleaseEpisodes.Numbers, is ReleaseEpisodes.AirDate -> true
-            else -> false
-        }
 
     private fun FileProblem.toProblem(result: FileListResult): ContentProblem {
         val name = result.causes

@@ -1503,6 +1503,31 @@
       "DELETE /api/wanted/{metadataId}": {
         "summary": "Stop downloading for a movie or show. Its files stay"
       },
+      "GET /api/releases/providers": {
+        "summary": "The sites that can be searched for releases",
+        "response": "SearchableProvidersResponse"
+      },
+      "POST /api/releases/searches": {
+        "summary": "Search releases of a movie, show, season, or episodes, or any that have a text. Returns at once, the results follow",
+        "body": "SearchReleasesBody",
+        "response": "ReleaseSearchInfo"
+      },
+      "GET /api/releases/searches/{id}": {
+        "summary": "The results of a search so far, and what speaks against each of them. They are kept for 30 minutes",
+        "response": "ReleaseSearchInfo"
+      },
+      "DELETE /api/releases/searches/{id}": {
+        "summary": "Stop a search and forget its results"
+      },
+      "POST /api/releases/searches/{id}/download": {
+        "summary": "Download a result of a search. Without a title, it's never imported",
+        "body": "DownloadReleaseBody",
+        "response": "AcquisitionInfo"
+      },
+      "GET /api/quality-profiles": {
+        "summary": "The qualities that can be chosen for the downloads of a movie or show",
+        "response": "QualityProfilesResponse"
+      },
       "GET /api/library-imports": {
         "summary": "How imported files are named in each library",
         "response": "LibraryImportsResponse"
@@ -1519,6 +1544,20 @@
         "summary": "Preview names without saving them",
         "body": "FileNamePreviewBody",
         "response": "FileNamePreviewResponse"
+      },
+      "GET /api/release-providers": {
+        "summary": "All sites that the server can search for releases, with their settings and state, but without their keys",
+        "response": "ReleaseProvidersResponse"
+      },
+      "PUT /api/release-providers/{id}": {
+        "summary": "Change the settings of a site. Without a key, the current one is kept, unless the address changes",
+        "body": "ReleaseProviderBody",
+        "response": "ReleaseProviderInfo"
+      },
+      "POST /api/release-providers/{id}/check": {
+        "summary": "Test the settings of a site with a small search, without saving them",
+        "body": "ReleaseProviderBody",
+        "response": "ReleaseProviderCheck"
       },
       "GET /api/download-clients": {
         "summary": "The download clients in the settings, without their passwords and keys",

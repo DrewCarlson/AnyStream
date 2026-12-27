@@ -1,0 +1,258 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.db
+
+import anystream.db.tables.references.RELEASE_SEARCH
+import anystream.models.AcquisitionEventKind
+import anystream.models.AcquisitionId
+import anystream.models.AcquisitionKeptReason
+import anystream.models.AcquisitionRemoval
+import anystream.models.AcquisitionStart
+import anystream.models.AcquisitionState
+import anystream.models.ContentAccess
+import anystream.models.DownloadProtocol
+import anystream.models.LibraryId
+import anystream.models.MediaKind
+import anystream.models.MetadataId
+import anystream.models.ReleaseProviderId
+import anystream.models.ReleaseSearchId
+import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.nulls.shouldBeNull
+import io.kotest.matchers.nulls.shouldNotBeNull
+import io.kotest.matchers.shouldBe
+import kotlin.time.Duration.Companion.hours
+
+class ReleaseSearchDaoTest :
+    FunSpec({
+        val db by bindTestDatabase()
+
+        val now = ACQUISITION_TIME
+        val id = ReleaseSearchId("search")
+
+        class Fixture {
+            val dao = ReleaseSearchDao(db)
+            val acquisitions = AcquisitionDao(db)
+            val library = TestLibrary(db)
+            val wanted = WantedTitleDao(db)
+            val movie = MetadataId("movie")
+            var libraryId = LibraryId("")
+
+            suspend fun start(results: Int = 0): Fixture {
+                library.addMovie("movie")
+                libraryId = library.libraryId(MediaKind.MOVIE)
+                val version = createWantedVersion(movie, libraryId)
+                wanted.add(createWantedTitle(movie), version)
+                dao.save(createReleaseSearch(id, version), (1..results).map { createReleaseSearchResult(id, it) })
+                return this
+            }
+
+            suspend fun add(
+                name: String,
+                state: AcquisitionState,
+                previous: String? = null,
+                isSuperseded: Boolean = false,
+            ): Boolean {
+                val row = createAcquisition(name, movie, libraryId, state)
+                    .copy(searchId = id, previousId = previous?.let(::AcquisitionId), isSuperseded = isSuperseded)
+                return acquisitions.insert(row, listOf(movie))
+            }
+
+            /** Like a person does it. */
+            suspend fun remove(
+                name: String,
+                state: AcquisitionState,
+            ) {
+                val to = if (state.isFinal) state else AcquisitionState.CANCELLED
+                val transition = AcquisitionTransition(to, now, event = AcquisitionEventKind.REMOVED)
+                acquisitions.move(AcquisitionId(name), setOf(state), transition).shouldNotBeNull()
+            }
+
+            suspend fun relevant() = acquisitions.findRelevant(ContentAccess.All).map { it.acquisition.id.value }
+
+            suspend fun withoutNext(): List<String> = dao.findWithoutNext().map { it.id.value }
+        }
+
+        test("results are kept in their order and each is taken once") {
+            Fixture().start(results = 3).run {
+                dao.find(id).shouldNotBeNull().itemIds shouldBe listOf(movie)
+                dao.findResults(id).map { it.position } shouldBe listOf(1, 2, 3)
+                dao.takeResult(id, 1) shouldBe true
+                dao.takeResult(id, 1) shouldBe false
+                dao.findResults(id).map { it.position } shouldBe listOf(2, 3)
+
+                dao.replaceResults(id, listOf(createReleaseSearchResult(id, 7)), now + 1.hours)
+                dao.findResults(id).map { it.position } shouldBe listOf(7)
+                dao.find(id)?.searchedAt shouldBe now + 1.hours
+
+                dao.delete(id)
+                dao.findResults(id).shouldBeEmpty()
+                // It was deleted meanwhile, so nothing new is stored for it.
+                dao.replaceResults(id, listOf(createReleaseSearchResult(id, 7)), now)
+                dao.findResults(id).shouldBeEmpty()
+            }
+        }
+
+        test("a failed download needs another one until there is one") {
+            Fixture().start().run {
+                add("first", AcquisitionState.FAILED)
+                withoutNext() shouldBe listOf("first")
+                acquisitions.hasNext(AcquisitionId("first")) shouldBe false
+                add("second", AcquisitionState.DOWNLOADING, previous = "first") shouldBe true
+                acquisitions.hasNext(AcquisitionId("first")) shouldBe true
+                // The first one was handled already.
+                add("other", AcquisitionState.SENDING, previous = "first") shouldBe false
+                acquisitions.findEntry(AcquisitionId("other"), ContentAccess.All).shouldBeNull()
+                withoutNext().shouldBeEmpty()
+                dao.countDownloads(id) shouldBe 2
+            }
+        }
+
+        test("a torrent without sources needs one as long as it isn't complete") {
+            Fixture().start().run {
+                add("loading", AcquisitionState.DOWNLOADING, isSuperseded = true)
+                add("complete", AcquisitionState.SEEDING, isSuperseded = true)
+                add("cancelled", AcquisitionState.CANCELLED, isSuperseded = true)
+                withoutNext() shouldBe listOf("loading")
+            }
+        }
+
+        test("nothing is tried for downloads of a search that ended") {
+            Fixture().start().run {
+                add("first", AcquisitionState.FAILED)
+                dao.delete(id)
+                withoutNext().shouldBeEmpty()
+            }
+        }
+
+        test("a search ends with its last download") {
+            Fixture().start().run {
+                // The one before can be removed while the next one is loading.
+                add("first", AcquisitionState.DOWNLOADING, isSuperseded = true)
+                add("second", AcquisitionState.DOWNLOADING, previous = "first") shouldBe true
+                remove("first", AcquisitionState.DOWNLOADING)
+                dao.deleteEnded(before = now + 1.hours)
+                dao.find(id).shouldNotBeNull()
+
+                acquisitions.move(
+                    AcquisitionId("second"),
+                    setOf(AcquisitionState.DOWNLOADING),
+                    AcquisitionTransition(AcquisitionState.FINISHED, now),
+                )
+                dao.deleteEnded(before = now - 1.hours)
+                dao.find(id).shouldBeNull()
+            }
+        }
+
+        test("a search without any download is removed later") {
+            Fixture().start().run {
+                dao.deleteEnded(before = now)
+                dao.find(id).shouldNotBeNull()
+                dao.deleteEnded(before = now + 1.hours)
+                dao.find(id).shouldBeNull()
+            }
+        }
+
+        test("a search is gone with its version") {
+            Fixture().start(results = 1).run {
+                wanted.delete(movie)
+                dao.find(id).shouldBeNull()
+                dao.findResults(id).shouldBeEmpty()
+            }
+        }
+
+        test("removing a failed download ends the search") {
+            Fixture().start().run {
+                add("first", AcquisitionState.FAILED)
+                remove("first", AcquisitionState.FAILED)
+                dao.find(id).shouldBeNull()
+                add("second", AcquisitionState.SENDING, previous = "first") shouldBe false
+            }
+        }
+
+        test("a download that goes on needs no other one") {
+            Fixture().start().run {
+                add("first", AcquisitionState.DOWNLOADING, isSuperseded = true)
+                acquisitions.update(AcquisitionId("first")) { it.copy(isSuperseded = false) }
+                add("second", AcquisitionState.SENDING, previous = "first") shouldBe false
+            }
+        }
+
+        test("a person who chooses something else ends older searches of the same version") {
+            Fixture().start().run {
+                add("first", AcquisitionState.FAILED)
+                val version = createWantedVersion(movie, libraryId)
+                val row = createAcquisition("chosen", movie, libraryId).copy(versionId = version.id)
+                val automatic = row.copy(id = AcquisitionId("feed"), startedBy = AcquisitionStart.FEED)
+                acquisitions.insert(automatic, listOf(movie))
+                acquisitions.insert(row.copy(id = AcquisitionId("both"), keepsOthers = true), listOf(movie))
+                dao.find(id).shouldNotBeNull()
+                // Only a part of it.
+                db.update(RELEASE_SEARCH).set(RELEASE_SEARCH.ITEM_IDS, listOf(movie, MetadataId("other"))).execute()
+                acquisitions.insert(row, listOf(movie)) shouldBe true
+                dao.find(id)?.itemIds shouldBe listOf(MetadataId("other"))
+                acquisitions.insert(row.copy(id = AcquisitionId("again")), listOf(MetadataId("other")))
+                dao.find(id).shouldBeNull()
+            }
+        }
+
+        test("the same file of a news server is only downloaded once at a time") {
+            Fixture().start().run {
+                val row = createAcquisition("first", movie, libraryId)
+                    .copy(protocol = DownloadProtocol.USENET, providerId = ReleaseProviderId("site"), releaseKey = "42")
+                acquisitions.insert(row, listOf(movie)) shouldBe true
+                acquisitions.insert(row.copy(id = AcquisitionId("second")), listOf(movie)) shouldBe false
+                acquisitions.insert(row.copy(id = AcquisitionId("other"), releaseKey = "43"), listOf(movie)) shouldBe true
+                acquisitions.move(row.id, setOf(row.state), AcquisitionTransition(AcquisitionState.FAILED, now))
+                acquisitions.insert(row.copy(id = AcquisitionId("second")), listOf(movie)) shouldBe true
+            }
+        }
+
+        test("people see when nothing else is tried") {
+            Fixture().start().run {
+                add("first", AcquisitionState.FAILED)
+                relevant() shouldBe listOf("first")
+                acquisitions.findWithoutNext(listOf(AcquisitionId("first"))) shouldBe setOf(AcquisitionId("first"))
+                dao.giveUp(id, AcquisitionId("first"), now)
+                dao.find(id).shouldBeNull()
+                acquisitions.find(AcquisitionId("first"))?.gaveUpAt shouldBe now
+                relevant() shouldBe listOf("first")
+                acquisitions.findRelevantByTitles(listOf(movie), ContentAccess.All).size shouldBe 1
+
+                // Something else was chosen for it.
+                val version = createWantedVersion(movie, libraryId)
+                acquisitions.update(AcquisitionId("first")) { it.copy(versionId = version.id) }
+                acquisitions.insert(createAcquisition("chosen", movie, libraryId).copy(versionId = version.id), listOf(movie))
+                relevant() shouldBe listOf("chosen")
+            }
+        }
+
+        test("failed downloads that stay in their client are counted") {
+            Fixture().start().run {
+                add("first", AcquisitionState.FAILED)
+                dao.countKept(id) shouldBe 0
+                acquisitions.update(AcquisitionId("first")) { it.copy(keptReason = AcquisitionKeptReason.PRIVATE_TRACKER) }
+                dao.countKept(id) shouldBe 1
+                dao.delete(id)
+                relevant() shouldBe listOf("first")
+                acquisitions.update(AcquisitionId("first")) { it.copy(clientRemoval = AcquisitionRemoval.WITH_FILES) }
+                dao.countKept(id) shouldBe 0
+                relevant().shouldBeEmpty()
+            }
+        }
+    })
