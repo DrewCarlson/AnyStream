@@ -294,6 +294,24 @@ class StreamServiceQueriesJooq(
             false
         }
 
+    override suspend fun insertAudiobookListen(
+        userId: UserId,
+        bookId: MetadataId,
+        startedAt: Instant,
+        endedAt: Instant,
+        listened: Duration,
+        device: String?,
+        client: String?,
+    ): Int? = audiobookDao.insertListen(userId, bookId, startedAt, endedAt, listened, device, client)
+
+    override suspend fun hasAudiobookListen(id: Int): Boolean = audiobookDao.hasListen(id)
+
+    override suspend fun updateAudiobookListen(
+        id: Int,
+        endedAt: Instant,
+        listened: Duration,
+    ): Boolean = audiobookDao.updateListen(id, endedAt, listened)
+
     override suspend fun saveOfflineAudiobookPosition(
         mediaLinkId: MediaLinkId,
         userId: UserId,

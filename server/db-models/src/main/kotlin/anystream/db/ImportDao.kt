@@ -54,7 +54,7 @@ import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Instant
 
-private const val WATCHED = "WATCHED"
+internal const val WATCHED = "WATCHED"
 private const val POSITION = "POSITION"
 private const val WATCHLIST = "WATCHLIST"
 private const val RATING = "RATING"

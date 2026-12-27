@@ -71,6 +71,8 @@ class MusicListenDao(
         mediaLinkId: MediaLinkId,
         startedAt: Instant,
         listened: Duration,
+        device: String? = null,
+        client: String? = null,
     ): Int? =
         db.transactionCoroutine { configuration ->
             val tx = configuration.dsl()
@@ -81,12 +83,16 @@ class MusicListenDao(
                     MUSIC_LISTEN.METADATA_ID,
                     MUSIC_LISTEN.STARTED_AT,
                     MUSIC_LISTEN.LISTENED_MS,
+                    MUSIC_LISTEN.DEVICE,
+                    MUSIC_LISTEN.CLIENT,
                 ).select(
                     select(
                         `val`(userId, MUSIC_LISTEN.USER_ID),
                         METADATA.ID,
                         `val`(startedAt, MUSIC_LISTEN.STARTED_AT),
                         `val`(listened.inWholeMilliseconds, MUSIC_LISTEN.LISTENED_MS),
+                        `val`(device, MUSIC_LISTEN.DEVICE),
+                        `val`(client, MUSIC_LISTEN.CLIENT),
                     ).from(MEDIA_LINK)
                         .join(METADATA)
                         .on(METADATA.ID.eq(MEDIA_LINK.METADATA_ID))

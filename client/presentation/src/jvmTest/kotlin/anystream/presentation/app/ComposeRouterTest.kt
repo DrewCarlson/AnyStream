@@ -22,6 +22,7 @@ import anystream.models.CollectionId
 import anystream.models.LibraryId
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
+import anystream.models.PlaybackSessionId
 import anystream.models.TagId
 import anystream.models.UserId
 import anystream.models.UserListId
@@ -68,6 +69,7 @@ private val allRoutes: List<Routes> = listOf(
     Routes.Person(TagId("person")),
     Routes.PlaybackSettings,
     player,
+    Routes.PlayingDetails(PlaybackSessionId("session")),
     Routes.Playlist(UserListId("list")),
     Routes.Playlists,
     Routes.Podcast(MetadataId("podcast")),

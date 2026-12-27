@@ -536,7 +536,8 @@
       "DELETE /api/stream/stop/{id}": {
         "summary": "Stop playback",
         "query": {
-          "delete": "boolean: Also delete the transcoded files, true by default"
+          "delete": "boolean: Also delete the transcoded files, true by default",
+          "message": "string: Shown to the user, only from administrators"
         }
       },
       "GET /api/track-preferences": {
@@ -569,6 +570,109 @@
           "to": "string: The last day"
         },
         "response": "PersonalStats"
+      },
+      "GET /api/statistics/options": {
+        "summary": "What the statistics of the user can be filtered by",
+        "query": {
+          "zone": "string: The time zone in which days begin, such as Europe/Berlin"
+        },
+        "response": "StatsOptions"
+      },
+      "GET /api/statistics/overview": {
+        "summary": "Statistics of the user for any time",
+        "query": {
+          "zone": "string: The time zone in which days begin, such as Europe/Berlin",
+          "from": "string: The first day, such as 2026-01-01",
+          "to": "string: The last day",
+          "kind": "string: SHOWS, MOVIES, MUSIC, or AUDIOBOOKS",
+          "library": "string: Limit to a library",
+          "device": "string: The name of a device",
+          "genre": "string: The name of a genre",
+          "weekday": "integer: From 1 for Monday to 7, together with hour",
+          "hour": "integer: From 0 to 23",
+          "hours": "integer: The number of hours from there on",
+          "method": "string: DIRECT, STREAM, or TRANSCODE",
+          "reason": "string: Why it was transcoded: VIDEO, AUDIO, SUBTITLES, BANDWIDTH, QUALITY, FORMAT, or PLAYER",
+          "remote": "boolean: Whether it was played outside the home network",
+          "measure": "string: What lists are sorted by: TIME, PLAYS, or TITLES",
+          "unit": "string: The length of the parts: DAY, WEEK, MONTH, or QUARTER",
+          "compare": "boolean: Whether to add the time before"
+        },
+        "response": "StatsOverview"
+      },
+      "GET /api/statistics/titles": {
+        "summary": "The titles that the user played",
+        "query": {
+          "zone": "string: The time zone in which days begin, such as Europe/Berlin",
+          "from": "string: The first day, such as 2026-01-01",
+          "to": "string: The last day",
+          "kind": "string: SHOWS, MOVIES, MUSIC, or AUDIOBOOKS",
+          "library": "string: Limit to a library",
+          "device": "string: The name of a device",
+          "genre": "string: The name of a genre",
+          "weekday": "integer: From 1 for Monday to 7, together with hour",
+          "hour": "integer: From 0 to 23",
+          "hours": "integer: The number of hours from there on",
+          "method": "string: DIRECT, STREAM, or TRANSCODE",
+          "reason": "string: Why it was transcoded: VIDEO, AUDIO, SUBTITLES, BANDWIDTH, QUALITY, FORMAT, or PLAYER",
+          "remote": "boolean: Whether it was played outside the home network",
+          "measure": "string: What lists are sorted by: TIME, PLAYS, or TITLES",
+          "sort": "string: MOST, LATEST, AGAIN, or UNFINISHED",
+          "cursor": "string: The cursor from the last response, to load the next page"
+        },
+        "response": "StatsTitles"
+      },
+      "GET /api/statistics/titles/{metadataId}": {
+        "summary": "Statistics of the user about one title",
+        "query": {
+          "zone": "string: The time zone in which days begin, such as Europe/Berlin",
+          "from": "string: The first day, such as 2026-01-01",
+          "to": "string: The last day",
+          "kind": "string: SHOWS, MOVIES, MUSIC, or AUDIOBOOKS",
+          "library": "string: Limit to a library",
+          "device": "string: The name of a device",
+          "genre": "string: The name of a genre",
+          "weekday": "integer: From 1 for Monday to 7, together with hour",
+          "hour": "integer: From 0 to 23",
+          "hours": "integer: The number of hours from there on",
+          "method": "string: DIRECT, STREAM, or TRANSCODE",
+          "reason": "string: Why it was transcoded: VIDEO, AUDIO, SUBTITLES, BANDWIDTH, QUALITY, FORMAT, or PLAYER",
+          "remote": "boolean: Whether it was played outside the home network",
+          "unit": "string: The length of the parts: DAY, WEEK, MONTH, or QUARTER"
+        },
+        "response": "StatsTitle"
+      },
+      "GET /api/statistics/plays": {
+        "summary": "What the user played, latest first",
+        "query": {
+          "zone": "string: The time zone in which days begin, such as Europe/Berlin",
+          "from": "string: The first day, such as 2026-01-01",
+          "to": "string: The last day",
+          "kind": "string: SHOWS, MOVIES, MUSIC, or AUDIOBOOKS",
+          "library": "string: Limit to a library",
+          "device": "string: The name of a device",
+          "genre": "string: The name of a genre",
+          "weekday": "integer: From 1 for Monday to 7, together with hour",
+          "hour": "integer: From 0 to 23",
+          "hours": "integer: The number of hours from there on",
+          "method": "string: DIRECT, STREAM, or TRANSCODE",
+          "reason": "string: Why it was transcoded: VIDEO, AUDIO, SUBTITLES, BANDWIDTH, QUALITY, FORMAT, or PLAYER",
+          "remote": "boolean: Whether it was played outside the home network",
+          "title": "string: Limit to a title",
+          "cursor": "string: The cursor from the last response, to load the next page"
+        },
+        "response": "StatsPlays"
+      },
+      "GET /api/statistics/review": {
+        "summary": "The year of the user",
+        "query": {
+          "zone": "string: The time zone in which days begin, such as Europe/Berlin",
+          "year": "integer: The current one by default"
+        },
+        "response": "StatsReview"
+      },
+      "DELETE /api/statistics/plays/{id}": {
+        "summary": "Delete one entry from the statistics and the watch history"
       },
       "GET /api/cinema": {
         "summary": "Whether trailers are played before movies",
@@ -1264,6 +1368,174 @@
       "GET /api/admin/playback-sessions": {
         "summary": "What is now playing, and who is watching",
         "response": "PlaybackSessions"
+      },
+      "GET /api/admin/playback-sessions/{id}/graph": {
+        "summary": "The bandwidth and transcoding speed of a stream in the last ten minutes",
+        "response": "SessionGraph"
+      },
+      "POST /api/admin/playback-sessions/{id}/command": {
+        "summary": "Pause or resume a stream, or show a message on its device",
+        "body": "SessionCommand"
+      },
+      "GET /api/admin/statistics/options": {
+        "summary": "What the statistics of all users can be filtered by",
+        "query": {
+          "zone": "string: The time zone in which days begin, such as Europe/Berlin"
+        },
+        "response": "StatsOptions"
+      },
+      "GET /api/admin/statistics/overview": {
+        "summary": "Statistics of all users for any time",
+        "query": {
+          "zone": "string: The time zone in which days begin, such as Europe/Berlin",
+          "from": "string: The first day, such as 2026-01-01",
+          "to": "string: The last day",
+          "user": "string: Limit to a user",
+          "kind": "string: SHOWS or MOVIES",
+          "library": "string: Limit to a library",
+          "device": "string: The name of a device",
+          "genre": "string: The name of a genre",
+          "weekday": "integer: From 1 for Monday to 7, together with hour",
+          "hour": "integer: From 0 to 23",
+          "hours": "integer: The number of hours from there on",
+          "method": "string: DIRECT, STREAM, or TRANSCODE",
+          "reason": "string: Why it was transcoded: VIDEO, AUDIO, SUBTITLES, BANDWIDTH, QUALITY, FORMAT, or PLAYER",
+          "remote": "boolean: Whether it was played outside the home network",
+          "measure": "string: What lists are sorted by: TIME, PLAYS, or TITLES",
+          "unit": "string: The length of the parts: DAY, WEEK, MONTH, or QUARTER",
+          "compare": "boolean: Whether to add the time before"
+        },
+        "response": "StatsOverview"
+      },
+      "GET /api/admin/statistics/titles": {
+        "summary": "The titles that all users played",
+        "query": {
+          "zone": "string: The time zone in which days begin, such as Europe/Berlin",
+          "from": "string: The first day, such as 2026-01-01",
+          "to": "string: The last day",
+          "user": "string: Limit to a user",
+          "kind": "string: SHOWS or MOVIES",
+          "library": "string: Limit to a library",
+          "device": "string: The name of a device",
+          "genre": "string: The name of a genre",
+          "weekday": "integer: From 1 for Monday to 7, together with hour",
+          "hour": "integer: From 0 to 23",
+          "hours": "integer: The number of hours from there on",
+          "method": "string: DIRECT, STREAM, or TRANSCODE",
+          "reason": "string: Why it was transcoded: VIDEO, AUDIO, SUBTITLES, BANDWIDTH, QUALITY, FORMAT, or PLAYER",
+          "remote": "boolean: Whether it was played outside the home network",
+          "measure": "string: What lists are sorted by: TIME, PLAYS, or TITLES",
+          "sort": "string: MOST, LATEST, AGAIN, or UNFINISHED",
+          "cursor": "string: The cursor from the last response, to load the next page"
+        },
+        "response": "StatsTitles"
+      },
+      "GET /api/admin/statistics/titles/{metadataId}": {
+        "summary": "Statistics of all users about one title",
+        "query": {
+          "zone": "string: The time zone in which days begin, such as Europe/Berlin",
+          "from": "string: The first day, such as 2026-01-01",
+          "to": "string: The last day",
+          "user": "string: Limit to a user",
+          "kind": "string: SHOWS or MOVIES",
+          "library": "string: Limit to a library",
+          "device": "string: The name of a device",
+          "genre": "string: The name of a genre",
+          "weekday": "integer: From 1 for Monday to 7, together with hour",
+          "hour": "integer: From 0 to 23",
+          "hours": "integer: The number of hours from there on",
+          "method": "string: DIRECT, STREAM, or TRANSCODE",
+          "reason": "string: Why it was transcoded: VIDEO, AUDIO, SUBTITLES, BANDWIDTH, QUALITY, FORMAT, or PLAYER",
+          "remote": "boolean: Whether it was played outside the home network",
+          "unit": "string: The length of the parts: DAY, WEEK, MONTH, or QUARTER"
+        },
+        "response": "StatsTitle"
+      },
+      "GET /api/admin/statistics/plays": {
+        "summary": "What all users played, latest first",
+        "query": {
+          "zone": "string: The time zone in which days begin, such as Europe/Berlin",
+          "from": "string: The first day, such as 2026-01-01",
+          "to": "string: The last day",
+          "user": "string: Limit to a user",
+          "kind": "string: SHOWS or MOVIES",
+          "library": "string: Limit to a library",
+          "device": "string: The name of a device",
+          "genre": "string: The name of a genre",
+          "weekday": "integer: From 1 for Monday to 7, together with hour",
+          "hour": "integer: From 0 to 23",
+          "hours": "integer: The number of hours from there on",
+          "method": "string: DIRECT, STREAM, or TRANSCODE",
+          "reason": "string: Why it was transcoded: VIDEO, AUDIO, SUBTITLES, BANDWIDTH, QUALITY, FORMAT, or PLAYER",
+          "remote": "boolean: Whether it was played outside the home network",
+          "title": "string: Limit to a title",
+          "cursor": "string: The cursor from the last response, to load the next page"
+        },
+        "response": "StatsPlays"
+      },
+      "GET /api/admin/statistics/people": {
+        "summary": "How much each user watches",
+        "query": {
+          "zone": "string: The time zone in which days begin, such as Europe/Berlin",
+          "from": "string: The first day, such as 2026-01-01",
+          "to": "string: The last day",
+          "user": "string: Limit to a user",
+          "kind": "string: SHOWS or MOVIES",
+          "library": "string: Limit to a library",
+          "device": "string: The name of a device",
+          "genre": "string: The name of a genre",
+          "weekday": "integer: From 1 for Monday to 7, together with hour",
+          "hour": "integer: From 0 to 23",
+          "hours": "integer: The number of hours from there on",
+          "method": "string: DIRECT, STREAM, or TRANSCODE",
+          "reason": "string: Why it was transcoded: VIDEO, AUDIO, SUBTITLES, BANDWIDTH, QUALITY, FORMAT, or PLAYER",
+          "remote": "boolean: Whether it was played outside the home network",
+          "measure": "string: What lists are sorted by: TIME, PLAYS, or TITLES"
+        },
+        "response": "StatsPeople"
+      },
+      "GET /api/admin/statistics/playback": {
+        "summary": "How titles were played, and the most streams at the same time",
+        "query": {
+          "zone": "string: The time zone in which days begin, such as Europe/Berlin",
+          "from": "string: The first day, such as 2026-01-01",
+          "to": "string: The last day",
+          "user": "string: Limit to a user",
+          "kind": "string: SHOWS or MOVIES",
+          "library": "string: Limit to a library",
+          "device": "string: The name of a device",
+          "genre": "string: The name of a genre",
+          "weekday": "integer: From 1 for Monday to 7, together with hour",
+          "hour": "integer: From 0 to 23",
+          "hours": "integer: The number of hours from there on",
+          "method": "string: DIRECT, STREAM, or TRANSCODE",
+          "reason": "string: Why it was transcoded: VIDEO, AUDIO, SUBTITLES, BANDWIDTH, QUALITY, FORMAT, or PLAYER",
+          "remote": "boolean: Whether it was played outside the home network",
+          "measure": "string: What lists are sorted by: TIME, PLAYS, or TITLES",
+          "unit": "string: The length of the parts: DAY, WEEK, MONTH, or QUARTER"
+        },
+        "response": "StatsPlayback"
+      },
+      "GET /api/admin/statistics/libraries": {
+        "summary": "How much each library is used, and what was never watched",
+        "query": {
+          "zone": "string: The time zone in which days begin, such as Europe/Berlin",
+          "from": "string: The first day, such as 2026-01-01",
+          "to": "string: The last day",
+          "user": "string: Limit to a user",
+          "kind": "string: SHOWS or MOVIES",
+          "library": "string: Limit to a library",
+          "device": "string: The name of a device",
+          "genre": "string: The name of a genre",
+          "weekday": "integer: From 1 for Monday to 7, together with hour",
+          "hour": "integer: From 0 to 23",
+          "hours": "integer: The number of hours from there on",
+          "method": "string: DIRECT, STREAM, or TRANSCODE",
+          "reason": "string: Why it was transcoded: VIDEO, AUDIO, SUBTITLES, BANDWIDTH, QUALITY, FORMAT, or PLAYER",
+          "remote": "boolean: Whether it was played outside the home network",
+          "cursor": "string: The cursor from the last response, to load more titles that were never watched"
+        },
+        "response": "StatsLibraries"
       },
       "GET /api/admin/playback-stats": {
         "summary": "Playback statistics of all users",

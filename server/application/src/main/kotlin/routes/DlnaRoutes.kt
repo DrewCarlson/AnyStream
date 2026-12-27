@@ -304,7 +304,7 @@ class DlnaRoutes(
                     } else {
                         // With a limited bandwidth it can be a version that was prepared.
                         val isFile = original.path.toString() == file.filePath
-                        respondOriginal(original, if (isFile) contentType else original.contentType, session.job)
+                        respondOriginal(original, if (isFile) contentType else original.contentType, session)
                     }
                 }
             }

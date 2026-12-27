@@ -129,11 +129,12 @@ class ServerScreenPresenterTest :
             ServerPage.allowed(setOf(Permission.Global)) shouldContainExactly ServerPage.entries
         }
 
-        test("the overview shows what is played and stops it") {
+        test("the overview shows what is played and leads to more about it") {
             val server = FakeServer()
             val presenter = server.presenter(Permission.Global)
             server.bodies["/api/problems/count"] = { json.encodeToString(ProblemReportsCount(2)) }
-            present(presenter, ServerScreenProps()) { models ->
+            val opened = mutableListOf<PlaybackSessionId>()
+            present(presenter, ServerScreenProps(onPlayingClicked = { opened += it })) { models ->
                 val failed = models.awaitModel<ServerScreenModel.Overview> { it.playing?.hasFailed == true && it.openProblemCount == 2 }
                 server.bodies[SESSIONS] = { sessions(video, music) }
                 failed.playing.shouldNotBeNull().onRetry()
@@ -149,16 +150,9 @@ class ServerScreenPresenterTest :
                 track.title shouldBe "Music or audiobook"
                 track.isConverted shouldBe false
 
-                loaded.playing.onStop(episode)
-                val refused = models.awaitModel<ServerScreenModel.Overview> { it.feedback.message != null }
-                refused.feedback.message shouldBe "Couldn't stop playback. Try again."
-                refused.feedback.onShown()
-                server.bodies["/api/stream/stop/video"] = { "" }
-                server.bodies[SESSIONS] = { sessions(music) }
-                refused.playing.shouldNotBeNull().onStop(episode)
-                models.awaitModel<ServerScreenModel.Overview> { it.playing?.sessions?.size == 1 }.feedback.message shouldBe null
+                loaded.playing.onOpen(episode.id)
             }
-            server.requests.count { it.method == HttpMethod.Delete } shouldBe 2
+            opened shouldBe listOf(video.id)
         }
 
         test("who only manages the libraries doesn't ask for what is played or scanned, and sees them without a status") {

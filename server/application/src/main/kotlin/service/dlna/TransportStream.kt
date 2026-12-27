@@ -71,7 +71,7 @@ internal suspend fun ByteWriteChannel.writeSegments(
     for (index in plan.segmentAt(startAt)..plan.lastSegment) {
         val name = "$mediaLinkId-$index.${plan.segmentExtension}"
         val segment = streamService.getFilePathForSegment(mediaLinkId, session.token, name) ?: return
-        writeSegment(segment, buffer, numbers)
+        writeSegment(segment, buffer, numbers, session.activity::addSent)
     }
 }
 
@@ -79,6 +79,7 @@ private suspend fun ByteWriteChannel.writeSegment(
     segment: Path,
     buffer: ByteArray,
     numbers: PacketNumbers,
+    onSent: (bytes: Long) -> Unit,
 ) {
     withContext(Dispatchers.IO) { segment.inputStream() }.use { input ->
         while (true) {
@@ -87,6 +88,7 @@ private suspend fun ByteWriteChannel.writeSegment(
             numbers.renumber(buffer, length)
             writeFully(buffer, 0, length)
             flush()
+            onSent(length.toLong())
         }
     }
 }

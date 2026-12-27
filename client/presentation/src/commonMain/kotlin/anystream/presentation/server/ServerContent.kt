@@ -106,11 +106,13 @@ internal class ServerActions(
     var isRunning by mutableStateOf(false)
         private set
     private var message: String? by mutableStateOf(null)
+    private var hasFailed by mutableStateOf(false)
 
     val feedback: ServerFeedback
-        get() = ServerFeedback(message, onShown = { message = null })
+        get() = ServerFeedback(message, onShown = { message = null }, isError = hasFailed)
 
     fun tell(text: String) {
+        hasFailed = false
         message = text
     }
 
@@ -123,10 +125,13 @@ internal class ServerActions(
         isRunning = true
         scope.launch {
             try {
-                message = withContext(NonCancellable) { action() }
+                val result = withContext(NonCancellable) { action() }
+                hasFailed = false
+                message = result
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Throwable) {
+                hasFailed = true
                 message = failure
             } finally {
                 isRunning = false

@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Flag
 import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.MonitorHeart
@@ -44,6 +45,7 @@ import anystream.models.api.HardwareDeviceStatus
 import anystream.models.api.HardwareFailure
 import anystream.models.api.ServerTask
 import anystream.presentation.newepisodes.toBadge
+import anystream.presentation.server.PlayingText
 import anystream.presentation.server.ServerFeedback
 import anystream.presentation.server.ServerScreenModel
 import anystream.presentation.server.status
@@ -130,6 +132,7 @@ private val ServerPage.icon: ImageVector
         ServerPage.LIBRARIES -> Icons.Rounded.VideoLibrary
         ServerPage.STORAGE -> Icons.Rounded.Storage
         ServerPage.PROBLEMS -> Icons.Rounded.Flag
+        ServerPage.STATISTICS -> Icons.Rounded.BarChart
         ServerPage.TASKS -> Icons.Rounded.Schedule
         ServerPage.USERS -> Icons.Rounded.Person
         ServerPage.SETTINGS -> Icons.Rounded.Settings
@@ -137,18 +140,17 @@ private val ServerPage.icon: ImageVector
 
 @Composable
 private fun OverviewRows(model: ServerScreenModel.Overview) {
-    model.playing?.let { playing ->
-        SettingsGroup("Now playing") { NowPlayingCards(playing, emptyMessage = "Nothing is playing") }
-    }
+    val hasCards = !model.playing?.sessions.isNullOrEmpty()
+    model.playing?.let { NowPlayingCards(it, PlayingText.TITLE, PlayingText.NOTHING, isFirst = hasCards) }
+    model.activity?.let { ActivityCard(it, onClick = { model.onPageClicked(ServerPage.ACTIVITY) }, isFirst = !hasCards) }
     SettingsGroup("Manage") {
         model.pages.forEachIndexed { index, page ->
             NavigationRow(
                 label = page.title,
                 onClick = { model.onPageClicked(page) },
                 icon = page.icon,
-                value = if (page == ServerPage.ACTIVITY) model.activity else null,
                 badge = if (page == ServerPage.PROBLEMS) model.openProblemCount.toBadge() else null,
-                isFirst = index == 0,
+                isFirst = index == 0 && !hasCards && model.activity == null,
             )
         }
     }
@@ -156,7 +158,7 @@ private fun OverviewRows(model: ServerScreenModel.Overview) {
 
 @Composable
 private fun ConversionRows(model: ServerScreenModel.Conversion) {
-    SettingsGroup("Now transcoding") { NowPlayingCards(model.playing, emptyMessage = "Nothing is transcoding") }
+    NowPlayingCards(model.playing, "Now transcoding", emptyMessage = "Nothing is transcoding")
     val hardware = model.hardware
     SettingsGroup("Hardware acceleration") {
         when {

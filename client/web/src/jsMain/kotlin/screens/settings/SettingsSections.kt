@@ -129,7 +129,7 @@ val SETTINGS_GROUPS = listOf(
                 key = "statistics",
                 label = "Statistics",
                 icon = "bi-bar-chart",
-                permissions = SERVER,
+                permissions = setOf(Permission.Global),
                 topics = listOf("Watch history of all users", "Most watched"),
             ),
             SettingsSectionDef(

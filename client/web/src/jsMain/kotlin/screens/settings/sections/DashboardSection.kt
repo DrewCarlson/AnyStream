@@ -21,6 +21,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import anystream.LocalAnyStreamClient
+import anystream.components.activity.ActivityCard
 import anystream.models.api.NetworkLinkType
 import anystream.models.api.NetworkStats
 import anystream.models.api.ServerStats
@@ -47,7 +48,8 @@ fun DashboardSection() {
         subtitle = listOfNotNull(host, stats?.let { formatUptime(it.processUptime) }).joinToString(" · "),
     ) {
         HealthOverview(hasDetails = false)
-        SettingsGroup("Now playing") { NowPlaying() }
+        NowPlaying()
+        ActivityCard()
         SettingsGroup("System") {
             if (stats == null && first.hasFailed) {
                 LoadingState(first, "Couldn't load the server status.")

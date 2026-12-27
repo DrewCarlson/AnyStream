@@ -104,6 +104,7 @@ import anystream.presentation.profile.ProfilesScreenPresenter
 import anystream.presentation.search.SearchScreenModel
 import anystream.presentation.search.SearchScreenModel.State
 import anystream.presentation.search.SearchScreenPresenter
+import anystream.presentation.server.PlayingDetailsPresenter
 import anystream.presentation.server.ServerScreenModel
 import anystream.presentation.server.ServerScreenPresenter
 import anystream.presentation.settings.HomeSettingsScreenModel
@@ -111,8 +112,8 @@ import anystream.presentation.settings.HomeSettingsScreenPresenter
 import anystream.presentation.settings.PlaybackSettingsScreenModel
 import anystream.presentation.settings.PlaybackSettingsScreenPresenter
 import anystream.presentation.settings.SubtitleSettingsScreenModel
-import anystream.presentation.stats.StatsScreenModel
-import anystream.presentation.stats.StatsScreenPresenter
+import anystream.presentation.statistics.StatsPageModel
+import anystream.presentation.statistics.StatsPresenter
 import anystream.presentation.welcome.WelcomeScreenPresenter
 import anystream.routing.DeepLinks
 import anystream.routing.Routes
@@ -260,7 +261,7 @@ class AppUiPresenterTest :
                 val history = models.awaitModel<AppUiModel> { it.screen is HistoryScreenModel }
                 history.selectedTab shouldBe Routes.Profile
                 (history.screen as HistoryScreenModel).onStatsClicked()
-                val stats = models.awaitModel<AppUiModel> { it.screen is StatsScreenModel }
+                val stats = models.awaitModel<AppUiModel> { it.screen is StatsPageModel }
                 stats.selectedTab shouldBe Routes.Profile
                 stats.goBack()
                 models.awaitModel<AppUiModel> { it.screen is HistoryScreenModel }.goBack()
@@ -646,6 +647,7 @@ internal fun appUiPresenter(
         pairingScannerScreenPresenter = PairingScannerScreenPresenter(client, FakeNearbyPairing()),
         personScreenPresenter = PersonScreenPresenter(client),
         playbackSettingsScreenPresenter = PlaybackSettingsScreenPresenter(client),
+        playingDetailsPresenter = PlayingDetailsPresenter(client),
         playlistScreenPresenter = PlaylistScreenPresenter(client),
         playlistsScreenPresenter = PlaylistsScreenPresenter(client),
         podcastScreenPresenter = PodcastScreenPresenter(client),
@@ -655,7 +657,7 @@ internal fun appUiPresenter(
         profilesScreenPresenter = ProfilesScreenPresenter(client),
         searchScreenPresenter = SearchScreenPresenter(client),
         serverScreenPresenter = ServerScreenPresenter(client),
-        statsScreenPresenter = StatsScreenPresenter(client),
+        statsPresenter = StatsPresenter(client),
         watchlistScreenPresenter = WatchlistScreenPresenter(client),
         welcomeScreenPresenter = WelcomeScreenPresenter(),
         signOut = signOut,

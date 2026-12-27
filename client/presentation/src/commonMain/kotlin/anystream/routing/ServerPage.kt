@@ -30,6 +30,7 @@ enum class ServerPage(
     LIBRARIES("Libraries", Permission.ManageCollection),
     STORAGE("Storage", Permission.ManageCollection),
     PROBLEMS("Problem reports", Permission.ManageCollection),
+    STATISTICS("Statistics", Permission.Global),
     TASKS("Scheduled tasks", Permission.ConfigureSystem),
     USERS("Users", Permission.Global),
     SETTINGS("Settings", Permission.ConfigureSystem),

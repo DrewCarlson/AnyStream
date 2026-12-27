@@ -66,13 +66,12 @@ import anystream.models.api.MusicPlaylistResponse
 import anystream.models.api.MusicTrack
 import anystream.models.api.NewEpisode
 import anystream.models.api.OpenBookResponse
-import anystream.models.api.PersonalStats
 import anystream.models.api.Playlist
 import anystream.models.api.ProblemReport
 import anystream.models.api.ReadingProgress
 import anystream.models.api.SearchResponse
+import anystream.models.api.SessionGraph
 import anystream.models.api.SettingView
-import anystream.models.api.TitleStats
 import anystream.models.api.UpcomingEpisode
 import anystream.models.api.UserDevice
 import anystream.presentation.account.AccountScreenModel
@@ -106,8 +105,12 @@ import anystream.presentation.problem.ProblemReportsScreenModel
 import anystream.presentation.profile.ProfileScreenModel
 import anystream.presentation.search.BrowsedLibrary
 import anystream.presentation.search.SearchScreenModel
+import anystream.presentation.server.ActivityCardModel
 import anystream.presentation.server.AttentionAction
 import anystream.presentation.server.AttentionGroup
+import anystream.presentation.server.PlayingDetail
+import anystream.presentation.server.PlayingDetailsModel
+import anystream.presentation.server.PlayingGraph
 import anystream.presentation.server.PlayingModel
 import anystream.presentation.server.PlayingSession
 import anystream.presentation.server.RecentActivity
@@ -115,7 +118,6 @@ import anystream.presentation.server.ServerInvite
 import anystream.presentation.server.ServerLibrary
 import anystream.presentation.server.ServerScreenModel
 import anystream.presentation.settings.HomeSettingsScreenModel
-import anystream.presentation.stats.StatsScreenModel
 import anystream.presentation.welcome.WelcomeScreenModel
 import anystream.routing.ServerPage
 import anystream.ui.audiobook.AudiobookLibraryScreen
@@ -148,8 +150,8 @@ import anystream.ui.profile.HistoryScreen
 import anystream.ui.profile.NewEpisodesScreen
 import anystream.ui.profile.ProblemReportsScreen
 import anystream.ui.profile.ProfileScreen
-import anystream.ui.profile.StatsScreen
 import anystream.ui.search.SearchScreen
+import anystream.ui.server.PlayingDetailsScreen
 import anystream.ui.server.ServerScreen
 import anystream.ui.settings.HomeSettingsScreen
 import io.kotest.core.spec.style.FunSpec
@@ -159,6 +161,7 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.datetime.LocalDate
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
 private val epoch = Instant.fromEpochSeconds(0)
@@ -247,10 +250,6 @@ private val screens = mapOf<String, @Composable () -> Unit>(
         val entry = HistoryEntry(id = 1, title = "Movie", metadataId = MetadataId("1"), startedAt = epoch, watched = 5.minutes)
         HistoryScreen(HistoryScreenModel(listOf(entry)), {}, {})
     },
-    "statistics" to {
-        val movies = listOf(TitleStats("Movie", MetadataId("1"), 5.minutes))
-        StatsScreen(StatsScreenModel(stats = PersonalStats(watched = 5.minutes, topMovies = movies)), {}, {})
-    },
     "new episodes" to {
         val episode = NewEpisode(MetadataId("1"), "Pilot", MetadataId("show"), "Show", 1, 1, epoch, isNew = true)
         val upcoming = UpcomingEpisode(MetadataId("2"), "Next", MetadataId("show"), "Show", 1, 2, LocalDate(2026, 1, 1))
@@ -268,9 +267,33 @@ private val screens = mapOf<String, @Composable () -> Unit>(
             subtitle = null,
             method = "Direct play",
             isConverted = false,
-            progress = .5f,
+            runtime = 90.minutes,
         )
-        ServerScreen(ServerScreenModel.Overview(PlayingModel(listOf(session)), ServerPage.entries, openProblemCount = 2), {}, {})
+        val activity = ActivityCardModel(ActivitySnapshot(revision = 1, attentionCount = 2), attentionReason = "Not matched")
+        ServerScreen(ServerScreenModel.Overview(PlayingModel(listOf(session)), ServerPage.entries, activity, openProblemCount = 2), {}, {})
+    },
+    "playing details" to {
+        val session = PlayingSession(
+            id = PlaybackSessionId("a"),
+            user = null,
+            title = "Movie",
+            method = "Transcoding",
+            isConverted = true,
+            reasonTitle = "Bandwidth limit",
+            reason = "It's over the bandwidth limit.",
+            details = listOf(PlayingDetail("Format", "MKV", "HLS")),
+            canControl = true,
+        )
+        val graph = SessionGraph(5.seconds, listOf(8_000_000, 6_000_000), listOf(2f, .8f))
+        PlayingDetailsScreen(
+            PlayingDetailsModel(
+                session = session,
+                others = listOf(session.copy(id = PlaybackSessionId("b"))),
+                bandwidth = PlayingGraph.ofBandwidth(graph),
+                speed = PlayingGraph.ofSpeed(graph),
+                onChangeLimit = {},
+            ),
+        )
     },
     "server activity" to {
         val task = ActivityTask("previews", ActivityKind.PREVIEWS, ActivityState.RUNNING, done = 1, total = 5, startedAt = epoch)
@@ -387,22 +410,26 @@ class AccessibilityTest :
         screens.forEach { (name, content) ->
             listOf(390 to 844, 1194 to 834).forEach { (width, height) ->
                 test("$name has a heading, and names and large enough touch areas for its controls in $width x $height") {
-                    val fixture =
-                        ScreenFixture(width, height, isTelevision = false, hasTabs = width >= 600, screens = mapOf(name to content))
-                    fixture.use { screen ->
-                        screen.nodes.any { SemanticsProperties.Heading in it.config }.shouldBeTrue()
-                        val controls = screen.nodes.filter { SemanticsActions.OnClick in it.config && it.isFullyVisible }
-                        controls.isNotEmpty().shouldBeTrue()
-                        controls.filter { it.label.isBlank() }.map { it.boundsInRoot }.shouldBeEmpty()
-                        controls
-                            .filter { it.touchBoundsInRoot.run { this.width < 48 || this.height < 48 } }
-                            .map { it.label to it.touchBoundsInRoot }
-                            .shouldBeEmpty()
-                    }
+                    checkAccessibility(width, height, content)
                 }
             }
         }
     })
+
+internal fun checkAccessibility(
+    width: Int,
+    height: Int,
+    content: @Composable () -> Unit,
+) = ScreenFixture(width, height, isTelevision = false, hasTabs = width >= 600, screens = mapOf("screen" to content)).use { screen ->
+    screen.nodes.any { SemanticsProperties.Heading in it.config }.shouldBeTrue()
+    val controls = screen.nodes.filter { SemanticsActions.OnClick in it.config && it.isFullyVisible }
+    controls.isNotEmpty().shouldBeTrue()
+    controls.filter { it.label.isBlank() }.map { it.boundsInRoot }.shouldBeEmpty()
+    controls
+        .filter { it.touchBoundsInRoot.run { this.width < 48 || this.height < 48 } }
+        .map { it.label to it.touchBoundsInRoot }
+        .shouldBeEmpty()
+}
 
 private val SemanticsNode.isFullyVisible: Boolean
     get() = !boundsInRoot.isEmpty && boundsInRoot.run { width.toInt() >= size.width && height.toInt() >= size.height }

@@ -20,6 +20,7 @@ package anystream.presentation.server
 import anystream.models.ContentAccess
 import anystream.models.Library
 import anystream.models.LibraryId
+import anystream.models.MetadataId
 import anystream.models.PlaybackSessionId
 import anystream.models.UserId
 import anystream.models.UserPublic
@@ -32,6 +33,8 @@ import anystream.models.api.ServerTask
 import anystream.models.api.SettingView
 import anystream.presentation.core.ScreenModel
 import anystream.routing.ServerPage
+import kotlin.time.Duration
+import kotlin.time.Instant
 
 /** What administrators do with the server. Everything that is null isn't loaded yet. */
 sealed interface ServerScreenModel : ScreenModel {
@@ -41,8 +44,8 @@ sealed interface ServerScreenModel : ScreenModel {
         /** Null without the permission to see it. */
         val playing: PlayingModel?,
         val pages: List<ServerPage>,
-        /** What the server does, null when that is nothing or not known. */
-        val activity: String? = null,
+        /** What the server does, null when that isn't known. */
+        val activity: ActivityCardModel? = null,
         val openProblemCount: Int = 0,
         override val feedback: ServerFeedback = ServerFeedback(),
         val onPageClicked: (ServerPage) -> Unit = {},
@@ -215,12 +218,14 @@ data class SettingEdit(
 data class ServerFeedback(
     val message: String? = null,
     val onShown: () -> Unit = {},
+    val isError: Boolean = false,
 )
 
 data class PlayingModel(
+    /** All streams, see [toCards]. */
     val sessions: List<PlayingSession>? = null,
     val hasFailed: Boolean = false,
-    val onStop: (PlayingSession) -> Unit = {},
+    val onOpen: (PlaybackSessionId) -> Unit = {},
     val onRetry: () -> Unit = {},
 )
 
@@ -228,35 +233,56 @@ data class PlayingSession(
     val id: PlaybackSessionId,
     val user: UserPublic?,
     val title: String,
-    /** The episode or artist. */
-    val subtitle: String?,
-    /** How it reaches the player. */
-    val method: String?,
-    val isConverted: Boolean,
-    /** Null when the length isn't known, like [timeLeft]. */
-    val progress: Float? = null,
-    /** Its name and the app. */
-    val device: String? = null,
-    /** Like "12:34 of 45:00". */
-    val time: String? = null,
-    val timeLeft: String? = null,
-    /** False when the player doesn't tell. */
-    val isPaused: Boolean = false,
-    val details: List<PlayingDetail> = emptyList(),
-    /** Why the original file isn't played. */
+    /** The episode, year or artist. */
+    val subtitle: String? = null,
+    /** With the number of the episode in words. */
+    val spokenTitle: String = title,
+    val metadataId: MetadataId? = null,
+    /** How it reaches the player, like "Transcoding". */
+    val method: String? = null,
+    val isConverted: Boolean = false,
+    /** What stands next to the [method]: why it is transcoded, or otherwise the picture or sound. */
+    val quality: String? = null,
+    /** Why the original file isn't played, in a few words and in whole sentences. */
+    val reasonTitle: String? = null,
     val reason: String? = null,
-    /** What is on the screen, which only changes every few seconds. */
-    val frameUrl: String? = null,
-    /** To show without [frameUrl], the best comes first. */
+    /** Whether the original needs more than the bandwidth limit. */
+    val isOverLimit: Boolean = false,
+    /** What the player told last, see [rememberPosition]. */
+    val position: Duration = Duration.ZERO,
+    /** Null when the length isn't known. */
+    val runtime: Duration? = null,
+    /** False when the player doesn't tell, like [isBuffering]. */
+    val isPaused: Boolean = false,
+    val isBuffering: Boolean = false,
+    val device: String? = null,
+    val app: String? = null,
+    /** Null when it isn't known. */
+    val isRemote: Boolean? = null,
+    val startedAt: Instant? = null,
+    /** In bits per second. */
+    val bandwidth: Long? = null,
+    /** Like "Hardware (NVENC)", null when the video isn't transcoded. */
+    val transcoder: String? = null,
+    /** What the hardware does. */
+    val transcoderSteps: String? = null,
+    val details: List<PlayingDetail> = emptyList(),
+    /** Everyone who watches together, with [user] first. Empty when it is only one. */
+    val group: List<UserPublic> = emptyList(),
+    /** Whether it can be paused and gets messages. */
+    val canControl: Boolean = false,
+    val replaces: PlaybackSessionId? = null,
+    /** The best comes first. */
     val artworkUrls: List<String> = emptyList(),
     /** Whether the artwork is square. */
     val isCover: Boolean = false,
 )
 
-/** What the file contains and what it is transcoded to. */
+/** What the file contains and what is sent. Null is unknown or missing. */
 data class PlayingDetail(
     val label: String,
-    val text: String,
+    val original: String?,
+    val sent: String?,
 )
 
 data class ServerLibrary(

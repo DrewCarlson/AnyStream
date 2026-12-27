@@ -17,7 +17,11 @@
  */
 package anystream.db
 
+import anystream.db.statistics.isSamePlay
 import anystream.db.tables.records.PlaybackHistoryRecord
+import anystream.db.tables.references.AUDIOBOOK_LISTEN
+import anystream.db.tables.references.DIRECTORY
+import anystream.db.tables.references.IMPORTED_STATE
 import anystream.db.tables.references.MEDIA_LINK
 import anystream.db.tables.references.MEDIA_LINK_EPISODE
 import anystream.db.tables.references.METADATA
@@ -29,6 +33,8 @@ import anystream.di.ServerScope
 import anystream.models.ContentAccess
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
+import anystream.models.PlaybackMethod
+import anystream.models.PlaybackReason
 import anystream.models.PlaybackState
 import anystream.models.UserId
 import anystream.models.UserPublic
@@ -57,6 +63,7 @@ import org.jooq.impl.DSL.sum
 import org.jooq.impl.DSL.`val`
 import org.jooq.kotlin.coroutines.transactionCoroutine
 import java.math.BigDecimal
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Instant
@@ -79,6 +86,18 @@ data class HistoryCursor(
     }
 }
 
+/** How something was played, null is unknown. */
+data class PlaybackDetails(
+    val device: String? = null,
+    /** Like Android TV or Web. */
+    val client: String? = null,
+    val isRemote: Boolean? = null,
+    val method: PlaybackMethod? = null,
+    val reasons: Set<PlaybackReason> = emptySet(),
+    /** Of the picture that is sent. */
+    val height: Int? = null,
+)
+
 /** What users played, also after its title or file is gone. */
 @SingleIn(ServerScope::class)
 @Inject
@@ -91,17 +110,28 @@ class PlaybackHistoryDao(
         startedAt: Instant,
         watched: Duration,
         isComplete: Boolean = state.isComplete,
-    ): Int? = db.insertEntry(state, startedAt, watched, isComplete)
+        endedAt: Instant? = null,
+        details: PlaybackDetails = PlaybackDetails(),
+    ): Int? = db.insertEntry(state, startedAt, watched, isComplete, endedAt, details)
 
     private suspend fun DSLContext.insertEntry(
         state: PlaybackState,
         startedAt: Instant,
         watched: Duration,
         isComplete: Boolean,
+        endedAt: Instant?,
+        details: PlaybackDetails,
     ): Int? {
         // The file can be matched to another title while it is played.
         val currentId = field(select(MEDIA_LINK.METADATA_ID).from(MEDIA_LINK).where(MEDIA_LINK.ID.eq(state.mediaLinkId)))
         val title = Title(state.mediaLinkId)
+        val libraryId = field(
+            select(DIRECTORY.LIBRARY_ID)
+                .from(MEDIA_LINK)
+                .join(DIRECTORY)
+                .on(DIRECTORY.ID.eq(MEDIA_LINK.DIRECTORY_ID))
+                .where(MEDIA_LINK.ID.eq(state.mediaLinkId)),
+        )
         return this
             .insertInto(
                 PLAYBACK_HISTORY,
@@ -117,6 +147,14 @@ class PlaybackHistoryDao(
                 PLAYBACK_HISTORY.SEASON,
                 PLAYBACK_HISTORY.EPISODE,
                 PLAYBACK_HISTORY.LAST_EPISODE,
+                PLAYBACK_HISTORY.LIBRARY_ID,
+                PLAYBACK_HISTORY.ENDED_AT,
+                PLAYBACK_HISTORY.DEVICE,
+                PLAYBACK_HISTORY.CLIENT,
+                PLAYBACK_HISTORY.IS_REMOTE,
+                PLAYBACK_HISTORY.METHOD,
+                PLAYBACK_HISTORY.REASONS,
+                PLAYBACK_HISTORY.HEIGHT,
             ).select(
                 select(
                     `val`(state.userId, PLAYBACK_HISTORY.USER_ID),
@@ -131,6 +169,14 @@ class PlaybackHistoryDao(
                     METADATA.PARENT_INDEX,
                     METADATA.INDEX,
                     title.lastEpisode,
+                    libraryId,
+                    `val`(endedAt, PLAYBACK_HISTORY.ENDED_AT),
+                    `val`(details.device, PLAYBACK_HISTORY.DEVICE),
+                    `val`(details.client, PLAYBACK_HISTORY.CLIENT),
+                    `val`(details.isRemote, PLAYBACK_HISTORY.IS_REMOTE),
+                    `val`(details.method, PLAYBACK_HISTORY.METHOD),
+                    `val`(details.reasonNames, PLAYBACK_HISTORY.REASONS),
+                    `val`(details.height, PLAYBACK_HISTORY.HEIGHT),
                 ).from(METADATA)
                     .where(METADATA.ID.eq(coalesce(currentId, `val`(state.metadataId, METADATA.ID)))),
             ).returningResult(PLAYBACK_HISTORY.ID)
@@ -145,17 +191,28 @@ class PlaybackHistoryDao(
         id: Int,
         watched: Duration,
         isComplete: Boolean,
-    ): Boolean = db.updateEntry(id, watched, isComplete)
+        endedAt: Instant? = null,
+        details: PlaybackDetails = PlaybackDetails(),
+    ): Boolean = db.updateEntry(id, watched, isComplete, endedAt, details)
 
     private suspend fun DSLContext.updateEntry(
         id: Int,
         watched: Duration,
         isComplete: Boolean,
+        endedAt: Instant?,
+        details: PlaybackDetails,
     ): Boolean {
         return this
             .update(PLAYBACK_HISTORY)
             .set(PLAYBACK_HISTORY.WATCHED_MS, watched.inWholeMilliseconds)
             .set(PLAYBACK_HISTORY.IS_COMPLETE, isComplete)
+            .set(PLAYBACK_HISTORY.ENDED_AT, endedAt)
+            .set(PLAYBACK_HISTORY.DEVICE, details.device)
+            .set(PLAYBACK_HISTORY.CLIENT, details.client)
+            .set(PLAYBACK_HISTORY.IS_REMOTE, details.isRemote)
+            .set(PLAYBACK_HISTORY.METHOD, details.method)
+            .set(PLAYBACK_HISTORY.REASONS, details.reasonNames)
+            .set(PLAYBACK_HISTORY.HEIGHT, details.height)
             .where(PLAYBACK_HISTORY.ID.eq(id))
             .awaitFirstOrNull() == 1
     }
@@ -185,6 +242,7 @@ class PlaybackHistoryDao(
         watched: Duration?,
         sentStartedAt: Instant,
         sentUpdatedAt: Instant,
+        details: PlaybackDetails = PlaybackDetails(),
     ) {
         db.transactionCoroutine { configuration ->
             val tx = configuration.dsl()
@@ -197,8 +255,8 @@ class PlaybackHistoryDao(
                 ?.value1()
             val historyId = when {
                 watched == null -> knownId
-                knownId == null -> tx.insertEntry(state, startedAt, watched, state.isComplete)
-                else -> knownId.also { tx.updateEntry(it, watched, state.isComplete) }
+                knownId == null -> tx.insertEntry(state, startedAt, watched, state.isComplete, state.updatedAt, details)
+                else -> knownId.also { tx.updateEntry(it, watched, state.isComplete, state.updatedAt, details) }
             }
             tx
                 .insertInto(OFFLINE_PLAYBACK)
@@ -264,15 +322,20 @@ class PlaybackHistoryDao(
     suspend fun delete(
         userId: UserId,
         id: Int,
-    ): Boolean {
-        return db
-            .deleteFrom(PLAYBACK_HISTORY)
-            .where(PLAYBACK_HISTORY.ID.eq(id), PLAYBACK_HISTORY.USER_ID.eq(userId))
-            .awaitFirstOrNull() == 1
-    }
+    ): Boolean = db.transactionCoroutine { it.dsl().deleteHistory(userId, listOf(id)) }
 
+    /** Also what was imported and the audiobooks, but not the music, which has its own [MusicListenDao.deleteAll]. */
     suspend fun deleteAll(userId: UserId) {
-        db.deleteFrom(PLAYBACK_HISTORY).where(PLAYBACK_HISTORY.USER_ID.eq(userId)).awaitFirstOrNull()
+        db.transactionCoroutine { configuration ->
+            val tx = configuration.dsl()
+            tx.deleteFrom(PLAYBACK_HISTORY).where(PLAYBACK_HISTORY.USER_ID.eq(userId)).awaitFirstOrNull()
+            tx.deleteFrom(AUDIOBOOK_LISTEN).where(AUDIOBOOK_LISTEN.USER_ID.eq(userId)).awaitFirstOrNull()
+            tx
+                .update(IMPORTED_STATE)
+                .set(IMPORTED_STATE.IS_IN_HISTORY, false)
+                .where(IMPORTED_STATE.USER_ID.eq(userId))
+                .awaitFirstOrNull()
+        }
     }
 
     /** What all users started after [since], only for administrators. */
@@ -330,6 +393,80 @@ class PlaybackHistoryDao(
     }
 }
 
+private val PlaybackDetails.reasonNames: String?
+    get() = reasons.sorted().joinToString(",") { it.name }.ifEmpty { null }
+
+/** What was imported only stands for a play that nobody has recorded here, so it goes together with the entry. */
+internal suspend fun DSLContext.deleteHistory(
+    userId: UserId,
+    ids: List<Int>,
+): Boolean {
+    val isWanted = PLAYBACK_HISTORY.USER_ID.eq(userId).and(PLAYBACK_HISTORY.ID.`in`(ids))
+    val entries = select(PLAYBACK_HISTORY.METADATA_ID, PLAYBACK_HISTORY.STARTED_AT, PLAYBACK_HISTORY.ENDED_AT, PLAYBACK_HISTORY.WATCHED_MS)
+        .from(PLAYBACK_HISTORY)
+        .where(isWanted)
+        .fetchAsync()
+        .await()
+    entries.forEach { (titleId, startedAt, endedAt, watched) ->
+        val start = startedAt!!.toEpochMilliseconds()
+        val end = maxOf(endedAt?.toEpochMilliseconds() ?: 0, start + (watched ?: 0))
+        findImported(userId, titleId!!).filter { isSamePlay(it.time, start..end) }.forEach { hide(userId, titleId, it.serverId) }
+    }
+    return deleteFrom(PLAYBACK_HISTORY).where(isWanted).awaitFirstOrNull() != 0
+}
+
+/** Also what other servers know about the same play, which would take its place otherwise. */
+internal suspend fun DSLContext.hideImported(
+    userId: UserId,
+    titleId: MetadataId,
+    serverId: String,
+): Boolean {
+    val imported = findImported(userId, titleId)
+    val entry = imported.find { it.serverId == serverId } ?: return false
+    imported.filter { it == entry || isSamePlay(it.time, entry.time) }.forEach { hide(userId, titleId, it.serverId) }
+    return true
+}
+
+private data class ImportedPlay(
+    val serverId: String,
+    val time: LongRange,
+)
+
+private suspend fun DSLContext.findImported(
+    userId: UserId,
+    titleId: MetadataId,
+): List<ImportedPlay> =
+    select(IMPORTED_STATE.SERVER_ID, IMPORTED_STATE.CHANGED_AT, METADATA.RUNTIME)
+        .from(IMPORTED_STATE)
+        .join(METADATA)
+        .on(METADATA.ID.eq(IMPORTED_STATE.METADATA_ID))
+        .where(
+            IMPORTED_STATE.USER_ID.eq(userId),
+            IMPORTED_STATE.METADATA_ID.eq(titleId),
+            IMPORTED_STATE.KIND.eq(WATCHED),
+            IMPORTED_STATE.IS_IN_HISTORY.isTrue,
+        ).fetchAsync()
+        .await()
+        .map { (serverId, changedAt, runtime) ->
+            val end = changedAt!!.toEpochMilliseconds()
+            ImportedPlay(serverId!!, end - (runtime?.inWholeMilliseconds ?: 0)..end)
+        }
+
+private suspend fun DSLContext.hide(
+    userId: UserId,
+    titleId: MetadataId,
+    serverId: String,
+) {
+    update(IMPORTED_STATE)
+        .set(IMPORTED_STATE.IS_IN_HISTORY, false)
+        .where(
+            IMPORTED_STATE.USER_ID.eq(userId),
+            IMPORTED_STATE.METADATA_ID.eq(titleId),
+            IMPORTED_STATE.KIND.eq(WATCHED),
+            IMPORTED_STATE.SERVER_ID.eq(serverId),
+        ).awaitFirstOrNull()
+}
+
 /** @param existingId null when the title is gone. */
 internal fun PlaybackHistoryRecord.toEntry(existingId: MetadataId?) =
     HistoryEntry(
@@ -347,6 +484,9 @@ internal fun PlaybackHistoryRecord.toEntry(existingId: MetadataId?) =
     )
 
 private fun BigDecimal?.toDuration(): Duration = (this?.toLong() ?: 0).milliseconds
+
+/** Grows with each entry that gets another title, which can't be seen from the number of entries. */
+internal val changedHistoryTitles = AtomicLong()
 
 /** The history of a file that was matched to another title belongs to that one. */
 internal suspend fun DSLContext.updateHistoryTitle(mediaLinkId: MediaLinkId) {
@@ -368,6 +508,7 @@ internal suspend fun DSLContext.updateHistoryTitle(mediaLinkId: MediaLinkId) {
                 .where(METADATA.ID.eq(currentId)),
         ).where(PLAYBACK_HISTORY.MEDIA_LINK_ID.eq(mediaLinkId))
         .awaitFirstOrNull()
+    changedHistoryTitles.incrementAndGet()
 }
 
 /** What the history copies in a query of [METADATA], for the title in the file [mediaLinkId]. */

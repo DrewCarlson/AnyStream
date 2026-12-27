@@ -18,6 +18,7 @@
 package anystream.models
 
 import kotlinx.serialization.Serializable
+import kotlin.time.Instant
 
 /** One player that is streaming a file, a user can have several for the same file. */
 @Serializable
@@ -47,6 +48,18 @@ data class PlaybackSession(
     val isOptimized: Boolean = false,
     /** Pictures of the video by position, `/{milliseconds}.jpg` has to follow. Null when there are none. */
     val previewsUrl: String? = null,
+    /** Whether the player is outside the home network. Null when it isn't known, like everything below. */
+    val isRemote: Boolean? = null,
+    val isBuffering: Boolean? = null,
+    val startedAt: Instant? = null,
+    /** What was sent on average in the last half minute, in bits per second. */
+    val bandwidth: Long? = null,
+    /** Everyone who watches together, with the user of this session. */
+    val group: List<UserId> = emptyList(),
+    /** Whether it takes a [SessionCommand][anystream.models.api.SessionCommand]. */
+    val canControl: Boolean = false,
+    /** The session that this one goes on with, for example after the quality was changed. */
+    val replaces: PlaybackSessionId? = null,
 )
 
 @Serializable

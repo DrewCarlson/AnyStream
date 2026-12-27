@@ -24,23 +24,18 @@ import anystream.models.PlaybackMethod
 import anystream.models.PlaybackReason
 import anystream.models.PlaybackSession
 import anystream.models.StreamDetails
-import anystream.models.TranscodeDecision
 import anystream.models.TranscodeSession
 import anystream.models.api.EpisodeResponse
 import anystream.models.api.MediaLookupResponse
 import anystream.models.api.MovieResponse
 import anystream.models.api.PlaybackSessions
+import anystream.models.api.TvShowResponse
 import anystream.models.audioFormatLabel
-import anystream.models.completedPercent
-import anystream.util.formatted
 import kotlin.math.roundToInt
 import kotlin.time.Duration
-import kotlin.time.Duration.Companion.minutes
-import kotlin.time.Duration.Companion.seconds
 
-/** Another picture is only loaded this often. */
-private val FRAME_INTERVAL = 10.seconds
-private const val ARTWORK_WIDTH = 640
+/** Twice of what the largest poster takes. */
+private const val ARTWORK_WIDTH = 320
 
 private val VIDEO_CODECS = mapOf(
     "h264" to "H.264",
@@ -51,87 +46,109 @@ private val VIDEO_CODECS = mapOf(
     "vc1" to "VC-1",
 )
 
+/** Every stream, the one that started last is first. */
 fun PlaybackSessions.toPlaying(client: AnyStreamClient): List<PlayingSession> =
-    sessions.map { session ->
-        val lookup = mediaLookups[session.state.metadataId]
-        val audio = session.audioTitle
-        val episode = (lookup as? EpisodeResponse)?.episode
-        val position = session.state.position.coerceAtLeast(Duration.ZERO)
-        val runtime = session.state.runtime.takeIf { it.isPositive() }
-        PlayingSession(
-            id = session.id,
-            user = users[session.state.userId],
-            title = when {
-                audio != null -> audio.title.ifEmpty { "Unknown title" }
+    sessions
+        .sortedByDescending { it.startedAt }
+        .map { it.toPlaying(this, client) }
 
-                // Older servers only know the titles of videos.
-                lookup == null -> "Music or audiobook"
+private fun PlaybackSession.toPlaying(
+    playing: PlaybackSessions,
+    client: AnyStreamClient,
+): PlayingSession {
+    val lookup = playing.mediaLookups[state.metadataId]
+    val episode = (lookup as? EpisodeResponse)?.episode
+    val title = when {
+        audioTitle != null -> audioTitle?.title?.ifEmpty { null } ?: "Unknown title"
 
-                else -> (lookup as? EpisodeResponse)?.show?.name ?: lookup.title ?: "Unknown title"
-            },
-            subtitle = episode?.run { "S$seasonNumber E$number · $name" } ?: audio?.artist,
-            method = session.methodLabel,
-            isConverted = session.method == PlaybackMethod.HLS_PARTIAL || session.method == PlaybackMethod.HLS_FULL,
-            progress = session.state.takeIf { runtime != null }?.completedPercent,
-            device = listOfNotNull(session.device, session.client).distinct().joinToString(" · ").ifEmpty { null },
-            time = if (runtime == null) position.formatted() else "${position.formatted()} of ${runtime.formatted()}",
-            timeLeft = runtime?.let { timeLeftLabel(it - position) },
-            isPaused = session.isPaused == true,
-            details = session.details,
-            reason = reasonLabel(session.reasons),
-            frameUrl = session.previewsUrl?.let { url ->
-                val shown = FRAME_INTERVAL * (position / FRAME_INTERVAL).toInt()
-                "${client.core.serverUrl}$url/${shown.inWholeMilliseconds}.jpg"
-            },
-            artworkUrls = lookup?.artworkUrls(client)
-                ?: listOfNotNull(audio?.coverId?.let { client.images.buildImageUrl("poster", it, ARTWORK_WIDTH) }),
-            isCover = lookup == null,
-        )
+        // Older servers only know the titles of videos.
+        lookup == null -> "Music or audiobook"
+
+        else -> (lookup as? EpisodeResponse)?.show?.name ?: lookup.title ?: "Unknown title"
     }
-
-private fun timeLeftLabel(left: Duration): String {
-    if (left < 1.minutes) return "Less than a minute left"
-    val hours = left.inWholeHours
-    val minutes = left.inWholeMinutes % 60
-    return listOfNotNull("$hours hr".takeIf { hours > 0 }, "$minutes min".takeIf { minutes > 0 }).joinToString(" ") + " left"
+    val isConverted = method == PlaybackMethod.HLS_PARTIAL || method == PlaybackMethod.HLS_FULL
+    val delivered = output ?: source
+    return PlayingSession(
+        id = id,
+        user = playing.users[state.userId],
+        title = title,
+        subtitle = episode?.run { "S$seasonNumber E$number · $name" }
+            ?: audioTitle?.artist
+            ?: (lookup as? MovieResponse)?.movie?.releaseYear,
+        spokenTitle = episode?.run { "$title, season $seasonNumber episode $number" } ?: title,
+        metadataId = state.metadataId,
+        method = methodName,
+        isConverted = isConverted,
+        quality = when {
+            isConverted -> reasonSubject(reasons)?.short ?: delivered?.qualityLabel
+            isOptimized -> "Optimized version"
+            else -> delivered?.qualityLabel
+        },
+        reasonTitle = reasonSubject(reasons)?.long,
+        reason = listOfNotNull(reasonLabel(reasons), bandwidthLabel).joinToString(" ").ifEmpty { null },
+        isOverLimit = PlaybackReason.BANDWIDTH_LIMIT in reasons,
+        position = state.position.coerceAtLeast(Duration.ZERO),
+        runtime = state.runtime.takeIf { it.isPositive() },
+        isPaused = isPaused == true,
+        isBuffering = isBuffering == true && isPaused != true,
+        device = device ?: this.client,
+        app = this.client,
+        isRemote = isRemote,
+        startedAt = startedAt,
+        bandwidth = bandwidth,
+        transcoder = transcode?.let(::encoderLabel),
+        transcoderSteps = transcode?.hardwareSteps?.let(::hardwareStepsLabel),
+        details = details,
+        group = group
+            .takeIf { it.size > 1 }
+            ?.sortedByDescending { it == state.userId }
+            ?.mapNotNull { playing.users[it] }
+            .orEmpty(),
+        canControl = canControl,
+        replaces = replaces,
+        artworkUrls = lookup?.posterUrls(client)
+            ?: listOfNotNull(audioTitle?.coverId?.let { client.images.buildImageUrl("poster", it, ARTWORK_WIDTH) }),
+        isCover = lookup == null,
+    )
 }
 
-/** What looks like the video comes first. */
-private fun MediaLookupResponse.artworkUrls(client: AnyStreamClient): List<String> {
-    val images = when (this) {
+private fun MediaLookupResponse.posterUrls(client: AnyStreamClient): List<String> {
+    val id = when (this) {
         // The poster of an episode is a scene of it.
-        is EpisodeResponse -> listOf("poster" to episode.id, "backdrop" to show.id, "poster" to show.id)
+        is EpisodeResponse -> show.id
 
-        is MovieResponse -> listOf("backdrop" to movie.id, "poster" to movie.id)
+        is MovieResponse -> movie.id
 
-        else -> emptyList()
+        is TvShowResponse -> tvShow.id
+
+        else -> return emptyList()
     }
-    return images.map { (type, id) -> client.images.buildImageUrl(type, id, ARTWORK_WIDTH) }
+    return listOf(client.images.buildImageUrl("poster", id, ARTWORK_WIDTH))
 }
 
-/** How it reaches the player, like "Transcoding video · Hardware (NVENC)". Null when only a newer version knows it. */
-val PlaybackSession.methodLabel: String?
-    get() {
-        val label = when (method) {
-            PlaybackMethod.DIRECT -> "Direct play"
-            PlaybackMethod.HLS_COPY -> "Direct stream"
-            PlaybackMethod.HLS_PARTIAL, PlaybackMethod.HLS_FULL -> transcodingLabel
-            null -> return null
-        }
-        return if (isOptimized) "$label · Optimized version" else label
+/** How it reaches the player. Null when only a newer version knows it. */
+val PlaybackSession.methodName: String?
+    get() = when (method) {
+        PlaybackMethod.DIRECT -> "Direct play"
+        PlaybackMethod.HLS_COPY -> "Direct stream"
+        PlaybackMethod.HLS_PARTIAL, PlaybackMethod.HLS_FULL -> "Transcoding"
+        null -> null
     }
 
-/** Everything can be encoded with both methods. */
-private val PlaybackSession.transcodingLabel: String
+private val StreamDetails.qualityLabel: String?
+    get() = if (videoCodec == null) {
+        audioLabel
+    } else {
+        listOfNotNull(height?.let { resolutionLabel(width ?: 0, it) }, dynamicRange?.label).joinToString(" ").ifEmpty { null }
+    }
+
+/** Both numbers, when the original needs more than the user may have. */
+private val PlaybackSession.bandwidthLabel: String?
     get() {
-        val decision = transcode?.transcodeDecision
-        val hasVideo = source?.let { it.videoCodec != null } ?: true
-        val what = when {
-            !hasVideo || method == PlaybackMethod.HLS_FULL || decision == TranscodeDecision.FULL -> "Transcoding"
-            decision?.shouldTranscodeVideo == true -> "Transcoding video"
-            else -> "Transcoding audio"
-        }
-        return listOfNotNull(what, transcode?.let(::encoderLabel)).joinToString(" · ")
+        if (PlaybackReason.BANDWIDTH_LIMIT !in reasons) return null
+        val original = source?.bitrate ?: return null
+        val sent = output?.bitrate ?: return null
+        return "The original needs ${mbpsLabel(original)}, up to ${mbpsLabel(sent)} is sent."
     }
 
 /** Null when the video isn't encoded. */
@@ -165,6 +182,60 @@ val HardwareStep.label: String
         HardwareStep.TONE_MAP -> "Tone mapping"
         HardwareStep.OVERLAY -> "Subtitles"
         HardwareStep.ENCODE -> "Encoding"
+    }
+
+/** What the most important reason is about, the first one counts. */
+private enum class ReasonSubject(
+    /** For the cards. */
+    val short: String,
+    val long: String = short,
+) {
+    BANDWIDTH("Bandwidth limit"),
+    QUALITY("Lower quality", "Lower quality chosen"),
+    IMAGE_SUBTITLES("Subtitles", "Image-based subtitles"),
+    STREAMED_SUBTITLES("Subtitles"),
+    VIDEO("Video", "Video not supported"),
+    AUDIO("Audio", "Audio not supported"),
+    NIGHT_MODE("Night mode"),
+    FORMAT("File format"),
+    PLAYER("Player", "Couldn't play the original"),
+}
+
+private fun reasonSubject(reasons: Set<PlaybackReason>): ReasonSubject? = reasons.minOfOrNull { it.subject }
+
+private val PlaybackReason.subject: ReasonSubject
+    get() = when (this) {
+        PlaybackReason.BANDWIDTH_LIMIT -> ReasonSubject.BANDWIDTH
+
+        PlaybackReason.QUALITY -> ReasonSubject.QUALITY
+
+        PlaybackReason.SUBTITLES -> ReasonSubject.IMAGE_SUBTITLES
+
+        PlaybackReason.STREAMED_SUBTITLES -> ReasonSubject.STREAMED_SUBTITLES
+
+        PlaybackReason.VIDEO_CODEC,
+        PlaybackReason.VIDEO_PROFILE,
+        PlaybackReason.VIDEO_LEVEL,
+        PlaybackReason.VIDEO_BIT_DEPTH,
+        PlaybackReason.VIDEO_SIZE,
+        PlaybackReason.VIDEO_DYNAMIC_RANGE,
+        PlaybackReason.VIDEO_TAG,
+        PlaybackReason.VIDEO_INTERLACED,
+        PlaybackReason.VIDEO_ROTATION,
+        PlaybackReason.KEYFRAMES,
+        -> ReasonSubject.VIDEO
+
+        PlaybackReason.AUDIO_CODEC,
+        PlaybackReason.AUDIO_PROFILE,
+        PlaybackReason.AUDIO_CHANNELS,
+        PlaybackReason.AUDIO_TRACK,
+        -> ReasonSubject.AUDIO
+
+        PlaybackReason.AUDIO_MODE -> ReasonSubject.NIGHT_MODE
+
+        PlaybackReason.CONTAINER -> ReasonSubject.FORMAT
+
+        PlaybackReason.PLAYER_FAILED -> ReasonSubject.PLAYER
     }
 
 /** Why the original file isn't played, or null. */
@@ -235,35 +306,37 @@ private val PlaybackReason.unsupportedPart: String?
 private val PlaybackSession.details: List<PlayingDetail>
     get() {
         val isEncoded = method == PlaybackMethod.HLS_PARTIAL || method == PlaybackMethod.HLS_FULL
+        // Without it the original is sent.
+        val sent = output ?: source
         return listOfNotNull(
-            detail("Video", source?.videoLabel, output?.videoLabel),
-            detail("Audio", source?.audioLabel, output?.audioLabel),
+            detail("Video", source?.videoLabel, sent?.videoLabel),
+            detail("Audio", source?.audioLabel, sent?.audioLabel),
+            if (PlaybackReason.SUBTITLES in reasons) PlayingDetail("Subtitles", "Image-based", "Part of the video") else null,
+            detail("Format", source?.container?.uppercase(), sent?.container?.uppercase()),
             detail(
                 label = "Bitrate",
-                from = source?.bitrate?.let(::bitrateLabel),
-                to = output?.bitrate?.let { if (isEncoded) "up to ${bitrateLabel(it)}" else bitrateLabel(it) },
+                original = source?.bitrate?.let(::mbpsLabel),
+                sent = sent?.bitrate?.let { if (isEncoded) "Up to ${mbpsLabel(it)}" else mbpsLabel(it) },
             ),
-            detail("Format", source?.container?.uppercase(), output?.container?.uppercase()),
-            transcode?.hardwareSteps?.let(::hardwareStepsLabel)?.let { PlayingDetail("Hardware", it) },
         )
     }
 
 private fun detail(
     label: String,
-    from: String?,
-    to: String?,
-): PlayingDetail? = listOfNotNull(from, to).distinct().takeIf { it.isNotEmpty() }?.let { PlayingDetail(label, it.joinToString(" → ")) }
+    original: String?,
+    sent: String?,
+): PlayingDetail? = if (original == null && sent == null) null else PlayingDetail(label, original, sent)
+
+private val DynamicRange.label: String?
+    get() = when (this) {
+        DynamicRange.HDR10 -> "HDR10"
+        DynamicRange.HLG -> "HLG"
+        DynamicRange.DOLBY_VISION -> "Dolby Vision"
+        DynamicRange.SDR -> null
+    }
 
 private val StreamDetails.videoLabel: String?
-    get() = videoCodec?.let { codec ->
-        val range = when (dynamicRange) {
-            DynamicRange.HDR10 -> "HDR10"
-            DynamicRange.HLG -> "HLG"
-            DynamicRange.DOLBY_VISION -> "Dolby Vision"
-            DynamicRange.SDR, null -> null
-        }
-        listOfNotNull(videoCodecLabel(codec), height?.let { resolutionLabel(width ?: 0, it) }, range).joinToString(" ")
-    }
+    get() = videoCodec?.let { codec -> listOfNotNull(videoCodecLabel(codec), qualityLabel).joinToString(" ") }
 
 private val StreamDetails.audioLabel: String? get() = audioCodec?.let { audioFormatLabel(it, audioChannels) }
 
@@ -282,8 +355,12 @@ internal fun resolutionLabel(
         else -> "${height}p"
     }
 
-private fun bitrateLabel(bitsPerSecond: Long): String {
-    if (bitsPerSecond < 1_000_000) return "${(bitsPerSecond / 1e3).roundToInt()} kbps"
+/** Always in Mbps, so that all of them can be compared. */
+fun mbpsLabel(bitsPerSecond: Long): String {
     val tenths = (bitsPerSecond / 1e5).roundToInt()
-    return if (tenths % 10 == 0 || tenths >= 100) "${(tenths / 10.0).roundToInt()} Mbps" else "${tenths / 10}.${tenths % 10} Mbps"
+    return when {
+        tenths == 0 && bitsPerSecond > 0 -> "Less than 0.1 Mbps"
+        tenths % 10 == 0 || tenths >= 100 -> "${(tenths / 10.0).roundToInt()} Mbps"
+        else -> "${tenths / 10}.${tenths % 10} Mbps"
+    }
 }

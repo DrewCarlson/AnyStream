@@ -76,6 +76,13 @@ class PlaybackSessionsTest :
                 source = details,
                 output = details.copy(container = "hls", videoCodec = "h264"),
                 previewsUrl = "/api/image/previews/link",
+                isRemote = true,
+                isBuffering = false,
+                startedAt = Instant.fromEpochSeconds(5),
+                bandwidth = 8_100_000,
+                group = listOf(UserId("user"), UserId("other")),
+                canControl = true,
+                replaces = PlaybackSessionId("previous"),
             )
             val text = json.encodeToString(PlaybackSessions(listOf(detailed)))
             json.decodeFromString<PlaybackSessions>(text).sessions shouldBe listOf(detailed)
@@ -85,8 +92,9 @@ class PlaybackSessionsTest :
                 .single()
                 .source shouldBe details.copy(dynamicRange = null)
 
-            val added = "isPaused|device|client|audioTitle|source|output|isOptimized|previewsUrl"
-            val older = json.encodeToString(session).replace(Regex(",\"($added)\":(null|false)"), "")
+            val added = "isPaused|device|client|audioTitle|source|output|isOptimized|previewsUrl|" +
+                "isRemote|isBuffering|startedAt|bandwidth|group|canControl|replaces"
+            val older = json.encodeToString(session).replace(Regex(",\"($added)\":(null|false|\\[\\])"), "")
             json.decodeFromString<PlaybackSession>(older) shouldBe session
         }
 

@@ -21,6 +21,7 @@ import anystream.models.CollectionId
 import anystream.models.LibraryId
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
+import anystream.models.PlaybackSessionId
 import anystream.models.TagId
 import anystream.models.UserListId
 import dev.drewhamilton.poko.Poko
@@ -284,6 +285,14 @@ sealed class Routes {
         override val path: String = "server" + page?.let { "/${it.name.lowercase()}" }.orEmpty()
     }
 
+    /** For administrators, everything about one stream. */
+    @Serializable
+    data class PlayingDetails(
+        val sessionId: PlaybackSessionId,
+    ) : Routes() {
+        override val path: String = "server/playing/${sessionId.value}"
+    }
+
     companion object {
         // Neither is made with this class, the routes don't exist before it.
         val LOGIN_STACK: List<Routes> by lazy { listOf(Welcome, Login) }
@@ -325,6 +334,7 @@ sealed class Routes {
                 is Person,
                 PlaybackSettings,
                 is Player,
+                is PlayingDetails,
                 is Playlist,
                 Playlists,
                 is Podcast,

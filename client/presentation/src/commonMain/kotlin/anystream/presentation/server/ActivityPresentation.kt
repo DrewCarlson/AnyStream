@@ -116,7 +116,7 @@ private class ActivityContent(
 }
 
 /** Servers can also answer unknown addresses with their web page. */
-private val Throwable.isUnknownRequest: Boolean
+internal val Throwable.isUnknownRequest: Boolean
     get() = this is NoTransformationFoundException || (this as? AnyStreamClientException)?.response?.status == HttpStatusCode.NotFound
 
 @Composable

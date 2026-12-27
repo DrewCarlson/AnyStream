@@ -17,6 +17,7 @@
  */
 package anystream.service.stream
 
+import anystream.db.PlaybackDetails
 import anystream.di.ServerScope
 import anystream.di.TRANSCODE_PATH
 import anystream.disc.DiscException
@@ -113,6 +114,8 @@ class StreamService(
     /** Guards the position of a user and file, which several sessions can share. */
     private val stateLock = Mutex()
 
+    private val bookRecorder = AudiobookListenRecorder(queries)
+
     private val titleTracksLock = Mutex()
 
     private val startCount = AtomicLong()
@@ -139,6 +142,10 @@ class StreamService(
                 source = session.mediaFile.info.describe(),
                 output = transcodeSessionManager.getPlan(session.id)?.describeOutput() ?: session.preparedInfo?.describe(),
                 isOptimized = session.preparedFile != null,
+                isRemote = session.isRemote,
+                startedAt = session.startedAt,
+                bandwidth = session.activity.averageBandwidth(),
+                replaces = session.replacedId,
             )
         }
         val users = queries.fetchUsersByIds(activeSessions.map { it.state.userId }.distinct())
@@ -165,6 +172,17 @@ class StreamService(
 
     /** Everything that a player has open, also a cast. */
     fun findPlayedFiles(): Set<MediaLinkId> = activeSessions().map { it.state.mediaLinkId }.toSet()
+
+    /** Counts what a player got of a converted stream. */
+    fun addSent(
+        token: String,
+        bytes: Long,
+    ) {
+        sessions[token]?.activity?.addSent(bytes)
+    }
+
+    /** Null when it has ended. */
+    fun findSession(id: PlaybackSessionId): PlayerSession? = activeSessions().find { it.id == id }
 
     /** The movies and episodes that all users watch, without extras, music and audiobooks. */
     fun findTitleSessions(): List<PlayerSession> = activeSessions().filter { it.isRemembered && !it.mediaFile.isExtra }
@@ -411,6 +429,19 @@ class StreamService(
                 preparedInfo = prepared?.info,
                 isAudiobook = isAudiobook,
                 listening = if (isMusic) replaced?.listening ?: listenRecorder.start(initialState.position) else null,
+                bookListening = if (isAudiobook) {
+                    bookRecorder.start(
+                        state = initialState,
+                        replaced = replaced?.bookListening,
+                        inUse = (activeSessions() - previousSessions.toSet()).mapNotNull(PlayerSession::bookListening),
+                    )
+                } else {
+                    null
+                },
+                isRemote = !isAtHome,
+                replaced = replaced,
+                // The player never heard of the failed one.
+                replacedId = if (failed != null) failed.replacedId else replaced?.id,
                 tellsPosition = startAt == null,
             ).also {
                 it.watchedChange = replaced?.watchedChange
@@ -491,6 +522,7 @@ class StreamService(
             startAt = startAt,
             maxVideoEncodings = queries.fetchMaxVideoEncodings(),
             sizes = chosenSizes,
+            activity = session.activity,
         )
         try {
             start(plan, sizes)
@@ -929,11 +961,19 @@ class StreamService(
                 val startsBook = startsBook(position, session.mediaFile.info.runtime)
                 queries.saveAudiobookPosition(state.mediaLinkId, state.userId, position, startsBook)
             }
-            session.listening?.let { listenRecorder.update(it, session.state) }
+            session.bookListening?.let { bookRecorder.update(it, session.state, session.device, session.client) }
+            session.listening?.let { listenRecorder.update(it, session.state, session.device, session.client) }
             if (!session.isRemembered || session.mediaFile.isExtra) return
             if (!isForgotten(session)) storePosition(session.state, position)
-            recorder.update(session.recording, session.state)
+            recorder.update(session.recording, session.state, describe(session))
         }
+    }
+
+    /** For the history. */
+    private fun describe(session: PlayerSession): PlaybackDetails {
+        val sent =
+            transcodeSessionManager.getPlan(session.id)?.describeOutput() ?: (session.preparedInfo ?: session.mediaFile.info).describe()
+        return PlaybackDetails(session.device, session.client, session.isRemote, session.method, session.reasons, sent.height)
     }
 
     /** Whether the position of [session] isn't stored because the user changed what is stored about it. */
@@ -1027,14 +1067,20 @@ class StreamService(
         finishSession(session, deleteOutput = true)
     }
 
-    /** Stops the session if it belongs to [userId], or any session when null. */
+    /**
+     * Stops the session if it belongs to [userId], or any session when null.
+     *
+     * @param message shown to the user, null for none.
+     */
     suspend fun stopSession(
         tokenOrId: String,
         userId: UserId?,
         deleteOutput: Boolean,
+        message: String? = null,
     ): Boolean {
         val session = sessions[tokenOrId] ?: activeSessions().firstOrNull { it.id.value == tokenOrId }
         if (session == null || (userId != null && session.state.userId != userId)) return false
+        if (message != null) session.endMessage = message
         return finishSession(session, deleteOutput)
     }
 

@@ -38,16 +38,17 @@ import anystream.models.UserPublic
 import anystream.models.api.PlaybackSessions
 import anystream.waitUntil
 import kotlinx.browser.document
-import kotlinx.browser.window
 import kotlinx.coroutines.test.TestResult
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.encodeToString
 import org.jetbrains.compose.web.renderComposable
-import org.w3c.dom.HTMLButtonElement
+import org.w3c.dom.HTMLImageElement
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
+import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
@@ -57,13 +58,13 @@ private const val PATH = "/api/admin/playback-sessions"
 class NowPlayingTest {
     private val root = document.createElement("div").also { document.body!!.appendChild(it) }
     private val server = FakeServer()
-    private val confirm = window.asDynamic().confirm
+    private val router = FakeRouter()
     private var composition: Composition? = null
     private val lea = UserPublic(UserId("lea"), "lea", "Lea")
+    private val tom = UserPublic(UserId("tom"), "tom", "Tom")
 
     @AfterTest
     fun cleanUp() {
-        window.asDynamic().confirm = confirm
         composition?.dispose()
         root.remove()
     }
@@ -88,54 +89,90 @@ class NowPlayingTest {
         audioTitle = AudioTitle("Song", "Artist", MetadataId("album")),
         source = StreamDetails(container = "flac", audioCodec = "flac", audioChannels = 2, bitrate = 900_000),
         output = StreamDetails(container = "hls", audioCodec = "aac", audioChannels = 2, bitrate = 192_000),
-        previewsUrl = "/api/image/previews/link",
+        bandwidth = 192_000,
     )
 
     private fun check(
         playing: PlaybackSessions,
+        cards: Int = playing.sessions.size,
         block: suspend () -> Unit,
     ): TestResult =
         runTest {
             server.bodies[PATH] = json.encodeToString(playing)
-            composition = renderComposable(root) { FakeApp(server.client, FakeRouter()) { NowPlaying() } }
-            waitUntil { root.all("li").size == playing.sessions.size && "Loading" !in root.innerHTML }
+            composition = renderComposable(root) { FakeApp(server.client, router) { NowPlaying() } }
+            waitUntil { root.all("li").size == cards && "Loading" !in root.innerHTML }
             block()
         }
 
+    private val users = mapOf(lea.id to lea, tom.id to tom)
+
+    private fun cards() = root.all("a.as-playing-card")
+
     @Test
-    fun aCardTellsWhatIsPlayedAndHow() =
-        check(PlaybackSessions(listOf(session), mapOf(lea.id to lea))) {
+    fun aCardTellsWhatIsPlayedAndLeadsToMore(): TestResult {
+        // The pictures don't exist here, and are replaced as soon as they fail.
+        val failed = mutableListOf<String?>()
+        root.addEventListener("error", { event -> failed += (event.target as? HTMLImageElement)?.getAttribute("src") }, true)
+        return check(PlaybackSessions(listOf(session), users)) {
             val text = root.textContent.orEmpty()
             listOf(
+                "1 stream · 1 transcoding · 0.2 Mbps",
                 "Song",
                 "Artist",
-                "Lea · Chrome on macOS · Web",
-                "Paused · 1:05 of 4:00",
-                "2 min left",
-                "Transcoding",
-                "The player doesn't support this audio codec",
-                "FLAC Stereo → AAC Stereo",
-                "900 kbps → up to 192 kbps",
+                "Lea · Chrome on macOS",
+                "Transcoding · Audio",
+                "Paused",
             ).forEach { assertContains(text, it) }
-            val images = root.all("img").map { it.getAttribute("src").orEmpty() }
-            assertContains(images, "https://test.invalid/api/image/previews/link/60000.jpg")
+            waitUntil { failed.isNotEmpty() }
+            assertContains(failed.first().orEmpty(), "/api/image/album/poster.jpg")
+            val card = cards().single()
+            assertEquals(
+                "Song. Lea on Chrome on macOS. Paused. Transcoding, audio. 2 minutes left",
+                card.getAttribute("aria-label"),
+            )
+            card.click()
+            assertEquals(listOf("/settings/dashboard/playing/session"), router.opened)
+        }
+    }
+
+    @Test
+    fun theTimeGoesOnByItself() =
+        check(PlaybackSessions(listOf(session.copy(isPaused = false)), users)) {
+            fun left() = root.all(".as-playing-time").single().textContent
+            val first = left()
+            waitUntil { left() != first }
+            assertNotEquals(first, left())
+            assertTrue(left().orEmpty().startsWith("−2:5"))
         }
 
     @Test
-    fun aStreamIsStoppedAfterAQuestion() =
-        check(PlaybackSessions(listOf(session), mapOf(lea.id to lea))) {
-            var question = ""
-            window.asDynamic().confirm = { text: String ->
-                question = text
-                true
-            }
-            server.bodies[PATH] = json.encodeToString(PlaybackSessions())
-            (root.all("button[aria-label='Stop Song for Lea']").single() as HTMLButtonElement).click()
-            waitUntil { "Nothing is playing" in root.textContent.orEmpty() }
-            assertEquals("Stop Song for Lea? They can start it again.", question)
-            assertContains(server.requests, "DELETE /api/stream/stop/session")
-            assertContains(root.textContent.orEmpty(), "Nothing is playing")
+    fun whoWatchesTogetherSharesACard(): TestResult {
+        val group = listOf(lea.id, tom.id)
+        val first = session.copy(group = group, startedAt = Instant.fromEpochSeconds(1))
+        val second = session.copy(
+            id = PlaybackSessionId("second"),
+            state = session.state.copy(userId = tom.id),
+            group = group,
+            startedAt = Instant.fromEpochSeconds(2),
+        )
+        return check(PlaybackSessions(listOf(first, second), users), cards = 1) {
+            assertContains(root.textContent.orEmpty(), "Lea with Tom · Chrome on macOS")
+            assertContains(root.textContent.orEmpty(), "2 streams")
         }
+    }
+
+    @Test
+    fun onlyTheFirstCardsAreShown(): TestResult {
+        val sessions = (1..8).map { session.copy(id = PlaybackSessionId("$it")) }
+        return check(PlaybackSessions(sessions, users), cards = 6) {
+            root.all("button").single { it.textContent == "Show all 8" }.click()
+            waitUntil { cards().size == 8 }
+            assertEquals(8, cards().size)
+            root.all("button").single { it.textContent == "Show fewer" }.click()
+            waitUntil { cards().size == 6 }
+            assertEquals(6, cards().size)
+        }
+    }
 
     @Test
     fun itTellsWhenNothingIsPlaying() =

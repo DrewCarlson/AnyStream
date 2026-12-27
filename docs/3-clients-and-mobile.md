@@ -170,8 +170,10 @@ These keys and your accounts' credentials are never shown again, not even to adm
 
 **Profile > Server** in the apps has the tools administrators need on the go. You only see the parts you have permission for:
 
-- **Now playing** shows who's playing what, and whether it's being transcoded. You can stop playback, but the user can
-  start it again.
+- **Now playing** shows who's playing what, and whether it's being transcoded. Choose a stream for its technical details and
+  graphs of the last 10 minutes. You can pause and continue it, show a message on the device, or stop it, but the user
+  can start it again. Pausing and messages only work in apps that are connected to the server. If users are watching
+  together, everybody is paused.
 - **Activity** shows what the server is working on, what's waiting and why, and what it finished in the last 30 days.
   Choose a task to see its current files, cancel it, or try it again right away. You can pause background work from the
   menu for an hour, until tomorrow, or until you resume it. Scans continue while it's paused. Files that need attention

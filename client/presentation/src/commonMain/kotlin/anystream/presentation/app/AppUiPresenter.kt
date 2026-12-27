@@ -109,6 +109,8 @@ import anystream.presentation.profile.ProfilesScreenProps
 import anystream.presentation.search.SearchScreenPresenter
 import anystream.presentation.search.SearchScreenProps
 import anystream.presentation.search.SearchSession
+import anystream.presentation.server.PlayingDetailsPresenter
+import anystream.presentation.server.PlayingDetailsProps
 import anystream.presentation.server.ServerScreenPresenter
 import anystream.presentation.server.ServerScreenProps
 import anystream.presentation.settings.HomeSettingsScreenPresenter
@@ -116,8 +118,8 @@ import anystream.presentation.settings.HomeSettingsScreenProps
 import anystream.presentation.settings.PlaybackSettingsScreenPresenter
 import anystream.presentation.settings.PlaybackSettingsScreenProps
 import anystream.presentation.settings.SubtitleSettingsScreenModel
-import anystream.presentation.stats.StatsScreenPresenter
-import anystream.presentation.stats.StatsScreenProps
+import anystream.presentation.statistics.StatsPresenter
+import anystream.presentation.statistics.StatsProps
 import anystream.presentation.welcome.WelcomeScreenPresenter
 import anystream.presentation.welcome.WelcomeScreenProps
 import anystream.routing.CommonRouter
@@ -191,6 +193,7 @@ class AppUiPresenter(
     private val pairingScannerScreenPresenter: PairingScannerScreenPresenter,
     private val personScreenPresenter: PersonScreenPresenter,
     private val playbackSettingsScreenPresenter: PlaybackSettingsScreenPresenter,
+    private val playingDetailsPresenter: PlayingDetailsPresenter,
     private val playlistScreenPresenter: PlaylistScreenPresenter,
     private val playlistsScreenPresenter: PlaylistsScreenPresenter,
     private val problemReportsScreenPresenter: ProblemReportsScreenPresenter,
@@ -200,7 +203,7 @@ class AppUiPresenter(
     private val profilesScreenPresenter: ProfilesScreenPresenter,
     private val searchScreenPresenter: SearchScreenPresenter,
     private val serverScreenPresenter: ServerScreenPresenter,
-    private val statsScreenPresenter: StatsScreenPresenter,
+    private val statsPresenter: StatsPresenter,
     private val watchlistScreenPresenter: WatchlistScreenPresenter,
     private val welcomeScreenPresenter: WelcomeScreenPresenter,
     private val signOut: SignOut,
@@ -609,7 +612,7 @@ class AppUiPresenter(
             }
 
             Routes.Stats -> {
-                statsScreenPresenter.model(StatsScreenProps(lastLoaded))
+                statsModel(isServer = false, router, lastLoaded)
             }
 
             Routes.NewEpisodes -> {
@@ -671,10 +674,31 @@ class AppUiPresenter(
                 )
             }
 
-            is Routes.Server -> {
-                serverScreenPresenter.model(
-                    ServerScreenProps(route.page, lastLoaded, onPageClicked = { router.pushRoute(Routes.Server(it)) }),
+            is Routes.PlayingDetails -> {
+                playingDetailsPresenter.model(
+                    PlayingDetailsProps(
+                        sessionId = route.sessionId,
+                        lastLoaded = lastLoaded,
+                        onBack = { router.popCurrentRoute() },
+                        onPlayingClicked = { router.pushRoute(Routes.PlayingDetails(it)) },
+                        onRemoteLimitClicked = { router.pushRoute(Routes.Server(ServerPage.SETTINGS)) },
+                    ),
                 )
+            }
+
+            is Routes.Server -> {
+                if (route.page == ServerPage.STATISTICS) {
+                    statsModel(isServer = true, router, lastLoaded)
+                } else {
+                    serverScreenPresenter.model(
+                        ServerScreenProps(
+                            page = route.page,
+                            lastLoaded = lastLoaded,
+                            onPageClicked = { router.pushRoute(Routes.Server(it)) },
+                            onPlayingClicked = { router.pushRoute(Routes.PlayingDetails(it)) },
+                        ),
+                    )
+                }
             }
 
             Routes.Welcome -> {
@@ -686,6 +710,22 @@ class AppUiPresenter(
             }
         }
     }
+
+    @Composable
+    private fun statsModel(
+        isServer: Boolean,
+        router: CommonRouter,
+        lastLoaded: LastLoaded,
+    ): ScreenModel =
+        statsPresenter.model(
+            StatsProps(
+                isServer = isServer,
+                lastLoaded = lastLoaded,
+                onOpenTitle = { router.pushRoute(Routes.Details(it)) },
+                onOpenAlbum = { router.pushRoute(Routes.Album(it)) },
+                onOpenAudiobook = { router.pushRoute(Routes.Audiobook(it)) },
+            ),
+        )
 
     @Composable
     private fun libraryScreenModel(

@@ -1,6 +1,6 @@
 /*
  * AnyStream
- * Copyright (C) 2021 AnyStream Maintainers
+ * Copyright (C) 2026 AnyStream Maintainers
  *
  * This program is free software: you can redistribute it and/or modify
  * it under the terms of the GNU Affero General Public License as published by
@@ -18,123 +18,17 @@
 package anystream.screens.settings.sections
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import anystream.LocalAnyStreamClient
-import anystream.components.ErrorBar
 import anystream.models.Permission
-import anystream.models.api.PlaybackStats
-import anystream.models.asFriendlyString
-import anystream.presentation.media.toDateString
-import anystream.screens.settings.SettingsSection
-import anystream.screens.settings.SettingsStatGrid
-import anystream.screens.settings.StatCardData
-import kotlinx.coroutines.CancellationException
-import org.jetbrains.compose.web.attributes.Scope
-import org.jetbrains.compose.web.attributes.scope
-import org.jetbrains.compose.web.attributes.selected
-import org.jetbrains.compose.web.dom.*
-import kotlin.time.Duration
-import kotlin.time.Duration.Companion.minutes
+import anystream.screens.statistics.StatisticsPage
 
-private val PERIODS = listOf(7 to "Last 7 days", 30 to "Last 30 days", 90 to "Last 90 days", 365 to "Last year")
-
+/** What everyone on the server has played, only for administrators. */
 @Composable
 fun PlaybackStatisticsSection() {
-    SettingsSection("Statistics", "See what people watch on this server.") { PlaybackStatistics() }
-}
-
-/** How much all users watch, only for administrators. */
-@Composable
-internal fun PlaybackStatistics() {
     val client = LocalAnyStreamClient.current
     val permissions by remember { client.user.permissions }.collectAsState(null)
-    if (!Permission.check(Permission.ConfigureSystem, permissions.orEmpty())) return
-
-    var days by remember { mutableIntStateOf(30) }
-    var loads by remember { mutableIntStateOf(0) }
-    var stats by remember { mutableStateOf<PlaybackStats?>(null) }
-    var hasFailed by remember { mutableStateOf(false) }
-    LaunchedEffect(days, loads) {
-        hasFailed = false
-        try {
-            stats = client.admin.getPlaybackStats(days)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Throwable) {
-            // Those of another time would be wrong.
-            stats = null
-            hasFailed = true
-        }
-    }
-
-    Select({
-        classes("form-select", "w-auto", "mb-3")
-        attr("aria-label", "Period")
-        onChange { event -> event.value?.toIntOrNull()?.let { days = it } }
-    }) {
-        PERIODS.forEach { (value, name) -> Option("$value", { if (value == days) selected() }) { Text(name) } }
-    }
-    val current = stats
-    when {
-        hasFailed -> {
-            ErrorBar("Couldn't load the statistics.") { loads += 1 }
-        }
-
-        current == null -> {
-            LoadingText()
-        }
-
-        current.plays == 0 -> {
-            P { Text("Nothing was watched in this period.") }
-        }
-
-        else -> {
-            StatisticsTables(current)
-        }
-    }
+    if (Permission.check(Permission.Global, permissions.orEmpty())) StatisticsPage(isServer = true)
 }
-
-@Composable
-private fun StatisticsTables(stats: PlaybackStats) {
-    SettingsStatGrid(
-        listOf(
-            StatCardData("Watched", stats.watched.label, plays(stats.plays)),
-            StatCardData("Viewers", "${stats.users.size}", ""),
-        ),
-    )
-    StatisticsTable(
-        columns = listOf("User", "Watched", "Plays", "Last played"),
-        rows = stats.users.map {
-            listOf(it.user.displayName.ifBlank { it.user.username }, it.watched.label, "${it.plays}", it.lastPlayedAt.toDateString())
-        },
-    )
-    StatisticsTable(
-        columns = listOf("Most watched", "Watched", "Plays", "Users"),
-        rows = stats.titles.map {
-            listOf(it.title.ifEmpty { "Unknown title" }, it.watched.label, "${it.plays}", "${it.users}")
-        },
-    )
-}
-
-@Composable
-private fun StatisticsTable(
-    columns: List<String>,
-    rows: List<List<String>>,
-) {
-    Div({ classes("table-responsive") }) {
-        Table({ classes("table") }) {
-            Thead { Tr { columns.forEach { Th({ scope(Scope.Col) }) { Text(it) } } } }
-            Tbody { rows.forEach { row -> Tr { row.forEach { Td { Text(it) } } } } }
-        }
-    }
-}
-
-private fun plays(count: Int): String = if (count == 1) "1 play" else "$count plays"
-
-private val Duration.label: String get() = if (this < 1.minutes) "0 min" else asFriendlyString()

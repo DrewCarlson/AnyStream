@@ -38,7 +38,10 @@ import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CompletableDeferred
 import kotlin.time.Duration.Companion.ZERO
+import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
 private const val PATH = "/api/podcasts"
@@ -122,5 +125,13 @@ class PodcastPresentersTest :
             val played = episode.copy(duration = ZERO, progress = AudiobookProgress(ZERO, publishedAt, isFinished = true))
             played.details.substringAfter(" · ") shouldBe "Played"
             podcast.copy(newCount = 2).subtitle shouldBe "2 new episodes"
+        }
+
+        test("durations are written out") {
+            (12.days + 4.hours + 10.minutes).toSentence() shouldBe "12 days, 4 hours"
+            1.days.toSentence() shouldBe "1 day"
+            (1.hours + 20.minutes).toSentence() shouldBe "1 hour, 20 minutes"
+            1.minutes.toSentence() shouldBe "1 minute"
+            30.seconds.toSentence() shouldBe "Less than a minute"
         }
     })

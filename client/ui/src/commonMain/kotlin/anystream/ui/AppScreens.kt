@@ -70,11 +70,12 @@ import anystream.presentation.problem.ProblemReportsScreenModel
 import anystream.presentation.profile.ProfileScreenModel
 import anystream.presentation.profile.ProfilesScreenModel
 import anystream.presentation.search.SearchScreenModel
+import anystream.presentation.server.PlayingDetailsModel
 import anystream.presentation.server.ServerScreenModel
 import anystream.presentation.settings.HomeSettingsScreenModel
 import anystream.presentation.settings.PlaybackSettingsScreenModel
 import anystream.presentation.settings.SubtitleSettingsScreenModel
-import anystream.presentation.stats.StatsScreenModel
+import anystream.presentation.statistics.StatsPageModel
 import anystream.presentation.welcome.WelcomeScreenModel
 import anystream.routing.Routes
 import anystream.ui.audiobook.AudiobookLibraryScreen
@@ -112,8 +113,8 @@ import anystream.ui.profile.NewEpisodesScreen
 import anystream.ui.profile.ProblemReportsScreen
 import anystream.ui.profile.ProfileScreen
 import anystream.ui.profile.ProfilesScreen
-import anystream.ui.profile.StatsScreen
 import anystream.ui.search.SearchScreen
+import anystream.ui.server.PlayingDetailsScreen
 import anystream.ui.server.ServerScreen
 import anystream.ui.settings.AutomaticQualityRow
 import anystream.ui.settings.HomeSettingsScreen
@@ -126,6 +127,7 @@ import anystream.ui.settings.SkipModeRow
 import anystream.ui.settings.StillWatchingRow
 import anystream.ui.settings.SubtitleSettingsScreen
 import anystream.ui.settings.ThemeMusicRow
+import anystream.ui.statistics.StatsScreen
 import anystream.ui.util.LocalBottomSpace
 import anystream.ui.video.VideoPlayer
 import kotlinx.coroutines.flow.Flow
@@ -252,16 +254,22 @@ internal fun AppScreen(
             )
         }
 
-        is StatsScreenModel -> {
+        is StatsPageModel -> {
             StatsScreen(
                 model = screenModel,
                 modifier = Modifier
                     .padding(topPadding)
                     .consumeWindowInsets(topPadding),
-                onMediaClick = { metadataId ->
-                    appUiModel.navigate(Routes.Details(metadataId))
-                },
                 onBackClick = appUiModel.goBack,
+            )
+        }
+
+        is PlayingDetailsModel -> {
+            PlayingDetailsScreen(
+                model = screenModel,
+                modifier = Modifier
+                    .padding(topPadding)
+                    .consumeWindowInsets(topPadding),
             )
         }
 

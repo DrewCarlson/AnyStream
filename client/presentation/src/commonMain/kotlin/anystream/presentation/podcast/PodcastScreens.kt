@@ -38,13 +38,13 @@ import anystream.presentation.core.ScreenModel
 import anystream.presentation.media.toDateString
 import anystream.presentation.music.MusicState
 import anystream.presentation.music.loadDetails
-import anystream.presentation.stats.toSentence
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
 
 data class PodcastsScreenProps(
@@ -249,6 +249,20 @@ val PodcastEpisode.details: String
             else -> duration.toSentence()
         }
         return listOfNotNull(publishedAt.toDateString(), length, "Played".takeIf { progress?.isFinished == true }).joinToString(" · ")
+    }
+
+/** Like "12 days, 4 hours" or "1 hour, 20 minutes". */
+internal fun Duration.toSentence(): String =
+    toComponents { days, hours, minutes, _, _ ->
+        val parts = if (days > 0) {
+            listOf(days to "day", hours.toLong() to "hour")
+        } else {
+            listOf(hours.toLong() to "hour", minutes.toLong() to "minute")
+        }
+        parts
+            .filter { (count, _) -> count > 0 }
+            .joinToString { (count, unit) -> if (count == 1L) "1 $unit" else "$count ${unit}s" }
+            .ifEmpty { "Less than a minute" }
     }
 
 /** How much of it was played, null when it isn't started, played or of unknown length. */

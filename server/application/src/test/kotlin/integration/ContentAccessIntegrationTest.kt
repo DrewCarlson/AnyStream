@@ -149,6 +149,10 @@ class ContentAccessIntegrationTest :
                         "/api/admin/backups/{name}",
                         "/api/admin/logs",
                         "/api/admin/playback-stats",
+                        "/api/statistics/overview",
+                        "/api/statistics/titles/{metadataId}",
+                        "/api/statistics/plays",
+                        "/api/admin/statistics/overview",
                     ),
                 )
 
@@ -199,6 +203,8 @@ class ContentAccessIntegrationTest :
                     "media/hidden-by-age/progress" to HttpMethod.Delete,
                     "media/hidden-by-age/progress" to HttpMethod.Put,
                     "media/hidden-show/shuffle" to HttpMethod.Get,
+                    "statistics/titles/hidden-by-age" to HttpMethod.Get,
+                    "statistics/titles/hidden-by-library" to HttpMethod.Get,
                     "home/rows/collection:${content.hiddenCollection}" to HttpMethod.Put,
                     "home/rows/playlist:${unlimitedPlaylists.first()}" to HttpMethod.Put,
                     "watchlist/hidden-by-age" to HttpMethod.Put,
@@ -287,6 +293,7 @@ class ContentAccessIntegrationTest :
                     "home/popular",
                     "history",
                     "history/stats",
+                    "statistics/overview",
                     "new-episodes",
                     "new-episodes/upcoming",
                     "new-episodes/calendar",

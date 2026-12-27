@@ -39,6 +39,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import java.nio.file.Path
 import java.security.SecureRandom
+import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Instant
 
@@ -84,6 +85,14 @@ class PlayerSession internal constructor(
     internal val isAudiobook: Boolean = false,
     /** Only for music. */
     internal val listening: MusicListening? = null,
+    /** Only for audiobooks. */
+    internal val bookListening: AudiobookListening? = null,
+    /** Whether the player is outside the home network. */
+    val isRemote: Boolean = false,
+    /** The one of the same file that it goes on with, for example after the quality was changed. */
+    replaced: PlayerSession? = null,
+    /** Null when nobody knows about [replaced]. */
+    val replacedId: PlaybackSessionId? = replaced?.id,
     /** Not for TVs, which only ask for the stream. */
     private val tellsPosition: Boolean = true,
 ) : ObservedPlayer {
@@ -96,6 +105,10 @@ class PlayerSession internal constructor(
     @Volatile
     var frameRate: Double? = frameRate
         internal set
+
+    /** Of the first one when it replaces others. */
+    val startedAt: Instant = replaced?.startedAt ?: Clock.System.now()
+    val activity: SessionActivity = replaced?.activity ?: SessionActivity()
 
     /** Ends with the session, parent of everything that only exists for it. */
     val job: Job = SupervisorJob()

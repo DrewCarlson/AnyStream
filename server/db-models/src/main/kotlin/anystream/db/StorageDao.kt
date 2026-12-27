@@ -38,6 +38,7 @@ import org.jooq.Field
 import org.jooq.impl.DSL.coalesce
 import org.jooq.impl.DSL.count
 import org.jooq.impl.DSL.max
+import org.jooq.impl.DSL.min
 import org.jooq.impl.DSL.sum
 import kotlin.time.Instant
 
@@ -58,6 +59,8 @@ data class TitleSize(
     val addedAt: Instant,
     /** By anybody, null if never. */
     val lastWatchedAt: Instant?,
+    /** When the first video was added. */
+    val firstAddedAt: Instant,
 )
 
 /** How many are looked up with one query. */
@@ -93,19 +96,29 @@ class StorageDao(
         libraryId: LibraryId?,
         access: ContentAccess,
         unusedSince: Instant? = null,
-    ): List<TitleSize> {
-        val lastWatched = findLastWatched()
-        return db
-            .select(TITLE_ID, sum(MEDIA_LINK.SIZE_BYTES), count(), max(MEDIA_LINK.CREATED_AT))
+    ): List<TitleSize> = findTitles(libraryId, access, findLastWatched()).filter { it.isUnusedSince(unusedSince) }
+
+    /** The same without a look at the history, for those who know it. */
+    internal suspend fun findTitlesWithoutHistory(libraryId: LibraryId?): List<TitleSize> =
+        findTitles(libraryId, ContentAccess.All, db.findLastWatched(userId = null))
+
+    private fun TitleSize.isUnusedSince(time: Instant?): Boolean = time == null || maxOf(addedAt, lastWatchedAt ?: addedAt) < time
+
+    private suspend fun findTitles(
+        libraryId: LibraryId?,
+        access: ContentAccess,
+        lastWatched: Map<MetadataId, Instant>,
+    ): List<TitleSize> =
+        db
+            .select(TITLE_ID, sum(MEDIA_LINK.SIZE_BYTES), count(), max(MEDIA_LINK.CREATED_AT), min(MEDIA_LINK.CREATED_AT))
             .from(MEDIA_LINK)
             .where(isVideo(libraryId, access), TITLE_ID.isNotNull)
             .groupBy(TITLE_ID)
             .fetchAsync()
             .await()
-            .map { (id, size, files, addedAt) -> TitleSize(id!!, size?.toLong() ?: 0, files, addedAt!!, lastWatched[id]) }
-            .filter { unusedSince == null || maxOf(it.addedAt, it.lastWatchedAt ?: it.addedAt) < unusedSince }
-            .sortedWith(compareByDescending(TitleSize::sizeBytes).thenBy { it.id.value })
-    }
+            .map { (id, size, files, addedAt, firstAddedAt) ->
+                TitleSize(id!!, size?.toLong() ?: 0, files, addedAt!!, lastWatched[id], firstAddedAt!!)
+            }.sortedWith(compareByDescending(TitleSize::sizeBytes).thenBy { it.id.value })
 
     /** The history also knows what somebody started and then removed from what they are watching. */
     private suspend fun findLastWatched(): Map<MetadataId, Instant> {

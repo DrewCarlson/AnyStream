@@ -22,6 +22,7 @@ import anystream.client.json
 import anystream.models.AudioFormat
 import anystream.models.AudioMode
 import anystream.models.ClientCapabilities
+import anystream.models.END_MESSAGE
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.PlayableFormat
@@ -115,6 +116,22 @@ class PlaybackSessionTest :
                     .filterNotNull()
                     .first()
                     .message shouldBe "Session ended by server"
+            }
+        }
+
+        test("a message that is too long for the end of the connection arrives as a whole") {
+            val message = "The server restarts for an update. ".repeat(8).trim()
+            withSession(
+                server = {
+                    sendState()
+                    send(json.encodeToString(mapOf(END_MESSAGE to message)))
+                    close(CloseReason(CloseReason.Codes.GOING_AWAY, "The server restarts…"))
+                },
+            ) { handle, _ ->
+                handle.failure
+                    .filterNotNull()
+                    .first()
+                    .message shouldBe message
             }
         }
 

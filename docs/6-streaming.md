@@ -494,23 +494,31 @@ server again. The latest position is used, whichever device it comes from.
 
 AnyStream records what you've watched for at least 60 seconds, when you watched it, and for how long. Pauses and skipped
 parts don't count, and a video watched at double speed counts for half the time. If you continue within 30 minutes, or
-change the quality or a track, it's added to the same entry.
+change the quality or a track, it's added to the same entry. After a longer break, it's another one.
 
 To see your history, remove entries, or clear all of it, open **Settings > History** in the web client or **Library >
 History** in the apps. This doesn't change what's marked as watched or where playback continues. Entries stay when a
 movie or its file is removed from the library.
 
-**Statistics** above your history summarizes the last 30 days or a year: how long you watched, the movies and episodes
-you finished, your top shows, movies, and genres, your longest day and streak, and when you watch the most. A video
-counts toward the day you started it, in your device's time zone, and toward each of its genres. Entries you remove from
-your history also disappear from your statistics. Only you can open this page.
+**Statistics** cover everything you've watched since your first entry: how long, which movies, shows, and genres, when
+you watch the most, your longest day and streak, and on which devices. Choose any period and compare it with the one
+before. Select a part of a chart to see what it consists of, down to single entries. An entry counts for the day on
+which it was started, in your device's time zone. Only the times of day split it by hour. A video counts toward each of
+its genres. Entries you remove from your history also disappear from your statistics. Only you see music and audiobooks
+in them.
+
+- Each entry includes the device, whether it was outside your home network, and whether the video was played directly or
+  transcoded. Entries from before this was recorded don't have these details.
+- Titles whose watched state you [imported](8-moving-from-plex-and-jellyfin.md#import) count on the day they were
+  watched, with the length of the title. They have no device.
 
 **Administrators can see what you watch.** Users with the **Configure the server** permission can see what's playing in
-**Settings > Dashboard**. In **Settings > Statistics**, they can see how much and when each user watched, and
-the most watched titles. Entries you remove from your history also disappear from these statistics, but older
+**Settings > Dashboard**. Only administrators can see in **Settings > Statistics** what each user watched, when, on which
+device, and how it was played. Entries you remove from your history also disappear from these statistics, but older
 [backups](7-maintenance.md#backups) still contain them. Other users never see your history.
 
-Your history doesn't include music. Only you can see [what you listen to](2-library-management.md#music_1).
+Your history and the administrators' statistics don't include audiobooks or music. Only you can see [what you listen
+to](2-library-management.md#music_1).
 
 If an administrator [limits what you can access](2-library-management.md#limiting-users), your history and statistics
 leave out hidden titles and titles that are no longer in the library.

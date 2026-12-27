@@ -17,16 +17,23 @@
  */
 package anystream.service.stream
 
+import anystream.db.PlaybackDetails
 import anystream.db.PlaybackHistoryDao
 import anystream.db.TestLibrary
 import anystream.db.TitleTracks
 import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
+import anystream.db.tables.references.PLAYBACK_HISTORY
+import anystream.models.AudioFormat
+import anystream.models.ClientCapabilities
 import anystream.models.ContentAccess
 import anystream.models.MediaKind
 import anystream.models.MediaLink
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
+import anystream.models.PlayableFormat
+import anystream.models.PlaybackMethod
+import anystream.models.PlaybackReason
 import anystream.models.PlaybackRequest
 import anystream.models.TrackPreferences
 import anystream.models.UserId
@@ -34,15 +41,18 @@ import anystream.models.UserStreamLimits
 import anystream.models.api.HistoryEntry
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.engine.spec.tempdir
+import io.kotest.engine.spec.tempfile
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.shouldBe
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.future.await
 import java.nio.file.FileSystems
 import kotlin.time.Clock
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
@@ -66,7 +76,7 @@ class PlaybackRecorderTest :
         val service by bindForTest({
             val link = mockk<MediaLink> {
                 every { id } returns file
-                every { filePath } returns "/movie.mkv"
+                every { filePath } returns tempfile(suffix = ".mkv").path
                 every { metadataId } returns movie
                 every { rootMetadataId } returns null
                 every { mediaKind } returns MediaKind.MOVIE
@@ -156,6 +166,41 @@ class PlaybackRecorderTest :
             entries().single().watched shouldBe 4.minutes + 20.seconds
         }
 
+        test("an entry tells where and how it was played, without the pause at its end") {
+            val user = setUp()
+            val formats = PlayableFormat(setOf("mkv"), audio = listOf(AudioFormat("aac")))
+            val request = PlaybackRequest(capabilities = ClientCapabilities(direct = listOf(formats)))
+            val session = service.startPlayback(file, user, emptySet(), request, isAtHome = false)
+            session.device = "Living room"
+            session.client = "Android TV"
+            session.play(2.minutes)
+            val end = clock.time
+            clock.time += 3.minutes
+            service.updatePosition(session, session.state.position - 1.seconds)
+
+            suspend fun details() =
+                db
+                    .selectFrom(PLAYBACK_HISTORY)
+                    .fetchAsync()
+                    .await()
+                    .single()
+                    .run { listOf(endedAt, device, client, isRemote, method, reasons) }
+            details() shouldBe listOf(end, "Living room", "Android TV", true, PlaybackMethod.DIRECT, null)
+
+            // The most that the server had to do counts, and the device on which it started.
+            val recorder = PlaybackRecorder(history, clock)
+            val state = session.state
+            val recording = recorder.start(state, session.recording, emptyList())
+
+            suspend fun play(details: PlaybackDetails) {
+                clock.time += 5.seconds
+                recorder.update(recording, state.copy(position = recording.state.position + 5.seconds), details)
+            }
+            play(PlaybackDetails("Phone", "Android", false, PlaybackMethod.HLS_FULL, setOf(PlaybackReason.VIDEO_CODEC), 720))
+            play(PlaybackDetails("Phone", "Android", false, PlaybackMethod.HLS_COPY, setOf(PlaybackReason.CONTAINER), 1080))
+            details() shouldBe listOf(clock.time, "Living room", "Android TV", true, PlaybackMethod.HLS_FULL, "VIDEO_CODEC")
+        }
+
         test("a higher speed doesn't make it longer") {
             val user = setUp()
             val session = start(user)
@@ -208,6 +253,26 @@ class PlaybackRecorderTest :
             clock.time += 31.minutes
             start(user).play(2.minutes)
             entries().map { it.watched } shouldBe listOf(2.minutes, 4.minutes)
+        }
+
+        test("going on after a long pause of an open player starts another entry") {
+            val session = start(setUp())
+            session.play(2.minutes)
+            clock.time += 20.minutes
+            session.play(1.minutes)
+            entries().single().watched shouldBe 3.minutes
+            clock.time += 3.hours
+            val again = clock.time
+            session.play(2.minutes)
+            entries().map { it.watched } shouldBe listOf(2.minutes, 3.minutes)
+            entries().first().startedAt shouldBe again
+
+            // The credits still belong to what was finished before the pause.
+            service.updatePosition(session, 95.minutes)
+            session.play(30.seconds)
+            clock.time += 3.hours
+            session.play(1.minutes)
+            entries() shouldHaveSize 2
         }
 
         test("what was watched to the end is another entry the next time") {

@@ -17,6 +17,7 @@
  */
 package anystream.client.api
 
+import anystream.models.PlaybackSessionId
 import anystream.models.api.BackupsResponse
 import anystream.models.api.CreateWebhookResponse
 import anystream.models.api.DatabaseBackup
@@ -31,6 +32,8 @@ import anystream.models.api.PluginsResponse
 import anystream.models.api.ServerLogEntry
 import anystream.models.api.ServerStats
 import anystream.models.api.ServerTask
+import anystream.models.api.SessionCommand
+import anystream.models.api.SessionGraph
 import anystream.models.api.WebhookBody
 import anystream.models.api.WebhookInfo
 import anystream.models.api.WebhookResult
@@ -69,6 +72,22 @@ class AdminApiClient(
 
     /** What is played right now, [Notification.PlaybackSessionsUpdate] only tells the changes. */
     suspend fun getPlaybackSessions(): PlaybackSessions = core.http.get("/api/admin/playback-sessions").bodyOrThrow()
+
+    /** What a stream needed in the last ten minutes. */
+    suspend fun getSessionGraph(id: PlaybackSessionId): SessionGraph =
+        core.http.get("/api/admin/playback-sessions/${id.value.encodeURLPathPart()}/graph").bodyOrThrow()
+
+    /** Fails when the stream has ended, or when its device isn't connected anymore. */
+    suspend fun controlSession(
+        id: PlaybackSessionId,
+        command: SessionCommand,
+    ) {
+        core.http
+            .post("/api/admin/playback-sessions/${id.value.encodeURLPathPart()}/command") {
+                contentType(ContentType.Application.Json)
+                setBody<SessionCommand>(command)
+            }.orThrow()
+    }
 
     suspend fun getServerStats(): ServerStats {
         return core.http.get("/api/admin/stats").body()

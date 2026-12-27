@@ -110,6 +110,7 @@ class TranscodeSessionManager(
         val maxSize: Long,
         createSizes: (Stream) -> List<Session>,
         startSize: Int,
+        val activity: SessionActivity?,
     ) {
         val fileStore: FileStore by lazy { outputDir.fileStore() }
 
@@ -215,6 +216,7 @@ class TranscodeSessionManager(
      * Start converting at [startAt] and wait for the first segment.
      *
      * @param maxVideoEncodings how many sessions may encode video, 0 for no limit.
+     * @param activity gets how fast it is converted.
      * @param sizes all that the player can choose from, starting with [plan]. They have the same segments.
      * @throws StreamStartException when it can't be converted.
      */
@@ -227,6 +229,7 @@ class TranscodeSessionManager(
         startAt: Duration,
         maxVideoEncodings: Int = 0,
         sizes: List<StreamPlan> = listOf(plan),
+        activity: SessionActivity? = null,
     ) {
         val startSegment = plan.segmentAt(startAt)
         val sessionDir = outputDir.resolve(ObjectId.next())
@@ -262,6 +265,7 @@ class TranscodeSessionManager(
                 }
             },
             startSize = sizes.indexOf(plan),
+            activity = activity,
         )
         synchronized(streams) {
             if (stream.encodesVideo && maxVideoEncodings > 0 && streams.values.count { it.encodesVideo } >= maxVideoEncodings) {
@@ -556,7 +560,10 @@ class TranscodeSessionManager(
         val process = run.process
         val stallCheck = StallCheck(run)
         val pause = Pause()
+        var lastTime = TimeSource.Monotonic.markNow()
         while (true) {
+            if (session.state.value.state == TranscodeSession.State.RUNNING) session.stream.activity?.addRunning(lastTime.elapsedNow())
+            lastTime = TimeSource.Monotonic.markNow()
             val isDone = process.isDone
             if (isDone) process.checkResult()
             publishSegments(session, run.dir, isDone)
@@ -712,6 +719,7 @@ class TranscodeSessionManager(
             val size = file.fileSize()
             file.publish(session.stream.outputDir)
             session.store.add(segment, size)
+            session.stream.activity?.addConverted(session.plan.segmentDuration(segment))
         }
         session.state.update { state ->
             state.copy(

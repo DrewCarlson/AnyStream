@@ -22,6 +22,7 @@ import anystream.client.SeekPreviews
 import anystream.client.json
 import anystream.models.AudioMode
 import anystream.models.ClientCapabilities
+import anystream.models.END_MESSAGE
 import anystream.models.IS_PAUSED
 import anystream.models.MediaLinkId
 import anystream.models.PlaybackMethod
@@ -88,6 +89,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.intOrNull
@@ -324,11 +326,13 @@ class StreamApiClient(
             // A failed send means the socket closed, which is handled below.
             .catch { }
             .launchIn(this)
+        var endMessage: String? = null
         val serverClosed = incoming
             .consumeAsFlow()
             .onEach { frame ->
                 val message = (frame as? Frame.Text)?.let { runCatching { json.parseToJsonElement(it.readText()).jsonObject }.getOrNull() }
                 message?.get(VIEWING_MINUTES_LEFT)?.let { viewingMinutesLeft.value = it.jsonPrimitive.intOrNull }
+                message?.get(END_MESSAGE)?.let { endMessage = it.jsonPrimitive.contentOrNull }
             }.catch { }
             .launchIn(this)
         select {
@@ -337,7 +341,7 @@ class StreamApiClient(
         }
         updates.cancelAndJoin()
         if (!closeRequested.isCompleted) {
-            throw closedByServer("The server stopped playback")
+            throw endMessage?.let(::PlaybackSessionException) ?: closedByServer("The server stopped playback")
         }
         withTimeoutOrNull(CLOSE_TIMEOUT) {
             if (latestPosition.value != null) sendPosition()
@@ -370,8 +374,12 @@ class StreamApiClient(
         return PlaybackSource(url.buildString(), mimeType = "application/vnd.apple.mpegURL")
     }
 
-    suspend fun stopStreamSession(id: PlaybackSessionId): Boolean {
-        val result = core.http.delete("/api/stream/stop/${id.value}")
+    /** @param message shown to the user, which only administrators can send. */
+    suspend fun stopStreamSession(
+        id: PlaybackSessionId,
+        message: String? = null,
+    ): Boolean {
+        val result = core.http.delete("/api/stream/stop/${id.value}") { parameter("message", message) }
         return result.status == OK
     }
 }

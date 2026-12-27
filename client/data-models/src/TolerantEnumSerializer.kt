@@ -18,6 +18,7 @@
 package anystream.models
 
 import kotlinx.serialization.KSerializer
+import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.SetSerializer
 import kotlinx.serialization.builtins.nullable
 import kotlinx.serialization.builtins.serializer
@@ -59,4 +60,20 @@ internal abstract class TolerantEnumSetSerializer<T : Enum<T>>(
         val names = delegate.deserialize(decoder)
         return entries.filterTo(mutableSetOf()) { it.name in names }
     }
+}
+
+/** Like [TolerantEnumSetSerializer], in the order in which they were sent. */
+internal abstract class TolerantEnumListSerializer<T : Enum<T>>(
+    private val entries: List<T>,
+) : KSerializer<List<T>> {
+    private val delegate = ListSerializer(String.serializer())
+    override val descriptor: SerialDescriptor = delegate.descriptor
+
+    override fun serialize(
+        encoder: Encoder,
+        value: List<T>,
+    ) = delegate.serialize(encoder, value.map { it.name })
+
+    override fun deserialize(decoder: Decoder): List<T> =
+        delegate.deserialize(decoder).mapNotNull { name -> entries.firstOrNull { it.name == name } }
 }

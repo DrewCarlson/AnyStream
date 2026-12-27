@@ -502,7 +502,8 @@ remembers the speed for each book. The sleep timer pauses after a set time or at
 audiobooks keep playing in the background. The lock screen and headphones skip 30 seconds instead of a whole file.
 
 You can [download](3-clients-and-mobile.md#downloads) audiobooks in the apps. You can't add them to playlists, and they
-don't appear in your history.
+don't appear in your history. How long you listen is recorded for your own [statistics](6-streaming.md#history), except
+offline. Administrators can't see it. Clearing your history deletes it.
 
 #### Podcasts
 

@@ -18,204 +18,181 @@
 package anystream.screens.settings.sections
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import anystream.LocalAnyStreamClient
 import anystream.components.Avatar
-import anystream.components.LocalToaster
-import anystream.components.ToastLevel
+import anystream.components.CardLink
+import anystream.components.ErrorBar
 import anystream.components.activity.BiIcon
-import anystream.models.api.Notification
-import anystream.models.api.PlaybackSessions
+import anystream.components.activity.CardGroup
+import anystream.models.PlaybackSessionId
 import anystream.presentation.server.PlayingSession
-import anystream.presentation.server.toPlaying
-import kotlinx.browser.window
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.launch
+import anystream.presentation.server.PlayingText
+import anystream.presentation.server.methodLine
+import anystream.presentation.server.networkName
+import anystream.presentation.server.nowPlaying
+import anystream.presentation.server.people
+import anystream.presentation.server.playingSummary
+import anystream.presentation.server.progress
+import anystream.presentation.server.rememberPosition
+import anystream.presentation.server.spokenText
+import anystream.presentation.server.stateLabel
+import anystream.presentation.server.toCards
+import org.jetbrains.compose.web.attributes.ButtonType
+import org.jetbrains.compose.web.attributes.type
 import org.jetbrains.compose.web.css.percent
 import org.jetbrains.compose.web.css.width
-import org.jetbrains.compose.web.dom.DDescription
-import org.jetbrains.compose.web.dom.DList
-import org.jetbrains.compose.web.dom.DTerm
+import org.jetbrains.compose.web.dom.Button
 import org.jetbrains.compose.web.dom.Div
 import org.jetbrains.compose.web.dom.Img
 import org.jetbrains.compose.web.dom.Li
-import org.jetbrains.compose.web.dom.P
 import org.jetbrains.compose.web.dom.Span
 import org.jetbrains.compose.web.dom.Text
 import org.jetbrains.compose.web.dom.Ul
+import kotlin.time.Duration
 
-private const val STOP_FAILED = "Couldn't stop playback. Try again."
+private const val SHOWN_CARDS = 6
+
+internal fun playingUrl(id: PlaybackSessionId): String = "/settings/dashboard/playing/${id.value}"
 
 /** What everyone plays right now, for administrators. */
 @Composable
 internal fun NowPlaying() {
-    val client = LocalAnyStreamClient.current
-    val toaster = LocalToaster.current
-    val scope = rememberCoroutineScope()
-    val loaded = rememberLoaded { client.admin.getPlaybackSessions() }
-    // Only sent when something changes.
-    var update by remember { mutableStateOf<PlaybackSessions?>(null) }
-
-    suspend fun reload() {
-        loaded.load()
-        if (!loaded.hasFailed) update = null
-    }
-    LaunchedEffect(client) {
-        client.notifications.notifications.collect { notification ->
-            when (notification) {
-                is Notification.PlaybackSessionsUpdate -> update = notification.sessions
-                is Notification.SessionReady -> launch { reload() }
-                else -> Unit
-            }
+    val model = nowPlaying(LocalAnyStreamClient.current)
+    val sessions = model.sessions
+    CardGroup(PlayingText.TITLE, sessions?.let(::playingSummary)) {
+        when {
+            sessions != null -> PlayingCards(sessions)
+            model.hasFailed -> ErrorBar(PlayingText.FAILED, model.onRetry)
+            else -> LoadingText()
         }
     }
+}
 
-    fun stop(session: PlayingSession) {
-        val question = "Stop ${session.title} for ${session.userName}? They can start it again."
-        if (!window.confirm(question)) return
-        scope.launch {
-            try {
-                val isStopped = client.stream.stopStreamSession(session.id)
-                reload()
-                // It can also have ended by itself.
-                val isGone = isStopped || loaded.value?.sessions?.none { it.id == session.id } == true
-                if (!isGone) toaster.show(STOP_FAILED, ToastLevel.Error)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Throwable) {
-                toaster.show(STOP_FAILED, ToastLevel.Error)
-            }
+@Composable
+private fun PlayingCards(sessions: List<PlayingSession>) {
+    val cards = remember(sessions) { sessions.toCards() }
+    if (cards.isEmpty()) {
+        Div({ classes("as-playing-empty") }) {
+            BiIcon("bi-play-circle")
+            Text(PlayingText.NOTHING)
         }
-    }
-
-    val playing = update ?: loaded.value
-    if (playing == null) {
-        LoadingState(loaded, "Couldn't load what's playing.")
         return
     }
-    val sessions = remember(playing) { playing.toPlaying(client) }
-    if (sessions.isEmpty()) {
-        P({ classes("as-setting-hint") }) { Text("Nothing is playing") }
-        return
-    }
+    var showsAll by remember { mutableStateOf(false) }
     Ul({
         classes("list-unstyled", "as-playing")
-        attr("aria-label", "Now playing")
+        attr("aria-label", PlayingText.TITLE)
     }) {
-        sessions.forEach { session -> key(session.id.value) { PlayingCard(session, onStop = { stop(session) }) } }
+        cards.take(if (showsAll) cards.size else SHOWN_CARDS).forEach { session ->
+            key(session.id.value) { Li { PlayingCard(session) } }
+        }
+    }
+    if (cards.size > SHOWN_CARDS) {
+        Button({
+            classes("as-chip-action")
+            type(ButtonType.Button)
+            onClick { showsAll = !showsAll }
+        }) { Text(if (showsAll) PlayingText.SHOW_FEWER else PlayingText.showAll(cards.size)) }
     }
 }
 
-private val PlayingSession.userName: String get() = user?.displayName ?: "this user"
-
 @Composable
-private fun PlayingCard(
-    session: PlayingSession,
-    onStop: () -> Unit,
-) {
-    Li({ classes("as-playing-card") }) {
-        PlayingImage(session)
+private fun PlayingCard(session: PlayingSession) {
+    val position = rememberPosition(session)
+    CardLink(playingUrl(session.id), {
+        classes("as-playing-card")
+        attr("aria-label", session.spokenText(position))
+    }) {
+        PlayingArtwork(session)
         Div({ classes("as-playing-text") }) {
-            Div({ classes("as-playing-header") }) {
-                Div({ classes("as-setting-text") }) {
-                    Div({ classes("as-playing-title") }) { Text(session.title) }
-                    session.subtitle?.let { Div({ classes("as-setting-hint") }) { Text(it) } }
-                }
-                SettingsButton("Stop", "Stop ${session.title} for ${session.userName}") { onStop() }
-            }
+            Div({ classes("as-playing-title") }) { Text(session.title) }
+            Div({ classes("as-playing-quiet") }) { Text(session.subtitle.orEmpty()) }
             Div({ classes("as-playing-user") }) {
-                Avatar(session.user?.displayName, size = 24, color = session.user?.avatarColor)
-                Div { Text(listOfNotNull(session.user?.displayName ?: "Unknown user", session.device).joinToString(" · ")) }
+                PlayingAvatars(session)
+                Span { Text(listOfNotNull(session.people, session.device).joinToString(" · ")) }
+                if (session.isRemote == true) {
+                    Span({
+                        classes("as-playing-remote")
+                        title(session.networkName.orEmpty())
+                    }) { BiIcon("bi-globe2") }
+                }
             }
-            PlayingProgress(session)
-            session.method?.let { Div({ classes("as-setting-label") }) { Text(it) } }
-            session.reason?.let { Div({ classes("as-setting-hint") }) { Text(it) } }
-            if (session.details.isNotEmpty()) {
-                DList({ classes("as-playing-details") }) {
-                    session.details.forEach { detail ->
-                        DTerm { Text(detail.label) }
-                        DDescription { Text(detail.text) }
+            PlayingBar(session, position)
+            Div({ classes("as-playing-bottom") }) {
+                Span({
+                    classes("as-playing-method")
+                    if (session.isConverted) classes("is-converted")
+                }) {
+                    session.methodLine?.let {
+                        BiIcon(session.methodIcon)
+                        Span { Text(it) }
                     }
                 }
+                session.stateLabel(position)?.let { Span({ classes("as-playing-time") }) { Text(it) } }
             }
         }
     }
 }
 
+internal val PlayingSession.methodIcon: String get() = if (isConverted) "bi-cpu" else "bi-play-circle"
+
 @Composable
-private fun PlayingProgress(session: PlayingSession) {
-    Div {
-        session.progress?.let { progress ->
-            Div({
-                classes("as-download-progress")
-                attr("aria-hidden", "true")
-            }) { Div({ style { width((progress * 100).percent) } }) }
-        }
-        Div({ classes("as-playing-time") }) {
-            Span { Text(listOfNotNull("Paused".takeIf { session.isPaused }, session.time).joinToString(" · ")) }
-            session.timeLeft?.let { Span { Text(it) } }
+internal fun PlayingAvatars(session: PlayingSession) {
+    Span({ classes("as-playing-avatars") }) {
+        if (session.group.size < 2) {
+            Avatar(session.user?.displayName, size = 20, color = session.user?.avatarColor)
+        } else {
+            session.group.forEach { Avatar(it.displayName, size = 20, color = it.avatarColor) }
         }
     }
+}
+
+/** The text next to it tells the same. */
+@Composable
+internal fun PlayingBar(
+    session: PlayingSession,
+    position: Duration,
+) {
+    Div({
+        classes("as-playing-bar")
+        attr("aria-hidden", "true")
+    }) { session.progress(position)?.let { progress -> Div({ style { width((progress * 100).percent) } }) } }
 }
 
 /** Everything in it is also told by the text next to it. */
 @Composable
-private fun PlayingImage(session: PlayingSession) {
+internal fun PlayingArtwork(session: PlayingSession) {
+    var failed by remember(session.artworkUrls) { mutableIntStateOf(0) }
     Div({
         classes("as-playing-image")
         if (session.isCover) classes("is-cover")
         attr("aria-hidden", "true")
     }) {
-        PlayingArtwork(session)
-        session.frameUrl?.let { PlayingFrame(it) }
-        if (session.isPaused) Div({ classes("as-playing-paused") }) { BiIcon("bi-pause-fill") }
-    }
-}
-
-@Composable
-private fun PlayingArtwork(session: PlayingSession) {
-    var failed by remember(session.artworkUrls) { mutableIntStateOf(0) }
-    val url = session.artworkUrls.getOrNull(failed)
-    if (url == null) {
-        BiIcon(if (session.isCover) "bi-music-note-beamed" else "bi-film")
-        return
-    }
-    key(url) {
-        Img(url) {
-            ref { element ->
-                element.onerror = { _, _, _, _, _ ->
-                    failed++
-                    null
+        val url = session.artworkUrls.getOrNull(failed)
+        if (url == null) {
+            BiIcon(if (session.isCover) "bi-music-note-beamed" else "bi-film")
+        } else {
+            key(url) {
+                Img(url) {
+                    ref { element ->
+                        element.onerror = { _, _, _, _, _ ->
+                            failed++
+                            null
+                        }
+                        onDispose { element.onerror = null }
+                    }
                 }
-                onDispose { element.onerror = null }
             }
         }
-    }
-}
-
-/** The former frame stays until the one at [url] is loaded. */
-@Composable
-private fun PlayingFrame(url: String) {
-    var shown by remember { mutableStateOf<String?>(null) }
-    listOfNotNull(shown, url).distinct().forEach { frame ->
-        key(frame) {
-            Img(frame) {
-                if (frame != shown) classes("is-loading")
-                ref { element ->
-                    element.onload = {
-                        shown = frame
-                        null
-                    }
-                    onDispose { element.onload = null }
-                }
-            }
+        when {
+            session.isPaused -> Div({ classes("as-playing-state") }) { BiIcon("bi-pause-fill") }
+            session.isBuffering -> Div({ classes("as-playing-state") }) { BiIcon("bi-arrow-repeat", listOf("as-spin")) }
         }
     }
 }

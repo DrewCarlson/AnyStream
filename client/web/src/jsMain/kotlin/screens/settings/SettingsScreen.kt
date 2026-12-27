@@ -30,6 +30,7 @@ import anystream.components.EmptyState
 import anystream.components.PageHeader
 import anystream.components.activity.BiIcon
 import anystream.models.Permission
+import anystream.models.PlaybackSessionId
 import anystream.screens.admin.ActivityRoutes
 import anystream.screens.settings.sections.AccountSection
 import anystream.screens.settings.sections.ActivitySection
@@ -47,6 +48,7 @@ import anystream.screens.settings.sections.NetworkSection
 import anystream.screens.settings.sections.PersonalStatsSection
 import anystream.screens.settings.sections.PlaybackSection
 import anystream.screens.settings.sections.PlaybackStatisticsSection
+import anystream.screens.settings.sections.PlayingDetails
 import anystream.screens.settings.sections.ProfilesSection
 import anystream.screens.settings.sections.SubtitlesSection
 import app.softwork.routingcompose.RouteBuilder
@@ -72,6 +74,7 @@ private val MOVED_SECTIONS = mapOf(
 
 /** Pages without an entry of their own, and the section that leads to them. */
 private val PARENT_SECTIONS = mapOf(
+    "dashboard" to "server",
     "import" to "integrations",
     "system" to "maintenance",
 )
@@ -138,8 +141,12 @@ private fun RouteBuilder.SettingsContent(section: String) {
             noMatch { HistorySection() }
         }
 
-        "server" -> {
-            DashboardSection()
+        "server", "dashboard" -> {
+            route("playing") {
+                string { id -> PlayingDetails(PlaybackSessionId(id)) }
+                noMatch { redirect("/settings/server") }
+            }
+            noMatch { DashboardSection() }
         }
 
         "activity" -> {

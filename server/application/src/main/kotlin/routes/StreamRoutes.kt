@@ -76,6 +76,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import org.drewcarlson.ktor.permissions.withPermission
 import java.io.IOException
 import java.io.RandomAccessFile
+import kotlin.io.path.fileSize
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
@@ -105,11 +106,15 @@ internal val OriginalFile.contentType: ContentType get() = ORIGINAL_CONTENT_TYPE
 
 private const val FILE_BUFFER_SIZE = 64 * 1024
 
+/** What the control frame of a socket has room for. */
+private const val MAX_CLOSE_REASON_BYTES = 123
+
 /** Reading [original] fails once [job] ends, also in the middle of a response. */
 internal class OriginalFileContent(
     private val original: OriginalFile,
     override val contentType: ContentType,
     job: Job,
+    private val onSent: (bytes: Long) -> Unit = {},
 ) : OutgoingContent.ReadChannelContent() {
     private val file = original.path.toFile()
     private val context = Dispatchers.IO + job
@@ -137,19 +142,21 @@ internal class OriginalFileContent(
                         channel.writeFully(buffer, 0, count)
                         channel.flush()
                         left -= count
+                        onSent(count.toLong())
                     }
                 }
             }.channel
 }
 
-/** Sends [original] until the [job] of its session ends. */
+/** Sends [original] until its [session] ends. */
 internal suspend fun RoutingContext.respondOriginal(
     original: OriginalFile,
     contentType: ContentType,
-    job: Job,
+    session: PlayerSession,
 ) {
+    val job = session.job
     val failure = try {
-        call.respond(OriginalFileContent(original, contentType, job))
+        call.respond(OriginalFileContent(original, contentType, job, session.activity::addSent))
         null
     } catch (e: Exception) {
         if (job.isActive) throw e
@@ -305,7 +312,9 @@ class StreamRoutes(
             } else {
                 ContentType.Video.MPEG
             }
+            val bytes = withContext(Dispatchers.IO) { runCatching { filePath.fileSize() }.getOrDefault(0) }
             call.respond(LocalPathContent(filePath, contentType))
+            streamService.addSent(token, bytes)
         }
     }
 
@@ -329,6 +338,7 @@ class StreamRoutes(
         val segment = name.toIntOrNull()?.let { streamService.getDashSegment(mediaLinkId, token, representation, it) }
             ?: return call.respond(NotFound)
         call.respondOutputStream(contentType, contentLength = segment.size) { segment.writeTo(this) }
+        streamService.addSent(token, segment.size)
     }
 
     suspend fun RoutingContext.rememberTracks() {
@@ -365,7 +375,7 @@ class StreamRoutes(
             call.respond(NotFound)
         } else {
             call.response.header(HttpHeaders.CacheControl, "private, no-store")
-            respondOriginal(original, original.contentType, session.job)
+            respondOriginal(original, original.contentType, session)
         }
     }
 
@@ -373,10 +383,13 @@ class StreamRoutes(
         val session = checkNotNull(call.principal<UserSession>())
         val delete = call.parameters["delete"]?.toBoolean() ?: true
         val canStopAny = Permission.check(Permission.ConfigureSystem, session.permissions)
+        val message = call.parameters["message"]?.takeIf { canStopAny }
+        if (message != null && !message.isSessionMessage) return call.respond(UnprocessableEntity)
         val stopped = streamService.stopSession(
             tokenOrId = call.parameters["id"]!!,
             userId = session.userId.takeUnless { canStopAny },
             deleteOutput = delete,
+            message = message?.trim(),
         )
         call.respond(if (stopped) OK else NotFound)
     }
@@ -461,7 +474,7 @@ class StreamRoutes(
                 serveSession(session)
             }
         } catch (e: StreamStartException) {
-            close(CloseReason(CloseReason.Codes.INTERNAL_ERROR, e.message.orEmpty()))
+            close(closeReason(CloseReason.Codes.INTERNAL_ERROR, e.message.orEmpty()))
         } finally {
             // The user can be signed out at any moment, also between the start and the first message.
             startedSession?.let { withContext(NonCancellable) { streamService.closeSession(it) } }
@@ -486,10 +499,12 @@ class StreamRoutes(
                 }
                 val failure = streamService.getSessionFailure(session)
                 if (failure != null) {
-                    return@launch close(CloseReason(CloseReason.Codes.INTERNAL_ERROR, failure))
+                    return@launch close(closeReason(CloseReason.Codes.INTERNAL_ERROR, failure))
                 }
                 if (!streamService.isSessionActive(session)) {
-                    return@launch close(CloseReason(CloseReason.Codes.GOING_AWAY, session.endMessage ?: "Session ended by server"))
+                    val message = session.endMessage
+                    if (message != null) send(Frame.Text(JsonObject(mapOf(END_MESSAGE to JsonPrimitive(message))).toString()))
+                    return@launch close(closeReason(CloseReason.Codes.GOING_AWAY, message ?: "Session ended by server"))
                 }
             }
         }
@@ -503,4 +518,21 @@ class StreamRoutes(
             }
         }
     }
+}
+
+/** With as much of the [text] as a socket can close with. */
+private fun closeReason(
+    code: CloseReason.Codes,
+    text: String,
+): CloseReason {
+    if (text.encodeToByteArray().size <= MAX_CLOSE_REASON_BYTES) return CloseReason(code, text)
+    var end = 0
+    var bytes = "…".encodeToByteArray().size
+    while (end < text.length) {
+        val next = text.offsetByCodePoints(end, 1)
+        bytes += text.substring(end, next).encodeToByteArray().size
+        if (bytes > MAX_CLOSE_REASON_BYTES) break
+        end = next
+    }
+    return CloseReason(code, text.take(end).trimEnd() + "…")
 }

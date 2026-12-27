@@ -26,6 +26,9 @@ const val IS_PAUSED = "isPaused"
 /** What a server sends during playback to players of users with a limit, the minutes they can go on watching or null. */
 const val VIEWING_MINUTES_LEFT = "viewingMinutesLeft"
 
+/** Before a server closes a player with a message to the user, as the reason of a closed socket can't have all of it. */
+const val END_MESSAGE = "endMessage"
+
 /** Of the runtime, when it isn't known where the credits start. */
 const val COMPLETE_PERCENT = 0.9f
 

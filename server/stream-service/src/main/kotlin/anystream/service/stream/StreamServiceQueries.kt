@@ -157,6 +157,26 @@ interface StreamServiceQueries {
     ): Boolean
 
     /** What was played without a connection, see [anystream.db.AudiobookDao.saveOfflinePosition]. */
+    suspend fun insertAudiobookListen(
+        userId: UserId,
+        bookId: MetadataId,
+        startedAt: Instant,
+        endedAt: Instant,
+        listened: Duration,
+        device: String?,
+        client: String?,
+    ): Int?
+
+    /** Whether the user hasn't removed it. */
+    suspend fun hasAudiobookListen(id: Int): Boolean
+
+    /** Returns false when the user has removed it. */
+    suspend fun updateAudiobookListen(
+        id: Int,
+        endedAt: Instant,
+        listened: Duration,
+    ): Boolean
+
     suspend fun saveOfflineAudiobookPosition(
         mediaLinkId: MediaLinkId,
         userId: UserId,

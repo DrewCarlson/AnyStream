@@ -113,6 +113,24 @@ class OfflineProgressTest :
             }
         }
 
+        test("going on after a long pause is a new entry") {
+            with(Fixture()) {
+                val first = play(2.minutes)!!
+                advance(20.minutes)
+                play(1.minutes)!!.startedAt shouldBe first.startedAt
+                advance(2.hours)
+                val later = play(1.minutes)!!
+                (later.startedAt >= start + 2.hours) shouldBe true
+                later.watched shouldBe 1.minutes
+            }
+            // The credits after a pause still belong to what was finished before it.
+            with(Fixture(96.minutes)) {
+                val finished = play(1.minutes)!!
+                advance(2.hours)
+                play(1.minutes)!!.startedAt shouldBe finished.startedAt
+            }
+        }
+
         test("a clock that is set back makes nothing older") {
             with(Fixture()) {
                 val first = play(1.minutes)!!

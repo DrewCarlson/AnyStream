@@ -35,6 +35,7 @@ import anystream.models.api.OtherSession
 import anystream.models.api.PlayerCommand
 import anystream.models.api.RemoteDevice
 import anystream.models.api.RemotePlayer
+import anystream.models.api.SessionCommand
 import anystream.models.api.WatchGroupId
 import anystream.service.stream.StreamService
 import anystream.service.stream.StreamServiceQueries
@@ -97,6 +98,14 @@ class ConnectedDevice internal constructor(
         _events.close()
     }
 }
+
+/** The device that plays a stream. */
+class StreamPlayer(
+    /** Null when it isn't known. */
+    val isBuffering: Boolean?,
+    /** Everyone who watches together, empty when it is only one. */
+    val group: List<UserId>,
+)
 
 /** @param session also while the device isn't connected. */
 private class Membership(
@@ -237,6 +246,46 @@ class DeviceHub(
             }
         }
     }
+
+    /** What the devices with the streams of these [tokens] tell about them. */
+    suspend fun findPlayers(tokens: Set<String>): Map<String, StreamPlayer> =
+        lock.withLock {
+            devices.values
+                .filter { it.token in tokens }
+                .associate { device ->
+                    val group = groupOf(device.key)?.keys.orEmpty()
+                    device.token!! to StreamPlayer(device.player?.isBuffering, group.map { it.userId }.distinct())
+                }
+        }
+
+    /** What an administrator does with the player of a stream. Returns false when its device isn't connected. */
+    suspend fun control(
+        token: String,
+        command: SessionCommand,
+    ): Boolean =
+        lock.withLock {
+            val device = devices.values.find { it.token == token } ?: return false
+            val group = groupOf(device.key)
+            when (command) {
+                is SessionCommand.Message -> {
+                    device.send(DeviceEvent.Notice(command.text.trim()))
+                }
+
+                SessionCommand.Pause, SessionCommand.Resume -> {
+                    val pauses = command == SessionCommand.Pause
+                    if (group == null) {
+                        device.send(DeviceEvent.Command(if (pauses) PlayerCommand.Pause else PlayerCommand.Play))
+                    } else {
+                        // One of them alone would only get back in step with the others.
+                        val hasChanged = if (pauses) group.pause(time) else group.play(device.key, time)
+                        sendGroup(group)
+                        val text = if (pauses) "An administrator paused" else "An administrator pressed play"
+                        if (hasChanged) group.keys.forEach { devices[it]?.send(DeviceEvent.Notice(text)) }
+                    }
+                }
+            }
+            true
+        }
 
     private fun sendDevices(
         userId: UserId,

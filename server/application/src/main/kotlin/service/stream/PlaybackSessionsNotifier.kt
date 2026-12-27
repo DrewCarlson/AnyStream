@@ -18,7 +18,6 @@
 package anystream.service.stream
 
 import anystream.di.ServerScope
-import anystream.jobs.PreviewStore
 import anystream.library.observability.NotificationBus
 import anystream.models.api.Notification
 import dev.zacsweers.metro.Inject
@@ -29,7 +28,7 @@ import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.seconds
 
 /**
- * Polls [StreamService.getPlaybackSessions] on a 2-second cadence and
+ * Polls [NowPlaying.find] on a 2-second cadence and
  * republishes each distinct snapshot as a
  * [Notification.PlaybackSessionsUpdate]. Drives the admin "active streams"
  * panel.
@@ -37,8 +36,7 @@ import kotlin.time.Duration.Companion.seconds
 @SingleIn(ServerScope::class)
 @Inject
 class PlaybackSessionsNotifier(
-    private val streamService: StreamService,
-    private val previewStore: PreviewStore,
+    private val nowPlaying: NowPlaying,
     private val bus: NotificationBus,
     scope: CoroutineScope,
 ) {
@@ -49,7 +47,7 @@ class PlaybackSessionsNotifier(
     private suspend fun run() {
         var last: anystream.models.api.PlaybackSessions? = null
         while (true) {
-            val current = runCatching { streamService.getPlaybackSessions(previewStore) }.getOrNull()
+            val current = runCatching { nowPlaying.find() }.getOrNull()
             if (current != null && current != last) {
                 bus.emit(Notification.PlaybackSessionsUpdate(current))
                 last = current

@@ -17,8 +17,10 @@
  */
 package anystream.service.stream
 
+import anystream.db.PlaybackDetails
 import anystream.db.PlaybackHistoryDao
 import anystream.di.ServerScope
+import anystream.models.PlaybackMethod
 import anystream.models.PlaybackState
 import anystream.models.UserId
 import anystream.models.api.PlaybackProgress
@@ -50,8 +52,13 @@ internal class PlaybackRecording(
     var state: PlaybackState,
     var updatedAt: Instant,
 ) {
-    val startedAt = updatedAt
+    var startedAt = updatedAt
+        private set
     var watched = ZERO
+
+    /** When something was played last, without the pause after it. */
+    var endedAt = updatedAt
+    var details = PlaybackDetails()
 
     /** Stays when the user goes back afterwards. */
     var hasPlayedEnd = false
@@ -63,6 +70,17 @@ internal class PlaybackRecording(
 
     /** The user removed it from the history, where it must not come back. */
     var isDeleted = false
+
+    /** What is played from here on is another entry, although the player was never closed. */
+    fun restart(now: Instant) {
+        startedAt = now
+        endedAt = now
+        watched = ZERO
+        details = PlaybackDetails()
+        hasPlayedEnd = false
+        entryId = null
+        isDeleted = false
+    }
 }
 
 /** Writes the history of all users. Has to be guarded by the caller. */
@@ -107,16 +125,37 @@ class PlaybackRecorder(
     private fun PlaybackRecording.canContinue(next: PlaybackState): Boolean =
         state.userId == next.userId && state.mediaLinkId == next.mediaLinkId && !isComplete
 
+    /** What was the most demanding for the server counts for all of it, on the device where it was started. */
+    private fun PlaybackDetails.with(other: PlaybackDetails): PlaybackDetails {
+        val isMore = other.method != null && (method == null || other.method!! > method!!)
+        return PlaybackDetails(
+            device = device ?: other.device,
+            client = client ?: other.client,
+            isRemote = if (other.isRemote == true) true else isRemote ?: other.isRemote,
+            method = if (isMore) other.method else method,
+            reasons = if (isMore) other.reasons else reasons,
+            height = if (isMore) other.height else height ?: other.height,
+        )
+    }
+
     /** @param state with the current position of the player. */
     internal suspend fun update(
         recording: PlaybackRecording,
         state: PlaybackState,
+        details: PlaybackDetails = PlaybackDetails(),
     ) {
         val now = clock.now()
         // The position moves faster than the time after seeking or at a higher speed, and slower after a pause.
         val elapsed = (now - recording.updatedAt).coerceIn(ZERO, MAX_UPDATE_INTERVAL)
         val watched = (state.position - recording.state.position).coerceIn(ZERO, elapsed)
+        // The credits after a pause still belong to what was finished before it.
+        val isSameEnd = recording.isComplete && state.isComplete
+        if (watched > ZERO && now - recording.endedAt > MAX_BREAK && !isSameEnd) recording.restart(now - watched)
         recording.watched += watched
+        if (watched > ZERO) {
+            recording.endedAt = now
+            recording.details = recording.details.with(details)
+        }
         // Only seeking to the end and back doesn't finish it.
         if (recording.state.isComplete && state.isComplete && watched > ZERO) recording.hasPlayedEnd = true
         recording.state = state
@@ -152,15 +191,23 @@ class PlaybackRecorder(
             watched = watched.takeIf { it >= MIN_WATCHED },
             sentStartedAt = progress.startedAt,
             sentUpdatedAt = progress.updatedAt,
+            details = PlaybackDetails(method = PlaybackMethod.DIRECT),
         )
     }
 
     private suspend fun store(recording: PlaybackRecording) {
         val id = recording.entryId
         if (id == null) {
-            recording.entryId = historyDao.insert(recording.state, recording.startedAt, recording.watched, recording.isComplete)
+            recording.entryId = historyDao.insert(
+                state = recording.state,
+                startedAt = recording.startedAt,
+                watched = recording.watched,
+                isComplete = recording.isComplete,
+                endedAt = recording.endedAt,
+                details = recording.details,
+            )
         } else {
-            recording.isDeleted = !historyDao.update(id, recording.watched, recording.isComplete)
+            recording.isDeleted = !historyDao.update(id, recording.watched, recording.isComplete, recording.endedAt, recording.details)
         }
     }
 }

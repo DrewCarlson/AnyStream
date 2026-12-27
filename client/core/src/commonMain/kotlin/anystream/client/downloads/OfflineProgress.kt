@@ -136,11 +136,14 @@ internal class OfflineRecorder(
         val watched = (newPosition - position).coerceIn(ZERO, elapsed)
         val previous = current
         val wasComplete = previous?.isComplete == true
-        val isRestarted = wasComplete && hasPlayedEnd && newPosition / runtime < COMPLETE_PERCENT
+        val isAtEnd = newPosition / runtime >= COMPLETE_PERCENT
+        val now = clock.now()
+        // The credits after a pause still belong to what was finished before it.
+        val hadBreak = previous != null && now - previous.updatedAt > MAX_BREAK && !(wasComplete && isAtEnd)
+        val isRestarted = hadBreak || (wasComplete && hasPlayedEnd && !isAtEnd)
         updated = timeSource.markNow()
         position = newPosition
 
-        val now = clock.now()
         val entry = previous?.takeUnless { isRestarted }
             ?: PlaybackProgress(mediaLinkId, now - watched, now, newPosition, runtime, watched = ZERO)
         if (isRestarted) hasPlayedEnd = false

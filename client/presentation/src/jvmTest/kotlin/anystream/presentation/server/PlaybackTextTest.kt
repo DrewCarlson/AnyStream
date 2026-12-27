@@ -42,12 +42,10 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldEndWith
 import kotlin.time.Duration.Companion.minutes
-import kotlin.time.Duration.Companion.seconds
 
 private fun transcode(
     encoder: String?,
     isHardware: Boolean = true,
-    decision: TranscodeDecision = TranscodeDecision.VIDEO_ONLY,
 ) = TranscodeSession(
     sessionId = PlaybackSessionId("session"),
     mediaLinkId = MediaLinkId("link"),
@@ -64,7 +62,7 @@ private fun transcode(
     lastTranscodedSegment = 0,
     state = TranscodeSession.State.RUNNING,
     transcodedSegments = emptyList(),
-    transcodeDecision = decision,
+    transcodeDecision = TranscodeDecision.VIDEO_ONLY,
     videoEncoder = encoder,
     isHardwareEncoded = isHardware,
     hardwareSteps = if (isHardware) setOf(HardwareStep.ENCODE, HardwareStep.DECODE, HardwareStep.SCALE) else emptySet(),
@@ -97,33 +95,60 @@ class PlaybackTextTest :
             session.toCard().run {
                 title shouldBe "Show"
                 subtitle shouldBe "S1 E3 · Episode 3"
-                device shouldBe "Living room · Android TV"
+                spokenTitle shouldBe "Show, season 1 episode 3"
+                device shouldBe "Living room"
+                app shouldBe "Android TV"
                 isPaused shouldBe true
                 isCover shouldBe false
-                time.shouldNotBeNull() shouldContain "10:00 of "
-                method shouldBe "Transcoding video · Hardware (NVENC)"
+                position shouldBe 10.minutes
+                method shouldBe "Transcoding"
+                quality shouldBe "Video"
+                reasonHeading shouldBe "Transcoding: Video not supported"
                 reason shouldBe "The player doesn't support this video codec or HDR format."
+                transcoder shouldBe "Hardware (NVENC)"
+                transcoderSteps shouldBe "Decoding, scaling, encoding"
                 details shouldBe listOf(
-                    PlayingDetail("Video", "HEVC 4K HDR10 → H.264 1080p"),
-                    PlayingDetail("Audio", "Dolby TrueHD 7.1"),
-                    PlayingDetail("Bitrate", "24 Mbps → up to 8.5 Mbps"),
-                    PlayingDetail("Format", "MKV → HLS"),
-                    PlayingDetail("Hardware", "Decoding, scaling, encoding"),
+                    PlayingDetail("Video", "HEVC 4K HDR10", "H.264 1080p"),
+                    PlayingDetail("Audio", "Dolby TrueHD 7.1", "Dolby TrueHD 7.1"),
+                    PlayingDetail("Format", "MKV", "HLS"),
+                    PlayingDetail("Bitrate", "24 Mbps", "Up to 8.5 Mbps"),
                 )
-                artworkUrls.size shouldBe 3
+                artworkUrls.single() shouldContain "/api/image/Show/poster.jpg"
             }
         }
 
-        test("the picture only changes every few seconds") {
-            fun frame(seconds: Int) = session.copy(state = session.state.copy(position = seconds.seconds)).toCard().frameUrl
-            frame(61).shouldNotBeNull() shouldEndWith "/api/image/previews/link/60000.jpg"
-            frame(69) shouldBe frame(60)
-            frame(70).shouldNotBeNull() shouldEndWith "/70000.jpg"
-            session
-                .copy(previewsUrl = null)
+        test("a card names the quality of what isn't transcoded") {
+            val direct = session.copy(method = PlaybackMethod.DIRECT, reasons = emptySet(), output = null, transcode = null)
+            direct.toCard().run {
+                methodLine shouldBe "Direct play · 4K HDR10"
+                reasonHeading.shouldBeNull()
+                details.forEach { it.sent shouldBe it.original }
+            }
+            direct.copy(isOptimized = true).toCard().methodLine shouldBe "Direct play · Optimized version"
+            direct.copy(method = PlaybackMethod.HLS_COPY, reasons = setOf(PlaybackReason.CONTAINER)).toCard().run {
+                methodLine shouldBe "Direct stream · 4K HDR10"
+                reasonHeading shouldBe "Direct stream: File format"
+            }
+            direct
+                .copy(method = null)
                 .toCard()
-                .frameUrl
+                .methodLine
                 .shouldBeNull()
+        }
+
+        test("a bandwidth limit comes before other reasons and tells both numbers") {
+            val limited = session.copy(reasons = setOf(PlaybackReason.VIDEO_CODEC, PlaybackReason.BANDWIDTH_LIMIT)).toCard()
+            limited.quality shouldBe "Bandwidth limit"
+            limited.isOverLimit shouldBe true
+            limited.reason.shouldNotBeNull() shouldEndWith "The original needs 24 Mbps, up to 8.5 Mbps is sent."
+        }
+
+        test("numbers are always in the same unit") {
+            mbpsLabel(0) shouldBe "0 Mbps"
+            mbpsLabel(12_000) shouldBe "Less than 0.1 Mbps"
+            mbpsLabel(900_000) shouldBe "0.9 Mbps"
+            mbpsLabel(6_000_000) shouldBe "6 Mbps"
+            mbpsLabel(24_400_000) shouldBe "24 Mbps"
         }
 
         test("music has an artist and a cover") {
@@ -136,26 +161,24 @@ class PlaybackTextTest :
             }
         }
 
-        test("the method names what is transcoded and by what") {
-            fun label(
-                method: PlaybackMethod?,
-                transcode: TranscodeSession? = null,
-                isOptimized: Boolean = false,
-            ) = PlaybackSession(session.id, session.state, method, transcode = transcode, isOptimized = isOptimized).methodLabel
-            label(PlaybackMethod.DIRECT) shouldBe "Direct play"
-            label(PlaybackMethod.DIRECT, isOptimized = true) shouldBe "Direct play · Optimized version"
-            label(PlaybackMethod.HLS_COPY) shouldBe "Direct stream"
-            label(PlaybackMethod.HLS_PARTIAL, transcode(null, decision = TranscodeDecision.AUDIO_ONLY)) shouldBe "Transcoding audio"
-            label(PlaybackMethod.HLS_FULL, transcode("libx264", isHardware = false)) shouldBe "Transcoding · CPU"
-            label(PlaybackMethod.HLS_FULL, transcode("h264_qsv")) shouldBe "Transcoding · Hardware (Quick Sync)"
-            label(PlaybackMethod.HLS_FULL, transcode("hevc_videotoolbox")) shouldBe "Transcoding · Hardware (VideoToolbox)"
-            label(PlaybackMethod.HLS_FULL, transcode("av1_vaapi")) shouldBe "Transcoding · Hardware (VAAPI)"
-            label(null).shouldBeNull()
+        test("the encoder is named like its hardware") {
+            encoderLabel(transcode(null)).shouldBeNull()
+            encoderLabel(transcode("libx264", isHardware = false)) shouldBe "CPU"
+            encoderLabel(transcode("h264_qsv")) shouldBe "Hardware (Quick Sync)"
+            encoderLabel(transcode("hevc_videotoolbox")) shouldBe "Hardware (VideoToolbox)"
+            encoderLabel(transcode("av1_vaapi")) shouldBe "Hardware (VAAPI)"
         }
 
         test("every reason has a text") {
             reasonLabel(emptySet()).shouldBeNull()
-            PlaybackReason.entries.forEach { reasonLabel(setOf(it)).shouldNotBeNull() }
+            PlaybackReason.entries.forEach { reason ->
+                reasonLabel(setOf(reason)).shouldNotBeNull()
+                session
+                    .copy(reasons = setOf(reason))
+                    .toCard()
+                    .reasonHeading
+                    .shouldNotBeNull()
+            }
             reasonLabel(setOf(PlaybackReason.AUDIO_CODEC, PlaybackReason.QUALITY)) shouldBe
                 "The player doesn't support this audio codec. The user chose a lower quality."
             hardwareStepsLabel(emptySet()).shouldBeNull()

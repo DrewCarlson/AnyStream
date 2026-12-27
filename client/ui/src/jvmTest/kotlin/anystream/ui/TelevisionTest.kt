@@ -60,11 +60,9 @@ import anystream.models.api.DownloadInfo
 import anystream.models.api.HistoryEntry
 import anystream.models.api.HomeRow
 import anystream.models.api.NewEpisode
-import anystream.models.api.PersonalStats
 import anystream.models.api.Playlist
 import anystream.models.api.ProblemReport
 import anystream.models.api.SearchResponse
-import anystream.models.api.TitleStats
 import anystream.models.api.UpcomingEpisode
 import anystream.models.api.UserDevice
 import anystream.presentation.account.AccountScreenModel
@@ -97,7 +95,6 @@ import anystream.presentation.profile.ProfilesScreenModel
 import anystream.presentation.search.BrowsedLibrary
 import anystream.presentation.search.SearchScreenModel
 import anystream.presentation.settings.HomeSettingsScreenModel
-import anystream.presentation.stats.StatsScreenModel
 import anystream.routing.Routes
 import anystream.ui.components.RoundIconButton
 import anystream.ui.home.HomeScreen
@@ -113,7 +110,6 @@ import anystream.ui.profile.HistoryScreen
 import anystream.ui.profile.NewEpisodesScreen
 import anystream.ui.profile.ProblemReportsScreen
 import anystream.ui.profile.ProfilesScreen
-import anystream.ui.profile.StatsScreen
 import anystream.ui.search.SearchScreen
 import anystream.ui.settings.HomeSettingsScreen
 import anystream.ui.util.scrollsVertically
@@ -1083,20 +1079,6 @@ class TelevisionTest :
                     screen.press(Key.DirectionCenter)
                     isSaved shouldBe true
                 }
-        }
-
-        test("statistics are read with the arrow keys and lead to their titles") {
-            val movies = (1..5).map { TitleStats("Movie $it", MetadataId("$it"), 5.minutes) }
-            val opened = mutableListOf<MetadataId>()
-            val model = StatsScreenModel(stats = PersonalStats(watched = 25.minutes, topMovies = movies))
-            ScreenFixture { StatsScreen(model, { opened += it }, {}) }.use { screen ->
-                screen.focused shouldStartWith "Period"
-                // The time and four numbers are in between.
-                screen.press(Key.DirectionDown, times = 6)
-                screen.focused shouldStartWith "Movie 1"
-                screen.press(Key.DirectionCenter)
-                opened shouldBe listOf(MetadataId("1"))
-            }
         }
 
         test("history entries are removed one after the other, and all of them only after a question") {

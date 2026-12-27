@@ -18,6 +18,7 @@
 package anystream.db
 
 import anystream.db.tables.references.AUDIOBOOK_FILE
+import anystream.db.tables.references.AUDIOBOOK_LISTEN
 import anystream.db.tables.references.AUDIOBOOK_STATE
 import anystream.db.tables.references.AUDIOBOOK_TITLE
 import anystream.db.tables.references.MEDIA_LINK
@@ -26,6 +27,7 @@ import anystream.db.tables.references.METADATA_GENRE
 import anystream.db.tables.references.TAG
 import anystream.db.tables.references.USER_RATING
 import anystream.db.util.awaitInto
+import anystream.db.util.fetchCountAsync
 import anystream.di.ServerScope
 import anystream.models.ContentAccess
 import anystream.models.Genre
@@ -49,6 +51,8 @@ import kotlinx.datetime.toLocalDateTime
 import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.impl.DSL.noCondition
+import org.jooq.impl.DSL.select
+import org.jooq.impl.DSL.`val`
 import kotlin.math.roundToInt
 import kotlin.time.Clock
 import kotlin.time.Duration
@@ -403,6 +407,60 @@ class AudiobookDao(
         insert(userId, bookId, fileId, position, USUAL_SPEED)
         return true
     }
+
+    /**
+     * Adds what [userId] heard of a book to their history.
+     *
+     * @return the id of the entry, null when the book is gone.
+     */
+    suspend fun insertListen(
+        userId: UserId,
+        bookId: MetadataId,
+        startedAt: Instant,
+        endedAt: Instant,
+        listened: Duration,
+        device: String? = null,
+        client: String? = null,
+    ): Int? =
+        db
+            .insertInto(
+                AUDIOBOOK_LISTEN,
+                AUDIOBOOK_LISTEN.USER_ID,
+                AUDIOBOOK_LISTEN.METADATA_ID,
+                AUDIOBOOK_LISTEN.STARTED_AT,
+                AUDIOBOOK_LISTEN.ENDED_AT,
+                AUDIOBOOK_LISTEN.LISTENED_MS,
+                AUDIOBOOK_LISTEN.DEVICE,
+                AUDIOBOOK_LISTEN.CLIENT,
+            ).select(
+                select(
+                    `val`(userId, AUDIOBOOK_LISTEN.USER_ID),
+                    METADATA.ID,
+                    `val`(startedAt, AUDIOBOOK_LISTEN.STARTED_AT),
+                    `val`(endedAt, AUDIOBOOK_LISTEN.ENDED_AT),
+                    `val`(listened.inWholeMilliseconds, AUDIOBOOK_LISTEN.LISTENED_MS),
+                    `val`(device, AUDIOBOOK_LISTEN.DEVICE),
+                    `val`(client, AUDIOBOOK_LISTEN.CLIENT),
+                ).from(METADATA)
+                    .where(METADATA.ID.eq(bookId)),
+            ).returningResult(AUDIOBOOK_LISTEN.ID)
+            .awaitFirstOrNull()
+            ?.value1()
+
+    suspend fun hasListen(id: Int): Boolean = db.fetchCountAsync(AUDIOBOOK_LISTEN, AUDIOBOOK_LISTEN.ID.eq(id)) > 0
+
+    /** Returns false when the user has removed the entry. */
+    suspend fun updateListen(
+        id: Int,
+        endedAt: Instant,
+        listened: Duration,
+    ): Boolean =
+        db
+            .update(AUDIOBOOK_LISTEN)
+            .set(AUDIOBOOK_LISTEN.ENDED_AT, endedAt)
+            .set(AUDIOBOOK_LISTEN.LISTENED_MS, listened.inWholeMilliseconds)
+            .where(AUDIOBOOK_LISTEN.ID.eq(id))
+            .awaitFirstOrNull() == 1
 
     /**
      * Remember where the user was in the book without a connection, unless something was changed about it later.

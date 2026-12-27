@@ -26,15 +26,10 @@ import anystream.all
 import anystream.client.json
 import anystream.models.MetadataId
 import anystream.models.Permission
-import anystream.models.UserId
-import anystream.models.UserPublic
 import anystream.models.api.HistoryEntry
 import anystream.models.api.HistoryResponse
-import anystream.models.api.PlaybackStats
-import anystream.models.api.TitlePlaybackStats
-import anystream.models.api.UserPlaybackStats
 import anystream.screens.settings.sections.HistorySection
-import anystream.screens.settings.sections.PlaybackStatistics
+import anystream.screens.settings.sections.PlaybackStatisticsSection
 import anystream.settle
 import anystream.waitUntil
 import kotlinx.browser.document
@@ -42,15 +37,12 @@ import kotlinx.browser.window
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.encodeToString
 import org.jetbrains.compose.web.renderComposable
-import org.w3c.dom.HTMLSelectElement
-import org.w3c.dom.events.Event
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 import kotlin.time.Clock
-import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 
 class HistoryScreensTest {
@@ -121,38 +113,12 @@ class HistoryScreensTest {
         }
 
     @Test
-    fun administratorsSeeTheStatisticsOfAPeriod() =
-        runTest {
-            val stats = PlaybackStats(
-                plays = 3,
-                watched = 2.hours,
-                users = listOf(UserPlaybackStats(UserPublic(UserId("ann"), "ann", "Ann"), 3, 2.hours, now)),
-                titles = listOf(TitlePlaybackStats("Show", isShow = true, plays = 3, users = 1, watched = 2.hours)),
-            )
-            server.bodies["/api/admin/playback-stats"] = json.encodeToString(stats)
-            server.session.writePermissions(setOf(Permission.ConfigureSystem))
-            show { PlaybackStatistics() }
-            waitUntil { root.all("table").size == 2 }
-            val (users, titles) = root.all("tbody tr").map { row -> row.all("td").map { it.textContent } }
-            assertEquals(listOf("Ann", "2 hr", "3"), users.take(3))
-            assertEquals(listOf("Show", "2 hr", "3", "1"), titles)
-
-            server.bodies.remove("/api/admin/playback-stats")
-            val period = root.all("select").single() as HTMLSelectElement
-            period.value = "7"
-            period.dispatchEvent(Event("change", js("({ bubbles: true })")))
-            // Never the numbers of another time.
-            waitUntil { root.all("[role=alert]").isNotEmpty() }
-            assertTrue(root.all("table").isEmpty())
-        }
-
-    @Test
     fun otherUsersDoNotRequestStatistics() =
         runTest {
             server.session.writePermissions(setOf(Permission.ViewCollection))
-            show { PlaybackStatistics() }
+            show { PlaybackStatisticsSection() }
             settle()
-            assertTrue(server.requests.none { "playback-stats" in it })
+            assertTrue(server.requests.none { "statistics" in it || "playback-stats" in it })
             assertTrue(root.all("select").isEmpty())
         }
 }

@@ -68,6 +68,8 @@ class MusicListenRecorder(
     internal suspend fun update(
         listening: MusicListening,
         state: PlaybackState,
+        device: String? = null,
+        client: String? = null,
     ) {
         val now = clock.now()
         // A repeated track stays in its session.
@@ -83,7 +85,7 @@ class MusicListenRecorder(
         if (listening.listened < state.requiredTime) return
         try {
             // Without its id, the listen would be added again.
-            withContext(NonCancellable) { store(listening, state) }
+            withContext(NonCancellable) { store(listening, state, device, client) }
         } catch (e: DataAccessException) {
             // The next position tries it again.
             logger.error("Failed to store the listen of file '${state.mediaLinkId}'", e)
@@ -96,10 +98,12 @@ class MusicListenRecorder(
     private suspend fun store(
         listening: MusicListening,
         state: PlaybackState,
+        device: String?,
+        client: String?,
     ) {
         val id = listening.listenId
         if (id == null) {
-            listening.listenId = listenDao.insert(state.userId, state.mediaLinkId, listening.startedAt, listening.listened)
+            listening.listenId = listenDao.insert(state.userId, state.mediaLinkId, listening.startedAt, listening.listened, device, client)
         } else {
             listenDao.update(id, listening.listened)
         }

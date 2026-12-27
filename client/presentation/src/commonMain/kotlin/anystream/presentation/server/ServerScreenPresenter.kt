@@ -30,20 +30,18 @@ import anystream.client.AnyStreamClient
 import anystream.client.util.CommandAction
 import anystream.client.util.CursorPage
 import anystream.client.util.CursorPager
-import anystream.client.util.attentionText
 import anystream.client.util.commandFeedback
-import anystream.client.util.summary
 import anystream.models.InviteCode
 import anystream.models.Library
 import anystream.models.LibraryId
 import anystream.models.Permission
+import anystream.models.PlaybackSessionId
 import anystream.models.api.ActivityKind
 import anystream.models.api.LibraryFoldersView
 import anystream.models.api.ManagedUser
 import anystream.models.api.Notification
 import anystream.models.api.OperationKindView
 import anystream.models.api.OperationSummaryView
-import anystream.models.api.PlaybackSessions
 import anystream.models.api.ProblemAnswerBody
 import anystream.models.api.ProblemReport
 import anystream.presentation.core.LastLoaded
@@ -66,6 +64,8 @@ data class ServerScreenProps(
     val page: ServerPage? = null,
     val lastLoaded: LastLoaded = LastLoaded(),
     val onPageClicked: (ServerPage) -> Unit = {},
+    /** Leads to everything about a stream. */
+    val onPlayingClicked: (PlaybackSessionId) -> Unit = {},
 )
 
 @SingleIn(AppScope::class)
@@ -78,14 +78,23 @@ class ServerScreenPresenter(
         val scope = rememberCoroutineScope()
         val actions = remember { ServerActions(scope) }
         return when (props.page) {
-            null -> overview(props, actions)
+            // The statistics have a presenter of their own.
+            null, ServerPage.STATISTICS -> overview(props, actions)
+
             ServerPage.ACTIVITY -> activity(client, props.lastLoaded, actions)
-            ServerPage.CONVERSION -> conversion(props.lastLoaded, actions)
+
+            ServerPage.CONVERSION -> conversion(props, actions)
+
             ServerPage.LIBRARIES -> libraries(props.lastLoaded, actions)
+
             ServerPage.STORAGE -> storage(client, props.lastLoaded, actions)
+
             ServerPage.PROBLEMS -> problems(props.lastLoaded, actions)
+
             ServerPage.TASKS -> tasks(props.lastLoaded, actions)
+
             ServerPage.USERS -> users(props.lastLoaded, actions)
+
             ServerPage.SETTINGS -> settings(client, props.lastLoaded, actions)
         }
     }
@@ -100,16 +109,15 @@ class ServerScreenPresenter(
         val openProblemCount by client.problems.openCount.collectAsState()
         val hasProblems = ServerPage.PROBLEMS in pages
         LaunchedEffect(hasProblems) { if (hasProblems) client.problems.keepOpenCount() }
-        val activity by client.activityStatus.snapshot.collectAsState()
         val canSeePlayers = Permission.check(Permission.ConfigureSystem, permissions.orEmpty())
         return ServerScreenModel.Overview(
             playing = if (canSeePlayers) {
-                playing(props.lastLoaded.rememberServerContent(client.admin::getPlaybackSessions), actions)
+                playing(client, props.lastLoaded.rememberServerContent(client.admin::getPlaybackSessions), props.onPlayingClicked)
             } else {
                 null
             },
             pages = pages,
-            activity = activity?.run { summary() ?: attentionCount.takeIf { it > 0 }?.let(::attentionText) },
+            activity = activityCard(client),
             openProblemCount = openProblemCount,
             feedback = actions.feedback,
             onPageClicked = props.onPageClicked,
@@ -117,47 +125,12 @@ class ServerScreenPresenter(
     }
 
     @Composable
-    private fun playing(
-        content: ServerContent<PlaybackSessions>,
-        actions: ServerActions,
-    ): PlayingModel {
-        val scope = rememberCoroutineScope()
-        LaunchedEffect(content) {
-            launch { content.load() }
-            client.notifications.notifications.collect { notification ->
-                when (notification) {
-                    is Notification.PlaybackSessionsUpdate -> content.replace(notification.sessions)
-
-                    // Only changes are sent, which is nothing for what is paused.
-                    is Notification.SessionReady -> launch { content.load() }
-
-                    else -> Unit
-                }
-            }
-        }
-        return PlayingModel(
-            sessions = content.value?.toPlaying(client),
-            hasFailed = content.hasFailed,
-            onStop = { session ->
-                actions.run("Couldn't stop playback. Try again.") {
-                    val isStopped = client.stream.stopStreamSession(session.id)
-                    content.load()
-                    // It can also have ended by itself.
-                    val isGone = isStopped || content.value?.sessions?.none { it.id == session.id } == true
-                    if (isGone) null else "Couldn't stop playback. Try again."
-                }
-            },
-            onRetry = { scope.launch { content.load() } },
-        )
-    }
-
-    @Composable
     private fun conversion(
-        lastLoaded: LastLoaded,
+        props: ServerScreenProps,
         actions: ServerActions,
     ): ServerScreenModel.Conversion {
         val scope = rememberCoroutineScope()
-        val hardware = lastLoaded.rememberServerContent(client.admin::getHardware)
+        val hardware = props.lastLoaded.rememberServerContent(client.admin::getHardware)
         KeepUpToDate(client, hardware) { it is Notification.PlaybackSessionsUpdate }
         val isDetecting = hardware.value?.isDetecting == true
         LaunchedEffect(isDetecting) {
@@ -166,7 +139,7 @@ class ServerScreenPresenter(
                 hardware.load()
             }
         }
-        val playing = playing(remember { ServerContent(client.admin::getPlaybackSessions) }, actions)
+        val playing = playing(client, remember { ServerContent(client.admin::getPlaybackSessions) }, props.onPlayingClicked)
         return ServerScreenModel.Conversion(
             playing = playing.copy(sessions = playing.sessions?.filter { it.isConverted }),
             hardware = hardware.value,
