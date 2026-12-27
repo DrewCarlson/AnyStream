@@ -303,7 +303,9 @@ private fun ContentContainer(appGraph: JsAppGraph) {
             route("downloads") {
                 noMatch {
                     isWebExclusiveRoute = true
-                    DownloadsScreen()
+                    val path by Router.current.getPath("/")
+                    // The tabs share what they have loaded.
+                    DownloadsScreen(DownloadsTab.at(path))
                 }
             }
             route("requests") {

@@ -19,6 +19,7 @@ package anystream.client.api
 
 import anystream.client.AnyStreamClientException
 import anystream.client.json
+import anystream.models.AcquisitionId
 import anystream.models.DownloadClientId
 import anystream.models.DownloadClientType
 import anystream.models.api.AddClientDownloadBody
@@ -80,10 +81,10 @@ class ServerDownloadsApiClientTest :
             val bodies = mutableListOf<AddClientDownloadBody>()
             val (core, engine) = fakeCore { request ->
                 bodies += json.decodeFromString<AddClientDownloadBody>(request.body.toByteArray().decodeToString())
-                respondJson("""{"clientId":"client","id":"abc"}""")
+                respondJson("""{"clientId":"client","acquisitionId":"abc"}""")
             }
             val client = ServerDownloadsApiClient(core)
-            client.addLink("magnet:?xt=urn:btih:abc").id shouldBe "abc"
+            client.addLink("magnet:?xt=urn:btih:abc").acquisitionId shouldBe AcquisitionId("abc")
             client.addFile("Movie.nzb", "PG56Yj4=").clientId shouldBe clientId
             bodies[0].link shouldBe "magnet:?xt=urn:btih:abc"
             bodies[0].file.shouldBeNull()

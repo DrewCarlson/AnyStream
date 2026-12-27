@@ -18,13 +18,11 @@
 package anystream.acquisition.download
 
 import anystream.db.LibraryDao
-import anystream.db.tables.references.LIBRARY_IMPORT
-import anystream.db.util.awaitInto
+import anystream.db.LibraryImportDao
 import anystream.di.ServerScope
 import anystream.models.Directory
 import anystream.models.FileTransfer
 import anystream.models.Library
-import anystream.models.LibraryImport
 import anystream.models.MediaKind
 import anystream.models.api.DownloadClientWarning
 import anystream.models.api.DownloadClientWarningKind
@@ -35,7 +33,6 @@ import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.plus
-import org.jooq.DSLContext
 import java.io.IOException
 import java.nio.file.FileSystem
 import java.nio.file.Path
@@ -57,13 +54,16 @@ class DownloadFolderCheck(
 @SingleIn(ServerScope::class)
 @Inject
 class DownloadFolders(
-    private val db: DSLContext,
     private val libraryDao: LibraryDao,
+    private val importDao: LibraryImportDao,
     private val fs: FileSystem,
     scope: CoroutineScope,
 ) {
     internal var links = LinkTest()
     private val runner = CheckRunner(scope + Dispatchers.IO, TIMEOUT)
+
+    /** The folders of all libraries, and the disks in them. */
+    suspend fun findLibraryFolders(): List<Path> = libraryDao.fetchRootsAndMounts().map { fs.getPath(it.filePath) }
 
     /**
      * @param folder in the file system of the client.
@@ -78,11 +78,7 @@ class DownloadFolders(
     ): DownloadFolderCheck {
         val directories = libraryDao.fetchRootsAndMounts()
         val importing = if (onlyImports) {
-            db
-                .selectFrom(LIBRARY_IMPORT)
-                .awaitInto<LibraryImport>()
-                .map { it.libraryId }
-                .toSet()
+            importDao.findAll().map { it.libraryId }.toSet()
         } else {
             null
         }

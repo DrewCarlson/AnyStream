@@ -17,12 +17,15 @@
  */
 package anystream.routes
 
+import anystream.acquisition.tracking.AcquisitionTracker
 import anystream.di.ServerScope
 import anystream.models.DownloadClientId
 import anystream.models.Permission
 import anystream.models.api.DownloadClientBody
+import anystream.models.api.DownloadClientInfo
 import anystream.models.api.DownloadClientsResponse
 import anystream.service.acquisition.DownloadSettings
+import anystream.service.acquisition.LibraryImportChecks
 import anystream.service.acquisition.findProblem
 import anystream.util.DEVICE_ONLY
 import dev.zacsweers.metro.ContributesIntoSet
@@ -54,17 +57,19 @@ import org.drewcarlson.ktor.permissions.withPermission
 @Inject
 class DownloadClientRoutes(
     private val settings: DownloadSettings,
+    private val importChecks: LibraryImportChecks,
+    private val tracker: AcquisitionTracker,
 ) : RoutingController {
     override fun init(parent: Route) {
         parent.authenticate(DEVICE_ONLY) {
             withPermission(Permission.ConfigureSystem) {
                 route("/download-clients") {
                     get { call.respond(DownloadClientsResponse(settings.findAll())) }
-                    post { receiveClient()?.let { call.respond(settings.create(it)) } }
+                    post { receiveClient()?.let { answerChanged(settings.create(it)) } }
                     post("/check") { receiveClient()?.let { call.respond(settings.check(it)) } }
                     route("/{id}") {
                         put { updateClient() }
-                        delete { call.respond(if (settings.delete(id())) NoContent else NotFound) }
+                        delete { deleteClient() }
                     }
                 }
             }
@@ -75,7 +80,19 @@ class DownloadClientRoutes(
 
     private suspend fun RoutingContext.updateClient() {
         val body = receiveClient(id()) ?: return
-        call.respond(settings.update(id(), body) ?: return call.respond(NotFound))
+        answerChanged(settings.update(id(), body) ?: return call.respond(NotFound))
+    }
+
+    private suspend fun RoutingContext.deleteClient() {
+        if (!settings.delete(id())) return call.respond(NotFound)
+        // Its downloads show at once that nobody follows them anymore.
+        tracker.wake()
+        call.respond(NoContent)
+    }
+
+    private suspend fun RoutingContext.answerChanged(client: DownloadClientInfo) {
+        importChecks.request()
+        call.respond(client)
     }
 
     /** Answers itself and returns null when something is wrong with it. */

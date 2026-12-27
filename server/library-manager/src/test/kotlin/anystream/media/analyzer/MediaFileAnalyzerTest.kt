@@ -30,10 +30,16 @@ import io.kotest.core.spec.style.FunSpec
 import io.kotest.engine.spec.tempdir
 import io.kotest.matchers.comparables.shouldBeGreaterThan
 import io.kotest.matchers.nulls.shouldNotBeNull
+import io.kotest.matchers.shouldBe
 import java.io.File
 import java.nio.file.Path
+import java.nio.file.attribute.PosixFilePermissions
 import kotlin.io.path.Path
+import kotlin.io.path.createDirectories
 import kotlin.io.path.exists
+import kotlin.io.path.setPosixFilePermissions
+import kotlin.io.path.writeBytes
+import kotlin.io.path.writeText
 import kotlin.time.Duration.Companion.seconds
 
 internal val FFMPEG_DIR: Path? = System
@@ -67,5 +73,47 @@ class MediaFileAnalyzerTest :
                 val video = mediaLinkDao.findStreamEncodings(link.id).first { it.type == StreamEncodingType.VIDEO }
                 video.duration.shouldNotBeNull() shouldBeGreaterThan 2.seconds
             }
+        }
+
+        test("a file outside of the libraries is measured without storing anything").config(enabled = FFMPEG_DIR != null) {
+            val analyzer = MediaFileAnalyzer({ FFprobe.atPath(FFMPEG_DIR) }, mediaLinkDao)
+            val file = dir.resolve("download.mkv")
+            val command = "$FFMPEG_DIR/ffmpeg -y -loglevel error -f lavfi -i testsrc2=s=64x64:d=3 -c:v mpeg4 $file"
+            check(ProcessBuilder(command.split(' ')).inheritIO().start().waitFor() == 0)
+            val measured = analyzer.measure(file).shouldNotBeNull()
+            measured.duration.shouldNotBeNull() shouldBeGreaterThan 2.seconds
+            measured.streams.single().run { listOf(type, width, height) } shouldBe listOf(StreamEncodingType.VIDEO, 64, 64)
+            mediaLinkDao.all() shouldBe emptyList()
+
+            val subtitles = dir.resolve("download.srt").apply { writeText("1\n00:00:01,000 --> 00:00:02,000\nHello\n") }
+            analyzer
+                .measure(subtitles)
+                .shouldNotBeNull()
+                .streams
+                .single()
+                .type shouldBe StreamEncodingType.SUBTITLE
+        }
+
+        test("a broken file is told from one that can't be checked").config(enabled = FFMPEG_DIR != null) {
+            val analyzer = MediaFileAnalyzer({ FFprobe.atPath(FFMPEG_DIR) }, mediaLinkDao)
+            val broken = dir.resolve("broken.mkv").apply { writeText("no video") }
+            analyzer.measure(broken).shouldNotBeNull().streams shouldBe emptyList()
+            val zeros = dir.resolve("zeros.mkv").apply { writeBytes(ByteArray(3_000_000)) }
+            analyzer.measure(zeros).shouldNotBeNull().streams shouldBe emptyList()
+
+            // Without ffprobe, or with one that fails for another reason.
+            MediaFileAnalyzer({ FFprobe.atPath(dir.resolve("nowhere")) }, mediaLinkDao).measure(broken) shouldBe null
+            val program = dir.resolve("failing").createDirectories().resolve("ffprobe")
+            program.writeText("#!/bin/sh\necho 'Cannot allocate memory' >&2\nexit 1\n")
+            program.setPosixFilePermissions(PosixFilePermissions.fromString("rwx------"))
+            MediaFileAnalyzer({ FFprobe.atPath(program.parent) }, mediaLinkDao).measure(broken) shouldBe null
+            broken.setPosixFilePermissions(PosixFilePermissions.fromString("---------"))
+            analyzer.measure(broken) shouldBe null
+        }
+
+        test("missing files and folders can't be measured") {
+            val analyzer = MediaFileAnalyzer({ error("ffprobe should not be called") }, mediaLinkDao)
+            analyzer.measure(dir.resolve("missing.mkv")) shouldBe null
+            analyzer.measure(dir) shouldBe null
         }
     })

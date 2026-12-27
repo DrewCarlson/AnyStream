@@ -125,6 +125,7 @@ class QBittorrentDownloadClientTest :
             client.check().freeBytes shouldBe FREE_BYTES
             server.freeBytes = 5
             client.check().freeBytes shouldBe 5
+            client.findFreeBytes() shouldBe 5
         }
 
         test("requests that wait for a login don't repeat a refused one") {
@@ -205,11 +206,128 @@ class QBittorrentDownloadClientTest :
             stateOf("stoppedUP") shouldBe ClientDownloadState.FINISHED
             stateOf("missingFiles") shouldBe ClientDownloadState.FILES_MISSING
             stateOf("somethingNew") shouldBe ClientDownloadState.UNKNOWN
+
+            // What it says about a new magnet link.
+            listOf("queuedDL", "stalledDL", "checkingResumeData").forEach { state ->
+                server.torrents.clear()
+                server.torrents += FakeTorrent(HASH, state, size = 0, left = 0, hasMetadata = false)
+                val torrent = client.list(onlyOwn = false).single()
+                torrent.state shouldBe ClientDownloadState.LOADING_METADATA
+                torrent.isPrivate.shouldBeNull()
+            }
+        }
+
+        test("the folder is where the files really are") {
+            val server = FakeQBittorrent(QBittorrentVersion.V5_3)
+            val client = qBittorrentClient(server)
+
+            suspend fun folderOf(
+                state: String,
+                actual: String,
+                downloadPath: String = "/downloads/temp",
+                savePath: String = "/downloads",
+                hasMetadata: Boolean = true,
+            ): String? {
+                server.torrents.clear()
+                server.torrents += FakeTorrent(
+                    HASH,
+                    state,
+                    savePath = savePath,
+                    downloadPath = downloadPath,
+                    folder = actual,
+                    hasMetadata = hasMetadata,
+                )
+                return client.list(onlyOwn = false).single().folder
+            }
+            folderOf("metaDL", actual = "", hasMetadata = false) shouldBe "/downloads/temp"
+            folderOf("downloading", actual = "/downloads/temp") shouldBe "/downloads/temp"
+            folderOf("downloading", actual = "/downloads", downloadPath = "") shouldBe "/downloads"
+            folderOf("stalledUP", actual = "/downloads") shouldBe "/downloads"
+            // The other folder is full or can't be written.
+            folderOf("stalledUP", actual = "/downloads/temp") shouldBe "/downloads/temp"
+            // It was complete before.
+            folderOf("checkingUP", actual = "/movies", savePath = "/movies") shouldBe "/movies"
+            folderOf("missingFiles", actual = "/movies", savePath = "/movies") shouldBe "/movies"
+            folderOf("stalledUP", actual = "/downloads/temporary", savePath = "/downloads/temporary") shouldBe "/downloads/temporary"
+        }
+
+        test("the reason of a failure comes from the log") {
+            val server = FakeQBittorrent(QBittorrentVersion.V5_2)
+            val client = qBittorrentClient(server)
+
+            fun warn(
+                name: String,
+                reason: String,
+                folder: String = "/downloads",
+            ) {
+                server.warnings +=
+                    """File error alert. Torrent: "$name". File: "$folder/$name/Movie.mkv". Reason: "$name file_write ($folder/$name/Movie.mkv) error: $reason""""
+            }
+            val torrent = FakeTorrent(HASH, "error", left = 10, category = "anystream")
+            server.torrents += torrent
+            warn("Movie", "Read-only file system")
+            warn("Movie", "No space left on device")
+            warn("Another Movie", "Permission denied")
+            warn("Movie", "Permission denied", folder = "/before")
+            repeat(3) {
+                val failed = client.list(onlyOwn = true).single()
+                failed.failure shouldBe ClientDownloadFailure.DISK_FULL
+                failed.message shouldBe "Movie file_write (/downloads/Movie/Movie.mkv) error: No space left on device"
+            }
+            server.paths.count { it == "log/main" } shouldBe 1
+
+            // It fails again after somebody started it.
+            torrent.state = "downloading"
+            client
+                .find(tag = "", ids = setOf(HASH))
+                .single()
+                .message
+                .shouldBeNull()
+            torrent.state = "error"
+            warn("Movie", "Permission denied")
+            client.list(onlyOwn = true).single().failure shouldBe ClientDownloadFailure.NO_ACCESS
+
+            torrent.name = "Unknown"
+            client.resume(HASH)
+            val unknown = client.list(onlyOwn = true).single()
+            unknown.failure shouldBe ClientDownloadFailure.OTHER
+            unknown.message.shouldBeNull()
+        }
+
+        test("a category below its own one is somebody else's") {
+            val server = FakeQBittorrent(QBittorrentVersion.V5_2)
+            server.torrents += FakeTorrent(HASH, category = "anystream/other")
+            val client = qBittorrentClient(server)
+            client.list(onlyOwn = true).shouldBeEmpty()
+            client.list(onlyOwn = false).single().isOwn shouldBe false
+        }
+
+        test("a hybrid torrent is still known by its old hash") {
+            val server = FakeQBittorrent(QBittorrentVersion.V5_3)
+            server.torrents += FakeTorrent(OTHER_HASH, infohashV1 = HASH, infohashV2 = OTHER_HASH + "0".repeat(24), tags = "mine, $TAG")
+            val client = qBittorrentClient(server)
+            client.findFiles(HASH).size shouldBe 2
+            client.start(HASH)
+            client.remove(HASH, withFiles = true)
+            server.changes shouldContainExactly listOf(
+                "torrents/start" to mapOf("hashes" to OTHER_HASH),
+                "torrents/delete" to mapOf("hashes" to OTHER_HASH, "deleteFiles" to "true"),
+                // Tags of people stay.
+                "torrents/deleteTags" to mapOf("tags" to TAG),
+            )
+
+            // One that a person also uses for others stays with them.
+            server.changes.clear()
+            server.torrents += listOf(FakeTorrent(HASH, tags = TAG), FakeTorrent(OTHER_HASH, tags = TAG))
+            client.remove(HASH, withFiles = false)
+            server.changes.map { it.first } shouldContainExactly listOf("torrents/delete")
         }
 
         test("the details of a torrent") {
             val server = FakeQBittorrent(QBittorrentVersion.V5_2)
-            server.torrents += FakeTorrent(HASH, "error", left = 10, error = "No space left on device, https://tracker.test/hidden-passkey")
+            server.torrents += FakeTorrent(HASH, "error", left = 10)
+            server.warnings +=
+                """File error alert. Torrent: "Movie". File: "/downloads/Movie/Movie.mkv". Reason: "No space left on device, https://tracker.test/hidden-passkey""""
             val client = qBittorrentClient(server)
             val torrent = client.list(onlyOwn = false).single()
             torrent.failure shouldBe ClientDownloadFailure.DISK_FULL

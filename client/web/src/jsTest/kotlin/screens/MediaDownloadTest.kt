@@ -1,0 +1,273 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.screens
+
+import androidx.compose.runtime.Composition
+import anystream.FakeApp
+import anystream.FakeRouter
+import anystream.FakeServer
+import anystream.all
+import anystream.client.json
+import anystream.models.AcquisitionId
+import anystream.models.AcquisitionState
+import anystream.models.DownloadClientId
+import anystream.models.DownloadClientType
+import anystream.models.DownloadProtocol
+import anystream.models.LibraryId
+import anystream.models.MediaKind
+import anystream.models.MetadataId
+import anystream.models.Movie
+import anystream.models.Permission
+import anystream.models.TvShow
+import anystream.models.WantedVersionId
+import anystream.models.api.AcquisitionError
+import anystream.models.api.AcquisitionHistoryResponse
+import anystream.models.api.AcquisitionInfo
+import anystream.models.api.AcquisitionProblem
+import anystream.models.api.AcquisitionsResponse
+import anystream.models.api.AddAcquisitionBody
+import anystream.models.api.ClientStatus
+import anystream.models.api.DownloadLibrariesResponse
+import anystream.models.api.DownloadLibrary
+import anystream.models.api.MediaLookupResponse
+import anystream.models.api.MovieResponse
+import anystream.models.api.TitleAcquisition
+import anystream.models.api.TvShowResponse
+import anystream.models.api.WantedTitleInfo
+import anystream.models.api.WantedVersion
+import anystream.presentation.media.MediaScreenPresenter
+import anystream.presentation.media.MediaScreenProps
+import anystream.presentation.media.WatchedChanges
+import anystream.settle
+import anystream.waitUntil
+import kotlinx.browser.document
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
+import org.jetbrains.compose.web.renderComposable
+import org.w3c.dom.EventInit
+import org.w3c.dom.HTMLSelectElement
+import org.w3c.dom.events.Event
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertContains
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Instant
+
+private const val QUEUE = "/api/acquisitions"
+
+class MediaDownloadTest {
+    private val root = document.createElement("div").also { document.body!!.appendChild(it) }
+    private val server = FakeServer()
+    private val epoch = Instant.fromEpochSeconds(0)
+    private val movie = Movie(
+        id = MetadataId("movie"),
+        title = "Varnholm",
+        overview = "",
+        tmdbId = 1,
+        imdbId = null,
+        runtime = 100.minutes,
+        releaseDate = null,
+        createdAt = epoch,
+        contentRating = null,
+    )
+    private var composition: Composition? = null
+
+    @AfterTest
+    fun cleanUp() {
+        composition?.dispose()
+        root.remove()
+    }
+
+    private suspend fun open(
+        acquisition: TitleAcquisition? = null,
+        permission: Permission = Permission.ViewCollection,
+        libraryKind: MediaKind = MediaKind.MOVIE,
+    ) {
+        val client = ClientStatus(
+            id = DownloadClientId("home"),
+            name = "Home",
+            type = DownloadClientType.QBITTORRENT,
+            protocol = DownloadProtocol.TORRENT,
+            isWorking = true,
+        )
+        val library = DownloadLibrary(LibraryId("library"), "Library", libraryKind, isSetUp = true)
+        server.bodies[QUEUE] = json.encodeToString(AcquisitionsResponse(clients = listOf(client)))
+        server.bodies["$QUEUE/libraries"] = json.encodeToString(DownloadLibrariesResponse(listOf(library)))
+        server.bodies["$QUEUE/history"] = json.encodeToString(AcquisitionHistoryResponse())
+        server.bodies["/api/media/movie"] =
+            json.encodeToString<MediaLookupResponse>(MovieResponse(movie, acquisition = acquisition))
+        server.session.writePermissions(setOf(permission))
+        val presenter = MediaScreenPresenter(server.client)
+        val props = MediaScreenProps(movie.id, WatchedChanges(server.client, MainScope()))
+        composition = renderComposable(root) { FakeApp(server.client, FakeRouter()) { MediaScreen(presenter.model(props)) } }
+        waitUntil { root.querySelector(".as-media-availability") != null }
+        settle()
+    }
+
+    /** Of a show whose episodes have files in the second library. */
+    private suspend fun openShow() {
+        val client = ClientStatus(DownloadClientId("home"), "Home", DownloadClientType.QBITTORRENT, null, isWorking = true)
+        val libraries = listOf("anime", "shows").map { DownloadLibrary(LibraryId(it), it, MediaKind.TV, isSetUp = true) }
+        val show = TvShow(MetadataId("show"), "The Harbour", tmdbId = 1, overview = "", firstAirDate = null, createdAt = epoch)
+        server.bodies[QUEUE] = json.encodeToString(AcquisitionsResponse(clients = listOf(client)))
+        server.bodies["$QUEUE/libraries"] = json.encodeToString(DownloadLibrariesResponse(libraries))
+        server.bodies["$QUEUE/history"] = json.encodeToString(AcquisitionHistoryResponse())
+        server.bodies["/api/media/show"] =
+            json.encodeToString<MediaLookupResponse>(TvShowResponse(show, seasons = emptyList(), libraryId = LibraryId("shows")))
+        server.session.writePermissions(setOf(Permission.ManageTorrents))
+        val presenter = MediaScreenPresenter(server.client)
+        val props = MediaScreenProps(show.id, WatchedChanges(server.client, MainScope()))
+        composition = renderComposable(root) { FakeApp(server.client, FakeRouter()) { MediaScreen(presenter.model(props)) } }
+        waitUntil { "The Harbour" in text() }
+        settle()
+        root.all("button").first { it.textContent?.trim() == "Add download" }.click()
+        waitUntil { root.all("dialog input[type=text]").isNotEmpty() }
+        settle()
+    }
+
+    private suspend fun addLink() {
+        val field = root.all("dialog input[type=text]").first()
+        field.asDynamic().value = "magnet:?xt=urn:btih:abc"
+        field.dispatchEvent(Event("input", EventInit(bubbles = true)))
+        settle(50)
+        root.all("dialog button").single { it.textContent == "Add" }.click()
+    }
+
+    @Test
+    fun theServerFindsTheLibraryOfAShowWithFiles() =
+        runTest {
+            openShow()
+            assertTrue(root.all("dialog select").isEmpty())
+            assertContains(text(), "Keep the current files")
+            addLink()
+            waitUntil { server.changes.isNotEmpty() }
+            val body = json.decodeFromString<AddAcquisitionBody>(server.changes.single())
+            assertNull(body.target.libraryId)
+            // As it's set for the client.
+            assertNull(body.seeds)
+        }
+
+    @Test
+    fun aSingleTorrentIsNotSeeded() =
+        runTest {
+            openShow()
+            assertFalse("More options" in text())
+            val field = root.all("dialog input[type=text]").first()
+
+            suspend fun enter(link: String) {
+                field.asDynamic().value = link
+                field.dispatchEvent(Event("input", EventInit(bubbles = true)))
+                settle(50)
+            }
+            enter("https://site.test/file.nzb?key=1")
+            assertFalse("More options" in text())
+            enter("magnet:?xt=urn:btih:abc")
+            root.all("dialog button").single { it.textContent == "More options" }.click()
+            waitUntil { "After the download" in text() }
+            val choice = root.all("dialog select").single() as HTMLSelectElement
+            assertEquals(0, choice.selectedIndex)
+            choice.asDynamic().value = "2"
+            choice.dispatchEvent(Event("change", EventInit(bubbles = true)))
+            settle(50)
+            assertContains(text(), "private trackers still seed")
+            root.all("dialog button").single { it.textContent == "Add" }.click()
+            waitUntil { server.changes.isNotEmpty() }
+            assertEquals(false, json.decodeFromString<AddAcquisitionBody>(server.changes.single()).seeds)
+        }
+
+    @Test
+    fun theLibraryWithTheFilesComesFirstWhenTheServerAsks() =
+        runTest {
+            server.failures["POST $QUEUE"] = json.encodeToString(AcquisitionError(AcquisitionProblem.LIBRARY_REQUIRED))
+            openShow()
+            addLink()
+            waitUntil { root.all("dialog select").isNotEmpty() }
+            assertEquals(1, (root.all("dialog select").single() as HTMLSelectElement).selectedIndex)
+        }
+
+    @Test
+    fun theVersionsOfATitleAreAChoiceOnItsPageToo() =
+        runTest {
+            val versions = listOf("HD", "4K").map { WantedVersion(WantedVersionId(it), LibraryId("shows"), label = it) }
+            server.bodies["/api/wanted/show"] = json.encodeToString(WantedTitleInfo(MetadataId("show"), versions = versions))
+            openShow()
+            waitUntil { root.all("dialog select").isNotEmpty() }
+            assertContains(text(), "4K")
+        }
+
+    private fun text() = root.textContent.orEmpty()
+
+    @Test
+    fun viewersSeeHowFarItIs() =
+        runTest {
+            open(TitleAcquisition(AcquisitionState.DOWNLOADING, progress = 0.45f, secondsLeft = 720))
+            assertContains(text(), "Downloading · 45% · 12 min left")
+            assertFalse("Nothing to play" in text())
+            assertTrue(root.all(".as-media-availability a").isEmpty())
+            // They can't do anything about it, so nothing is asked for them.
+            assertTrue(server.requests.none { QUEUE in it })
+            assertFalse("Add download" in text())
+        }
+
+    @Test
+    fun managersGetToTheirDownloads() =
+        runTest {
+            open(TitleAcquisition(AcquisitionState.NEEDS_ATTENTION, acquisitionId = AcquisitionId("a")), Permission.ManageTorrents)
+            assertEquals("/downloads", root.all(".as-media-availability a").single().getAttribute("href"))
+            assertFalse(root.all(".as-media-play").any { it.textContent == "Add download" })
+        }
+
+    @Test
+    fun aTitleWithoutFilesIsDownloadedFromItsPage() =
+        runTest {
+            open(permission = Permission.ManageTorrents)
+            assertContains(text(), "Nothing to play in your library")
+            root.all(".as-media-play").single { it.textContent == "Add download" }.click()
+            waitUntil { root.all("dialog input[type=text]").isNotEmpty() }
+            // The title is known already.
+            val field = root.all("dialog input[type=text]").single()
+            field.asDynamic().value = "magnet:?xt=urn:btih:abc"
+            field.dispatchEvent(Event("input", EventInit(bubbles = true)))
+            server.results[QUEUE] = json.encodeToString(
+                AcquisitionInfo(
+                    id = AcquisitionId("a"),
+                    protocol = DownloadProtocol.TORRENT,
+                    state = AcquisitionState.SENDING,
+                    releaseTitle = "Varnholm",
+                    createdAt = epoch,
+                ),
+            )
+            waitUntil { !root.all("dialog button").single { it.textContent == "Add" }.hasAttribute("disabled") }
+            root.all("dialog button").single { it.textContent == "Add" }.click()
+            waitUntil { server.changes.isNotEmpty() }
+            assertEquals(movie.id, json.decodeFromString<AddAcquisitionBody>(server.changes.single()).target.metadataId)
+        }
+
+    @Test
+    fun nothingIsOfferedWithoutALibraryForIt() =
+        runTest {
+            open(permission = Permission.ManageTorrents, libraryKind = MediaKind.TV)
+            assertTrue(root.all(".as-media-play").isEmpty())
+        }
+}

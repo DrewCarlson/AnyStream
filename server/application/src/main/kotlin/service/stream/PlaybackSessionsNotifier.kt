@@ -24,8 +24,6 @@ import anystream.models.api.Notification
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.time.Duration.Companion.seconds
@@ -42,9 +40,8 @@ class PlaybackSessionsNotifier(
     private val streamService: StreamService,
     private val previewStore: PreviewStore,
     private val bus: NotificationBus,
+    scope: CoroutineScope,
 ) {
-    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-
     init {
         scope.launch { run() }
     }

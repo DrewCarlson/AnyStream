@@ -85,6 +85,16 @@ sealed interface Notification {
         override val scope: NotificationScope get() = NotificationScope.Global
     }
 
+    /**
+     * A download was added, removed or got another state, but not when it only made progress. Only sent to connections
+     * that ask for it with `acquisitions=1`, as older clients can't read it, and at most once per second.
+     */
+    @Serializable
+    @SerialName("acquisitions.changed")
+    data object AcquisitionsChanged : Notification {
+        override val scope: NotificationScope get() = NotificationScope.Downloads
+    }
+
     /** Events were dropped for this connection; reload state over REST. */
     @Serializable
     @SerialName("resync_required")
@@ -222,6 +232,11 @@ sealed interface NotificationScope {
     @Serializable
     @SerialName("global")
     data object Global : NotificationScope
+
+    /** For everybody who manages downloads. */
+    @Serializable
+    @SerialName("downloads")
+    data object Downloads : NotificationScope
 
     /** Requires read access to the named library (or admin). */
     @Serializable

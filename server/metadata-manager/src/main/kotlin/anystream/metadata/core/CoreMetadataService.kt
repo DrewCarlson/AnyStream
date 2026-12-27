@@ -24,6 +24,7 @@ import anystream.metadata.core.api.MetadataProvider
 import anystream.metadata.core.api.ProviderMatch
 import anystream.metadata.core.api.ProviderOrders
 import anystream.metadata.core.api.ProviderQuery
+import anystream.metadata.core.api.ProviderRecord
 import anystream.models.RemoteId
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -113,6 +114,10 @@ class CoreMetadataService(
             if (written !is WorkerOutcome.Success || writer.findOrder(remoteId) == order) return written
         }
     }
+
+    /** Only looks at a title, nothing is stored. */
+    suspend fun fetch(remoteId: RemoteId): WorkerOutcome<ProviderRecord> =
+        chain.resolve(remoteId)?.fetch(remoteId) ?: WorkerOutcome.Failure.UnsupportedMediaKind
 
     /** See [MetadataProvider.findOrders]. */
     suspend fun findOrders(showId: RemoteId): WorkerOutcome<ProviderOrders?> =

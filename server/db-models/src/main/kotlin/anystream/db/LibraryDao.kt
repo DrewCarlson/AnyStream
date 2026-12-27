@@ -139,7 +139,7 @@ class LibraryDao(
 
     suspend fun fetchLibraryForDirectory(directoryId: DirectoryId): Library? {
         return db
-            .select()
+            .select(LIBRARY.asterisk())
             .from(LIBRARY)
             .join(DIRECTORY)
             .on(LIBRARY.ID.eq(DIRECTORY.LIBRARY_ID))
@@ -264,7 +264,7 @@ class LibraryDao(
 
     suspend fun fetchLibrariesAndRootDirectories(): Map<Library, Directory?> {
         return db
-            .select()
+            .select(LIBRARY.asterisk())
             .from(LIBRARY)
             .join(DIRECTORY)
             .on(

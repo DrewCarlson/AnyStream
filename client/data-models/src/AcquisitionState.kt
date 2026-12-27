@@ -43,13 +43,31 @@ enum class AcquisitionReason {
     /** It isn't clear which file is which episode. */
     FILES_UNCLEAR,
     REMOVED_IN_CLIENT,
+
+    /** The client was deleted from the settings, and may still have the download. */
+    CLIENT_DELETED,
     CLIENT_REFUSED,
+
+    /** The disk that the client saves to is full. */
+    CLIENT_DISK_FULL,
+
+    /** The client may not write into its own folder. */
+    CLIENT_NO_ACCESS,
     CLIENT_ERROR,
     FOLDER_NOT_FOUND,
     NOT_WRITABLE,
 
+    /** Two copies weren't the same as the downloaded file, so a disk or the memory of the server may be broken. */
+    COPY_DIFFERS,
+
     /** Another file is where the new one should go. */
     FILE_EXISTS,
+
+    /** The client saves it where the library should have its own file, which would be gone when the download is removed. */
+    SAVED_IN_LIBRARY,
+
+    /** Nobody has set how files of the library are named. */
+    IMPORT_NOT_SET_UP,
 
     /** The list of files of a magnet link didn't arrive. */
     NO_METADATA,
@@ -65,6 +83,9 @@ enum class AcquisitionReason {
 
     /** An archive in a torrent. */
     ARCHIVE,
+
+    /** A disc, or an image of one. */
+    DISC_IMAGE,
     NO_VIDEO,
 
     /** Too short, or too small for its length. */
@@ -72,6 +93,18 @@ enum class AcquisitionReason {
 
     /** The video can't be read. */
     BROKEN_FILE,
+
+    /** The server couldn't look into the video, which says nothing about it. */
+    NOT_CHECKED,
+
+    /** Another file of the download has the same. */
+    DUPLICATE,
+
+    /** Bonus material, like a trailer. */
+    EXTRA,
+
+    /** The library can't have this kind of file. */
+    NOT_SUPPORTED,
 
     /** Has other episodes than it says. */
     WRONG_CONTENT,
@@ -94,6 +127,7 @@ enum class AcquisitionReason {
             UNPACKING_FAILED,
             DANGEROUS_FILE,
             ARCHIVE,
+            DISC_IMAGE,
             NO_VIDEO,
             SAMPLE,
             BROKEN_FILE,
@@ -104,11 +138,21 @@ enum class AcquisitionReason {
 
             FILES_UNCLEAR,
             REMOVED_IN_CLIENT,
+            CLIENT_DELETED,
             CLIENT_REFUSED,
+            CLIENT_DISK_FULL,
+            CLIENT_NO_ACCESS,
             CLIENT_ERROR,
             FOLDER_NOT_FOUND,
             NOT_WRITABLE,
+            COPY_DIFFERS,
             FILE_EXISTS,
+            SAVED_IN_LIBRARY,
+            IMPORT_NOT_SET_UP,
+            NOT_CHECKED,
+            DUPLICATE,
+            EXTRA,
+            NOT_SUPPORTED,
             BY_USER,
             -> false
         }
@@ -117,11 +161,17 @@ enum class AcquisitionReason {
 /** What a download waits for, it goes on by itself. */
 enum class AcquisitionWaitingReason {
     CLIENT_UNREACHABLE,
+
+    /** A person or the client itself has paused all of its downloads. */
+    CLIENT_PAUSED,
     LIBRARY_DISCONNECTED,
     NOT_ENOUGH_SPACE,
 
     /** Somebody plays the file that is replaced. */
     FILE_IN_USE,
+
+    /** Enough others are loading. */
+    TOO_MANY_DOWNLOADS,
 }
 
 enum class AcquisitionStart {
@@ -141,6 +191,29 @@ enum class AcquisitionStart {
     TAKEN_OVER,
 }
 
+/** Why a finished download stays in the client. */
+enum class AcquisitionKeptReason {
+    /** It's from a private tracker, or nobody knows, and those are still seeded. */
+    PRIVATE_TRACKER,
+
+    /** The library doesn't have everything that was downloaded. */
+    PARTLY_IMPORTED,
+
+    /** Its file isn't in the library anymore, or has changed. */
+    LIBRARY_FILE_MISSING,
+
+    /** Finished downloads are never removed. */
+    REMOVAL_TURNED_OFF,
+}
+
+/** What an import does with a file on another disk. */
+enum class CopyStep {
+    COPYING,
+
+    /** Reads the copy and the downloaded file again. */
+    COMPARING,
+}
+
 /** What still has to be removed from the client. */
 enum class AcquisitionRemoval {
     KEEP_FILES,
@@ -156,6 +229,12 @@ enum class AcquisitionItemState {
 
     /** There is a file that is as good. */
     SKIPPED,
+}
+
+enum class AcquisitionFileKind {
+    VIDEO,
+    SUBTITLE,
+    OTHER,
 }
 
 enum class FileTransfer {

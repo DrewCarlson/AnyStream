@@ -144,6 +144,18 @@ class WebAppTest {
         }
 
     @Test
+    fun aTabOfTheDownloadsHasAnAddress() =
+        runTest {
+            val app = open("/downloads/history")
+            waitUntil { fields.size == 2 }
+            logIn()
+            assertEquals("/downloads/history", address)
+            waitUntil { document.querySelector("h1")?.textContent == "Downloads" }
+            assertEquals("Downloads", document.querySelector("h1")?.textContent)
+            app.client.user.logout()
+        }
+
+    @Test
     fun anotherProfileStartsOverInEveryTab() =
         runTest {
             val app = open("/search")

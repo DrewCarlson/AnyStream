@@ -86,7 +86,7 @@ support `.restore`. For those, replace `anystream.db` with the backup, and delet
 
 **Settings > Maintenance** checks the database, FFmpeg, free disk space, all library folders, and backups, including whether
 the last automatic backup worked. If you use [qBittorrent](4-connecting-qbittorrent.md) or
-[SABnzbd](4-connecting-sabnzbd.md), it also checks their connection and download folders. A check that doesn't respond within
+[SABnzbd](4-connecting-sabnzbd.md), it also checks their connection and download folders, and whether downloads have been waiting for you. A check that doesn't respond within
 5 seconds is shown as a problem. This is often caused by a disconnected network drive.
 
 For monitoring, `/api/health` responds without a login. It returns status 200 if the server and its database work, and 503
@@ -103,6 +103,7 @@ The [Docker image](installation/docker.md#health) uses this address.
 | Download subtitles        | Every hour, if you've chosen [languages](6-streaming.md#find-subtitles-online) for it.                   |
 | Check for new podcast episodes | Every hour.                                                                                         |
 | Delete unused files       | Once a day.                                                                                              |
+| Empty the recycle bin     | Every hour. Deletes files that a [download replaced](4-importing-downloads.md#replaced-files) more than 7 days ago. |
 | Detect intros and credits | When files are new or changed and no stream is transcoding.                                              |
 | Create preview thumbnails | When videos don't have thumbnails and no stream is transcoding.                                          |
 | Analyze music loudness    | When music is new or changed and no stream is transcoding.                                               |

@@ -34,6 +34,7 @@ import org.jetbrains.compose.web.dom.Button
 import org.jetbrains.compose.web.dom.Div
 import org.jetbrains.compose.web.dom.H1
 import org.jetbrains.compose.web.dom.P
+import org.jetbrains.compose.web.dom.Span
 import org.jetbrains.compose.web.dom.Text
 
 /** A page with a list that isn't a library, like playlists or problems. */
@@ -146,14 +147,19 @@ internal fun PlayAllButton(
 @Composable
 internal fun NewButton(
     label: String,
+    isShortOnPhones: Boolean = false,
     onClick: () -> Unit,
 ) {
     Button({
         classes("as-btn-secondary")
         type(ButtonType.Button)
+        if (isShortOnPhones) {
+            classes("is-short")
+            attr("aria-label", label)
+        }
         onClick { onClick() }
     }) {
         BiIcon("bi-plus-lg")
-        Text(label)
+        Span { Text(label) }
     }
 }

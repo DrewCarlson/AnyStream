@@ -111,12 +111,21 @@ internal class FakeServer {
     /** Paths that an older server doesn't know. */
     var unknown = emptySet<String>()
 
+    /** Paths that the user may not see. */
+    var forbidden = emptySet<String>()
+
+    /** Why something isn't possible by method and path, like [requests]. */
+    val failures = mutableMapOf<String, String>()
+
     /** What changes answer by method and path, like [requests]. */
     val answers = mutableMapOf<String, String>()
 
     /** The bodies of all changes. */
     val changes = mutableListOf<String>()
     var beforeChange: suspend () -> Unit = {}
+
+    /** With the path, before something is read. */
+    var beforeAnswer: suspend (path: String) -> Unit = {}
 
     /** Answers the playback sessions. */
     var onPlayback: (suspend FakeSocket.() -> Unit)? = null
@@ -164,10 +173,14 @@ internal class FakeServer {
                     changes += request.body.toByteArray().decodeToString()
                     beforeChange()
                 }
+                if (request.method == HttpMethod.Get) beforeAnswer(path)
                 val body = if (request.method == HttpMethod.Get) bodies[path] else answer.takeIf { path !in refused }
+                val failure = failures["${request.method.value} $path"]
                 respond(
-                    content = body.orEmpty(),
+                    content = failure ?: body.takeIf { path !in forbidden }.orEmpty(),
                     status = when {
+                        failure != null -> HttpStatusCode.BadRequest
+                        path in forbidden -> HttpStatusCode.Forbidden
                         path in unknown -> HttpStatusCode.NotFound
                         body == null -> HttpStatusCode.InternalServerError
                         else -> HttpStatusCode.OK

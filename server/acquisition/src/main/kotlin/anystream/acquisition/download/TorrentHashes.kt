@@ -69,6 +69,19 @@ fun findTorrentFileHashes(content: ByteArray): Set<String> =
         emptySet()
     }
 
+/** The name of the file or folder that a .torrent file has. Null when it isn't one. */
+internal fun findTorrentFileName(content: ByteArray): String? =
+    try {
+        BencodeReader(content).findValue("info")?.let { range ->
+            val info = content.copyOfRange(range.first, range.last + 1)
+            val name = BencodeReader(info).findValue("name")
+            // The length stands in front of the text.
+            name?.let { info.decodeToString(it.first, it.last + 1).substringAfter(':', "").ifBlank { null } }
+        }
+    } catch (_: IllegalArgumentException) {
+        null
+    }
+
 private fun hashInfo(info: ByteArray): Set<String> {
     val version = BencodeReader(info).findValue("meta version")?.let { info.decodeToString(it.first, it.last + 1) }
     return buildSet {

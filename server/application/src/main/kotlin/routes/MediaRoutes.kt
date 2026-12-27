@@ -26,6 +26,7 @@ import anystream.models.Permission
 import anystream.models.RemoteId
 import anystream.models.UserId
 import anystream.models.api.*
+import anystream.service.acquisition.TitleAcquisitions
 import anystream.service.stream.WatchedStateService
 import anystream.util.contentAccess
 import anystream.util.isRemoteId
@@ -52,6 +53,7 @@ class MediaRoutes(
     private val metadataDao: MetadataDao,
     private val watchedStateService: WatchedStateService,
     private val userAccessDao: UserAccessDao,
+    private val titleAcquisitions: TitleAcquisitions,
 ) : RoutingController {
     override fun init(parent: Route) {
         parent.route("/media") {
@@ -95,16 +97,18 @@ class MediaRoutes(
             metadataId
         }
 
+        val access = contentAccess(userAccessDao)
         val response = queries.findMediaById(
             metadataId = effectiveId,
-            access = contentAccess(userAccessDao),
+            access = access,
             includeLinks = includeLinks,
             includePlaybackStateForUser = playbackStateUserId,
         )
         if (response == null) {
             call.respond(NotFound)
         } else {
-            call.respond(response)
+            val canManage = Permission.check(Permission.ManageTorrents, session.permissions)
+            call.respond(titleAcquisitions.addTo(response, access, canManage))
         }
     }
 

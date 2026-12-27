@@ -18,6 +18,7 @@
 package anystream.acquisition.download
 
 import anystream.db.LibraryDao
+import anystream.db.LibraryImportDao
 import anystream.db.bindFileSystem
 import anystream.db.bindTestDatabase
 import anystream.models.FileTransfer
@@ -45,7 +46,7 @@ class DownloadFoldersTest :
         val fs by bindFileSystem()
         val scope = CoroutineScope(Dispatchers.IO)
 
-        fun folders(fileSystem: FileSystem) = DownloadFolders(db, LibraryDao(db), fileSystem, scope)
+        fun folders(fileSystem: FileSystem) = DownloadFolders(LibraryDao(db), LibraryImportDao(db), fileSystem, scope)
 
         fun samePaths(fileSystem: FileSystem) = PathMapper(emptyList(), fileSystem)
 

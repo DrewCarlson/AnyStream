@@ -175,7 +175,6 @@ private val showExample = FileNameValues(
     year = 2017,
     imdbId = "tt5753856",
     tmdbId = 70523,
-    tvdbId = 334824,
     episodes = EpisodeValues(1, "Season 1", listOf(EpisodeValue(1, "Secrets"))),
     quality = Quality(Resolution.P1080, ReleaseSource.WEB_DL),
     media = MediaValues("x264", 8, null, null, false, "EAC3", "5.1", listOf("de", "en"), listOf("en")),

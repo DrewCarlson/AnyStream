@@ -18,9 +18,11 @@
 package anystream.library.workers
 
 import anystream.commands.WorkerOutcome
+import anystream.db.AcquisitionDao
 import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
 import anystream.db.MediaLinkMetadataUpdate
+import anystream.db.MediaLinkReleaseDao
 import anystream.db.MetadataDao
 import anystream.db.PlaybackStatesDao
 import anystream.db.ShowOrderDao
@@ -28,6 +30,8 @@ import anystream.db.TestLibrary
 import anystream.db.bindFileSystem
 import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
+import anystream.db.createAcquisition
+import anystream.db.createAcquisitionFile
 import anystream.library.CommandCoordinator
 import anystream.library.jobs.ClaimedJob
 import anystream.library.jobs.CommandTarget
@@ -57,14 +61,19 @@ import anystream.metadata.core.api.ProviderImageSource
 import anystream.metadata.core.api.ProviderMatch
 import anystream.metadata.core.api.ProviderQuery
 import anystream.metadata.core.api.ProviderRecord
+import anystream.models.AcquisitionId
+import anystream.models.AcquisitionState
 import anystream.models.ContentAccess
 import anystream.models.Directory
+import anystream.models.ImportStep
 import anystream.models.LifecycleState
 import anystream.models.MediaKind
 import anystream.models.MediaLink
 import anystream.models.MediaLinkId
+import anystream.models.MediaLinkReleaseRow
 import anystream.models.MetadataId
 import anystream.models.ProblemCode
+import anystream.models.ReleaseOrigin
 import anystream.models.RemoteId
 import anystream.models.Stage
 import anystream.models.api.MediaField
@@ -1020,5 +1029,47 @@ class RenamedFilesTest :
             run(identifier, running)
             process(root)
             find("/movies/Aliens 1080p.mkv").metadataId shouldBe aliens
+        }
+
+        test("the episode that an import told isn't guessed again, until the file is renamed") {
+            val root = addRoot(MediaKind.TV)
+            val show = addTitle(MediaKind.TV, "Dark", 2017)
+            val other = metadataDao.find(addTitle(MediaKind.TV, "Other", 2019)).shouldNotBeNull()
+            val episode = MetadataId("Dark-s1e3")
+            val path = "/tv/Dark/S01E01.mkv"
+            val importId = AcquisitionId("import")
+            AcquisitionDao(db).insert(createAcquisition("import", show, state = AcquisitionState.IMPORTING), listOf(episode))
+            AcquisitionDao(db).saveFiles(importId, listOf(createAcquisitionFile(importId, 0, listOf(episode), ImportStep.PLACED, path)))
+            write(path)
+            process(root)
+
+            val link = find(path)
+            link.run { listOf(metadataId, rootMetadataId, lifecycleState) } shouldBe listOf(episode, show, LifecycleState.READY.name)
+            provider.searches.shouldBeEmpty()
+
+            // The release alone is enough, also at another path.
+            db.execute("DELETE FROM acquisition")
+            MediaLinkReleaseDao(db).save(MediaLinkReleaseRow(link.id, origin = ReleaseOrigin.IMPORTED))
+            val payloads = listOf(
+                null,
+                JobPayload.Recheck,
+                JobPayload.NfoMatch,
+                JobPayload.Identify(
+                    RemoteId.parseOrThrow(other.remoteId!!),
+                    seasonNumber = 1,
+                    episodeNumber = 1,
+                    filePath = path,
+                    replaces = true,
+                ),
+            )
+            payloads.forEach { payload ->
+                identify(link.id, payload).shouldBeInstanceOf<WorkerOutcome.Success<*>>()
+                find(path).run { listOf(metadataId, rootMetadataId) } shouldBe listOf(episode, show)
+            }
+
+            // Another number is another episode, so nothing is left of the old title until it's identified.
+            rename(path, "/tv/Dark/S01E02.mkv")
+            discover(root).forEach { run(identifier, it) }
+            find("/tv/Dark/S01E02.mkv").run { id to metadataId } shouldBe (link.id to MetadataId("Dark-s1e2"))
         }
     })

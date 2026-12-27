@@ -20,6 +20,7 @@ package anystream.acquisition.download
 import anystream.acquisition.provider.ReleaseProtocol
 import anystream.models.AcquisitionId
 import anystream.models.AcquisitionReason
+import anystream.models.AcquisitionWaitingReason
 import anystream.models.DownloadClientId
 import anystream.models.DownloadProtocol
 import anystream.models.api.ClientDownloadFile
@@ -58,6 +59,7 @@ fun ClientDownloadState.toModel(): ClientDownloadStateModel =
 
 fun DownloadClientProblem.toModel(): ClientDownloadsProblem =
     when (this) {
+        DownloadClientProblem.NOT_CONFIGURED -> ClientDownloadsProblem.NOT_CONFIGURED
         DownloadClientProblem.UNREACHABLE -> ClientDownloadsProblem.UNREACHABLE
         DownloadClientProblem.LOGIN_REFUSED -> ClientDownloadsProblem.LOGIN_REFUSED
         DownloadClientProblem.KEY_TOO_LIMITED -> ClientDownloadsProblem.KEY_TOO_LIMITED
@@ -75,24 +77,25 @@ fun DownloadClientProblem.toModel(): ClientDownloadsProblem =
 fun ClientDownloadFailure.toReason(): AcquisitionReason? =
     when (this) {
         ClientDownloadFailure.INCOMPLETE -> AcquisitionReason.INCOMPLETE
-
         ClientDownloadFailure.NEEDS_PASSWORD -> AcquisitionReason.NEEDS_PASSWORD
-
         ClientDownloadFailure.UNPACKING_FAILED -> AcquisitionReason.UNPACKING_FAILED
-
         ClientDownloadFailure.DANGEROUS_FILE -> AcquisitionReason.DANGEROUS_FILE
-
-        ClientDownloadFailure.DISK_FULL,
-        ClientDownloadFailure.NO_ACCESS,
-        ClientDownloadFailure.OTHER,
-        -> AcquisitionReason.CLIENT_ERROR
-
+        ClientDownloadFailure.DISK_FULL -> AcquisitionReason.CLIENT_DISK_FULL
+        ClientDownloadFailure.NO_ACCESS -> AcquisitionReason.CLIENT_NO_ACCESS
+        ClientDownloadFailure.OTHER -> AcquisitionReason.CLIENT_ERROR
         ClientDownloadFailure.ABORTED -> null
+    }
+
+fun ClientDownloadWaiting.toReason(): AcquisitionWaitingReason =
+    when (this) {
+        ClientDownloadWaiting.CLIENT_PAUSED -> AcquisitionWaitingReason.CLIENT_PAUSED
+        ClientDownloadWaiting.DISK_FULL -> AcquisitionWaitingReason.NOT_ENOUGH_SPACE
     }
 
 fun ClientDownload.toModel(
     client: DownloadClient,
     acquisitionId: AcquisitionId? = null,
+    canPause: Boolean = true,
 ): ClientDownloadInfo =
     ClientDownloadInfo(
         clientId = DownloadClientId(client.id),
@@ -114,6 +117,7 @@ fun ClientDownload.toModel(
         isPrivate = isPrivate,
         addedAt = addedAt,
         message = message,
+        canPause = canPause,
     )
 
 fun ClientFile.toModel(): ClientDownloadFile =

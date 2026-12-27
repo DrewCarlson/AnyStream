@@ -17,6 +17,7 @@
  */
 package anystream.client
 
+import anystream.client.api.AcquisitionsApiClient
 import anystream.client.api.ActivityApiClient
 import anystream.client.api.ActivityStatus
 import anystream.client.api.AdminApiClient
@@ -98,6 +99,7 @@ class AnyStreamClient(
     val admin = AdminApiClient(core = core, notifications = notifications)
     val serverImport = ImportApiClient(core = core)
     val serverDownloads = ServerDownloadsApiClient(core = core)
+    val acquisitions = AcquisitionsApiClient(core = core, notifications = notifications.notifications)
     val images = ImagesApiClient(core = core)
     val themes = ThemeApiClient(core = core)
     val scenes = SceneApiClient(core = core)

@@ -17,12 +17,16 @@
  */
 package anystream.service.webhook
 
+import anystream.acquisition.AcquisitionChange
+import anystream.acquisition.AcquisitionStates
+import anystream.db.LibraryDao
 import anystream.db.NamedTitlesDao
 import anystream.db.UserDao
 import anystream.di.ServerScope
 import anystream.library.jobs.JobDao
 import anystream.library.jobs.OperationKind
 import anystream.library.jobs.ScanState
+import anystream.models.AcquisitionState
 import anystream.models.UserId
 import anystream.models.api.WebhookEvent
 import anystream.service.plugins.Plugins
@@ -74,6 +78,8 @@ class WebhookEvents(
     private val titlesDao: NamedTitlesDao,
     private val jobDao: JobDao,
     private val serverTasks: ServerTasks,
+    private val acquisitionStates: AcquisitionStates,
+    private val libraryDao: LibraryDao,
 ) {
     private val logger = LoggerFactory.getLogger(this::class.java)
 
@@ -97,6 +103,7 @@ class WebhookEvents(
                 repeatEvery(TITLES_INTERVAL) { sentUntil = sendAddedTitles(sentUntil, Clock.System.now()) }
             }
             launch { repeatEvery(JOBS_INTERVAL) { sendFailedJobs() } }
+            launch { acquisitionStates.changes.collect { change -> logFailure { sendDownload(change) } } }
         }
 
     private suspend fun repeatEvery(
@@ -145,6 +152,23 @@ class WebhookEvents(
                 user = findUser(state.userId),
                 playback = WebhookMessage.Playback(activity.id.value, state.position.inWholeSeconds, state.runtime.inWholeSeconds),
                 title = titlesDao.find(state.metadataId)?.toMessage(),
+            )
+        }
+    }
+
+    internal suspend fun sendDownload(change: AcquisitionChange) {
+        val download = change.acquisition
+        val event = change.findEvent() ?: return
+        send(event) {
+            WebhookMessage(
+                event = event.id,
+                title = download.metadataId?.let { titlesDao.find(it) }?.toMessage(),
+                download = WebhookMessage.Download(
+                    id = download.id.value,
+                    name = download.releaseTitle,
+                    library = download.libraryId?.let { libraryDao.fetchLibrary(it) }?.name,
+                    reason = download.reason?.name,
+                ),
             )
         }
     }
@@ -207,5 +231,19 @@ class WebhookEvents(
         send(WebhookEvent.JOB_FAILED) {
             WebhookMessage(event = WebhookEvent.JOB_FAILED.id, jobs = jobs.take(MAX_ITEMS), count = jobs.size)
         }
+    }
+}
+
+/** Null when nobody has to know. */
+private fun AcquisitionChange.findEvent(): WebhookEvent? {
+    val state = acquisition.state
+    return when {
+        previous == null -> WebhookEvent.DOWNLOAD_STARTED
+        previous == state -> null
+        state == AcquisitionState.FAILED -> WebhookEvent.DOWNLOAD_FAILED
+        state == AcquisitionState.NEEDS_ATTENTION -> WebhookEvent.DOWNLOAD_NEEDS_ATTENTION
+        previous != AcquisitionState.IMPORTING -> null
+        state == AcquisitionState.SEEDING || state == AcquisitionState.FINISHED -> WebhookEvent.DOWNLOAD_IMPORTED
+        else -> null
     }
 }

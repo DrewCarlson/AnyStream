@@ -57,6 +57,10 @@ private val LOOKUP_WAIT = 500.milliseconds
 private const val ENDLESS_SECONDS = 8_640_000L
 private const val PRIORITY_SKIPPED = 0
 
+/** Every download has a tag of its own, which qBittorrent keeps in its list without a torrent. */
+private const val OWN_TAG = "anystream-"
+private const val LOG_REASON = "Reason: \""
+
 /** qBittorrent 5.0 and newer. Its answers can have passkeys and passwords, so exceptions never have them or their cause. */
 class QBittorrentDownloadClient internal constructor(
     private val config: DownloadClientConfig,
@@ -97,6 +101,10 @@ class QBittorrentDownloadClient internal constructor(
     @Volatile
     private var isConnected = false
 
+    /** Why torrents failed, by [failureKey]. */
+    @Volatile
+    private var failures: Map<String, String> = emptyMap()
+
     override suspend fun check(): DownloadClientStatus =
         ask(isCheck = true) {
             val status = DownloadClientStatus(getVersion().trim().removePrefix("v"))
@@ -109,7 +117,7 @@ class QBittorrentDownloadClient internal constructor(
             } else {
                 status.removesDownloads = preferences.removesTorrents()
             }
-            status.freeBytes = findFreeBytes()
+            status.freeBytes = readFreeBytes()
             status
         }
 
@@ -179,7 +187,12 @@ class QBittorrentDownloadClient internal constructor(
     }
 
     override suspend fun list(onlyOwn: Boolean): List<ClientDownload> =
-        ask { getTorrents(category = if (onlyOwn) config.category else null) }.map(::toDownload)
+        ask {
+            getTorrents(category = if (onlyOwn) config.category else null)
+                // It also sends those in categories below this one.
+                .filter { !onlyOwn || it.category == config.category }
+                .toDownloads()
+        }
 
     override suspend fun find(
         tag: String?,
@@ -189,10 +202,11 @@ class QBittorrentDownloadClient internal constructor(
         val hashes = (ids + infoHashes).mapNotNull(::parseTorrentHash).toSet()
         if (tag == null && hashes.isEmpty()) return emptyList()
         // Asking for hashes only finds the one that qBittorrent uses as the id.
-        val torrents = ask { if (hashes.isEmpty()) getTorrents(tag = tag) else getTorrents() }
-        return torrents
-            .filter { torrent -> (tag != null && tag in torrent.tags) || torrent.findHashes().any(hashes::contains) }
-            .map(::toDownload)
+        return ask {
+            (if (hashes.isEmpty()) getTorrents(tag = tag) else getTorrents())
+                .filter { torrent -> (tag != null && tag in torrent.tags) || torrent.findHashes().any(hashes::contains) }
+                .toDownloads()
+        }
     }
 
     override suspend fun findFiles(id: String): List<ClientFile> = askAbout(id) { hash -> getTorrentFiles(hash) }.map(::toFile)
@@ -202,26 +216,84 @@ class QBittorrentDownloadClient internal constructor(
         skippedFiles: Set<Int>,
     ) = askAbout(id) { hash ->
         if (skippedFiles.isNotEmpty()) setFilePriority(hash, skippedFiles.sorted(), PRIORITY_SKIPPED)
+        failures = failures.filterKeys { !it.startsWith(hash) }
         startTorrents(listOf(hash))
     }
 
     override suspend fun pause(id: String) = askAbout(id) { hash -> stopTorrents(listOf(hash)) }
 
-    override suspend fun resume(id: String) = askAbout(id) { hash -> startTorrents(listOf(hash)) }
+    override suspend fun resume(id: String) = start(id, skippedFiles = emptySet())
+
+    /** Starting is not enough when it misses files, it doesn't look for them again by itself. */
+    override suspend fun retry(id: String) {
+        askAbout(id) { hash -> if (findTorrent(hash)?.state == Torrent.State.MISSING_FILES) recheckTorrents(listOf(hash)) }
+        resume(id)
+        askAbout(id) { hash ->
+            repeat(LOOKUPS) {
+                if (findTorrent(hash)?.state != Torrent.State.MISSING_FILES) return@askAbout
+                delay(lookupWait)
+            }
+        }
+    }
+
+    override suspend fun findFreeBytes(): Long? = ask { readFreeBytes() }
 
     override suspend fun remove(
         id: String,
         withFiles: Boolean,
     ) {
-        val hash = parseTorrentHash(id) ?: return
         ask {
-            if (getTorrents(hashes = listOf(hash)).isNotEmpty()) deleteTorrents(listOf(hash), deleteFiles = withFiles)
+            val torrent = findTorrent(id) ?: return@ask
+            deleteTorrents(listOf(torrent.hash), deleteFiles = withFiles)
+            failures -= torrent.failureKey
+            val tags = torrent.tags.filter { it.startsWith(OWN_TAG) }
+            if (tags.isEmpty()) return@ask
+            try {
+                // A person can have used one for others, which would lose it.
+                val others = getTorrents().filter { it.hash != torrent.hash }.flatMapTo(HashSet()) { it.tags }
+                val unused = tags - others
+                if (unused.isNotEmpty()) deleteTags(unused)
+            } catch (_: QBittorrentException) {
+                // The download is gone, which is what counts.
+            }
         }
     }
 
     override fun close() = client.close()
 
-    private fun toDownload(torrent: Torrent): ClientDownload {
+    private suspend fun List<Torrent>.toDownloads(): List<ClientDownload> {
+        val failed = filter { it.state == Torrent.State.ERROR }
+        val known = failures
+        val unknown = failed.filter { it.failureKey !in known }
+        val found = if (unknown.isEmpty()) known else known + client.findFailures(unknown)
+        // They can fail for another reason after they were started again.
+        failures = found - filter { it.state != Torrent.State.ERROR }.mapTo(HashSet()) { it.failureKey }
+        return map { torrent -> toDownload(torrent, found[torrent.failureKey].orEmpty()) }
+    }
+
+    /** The reasons are only in its log. */
+    private suspend fun QBittorrentClient.findFailures(torrents: List<Torrent>): Map<String, String> {
+        val entries = try {
+            getLogs(normal = false, info = false)
+        } catch (_: QBittorrentException) {
+            return emptyMap()
+        }
+        return buildMap {
+            torrents.forEach { torrent ->
+                // An older entry can be of the same torrent in another folder.
+                val message = entries
+                    .filter { it.timestamp >= torrent.addedOn && "\"${torrent.name}\"" in it.message }
+                    .lastOrNull { torrent.contentPath in it.message }
+                    ?.message ?: return@forEach
+                put(torrent.failureKey, message.substringAfterLast(LOG_REASON).removeSuffix("\""))
+            }
+        }
+    }
+
+    private fun toDownload(
+        torrent: Torrent,
+        error: String,
+    ): ClientDownload {
         val isOwn = torrent.category == config.category
         return ClientDownload(torrent.hash.lowercase(), torrent.name, stateOf(torrent, isOwn)).apply {
             tags = torrent.tags.toSet()
@@ -233,9 +305,11 @@ class QBittorrentDownloadClient internal constructor(
             uploadBytesPerSecond = torrent.uploadSpeed
             secondsLeft = torrent.eta.takeIf { it in 0 until ENDLESS_SECONDS && state == ClientDownloadState.DOWNLOADING }
             addedAt = torrent.addedOn.takeIf { it > 0 }?.let(Instant::fromEpochSeconds)
-            folder = (if (state.isComplete) "" else torrent.downloadPath).ifEmpty { torrent.savePath }.ifEmpty { null }
-            if (state == ClientDownloadState.FAILED) failure = failureOf(torrent.error)
-            message = cleanClientText(torrent.error, config.secret).ifEmpty { null }
+            folder = torrent.findFolder(state.isComplete)
+            if (state == ClientDownloadState.FAILED) {
+                failure = failureOf(error)
+                message = cleanClientText(error, config.secret).ifEmpty { null }
+            }
             infoHashes = torrent.findHashes()
             seeders = maxOf(torrent.seedsInSwarm, torrent.connectedSeeds, 0)
             ratio = torrent.ratio.toDouble().coerceAtLeast(0.0)
@@ -273,7 +347,7 @@ class QBittorrentDownloadClient internal constructor(
             null
         }
 
-    private suspend fun QBittorrentClient.findFreeBytes(): Long? =
+    private suspend fun QBittorrentClient.readFreeBytes(): Long? =
         try {
             withTimeoutOrNull(FREE_SPACE_TIMEOUT) { getMainData().serverState.freeSpace }
         } catch (_: QBittorrentException) {
@@ -284,14 +358,20 @@ class QBittorrentDownloadClient internal constructor(
     private suspend fun <T> askAbout(
         id: String,
         request: suspend QBittorrentClient.(hash: String) -> T,
-    ): T {
-        val hash = parseTorrentHash(id) ?: failWith(DownloadClientProblem.NOT_FOUND, "qBittorrent doesn't have this torrent")
-        return ask {
-            if (getTorrents(hashes = listOf(hash)).isEmpty()) {
-                failWith(DownloadClientProblem.NOT_FOUND, "qBittorrent doesn't have this torrent")
+    ): T =
+        ask {
+            val torrent = findTorrent(id) ?: throw notFound()
+            try {
+                request(torrent.hash)
+            } catch (e: QBittorrentException) {
+                throw if (e.response?.status == HttpStatusCode.NotFound) notFound() else e
             }
-            request(hash)
         }
+
+    /** Also by the hash that it had as a magnet link. qBittorrent uses the newer one of a torrent that has two. */
+    private suspend fun QBittorrentClient.findTorrent(id: String): Torrent? {
+        val hash = parseTorrentHash(id) ?: return null
+        return getTorrents(hashes = listOf(hash)).firstOrNull() ?: getTorrents().find { hash in it.findHashes() }
     }
 
     private suspend fun <T> ask(
@@ -341,6 +421,8 @@ class QBittorrentDownloadClient internal constructor(
     }
 }
 
+private fun notFound() = DownloadClientException(DownloadClientProblem.NOT_FOUND, "qBittorrent doesn't have this torrent")
+
 private fun loginRefused() = DownloadClientException(DownloadClientProblem.LOGIN_REFUSED, "qBittorrent refused the login")
 
 private fun unexpectedAnswer(detail: String = "") =
@@ -385,13 +467,42 @@ private fun QBittorrentPrefs.removesTorrents(): Boolean {
     return hasLimit && (maxRatioAction == MaxRatioAction.REMOVE_TORRENT || maxRatioAction == MaxRatioAction.REMOVE_TORRENT_AND_FILES)
 }
 
+/** The same torrent can be added again. */
+private val Torrent.failureKey: String get() = "$hash-$addedOn"
+
 private fun Torrent.findHashes(): Set<String> = listOf(hash, infohashV1, infohashV2).mapNotNull(::parseTorrentHash).toSet()
+
+/**
+ * Where its files are at the moment. A finished torrent stays in the folder for incomplete ones when it can't be moved,
+ * and one that is checked again stays in the final folder.
+ */
+private fun Torrent.findFolder(isComplete: Boolean): String? {
+    val folders = listOf(downloadPath, savePath).filter { it.isNotEmpty() }
+    return folders.filter { contentPath.isInFolder(it) }.maxByOrNull { it.length }
+        ?: if (isComplete) savePath.ifEmpty { null } else folders.firstOrNull()
+}
+
+private fun String.isInFolder(folder: String): Boolean {
+    val start = folder.trimEnd('/', '\\')
+    return startsWith(start) && (length == start.length || this[start.length] == '/' || this[start.length] == '\\')
+}
+
+/** A new magnet link has these for a moment, or waits with them for its turn. */
+private val LOADING_STATES = setOf(
+    Torrent.State.QUEUED_DL,
+    Torrent.State.STALLED_DL,
+    Torrent.State.DOWNLOADING,
+    Torrent.State.FORCED_DL,
+    Torrent.State.CHECKING_RESUME_DATA,
+)
 
 private fun stateOf(
     torrent: Torrent,
     isOwn: Boolean,
 ): ClientDownloadState =
     when (torrent.state) {
+        in LOADING_STATES if (!torrent.hasMetadata) -> ClientDownloadState.LOADING_METADATA
+
         Torrent.State.META_DL, Torrent.State.FORCED_META_DL -> ClientDownloadState.LOADING_METADATA
 
         // Also one that a person stopped at once, which can't be told apart.

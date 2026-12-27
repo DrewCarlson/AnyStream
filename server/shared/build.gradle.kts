@@ -20,4 +20,5 @@ dependencies {
 
     // Reads the files that the server writes.
     testImplementation(projects.client.core)
+    testImplementation(libsServer.jimfs)
 }

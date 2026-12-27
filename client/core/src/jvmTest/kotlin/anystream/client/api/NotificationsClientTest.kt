@@ -49,6 +49,8 @@ class NotificationsClientTest :
                     install(ServerWebSockets)
                     routing {
                         webSocket("/api/ws/notifications") {
+                            // Older servers and other clients don't know these messages.
+                            listOf("activity", "acquisitions").forEach { call.request.queryParameters[it] shouldBe "1" }
                             val token = (incoming.receive() as Frame.Text).readText()
                             tokens.send(token)
                             send("bad json")

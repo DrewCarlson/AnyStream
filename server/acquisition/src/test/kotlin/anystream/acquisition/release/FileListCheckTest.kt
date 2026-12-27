@@ -83,6 +83,17 @@ class FileListCheckTest :
             result.usable() shouldContainExactly listOf("Quiet.River.2020/quiet.river.2020.1080p.mkv")
         }
 
+        test("a file that SABnzbd started again after it was killed isn't a second movie") {
+            val files = files("river.mkv" to 8000, "river.1.mkv" to 8000, "river.2.mkv" to 8000, "river.nfo" to 0)
+            val usenet = check(files, ExpectedContent(DownloadProtocol.USENET, isFinished = true))
+            usenet.problem.shouldBeNull()
+            usenet.usable() shouldContainExactly listOf("river.2.mkv")
+            // Then both are something else.
+            check(files, ExpectedContent(DownloadProtocol.TORRENT, isFinished = true)).problem.shouldNotBeNull()
+            val different = files("river.mkv" to 8000, "river.1.mkv" to 7000)
+            check(different, ExpectedContent(DownloadProtocol.USENET, isFinished = true)).problem.shouldNotBeNull()
+        }
+
         test("refuses programs and scripts, also next to a real video") {
             for (name in listOf("setup.exe", "play.bat", "codec.msi", "Quiet River.lnk", "run.PS1", "open.scr", "install.sh", "a.js")) {
                 val result = checkMovie("quiet.river.2020.mkv" to 8000, name to 1)
@@ -148,6 +159,8 @@ class FileListCheckTest :
             checkMovie("River/BDMV/STREAM/00001.m2ts" to 30_000, "River/BDMV/index.bdmv" to 0).problem shouldBe FileProblem.DISC
             checkMovie("River/VIDEO_TS/VTS_01_1.VOB" to 1000).problem shouldBe FileProblem.DISC
             checkMovie("River.iso" to 30_000).problem shouldBe FileProblem.DISC
+            // Nobody can accept it like another quality.
+            FileProblem.DISC.reason shouldBe AcquisitionReason.DISC_IMAGE
         }
 
         test("refuses a movie in several files") {

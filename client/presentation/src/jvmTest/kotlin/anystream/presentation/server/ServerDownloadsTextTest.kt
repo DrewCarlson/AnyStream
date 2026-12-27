@@ -51,6 +51,7 @@ class ServerDownloadsTextTest :
             secondsLeft: Long? = null,
             ratio: Double? = null,
             acquisitionId: AcquisitionId? = null,
+            canPause: Boolean = true,
         ) = ClientDownloadInfo(
             clientId = DownloadClientId("client"),
             id = "id",
@@ -64,6 +65,7 @@ class ServerDownloadsTextTest :
             secondsLeft = secondsLeft,
             ratio = ratio,
             acquisitionId = acquisitionId,
+            canPause = canPause,
         )
 
         fun ClientDownloadInfo.shown(clientName: String? = null) = details(clientName) { "$it B" }
@@ -98,6 +100,7 @@ class ServerDownloadsTextTest :
         test("downloads can be paused until all data is there") {
             download(ClientDownloadState.DOWNLOADING).control shouldBe DownloadControl.PAUSE
             download(ClientDownloadState.PAUSED).control shouldBe DownloadControl.RESUME
+            download(ClientDownloadState.DOWNLOADING, canPause = false).control.shouldBeNull()
             listOf(ClientDownloadState.EXTRACTING, ClientDownloadState.SEEDING, ClientDownloadState.FAILED, null).forEach {
                 download(it).control.shouldBeNull()
             }

@@ -20,17 +20,22 @@ package anystream.service.health
 import anystream.acquisition.download.ConnectedDownloadClient
 import anystream.acquisition.download.DownloadClients
 import anystream.config.AnyStreamConfig
+import anystream.db.AcquisitionDao
 import anystream.db.LibraryDao
 import anystream.db.SettingsDao
 import anystream.di.ServerScope
+import anystream.models.AcquisitionState
+import anystream.models.ContentAccess
 import anystream.models.api.HealthCheck
 import anystream.models.api.HealthStatus
 import anystream.service.acquisition.DOWNLOAD_CLIENT_CHECK
+import anystream.service.acquisition.checkWaitingDownloads
 import anystream.service.acquisition.toHealthChecks
 import anystream.service.backup.DatabaseBackups
 import anystream.service.stream.preview.PreviewGenerator
 import anystream.service.tasks.ServerTasks
 import anystream.util.CheckRunner
+import anystream.util.isHiddenFromLibrary
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CoroutineScope
@@ -51,6 +56,7 @@ import kotlin.io.path.fileStore
 import kotlin.io.path.isDirectory
 import kotlin.io.path.isReadable
 import kotlin.io.path.isWritable
+import kotlin.io.path.name
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.seconds
@@ -71,6 +77,7 @@ class ServerHealth(
     private val tasks: ServerTasks,
     private val previewGenerator: PreviewGenerator,
     private val downloadClients: DownloadClients,
+    private val acquisitions: AcquisitionDao,
     private val fs: FileSystem,
     scope: CoroutineScope,
 ) {
@@ -99,9 +106,17 @@ class ServerHealth(
                 async { checkStorage("Transcoding folder", "transcode", config.paths.transcode) },
                 async { check("Backups", "backups") { checkBackups() } },
             )
-            val stored = if (database.await().status == HealthStatus.OK) checkLibraries() + checkDownloadClients() else emptyList()
+            val stored = if (database.await().status == HealthStatus.OK) findStoredChecks() else emptyList()
             listOf(database.await()) + checks.awaitAll() + stored
         }
+
+    private suspend fun findStoredChecks(): List<HealthCheck> = checkLibraries() + checkDownloadClients() + checkDownloads()
+
+    private suspend fun checkDownloads(): List<HealthCheck> {
+        val waiting = acquisitions.findEntries(ContentAccess.All, setOf(AcquisitionState.NEEDS_ATTENTION)).map { it.acquisition }
+        if (waiting.isEmpty()) return emptyList()
+        return checkWaitingDownloads(waiting, libraryDao.fetchLibraries().associate { it.id to it.name }, Clock.System.now())
+    }
 
     private suspend fun checkDatabase(): HealthCheck =
         check("Database", "database") {
@@ -144,7 +159,7 @@ class ServerHealth(
                                     HealthStatus.ERROR to "The server can't read $path. Check the folder's permissions."
                                 }
 
-                                Files.newDirectoryStream(path).use { it.none() } -> {
+                                Files.newDirectoryStream(path).use { files -> files.all { isHiddenFromLibrary(it.name) } } -> {
                                     HealthStatus.WARNING to
                                         "$path is empty. Check that its disk is connected."
                                 }

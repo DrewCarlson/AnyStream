@@ -17,7 +17,11 @@
  */
 package anystream.service.webhook
 
+import anystream.acquisition.AcquisitionChange
+import anystream.acquisition.AcquisitionStates
 import anystream.commands.JobId
+import anystream.db.AcquisitionDao
+import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
 import anystream.db.NamedTitlesDao
 import anystream.db.SessionsDao
@@ -26,6 +30,7 @@ import anystream.db.UserDao
 import anystream.db.WebhookDao
 import anystream.db.bindForTest
 import anystream.db.bindTestDatabase
+import anystream.db.createAcquisition
 import anystream.json
 import anystream.library.jobs.JobDao
 import anystream.library.jobs.JobTrigger
@@ -33,9 +38,12 @@ import anystream.library.jobs.OperationKind
 import anystream.library.jobs.OperationSummaryRow
 import anystream.library.jobs.ScanState
 import anystream.library.jobs.SqliteJobDao
+import anystream.models.AcquisitionReason
+import anystream.models.AcquisitionState
 import anystream.models.DirectoryId
 import anystream.models.LibraryId
 import anystream.models.LifecycleState
+import anystream.models.MediaKind
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.PlaybackSessionId
@@ -268,6 +276,8 @@ class WebhooksTest :
                 titlesDao = NamedTitlesDao(db),
                 jobDao = jobDao,
                 serverTasks = serverTasks,
+                acquisitionStates = AcquisitionStates(AcquisitionDao(db), Clock.System),
+                libraryDao = LibraryDao(db),
             )
         }
 
@@ -329,6 +339,51 @@ class WebhooksTest :
             val title = message["title"]?.jsonObject.shouldNotBeNull()
             listOf("type", "name", "show", "season", "episode").map(title::text) shouldBe
                 listOf("TV_EPISODE", "show-s1e2", "show", "1", "2")
+        }
+
+        test("downloads name their title and library, once for each step that matters") {
+            wantedByPlugins = WebhookEvent.entries.toSet()
+            val movie = library.addMovie("movie")
+            val download = createAcquisition("download", movie, library.libraryId(MediaKind.MOVIE), infoHash = "secret-hash")
+            val events = createEvents()
+
+            suspend fun change(
+                previous: AcquisitionState?,
+                state: AcquisitionState,
+                reason: AcquisitionReason? = null,
+            ) = events.sendDownload(AcquisitionChange(download.copy(state = state, reason = reason), previous))
+            change(null, AcquisitionState.SENDING)
+            change(AcquisitionState.SENDING, AcquisitionState.CHECKING)
+            change(AcquisitionState.CHECKING, AcquisitionState.DOWNLOADING)
+            change(AcquisitionState.DOWNLOADING, AcquisitionState.DOWNLOADING)
+            change(AcquisitionState.DOWNLOADING, AcquisitionState.IMPORTING)
+            change(AcquisitionState.IMPORTING, AcquisitionState.NEEDS_ATTENTION, AcquisitionReason.FILES_UNCLEAR)
+            change(AcquisitionState.NEEDS_ATTENTION, AcquisitionState.IMPORTING)
+            change(AcquisitionState.IMPORTING, AcquisitionState.SEEDING)
+            change(AcquisitionState.SEEDING, AcquisitionState.FINISHED)
+            change(AcquisitionState.DOWNLOADING, AcquisitionState.FAILED, AcquisitionReason.STALLED)
+
+            sentToPlugins.map { it.event to it.download?.reason } shouldBe listOf(
+                "download.started" to null,
+                "download.needs_attention" to "FILES_UNCLEAR",
+                "download.imported" to null,
+                "download.failed" to "STALLED",
+            )
+            val message = sentToPlugins.first()
+            message.title?.id shouldBe "movie"
+            message.download?.name shouldBe download.releaseTitle
+            message.download?.library shouldBe LibraryDao(db).fetchLibrary(library.libraryId(MediaKind.MOVIE))?.name
+            sentToPlugins.forEach { json.encodeToString(it) shouldNotContain "secret" }
+        }
+
+        test("a download without a title is only sent with its name") {
+            wantedByPlugins = setOf(WebhookEvent.DOWNLOAD_STARTED)
+            createEvents().sendDownload(AcquisitionChange(createAcquisition("other"), previous = null))
+            sentToPlugins.single().run {
+                title.shouldBeNull()
+                download?.library.shouldBeNull()
+                download?.id shouldBe "other"
+            }
         }
 
         test("titles of a scan are sent together when it has ended") {

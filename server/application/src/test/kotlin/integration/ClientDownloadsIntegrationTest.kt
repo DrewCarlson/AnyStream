@@ -20,6 +20,9 @@ package anystream.integration
 import anystream.acquisition.download.ClientDownloadState
 import anystream.acquisition.download.ClientFile
 import anystream.acquisition.download.DownloadClientProblem
+import anystream.acquisition.download.DownloadRequest
+import anystream.db.AcquisitionDao
+import anystream.models.AcquisitionState
 import anystream.models.ContentAccess
 import anystream.models.DownloadClientId
 import anystream.models.DownloadClientType
@@ -36,11 +39,11 @@ import anystream.models.api.CreateApiKeyBody
 import anystream.models.api.CreateApiKeyResponse
 import anystream.models.api.MAX_DOWNLOAD_FILE_BYTES
 import anystream.service.acquisition.FakeDownloadClients
+import anystream.service.acquisition.FakeDownloadProgram
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldNotContain
-import io.kotest.matchers.string.shouldStartWith
 import io.ktor.client.call.body
 import io.ktor.client.request.get
 import io.ktor.client.request.header
@@ -59,6 +62,7 @@ import kotlinx.serialization.json.Json
 import kotlin.io.encoding.Base64
 import kotlin.io.path.createDirectories
 import kotlin.io.path.exists
+import kotlin.io.path.listDirectoryEntries
 import kotlin.io.path.writeText
 
 private const val DOWNLOADS = "/api/client-downloads"
@@ -82,6 +86,9 @@ private class LargeBody(
 
     override suspend fun writeTo(channel: ByteWriteChannel) = channel.writeFully(Json.encodeToString(body).encodeToByteArray())
 }
+
+/** The server sends it a moment after the answer. */
+private suspend fun FakeDownloadProgram.awaitRequest(): DownloadRequest = awaitValue("the request") { requests.singleOrNull() }
 
 class ClientDownloadsIntegrationTest :
     FunSpec({
@@ -150,13 +157,17 @@ class ClientDownloadsIntegrationTest :
                 val admin = signupAdmin()
                 val nzb = AddClientDownloadBody(file = Base64.encode(NZB.encodeToByteArray()), fileName = "Show.nzb")
                 createDownloadClient(admin, DownloadClientType.QBITTORRENT)
-                val added = send(admin, HttpMethod.Post, body = AddClientDownloadBody(link = LINK))
-                added.body<AddClientDownloadResponse>().id shouldBe "added-1"
-                programs.qBittorrent.requests.single().run {
+                val added = send(admin, HttpMethod.Post, body = AddClientDownloadBody(link = LINK)).body<AddClientDownloadResponse>()
+                programs.qBittorrent.awaitRequest().run {
                     source.magnetLink shouldBe LINK
                     name shouldBe "Movie"
-                    tag shouldStartWith "anystream-"
+                    tag shouldBe "anystream-${added.acquisitionId}"
                     waitsForStart shouldBe false
+                    // Nobody removes it, so the limits of the client apply.
+                    isManaged shouldBe false
+                }
+                awaitValue("the download in the list") {
+                    list(admin).downloads.find { it.id == "added-1" && it.acquisitionId == added.acquisitionId }
                 }
 
                 send(admin, HttpMethod.Post, body = nzb).shouldFailWith(
@@ -165,9 +176,13 @@ class ClientDownloadsIntegrationTest :
                 )
                 val usenet = createDownloadClient(admin, DownloadClientType.SABNZBD).id
                 send(admin, HttpMethod.Post, body = nzb).body<AddClientDownloadResponse>().clientId shouldBe usenet
-                programs.sabnzbd.requests.single().run {
+                programs.sabnzbd.awaitRequest().run {
                     source.nzbFile?.decodeToString() shouldBe NZB
                     name shouldBe "Show"
+                }
+                programs.sabnzbd.update("added-1", ClientDownloadState.EXTRACTING) {}
+                awaitValue("the end of the download") {
+                    list(admin).downloads.find { it.clientId == usenet && it.acquisitionId != null && !it.canPause }
                 }
 
                 send(admin, HttpMethod.Post, body = AddClientDownloadBody(link = LINK))
@@ -194,8 +209,42 @@ class ClientDownloadsIntegrationTest :
                     }
                 // The largest file in Base64.
                 send(MAX_DOWNLOAD_FILE_BYTES / 3 * 4L).status shouldBe HttpStatusCode.OK
-                programs.sabnzbd.requests.size shouldBe 1
+                programs.sabnzbd.awaitRequest()
                 send(MAX_DOWNLOAD_FILE_BYTES * 2L).shouldFailWith(HttpStatusCode.PayloadTooLarge, ClientDownloadsProblem.FILE_TOO_LARGE)
+            }
+        }
+
+        test("downloads that the server has added are changed by it, and never imported") {
+            val programs = FakeDownloadClients()
+            val program = programs.qBittorrent
+            integrationTest("/media\n└── [Movies]", downloadClients = programs) {
+                val admin = signupAdmin()
+                val path = "$DOWNLOADS/${createDownloadClient(admin, DownloadClientType.QBITTORRENT).id}/added-1"
+                val added = send(admin, HttpMethod.Post, body = AddClientDownloadBody(link = LINK)).body<AddClientDownloadResponse>()
+                val id = added.acquisitionId
+                program.awaitRequest()
+
+                suspend fun awaitState(state: AcquisitionState) =
+                    awaitValue("the state $state") {
+                        graph.acquisitionTracker.wake()
+                        AcquisitionDao(db).find(id)?.takeIf { it.state == state }
+                    }
+                awaitState(AcquisitionState.DOWNLOADING)
+                val folder = fs.getPath("/downloads").createDirectories()
+                folder.resolve("Movie.mkv").writeText("movie")
+                program.files["added-1"] = listOf(ClientFile(0, "Movie.mkv", 5))
+                program.update("added-1", ClientDownloadState.SEEDING) {
+                    this.folder = "$folder"
+                    sizeBytes = 5
+                    ratio = 100.0
+                }
+                awaitState(AcquisitionState.SEEDING)
+                fs.getPath("/media/Movies").listDirectoryEntries().shouldBeEmpty()
+
+                send(admin, HttpMethod.Delete, "$path?withFiles=true").status shouldBe HttpStatusCode.NoContent
+                awaitState(AcquisitionState.CANCELLED)
+                awaitValue("the removal") { program.changes.find { it == "remove added-1 with files" } } shouldBe
+                    "remove added-1 with files"
             }
         }
 
@@ -235,6 +284,27 @@ class ClientDownloadsIntegrationTest :
 
                 send(admin, HttpMethod.Post, "$DOWNLOADS/${DownloadClientId("other")}/abc/pause")
                     .shouldFailWith(HttpStatusCode.ServiceUnavailable, ClientDownloadsProblem.NOT_CONFIGURED)
+            }
+        }
+
+        test("files that another torrent needs are only kept knowingly") {
+            val programs = FakeDownloadClients()
+            val program = programs.qBittorrent
+            listOf("abc", "def").forEach { id ->
+                program.add(id, ClientDownloadState.SEEDING) {
+                    folder = "/downloads"
+                    sizeBytes = 10
+                }
+                program.files[id] = listOf(ClientFile(0, "Movie/Movie.mkv", 10))
+            }
+            integrationTest(downloadClients = programs) {
+                val admin = signupAdmin()
+                val path = "$DOWNLOADS/${createDownloadClient(admin, DownloadClientType.QBITTORRENT).id}/abc"
+                send(admin, HttpMethod.Delete, "$path?withFiles=true")
+                    .shouldFailWith(HttpStatusCode.Conflict, ClientDownloadsProblem.FILES_SHARED)
+                program.changes.shouldBeEmpty()
+                send(admin, HttpMethod.Delete, path).status shouldBe HttpStatusCode.NoContent
+                program.changes.toList() shouldBe listOf("remove abc")
             }
         }
 

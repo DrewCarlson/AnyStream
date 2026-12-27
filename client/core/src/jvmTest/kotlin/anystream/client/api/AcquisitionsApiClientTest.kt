@@ -1,0 +1,198 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.client.api
+
+import anystream.client.AnyStreamClientException
+import anystream.client.json
+import anystream.models.AcquisitionId
+import anystream.models.AcquisitionState
+import anystream.models.DownloadClientId
+import anystream.models.LibraryId
+import anystream.models.MediaKind
+import anystream.models.MetadataId
+import anystream.models.RecycledFileId
+import anystream.models.api.AcquisitionProblem
+import anystream.models.api.AcquisitionTarget
+import anystream.models.api.AddAcquisitionBody
+import anystream.models.api.AssignFilesBody
+import anystream.models.api.ClientDownloadsProblem
+import anystream.models.api.FileAssignment
+import anystream.models.api.FileNamePatterns
+import anystream.models.api.LibraryImportSettings
+import anystream.models.api.Notification
+import io.kotest.assertions.throwables.shouldThrow
+import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.nulls.shouldBeNull
+import io.kotest.matchers.nulls.shouldNotBeNull
+import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldNotContain
+import io.ktor.client.engine.mock.respondError
+import io.ktor.client.engine.mock.toByteArray
+import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.flow.count
+import kotlinx.coroutines.flow.flowOf
+
+private const val INFO =
+    """{"id":"abc","protocol":"TORRENT","state":"SENDING","releaseTitle":"Name","createdAt":"2026-01-01T00:00:00Z"}"""
+
+class AcquisitionsApiClientTest :
+    FunSpec({
+        val id = AcquisitionId("abc")
+        val target = AcquisitionTarget(MetadataId("movie"))
+        val settings = LibraryImportSettings(FileNamePatterns("{Movie Title}", "{Movie Title}"))
+
+        test("each action has a request of its own") {
+            val requests = mutableListOf<String>()
+            val (core, engine) = fakeCore { request ->
+                requests += "${request.method.value} ${request.url.encodedPath}?${request.url.encodedQuery}"
+                respondJson("{}")
+            }
+            val client = AcquisitionsApiClient(core)
+            client.getQueue().acquisitions.shouldBeEmpty()
+            client.getQueue(setOf(AcquisitionState.NEEDS_ATTENTION))
+            client.pause(id)
+            client.resume(id)
+            client.retry(id, replacesFile = true)
+            client.remove(id, withFiles = true)
+            client.getFiles(id).files.shouldBeEmpty()
+            client.getLibraries().shouldBeEmpty()
+            client.getHistory(MetadataId("movie"), cursor = "20")
+            client.getRecycled().shouldBeEmpty()
+            client.restore(RecycledFileId("file"))
+            client.getBlocked().releases.shouldBeEmpty()
+            client.unblock(7)
+            client.lookUp("Memento", MediaKind.MOVIE).shouldBeEmpty()
+            client.removeWanted(MetadataId("movie"))
+            client.getLibraryImports().libraries.shouldBeEmpty()
+            client.deleteLibraryImport(LibraryId("movies"))
+            requests shouldBe listOf(
+                "GET /api/acquisitions?",
+                "GET /api/acquisitions?state=NEEDS_ATTENTION",
+                "POST /api/acquisitions/abc/pause?",
+                "POST /api/acquisitions/abc/resume?",
+                "POST /api/acquisitions/abc/retry?replace=true",
+                "DELETE /api/acquisitions/abc?withFiles=true&block=false",
+                "GET /api/acquisitions/abc/files?",
+                "GET /api/acquisitions/libraries?",
+                "GET /api/acquisitions/history?metadataId=movie&cursor=20",
+                "GET /api/acquisitions/recycled?",
+                "POST /api/acquisitions/recycled/file/restore?",
+                "GET /api/blocked-releases?",
+                "DELETE /api/blocked-releases/7?",
+                "GET /api/wanted/lookup?query=Memento&kind=MOVIE",
+                "DELETE /api/wanted/movie?",
+                "GET /api/library-imports?",
+                "DELETE /api/library-imports/movies?",
+            )
+            engine.close()
+        }
+
+        test("a link is sent with its title, but isn't part of any text") {
+            val bodies = mutableListOf<String>()
+            val (core, engine) = fakeCore { request ->
+                bodies += request.body.toByteArray().decodeToString()
+                respondJson(INFO)
+            }
+            val body = AddAcquisitionBody(target, link = "magnet:?xt=urn:btih:abc&tr=http://tracker.test/key")
+            AcquisitionsApiClient(core).add(body).id shouldBe id
+            val sent = json.decodeFromString<AddAcquisitionBody>(bodies.single())
+            sent.link shouldBe body.link
+            sent.target shouldBe target
+            "$body" shouldNotContain "magnet"
+            engine.close()
+        }
+
+        test("a download of a client can have any id") {
+            val paths = mutableListOf<String>()
+            val (core, engine) = fakeCore { request ->
+                paths += request.url.encodedPath
+                respondJson(INFO)
+            }
+            AcquisitionsApiClient(core).assignDownload(DownloadClientId("client"), "a/b?c", target)
+            paths shouldBe listOf("/api/client-downloads/client/a%2Fb%3Fc/import")
+            engine.close()
+        }
+
+        test("files that are left out are sent without a title") {
+            val bodies = mutableListOf<AssignFilesBody>()
+            val (core, engine) = fakeCore { request ->
+                bodies += json.decodeFromString<AssignFilesBody>(request.body.toByteArray().decodeToString())
+                respondJson("{}")
+            }
+            val files = listOf(FileAssignment(0, listOf(MetadataId("episode"))), FileAssignment(1, emptyList()))
+            AcquisitionsApiClient(core).assignFiles(id, files)
+            bodies.single().files shouldBe files
+            engine.close()
+        }
+
+        test("a title that isn't wanted is no failure") {
+            val (core, engine) = fakeCore { respondJson("""{"problem":"TITLE_NOT_FOUND"}""", HttpStatusCode.NotFound) }
+            AcquisitionsApiClient(core).getWanted(MetadataId("movie")).shouldBeNull()
+            engine.close()
+        }
+
+        test("patterns that can't be saved come back with their issues") {
+            var status = HttpStatusCode.BadRequest
+            val (core, engine) = fakeCore {
+                if (status == HttpStatusCode.OK) {
+                    respondJson("""{"libraryId":"movies","name":"Movies","mediaKind":"MOVIE"}""")
+                } else {
+                    respondJson("""{"issues":[{"field":"FILE","kind":"MISSING_TITLE_OR_YEAR"}]}""", status)
+                }
+            }
+            val client = AcquisitionsApiClient(core)
+            client
+                .saveLibraryImport(LibraryId("movies"), settings)
+                .shouldNotBeNull()
+                .issues.size shouldBe 1
+            status = HttpStatusCode.OK
+            client.saveLibraryImport(LibraryId("movies"), settings).shouldBeNull()
+            engine.close()
+        }
+
+        test("the reason why it isn't possible is known") {
+            var answer = """{"problem":"ALREADY_DOWNLOADING"}"""
+            val (core, engine) = fakeCore { respondJson(answer, HttpStatusCode.Conflict) }
+            val client = AcquisitionsApiClient(core)
+            shouldThrow<AcquisitionsException> { client.pause(id) }.problem shouldBe AcquisitionProblem.ALREADY_DOWNLOADING
+            answer = """{"problem":"CLIENT","clientProblem":"LOGIN_REFUSED"}"""
+            shouldThrow<AcquisitionsException> { client.getQueue() }.clientProblem shouldBe ClientDownloadsProblem.LOGIN_REFUSED
+            answer = """{"problem":"FROM_A_NEWER_SERVER"}"""
+            shouldThrow<AcquisitionsException> { client.getQueue() }.problem.shouldBeNull()
+            engine.close()
+        }
+
+        test("any other failure is one of the server") {
+            val (core, engine) = fakeCore { respondError(HttpStatusCode.InternalServerError) }
+            shouldThrow<AnyStreamClientException> { AcquisitionsApiClient(core).getQueue() }
+            engine.close()
+        }
+
+        test("only changes of downloads and lost ones load the queue again") {
+            val (core, engine) = fakeCore { respondJson("{}") }
+            val notifications = flowOf(
+                Notification.AcquisitionsChanged,
+                Notification.MediaProcessingStarted(MetadataId("movie")),
+                Notification.ResyncRequired,
+            )
+            // With the one at the start.
+            AcquisitionsApiClient(core, notifications).changes.count() shouldBe 3
+            engine.close()
+        }
+    })

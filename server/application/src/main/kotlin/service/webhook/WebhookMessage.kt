@@ -40,6 +40,8 @@ internal class WebhookMessage(
     val jobs: List<Job>? = null,
     /** Of all titles or jobs. */
     val count: Int? = null,
+    /** With the movie or show in [title], unless it was downloaded without one. */
+    val download: Download? = null,
 ) {
     @Serializable
     class User(
@@ -68,6 +70,17 @@ internal class WebhookMessage(
         val show: String?,
         val season: Int?,
         val episode: Int?,
+    )
+
+    /** Never has the link that it was added with, which can contain a key. */
+    @Serializable
+    class Download(
+        val id: String,
+        /** Of the release. */
+        val name: String,
+        val library: String? = null,
+        /** Why it failed or needs attention, like `NO_VIDEO`. */
+        val reason: String? = null,
     )
 
     @Serializable

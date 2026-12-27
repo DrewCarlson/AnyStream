@@ -31,6 +31,8 @@ import kotlin.io.path.ExperimentalPathApi
 import kotlin.io.path.deleteRecursively
 import kotlin.io.path.exists
 import kotlin.io.path.isDirectory
+import kotlin.io.path.listDirectoryEntries
+import kotlin.io.path.name
 import kotlin.time.ComparableTimeMark
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.minutes
@@ -47,6 +49,8 @@ class ConnectedDownloadClient(
     private val client: DownloadClient?,
     /** Finds its files on the server. */
     val paths: PathMapper,
+    /** Nothing that has one of these in it is ever deleted. */
+    private val findLibraryFolders: suspend () -> List<Path>,
     private val timeout: Duration = TIMEOUT,
     private val time: TimeSource.WithComparableMarks = TimeSource.Monotonic,
 ) : AutoCloseable {
@@ -156,8 +160,51 @@ class ConnectedDownloadClient(
             ?.takeIf { download.isFolderExclusive }
             ?.let(paths::toServer)
             ?: if (isOptional) return else throw filesNotDeleted()
+        if (isShared(folder, download)) {
+            logger.warn("The folder of a download in {} isn't deleted, as it has other files as well", settings.name)
+            throw filesNotDeleted()
+        }
         try {
             runInterruptible(Dispatchers.IO) { if (folder.isPresent(isOptional)) folder.deleteRecursively() }
+        } catch (_: IOException) {
+            throw filesNotDeleted()
+        }
+    }
+
+    /** Whatever the client says, a folder with a library, the folder for all downloads or another one of them stays. */
+    private suspend fun isShared(
+        folder: Path,
+        download: ClientDownload,
+    ): Boolean {
+        val downloads = ask { list(onlyOwn = false) }.filter { it.id != download.id }.mapNotNull { it.folder }
+        val folders = downloads + ask { listOfNotNull(findCategoryFolder()) }
+        val others = folders.mapNotNull(paths::toServer) + findLibraryFolders()
+        return runInterruptible(Dispatchers.IO) {
+            val real = folder.resolveLinks()
+            folder.parent == null || others.any { it.startsWith(folder) || it.resolveLinks().startsWith(real) }
+        }
+    }
+
+    private fun Path.resolveLinks(): Path =
+        try {
+            toRealPath()
+        } catch (_: IOException) {
+            toAbsolutePath().normalize()
+        }
+
+    /** Deletes the folder of a finished download that the client doesn't know anymore, if there is one. */
+    @OptIn(ExperimentalPathApi::class)
+    suspend fun deleteForgottenFiles(tag: String) {
+        if (abilities.deletesFinishedFiles) return
+        val folder = ask { listOfNotNull(findCategoryFolder()) }.firstOrNull()?.let(paths::toServer) ?: return
+        try {
+            runInterruptible(Dispatchers.IO) {
+                if (!folder.isDirectory()) return@runInterruptible
+                folder
+                    .listDirectoryEntries()
+                    .filter { isFolderOf(tag, it.name) && it.isDirectory(LinkOption.NOFOLLOW_LINKS) }
+                    .forEach { it.deleteRecursively() }
+            }
         } catch (_: IOException) {
             throw filesNotDeleted()
         }

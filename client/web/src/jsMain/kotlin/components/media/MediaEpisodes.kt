@@ -39,6 +39,7 @@ import anystream.models.api.SeasonResponse
 import anystream.models.asFriendlyString
 import anystream.playerMediaLinkId
 import anystream.presentation.media.timeLabel
+import anystream.presentation.server.text
 import anystream.state.WatchStates
 import anystream.util.formatReleaseDate
 import org.jetbrains.compose.web.attributes.ButtonType
@@ -199,7 +200,10 @@ private fun MediaEpisode(
                 if (isWatched) Span({ classes("visually-hidden") }) { Text("Watched") }
                 if (link == null) {
                     val isUpcoming = episode.airDate?.let { it > Clock.System.now() } == true
-                    Span({ classes("as-media-unavailable") }) { Text(if (isUpcoming) "Not aired yet" else "Not in your library") }
+                    val download = season.acquisitions[episode.id]?.text()
+                    Span({ classes("as-media-unavailable") }) {
+                        Text(download ?: if (isUpcoming) "Not aired yet" else "Not in your library")
+                    }
                 }
             }
             if (episode.overview.isNotBlank()) P { Text(episode.overview) }

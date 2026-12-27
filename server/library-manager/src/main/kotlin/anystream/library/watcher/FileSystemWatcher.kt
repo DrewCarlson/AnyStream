@@ -26,7 +26,7 @@ import anystream.library.LibraryCoordinator
 import anystream.models.Directory
 import anystream.models.DirectoryId
 import anystream.util.ignoreFailure
-import anystream.util.isTemporaryFile
+import anystream.util.isHiddenFromLibrary
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CoroutineScope
@@ -37,8 +37,10 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.future.await
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.jooq.DSLContext
 import org.slf4j.LoggerFactory
 import java.io.IOException
@@ -54,8 +56,11 @@ import java.nio.file.WatchService
 import java.nio.file.attribute.BasicFileAttributes
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.concurrent.thread
 import kotlin.io.path.exists
 import kotlin.io.path.isDirectory
+import kotlin.io.path.name
 import kotlin.io.path.readAttributes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TimeMark
@@ -104,6 +109,9 @@ class FileSystemWatcher(
     private val rootWatches = ConcurrentHashMap<DirectoryId, RootWatch>()
     private val ignoredUntil = ConcurrentHashMap<Path, TimeMark>()
 
+    /** How many hold each file. */
+    private val held = ConcurrentHashMap<Path, Int>()
+
     /** @param fileKey Identifies the directory that is watched, null if the file system has no such key. */
     private class RootWatch(
         val job: Job,
@@ -148,14 +156,20 @@ class FileSystemWatcher(
 
     /** Stop watching the library root [directoryId]. */
     suspend fun unwatch(directoryId: DirectoryId) {
-        rootWatches.remove(directoryId)?.job?.cancelAndJoin()
+        rootWatches.remove(directoryId)?.job?.let { stop(listOf(it)) }
     }
 
     /** Cancel all running watcher jobs. */
     suspend fun stop() {
         debounceMs = null
-        rootWatches.values.toList().forEach { it.job.cancelAndJoin() }
+        stop(rootWatches.values.map { it.job })
         rootWatches.clear()
+    }
+
+    /** Not every call of a disk that is gone comes back. */
+    private suspend fun stop(jobs: List<Job>) {
+        jobs.forEach { it.cancel() }
+        if (withTimeoutOrNull(STOP_TIME) { jobs.joinAll() } == null) logger.warn("Folders are still watched, as their disk doesn't answer")
     }
 
     /**
@@ -193,7 +207,22 @@ class FileSystemWatcher(
         ignoredUntil[file] = TimeSource.Monotonic.markNow() + IGNORE_TIME
     }
 
-    private fun isIgnored(file: Path): Boolean {
+    /** Changes of the [file] are ignored until this is closed, and for a moment longer because events can be late. */
+    fun hold(file: Path): AutoCloseable {
+        held.merge(file, 1, Int::plus)
+        val isClosed = AtomicBoolean()
+        return AutoCloseable {
+            if (isClosed.compareAndSet(false, true)) {
+                ignore(file)
+                held.computeIfPresent(file) { _, count -> (count - 1).takeIf { it > 0 } }
+            }
+        }
+    }
+
+    internal fun isHeld(file: Path): Boolean = held.containsKey(file)
+
+    internal fun isIgnored(file: Path): Boolean {
+        if (isHeld(file)) return true
         ignoredUntil.values.removeIf { it.hasPassedNow() }
         return ignoredUntil.containsKey(file)
     }
@@ -236,7 +265,7 @@ class FileSystemWatcher(
                     }
                     val ctx = event.context() as? Path ?: continue
                     val child = dir.resolve(ctx)
-                    if (isIgnored(child)) continue
+                    if (isHiddenFromLibrary(child.name) || isIgnored(child)) continue
                     events.trySend(child)
                     if (kind == StandardWatchEventKinds.ENTRY_CREATE && runCatching { child.isDirectory() }.getOrDefault(false)) {
                         // Auto-register the new subtree so child events fire.
@@ -256,7 +285,8 @@ class FileSystemWatcher(
                 }
             }
         } finally {
-            ignoreFailure { watchService.close() }
+            // Java can block forever in it when a folder disappears, which nobody should wait for.
+            thread(isDaemon = true, name = "close-watcher") { ignoreFailure { watchService.close() } }
             events.close()
         }
     }
@@ -302,6 +332,7 @@ class FileSystemWatcher(
                     dir: Path,
                     attrs: BasicFileAttributes,
                 ): FileVisitResult {
+                    if (dir != walked && isHiddenFromLibrary(dir.name)) return FileVisitResult.SKIP_SUBTREE
                     register(dir)
                     return FileVisitResult.CONTINUE
                 }
@@ -310,7 +341,7 @@ class FileSystemWatcher(
                     file: Path,
                     attrs: BasicFileAttributes,
                 ): FileVisitResult {
-                    if (attrs.isSymbolicLink && file.isDirectory()) register(file)
+                    if (attrs.isSymbolicLink && !isHiddenFromLibrary(file.name) && file.isDirectory()) register(file)
                     return FileVisitResult.CONTINUE
                 }
 
@@ -359,7 +390,8 @@ class FileSystemWatcher(
         var lastEventAt = TimeSource.Monotonic.markNow()
 
         fun add(path: Path) {
-            if (!path.isTemporaryFile()) pending.add(affectedDirectory(path, root))
+            val isHidden = generateSequence(path) { it.parent }.takeWhile { it != root }.any { isHiddenFromLibrary(it.name) }
+            if (!isHidden) pending.add(affectedDirectory(path, root))
         }
 
         while (true) {
@@ -479,5 +511,8 @@ class FileSystemWatcher(
     private companion object {
         /** Long enough for file systems that are polled for changes. */
         val IGNORE_TIME = 30.seconds
+
+        /** For all folders together. */
+        val STOP_TIME = 5.seconds
     }
 }

@@ -86,3 +86,6 @@ class WantedVersionIdConverter : IdConverter<WantedVersionId>(::WantedVersionId,
 
 @Suppress("UNUSED")
 class AcquisitionIdConverter : IdConverter<AcquisitionId>(::AcquisitionId, AcquisitionId::class)
+
+@Suppress("UNUSED")
+class RecycledFileIdConverter : IdConverter<RecycledFileId>(::RecycledFileId, RecycledFileId::class)

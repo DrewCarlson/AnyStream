@@ -70,6 +70,8 @@ class TvShowResponse(
     val nextAirDate: LocalDate? = null,
     /** Has to be shown with the seasons when the show isn't in its default order. */
     val orderSources: List<EpisodeOrderSource> = emptyList(),
+    /** What is downloaded for it at the moment, null when there is nothing and for older servers. */
+    val acquisition: TitleAcquisition? = null,
 ) : MediaLookupResponse {
     override val title: String = tvShow.name
 }

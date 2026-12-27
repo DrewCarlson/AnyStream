@@ -71,8 +71,20 @@ public interface DownloadClient : AutoCloseable {
 
     public suspend fun pause(id: String)
 
+    /**
+     * Where the category of the server has its finished downloads. Null when the client has no folder for each download, or doesn't
+     * lose finished ones.
+     */
+    public suspend fun findCategoryFolder(): String? = null
+
     /** Continues after [pause]. */
     public suspend fun resume(id: String)
+
+    /** Tries again what has [failed][ClientDownloadState.FAILED], like when there is enough space now. */
+    public suspend fun retry(id: String): Unit = resume(id)
+
+    /** On the disk that it saves to. Null when the client doesn't know it. */
+    public suspend fun findFreeBytes(): Long? = null
 
     /**
      * Stops repairing or unpacking a download, and returns when its files don't change anymore. Does nothing for all others.
@@ -173,6 +185,9 @@ public class ClientDownload(
     /** Why it [failed][ClientDownloadState.FAILED]. */
     public var failure: ClientDownloadFailure? = null
 
+    /** Why nothing happens to it although it isn't paused itself. */
+    public var waitsFor: ClientDownloadWaiting? = null
+
     /** What the client says about its state, like the reason of a failure. */
     public var message: String? = null
 
@@ -226,6 +241,14 @@ public enum class ClientDownloadState {
     public val isComplete: Boolean get() = this == SEEDING || this == FINISHED
 }
 
+public enum class ClientDownloadWaiting {
+    /** All downloads of the client are paused. */
+    CLIENT_PAUSED,
+
+    /** The same, because the client has no space left. */
+    DISK_FULL,
+}
+
 public enum class ClientDownloadFailure {
     /** Parts are missing and couldn't be repaired. */
     INCOMPLETE,
@@ -275,6 +298,9 @@ public class DownloadClientStatus(
     /** Whether the whole client is paused. */
     public var isPaused: Boolean = false
 
+    /** Whether it paused itself because of that. */
+    public var isDiskFull: Boolean = false
+
     /** Anything else to show in the settings, like what the client warns about itself. */
     public var warnings: List<String> = emptyList()
 }
@@ -292,6 +318,8 @@ public class AlreadyAddedException(
 ) : DownloadClientException(DownloadClientProblem.ALREADY_ADDED, "The download was already added")
 
 public enum class DownloadClientProblem {
+    /** The server has no client for the download. Clients never say this themselves. */
+    NOT_CONFIGURED,
     UNREACHABLE,
 
     /** Nothing asks again until the settings change, as clients block an address after a few wrong logins. */

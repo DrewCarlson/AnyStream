@@ -328,6 +328,8 @@ drives. To scan more or less often, change **Scan interval** in **Settings > Mai
   next scans try again. Episodes you move to another show's folder are matched to that show.
 - **Replaced files** with the same name keep their title and playback positions. Their audio and subtitle tracks are read again. A
   better version with a different name is matched like a new file and takes over the positions of the file it replaces.
+- **Files replaced by a [download](4-importing-downloads.md#replaced-files)** are kept for 7 days in the folder `.anystream-bin` of the
+  library folder. Scans ignore it.
 
 To move a library to another disk, add the new folder and wait until it's scanned before you remove the old one. If you remove the
 old folder first, the titles and positions of its files are lost.

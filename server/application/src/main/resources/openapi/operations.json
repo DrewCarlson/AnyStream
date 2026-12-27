@@ -1376,7 +1376,7 @@
         "response": "ClientDownloadsResponse"
       },
       "POST /api/client-downloads": {
-        "summary": "Download a magnet link, a torrent file, or an NZB file without adding it to the library",
+        "summary": "Download a magnet link, a torrent file, or an NZB file without a title. It's never imported or removed automatically",
         "body": "AddClientDownloadBody",
         "response": "AddClientDownloadResponse"
       },
@@ -1395,6 +1395,130 @@
         "query": {
           "withFiles": "boolean: Also delete its files, false by default"
         }
+      },
+      "POST /api/client-downloads/{clientId}/{id}/import": {
+        "summary": "Import a download that is already in a client for a movie, show, season, or episodes",
+        "body": "AcquisitionTarget",
+        "response": "AcquisitionInfo"
+      },
+      "GET /api/acquisitions": {
+        "summary": "The downloads that the server takes care of",
+        "query": {
+          "state": "string: Only these states, separated by commas. All that aren't finished by default"
+        },
+        "response": "AcquisitionsResponse"
+      },
+      "POST /api/acquisitions": {
+        "summary": "Download a magnet link, a torrent file, or an NZB file for a movie, show, season, or episodes",
+        "body": "AddAcquisitionBody",
+        "response": "AcquisitionInfo"
+      },
+      "GET /api/acquisitions/libraries": {
+        "summary": "The libraries that downloads can be imported into",
+        "response": "DownloadLibrariesResponse"
+      },
+      "GET /api/acquisitions/history": {
+        "summary": "What was downloaded and imported, the newest first",
+        "query": {
+          "metadataId": "string: Only for this movie, show, season, or episode",
+          "cursor": "string: `nextCursor` of the previous page"
+        },
+        "response": "AcquisitionHistoryResponse"
+      },
+      "GET /api/acquisitions/recycled": {
+        "summary": "Replaced files that can be restored",
+        "response": "RecycledFilesResponse"
+      },
+      "POST /api/acquisitions/recycled/{id}/restore": {
+        "summary": "Restore a replaced file. The file that took its place moves to the recycle bin"
+      },
+      "GET /api/acquisitions/{id}": {
+        "summary": "A download with its files and history",
+        "response": "AcquisitionDetails"
+      },
+      "DELETE /api/acquisitions/{id}": {
+        "summary": "Remove a download. What was imported stays in the library",
+        "query": {
+          "withFiles": "boolean: Also delete the downloaded files, false by default",
+          "block": "boolean: Don't download this release again, false by default"
+        }
+      },
+      "POST /api/acquisitions/{id}/pause": {
+        "summary": "Pause a download"
+      },
+      "POST /api/acquisitions/{id}/resume": {
+        "summary": "Resume a download"
+      },
+      "POST /api/acquisitions/{id}/retry": {
+        "summary": "Try the last step of a download that needs attention again",
+        "query": {
+          "replace": "boolean: Move a file that is in the way to the recycle bin, false by default"
+        }
+      },
+      "GET /api/acquisitions/{id}/files": {
+        "summary": "The files of a download, and the episodes they can be assigned to",
+        "response": "AcquisitionFilesResponse"
+      },
+      "PUT /api/acquisitions/{id}/files": {
+        "summary": "Choose the movie or episodes of files",
+        "body": "AssignFilesBody",
+        "response": "AcquisitionFilesResponse"
+      },
+      "GET /api/blocked-releases": {
+        "summary": "Releases that aren't downloaded again",
+        "query": {
+          "cursor": "string: `nextCursor` of the previous page"
+        },
+        "response": "BlockedReleasesResponse"
+      },
+      "DELETE /api/blocked-releases/{id}": {
+        "summary": "Allow a blocked release again"
+      },
+      "GET /api/wanted/lookup": {
+        "summary": "Search the metadata provider for movies or shows. Not available with an age limit",
+        "query": {
+          "query": "string: The title, required",
+          "kind": "string: `MOVIE` or `TV`, required"
+        },
+        "response": "WantedLookupResponse"
+      },
+      "GET /api/wanted/lookup/{remoteId}": {
+        "summary": "The page of a movie or show that the server may not have yet. Not available with an age limit",
+        "response": "MediaLookupResponse"
+      },
+      "POST /api/wanted": {
+        "summary": "Add a movie or show without files, or another library for one that was added before",
+        "body": "AddWantedBody",
+        "response": "WantedTitleInfo"
+      },
+      "GET /api/wanted/{metadataId}": {
+        "summary": "The libraries and settings of a movie or show for downloads",
+        "response": "WantedTitleInfo"
+      },
+      "PUT /api/wanted/{metadataId}": {
+        "summary": "Replace the libraries and settings of a movie or show for downloads",
+        "body": "UpdateWantedBody",
+        "response": "WantedTitleInfo"
+      },
+      "DELETE /api/wanted/{metadataId}": {
+        "summary": "Stop downloading for a movie or show. Its files stay"
+      },
+      "GET /api/library-imports": {
+        "summary": "How imported files are named in each library",
+        "response": "LibraryImportsResponse"
+      },
+      "PUT /api/library-imports/{libraryId}": {
+        "summary": "Set how imported files are named in a library. Answers 400 with a `FileNamePreviewResponse` when a pattern isn't valid",
+        "body": "LibraryImportSettings",
+        "response": "LibraryImportInfo"
+      },
+      "DELETE /api/library-imports/{libraryId}": {
+        "summary": "Stop importing downloads into a library"
+      },
+      "POST /api/library-imports/preview": {
+        "summary": "Preview names without saving them",
+        "body": "FileNamePreviewBody",
+        "response": "FileNamePreviewResponse"
       },
       "GET /api/download-clients": {
         "summary": "The download clients in the settings, without their passwords and keys",

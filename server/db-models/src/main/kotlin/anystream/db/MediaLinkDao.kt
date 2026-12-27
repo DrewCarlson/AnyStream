@@ -18,32 +18,47 @@
 package anystream.db
 
 import anystream.db.tables.records.MediaLinkRecord
+import anystream.db.tables.records.MediaLinkReleaseRecord
 import anystream.db.tables.records.StreamEncodingRecord
+import anystream.db.tables.references.ACQUISITION
+import anystream.db.tables.references.ACQUISITION_FILE
+import anystream.db.tables.references.ACQUISITION_ITEM
 import anystream.db.tables.references.AUDIOBOOK_STATE
+import anystream.db.tables.references.DETECTED_MARKER
 import anystream.db.tables.references.DIRECTORY
 import anystream.db.tables.references.DOWNLOADED_SUBTITLE
 import anystream.db.tables.references.JOB
+import anystream.db.tables.references.MARKER_SCAN
 import anystream.db.tables.references.MEDIA_LINK
 import anystream.db.tables.references.MEDIA_LINK_EPISODE
 import anystream.db.tables.references.MEDIA_LINK_PROBLEM
+import anystream.db.tables.references.MEDIA_LINK_RELEASE
 import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.PLAYBACK_HISTORY
 import anystream.db.tables.references.PLAYBACK_STATE
 import anystream.db.tables.references.PREPARED_VERSION
 import anystream.db.tables.references.READING_STATE
+import anystream.db.tables.references.RECYCLED_FILE
 import anystream.db.tables.references.STREAM_ENCODING
 import anystream.db.util.*
+import anystream.db.util.awaitFirstOrNullInto
 import anystream.di.ServerScope
+import anystream.models.AcquisitionId
+import anystream.models.AcquisitionItemState
+import anystream.models.AcquisitionState
 import anystream.models.ContentAccess
 import anystream.models.Descriptor
 import anystream.models.DirectoryId
+import anystream.models.ImportStep
 import anystream.models.LibraryId
 import anystream.models.LifecycleState
 import anystream.models.MediaLink
 import anystream.models.MediaLinkId
+import anystream.models.MediaLinkReleaseRow
 import anystream.models.MediaLinkType
 import anystream.models.MetadataId
 import anystream.models.PlaybackState
+import anystream.models.PreparedVersionState
 import anystream.models.ProblemCode
 import anystream.models.Stage
 import anystream.models.StreamEncoding
@@ -61,6 +76,7 @@ import org.jooq.impl.DSL
 import org.jooq.impl.DSL.length
 import org.jooq.kotlin.coroutines.transactionCoroutine
 import kotlin.time.Clock
+import kotlin.time.Instant
 
 /** Tuple result of [MediaLinkDao.countsByBasePath]. */
 data class MediaLinkBaseCounts(
@@ -115,6 +131,22 @@ class ScannedFile(
 
 /** The size and time of the file at the last scan, written like [LoudnessCandidate.fileVersion] and null when unknown. */
 internal val SCANNED_VERSION: Field<String?> = DSL.concat(MEDIA_LINK.SIZE_BYTES, DSL.inline("-"), MEDIA_LINK.MODIFIED_AT)
+
+/**
+ * A file whose title is known without its name, see [MediaLinkDao.registerFile].
+ *
+ * @property link Its id is only used when there is no record of the path yet.
+ * @property additionalEpisodeIds The episodes after [MediaLink.metadataId].
+ * @property release The media link in it is replaced with the real one.
+ * @property acquisitionId The import that it belongs to, together with [fileIndex].
+ */
+class FileRegistration(
+    val link: MediaLink,
+    val additionalEpisodeIds: List<MetadataId> = emptyList(),
+    val release: MediaLinkReleaseRow? = null,
+    val acquisitionId: AcquisitionId? = null,
+    val fileIndex: Int? = null,
+)
 
 /** What the name of a file tells about its version, see [MediaLinkDao.updateLabels]. */
 class MediaLinkLabels(
@@ -206,53 +238,55 @@ class MediaLinkDao(
         val updateTime = Clock.System.now()
         return db.transactionCoroutine { configuration ->
             val tx = configuration.dsl()
-            updateModels
-                .map { update ->
-                    val isSameTitle = MEDIA_LINK.METADATA_ID
-                        .isNotDistinctFrom(update.metadataId)
-                        .and(MEDIA_LINK.ROOT_METADATA_ID.isNotDistinctFrom(update.rootMetadataId))
-                    val episodesBefore = if (update.isChosen) emptyList() else tx.findEpisodeIds(update.mediaLinkId, update.rootMetadataId)
-                    val isUpdated = tx
-                        .update(MEDIA_LINK)
-                        .set(MEDIA_LINK.METADATA_ID, update.metadataId)
-                        .set(MEDIA_LINK.ROOT_METADATA_ID, update.rootMetadataId)
-                        .setNull(MEDIA_LINK.RENAMED_AT)
-                        .set(MEDIA_LINK.UPDATED_AT, updateTime)
-                        .set(
-                            MEDIA_LINK.CHOSEN_AT,
-                            if (update.isChosen) {
-                                DSL.value(updateTime.toEpochMilliseconds())
-                            } else {
-                                DSL.`when`(isSameTitle, MEDIA_LINK.CHOSEN_AT)
-                            },
-                        ).run { if (update.metadataId == null) this else setNull(MEDIA_LINK.EXTRA_TYPE) }
-                        .where(MEDIA_LINK.ID.eq(update.mediaLinkId), isAt(update.filePath))
-                        .awaitFirstOrNull() == 1
-                    if (!isUpdated) return@map false
-                    tx
-                        .deleteFrom(MEDIA_LINK_EPISODE)
-                        .where(MEDIA_LINK_EPISODE.MEDIA_LINK_ID.eq(update.mediaLinkId))
-                        .awaitFirstOrNull()
-                    update.additionalEpisodeIds.forEachIndexed { index, episodeId ->
-                        tx
-                            .insertInto(MEDIA_LINK_EPISODE)
-                            .set(MEDIA_LINK_EPISODE.MEDIA_LINK_ID, update.mediaLinkId)
-                            .set(MEDIA_LINK_EPISODE.METADATA_ID, episodeId)
-                            .set(MEDIA_LINK_EPISODE.POSITION, index + 1)
-                            .awaitFirstOrNull()
-                    }
-                    if (update.metadataId != null) {
-                        tx
-                            .update(PLAYBACK_STATE)
-                            .set(PLAYBACK_STATE.METADATA_ID, update.metadataId)
-                            .where(PLAYBACK_STATE.MEDIA_LINK_ID.eq(update.mediaLinkId))
-                            .awaitFirstOrNull()
-                        tx.updateHistoryTitle(update.mediaLinkId)
-                        tx.moveWatchedMarks(update.mediaLinkId, episodesBefore, listOf(update.metadataId) + update.additionalEpisodeIds)
-                    }
-                    true
-                }.all { it }
+            updateModels.map { tx.updateTitle(it, updateTime) }.all { it }
         }
+    }
+
+    /** @param movesWatched whether what users have watched in the file was the new title all along. */
+    private suspend fun DSLContext.updateTitle(
+        update: MediaLinkMetadataUpdate,
+        updateTime: Instant,
+        movesWatched: Boolean = true,
+    ): Boolean {
+        val isSameTitle = MEDIA_LINK.METADATA_ID
+            .isNotDistinctFrom(update.metadataId)
+            .and(MEDIA_LINK.ROOT_METADATA_ID.isNotDistinctFrom(update.rootMetadataId))
+        val episodesBefore = if (update.isChosen) emptyList() else findEpisodeIds(update.mediaLinkId, update.rootMetadataId)
+        val isUpdated = update(MEDIA_LINK)
+            .set(MEDIA_LINK.METADATA_ID, update.metadataId)
+            .set(MEDIA_LINK.ROOT_METADATA_ID, update.rootMetadataId)
+            .setNull(MEDIA_LINK.RENAMED_AT)
+            .set(MEDIA_LINK.UPDATED_AT, updateTime)
+            .set(
+                MEDIA_LINK.CHOSEN_AT,
+                if (update.isChosen) {
+                    DSL.value(updateTime.toEpochMilliseconds())
+                } else {
+                    DSL.`when`(isSameTitle, MEDIA_LINK.CHOSEN_AT)
+                },
+            ).run { if (update.metadataId == null) this else setNull(MEDIA_LINK.EXTRA_TYPE) }
+            .where(MEDIA_LINK.ID.eq(update.mediaLinkId), isAt(update.filePath))
+            .awaitFirstOrNull() == 1
+        if (!isUpdated) return false
+        deleteFrom(MEDIA_LINK_EPISODE)
+            .where(MEDIA_LINK_EPISODE.MEDIA_LINK_ID.eq(update.mediaLinkId))
+            .awaitFirstOrNull()
+        update.additionalEpisodeIds.forEachIndexed { index, episodeId ->
+            insertInto(MEDIA_LINK_EPISODE)
+                .set(MEDIA_LINK_EPISODE.MEDIA_LINK_ID, update.mediaLinkId)
+                .set(MEDIA_LINK_EPISODE.METADATA_ID, episodeId)
+                .set(MEDIA_LINK_EPISODE.POSITION, index + 1)
+                .awaitFirstOrNull()
+        }
+        if (update.metadataId != null && movesWatched) {
+            update(PLAYBACK_STATE)
+                .set(PLAYBACK_STATE.METADATA_ID, update.metadataId)
+                .where(PLAYBACK_STATE.MEDIA_LINK_ID.eq(update.mediaLinkId))
+                .awaitFirstOrNull()
+            updateHistoryTitle(update.mediaLinkId)
+            moveWatchedMarks(update.mediaLinkId, episodesBefore, listOf(update.metadataId) + update.additionalEpisodeIds)
+        }
+        return true
     }
 
     /** All episodes in the file, none when it isn't one of the show [rootId]. */
@@ -955,24 +989,97 @@ class MediaLinkDao(
     }
 
     /** Other records of any kind that can lead to the same file as [link], by its name or version. */
-    suspend fun findPossiblySameFile(link: MediaLink): List<MediaLink> {
-        val name = link.filePath?.substringAfterLast('/')?.substringAfterLast('\\') ?: return emptyList()
-        val modifiedAt = link.modifiedAt
-        val isSameVersion = if ((link.sizeBytes ?: 0) == 0L || modifiedAt == null) {
+    suspend fun findPossiblySameFile(link: MediaLink): List<MediaLink> =
+        findPossiblySameFile(link.filePath ?: return emptyList(), link.sizeBytes, link.modifiedAt).filter { it.id != link.id }
+
+    /** The same for a file that can have no record of its own. */
+    suspend fun findPossiblySameFile(
+        path: String,
+        sizeBytes: Long?,
+        modifiedAt: Long?,
+    ): List<MediaLink> {
+        val name = path.substringAfterLast('/').substringAfterLast('\\')
+        val isSameVersion = if ((sizeBytes ?: 0) == 0L || modifiedAt == null) {
             DSL.falseCondition()
         } else {
             MEDIA_LINK.SIZE_BYTES
-                .eq(link.sizeBytes)
+                .eq(sizeBytes)
                 .and(MEDIA_LINK.MODIFIED_AT.between(modifiedAt - TIME_PRECISION, modifiedAt + TIME_PRECISION))
         }
         return db
             .selectFrom(MEDIA_LINK)
             .where(
-                MEDIA_LINK.ID.ne(link.id),
                 MEDIA_LINK.TYPE.eq(MediaLinkType.LOCAL),
                 isSameVersion.or(MEDIA_LINK.FILE_PATH.endsWith(name)),
             ).awaitInto()
     }
+
+    /** The movie or episodes that an import has put, or is about to put, at [path]. Empty when there was none. */
+    suspend fun findImportedTitleIds(path: String): List<MetadataId> {
+        val ids = AcquisitionDao(db).findFileByTarget(path)?.metadataIds ?: return emptyList()
+        // Titles can have been removed since.
+        val existing = db
+            .select(METADATA.ID)
+            .from(METADATA)
+            .where(METADATA.ID.`in`(ids))
+            .awaitInto<MetadataId>()
+            .toSet()
+        return ids.takeIf { existing.containsAll(it) }.orEmpty()
+    }
+
+    /** Whether an import, and not the name of the file, told the title of [link]. */
+    suspend fun hasImportedTitle(link: MediaLink): Boolean {
+        val titleId = link.metadataId ?: return false
+        val hasRelease = db
+            .selectOne()
+            .from(MEDIA_LINK_RELEASE)
+            .where(MEDIA_LINK_RELEASE.MEDIA_LINK_ID.eq(link.id))
+            .awaitFirstOrNull() != null
+        return hasRelease || link.filePath?.let { titleId in findImportedTitleIds(it) } == true
+    }
+
+    /** The files that are taken away for a moment, until the import has put a new one at the same path. */
+    suspend fun findPathsBeingReplaced(): List<String> =
+        db
+            .select(ACQUISITION_FILE.TARGET_PATH)
+            .from(ACQUISITION_FILE)
+            .join(ACQUISITION)
+            .on(ACQUISITION.ID.eq(ACQUISITION_FILE.ACQUISITION_ID))
+            .where(
+                ACQUISITION_FILE.TARGET_PATH.isNotNull,
+                ACQUISITION_FILE.STEP.`in`(REPLACING_STEPS),
+                ACQUISITION.STATE.notIn(AcquisitionState.entries.filter { it.isFinal }),
+            ).awaitInto()
+
+    /** The files that are still in the recycle bin, because the server was stopped while they were exchanged. */
+    suspend fun findPathsToRestore(): List<String> =
+        db
+            .select(MEDIA_LINK.FILE_PATH)
+            .from(MEDIA_LINK)
+            .join(RECYCLED_FILE)
+            .on(RECYCLED_FILE.MEDIA_LINK_ID.eq(MEDIA_LINK.ID))
+            .where(
+                RECYCLED_FILE.ORIGINAL_PATH.eq(MEDIA_LINK.FILE_PATH),
+                // Otherwise the record describes the new file.
+                RECYCLED_FILE.SIZE_BYTES.eq(MEDIA_LINK.SIZE_BYTES),
+            ).awaitInto()
+
+    /** Imported videos that nothing analyzes, because the server was stopped right after they were added. */
+    suspend fun findImportedWithoutJob(): List<MediaLink> =
+        db
+            .selectFrom(MEDIA_LINK)
+            .where(
+                MEDIA_LINK.LIFECYCLE_STATE.eq(LifecycleState.MATCHED.name),
+                MEDIA_LINK.DESCRIPTOR.`in`(PLAYABLE_DESCRIPTORS),
+                isPresent(),
+                MEDIA_LINK.ID.`in`(
+                    DSL
+                        .select(ACQUISITION_FILE.MEDIA_LINK_ID)
+                        .from(ACQUISITION_FILE)
+                        .where(ACQUISITION_FILE.MEDIA_LINK_ID.isNotNull),
+                ),
+            ).andNot(hasOpenJob())
+            .awaitInto()
 
     /** Hides the files at [paths] that weren't missing before, and returns their ids. */
     suspend fun markMissing(
@@ -1063,24 +1170,144 @@ class MediaLinkDao(
             .awaitFirstOrNull()
     }
 
-    /** Another file took the place of the old one. The title and positions stay, everything read from it is forgotten. */
-    suspend fun replaceFile(version: MediaLinkVersion) {
+    /**
+     * Another file took the place of the old one. The title and positions stay, everything read from it is forgotten.
+     *
+     * @return false when it's known already, like from an import that ended during the scan.
+     */
+    suspend fun replaceFile(version: MediaLinkVersion): Boolean =
         db.transactionCoroutine { configuration ->
             val tx = configuration.dsl()
-            tx.deleteFrom(STREAM_ENCODING).where(STREAM_ENCODING.MEDIA_LINK_ID.eq(version.mediaLinkId)).awaitFirstOrNull()
-            tx
-                .update(MEDIA_LINK)
-                .set(MEDIA_LINK.SIZE_BYTES, version.sizeBytes)
-                .set(MEDIA_LINK.MODIFIED_AT, version.modifiedAt)
-                .set(
-                    MEDIA_LINK.LIFECYCLE_STATE,
-                    DSL
-                        .`when`(MEDIA_LINK.DESCRIPTOR.`in`(PLAYABLE_DESCRIPTORS), LifecycleState.NEW.name)
-                        .otherwise(MEDIA_LINK.LIFECYCLE_STATE),
-                ).set(MEDIA_LINK.UPDATED_AT, Clock.System.now())
-                .where(MEDIA_LINK.ID.eq(version.mediaLinkId))
+            val isOther = !tx.hasVersion(version)
+            if (isOther) tx.replaceFile(version)
+            isOther
+        }
+
+    private suspend fun DSLContext.hasVersion(version: MediaLinkVersion): Boolean =
+        selectOne()
+            .from(MEDIA_LINK)
+            .where(
+                MEDIA_LINK.ID.eq(version.mediaLinkId),
+                MEDIA_LINK.SIZE_BYTES.eq(version.sizeBytes),
+                MEDIA_LINK.MODIFIED_AT.eq(version.modifiedAt),
+            ).awaitFirstOrNull() != null
+
+    private suspend fun DSLContext.replaceFile(version: MediaLinkVersion) {
+        if (!hasVersion(version)) {
+            deleteFrom(DETECTED_MARKER).where(DETECTED_MARKER.MEDIA_LINK_ID.eq(version.mediaLinkId)).awaitFirstOrNull()
+            deleteFrom(MARKER_SCAN).where(MARKER_SCAN.MEDIA_LINK_ID.eq(version.mediaLinkId)).awaitFirstOrNull()
+            // The same qualities are wanted of the new file, see PreparedVersionDao.requeue.
+            update(PREPARED_VERSION)
+                .set(PREPARED_VERSION.STATE, PreparedVersionState.QUEUED)
+                .setNull(PREPARED_VERSION.PROBLEM)
+                .setNull(PREPARED_VERSION.FILE_VERSION)
+                .setNull(PREPARED_VERSION.SIZE_BYTES)
+                .where(PREPARED_VERSION.MEDIA_LINK_ID.eq(version.mediaLinkId))
                 .awaitFirstOrNull()
         }
+        deleteFrom(STREAM_ENCODING).where(STREAM_ENCODING.MEDIA_LINK_ID.eq(version.mediaLinkId)).awaitFirstOrNull()
+        deleteFrom(MEDIA_LINK_RELEASE).where(MEDIA_LINK_RELEASE.MEDIA_LINK_ID.eq(version.mediaLinkId)).awaitFirstOrNull()
+        update(MEDIA_LINK)
+            .set(MEDIA_LINK.SIZE_BYTES, version.sizeBytes)
+            .set(MEDIA_LINK.MODIFIED_AT, version.modifiedAt)
+            .set(
+                MEDIA_LINK.LIFECYCLE_STATE,
+                DSL
+                    .`when`(MEDIA_LINK.DESCRIPTOR.`in`(PLAYABLE_DESCRIPTORS), LifecycleState.NEW.name)
+                    .otherwise(MEDIA_LINK.LIFECYCLE_STATE),
+            ).set(MEDIA_LINK.UPDATED_AT, Clock.System.now())
+            .where(MEDIA_LINK.ID.eq(version.mediaLinkId))
+            .awaitFirstOrNull()
+    }
+
+    /**
+     * Adds an imported file with its title. A record of the same path stays with its id, positions and watched state,
+     * whether it's from a scan that found the file first or from the file that was there before. When that one had another
+     * title, its record is removed, as nobody has watched the new title with it.
+     *
+     * The release, the step of the import and the state of its episodes are saved together with it. Doing it again
+     * changes nothing but that the file is analyzed once more.
+     *
+     * @return the record as it is now, with the state MATCHED.
+     */
+    suspend fun registerFile(file: FileRegistration): MediaLink {
+        val link = file.link
+        val path = requireNotNull(link.filePath)
+        val now = Clock.System.now()
+        return db.transactionCoroutine { configuration ->
+            val tx = configuration.dsl()
+            val found = tx.selectFrom(MEDIA_LINK).where(MEDIA_LINK.FILE_PATH.eq(path)).awaitFirstOrNullInto<MediaLink>()
+            // A scan can have read the new file already, and guessed its title.
+            val isOtherFile = found?.sizeBytes != null && found.modifiedAt != null &&
+                !tx.hasVersion(MediaLinkVersion(found.id, requireNotNull(link.sizeBytes), requireNotNull(link.modifiedAt)))
+            val hasOtherTitle = isOtherFile && found.metadataId != null && found.metadataId != link.metadataId
+            if (hasOtherTitle) tx.removeReplaced(found)
+            val present = found?.id?.takeUnless { hasOtherTitle }
+            val id = present ?: link.id
+            if (present == null) {
+                val new = link.copy(metadataId = null, rootMetadataId = null, chosenAt = null)
+                tx.insertInto(MEDIA_LINK).set(MediaLinkRecord(new)).awaitFirst()
+            } else {
+                tx.replaceFile(MediaLinkVersion(id, requireNotNull(link.sizeBytes), requireNotNull(link.modifiedAt)))
+                tx.deleteFrom(MEDIA_LINK_PROBLEM).where(MEDIA_LINK_PROBLEM.MEDIA_LINK_ID.eq(id)).awaitFirstOrNull()
+            }
+            val title = MediaLinkMetadataUpdate(id, link.metadataId, link.rootMetadataId, file.additionalEpisodeIds)
+            tx.updateTitle(title, now, movesWatched = !isOtherFile)
+            tx
+                .update(MEDIA_LINK)
+                .set(MEDIA_LINK.LIFECYCLE_STATE, LifecycleState.MATCHED.name)
+                .set(MEDIA_LINK.LIFECYCLE_UPDATED_AT, now.toEpochMilliseconds())
+                .set(MEDIA_LINK.DIRECTORY_ID, link.directoryId)
+                .set(MEDIA_LINK.EDITION, link.edition)
+                .set(MEDIA_LINK.VERSION_LABEL, link.versionLabel)
+                .setNull(MEDIA_LINK.MISSING_SINCE)
+                .where(MEDIA_LINK.ID.eq(id))
+                .awaitFirstOrNull()
+            file.release?.let { release ->
+                tx.insertInto(MEDIA_LINK_RELEASE).set(MediaLinkReleaseRecord(release.copy(mediaLinkId = id))).awaitFirstOrNull()
+            }
+            if (file.acquisitionId != null && file.fileIndex != null) {
+                tx.finishRegistration(file.acquisitionId, file.fileIndex, id, listOfNotNull(link.metadataId) + file.additionalEpisodeIds)
+            }
+            tx
+                .selectFrom(MEDIA_LINK)
+                .where(MEDIA_LINK.ID.eq(id))
+                .awaitInto<MediaLink>()
+                .single()
+        }
+    }
+
+    /** Its positions go to another file with the same titles, and its history stays without a file. */
+    private suspend fun DSLContext.removeReplaced(link: MediaLink) {
+        val links = MediaLinkDao(this)
+        val episodes = links.findAdditionalEpisodeIds(link.id)
+        val other = selectFrom(MEDIA_LINK)
+            .where(
+                MEDIA_LINK.METADATA_ID.eq(link.metadataId),
+                MEDIA_LINK.ID.ne(link.id),
+                MEDIA_LINK.DESCRIPTOR.eq(link.descriptor),
+                isPresent(),
+            ).awaitInto<MediaLink>()
+            .firstOrNull { links.findAdditionalEpisodeIds(it.id) == episodes }
+        if (other != null) movePositions(link.id, other.id, link.metadataId)
+        deleteFrom(MEDIA_LINK).where(MEDIA_LINK.ID.eq(link.id)).awaitFirstOrNull()
+    }
+
+    private suspend fun DSLContext.finishRegistration(
+        acquisitionId: AcquisitionId,
+        fileIndex: Int,
+        mediaLinkId: MediaLinkId,
+        titleIds: List<MetadataId>,
+    ) {
+        update(ACQUISITION_FILE)
+            .set(ACQUISITION_FILE.STEP, ImportStep.REGISTERED)
+            .set(ACQUISITION_FILE.MEDIA_LINK_ID, mediaLinkId)
+            .where(ACQUISITION_FILE.ACQUISITION_ID.eq(acquisitionId), ACQUISITION_FILE.FILE_INDEX.eq(fileIndex))
+            .awaitFirstOrNull()
+        update(ACQUISITION_ITEM)
+            .set(ACQUISITION_ITEM.STATE, AcquisitionItemState.IMPORTED)
+            .where(ACQUISITION_ITEM.ACQUISITION_ID.eq(acquisitionId), ACQUISITION_ITEM.METADATA_ID.`in`(titleIds))
+            .awaitFirstOrNull()
     }
 
     /**
@@ -1209,6 +1436,7 @@ class MediaLinkDao(
                 .awaitFirstOrNull()
             title.metadataId?.let { tx.moveReadingStates(new, it) }
             tx.movePreparedVersions(old, new)
+            tx.moveRelease(old, new)
             tx.deleteFrom(MEDIA_LINK).where(MEDIA_LINK.ID.eq(old)).awaitFirstOrNull() == 1
         }
 
@@ -1252,6 +1480,28 @@ class MediaLinkDao(
             ).awaitFirstOrNull()
     }
 
+    /** It's the same file, so what is known about its release stays, unless an import has saved it for [new] already. */
+    private suspend fun DSLContext.moveRelease(
+        old: MediaLinkId,
+        new: MediaLinkId,
+    ) {
+        val existing = MEDIA_LINK_RELEASE.`as`("existing_release")
+        update(MEDIA_LINK_RELEASE)
+            .set(MEDIA_LINK_RELEASE.MEDIA_LINK_ID, new)
+            .where(
+                MEDIA_LINK_RELEASE.MEDIA_LINK_ID.eq(old),
+                DSL.notExists(DSL.selectOne().from(existing).where(existing.MEDIA_LINK_ID.eq(new))),
+            ).awaitFirstOrNull()
+        update(ACQUISITION_FILE)
+            .set(ACQUISITION_FILE.MEDIA_LINK_ID, new)
+            .where(ACQUISITION_FILE.MEDIA_LINK_ID.eq(old))
+            .awaitFirstOrNull()
+        update(RECYCLED_FILE)
+            .set(RECYCLED_FILE.MEDIA_LINK_ID, new)
+            .where(RECYCLED_FILE.MEDIA_LINK_ID.eq(old))
+            .awaitFirstOrNull()
+    }
+
     /**
      * Give the positions and the history of [old] to [new], users with positions in both keep the later one.
      * Those in audiobooks stay, the files of a book are its parts and not versions of it.
@@ -1266,6 +1516,30 @@ class MediaLinkDao(
         if (findById(new)?.metadataId != titleId || findAdditionalEpisodeIds(old) != findAdditionalEpisodeIds(new)) return false
         db.transactionCoroutine { it.dsl().movePositions(old, new, titleId) }
         return true
+    }
+
+    /** Those that were found for [old] by a provider, as it's replaced by [new] with the same title. */
+    suspend fun moveDownloadedSubtitles(
+        old: MediaLinkId,
+        new: MediaLinkId,
+    ) {
+        db
+            .update(DOWNLOADED_SUBTITLE)
+            .set(DOWNLOADED_SUBTITLE.MEDIA_LINK_ID, new)
+            .where(DOWNLOADED_SUBTITLE.MEDIA_LINK_ID.eq(old))
+            .awaitFirstOrNull()
+    }
+
+    /** A person had chosen the title of the file before it was restored. */
+    suspend fun setChosen(
+        id: MediaLinkId,
+        at: Long,
+    ) {
+        db
+            .update(MEDIA_LINK)
+            .set(MEDIA_LINK.CHOSEN_AT, at)
+            .where(MEDIA_LINK.ID.eq(id))
+            .awaitFirstOrNull()
     }
 
     private suspend fun DSLContext.movePositions(
@@ -1321,6 +1595,8 @@ class MediaLinkDao(
 
 /** SQLite limits the number of values in a statement. */
 private const val MAX_VALUES = 500
+
+private val REPLACING_STEPS = listOf(ImportStep.PLACED_TEMPORARY, ImportStep.OLD_IN_BIN, ImportStep.RENAMED)
 
 /** Disks with FAT only store every other second. */
 private const val TIME_PRECISION = 2_000L

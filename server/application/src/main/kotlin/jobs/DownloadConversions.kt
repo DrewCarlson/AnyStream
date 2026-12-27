@@ -103,6 +103,7 @@ class DownloadConversions(
 ) {
     private class Current(
         val id: Int,
+        val mediaLinkId: MediaLinkId,
         val fileName: String,
         val job: Job,
     ) {
@@ -127,6 +128,9 @@ class DownloadConversions(
 
     @Volatile
     private var current: Current? = null
+
+    /** The file that is read at the moment, null while it waits. */
+    val convertedFile: MediaLinkId? get() = current?.takeIf { it.obstacle == null }?.mediaLinkId
 
     /** The orders that can only be converted once other files are gone. */
     private val lackingSpace: MutableSet<Int> = ConcurrentHashMap.newKeySet()
@@ -281,7 +285,7 @@ class DownloadConversions(
                 // It can have been deleted before it could be cancelled.
                 if (dao.find(order.id) != null) prepare(order, file)
             }
-            val started = Current(order.id, fileNameOf("$file"), job)
+            val started = Current(order.id, order.mediaLinkId, fileNameOf("$file"), job)
             current = started
             try {
                 job.join()

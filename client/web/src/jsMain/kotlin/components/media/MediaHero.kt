@@ -40,6 +40,7 @@ import anystream.presentation.media.MediaScreenModel
 import anystream.presentation.media.PlayModel
 import anystream.presentation.media.STANDARD_EDITION
 import anystream.presentation.model.MenuOptionIcon
+import anystream.presentation.server.text
 import anystream.screens.PLAYLIST_ICON
 import anystream.startOver
 import anystream.state.LocalMediaImageVersions
@@ -67,6 +68,7 @@ internal fun MediaHero(
     model: MediaScreenModel.Loaded,
     play: PlayModel?,
     watchState: UserMediaState?,
+    downloads: TitleDownloads,
     onWatchedChange: (Boolean) -> Unit,
     onSelectFile: (MediaLinkId) -> Unit,
 ) {
@@ -108,7 +110,8 @@ internal fun MediaHero(
                 if (details.ratings.isNotEmpty() || personalRating?.value != null) MediaRatings(details, personalRating?.value)
                 MediaSummary(details)
                 play?.let { ResumeLine(it) }
-                if (play == null) P({ classes("as-media-availability") }) { Text("Nothing to play in your library") }
+                val acquisition = details.response.acquisition
+                AvailabilityLine(acquisition, canPlay = play != null)
                 Div({ classes("as-media-actions") }) {
                     val linked = moment?.takeIf { isVideo }
                     if (play != null) {
@@ -121,6 +124,17 @@ internal fun MediaHero(
                         }) {
                             MediaIcon("play-fill")
                             Text(if (linked == null) play.label else "Play from ${linked.formatted()}")
+                        }
+                    }
+                    val onAddDownload = downloads.onAdd?.takeIf { play == null && acquisition?.text() == null }
+                    if (onAddDownload != null) {
+                        Button({
+                            classes("as-media-play")
+                            type(ButtonType.Button)
+                            onClick { onAddDownload() }
+                        }) {
+                            MediaIcon("download")
+                            Text("Add download")
                         }
                     }
                     model.isInWatchlist?.let { isInWatchlist ->
@@ -147,7 +161,7 @@ internal fun MediaHero(
                             tooltip("Watch the trailer on YouTube")
                         }) { MediaIcon("film") }
                     }
-                    MoreMenu(details, model, play, linked != null)
+                    MoreMenu(details, model, play, linked != null, downloads.menuItems(isAddShown = onAddDownload != null))
                 }
                 val files = details.response.mediaLinks.filter { it.canPlay() }
                 if (isVideo && play != null && files.size > 1) VersionSelect(details, files, play.mediaLinkId, onSelectFile)
@@ -259,6 +273,7 @@ private fun MoreMenu(
     play: PlayModel?,
     /** The button of the page starts somewhere else than [play]. */
     hasOtherPlay: Boolean,
+    downloads: List<ContextMenuItem>,
 ) {
     val router = Router.current
     val toaster = LocalToaster.current
@@ -303,7 +318,7 @@ private fun MoreMenu(
             file?.let { ContextMenuItem.action("Fix match", icon = "bi-search") { router.navigate("/settings/library/items/$it") } },
         ) + model.menuOptions.map { ContextMenuItem.action(it.label, icon = it.icon?.bootstrapIcon, onClick = it.onClick) }
     }
-    OverflowMenu(listOf(playing, lists, sharing, managing))
+    OverflowMenu(listOf(playing, lists, sharing, downloads, managing))
 }
 
 private val MenuOptionIcon.bootstrapIcon: String

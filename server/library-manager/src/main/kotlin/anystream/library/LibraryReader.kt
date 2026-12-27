@@ -27,6 +27,7 @@ import anystream.models.LibraryId
 import anystream.models.api.LibraryFolderList
 import anystream.models.api.ListFilesResponse
 import anystream.models.api.MediaScanRequest
+import anystream.util.isHiddenFromLibrary
 import anystream.util.toHumanReadableSize
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -43,6 +44,7 @@ import kotlin.io.path.exists
 import kotlin.io.path.isDirectory
 import kotlin.io.path.isHidden
 import kotlin.io.path.listDirectoryEntries
+import kotlin.io.path.name
 import kotlin.io.path.notExists
 
 /**
@@ -120,7 +122,7 @@ class LibraryReader(
                 val (folderPaths, filePaths) = withContext(Dispatchers.IO) {
                     Files.newDirectoryStream(rootDir).use { stream ->
                         stream
-                            .filterNot(Path::isHidden)
+                            .filterNot { it.isHidden() || isHiddenFromLibrary(it.name) }
                             .partition { it.isDirectory() }
                     }
                 }
@@ -202,6 +204,7 @@ class LibraryReader(
         val mediaLinkPaths = mediaLinkDao.findAllFilePaths()
         return contentFile
             .listDirectoryEntries()
+            .filterNot { isHiddenFromLibrary(it.name) }
             .map(Path::absolutePathString)
             .filter { filePath ->
                 mediaLinkPaths.none { ref ->

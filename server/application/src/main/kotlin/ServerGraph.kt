@@ -21,6 +21,8 @@ import anystream.acquisition.KnownSecrets
 import anystream.acquisition.SecretStore
 import anystream.acquisition.download.BuiltInDownloadClients
 import anystream.acquisition.download.DownloadClientFactory
+import anystream.acquisition.importing.Importer
+import anystream.acquisition.tracking.AcquisitionTracker
 import anystream.config.AnyStreamConfig
 import anystream.db.MetadataDao
 import anystream.db.SettingsDao
@@ -44,6 +46,7 @@ import anystream.metadata.core.RefreshCommandSink
 import anystream.music.MusicCoverReader
 import anystream.routes.RoutingControllers
 import anystream.service.acquisition.DownloadSettings
+import anystream.service.acquisition.LibraryImportChecks
 import anystream.service.acquisition.VaultSecretStore
 import anystream.service.backup.DatabaseBackups
 import anystream.service.discovery.ServerAnnouncer
@@ -98,6 +101,7 @@ import java.nio.file.FileSystem
 import java.nio.file.FileSystems
 import java.nio.file.Path
 import javax.sql.DataSource
+import kotlin.time.Clock
 
 @DependencyGraph(ServerScope::class)
 interface ServerGraph {
@@ -123,6 +127,9 @@ interface ServerGraph {
     val plugins: Plugins
     val scrobbling: Scrobbling
     val downloadSettings: DownloadSettings
+    val importer: Importer
+    val acquisitionTracker: AcquisitionTracker
+    val libraryImportChecks: LibraryImportChecks
     val routingControllers: RoutingControllers
     val oidcProviderService: OidcProviderService
     val trafficMeter: ServerTrafficMeter
@@ -145,6 +152,9 @@ interface ServerGraph {
 
     @Named(DATA_PATH)
     val dataPath: Path
+
+    @Provides
+    fun provideClock(): Clock = Clock.System
 
     @Provides
     fun provideFileSystem(): FileSystem {

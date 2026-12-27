@@ -47,10 +47,12 @@ import anystream.models.api.DownloadClientCheck
 import anystream.models.api.DownloadClientInfo
 import anystream.models.api.DownloadClientSettings
 import anystream.models.api.PathMapping
+import anystream.presentation.server.AcquisitionGroup
 import anystream.presentation.server.AdviceReader
 import anystream.presentation.server.advice
 import anystream.presentation.server.downloadsExplanation
 import anystream.presentation.server.folderProblems
+import anystream.presentation.server.group
 import anystream.presentation.server.label
 import anystream.presentation.server.summary
 import anystream.presentation.server.text
@@ -58,6 +60,7 @@ import anystream.presentation.server.title
 import anystream.presentation.server.transferText
 import anystream.screens.settings.SettingsGroup
 import anystream.screens.settings.SettingsSection
+import anystream.screens.settings.SettingsToggleRow
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.parseUrl
 import kotlinx.browser.window
@@ -73,6 +76,7 @@ import org.jetbrains.compose.web.attributes.type
 import org.jetbrains.compose.web.dom.Button
 import org.jetbrains.compose.web.dom.Div
 import org.jetbrains.compose.web.dom.Form
+import org.jetbrains.compose.web.dom.H4
 import org.jetbrains.compose.web.dom.Input
 import org.jetbrains.compose.web.dom.Label
 import org.jetbrains.compose.web.dom.Li
@@ -80,6 +84,7 @@ import org.jetbrains.compose.web.dom.Small
 import org.jetbrains.compose.web.dom.Span
 import org.jetbrains.compose.web.dom.Text
 import org.jetbrains.compose.web.dom.Ul
+import kotlin.math.roundToInt
 
 /** The programs that download for the server. */
 @Composable
@@ -89,6 +94,7 @@ fun DownloadsSection() {
             title = "Download clients",
             hint = "The programs that download for this server. One for torrents and one for Usenet can be on at the same time.",
         ) { DownloadClientList() }
+        FileNamesGroup()
     }
 }
 
@@ -169,6 +175,7 @@ private fun DownloadClientList() {
                         },
                         onDelete = {
                             change("Couldn't delete $name") {
+                                if (!window.confirm(deleteQuestion(name, client.countUnfinished(info.id)))) return@change
                                 client.serverDownloads.deleteClient(info.id)
                                 checks.remove(info.id)
                                 if (edited == info.id) edited = null
@@ -206,6 +213,34 @@ private fun DownloadClientList() {
         )
     }
 }
+
+private fun deleteQuestion(
+    name: String,
+    unfinished: Int,
+): String {
+    val lost = when (unfinished) {
+        0 -> null
+        1 -> "1 unfinished download won't be added to your library."
+        else -> "$unfinished unfinished downloads won't be added to your library."
+    }
+    return listOfNotNull("Delete $name? Its downloads aren't removed, but you can't manage them here anymore.", lost).joinToString(" ")
+}
+
+/** 0 when nobody knows, which must not stop anyone from deleting it. */
+private suspend fun AnyStreamClient.countUnfinished(id: DownloadClientId): Int =
+    try {
+        acquisitions
+            .getQueue()
+            .acquisitions
+            .count {
+                it.clientId == id && it.metadataId != null &&
+                    (it.group == AcquisitionGroup.ACTIVE || it.group == AcquisitionGroup.PROBLEM)
+            }
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Throwable) {
+        0
+    }
 
 /** As the server stores it, which only keeps one client on for each protocol. */
 private fun List<DownloadClientInfo>.with(saved: DownloadClientInfo): List<DownloadClientInfo> {
@@ -248,9 +283,7 @@ private fun DownloadClientRow(
             disabled = !isEnabled || type == null,
             onClick = onToggle,
         )
-        val delete = ContextMenuItem.action("Delete", icon = "bi-trash", danger = true, disabled = !isEnabled) {
-            if (window.confirm("Delete ${settings.name}? Its downloads aren't removed, but you can't manage them here anymore.")) onDelete()
-        }
+        val delete = ContextMenuItem.action("Delete", icon = "bi-trash", danger = true, disabled = !isEnabled, onClick = onDelete)
         Div({ classes("as-setting-actions") }) {
             if (type != null) {
                 SettingsButton(if (isChecking) "Testing…" else "Test", "Test ${settings.name}", isEnabled, onClick = onTest)
@@ -325,6 +358,11 @@ private class DownloadClientFields(
     var secret by mutableStateOf("")
     var category by mutableStateOf(present?.category ?: DOWNLOAD_CLIENT_CATEGORY_DEFAULT)
     var folder by mutableStateOf(present?.folder.orEmpty())
+    var ratioGoal by mutableStateOf(present?.ratioGoal?.toString().orEmpty())
+    var seedDaysGoal by mutableStateOf(present?.seedMinutesGoal?.let { formatDays(it) }.orEmpty())
+    var seeds by mutableStateOf(present?.seeds ?: true)
+    var seedsPrivate by mutableStateOf(present?.seedsPrivate ?: true)
+    var removesFinished by mutableStateOf(present?.removesFinished ?: true)
     val mappings = mutableStateListOf<MappingFields>().apply { present?.pathMappings?.forEach { add(MappingFields(it)) } }
 
     val usesApiKey get() = type == DownloadClientType.SABNZBD || hasApiKey
@@ -332,6 +370,20 @@ private class DownloadClientFields(
     /** SABnzbd only knows the folder of a category. */
     val hasOwnFolder get() = type == DownloadClientType.QBITTORRENT
     val displayName get() = name.trim().ifEmpty { type.label }
+
+    /** Usenet has nothing to share. */
+    val canSeed get() = type.protocol == DownloadProtocol.TORRENT
+    val hasSeedingGoal get() = canSeed && seeds
+
+    /** The days are rounded, so what nobody has changed stays as it is. */
+    private val seedMinutes: Int?
+        get() {
+            val saved = present?.seedMinutesGoal
+            if (saved != null && seedDaysGoal == formatDays(saved)) return saved
+            return seedDaysGoal.toAmount()?.let { (it * MINUTES_OF_DAY).roundToInt().coerceAtLeast(1) }
+        }
+    val hasWrongGoal get() = hasSeedingGoal &&
+        ((ratioGoal.isNotBlank() && ratioGoal.toAmount() == null) || (seedDaysGoal.isNotBlank() && seedMinutes == null))
 
     /** A saved password isn't an API key. */
     private val isOtherLogin get() = present != null && usesApiKey != (present.username == null)
@@ -354,11 +406,25 @@ private class DownloadClientFields(
             category = category.trim().ifEmpty { DOWNLOAD_CLIENT_CATEGORY_DEFAULT },
             folder = folder.trim().takeIf { it.isNotEmpty() && hasOwnFolder },
             pathMappings = mappings.filterNot { it.isEmpty }.map { PathMapping(it.client.trim(), it.server.trim()) },
+            // They come back when it's seeded again.
+            ratioGoal = if (hasSeedingGoal) ratioGoal.toAmount() else present?.ratioGoal.takeIf { canSeed },
+            seedMinutesGoal = if (hasSeedingGoal) seedMinutes else present?.seedMinutesGoal.takeIf { canSeed },
+            seeds = seeds || !canSeed,
+            seedsPrivate = seedsPrivate || !canSeed,
+            removesFinished = removesFinished,
         )
         val isUseless = info != null && info.hasSecret && (isOtherLogin || info.needsSecret)
         return DownloadClientBody(settings, secret.ifEmpty { if (isUseless) "" else null }, info?.id)
     }
 }
+
+private const val MINUTES_OF_DAY = 24 * 60
+
+/** Without decimals that say nothing. */
+private fun formatDays(minutes: Int): String = ((minutes * 100.0 / MINUTES_OF_DAY).roundToInt() / 100.0).toString()
+
+/** With a comma or a period. Null when it's no positive number. */
+private fun String.toAmount(): Double? = trim().replace(',', '.').toDoubleOrNull()?.takeIf { it > 0 && it.isFinite() }
 
 /** @param info null to add one. */
 @Composable
@@ -388,6 +454,10 @@ private fun DownloadClientForm(
         error = null
         if (fields.mappings.any { it.isIncomplete }) {
             error = "Enter both folders for each path mapping."
+            return
+        }
+        if (fields.hasWrongGoal) {
+            error = "Enter a number above 0 for each seeding goal, or leave it empty."
             return
         }
         isBusy = true
@@ -420,6 +490,7 @@ private fun DownloadClientForm(
             }
         }
     }) {
+        H4({ classes("as-setting-label") }) { Text(if (info == null) "Add a download client" else "Edit ${info.settings.name}") }
         if (info == null) {
             SelectRow(
                 label = "Client",
@@ -512,8 +583,55 @@ private fun AdvancedFields(fields: DownloadClientFields) {
             example = "/downloads",
         ) { fields.folder = it }
     }
+    if (fields.canSeed) {
+        SelectRow(
+            label = "After the download",
+            description = if (fields.seeds) {
+                "Torrents are shared with others until they reach a goal."
+            } else {
+                "Torrents are stopped as soon as they're complete, also those that are seeding now."
+            },
+            options = listOf(true to "Seed", false to "Don't seed"),
+            selected = fields.seeds,
+            isEnabled = true,
+        ) { fields.seeds = it }
+        if (!fields.seeds) {
+            SettingsToggleRow(
+                label = "Also for private trackers",
+                description = "Most of them require seeding, so this can cost you your account there.",
+                checked = !fields.seedsPrivate,
+            ) { fields.seedsPrivate = !it }
+        }
+    }
+    if (fields.hasSeedingGoal) {
+        FormField(
+            label = "Seed until this ratio",
+            value = fields.ratioGoal,
+            hint = "A torrent has finished seeding when it reaches the ratio or the time. If both are empty, that's a ratio of 1 or " +
+                "7 days. Torrents of private trackers seed until you remove them.",
+            example = "1",
+        ) { fields.ratioGoal = it }
+        FormField("Seed for this many days", fields.seedDaysGoal, example = "7") { fields.seedDaysGoal = it }
+    }
+    SettingsToggleRow(
+        label = "Remove finished downloads",
+        description = when {
+            fields.hasSeedingGoal -> {
+                "Removes torrents that are in your library and have reached their seeding goal, with their files in the download folder."
+            }
+
+            fields.canSeed -> {
+                "Removes torrents with their files in the download folder once everything in them is in your library."
+            }
+
+            else -> {
+                "Removes downloads from the history of $client once they're in your library."
+            }
+        },
+        checked = fields.removesFinished,
+    ) { fields.removesFinished = it }
     Div({ classes("mb-3") }) {
-        Text("Path mapping")
+        Div({ classes("as-setting-label") }) { Text("Path mapping") }
         Small({ classes("d-block", "text-secondary", "mb-2") }) {
             Text("Only needed if $client runs on another computer or in a container and its folders have other paths there.")
         }
@@ -552,17 +670,19 @@ private fun PathField(
 }
 
 @Composable
-private fun FormField(
+internal fun FormField(
     label: String,
     value: String,
     hint: String? = null,
     example: String? = null,
     type: InputType<String> = InputType.Text,
     maxLength: Int? = null,
+    /** Why the value can't be saved. */
+    problem: String? = null,
     onValue: (String) -> Unit,
 ) {
     Label(attrs = { classes("d-block", "my-3") }) {
-        Text(label)
+        Span({ classes("as-setting-label") }) { Text(label) }
         Input(type) {
             value(value)
             if (example != null) placeholder(example)
@@ -572,8 +692,10 @@ private fun FormField(
             attr("spellcheck", "false")
             if (maxLength != null) maxLength(maxLength)
             classes("form-control", "mt-1")
+            if (problem != null) attr("aria-invalid", "true")
             onInput { onValue(it.value) }
         }
+        if (problem != null) Div({ classes("as-setting-problem") }) { Text(problem) }
         if (hint != null) Small({ classes("d-block", "text-secondary") }) { Text(hint) }
     }
 }
@@ -595,6 +717,11 @@ private fun DownloadClientSettings.with(
     category: String = this.category,
     folder: String? = this.folder,
     pathMappings: List<PathMapping> = this.pathMappings,
+    ratioGoal: Double? = this.ratioGoal,
+    seedMinutesGoal: Int? = this.seedMinutesGoal,
+    seeds: Boolean = this.seeds,
+    seedsPrivate: Boolean = this.seedsPrivate,
+    removesFinished: Boolean = this.removesFinished,
 ) = DownloadClientSettings(
     type = type,
     name = name,
@@ -606,6 +733,8 @@ private fun DownloadClientSettings.with(
     pathMappings = pathMappings,
     ratioGoal = ratioGoal,
     seedMinutesGoal = seedMinutesGoal,
+    seeds = seeds,
+    seedsPrivate = seedsPrivate,
     metadataLimitMinutes = metadataLimitMinutes,
     startLimitMinutes = startLimitMinutes,
     stalledLimitMinutes = stalledLimitMinutes,

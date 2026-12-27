@@ -140,3 +140,11 @@ value class AcquisitionId(
 ) : IdBase {
     override fun toString(): String = value
 }
+
+/** A replaced file that can still be restored. */
+@JvmInline @Serializable
+value class RecycledFileId(
+    override val value: String,
+) : IdBase {
+    override fun toString(): String = value
+}

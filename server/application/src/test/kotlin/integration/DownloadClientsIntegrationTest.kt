@@ -162,12 +162,30 @@ class DownloadClientsIntegrationTest :
             }
         }
 
+        test("whether torrents are seeded is stored, and they are unless somebody says otherwise") {
+            integrationTest(downloadClients = FakeDownloadClients()) {
+                val admin = signupAdmin()
+                val info = createDownloadClient(admin, DownloadClientType.QBITTORRENT)
+                info.settings.run { seeds to seedsPrivate } shouldBe (true to true)
+                val changed = DownloadClientSettings(
+                    type = DownloadClientType.QBITTORRENT,
+                    name = info.settings.name,
+                    url = info.settings.url,
+                    ratioGoal = 2.0,
+                    seeds = false,
+                    seedsPrivate = false,
+                )
+                send(admin, HttpMethod.Put, "/${info.id}", DownloadClientBody(changed))
+                findAll(admin).single().settings shouldBe changed
+                DownloadClientDao(db).find(info.id).shouldNotBeNull().run { seeds to seedsPrivate } shouldBe (false to false)
+            }
+        }
+
         test("a password is only used for the server that it was entered for") {
             val programs = FakeDownloadClients()
             integrationTest(downloadClients = programs) {
                 val admin = signupAdmin()
                 val id = send(admin, HttpMethod.Post, body = DownloadClientBody(settingsOf(), PASSWORD)).body<DownloadClientInfo>().id
-                val asked = programs.qBittorrent.configs.size
                 listOf(
                     settingsOf(url = "http://other.test"),
                     settingsOf(url = "http://client.test:81"),
@@ -183,7 +201,10 @@ class DownloadClientsIntegrationTest :
                         }
                     }
                 }
-                programs.qBittorrent.configs.size shouldBe asked
+                // The check of the folders in the background can ask the first one at any time.
+                programs.qBittorrent.configs
+                    .map { it.url to it.secret }
+                    .toSet() shouldBe setOf("http://client.test:8080" to PASSWORD)
                 programs.sabnzbd.configs.shouldBeEmpty()
 
                 val moved = settingsOf(url = "http://Client.test:8080/qbittorrent")
@@ -442,6 +463,8 @@ private fun storedClient(secret: String?) =
         pathMappings = "[]",
         ratioGoal = null,
         seedMinutesGoal = null,
+        seeds = true,
+        seedsPrivate = true,
         metadataLimitMinutes = 30,
         startLimitMinutes = 360,
         stalledLimitMinutes = 1440,

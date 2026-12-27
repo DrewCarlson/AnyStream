@@ -125,7 +125,15 @@ internal class SabnzbdApi(
                 throw DownloadClientException(DownloadClientProblem.LOGIN_REFUSED, "SABnzbd refused the API key")
             }
 
-            // It has a list of host names and networks that may connect.
+            // Only without a user name in its settings, it has a list of the names that it can be reached by.
+            status == HttpStatusCode.Forbidden && error?.contains("hostname", ignoreCase = true) == true -> {
+                throw DownloadClientException(
+                    DownloadClientProblem.LOGIN_REFUSED,
+                    "SABnzbd doesn't accept the host name in its address, it has to be added to host_whitelist",
+                )
+            }
+
+            // Its settings can limit the networks that may connect.
             status == HttpStatusCode.Forbidden || status == HttpStatusCode.Unauthorized -> {
                 throw DownloadClientException(DownloadClientProblem.LOGIN_REFUSED, "SABnzbd refused the access of the server")
             }

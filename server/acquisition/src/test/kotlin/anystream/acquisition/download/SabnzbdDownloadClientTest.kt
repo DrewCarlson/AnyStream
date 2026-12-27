@@ -21,6 +21,7 @@ import anystream.acquisition.provider.DownloadSource
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.shouldBe
@@ -32,13 +33,21 @@ import io.ktor.client.plugins.HttpRequestTimeoutException
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
 import java.io.IOException
 
 private const val TAG = "anystream-1"
-private const val ID = "SABnzbd_nzo_abc"
+private const val ID = "9e5f0b2c-7d3a-4b61-8f0e-1c2d3e4f5a6b"
+
+/** Before 5.2. */
+private const val OLD_ID = "SABnzbd_nzo_abc"
 private val NZB_FILE = DownloadSource.ofNzbFile("""<?xml version="1.0"?><nzb xmlns="x"></nzb>""".encodeToByteArray())
 private val NZB_LINK = DownloadSource.ofNzbLink("https://indexer.test/get?id=1&apikey=hidden-indexer-key")
 
@@ -53,7 +62,7 @@ class SabnzbdDownloadClientTest :
         test("it's checked, and gets a category with its own folder") {
             val server = FakeSabnzbd()
             val status = sabnzbdClient(server).check()
-            status.version shouldBe "4.5.1"
+            status.version shouldBe "5.2.0"
             status.categories shouldContainExactly listOf("movies", "anystream")
             status.isCategoryMissing shouldBe false
             status.folder shouldBe "/downloads/complete/anystream"
@@ -74,9 +83,10 @@ class SabnzbdDownloadClientTest :
 
         test("settings that get in the way are found") {
             val server = FakeSabnzbd()
-            server.categories["AnyStream"] = "files*"
+            server.categories["anystream"] = "files*"
             server.sorters = """[{"name":"Movies","is_active":1,"sort_cats":["movies","anystream"]}]"""
             server.settings += mapOf("enable_unrar" to "0", "history_retention_option" to "all-delete", "no_dupes" to "2")
+            server.settings += "max_foldername_length" to "100"
             server.warnings =
                 """[{"text":"Failed: https://indexer.test/?apikey=hidden-indexer-key","type":"WARNING","time":2},
                     {"text":"The key is $SABNZBD_KEY","type":"ERROR","time":1},{"text":"Started","type":"INFO","time":3}]"""
@@ -84,12 +94,13 @@ class SabnzbdDownloadClientTest :
             status.unpacks shouldBe false
             status.removesDownloads shouldBe true
             status.folder shouldBe "/downloads/complete/files"
-            val (noFolders, otherFolder, sorted, duplicates) = status.warnings
+            val (noFolders, otherFolder, sorted, duplicates, shortNames) = status.warnings
             noFolders shouldContain "folder for each download"
             otherFolder shouldContain "/downloads/complete/files"
             sorted shouldContain "sorts the category"
             duplicates shouldContain "duplicates"
-            status.warnings.drop(4) shouldContainExactly listOf("Failed: ***", "The key is ***")
+            shortNames shouldContain "max_foldername_length"
+            status.warnings.drop(5) shouldContainExactly listOf("Failed: ***", "The key is ***")
             // The present category is left as it is.
             server.categories.size shouldBe 3
         }
@@ -134,7 +145,102 @@ class SabnzbdDownloadClientTest :
             download.tags shouldBe setOf(TAG)
             download.isOwn shouldBe true
             client.start(id)
-            server.changes.last() shouldBe mapOf("mode" to "queue", "name" to "resume", "value" to id)
+            // Only the second request makes SABnzbd store that the job isn't paused anymore.
+            server.changes.takeLast(2) shouldContainExactly listOf(
+                mapOf("mode" to "queue", "name" to "resume", "value" to id),
+                mapOf("mode" to "queue", "name" to "rename", "value" to id, "value2" to "Movie 2020 word password x [$TAG]"),
+            )
+        }
+
+        test("all jobs wait while SABnzbd is paused") {
+            val server = FakeSabnzbd()
+            val client = sabnzbdClient(server)
+            client.add(DownloadRequest(NZB_FILE, TAG, "Movie"))
+            client
+                .find(tag = TAG)
+                .single()
+                .waitsFor
+                .shouldBeNull()
+            server.isPaused = true
+            client.find(tag = TAG).single().waitsFor shouldBe ClientDownloadWaiting.CLIENT_PAUSED
+            // It pauses itself then, and doesn't go on by itself.
+            server.warnings = """[{"type":"WARNING","text":"Too little diskspace forcing PAUSE","time":1766830000}]"""
+            client.find(tag = TAG).single().waitsFor shouldBe ClientDownloadWaiting.DISK_FULL
+            client.check().isDiskFull shouldBe true
+        }
+
+        test("the folder of a job that a person has added only has its name") {
+            val server = FakeSabnzbd()
+
+            suspend fun finish(folder: String): ClientDownload {
+                server.history.clear()
+                server.history += slot(ID) {
+                    put("name", "Movie: The One 2020")
+                    put("status", "Completed")
+                    put("category", "movies")
+                    put("storage", folder)
+                }
+                return sabnzbdClient(server).find(ids = setOf(ID)).single()
+            }
+            val folder = "/downloads/complete/Movies/Movie The One 2020"
+            listOf(folder, "$folder.1", """C:\Downloads\Movie_The_One_2020""").forEach { own ->
+                listOf("", "/Movie The One 2020", "/video.mkv").forEach { content ->
+                    val path = if (':' in own) (own + content).replace('/', '\\') else own + content
+                    finish(path).run {
+                        this.folder shouldBe own
+                        isFolderExclusive shouldBe true
+                    }
+                }
+            }
+            // There are others next to it.
+            listOf("/downloads/complete/Movies", "/downloads/complete/Movies/video.mkv").forEach { path ->
+                finish(path).isFolderExclusive shouldBe false
+            }
+        }
+
+        test("a job without the category as its own folder") {
+            val server = FakeSabnzbd()
+            server.history += slot(ID) {
+                put("name", "Movies")
+                put("status", "Completed")
+                put("category", "movies")
+                put("storage", "/downloads/complete/Movies")
+            }
+            sabnzbdClient(server).find(ids = setOf(ID)).single().isFolderExclusive shouldBe false
+        }
+
+        test("a job that is called like a folder above its own one") {
+            val server = FakeSabnzbd()
+            server.completeFolder = "/data/downloads/usenet"
+            server.categories["films"] = "Films"
+
+            suspend fun finish(
+                name: String,
+                storage: String,
+            ): Pair<String?, Boolean> {
+                server.history.clear()
+                server.history += slot(ID) {
+                    put("name", name)
+                    put("status", "Completed")
+                    put("category", "tv")
+                    put("storage", storage)
+                }
+                return sabnzbdClient(server).find(ids = setOf(ID)).single().run { folder to isFolderExclusive }
+            }
+            val root = "/data/downloads/usenet"
+            finish("Data", "$root/Data") shouldBe ("$root/Data" to true)
+            finish("Data", "$root/tv/Data/data.mkv") shouldBe ("$root/tv/Data" to true)
+            finish("Films", "$root/Films/Films") shouldBe ("$root/Films/Films" to true)
+            finish("Films", "$root/tv/Films/Films") shouldBe ("$root/tv/Films" to true)
+            // The name only is the one of a folder for all of them.
+            finish("Data", "$root/tv/Other").second shouldBe false
+            finish("Downloads", "$root/Other/video.mkv").second shouldBe false
+            finish("Films", "$root/Films/video.mkv").second shouldBe false
+            finish("Usenet", "$root/video.mkv").second shouldBe false
+            // Without knowing them, only the last one is sure.
+            server.completeFolder = ""
+            finish("Data", "$root/tv/Data/data.mkv").second shouldBe false
+            finish("Data", "$root/Data") shouldBe ("$root/Data" to true)
         }
 
         test("the address of an NZB file stays hidden while it's loaded") {
@@ -146,8 +252,138 @@ class SabnzbdDownloadClientTest :
 
             val download = client.list(onlyOwn = true).single()
             download.state shouldBe ClientDownloadState.LOADING_METADATA
-            download.name shouldBe "Trying to fetch NZB from ***"
+            download.name shouldBe "Movie"
             download.tags shouldBe setOf(TAG)
+
+            // It adds the address to the name when it can't be loaded.
+            server.queue.clear()
+            server.history += slot(id) {
+                put("name", "Movie [$TAG] - https://indexer.test/get?id=1&apikey=hidden-indexer-key")
+                put("status", "Failed")
+                put("fail_message", "URL Fetching failed; File not on server")
+                put("category", "anystream")
+                put("report", "future")
+                put("storage", "")
+            }
+            sabnzbdClient(server).find(tag = TAG).single().run {
+                state shouldBe ClientDownloadState.FAILED
+                name shouldBe "Movie"
+                folder.shouldBeNull()
+            }
+        }
+
+        test("versions that show the address of an NZB file until it's loaded") {
+            val server = FakeSabnzbd()
+            val client = sabnzbdClient(server)
+            val request = DownloadRequest(NZB_LINK, TAG, "Movie")
+            val id = client.add(request)
+            val name = JsonPrimitive("Trying to fetch NZB from https://indexer.test/?apikey=x")
+            server.queue.replaceAll { JsonObject(it + ("filename" to name)) }
+            client.add(request) shouldBe id
+            client.list(onlyOwn = true).single().run {
+                this.name shouldBe "Trying to fetch NZB from ***"
+                tags shouldBe setOf(TAG)
+            }
+        }
+
+        test("a job is missing for a while when its NZB is read") {
+            val server = FakeSabnzbd()
+            val client = sabnzbdClient(server)
+            val request = DownloadRequest(NZB_LINK, TAG, "Movie")
+            val id = client.add(request)
+            val job = server.queue.single()
+            listOf<suspend () -> String>(
+                { client.add(request) },
+                { client.list(onlyOwn = true).single().id },
+                { client.find(ids = setOf(id)).single().id },
+                { client.find(tag = TAG).single().id },
+            ).forEach { find ->
+                server.missesBefore = 6
+                server.queue.clear()
+                server.missing = job
+                find() shouldBe id
+            }
+
+            // Somebody has removed it.
+            server.queue.clear()
+            client.list(onlyOwn = true).shouldBeEmpty()
+            server.requests.clear()
+            client.list(onlyOwn = true).shouldBeEmpty()
+            server.requests.count { it["mode"] == "queue" } shouldBe 1
+        }
+
+        test("a job whose NZB is still loaded is paused and started by its priority") {
+            val server = FakeSabnzbd()
+            val client = sabnzbdClient(server)
+            val id = client.add(DownloadRequest(NZB_LINK, TAG, "Movie").apply { waitsForStart = true })
+            client.start(id)
+            client.pause(id)
+            server.changes.map { Triple(it["name"], it["value"], it["value2"]) } shouldContainExactly listOf(
+                Triple("priority", id, "-100"),
+                Triple("resume", id, null),
+                Triple("priority", id, "-2"),
+                Triple("pause", id, null),
+            )
+            // There is nothing to check yet.
+            client.find(tag = TAG).single().state shouldBe ClientDownloadState.PAUSED
+
+            // It's still known when SABnzbd reads the NZB afterwards.
+            server.missing = server.queue.single()
+            server.missesBefore = 4
+            server.queue.clear()
+            client.find(ids = setOf(id)).single().id shouldBe id
+        }
+
+        test("a job that comes back after it was removed, because its NZB was just loaded") {
+            val server = FakeSabnzbd()
+            val client = sabnzbdClient(server)
+            val id = client.add(DownloadRequest(NZB_LINK, TAG, "Movie"))
+            server.missing = slot(id) {
+                put("filename", "Movie [$TAG]")
+                put("status", "Paused")
+                put("cat", "anystream")
+            }
+            server.missesBefore = 4
+            // Also when the server was restarted meanwhile.
+            sabnzbdClient(server).remove(id, withFiles = true)
+            server.missing.shouldBeNull()
+            server.queue.shouldBeEmpty()
+            server.changes.map { it["name"] } shouldContainExactly listOf("priority", "delete", "delete")
+        }
+
+        test("a job that has finished while it's removed keeps its entry until the server has deleted its folder") {
+            val server = FakeSabnzbd()
+            val client = sabnzbdClient(server)
+            server.queue += slot(ID) { put("filename", "Movie [$TAG]") }
+            server.finished = slot(ID) {
+                put("name", "Movie [$TAG]")
+                put("status", "Completed")
+                put("storage", "/downloads/Movie [$TAG]")
+            }
+            problemOf { client.remove(ID, withFiles = true) } shouldBe DownloadClientProblem.REFUSED
+            client.find(ids = setOf(ID)).single().folder shouldBe "/downloads/Movie [$TAG]"
+            client.remove(ID, withFiles = true)
+            server.history.shouldBeEmpty()
+        }
+
+        test("long names keep the tag") {
+            val server = FakeSabnzbd()
+            val client = sabnzbdClient(server)
+            listOf("\u00c4".repeat(300) to 80, "\ud83c\udfac".repeat(100) to 80, "a".repeat(300) to 160).forEachIndexed {
+                index,
+                (name, length),
+                ->
+                val tag = "anystream-0f0e0d0c-0b0a-4009-8807-06050403020$index"
+                client.add(DownloadRequest(NZB_FILE, tag, name))
+                client.find(tag = tag).single().name shouldBe name.take(length)
+            }
+        }
+
+        test("a server name that SABnzbd doesn't know") {
+            val server = FakeSabnzbd().apply { hosts = emptySet() }
+            val error = shouldThrow<DownloadClientException> { sabnzbdClient(server).check() }
+            error.problem shouldBe DownloadClientProblem.LOGIN_REFUSED
+            error.message.orEmpty() shouldContain "host_whitelist"
         }
 
         test("a job that wasn't accepted") {
@@ -203,6 +439,7 @@ class SabnzbdDownloadClientTest :
                     put("name", "Movie $it")
                     put("status", "Completed")
                     put("category", "anystream")
+                    put("storage", "/downloads/$it")
                 }
             }
             sabnzbdClient(server).list(onlyOwn = true).size shouldBe 1_001
@@ -257,12 +494,23 @@ class SabnzbdDownloadClientTest :
             server.archive += slot(ID) {
                 put("name", "Movie [$TAG]")
                 put("status", "Completed")
+                put("storage", "/downloads/Movie [$TAG]")
                 put("category", "anystream")
             }
             val client = sabnzbdClient(server)
             client.find(tag = TAG).map { it.id } shouldContainExactly listOf(ID)
             client.find(ids = setOf(ID, "all")).map { it.id } shouldContainExactly listOf(ID)
             client.find(ids = setOf("all")).shouldBeEmpty()
+
+            // Also next to one that isn't there yet.
+            server.history += slot(OLD_ID) {
+                put("name", "Other")
+                put("status", "Failed")
+                put("storage", "/downloads/Other")
+            }
+            client.find(ids = setOf(ID, OLD_ID)).map { it.id }.toSet() shouldBe setOf(ID, OLD_ID)
+            client.remove(ID, withFiles = false)
+            server.archive.shouldBeEmpty()
         }
 
         test("the states of a job") {
@@ -290,20 +538,28 @@ class SabnzbdDownloadClientTest :
             queued("Paused", left = "100.00").state shouldBe ClientDownloadState.WAITING_FOR_START
             queued("New").state shouldBe ClientDownloadState.UNKNOWN
             queued("Paused", label = "ENCRYPTED").failure shouldBe ClientDownloadFailure.NEEDS_PASSWORD
+            queued("Paused", label = "UNWANTED").failure shouldBe ClientDownloadFailure.DANGEROUS_FILE
+            // Resumed by a person, which keeps the label.
+            queued("Downloading", label = "ENCRYPTED").state shouldBe ClientDownloadState.DOWNLOADING
+            // It says the same about all jobs that wait for the first one.
+            queued("Downloading", left = "100.00").state shouldBe ClientDownloadState.QUEUED
 
             server.queue.clear()
 
-            suspend fun finished(status: String): ClientDownloadState {
+            suspend fun finished(
+                status: String,
+                storage: String = "",
+            ): ClientDownloadState {
                 server.history.clear()
                 server.history += slot(ID) {
                     put("name", "Movie")
                     put("status", status)
                     put("category", "anystream")
-                    put("storage", "/downloads")
+                    put("storage", storage)
                 }
                 val download = client.list(onlyOwn = true).single()
                 // Its files aren't there yet.
-                if (status != "Completed") download.folder.shouldBeNull()
+                download.folder shouldBe storage.ifEmpty { null }
                 return download.state
             }
             listOf("Queued", "QuickCheck", "Verifying", "Repairing", "Fetching").forEach {
@@ -312,7 +568,11 @@ class SabnzbdDownloadClientTest :
             finished("Extracting") shouldBe ClientDownloadState.EXTRACTING
             finished("Moving") shouldBe ClientDownloadState.MOVING
             finished("Running") shouldBe ClientDownloadState.MOVING
-            finished("Completed") shouldBe ClientDownloadState.FINISHED
+            finished("Completed", "/downloads") shouldBe ClientDownloadState.FINISHED
+            finished("Failed", "/downloads") shouldBe ClientDownloadState.FAILED
+            // It says so before it has finished.
+            finished("Completed") shouldBe ClientDownloadState.MOVING
+            finished("Failed") shouldBe ClientDownloadState.MOVING
         }
 
         test("why a job failed") {
@@ -325,6 +585,11 @@ class SabnzbdDownloadClientTest :
                 "Unpacking failed, CRC error" to ClientDownloadFailure.UNPACKING_FAILED,
                 "Aborted, unwanted extension detected" to ClientDownloadFailure.DANGEROUS_FILE,
                 "Post-processing was aborted" to ClientDownloadFailure.ABORTED,
+                "RAR files failed to verify" to ClientDownloadFailure.INCOMPLETE,
+                "Unpacking failed, see logfile" to ClientDownloadFailure.UNPACKING_FAILED,
+                "Corrupt RAR file" to ClientDownloadFailure.UNPACKING_FAILED,
+                "Unpacking failed, file too large for filesystem (FAT?)" to ClientDownloadFailure.DISK_FULL,
+                "Duplicate NZB" to ClientDownloadFailure.OTHER,
                 "Script failed" to ClientDownloadFailure.OTHER,
             ).forEach { (message, failure) -> findSabnzbdFailure(message) shouldBe failure }
 
@@ -334,11 +599,74 @@ class SabnzbdDownloadClientTest :
                 put("status", "Failed")
                 put("category", "anystream")
                 put("fail_message", "URL Fetching failed; https://indexer.test/?apikey=hidden-indexer-key")
+                put("report", "future")
             }
             cleanClientText("Can't be completed - https://sabnzbd.org/not-complete", secret = null) shouldBe "Can't be completed"
             val download = sabnzbdClient(server).list(onlyOwn = true).single()
             download.state shouldBe ClientDownloadState.FAILED
             download.message shouldBe "URL Fetching failed; ***"
+        }
+
+        test("a failed check of archives isn't the work of a person") {
+            val server = FakeSabnzbd()
+
+            suspend fun failure(vararg actions: String): ClientDownloadFailure? {
+                server.history.clear()
+                server.history += slot(ID) {
+                    put("name", "Movie [$TAG]")
+                    put("status", "Failed")
+                    put("category", "anystream")
+                    put("fail_message", "Post-processing was aborted")
+                    put("storage", "/downloads/incomplete/Movie [$TAG]")
+                    putJsonArray("stage_log") {
+                        addJsonObject {
+                            put("name", "Download")
+                            put("actions", JsonArray(actions.map(::JsonPrimitive)))
+                        }
+                    }
+                }
+                return sabnzbdClient(server).find(tag = TAG).single().failure
+            }
+            failure("Downloaded in 1 second") shouldBe ClientDownloadFailure.ABORTED
+            failure("2 articles were missing") shouldBe ClientDownloadFailure.INCOMPLETE
+        }
+
+        test("labels and failures in another language") {
+            val server = FakeSabnzbd()
+            server.settings["language"] = "de"
+            server.translations = mapOf(
+                "ENCRYPTED" to "VERSCHL\u00dcSSELT",
+                "Unpacking failed, archive requires a password" to "Entpacken fehlgeschlagen. Archiv ben\u00f6tigt ein Passwort.",
+                "Repair failed, not enough repair blocks (%s short)" to
+                    "Reparatur fehlgeschlagen, nicht gen\u00fcgend Bl\u00f6cke (%s fehlen)",
+            )
+            val client = sabnzbdClient(server)
+            server.queue += slot(ID) {
+                put("filename", "Movie [$TAG]")
+                put("status", "Paused")
+                put("cat", "anystream")
+                put("mbleft", "25.00")
+                put("labels", JsonArray(listOf(JsonPrimitive("VERSCHL\u00dcSSELT"))))
+            }
+            client.list(onlyOwn = true).single().failure shouldBe ClientDownloadFailure.NEEDS_PASSWORD
+            server.queue.clear()
+
+            mapOf(
+                "Entpacken fehlgeschlagen. Archiv ben\u00f6tigt ein Passwort." to ClientDownloadFailure.NEEDS_PASSWORD,
+                "Reparatur fehlgeschlagen, nicht gen\u00fcgend Bl\u00f6cke (12 fehlen)" to ClientDownloadFailure.INCOMPLETE,
+            ).forEach { (message, failure) ->
+                server.history.clear()
+                server.history += slot(ID) {
+                    put("name", "Movie [$TAG]")
+                    put("status", "Failed")
+                    put("category", "anystream")
+                    put("fail_message", message)
+                    put("storage", "/downloads/Movie [$TAG]")
+                }
+                client.list(onlyOwn = true).single().failure shouldBe failure
+            }
+            // They are only read once.
+            server.requests.count { it["value"] == "ENCRYPTED" } shouldBe 1
         }
 
         test("the numbers of files don't depend on their state") {
@@ -369,6 +697,7 @@ class SabnzbdDownloadClientTest :
                 server.history += slot(ID) {
                     put("name", "Movie")
                     put("status", status)
+                    put("storage", if (status == "Completed") "/downloads/Movie" else "")
                 }
             }
             val removal = mapOf("mode" to "history", "name" to "delete", "value" to ID, "archive" to "0", "del_files" to "0")
@@ -381,6 +710,47 @@ class SabnzbdDownloadClientTest :
             client.remove(ID, withFiles = false)
             server.changes shouldContainExactly listOf(mapOf("mode" to "cancel_pp", "value" to ID), removal)
             server.history.shouldBeEmpty()
+
+            // It can't be stopped while it waits, only deleted.
+            addFinished("Queued")
+            client.stopProcessing(ID)
+            client.remove(ID, withFiles = true)
+            server.changes shouldContainExactly listOf(removal + ("del_files" to "1"))
+            server.history.shouldBeEmpty()
+        }
+
+        test("a job has a folder when it has stopped") {
+            val server = FakeSabnzbd()
+            val client = sabnzbdClient(server)
+            server.history += slot(ID) {
+                put("name", "Movie [$TAG]")
+                put("status", "Repairing")
+                put("storage", "")
+            }
+            client.stopProcessing(ID)
+            client.find(ids = setOf(ID)).single().run {
+                state shouldBe ClientDownloadState.FAILED
+                folder shouldBe "/downloads/incomplete/Movie [$TAG]"
+                isFolderExclusive shouldBe true
+            }
+        }
+
+        test("a job behind another one is stopped when it's its turn") {
+            val server = FakeSabnzbd()
+            listOf(OLD_ID, ID).forEach { id ->
+                server.history += slot(id) {
+                    put("name", "Movie")
+                    put("status", "Extracting")
+                    put("storage", "")
+                }
+            }
+            val client = sabnzbdClient(server)
+            coroutineScope {
+                val stopped = async { client.stopProcessing(ID) }
+                client.stopProcessing(OLD_ID)
+                stopped.await()
+            }
+            server.history.map { it["status"] }.toSet() shouldBe setOf(JsonPrimitive("Failed"))
         }
 
         test("a job that SABnzbd doesn't stop isn't removed") {
@@ -401,11 +771,12 @@ class SabnzbdDownloadClientTest :
             client.list(onlyOwn = true).size shouldBe 1
             sabnzbdClient(server, category = "AnyStream").list(onlyOwn = true).single().isOwn shouldBe true
 
-            // One that a person has written with capitals in its settings.
+            // SABnzbd never uses one that is written with capitals in its settings file.
             server.categories += "Films" to "films"
-            val films = sabnzbdClient(server, category = "films")
+            val films = sabnzbdClient(server, category = "Films")
             films.add(DownloadRequest(NZB_FILE, "anystream-2", "Movie"))
-            server.queue.last()["cat"] shouldBe JsonPrimitive("Films")
+            server.categories.keys shouldContain "films"
+            server.queue.last()["cat"] shouldBe JsonPrimitive("films")
             films.list(onlyOwn = true).size shouldBe 1
         }
 
@@ -419,6 +790,22 @@ class SabnzbdDownloadClientTest :
             problemOf { client.check() } shouldBe DownloadClientProblem.LOGIN_REFUSED
 
             problemOf { sabnzbdClient(server, key = null).check() } shouldBe DownloadClientProblem.LOGIN_REFUSED
+        }
+
+        test("a failed job is tried again with the same id") {
+            val server = FakeSabnzbd()
+            val client = sabnzbdClient(server)
+            val id = client.add(DownloadRequest(NZB_FILE, TAG, "Movie"))
+            server.finish(id, status = "Failed", message = "disk is full")
+            client.find(ids = setOf(id)).single().failure shouldBe ClientDownloadFailure.DISK_FULL
+            client.retry(id)
+            client.find(ids = setOf(id)).single().state shouldBe ClientDownloadState.QUEUED
+            // It's in the queue now, where it only has to go on.
+            client.pause(id)
+            client.retry(id)
+            client.find(ids = setOf(id)).single().state shouldBe ClientDownloadState.QUEUED
+            problemOf { client.retry("SABnzbd_nzo_unknown") } shouldBe DownloadClientProblem.NOT_FOUND
+            client.findFreeBytes() shouldBe 173_409_304_576
         }
 
         test("the key that can only add") {

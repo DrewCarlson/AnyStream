@@ -39,6 +39,8 @@ private const val MAX_WARNINGS = 5
 /** Stopping a job that is repaired or unpacked takes a moment. */
 private const val LOOKUPS = 40
 private val LOOKUP_WAIT = 500.milliseconds
+private const val REMOVALS = 3
+private const val LOADING_LOOKUPS = 10
 
 private const val PRIORITY_PAUSED = "-2"
 private const val PRIORITY_OF_CATEGORY = "-100"
@@ -48,15 +50,32 @@ private const val FULL_PROCESSING = "3"
 private const val KIB = 1024.0
 private const val MIB = KIB * KIB
 private const val GIB = MIB * KIB
-private const val MAX_NAME_LENGTH = 160
+
+/** It cuts names at 246 bytes, with the tag at the end, and puts "_UNPACK_" in front of the folder. */
+private const val MAX_NAME_BYTES = 160
+private const val MIN_NAME_LIMIT = 220
+
+private const val RESUME = "resume"
+
+/** The states in which a job goes on by itself, unless all of them are paused. */
+private val ACTIVE_STATES = setOf(ClientDownloadState.LOADING_METADATA, ClientDownloadState.QUEUED, ClientDownloadState.DOWNLOADING)
+
+/** It would remove more than what finishes while the server isn't looking. */
+private const val MIN_KEPT_JOBS = 20
 private const val NZB_START_BYTES = 65_536
 
-/** "all", "failed" and "completed" would stand for more than one, like a list with commas. */
-private val JOB_ID = Regex("SABnzbd_nzo_[A-Za-z0-9_]+")
+/**
+ * Before 5.2 with the prefix, and a UUID from then on. "all", "failed" and "completed" would stand for more than one, like a
+ * list with commas.
+ */
+private val JOB_ID = Regex("SABnzbd_nzo_[A-Za-z0-9_]+|[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
 private val TAG = Regex("anystream-[A-Za-z0-9-]+")
 
-/** SABnzbd can be set to replace spaces or dots in names. */
-private val NAME_WITH_TAG = Regex("""(.*?)[ ._]*\[(${TAG.pattern})]""")
+/** SABnzbd can be set to replace spaces or dots in names, and adds the address when it couldn't load the NZB from there. */
+private val NAME_WITH_TAG = Regex("""(.*?)[ ._]*\[(${TAG.pattern})](?: - https?://.*)?""")
+
+/** For a second job with the same name. */
+private val FOLDER_NUMBER = Regex("\\.\\d+$")
 
 /** It reads passwords from names with braces or a slash. */
 private val NOT_IN_NAMES = Regex("""[\s\p{Cntrl}/\\{}<>:"|?*]+""")
@@ -83,11 +102,20 @@ class SabnzbdDownloadClient internal constructor(
     private val api = SabnzbdApi(engine, config.url, config.secret)
     private val adding = Mutex()
 
-    /** As SABnzbd writes it, usually in lower case. Its filters only find the exact name. */
-    @Volatile
-    private var categoryName: String? = null
+    /** SABnzbd changes the category of jobs to lower case, and then only finds one that is written like that. */
+    private val categoryName = config.category.lowercase()
 
-    /** The tags of jobs that were added by an address. They have another name until the NZB is loaded. */
+    @Volatile
+    private var hasCategory = false
+
+    /** Null until they are needed. */
+    @Volatile
+    private var texts: SabnzbdTexts? = null
+
+    /**
+     * The tags of jobs that were added by an address, until the NZB is loaded. Some versions only show the address of
+     * these, and all have none of it for a while when they read the NZB.
+     */
     private val tagsById = ConcurrentHashMap<String, String>()
 
     override suspend fun check(): DownloadClientStatus =
@@ -99,7 +127,7 @@ class SabnzbdDownloadClient internal constructor(
                 throw DownloadClientException(DownloadClientProblem.VERSION_TOO_OLD, "SABnzbd has to be 4.0 or newer")
             }
             val queue = api.get("queue", "limit" to "1").child("queue") ?: throw unexpectedAnswer()
-            categoryName = null
+            texts = null
             val category = addCategory()
             val settings = findSettings("misc").child("misc") ?: JsonObject(emptyMap())
             val completeFolder = api.get("fullstatus", "skip_dashboard" to "1").child("status")?.text("completedir")
@@ -107,12 +135,13 @@ class SabnzbdDownloadClient internal constructor(
 
             DownloadClientStatus(version).apply {
                 folder = category?.findFolder(completeFolder.orEmpty())
-                freeBytes = queue.number("diskspace2")?.let { (it * GIB).roundToLong() }
+                freeBytes = queue.readFreeBytes()
                 categories = findCategories().mapNotNull { it.text("name") }.filter { it != "*" }
                 isCategoryMissing = category == null
                 removesDownloads = settings.removesHistory()
                 unpacks = settings.flag("enable_unrar") != false
-                isPaused = queue.flag("paused") == true || queue.flag("paused_all") == true
+                isPaused = queue.isPausedCompletely()
+                isDiskFull = isPaused && findPauseReason() == ClientDownloadWaiting.DISK_FULL
                 warnings = findWarnings(category, settings, folder)
             }
         }
@@ -144,17 +173,17 @@ class SabnzbdDownloadClient internal constructor(
         return adding.withLock {
             ask {
                 findJobs(request.tag, emptySet()).firstOrNull()?.let { return@ask it.download.id }
-                if (categoryName == null) addCategory()
-                val category = categoryName
-                    ?: throw DownloadClientException(DownloadClientProblem.REFUSED, "SABnzbd doesn't have the category of the server")
+                if (!hasCategory && addCategory() == null) {
+                    throw DownloadClientException(DownloadClientProblem.REFUSED, "SABnzbd doesn't have the category of the server")
+                }
                 val parameters = buildList {
                     add("nzbname" to "${cleanName(request.name)} [${request.tag}]")
-                    add("cat" to category)
+                    add("cat" to categoryName)
                     add("priority" to if (request.waitsForStart) PRIORITY_PAUSED else PRIORITY_OF_CATEGORY)
                     add("pp" to FULL_PROCESSING)
                     request.password?.let { add("password" to it) }
                 }
-                // It compares the names of files to find duplicates, so each one has its own.
+                // It can be set to refuse a file whose name it had before, so each one has its own.
                 val answer = if (file != null) {
                     api.upload(file, "${request.tag}.nzb", parameters)
                 } else {
@@ -170,14 +199,34 @@ class SabnzbdDownloadClient internal constructor(
     }
 
     override suspend fun list(onlyOwn: Boolean): List<ClientDownload> =
-        ask {
-            if (categoryName == null) rememberCategory(findCategory())
-            val own = "cat" to (categoryName ?: config.category.lowercase())
-            // The queue first, or a job that gets into the history meanwhile would be in neither of them.
-            val queue = if (onlyOwn) findQueue(own) else findQueue()
-            val others = if (onlyOwn) emptyList() else findHistoryPage(0, OTHER_HISTORY_SIZE)
-            merge(queue, findHistory(own) + others).map { it.download }
+        ask { withLoading({ true }) { listJobs(onlyOwn) }.map { it.download } }
+
+    private suspend fun listJobs(onlyOwn: Boolean): List<Job> {
+        val own = "cat" to categoryName
+        // The queue first, or a job that gets into the history meanwhile would be in neither of them.
+        val queue = if (onlyOwn) findQueue(own) else findQueue()
+        val others = if (onlyOwn) emptyList() else findHistoryPage(0, OTHER_HISTORY_SIZE)
+        return merge(queue, findHistory(own) + others)
+    }
+
+    /** Looks again when a job is missing whose NZB SABnzbd may just read. After a while, somebody has removed it. */
+    private suspend fun withLoading(
+        isWanted: (id: String) -> Boolean,
+        find: suspend () -> List<Job>,
+    ): List<Job> {
+        repeat(LOADING_LOOKUPS) {
+            val loading = tagsById.keys.filter(isWanted)
+            val jobs = find()
+            val missing = loading.toSet() - jobs.map { it.download.id }.toSet()
+            if (missing.isEmpty()) return jobs
+            if (it == LOADING_LOOKUPS - 1) {
+                missing.forEach(tagsById::remove)
+                return jobs
+            }
+            delay(lookupWait)
         }
+        return emptyList()
+    }
 
     override suspend fun find(
         tag: String?,
@@ -189,22 +238,41 @@ class SabnzbdDownloadClient internal constructor(
         tag: String?,
         ids: Set<String>,
     ): List<Job> {
-        val idsOfTag = tagsById.filterValues { it == tag }.keys
+        val idsOfTag = tagsById.filterValues { it == tag }.keys.toSet()
+        return withLoading({ it in ids || it in idsOfTag }) { findJobs(tag, ids, idsOfTag) }
+    }
+
+    private suspend fun findJobs(
+        tag: String?,
+        ids: Set<String>,
+        idsOfTag: Set<String>,
+    ): List<Job> {
         val known = (ids + idsOfTag).filter(JOB_ID::matches)
-        val byTag = if (tag == null) emptyList() else findJobs("search" to tag).filter { tag in it.download.tags }
+        val byTag = if (tag == null) emptyList() else findJobs("search" to tag) { tag in it.download.tags }
         val missing = known - byTag.map { it.download.id }.toSet()
-        val byId = if (missing.isEmpty()) emptyList() else findJobs("nzo_ids" to missing.joinToString(","))
-        return (byTag + byId.filter { it.download.id in known }).distinctBy { it.download.id }
+        return byTag + if (missing.isEmpty()) emptyList() else findJobsById(missing)
     }
 
-    private suspend fun findJobs(filter: Pair<String, String>): List<Job> {
-        val queue = findQueue(filter)
-        val history = findHistory(filter)
-        // SABnzbd can be set to move finished jobs into its archive.
-        return merge(queue, history.ifEmpty { if (queue.isEmpty()) findHistory(filter, "archive" to "1") else emptyList() })
+    private suspend fun findJobs(
+        filter: Pair<String, String>,
+        isWanted: (Job) -> Boolean,
+    ): List<Job> = merge(findQueue(filter), findHistory(filter)).filter(isWanted).ifEmpty { findArchived(filter).filter(isWanted) }
+
+    private suspend fun findJobsById(ids: List<String>): List<Job> {
+        val filter = "nzo_ids" to ids.joinToString(",")
+        val jobs = merge(findQueue(filter), findHistory(filter))
+        val missing = ids - jobs.map { it.download.id }.toSet()
+        return (jobs + if (missing.isEmpty()) emptyList() else findArchived("nzo_ids" to missing.joinToString(",")))
+            .filter { it.download.id in ids }
     }
 
-    /** Usenet only has archives with random names before they are unpacked, so finished ones have no files here. */
+    /** SABnzbd can be set to move finished jobs there. */
+    private suspend fun findArchived(filter: Pair<String, String>): List<Job> = findHistory(filter, "archive" to "1")
+
+    /**
+     * Usenet only has archives with random names before they are unpacked, so finished ones have no files here. The sizes are
+     * those of the encoded articles, a few percent more than the files.
+     */
     override suspend fun findFiles(id: String): List<ClientFile> =
         ask {
             if (!findJob(id).isQueued) return@ask emptyList()
@@ -225,39 +293,84 @@ class SabnzbdDownloadClient internal constructor(
         skippedFiles: Set<Int>,
     ) {
         if (skippedFiles.isNotEmpty()) throw notSupported("SABnzbd can't leave out files")
-        changeQueued(id, "resume")
+        changeQueued(id, RESUME, PRIORITY_OF_CATEGORY)
     }
 
-    override suspend fun pause(id: String) = changeQueued(id, "pause")
+    override suspend fun pause(id: String) = changeQueued(id, "pause", PRIORITY_PAUSED)
 
-    override suspend fun resume(id: String) = changeQueued(id, "resume")
+    override suspend fun resume(id: String) = changeQueued(id, RESUME, PRIORITY_OF_CATEGORY)
+
+    /** Repairs and unpacks it again, and loads what was missing. It keeps its id. */
+    override suspend fun retry(id: String) {
+        val isQueued = ask { findJob(id).isQueued }
+        if (isQueued) return resume(id)
+        ask { api.get("retry", "value" to id).requireSuccess() }
+    }
+
+    override suspend fun findFreeBytes(): Long? = ask { api.get("queue", "limit" to "1").child("queue")?.readFreeBytes() }
+
+    override suspend fun findCategoryFolder(): String? =
+        ask {
+            val completeFolder = findCompleteFolder()
+            listOfNotNull(findCategory()?.findFolder(completeFolder))
+        }.firstOrNull()
 
     private suspend fun changeQueued(
         id: String,
         action: String,
+        priority: String,
     ) = ask<Unit> {
-        if (!findJob(id).isQueued) throw notSupported("SABnzbd has already downloaded it")
+        val job = findJob(id)
+        if (!job.isQueued) throw notSupported("SABnzbd has already downloaded it")
+        // While it loads the NZB, only the priority decides whether the job starts afterwards.
+        if (job.download.sizeBytes == 0L) api.get("queue", "name" to "priority", "value" to id, "value2" to priority)
         api.get("queue", "name" to action, "value" to id).requireSuccess()
+        if (action == RESUME && job.download.tags.isNotEmpty() && job.download.sizeBytes > 0) save(id, job.fullName)
+    }
+
+    /**
+     * SABnzbd stores that a job is paused, but not that it was resumed, so it would be paused for ever after a crash. Giving it the
+     * same name again stores it as it is.
+     */
+    private suspend fun save(
+        id: String,
+        name: String,
+    ) {
+        try {
+            api.get("queue", "name" to "rename", "value" to id, "value2" to name)
+        } catch (e: DownloadClientException) {
+            // It's loaded already.
+            if (e.problem != DownloadClientProblem.REFUSED) throw e
+        }
     }
 
     override suspend fun stopProcessing(id: String) = ask<Unit> { findJobs(null, setOf(id)).firstOrNull()?.let { stopProcessing(it) } }
 
-    /** SABnzbd ignores that a job is deleted as long as it works on it. */
+    /**
+     * SABnzbd ignores that a job is deleted as long as it works on it. One that still waits for that can't be stopped, only
+     * deleted.
+     */
     private suspend fun stopProcessing(job: Job) {
-        if (!job.isProcessed) return
+        if (!job.isProcessed || job.isWaiting) return
         val id = job.download.id
-        try {
-            api.get("cancel_pp", "value" to id)
-        } catch (e: DownloadClientException) {
-            // It has finished meanwhile.
-            if (e.problem != DownloadClientProblem.REFUSED) throw e
-        }
+        var isStopping = false
         repeat(LOOKUPS) {
+            // It refuses this when it has finished meanwhile, but also while another job is in front of it.
+            if (!isStopping) isStopping = cancelProcessing(id)
             if (findJobs(null, setOf(id)).none { it.isProcessed }) return
             delay(lookupWait)
         }
         throw DownloadClientException(DownloadClientProblem.REFUSED, "SABnzbd still works on the download")
     }
+
+    private suspend fun cancelProcessing(id: String): Boolean =
+        try {
+            api.get("cancel_pp", "value" to id)
+            true
+        } catch (e: DownloadClientException) {
+            if (e.problem != DownloadClientProblem.REFUSED) throw e
+            false
+        }
 
     /**
      * SABnzbd only deletes the files of jobs that it hasn't started to unpack, see
@@ -267,20 +380,38 @@ class SabnzbdDownloadClient internal constructor(
         id: String,
         withFiles: Boolean,
     ) = ask<Unit> {
-        val job = findJobs(null, setOf(id)).firstOrNull() ?: return@ask
         val files = "del_files" to if (withFiles) "1" else "0"
-        if (job.isQueued) {
-            api.get("queue", "name" to "delete", "value" to id, files).requireSuccess()
-        } else {
-            stopProcessing(job)
-            // Without the archive it would only move there.
-            api.get("history", "name" to "delete", "value" to id, "archive" to "0", files).requireSuccess()
-            // It also says so when it did nothing.
-            if (findJobs(null, setOf(id)).isNotEmpty()) {
-                throw DownloadClientException(DownloadClientProblem.REFUSED, "SABnzbd didn't remove the download")
+        var wasQueued = false
+        // A job can get from the queue into the history, or start to be unpacked, between two requests.
+        repeat(REMOVALS) {
+            val job = findJobs(null, setOf(id)).firstOrNull()
+            if (job == null) return@ask
+            if (job.isQueued) {
+                wasQueued = true
+                if (job.download.sizeBytes == 0L) {
+                    // It still adds a job whose NZB it's just loading, so it must not start then, and is looked for again.
+                    tagsById[id] = job.download.tags
+                        .firstOrNull()
+                        .orEmpty()
+                    api.get("queue", "name" to "priority", "value" to id, "value2" to PRIORITY_PAUSED)
+                } else {
+                    tagsById.remove(id)
+                }
+                api.get("queue", "name" to "delete", "value" to id, files)
+            } else {
+                stopProcessing(job)
+                if (withFiles && wasQueued && findJobs(null, setOf(id)).any { it.download.folder != null }) {
+                    // Only the server can delete that folder, which it finds as long as the job is there.
+                    throw DownloadClientException(DownloadClientProblem.REFUSED, "SABnzbd has finished the download meanwhile")
+                }
+                // Without the archive it would only move there.
+                api.get("history", "name" to "delete", "value" to id, "archive" to "0", files)
             }
+            // The answer of the history is the same when nothing was deleted, so the next lookup tells.
         }
-        tagsById.remove(id)
+        if (findJobs(null, setOf(id)).isNotEmpty()) {
+            throw DownloadClientException(DownloadClientProblem.REFUSED, "SABnzbd didn't remove the download")
+        }
     }
 
     override fun close() = api.close()
@@ -291,45 +422,112 @@ class SabnzbdDownloadClient internal constructor(
 
     private suspend fun findQueue(vararg filter: Pair<String, String>): List<Job> {
         var bytesPerSecond = 0L
+        var isPaused = false
         val slots = findAll { start ->
             val queue = api
                 .get("queue", "start" to "$start", "limit" to "$PAGE_SIZE", *filter)
                 .child("queue") ?: throw unexpectedAnswer()
             bytesPerSecond = ((queue.number("kbpersec") ?: 0.0) * KIB).roundToLong()
+            isPaused = queue.isPausedCompletely()
             queue.children("slots")
         }
-        val jobs = slots.mapNotNull(::readQueued)
-        // It only tells the speed of all together, and loads one after the other.
+        val texts = if (slots.any { it.isPaused() && it.texts("labels").isNotEmpty() }) findTexts() else SabnzbdTexts.ENGLISH
+        val jobs = slots.mapNotNull { readQueued(it, texts) }
+        // It only tells the speed of all together, and mostly loads one after the other.
         jobs.map { it.download }.find { it.state == ClientDownloadState.DOWNLOADING }?.bytesPerSecond = bytesPerSecond
+        val waiting = if (isPaused) jobs.map { it.download }.filter { it.state in ACTIVE_STATES } else emptyList()
+        if (waiting.isNotEmpty()) {
+            val reason = findPauseReason()
+            waiting.forEach { it.waitsFor = reason }
+        }
         return jobs
     }
 
+    /** It pauses itself when its disk is full, and doesn't go on by itself. */
+    private suspend fun findPauseReason(): ClientDownloadWaiting {
+        val texts = findTexts()
+        return if (findMessages().any(texts::isAboutFullDisk)) ClientDownloadWaiting.DISK_FULL else ClientDownloadWaiting.CLIENT_PAUSED
+    }
+
+    /** What SABnzbd complains about, the newest first. */
+    private suspend fun findMessages(): List<String> =
+        api
+            .get("warnings")
+            .children("warnings")
+            .filter { it.text("type") in setOf("WARNING", "ERROR") }
+            .sortedByDescending { it.number("time") ?: 0.0 }
+            .take(MAX_WARNINGS)
+            .mapNotNull { clean(it.text("text").orEmpty()) }
+
     private suspend fun findHistory(vararg filter: Pair<String, String>): List<Job> =
-        findAll { start -> findHistorySlots(start, PAGE_SIZE, *filter) }.mapNotNull(::readFinished)
+        readHistory(findAll { start -> findHistorySlots(start, PAGE_SIZE, *filter) })
 
     private suspend fun findHistoryPage(
         start: Int,
         limit: Int,
-    ): List<Job> = findHistorySlots(start, limit).mapNotNull(::readFinished)
+    ): List<Job> = readHistory(findHistorySlots(start, limit))
+
+    private suspend fun readHistory(slots: List<HistorySlot>): List<Job> {
+        val texts = if (slots.any { it.job.text("status") == "Failed" }) findTexts() else SabnzbdTexts.ENGLISH
+        // Only a folder above the last one can be that of other downloads as well, which is rarely asked for.
+        val isUnclear = slots.any { slot ->
+            val name = slot.job.text("name").orEmpty()
+            !NAME_WITH_TAG.matches(name) && slot.job.text("storage")?.let { isParentNamed(it, name) } == true
+        }
+        val sharedFolders = if (isUnclear) findSharedFolders() else emptyList()
+        return slots.mapNotNull { readFinished(it.job, it.isProcessed, texts, sharedFolders) }
+    }
+
+    /** Those that all downloads or the ones of a category are in. Null when it doesn't tell them. */
+    private suspend fun findSharedFolders(): List<String>? {
+        val completeFolder = findCompleteFolder().takeIf(::isAbsoluteClientPath) ?: return null
+        return findCategories().mapNotNull { it.findFolder(completeFolder) } + completeFolder
+    }
+
+    private suspend fun findCompleteFolder(): String =
+        api
+            .get("fullstatus", "skip_dashboard" to "1")
+            .child("status")
+            ?.text("completedir")
+            .orEmpty()
 
     private suspend fun findHistorySlots(
         start: Int,
         limit: Int,
         vararg filter: Pair<String, String>,
-    ): List<JsonObject> =
-        api
+    ): List<HistorySlot> {
+        val history = api
             .get("history", "start" to "$start", "limit" to "$limit", *filter)
-            .child("history")
-            ?.children("slots")
-            ?: throw unexpectedAnswer()
+            .child("history") ?: throw unexpectedAnswer()
+        // Those that it still works on come first.
+        val processed = (history.number("ppslots") ?: 0.0).toInt() - start
+        return history.children("slots").mapIndexed { index, slot -> HistorySlot(slot, slot.isProcessed(index < processed)) }
+    }
 
-    private suspend fun findAll(findPage: suspend (start: Int) -> List<JsonObject>): List<JsonObject> =
+    private suspend fun <T> findAll(findPage: suspend (start: Int) -> List<T>): List<T> =
         buildList {
             do {
                 val page = findPage(size)
                 addAll(page)
             } while (page.size == PAGE_SIZE)
         }
+
+    /** SABnzbd translates its labels and failures into the language that is set there. */
+    private suspend fun findTexts(): SabnzbdTexts {
+        texts?.let { return it }
+        val language = api
+            .get("get_config", "section" to "misc", "keyword" to "language")
+            .child("config")
+            ?.child("misc")
+            ?.text("language")
+        val found = if (language.isNullOrBlank() || language == "en") {
+            SabnzbdTexts.ENGLISH
+        } else {
+            SabnzbdTexts(SABNZBD_TEXTS.associateWith { api.get("translate", "value" to it).text("value") ?: it })
+        }
+        texts = found
+        return found
+    }
 
     private fun merge(
         queue: List<Job>,
@@ -339,29 +537,35 @@ class SabnzbdDownloadClient internal constructor(
         return queue.filter { it.download.id !in finished } + finished.values
     }
 
-    private fun readQueued(slot: JsonObject): Job? {
+    private fun readQueued(
+        slot: JsonObject,
+        texts: SabnzbdTexts,
+    ): Job? {
         val id = slot.text("nzo_id") ?: return null
         val category = slot.text("cat")
-        val labels = slot.texts("labels").map(String::uppercase)
+        val labels = slot.texts("labels")
         val size = slot.bytesOf("mb")
         val left = slot.bytesOf("mbleft")
         val isOwn = category.equals(config.category, ignoreCase = true)
-        val isEncrypted = "ENCRYPTED" in labels
+        // It waits for a password that nobody has, or for a person to allow a program.
+        val stopReason = if (isOwn && slot.isPaused()) texts.findStopReason(labels) else null
         val state = when (slot.text("status")) {
             "Grabbing" -> ClientDownloadState.LOADING_METADATA
 
             "Queued", "Propagating" -> ClientDownloadState.QUEUED
 
-            "Downloading", "Fetching" -> ClientDownloadState.DOWNLOADING
+            // All jobs that aren't paused have this state, also those that wait for the one in front of them.
+            "Downloading" -> if (left >= size) ClientDownloadState.QUEUED else ClientDownloadState.DOWNLOADING
+
+            "Fetching" -> ClientDownloadState.DOWNLOADING
 
             "Checking" -> ClientDownloadState.CHECKING
 
             "Paused" -> when {
-                // It waits for a password that nobody has.
-                isEncrypted && isOwn -> ClientDownloadState.FAILED
+                stopReason != null -> ClientDownloadState.FAILED
 
-                // Also one that a person paused at once, which can't be told apart.
-                isOwn && left >= size -> ClientDownloadState.WAITING_FOR_START
+                // Also one that a person paused at once, which can't be told apart. Without a size, its NZB isn't loaded.
+                isOwn && size > 0 && left >= size -> ClientDownloadState.WAITING_FOR_START
 
                 else -> ClientDownloadState.PAUSED
             }
@@ -375,20 +579,34 @@ class SabnzbdDownloadClient internal constructor(
             leftBytes = left
             if (state == ClientDownloadState.DOWNLOADING) secondsLeft = readDuration(slot.text("timeleft"))?.takeIf { it > 0 }
             addedAt = slot.readTime("time_added")
-            if (state == ClientDownloadState.FAILED) failure = ClientDownloadFailure.NEEDS_PASSWORD
+            failure = stopReason
             message = labels.joinToString().let(::clean)
         }
-        return Job(download, isQueued = true)
+        // One that was paused before its NZB is loaded isn't in the queue either while SABnzbd reads that.
+        if (size > 0) tagsById.remove(id)
+        return Job(download, slot.text("filename").orEmpty(), isQueued = true)
     }
 
-    private fun readFinished(slot: JsonObject): Job? {
+    private fun readFinished(
+        slot: JsonObject,
+        isProcessed: Boolean,
+        texts: SabnzbdTexts,
+        sharedFolders: List<String>?,
+    ): Job? {
         val id = slot.text("nzo_id") ?: return null
-        val state = when (slot.text("status")) {
+        val status = slot.text("status")
+        val state = when (status) {
             "Queued", "QuickCheck", "Verifying", "Repairing", "Fetching" -> ClientDownloadState.VERIFYING
+
             "Extracting" -> ClientDownloadState.EXTRACTING
+
             "Moving", "Running" -> ClientDownloadState.MOVING
-            "Completed" -> ClientDownloadState.FINISHED
-            "Failed" -> ClientDownloadState.FAILED
+
+            // These come a moment too early, before it has cleaned up and knows the folder.
+            "Completed" -> if (isProcessed) ClientDownloadState.MOVING else ClientDownloadState.FINISHED
+
+            "Failed" -> if (isProcessed) ClientDownloadState.MOVING else ClientDownloadState.FAILED
+
             else -> ClientDownloadState.UNKNOWN
         }
         val text = slot.text("fail_message").orEmpty()
@@ -397,17 +615,30 @@ class SabnzbdDownloadClient internal constructor(
             isOwn = category.equals(config.category, ignoreCase = true)
             sizeBytes = slot.number("bytes")?.roundToLong() ?: 0
             addedAt = slot.readTime("time_added")
-            if (state == ClientDownloadState.FAILED) failure = findSabnzbdFailure(text)
+            if (state == ClientDownloadState.FAILED) failure = texts.findFailure(text, slot.findStageLog())
             message = clean(text) ?: clean(slot.text("action_line").orEmpty())
             if (state.isComplete || state == ClientDownloadState.FAILED) {
                 val storage = slot.text("storage")?.ifBlank { null }
                 // Sorting and some settings of the category put several jobs into one folder.
-                val ownFolder = storage?.let { path -> tags.firstNotNullOfOrNull { findOwnFolder(path, it) } }
+                val ownFolder = storage?.let { path ->
+                    if (tags.isEmpty()) {
+                        // The folder of the category has other downloads as well.
+                        findFolderByName(path, slot.text("name"), category, sharedFolders)
+                    } else {
+                        tags.firstNotNullOfOrNull { findOwnFolder(path, it) }
+                    }
+                }
                 folder = ownFolder ?: storage
                 isFolderExclusive = ownFolder != null
             }
         }
-        return Job(download, isProcessed = state != ClientDownloadState.FINISHED && state != ClientDownloadState.FAILED)
+        tagsById.remove(id)
+        return Job(
+            download,
+            slot.text("name").orEmpty(),
+            isProcessed = state != ClientDownloadState.FINISHED && state != ClientDownloadState.FAILED,
+            isWaiting = status == "Queued",
+        )
     }
 
     private fun createDownload(
@@ -418,11 +649,9 @@ class SabnzbdDownloadClient internal constructor(
         val match = NAME_WITH_TAG.matchEntire(fullName.orEmpty())
         val name = match?.groupValues?.get(1) ?: fullName.orEmpty()
         val tag = match?.groupValues?.get(2)
-        if (tag != null) tagsById.remove(id)
-        // While it loads an NZB, the name has its address.
-        return ClientDownload(id, cleanClientText(name, config.secret), state).apply {
-            tags = setOfNotNull(tag ?: tagsById[id])
-        }
+        val knownTag = tag ?: tagsById[id]?.ifEmpty { null }
+        // The name can have the address of the NZB.
+        return ClientDownload(id, cleanClientText(name, config.secret), state).apply { tags = setOfNotNull(knownTag) }
     }
 
     private suspend fun findSettings(section: String): JsonObject =
@@ -430,7 +659,8 @@ class SabnzbdDownloadClient internal constructor(
 
     private suspend fun findCategories(): List<JsonObject> = findSettings("categories").children("categories")
 
-    private suspend fun findCategory(): JsonObject? = findCategories().find { it.text("name").equals(config.category, ignoreCase = true) }
+    /** Jobs never get one that is written with capitals in its settings file. */
+    private suspend fun findCategory(): JsonObject? = findCategories().find { it.text("name") == categoryName }
 
     /** With its own folder. Null when it's missing and can't be added, because its settings are locked. */
     private suspend fun addCategory(): JsonObject? {
@@ -439,7 +669,7 @@ class SabnzbdDownloadClient internal constructor(
                 api.get(
                     "set_config",
                     "section" to "categories",
-                    "name" to config.category,
+                    "name" to categoryName,
                     "dir" to (config.folder ?: config.category),
                 )
             } catch (e: DownloadClientException) {
@@ -448,12 +678,8 @@ class SabnzbdDownloadClient internal constructor(
             }
             findCategory()
         }
-        rememberCategory(category)
+        hasCategory = category != null
         return category
-    }
-
-    private fun rememberCategory(category: JsonObject?) {
-        categoryName = category?.text("name")
     }
 
     private suspend fun findWarnings(
@@ -474,13 +700,10 @@ class SabnzbdDownloadClient internal constructor(
             if (listOf("no_dupes", "no_smart_dupes", "no_series_dupes").any { (settings.number(it) ?: 0.0) in 1.0..3.0 }) {
                 add("SABnzbd stops duplicates, so downloading something again may not work.")
             }
-            api
-                .get("warnings")
-                .children("warnings")
-                .filter { it.text("type") in setOf("WARNING", "ERROR") }
-                .sortedByDescending { it.number("time") ?: 0.0 }
-                .take(MAX_WARNINGS)
-                .mapNotNullTo(this) { clean(it.text("text").orEmpty()) }
+            if ((settings.number("max_foldername_length") ?: Double.MAX_VALUE) < MIN_NAME_LIMIT) {
+                add("SABnzbd shortens the names of folders, so downloads can't be found. Set max_foldername_length to 246 in SABnzbd.")
+            }
+            addAll(findMessages())
         }
 
     private suspend fun isSorted(settings: JsonObject): Boolean {
@@ -531,10 +754,28 @@ class SabnzbdDownloadClient internal constructor(
 
 private class Job(
     val download: ClientDownload,
+    /** With the tag. */
+    val fullName: String,
     val isQueued: Boolean = false,
-    /** Whether it's in the history, but still being repaired or unpacked. */
+    /** Whether it's in the history, but still being repaired or unpacked, or waits for that. */
     val isProcessed: Boolean = false,
+    val isWaiting: Boolean = false,
 )
+
+private class HistorySlot(
+    val job: JsonObject,
+    val isProcessed: Boolean,
+)
+
+private fun JsonObject.isPaused(): Boolean = text("status") == "Paused"
+
+/** Whether the queue is. It also is for a while when it's set to pause while it unpacks something, which ends by itself. */
+private fun JsonObject.isPausedCompletely(): Boolean = flag("paused") == true || flag("paused_all") == true
+
+/** Only finished jobs have a folder, except for those whose NZB couldn't be loaded. */
+private fun JsonObject.isProcessed(isInFront: Boolean): Boolean = text("storage").isNullOrEmpty() && (isInFront || flag("loaded") == true)
+
+private fun JsonObject.findStageLog(): List<String> = children("stage_log").flatMap { it.texts("actions") }
 
 /**
  * The folder of the job with this [tag]. When there is only a single file or folder in it, SABnzbd tells the path of that one,
@@ -544,53 +785,77 @@ private fun findOwnFolder(
     path: String,
     tag: String,
 ): String? {
-    val separators = if (path.startsWith("/")) charArrayOf('/') else charArrayOf('/', '\\')
+    return path.findParts().firstOrNull { isFolderOf(tag, path.substring(it)) }?.let { path.take(it.last + 1) }
+}
+
+/**
+ * The folder of a job that a person has added, which only has the name of the job. Null when neither the end of the path nor the
+ * folder above it is named like that, as the folder has other downloads as well then.
+ *
+ * @param sharedFolders null when they aren't known.
+ */
+private fun findFolderByName(
+    path: String,
+    name: String?,
+    category: String?,
+    sharedFolders: List<String>?,
+): String? {
+    val wanted = name?.toComparable()?.ifEmpty { null } ?: return null
+    if (wanted == category?.toComparable()) return null
+    val parts = path.findParts()
+    // A single file or folder in it can have the same name.
+    if (isParentNamed(path, name) && sharedFolders != null) {
+        val parent = path.take(parts[parts.size - 2].last + 1)
+        if (sharedFolders.none { it.isInFolder(parent) }) return parent
+    }
+    val last = parts.lastOrNull()?.takeIf { path.substring(it).isNamed(wanted) } ?: return null
+    return path.take(last.last + 1)
+}
+
+/** Whether the folder above the end of the path has the name of the job. */
+private fun isParentNamed(
+    path: String,
+    name: String?,
+): Boolean {
+    val wanted = name?.toComparable()?.ifEmpty { null } ?: return false
+    val parts = path.findParts()
+    return parts.size >= 2 && path.substring(parts[parts.size - 2]).isNamed(wanted)
+}
+
+private fun String.isNamed(wanted: String): Boolean = toComparable() == wanted || replace(FOLDER_NUMBER, "").toComparable() == wanted
+
+private fun String.isInFolder(folder: String): Boolean {
+    val parts = findParts().map(::substring)
+    val others = folder.findParts().map(folder::substring)
+    return parts.size >= others.size && others.indices.all { parts[it].equals(others[it], ignoreCase = true) }
+}
+
+private fun String.findParts(): List<IntRange> {
+    val separators = if (startsWith("/")) charArrayOf('/') else charArrayOf('/', '\\')
+    val path = trimEnd(*separators)
+    val parts = mutableListOf<IntRange>()
     var start = 0
     while (start < path.length) {
         val end = path.indexOfAny(separators, start).takeIf { it >= 0 } ?: path.length
-        if (isFolderOf(tag, path.substring(start, end))) return path.take(end)
+        if (end > start) parts += start until end
         start = end + 1
     }
-    return null
+    return parts
 }
 
+/** SABnzbd can be set to change spaces, dots and special characters in folders. */
+private fun String.toComparable(): String = filter(Char::isLetterOrDigit).lowercase()
+
 /** The folder of a job, with a number when there was one already. A file with the tag has an ending instead. */
-private fun isFolderOf(
+internal fun isFolderOf(
     tag: String,
     name: String,
 ): Boolean = name.substringAfterLast("[$tag]", "-").let { it.isEmpty() || (it[0] == '.' && it.drop(1).all(Char::isDigit)) }
 
-/** What SABnzbd says about a failure, which is only known in English. */
-internal fun findSabnzbdFailure(message: String): ClientDownloadFailure {
-    val text = message.lowercase()
+private val TAG_IN_NAME = Regex("""[ ._]*\[${TAG.pattern}]""")
 
-    fun has(vararg parts: String) = parts.any { it in text }
-    return when {
-        has("password", "encrypt") -> ClientDownloadFailure.NEEDS_PASSWORD
-
-        has("disk is full", "disk full", "not enough space", "no space") -> ClientDownloadFailure.DISK_FULL
-
-        has("permission", "access denied", "cannot create") -> ClientDownloadFailure.NO_ACCESS
-
-        has("unwanted extension") -> ClientDownloadFailure.DANGEROUS_FILE
-
-        has("post-processing was aborted") -> ClientDownloadFailure.ABORTED
-
-        // The first is the end of a link, which is the same in all languages.
-        has(
-            "not-complete",
-            "cannot be completed",
-            "repair",
-            "might fail",
-            "not on your server",
-            "articles",
-        ) -> ClientDownloadFailure.INCOMPLETE
-
-        has("unpack", "unusable rar", "crc error") -> ClientDownloadFailure.UNPACKING_FAILED
-
-        else -> ClientDownloadFailure.OTHER
-    }
-}
+/** For people, as only the name of a job in SABnzbd needs a tag. Files and folders can be named after it. */
+internal fun String.withoutTags(): String = replace(TAG_IN_NAME, "")
 
 /** The name of a job without what SABnzbd would read as something else. */
 private fun cleanName(name: String): String =
@@ -598,9 +863,26 @@ private fun cleanName(name: String): String =
         .replace(NOT_IN_NAMES, " ")
         .replace(PASSWORD_IN_NAME, "password ")
         .trim()
-        .take(MAX_NAME_LENGTH)
+        .takeBytes(MAX_NAME_BYTES)
         .trimEnd()
         .ifEmpty { "Download" }
+
+private fun String.takeBytes(limit: Int): String {
+    var bytes = 0
+    var end = 0
+    while (end < length) {
+        val character = codePointAt(end)
+        bytes += when {
+            character < 0x80 -> 1
+            character < 0x800 -> 2
+            character < 0x10000 -> 3
+            else -> 4
+        }
+        if (bytes > limit) break
+        end += Character.charCount(character)
+    }
+    return take(end)
+}
 
 private fun isSameFolder(
     folder: String,
@@ -608,7 +890,16 @@ private fun isSameFolder(
 ): Boolean = folder.replace('\\', '/').trimEnd('/').equals(other.replace('\\', '/').trimEnd('/'), ignoreCase = '\\' in other)
 
 private fun JsonObject.removesHistory(): Boolean =
-    text("history_retention_option") in setOf("all-archive", "all-delete") || text("history_retention") == "-1"
+    when (text("history_retention_option")) {
+        // Those in its archive are still found.
+        "all-delete" -> true
+
+        "number-delete" -> (number("history_retention_number") ?: 0.0) < MIN_KEPT_JOBS
+
+        else -> text("history_retention") == "-1"
+    }
+
+private fun JsonObject.readFreeBytes(): Long? = number("diskspace2")?.let { (it * GIB).roundToLong() }
 
 private fun JsonObject.bytesOf(name: String): Long = ((number(name) ?: 0.0) * MIB).roundToLong().coerceAtLeast(0)
 
@@ -624,7 +915,7 @@ private fun notSupported(message: String) = DownloadClientException(DownloadClie
 
 private fun unexpectedAnswer() = DownloadClientException(DownloadClientProblem.UNEXPECTED_ANSWER, "SABnzbd sent an unexpected answer")
 
-/** Changes of jobs that it doesn't have aren't always an error, and some versions only send the flag. */
+/** Changes of jobs that it doesn't have aren't always an error. */
 private fun JsonObject.requireSuccess() {
     if (flag("status") == false) throw DownloadClientException(DownloadClientProblem.REFUSED, "SABnzbd refused the request")
 }

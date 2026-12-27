@@ -63,6 +63,12 @@ class TorrentHashesTest :
             findTorrentFileHashes("d4:info${both}e".encodeToByteArray()) shouldBe setOf(hash("SHA-1", both), hash("SHA-256", both))
         }
 
+        test("the name in a torrent file") {
+            findTorrentFileName("d4:infod4:name5:Movie6:pieces3:abcee".encodeToByteArray()) shouldBe "Movie"
+            findTorrentFileName("d4:infod6:pieces3:abcee".encodeToByteArray()).shouldBeNull()
+            findTorrentFileName("<html></html>".encodeToByteArray()).shouldBeNull()
+        }
+
         test("broken torrent files") {
             val texts = listOf(
                 "",

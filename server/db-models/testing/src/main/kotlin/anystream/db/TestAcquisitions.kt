@@ -1,0 +1,123 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.db
+
+import anystream.models.AcquisitionFileKind
+import anystream.models.AcquisitionFileRow
+import anystream.models.AcquisitionId
+import anystream.models.AcquisitionRow
+import anystream.models.AcquisitionStart
+import anystream.models.AcquisitionState
+import anystream.models.DownloadProtocol
+import anystream.models.ImportStep
+import anystream.models.LibraryId
+import anystream.models.MetadataId
+import anystream.models.QualityProfileId
+import anystream.models.RecycledFileId
+import anystream.models.RecycledFileRow
+import anystream.models.WantedTitleRow
+import anystream.models.WantedVersionId
+import anystream.models.WantedVersionRow
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Instant
+
+val ACQUISITION_TIME = Instant.parse("2026-12-27T10:00:00Z")
+
+/** One of the included profiles. */
+val TEST_PROFILE = QualityProfileId("000000000000000000000001")
+
+/** Change the rest with `copy`. */
+fun createAcquisition(
+    id: String,
+    metadataId: MetadataId? = null,
+    libraryId: LibraryId? = null,
+    state: AcquisitionState = AcquisitionState.SENDING,
+    infoHash: String? = null,
+): AcquisitionRow =
+    AcquisitionRow(
+        id = AcquisitionId(id),
+        protocol = DownloadProtocol.TORRENT,
+        infoHash = infoHash,
+        isBorrowed = false,
+        libraryId = libraryId,
+        metadataId = metadataId,
+        title = metadataId?.value,
+        state = state,
+        isSuperseded = false,
+        sendCount = 0,
+        startedBy = if (metadataId == null) AcquisitionStart.UNLINKED else AcquisitionStart.USER,
+        keepsOthers = false,
+        releaseTitle = "$id.2024.1080p.WEB-DL.x264-GROUP",
+        idleSeconds = 0,
+        needsBothGoals = false,
+        isStopped = false,
+        createdAt = ACQUISITION_TIME,
+    )
+
+fun createAcquisitionFile(
+    acquisitionId: AcquisitionId,
+    index: Int = 0,
+    metadataIds: List<MetadataId> = emptyList(),
+    step: ImportStep = ImportStep.PLANNED,
+    targetPath: String? = null,
+): AcquisitionFileRow =
+    AcquisitionFileRow(
+        acquisitionId = acquisitionId,
+        fileIndex = index,
+        kind = AcquisitionFileKind.VIDEO,
+        sourcePath = "release/$index.mkv",
+        sizeBytes = 1_000,
+        metadataIds = metadataIds,
+        isAssigned = false,
+        targetPath = targetPath,
+        step = step,
+    )
+
+fun createWantedTitle(metadataId: MetadataId): WantedTitleRow =
+    WantedTitleRow(metadataId = metadataId, isMonitored = true, addedAt = ACQUISITION_TIME)
+
+/** @param index later ones are newer. */
+fun createWantedVersion(
+    metadataId: MetadataId,
+    libraryId: LibraryId,
+    index: Int = 1,
+): WantedVersionRow =
+    WantedVersionRow(
+        id = WantedVersionId("$metadataId-version$index"),
+        metadataId = metadataId,
+        libraryId = libraryId,
+        qualityProfileId = TEST_PROFILE,
+        createdAt = ACQUISITION_TIME + index.minutes,
+    )
+
+fun createRecycledFile(
+    id: String,
+    libraryId: LibraryId,
+    metadataId: MetadataId,
+): RecycledFileRow =
+    RecycledFileRow(
+        id = RecycledFileId(id),
+        libraryId = libraryId,
+        path = "/media/.anystream-bin/$id.mkv",
+        originalPath = "/media/$id.mkv",
+        rootMetadataId = metadataId,
+        metadataIds = listOf(metadataId),
+        title = metadataId.value,
+        sizeBytes = 1_000,
+        plannedAt = ACQUISITION_TIME,
+    )

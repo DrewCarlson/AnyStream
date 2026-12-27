@@ -23,6 +23,7 @@ import anystream.models.api.Notification
 import anystream.models.api.NotificationBatch
 import io.ktor.client.plugins.websocket.WebSocketException
 import io.ktor.client.plugins.websocket.wss
+import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
 import io.ktor.websocket.CloseReason
@@ -111,7 +112,11 @@ class NotificationsClient(
         while (currentCoroutineContext().isActive) {
             val started = TimeSource.Monotonic.markNow()
             try {
-                core.http.wss(path = "/api/ws/notifications", request = { parameter("activity", 1) }) {
+                val request: HttpRequestBuilder.() -> Unit = {
+                    parameter("activity", 1)
+                    parameter("acquisitions", 1)
+                }
+                core.http.wss(path = "/api/ws/notifications", request = request) {
                     send(Frame.Text(token))
 
                     try {

@@ -65,6 +65,8 @@ class MovieResponse(
     val personalRating: PersonalRating? = null,
     /** What it belongs to, without smart ones. Null for older servers. */
     val collections: List<MediaCollection>? = null,
+    /** What is downloaded for it at the moment, null when there is nothing and for older servers. */
+    val acquisition: TitleAcquisition? = null,
 ) : MediaLookupResponse {
     override val title: String = movie.title
 }

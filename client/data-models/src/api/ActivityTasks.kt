@@ -81,7 +81,7 @@ data class ActivityTask(
 }
 
 /** In the order in which they are shown. */
-enum class ActivityKind { SCAN, METADATA, PREVIEWS, MARKERS, LOUDNESS, OPTIMIZE, SERVER_TASK }
+enum class ActivityKind { SCAN, DOWNLOAD, IMPORT, METADATA, PREVIEWS, MARKERS, LOUDNESS, OPTIMIZE, SERVER_TASK }
 
 enum class ActivityState {
     RUNNING,
@@ -100,6 +100,15 @@ enum class ActivityWaitingReason {
     SCHEDULE,
     DISK_FULL,
     PAUSED,
+
+    /** The download client doesn't answer. */
+    DOWNLOAD_CLIENT,
+
+    /** Somebody plays the file that is replaced. */
+    FILE_IN_USE,
+
+    /** The disk of a library is missing. */
+    LIBRARY,
 }
 
 @Serializable

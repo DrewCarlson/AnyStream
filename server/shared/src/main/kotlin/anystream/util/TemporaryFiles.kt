@@ -17,13 +17,14 @@
  */
 package anystream.util
 
-import java.nio.file.Path
-
 private const val START = ".anystream-"
 private const val END = ".tmp"
+
+/** The folder for replaced files in each library folder. */
+const val RECYCLE_BIN = ".anystream-bin"
 
 /** For a file that the server only needs for a moment, next to the files of a library. */
 fun createTemporaryName(): String = START + ObjectId.next() + END
 
-/** Whether it's one of these files, which nobody has to look at. */
-fun Path.isTemporaryFile(): Boolean = fileName?.toString().orEmpty().let { it.startsWith(START) && it.endsWith(END) }
+/** Whether a file or folder is never part of a library, like unfinished files, the recycle bin, and everything in it. */
+fun isHiddenFromLibrary(name: String): Boolean = name.startsWith(START, ignoreCase = true) || name.endsWith(END, ignoreCase = true)

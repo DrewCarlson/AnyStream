@@ -269,6 +269,90 @@ a.as-setting-row {
   > div { height: 100%; background: var(--as-color-accent); transition: width .3s ease; }
 }
 
+// The poster and the actions stay next to the first lines, however long the name of the release is.
+.as-setting-row.as-download.is-title { align-items: flex-start; }
+
+.as-download-poster {
+  display: block;
+  flex: none;
+  width: 44px;
+  aspect-ratio: 2 / 3;
+  border-radius: 4px;
+  overflow: hidden;
+  background: var(--as-surface);
+  .as-poster-image { display: block; width: 100%; height: 100%; object-fit: cover; }
+  .as-poster-fallback { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; padding: 0; }
+  .as-poster-fallback .bi { font-size: 18px; }
+  .as-poster-fallback span { display: none; }
+}
+
+.as-download-title { color: inherit; text-decoration: none; &:hover { text-decoration: underline; } }
+.as-download-link, .as-media-page .as-download-link { text-decoration: underline; }
+
+// Names of releases have no spaces, so they break anywhere.
+.as-download-release {
+  margin: 2px 0 0;
+  color: var(--as-color-text-secondary);
+  font-size: var(--as-text-smallest);
+  overflow-wrap: anywhere;
+  &.is-main { color: var(--as-color-text); font-size: var(--as-text-detail); }
+}
+
+// Next to the text, or below it when there is no space for both.
+.as-download-action { flex-shrink: 0; }
+@media (max-width: 767px) {
+  .as-setting-row.as-download.is-title:has(> .as-download-action) {
+    flex-wrap: wrap;
+    > .as-setting-text { flex-basis: 0; }
+    > .as-download-action { order: 1; flex-basis: 100%; padding-left: calc(44px + var(--as-space-16)); }
+  }
+}
+@media (max-width: 575px) {
+  .as-setting-row.as-download.is-title:has(> .as-download-action) > .as-download-action { padding-left: calc(44px + var(--as-space-8)); }
+  .as-btn-secondary.is-short > span { display: none; }
+}
+
+.as-download-settings-link { display: flex; margin-bottom: var(--as-space-16); }
+.as-empty-state + .as-download-settings-link { justify-content: center; }
+
+.as-pattern-field.form-control { field-sizing: content; resize: none; overflow-wrap: anywhere; }
+
+.as-placeholder {
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  &:hover code { text-decoration: underline; }
+}
+
+// Examples must not look like something that was entered.
+.as-download-client-form, .as-dialog {
+  .form-control::placeholder { color: var(--as-color-text-secondary); opacity: .6; }
+}
+
+.as-assigned-file { padding: var(--as-space-12) 0; + .as-assigned-file { border-top: 1px solid var(--as-border); } }
+
+.as-episode-select {
+  display: flex;
+  gap: var(--as-space-8);
+  margin-top: var(--as-space-8);
+  > .as-dialog-field.as-dialog-field { flex: 1 1 0; min-width: 0; margin-top: 0; }
+}
+
+.as-file-name-examples { display: grid; gap: var(--as-space-4); margin: var(--as-space-16) 0; }
+.as-file-name-example { color: var(--as-color-text); font-size: var(--as-text-detail); overflow-wrap: anywhere; }
+
+.as-placeholders li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: var(--as-space-12);
+  padding: var(--as-space-4) 0;
+  color: var(--as-color-text-secondary);
+  font-size: var(--as-text-detail);
+  overflow-wrap: anywhere;
+  code { color: var(--as-color-text); }
+}
+
 .as-download-steps {
   display: grid;
   gap: var(--as-space-8);

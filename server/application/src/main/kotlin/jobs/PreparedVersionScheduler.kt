@@ -90,6 +90,7 @@ class PreparedVersionScheduler(
 ) {
     private class Current(
         val id: Int,
+        val mediaLinkId: MediaLinkId,
         val fileName: String,
         val job: Job,
     ) {
@@ -120,6 +121,9 @@ class PreparedVersionScheduler(
 
     @Volatile
     private var obstacle: Obstacle? = null
+
+    /** The file that is read at the moment, null while it waits. */
+    val convertedFile: MediaLinkId? get() = current?.takeIf { obstacle == null }?.mediaLinkId
 
     private val meter = WorkMeter()
     private val meterLock = Mutex()
@@ -227,7 +231,7 @@ class PreparedVersionScheduler(
                 // It can have been deleted before it could be cancelled.
                 if (dao.isQueued(version.id)) prepare(version)
             }
-            val started = Current(version.id, fileNameOf(version.filePath), job)
+            val started = Current(version.id, version.mediaLinkId, fileNameOf(version.filePath), job)
             current = started
             try {
                 job.join()

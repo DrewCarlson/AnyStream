@@ -37,6 +37,7 @@ import anystream.models.api.DownloadInfoRequest
 import anystream.models.api.DownloadTracksRequest
 import anystream.models.api.KEPT_EPISODES
 import anystream.models.api.MAX_DOWNLOAD_ITEMS
+import anystream.service.acquisition.SentFiles
 import anystream.service.stream.DownloadProvider
 import anystream.service.stream.DownloadableFile
 import anystream.service.stream.OriginalFile
@@ -105,6 +106,7 @@ class DownloadRoutes(
     private val accessDao: UserAccessDao,
     private val sessionStorage: SqlSessionStorage,
     private val previewStore: PreviewStore,
+    private val sentFiles: SentFiles,
 ) : RoutingController {
     override fun init(parent: Route) {
         parent.route("/downloads") {
@@ -240,6 +242,15 @@ class DownloadRoutes(
         val version = call.parameters["version"]
         val file = findFile(session, version) ?: return
         call.response.header(HttpHeaders.CacheControl, "private, no-store")
+        val isOriginal = version?.startsWith(CONVERTED_VERSION) != true
+        if (isOriginal) sentFiles.during(mediaLinkId()) { sendFile(file, session, sessionId) } else sendFile(file, session, sessionId)
+    }
+
+    private suspend fun RoutingContext.sendFile(
+        file: OriginalFile,
+        session: UserSession,
+        sessionId: SessionId,
+    ) {
         coroutineScope {
             val watch = launch {
                 do {

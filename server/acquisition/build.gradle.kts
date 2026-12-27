@@ -25,6 +25,7 @@ dependencies {
 
     testImplementation(projects.server.dbModels.testing)
     testImplementation(libsCommon.coroutines.test)
+    testImplementation(libsCommon.ktor.client.cio)
     testImplementation(libsCommon.ktor.client.mock)
     testImplementation(libsCommon.ktor.server.tests)
     testImplementation(libsServer.jdbc.sqlite)

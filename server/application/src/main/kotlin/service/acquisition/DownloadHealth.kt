@@ -17,13 +17,21 @@
  */
 package anystream.service.acquisition
 
+import anystream.models.AcquisitionReason
+import anystream.models.AcquisitionRow
+import anystream.models.AcquisitionState
+import anystream.models.LibraryId
 import anystream.models.api.ClientDownloadsProblem
 import anystream.models.api.DownloadClientCheck
 import anystream.models.api.DownloadClientWarningKind
 import anystream.models.api.HealthCheck
 import anystream.models.api.HealthStatus
+import kotlin.time.Duration.Companion.days
+import kotlin.time.Instant
 
 internal const val DOWNLOAD_CLIENT_CHECK = "Download client"
+
+private val ATTENTION_TIME = 1.days
 
 /** What the health of the server tells about the client with this [name]. */
 internal fun DownloadClientCheck.toHealthChecks(name: String): List<HealthCheck> {
@@ -43,6 +51,30 @@ internal fun DownloadClientCheck.toHealthChecks(name: String): List<HealthCheck>
         HealthCheck(DOWNLOAD_CLIENT_CHECK, HealthStatus.WARNING, "$name: ${notes.joinToString(" ")}")
     }
     return listOf(client, checkFolder(name)) + checkLibraryFolders()
+}
+
+/** What has waited for somebody for a while. Empty when there is nothing. */
+internal fun checkWaitingDownloads(
+    downloads: List<AcquisitionRow>,
+    libraryNames: Map<LibraryId, String>,
+    now: Instant,
+): List<HealthCheck> {
+    val waiting = downloads.filter { it.state == AcquisitionState.NEEDS_ATTENTION }
+    // It can be solved for all of them at once.
+    val (withoutNames, others) = waiting.partition { it.reason == AcquisitionReason.IMPORT_NOT_SET_UP }
+    val libraries = withoutNames
+        .mapNotNull { it.libraryId }
+        .distinct()
+        .map { libraryNames[it] ?: "a library" }
+        .sorted()
+        .map { "Downloads for $it are waiting until you choose how its files are named." }
+    val old = others.count { now - (it.completedAt ?: it.createdAt) >= ATTENTION_TIME }
+    val attention = when (old) {
+        0 -> null
+        1 -> "1 download has needed attention for more than a day."
+        else -> "$old downloads have needed attention for more than a day."
+    }
+    return (libraries + listOfNotNull(attention)).map { HealthCheck("Downloads", HealthStatus.WARNING, it) }
 }
 
 private fun DownloadClientCheck.checkFolder(name: String): HealthCheck {

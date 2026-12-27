@@ -45,6 +45,9 @@ enum class FileKind {
     /** Part of a disc or an image of one. */
     DISC,
 
+    /** A copy that the client had begun, and then loaded again. */
+    ABANDONED,
+
     /** A program, script or shortcut, or something that pretends not to be one. */
     DANGEROUS,
     OTHER,
@@ -69,7 +72,7 @@ enum class FileProblem(
 
     /** One that no client unpacks. */
     UNUSUAL_ARCHIVE(AcquisitionReason.ARCHIVE),
-    DISC(AcquisitionReason.WRONG_QUALITY),
+    DISC(AcquisitionReason.DISC_IMAGE),
     MOVIE_IN_PARTS(AcquisitionReason.WRONG_CONTENT),
 
     /** Only one movie was expected. */
@@ -278,8 +281,12 @@ class FileListCheck(
         files: List<ClientFile>,
         expected: ExpectedContent,
     ): FileListResult {
+        val abandoned = if (expected.protocol == DownloadProtocol.USENET && expected.isFinished) findAbandoned(files) else emptySet()
         val largest = files.filter { it.extension in VIDEO_EXTENSIONS && !it.isNamedSample }.maxOfOrNull { it.sizeBytes } ?: 0
-        val kinds = files.map { CheckedFile(it, kindOf(it, largest), problemOf(it)) }
+        val kinds = files.map { file ->
+            val kind = kindOf(file, largest)
+            CheckedFile(file, if (kind == FileKind.VIDEO && file in abandoned) FileKind.ABANDONED else kind, problemOf(file))
+        }
         val videos = kinds.filter { it.kind == FileKind.VIDEO }
         val archives = kinds.filter { it.kind == FileKind.ARCHIVE }
         val isPacked = archives.isNotEmpty() && archives.sumOf { it.file.sizeBytes } >= files.sumOf { it.sizeBytes } * ARCHIVE_SHARE
@@ -304,6 +311,19 @@ class FileListCheck(
             return FileListResult(kinds.map { it.withCause(problem) }, problem, isPacked = problem == null)
         }
         return if (expected.episodes == null) checkMovie(kinds, expected) else checkEpisodes(kinds, expected, expected.episodes)
+    }
+
+    /**
+     * SABnzbd starts again with `Movie.1.mkv` when it was killed while it loaded `Movie.mkv`, and keeps both. The first one has its
+     * full size already, but only a part of its content.
+     */
+    private fun findAbandoned(files: List<ClientFile>): Set<ClientFile> {
+        val byPath = files.associateBy { it.path }
+        return files.flatMapTo(mutableSetOf()) { file ->
+            val (name, number, ending) = SECOND_ATTEMPT.matchEntire(file.path)?.destructured ?: return@flatMapTo emptyList()
+            val earlier = listOf("$name$ending") + (1..<number.toInt()).map { "$name.$it$ending" }
+            earlier.mapNotNull(byPath::get).filter { it.sizeBytes == file.sizeBytes }
+        }
     }
 
     private fun archiveProblem(
@@ -609,6 +629,8 @@ class FileListCheck(
         return unclear ?: problems.firstOrNull { it == FileProblem.OTHER_CONTENT } ?: problems.first()
     }
 }
+
+private val SECOND_ATTEMPT = Regex("""(.+)\.(\d{1,2})(\.[^./]+)""")
 
 /** Without what qBittorrent adds to files that aren't complete. */
 private val ClientFile.name: String get() = path.replace('\\', '/').substringAfterLast('/').removeSuffix(".!qB")

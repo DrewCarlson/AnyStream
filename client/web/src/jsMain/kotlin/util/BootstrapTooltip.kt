@@ -43,6 +43,14 @@ fun <TElement : Element> AttrsScope<TElement>.tooltip(
         val tooltip = Tooltip.getOrCreateInstance(element, options)
         // The focus stays on what was pressed and would keep it open.
         element.addEventListener("click", { tooltip.hide() })
-        onDispose { tooltip.dispose() }
+        onDispose {
+            // While it fades in or out, it still needs what disposing it removes.
+            if (element.hasAttribute("aria-describedby")) {
+                element.addEventListener("hidden.bs.tooltip", { tooltip.dispose() })
+                tooltip.hide()
+            } else {
+                tooltip.dispose()
+            }
+        }
     }
 }

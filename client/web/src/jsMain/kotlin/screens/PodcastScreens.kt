@@ -137,7 +137,7 @@ private fun PodcastsPage(
         count = podcasts.size.toString().takeIf { podcasts.isNotEmpty() },
         hasBackButton = true,
         actions = {
-            if (podcasts.isNotEmpty()) NewButton("Add podcast", model.subscribing.onOpen)
+            if (podcasts.isNotEmpty()) NewButton("Add podcast", onClick = model.subscribing.onOpen)
             FeedListMenu(canExport = podcasts.isNotEmpty(), model.onImport)
         },
     ) {

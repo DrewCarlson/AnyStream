@@ -60,6 +60,13 @@ class DownloadClientSettings(
     /** For torrents without a goal of their own. Reaching one of the two is enough. */
     val ratioGoal: Double? = null,
     val seedMinutesGoal: Int? = null,
+    /**
+     * Whether torrents are shared after the download. Otherwise they are stopped, and removed with their files once everything is
+     * in the library.
+     */
+    val seeds: Boolean = true,
+    /** Whether that doesn't apply to private trackers, whose torrents are seeded then. */
+    val seedsPrivate: Boolean = true,
     /** How long a magnet link may take to get its list of files. */
     val metadataLimitMinutes: Int = 30,
     /** How long a download may stay without any progress. */
@@ -132,6 +139,9 @@ enum class ClientDownloadsProblem {
 
     /** The server can't find or delete the files, so the download was kept. */
     FILES_NOT_DELETED,
+
+    /** Another torrent needs the files that should be deleted. */
+    FILES_SHARED,
 
     /** The client can't do it at all. */
     NOT_SUPPORTED,

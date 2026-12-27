@@ -42,7 +42,6 @@ import io.ktor.http.HttpStatusCode.Companion.PayloadTooLarge
 import io.ktor.http.HttpStatusCode.Companion.ServiceUnavailable
 import io.ktor.http.HttpStatusCode.Companion.UnprocessableEntity
 import io.ktor.server.auth.authenticate
-import io.ktor.server.plugins.PayloadTooLargeException
 import io.ktor.server.request.receive
 import io.ktor.server.response.respond
 import io.ktor.server.routing.Route
@@ -58,7 +57,6 @@ import org.drewcarlson.ktor.permissions.withPermission
 
 /** Files are sent in Base64, which needs a third more. */
 private const val MAX_BODY_BYTES = MAX_DOWNLOAD_FILE_BYTES / 3 * 4 + 1024 * 1024L
-private const val MAX_CAUSES = 10
 
 /** The downloads in the download clients. [DownloadRoutes] are for titles that are saved on a device. */
 @SingleIn(ServerScope::class)
@@ -98,11 +96,10 @@ class ClientDownloadRoutes(
             call.receive<AddClientDownloadBody>()
         } catch (e: Exception) {
             currentCoroutineContext().ensureActive()
-            val isTooLarge = generateSequence<Throwable>(e) { it.cause }.take(MAX_CAUSES).any { it is PayloadTooLargeException }
-            if (!isTooLarge) return call.respond(UnprocessableEntity)
+            if (!e.isTooLarge()) return call.respond(UnprocessableEntity)
             return call.respond(PayloadTooLarge, ClientDownloadsError(ClientDownloadsProblem.FILE_TOO_LARGE))
         }
-        answer { downloads.add(body) }
+        answer { downloads.add(body, currentUserId()) }
     }
 
     private suspend fun RoutingContext.removeDownload() {
@@ -110,7 +107,7 @@ class ClientDownloadRoutes(
             null -> false
             else -> value.toBooleanStrictOrNull() ?: return call.respond(UnprocessableEntity)
         }
-        change { downloads.remove(clientId(), id(), withFiles) }
+        change { downloads.remove(clientId(), id(), withFiles, currentUserId()) }
     }
 
     private suspend fun RoutingContext.change(request: suspend () -> Unit) {
@@ -150,7 +147,7 @@ class ClientDownloadRoutes(
 
             ClientDownloadsProblem.FILE_TOO_LARGE -> PayloadTooLarge
 
-            ClientDownloadsProblem.ALREADY_ADDED -> Conflict
+            ClientDownloadsProblem.ALREADY_ADDED, ClientDownloadsProblem.FILES_SHARED -> Conflict
 
             ClientDownloadsProblem.NOT_FOUND -> NotFound
         }

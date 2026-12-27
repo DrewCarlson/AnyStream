@@ -78,6 +78,10 @@ can add webhooks in **Settings > Integrations**.
 | `titles.added`        | Movies or episodes become available for the first time. All titles from a scan are sent together.               |
 | `user.new_device`     | A user signs in on a new device or browser.                                                                     |
 | `job.failed`          | A scan, backup, or other job fails. A repeated failure of the same task is only sent after the task has succeeded in between. |
+| `download.started`    | A download is added.                                                                                            |
+| `download.imported`   | The files of a download are in the library.                                                                     |
+| `download.needs_attention` | A download can't continue without someone's help.                                                          |
+| `download.failed`     | A download fails for good.                                                                                      |
 
 Webhooks aren't sent for music or for extras such as trailers.
 
@@ -117,18 +121,20 @@ The server sends a `POST` with JSON like this:
 | `time`     | When the message was created.                                                                                |
 | `user`     | The ID and display name of the user who played something or signed in.                                       |
 | `playback` | The position and duration. The `id` stays the same from start to finish.                                     |
-| `title`    | The title being played. `type` is `MOVIE` or `TV_EPISODE`. Movies don't have the last three fields.          |
+| `title`    | The title being played. `type` is `MOVIE` or `TV_EPISODE`. For downloads, it can also be `TV_SHOW`. Movies don't have the last three fields. |
 | `titles`   | New titles, each like `title`. Contains up to 50 titles, and `count` is the total.                           |
 | `device`   | The `name` of the new device and its `client`, such as `Android` or `Web`.                                   |
 | `jobs`     | Failed jobs with their `kind`, `name`, `library`, and `problem`. Contains up to 50 jobs, and `count` is the total. |
+| `download` | The `id` and `name` of a download, its `library`, and the `reason` if it failed or needs attention, such as `NO_VIDEO`. The movie or show is in `title`. |
 
 Fields without a value are left out.
 
 !!! warning
 
     Webhooks receive the names of users, what they play, and the names of all titles, including titles that some users can't
-    access. The `name` and `problem` of a job can contain paths on the server. Nothing else is sent. Messages never contain
-    passwords, network addresses, or sessions.
+    access. The `name` and `problem` of a job can contain paths on the server. The `name` of a
+    download is the name of its release. Nothing else is sent. Messages never contain passwords, network addresses, links of
+    downloads, or sessions.
 
 ### Check the Signature
 

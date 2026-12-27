@@ -144,7 +144,7 @@ val SETTINGS_GROUPS = listOf(
                 label = "Downloads",
                 icon = "bi-download",
                 permissions = SERVER,
-                topics = listOf("qBittorrent", "SABnzbd", "Torrents", "Usenet", "Download folder", "Path mapping", "Seeding"),
+                topics = listOf("qBittorrent", "SABnzbd", "Torrents", "Usenet", "Download folder", "Path mapping", "Seeding", "File names"),
             ),
             SettingsSectionDef(
                 key = "network",

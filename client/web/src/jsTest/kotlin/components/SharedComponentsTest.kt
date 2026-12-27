@@ -33,6 +33,7 @@ import anystream.screens.settings.sections.SelectRow
 import anystream.settle
 import anystream.waitUntil
 import kotlinx.browser.document
+import kotlinx.browser.window
 import kotlinx.coroutines.test.runTest
 import org.jetbrains.compose.web.dom.Text
 import org.jetbrains.compose.web.renderComposable
@@ -79,6 +80,26 @@ class SharedComponentsTest {
             assertEquals(listOf<String?>("Remove from watchlist"), tooltips())
             button.click()
             waitUntil { tooltips().isEmpty() }
+            assertEquals(emptyList(), tooltips())
+        }
+
+    @Test
+    fun aButtonCanDisappearWhileItsTooltipFades() =
+        runTest {
+            val errors = mutableListOf<String>()
+            val listener: (Event) -> Unit = { errors += it.asDynamic().message as String }
+            window.addEventListener("error", listener)
+            var isShown by mutableStateOf(true)
+            render { if (isShown) IconButton("bi-x-lg", "Close") {} }
+            val button = root.all("button").single()
+            button.dispatchEvent(MouseEvent("mouseover", MouseEventInit(bubbles = true)))
+            waitUntil { tooltips().isNotEmpty() }
+            button.click()
+            isShown = false
+            waitUntil { tooltips().isEmpty() }
+            settle(500)
+            window.removeEventListener("error", listener)
+            assertEquals(emptyList(), errors)
             assertEquals(emptyList(), tooltips())
         }
 

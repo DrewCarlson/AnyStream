@@ -34,6 +34,7 @@ import anystream.models.api.ActivitySnapshot
 import anystream.models.api.Notification
 import anystream.models.api.NotificationBatch
 import anystream.models.api.NotificationScope
+import anystream.service.acquisition.AcquisitionNotifier
 import anystream.service.stats.ServerLogNotifier
 import anystream.service.stats.ServerStatsNotifier
 import anystream.service.stream.PlaybackSessionsNotifier
@@ -66,6 +67,7 @@ import kotlinx.serialization.json.Json
  *
  * Permission filtering is per [Notification.scope]:
  *   - [NotificationScope.Global]: requires [Permission.ConfigureSystem].
+ *   - [NotificationScope.Downloads]: requires [Permission.ManageTorrents].
  *   - [NotificationScope.Library]: requires [Permission.ViewCollection] and
  *     access to the library at that moment, see [ContentAccess].
  *   - [NotificationScope.User]: matches the connection's `userId`.
@@ -73,6 +75,8 @@ import kotlinx.serialization.json.Json
  * Connections with `?activity=1` also get [Notification.ActivityChanged] right after the start and with each change, with
  * the tasks that the user may see. It always has the whole state, so a slow client only gets the newest one. As it includes
  * the preview thumbnails, [Notification.PreviewsChanged] is only sent to the others.
+ *
+ * [Notification.AcquisitionsChanged] is only sent to connections with `?acquisitions=1`, as older clients don't know it.
  *
  * Frames on the wire are [NotificationBatch] envelopes flushed every
  * ~100ms so a burst of events ships as one parse on the client.
@@ -95,11 +99,13 @@ class NotificationsRoute(
     @Suppress("unused") private val itemProcessingTracker: ItemProcessingTracker,
     @Suppress("unused") private val serverStatsNotifier: ServerStatsNotifier,
     @Suppress("unused") private val playbackSessionsNotifier: PlaybackSessionsNotifier,
+    @Suppress("unused") private val acquisitionNotifier: AcquisitionNotifier,
 ) : RoutingController {
     override fun init(parent: Route) {
         parent.webSocket("/ws/notifications") {
             val activity = activityCenter.snapshot.takeIf { call.parameters["activity"] == "1" }
-            serveNotifications(bus, userAccessDao::findAccess, activity) {
+            val hasAcquisitions = call.parameters["acquisitions"] == "1"
+            serveNotifications(bus, userAccessDao::findAccess, activity, hasAcquisitions) {
                 jobDao
                     .runningJobs()
                     .filter { it.targetKind == TargetKind.METADATA }
@@ -114,6 +120,7 @@ internal suspend fun DefaultWebSocketServerSession.serveNotifications(
     bus: NotificationBus,
     findAccess: suspend (UserSession) -> ContentAccess,
     activity: StateFlow<ActivitySnapshot>? = null,
+    hasAcquisitions: Boolean = false,
     processingItems: suspend () -> List<MetadataId>,
 ) = withUserSession { session ->
     val json = Json { ignoreUnknownKeys = true }
@@ -124,6 +131,7 @@ internal suspend fun DefaultWebSocketServerSession.serveNotifications(
         val ingester = launch(start = CoroutineStart.UNDISPATCHED) {
             bus.events.collect { notification ->
                 if (activity != null && notification is Notification.PreviewsChanged) return@collect
+                if (!hasAcquisitions && notification is Notification.AcquisitionsChanged) return@collect
                 if (notification != Notification.ResyncRequired && !session.canReceive(notification.scope, findAccess)) return@collect
                 mutex.withLock {
                     pending.add(notification)
@@ -180,6 +188,10 @@ internal suspend fun UserSession.canReceive(
     return when (scope) {
         is NotificationScope.Global -> {
             Permission.check(Permission.ConfigureSystem, permissions)
+        }
+
+        is NotificationScope.Downloads -> {
+            Permission.check(Permission.ManageTorrents, permissions)
         }
 
         is NotificationScope.Library -> {

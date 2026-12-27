@@ -78,8 +78,13 @@ val ClientDownloadInfo.group: ServerDownloadGroup
         -> ServerDownloadGroup.PROBLEM
     }
 
-val ClientDownloadInfo.stateLabel: String
-    get() = when (state) {
+val ClientDownloadInfo.stateLabel: String get() = downloadStateLabel(state, protocol)
+
+internal fun downloadStateLabel(
+    state: ClientDownloadState?,
+    protocol: DownloadProtocol?,
+): String =
+    when (state) {
         ClientDownloadState.LOADING_METADATA -> if (protocol == DownloadProtocol.USENET) "Getting NZB file" else "Getting file list"
         ClientDownloadState.WAITING_FOR_START -> "Waiting to start"
         ClientDownloadState.QUEUED -> "Queued"
@@ -106,7 +111,7 @@ val ClientDownloadInfo.percentDone: Double?
 
 /** What can be done with the download at the moment, if its client is able to. */
 val ClientDownloadInfo.control: DownloadControl?
-    get() = when (state) {
+    get() = when (state.takeIf { canPause }) {
         ClientDownloadState.LOADING_METADATA,
         ClientDownloadState.QUEUED,
         ClientDownloadState.DOWNLOADING,
@@ -145,9 +150,10 @@ fun ClientDownloadInfo.details(
     )
 }
 
-private fun formatRatio(ratio: Double): String {
+internal fun formatRatio(ratio: Double): String {
     val hundredths = (ratio * 100).roundToInt()
-    return "${hundredths / 100}.${(hundredths % 100).toString().padStart(2, '0')}"
+    val decimals = (hundredths % 100).toString().padStart(2, '0').trimEnd('0')
+    return listOf("${hundredths / 100}", decimals).filter { it.isNotEmpty() }.joinToString(".")
 }
 
 /** Null when the client can't tell. */
@@ -232,6 +238,10 @@ fun ClientDownloadsProblem?.title(client: String = "the download client"): Strin
 
         ClientDownloadsProblem.NOT_FOUND -> {
             "This download no longer exists"
+        }
+
+        ClientDownloadsProblem.FILES_SHARED -> {
+            "Another torrent uses the same files. You can still remove this download and keep the files."
         }
 
         ClientDownloadsProblem.FILES_NOT_DELETED -> {

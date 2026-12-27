@@ -30,6 +30,7 @@ import anystream.library.jobs.TargetKind
 import anystream.library.jobs.stubJobScopeResolver
 import anystream.models.DirectoryId
 import anystream.models.MediaKind
+import anystream.util.RECYCLE_BIN
 import anystream.util.createTemporaryName
 import com.google.common.jimfs.Configuration
 import com.google.common.jimfs.Jimfs
@@ -38,8 +39,13 @@ import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldContainAll
 import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.shouldBe
+import io.mockk.every
+import io.mockk.mockk
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -51,8 +57,11 @@ import java.nio.file.FileSystems
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.WatchKey
+import java.nio.file.WatchService
 import java.nio.file.attribute.PosixFilePermissions
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.io.path.absolutePathString
 import kotlin.io.path.deleteRecursively
 import kotlin.time.Duration
@@ -143,6 +152,40 @@ class FileSystemWatcherTest :
                 }
             }
 
+        test("a disk that never answers doesn't stop the server from stopping")
+            .config(timeout = Duration.parse("20s")) {
+                val released = CountDownLatch(1)
+                val isClosing = AtomicBoolean()
+                val service = object : WatchService {
+                    override fun close() {
+                        isClosing.set(true)
+                        released.await()
+                    }
+
+                    override fun poll(): WatchKey? = null
+
+                    override fun poll(
+                        timeout: Long,
+                        unit: TimeUnit,
+                    ): WatchKey? = null.also { Thread.sleep(20) }
+
+                    override fun take(): WatchKey = error("Not used")
+                }
+                val system = mockk<FileSystem>(relaxed = true) { every { newWatchService() } returns service }
+                val folder = mockk<Path>(relaxed = true) { every { fileSystem } returns system }
+                val scope = CoroutineScope(Dispatchers.Default)
+                try {
+                    val watcher = makeWatcher(InMemoryJobDao(), scope)
+                    val job = watcher.watchTree(folder, scope, debounceMs = 50)
+                    delay(300)
+                    withTimeout(3_000) { job.cancelAndJoin() }
+                    while (!isClosing.get()) delay(20)
+                } finally {
+                    released.countDown()
+                    scope.cancel()
+                }
+            }
+
         test("five rapid creates inside the debounce window coalesce to one command")
             .config(timeout = Duration.parse("10s")) {
                 val root = makeTempRoot()
@@ -194,6 +237,57 @@ class FileSystemWatcherTest :
                     rescansFrom(jobDao).shouldHaveSize(1)
                 }
             }
+
+        test("a file is held until everybody has closed it")
+            .config(timeout = Duration.parse("10s")) {
+                coroutineScope {
+                    val watcher = makeWatcher(InMemoryJobDao(), this)
+                    val file = realFs.getPath("/movies/movie.mkv")
+                    val first = watcher.hold(file)
+                    val second = watcher.hold(file)
+                    first.close()
+                    first.close()
+                    watcher.isHeld(file) shouldBe true
+                    second.close()
+                    watcher.isHeld(file) shouldBe false
+                    // Its events can be late.
+                    watcher.isIgnored(file) shouldBe true
+                    watcher.isIgnored(realFs.getPath("/movies/other.mkv")) shouldBe false
+                }
+            }
+
+        test("nothing in a recycle bin is scanned")
+            .config(timeout = Duration.parse("10s")) {
+                val root = makeTempRoot()
+                seedRootDirectory(root)
+                val jobDao = InMemoryJobDao()
+                val events = Channel<Path>(Channel.UNLIMITED)
+
+                coroutineScope {
+                    val watcher = makeWatcher(jobDao, this)
+                    val debouncer = async { watcher.debounceForTest(root, null, events, debounceMs = 100L) }
+                    events.send(root.resolve(RECYCLE_BIN))
+                    events.send(root.resolve(RECYCLE_BIN).resolve("a.mkv"))
+                    events.send(root.resolve("Movie").resolve(RECYCLE_BIN).resolve("VIDEO_TS/VTS_01_1.VOB"))
+                    delay(400)
+                    events.close()
+                    withTimeout(2_000) { debouncer.await() }
+                    rescansFrom(jobDao).shouldHaveSize(0)
+                }
+            }
+
+        test("recycle bins aren't watched") {
+            val root = makeTempRoot()
+            Files.createDirectories(root.resolve(RECYCLE_BIN).resolve("disc"))
+            Files.createDirectories(root.resolve("Movie").resolve(RECYCLE_BIN))
+            coroutineScope {
+                realFs.newWatchService().use { service ->
+                    val folders = mutableMapOf<WatchKey, Path>()
+                    makeWatcher(InMemoryJobDao(), this).registerRecursively(root, service, folders)
+                    folders.values.toSet() shouldBe setOf(root, root.resolve("Movie"))
+                }
+            }
+        }
 
         test("event in untracked subdirectory falls back to closest tracked ancestor (root)")
             .config(timeout = Duration.parse("10s")) {

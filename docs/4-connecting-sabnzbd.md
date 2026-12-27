@@ -60,6 +60,8 @@ Set the **Completed Download Folder** to `/data/downloads/usenet` and the **Temp
 `/data/downloads/usenet-incomplete`. In AnyStream, the address is `http://sabnzbd:8080`.
 
 SABnzbd refuses names that it doesn't know. Add `sabnzbd` to `host_whitelist` under **Config > Special**, or AnyStream can't connect.
+This isn't needed for an IP address, `localhost`, and names that end in `.local`, or if SABnzbd has a user name and password under
+**Config > General**.
 
 ## Using SABnzbd in AnyStream
 
@@ -71,13 +73,20 @@ can:
 - Pause and resume downloads that are still in the queue
 - Remove downloads. Their files stay on the server, unless you select **Also delete the files from disk**
 
+If you add a download for a movie or show, AnyStream names the files, moves them to your library, and removes the download from
+SABnzbd's history. See [Importing Downloads](4-importing-downloads.md). To keep the history, turn off **Remove finished downloads** under
+**Advanced** in the settings of the client.
+
 SABnzbd doesn't delete the files of finished downloads, so AnyStream does it. This requires that AnyStream can find and write to the
 [download folder](#folders), and it only works for downloads that were added in AnyStream. Otherwise, the download isn't removed.
 
-Users who can only see some libraries or have an age limit don't have access to it, even with the permission, because AnyStream can't
-tell what a download contains.
+A download also stays in SABnzbd with its remaining files if a video in it couldn't be added to your library.
 
-SABnzbd doesn't have tags, so AnyStream adds a short code to the names of downloads it adds. You can see it in SABnzbd.
+Users who can only see some libraries or have an age limit don't have access to **All downloads**, even with the permission, because
+AnyStream can't tell what a download contains. They can still add downloads for titles they have access to.
+
+SABnzbd doesn't have tags, so AnyStream adds a short code to the names of downloads it adds. You can see it in SABnzbd. Keep
+`max_foldername_length` under **Config > Special** at 246, because SABnzbd would cut off the code otherwise.
 
 ## Troubleshooting
 

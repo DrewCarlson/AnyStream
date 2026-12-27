@@ -38,6 +38,12 @@ enum class WebhookEvent(
     TITLES_ADDED("titles.added"),
     USER_NEW_DEVICE("user.new_device"),
     JOB_FAILED("job.failed"),
+    DOWNLOAD_STARTED("download.started"),
+
+    /** Its files are in the library. */
+    DOWNLOAD_IMPORTED("download.imported"),
+    DOWNLOAD_FAILED("download.failed"),
+    DOWNLOAD_NEEDS_ATTENTION("download.needs_attention"),
 }
 
 internal object WebhookEventSerializer : TolerantEnumSerializer<WebhookEvent>(WebhookEvent.entries)

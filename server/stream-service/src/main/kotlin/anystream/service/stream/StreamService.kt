@@ -163,6 +163,9 @@ class StreamService(
     // The collection changes while it is copied, which toList() can't handle.
     private fun activeSessions(): List<PlayerSession> = ArrayList(sessions.values)
 
+    /** Everything that a player has open, also a cast. */
+    fun findPlayedFiles(): Set<MediaLinkId> = activeSessions().map { it.state.mediaLinkId }.toSet()
+
     /** The movies and episodes that all users watch, without extras, music and audiobooks. */
     fun findTitleSessions(): List<PlayerSession> = activeSessions().filter { it.isRemembered && !it.mediaFile.isExtra }
 

@@ -155,6 +155,53 @@ class NotificationsRouteTest :
                 }
             }
         }
+        test("changed downloads are only told to connections that know them, of users who manage them") {
+            testApplication {
+                val bus = NotificationBus()
+                application {
+                    install(ServerWebSockets)
+                    install(WebsocketAuthorization) {
+                        extractUserSession { token ->
+                            val permission = if (token == "manager") Permission.ManageTorrents else Permission.ViewCollection
+                            UserSession(UserId("user"), setOf(permission))
+                        }
+                    }
+                    routing {
+                        webSocket("/notifications") {
+                            val hasAcquisitions = call.parameters["acquisitions"] == "1"
+                            serveNotifications(bus, { ContentAccess.All }, hasAcquisitions = hasAcquisitions) { emptyList() }
+                        }
+                    }
+                }
+                val http = createClient { install(ClientWebSockets) }
+
+                suspend fun receive(
+                    path: String,
+                    token: String,
+                ): List<Notification> {
+                    val received = mutableListOf<Notification>()
+                    http.webSocket(path) {
+                        send(token)
+
+                        suspend fun batch() =
+                            Json.decodeFromString(NotificationBatch.serializer(), (incoming.receive() as Frame.Text).readText())
+                        batch()
+                        bus.emit(Notification.AcquisitionsChanged)
+                        // Everybody gets this one, so nothing else follows.
+                        bus.emit(Notification.ResyncRequired)
+                        while (Notification.ResyncRequired !in received) received += batch().notifications
+                        close()
+                    }
+                    return received
+                }
+                withTimeout(10_000) {
+                    receive("/notifications?acquisitions=1", "manager") shouldBe
+                        listOf(Notification.AcquisitionsChanged, Notification.ResyncRequired)
+                    receive("/notifications", "manager") shouldBe listOf(Notification.ResyncRequired)
+                    receive("/notifications?acquisitions=1", "viewer") shouldBe listOf(Notification.ResyncRequired)
+                }
+            }
+        }
         test("the activity is only sent to connections that ask for it, with what the user may see") {
             testApplication {
                 val bus = NotificationBus()

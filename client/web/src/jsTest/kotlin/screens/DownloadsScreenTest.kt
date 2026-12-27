@@ -25,7 +25,11 @@ import anystream.all
 import anystream.client.json
 import anystream.models.DownloadClientId
 import anystream.models.DownloadClientType
+import anystream.models.LibraryId
+import anystream.models.MediaKind
 import anystream.models.Permission
+import anystream.models.api.AcquisitionHistoryResponse
+import anystream.models.api.AcquisitionsResponse
 import anystream.models.api.AddClientDownloadBody
 import anystream.models.api.ClientDownloadFile
 import anystream.models.api.ClientDownloadFilesResponse
@@ -37,7 +41,10 @@ import anystream.models.api.ClientStatus
 import anystream.models.api.DownloadClientInfo
 import anystream.models.api.DownloadClientSettings
 import anystream.models.api.DownloadClientsResponse
+import anystream.models.api.DownloadLibrariesResponse
+import anystream.models.api.DownloadLibrary
 import anystream.models.api.MAX_DOWNLOAD_FILE_BYTES
+import anystream.settle
 import anystream.waitUntil
 import kotlinx.browser.document
 import kotlinx.coroutines.test.runTest
@@ -69,7 +76,7 @@ class DownloadsScreenTest {
     }
 
     private fun show() {
-        composition = renderComposable(root) { FakeApp(server.client, router) { DownloadsScreen() } }
+        composition = renderComposable(root) { FakeApp(server.client, router) { DownloadsScreen(DownloadsTab.ALL) } }
     }
 
     private fun client(
@@ -108,6 +115,8 @@ class DownloadsScreenTest {
         vararg downloads: ClientDownloadInfo,
     ) {
         server.bodies[DOWNLOADS] = json.encodeToString(ClientDownloadsResponse(clients, downloads.toList()))
+        server.bodies["/api/acquisitions"] = json.encodeToString(AcquisitionsResponse(clients = clients))
+        server.bodies["/api/acquisitions/history"] = json.encodeToString(AcquisitionHistoryResponse())
     }
 
     private fun text() = root.textContent.orEmpty()
@@ -133,8 +142,8 @@ class DownloadsScreenTest {
 
             answer(listOf(client(DownloadClientType.QBITTORRENT)))
             button("Try again").click()
-            waitUntil { "No downloads yet" in text() }
-            assertContains(text(), "No downloads yet")
+            waitUntil { "No downloads" in text() }
+            assertContains(text(), "No downloads")
         }
 
     @Test
@@ -144,7 +153,7 @@ class DownloadsScreenTest {
             server.session.writePermissions(setOf(Permission.ManageTorrents, Permission.ConfigureSystem))
             show()
             waitUntil { "Set up downloads" in text() }
-            assertEquals(3, root.all(".as-empty-state li").size)
+            assertEquals(4, root.all(".as-empty-state li").size)
             assertEquals(0, root.all(".as-empty-state li.is-done").size)
             root.all("a").single { it.textContent == "Add a download client" }.click()
             assertEquals(listOf("/settings/downloads"), router.opened)
@@ -157,10 +166,12 @@ class DownloadsScreenTest {
             val settings = DownloadClientSettings(DownloadClientType.QBITTORRENT, "Home", isEnabled = false, url = "http://client.test")
             server.bodies["/api/download-clients"] =
                 json.encodeToString(DownloadClientsResponse(listOf(DownloadClientInfo(DownloadClientId("home"), settings))))
+            val library = DownloadLibrary(LibraryId("movies"), "Movies", MediaKind.MOVIE, isSetUp = true)
+            server.bodies["/api/acquisitions/libraries"] = json.encodeToString(DownloadLibrariesResponse(listOf(library)))
             server.session.writePermissions(setOf(Permission.ManageTorrents, Permission.ConfigureSystem))
             show()
-            waitUntil { "Turn it on" in text() }
-            assertEquals(listOf(true, true, false), root.all(".as-empty-state li").map { it.classList.contains("is-done") })
+            waitUntil { "Turn it on" in text() && root.all(".as-empty-state li.is-done").size == 3 }
+            assertEquals(listOf(true, true, false, true), root.all(".as-empty-state li").map { it.classList.contains("is-done") })
             root.all("a").single { it.textContent == "Open download settings" }.click()
             assertEquals(listOf("/settings/downloads"), router.opened)
         }
@@ -183,7 +194,23 @@ class DownloadsScreenTest {
             show()
             waitUntil { "rejected the login" in text() }
             assertContains(text(), "Home rejected the login")
-            assertFalse("No downloads yet" in text())
+            assertFalse("No downloads" in text())
+            assertFalse("Download settings" in text())
+        }
+
+    @Test
+    fun aBrokenClientLeadsToItsSettings() =
+        runTest {
+            answer(listOf(client(DownloadClientType.QBITTORRENT, "Home", ClientDownloadsProblem.LOGIN_REFUSED)))
+            server.session.writePermissions(setOf(Permission.ManageTorrents, Permission.ConfigureSystem))
+            composition = renderComposable(root) { FakeApp(server.client, router) { DownloadsScreen(DownloadsTab.QUEUE) } }
+            waitUntil { "rejected the login" in text() }
+            // Nobody knows whether something is downloading.
+            assertFalse("Nothing is downloading" in text())
+            waitUntil { "All downloads" in text() }
+            assertContains(text(), "All downloads")
+            root.all("a").single { it.textContent == "Download settings" }.click()
+            assertEquals(listOf("/settings/downloads"), router.opened)
         }
 
     @Test
@@ -257,11 +284,11 @@ class DownloadsScreenTest {
             answer(listOf(client(DownloadClientType.QBITTORRENT)))
             server.results[DOWNLOADS] = """{"clientId":"QBITTORRENT","id":"abc"}"""
             show()
-            waitUntil { "No downloads yet" in text() }
+            waitUntil { "No downloads" in text() }
             button("Add download").click()
             waitUntil { root.all("dialog input[type=text]").isNotEmpty() }
             assertTrue(button("Add").hasAttribute("disabled"))
-            val field = root.all("dialog input[type=text]").single()
+            val field = root.all("dialog input[type=text]").first()
             field.asDynamic().value = " magnet:?xt=urn:btih:abc "
             field.dispatchEvent(Event("input", EventInit(bubbles = true)))
             waitUntil { !button("Add").hasAttribute("disabled") }
@@ -279,7 +306,7 @@ class DownloadsScreenTest {
             answer(listOf(client(DownloadClientType.SABNZBD)))
             server.results[DOWNLOADS] = """{"clientId":"SABNZBD","id":"abc"}"""
             show()
-            waitUntil { "No downloads yet" in text() }
+            waitUntil { "No downloads" in text() }
             button("Add download").click()
             waitUntil { root.all("dialog input[type=file]").isNotEmpty() }
             val input = root.all("dialog input[type=file]").single()
@@ -288,11 +315,16 @@ class DownloadsScreenTest {
             input.asDynamic().files = transfer.files
             input.dispatchEvent(Event("change", EventInit(bubbles = true)))
             waitUntil { "Movie.nzb" in text() }
+            val password = root.all("dialog label").single { it.textContent.orEmpty().startsWith("Password") }.querySelector("input")!!
+            password.asDynamic().value = "words "
+            password.dispatchEvent(Event("input", EventInit(bubbles = true)))
+            settle(50)
             button("Add").click()
             waitUntil { root.all("dialog").isEmpty() }
             val sent = json.decodeFromString<AddClientDownloadBody>(server.changes.single())
             assertEquals("Movie.nzb", sent.fileName)
             assertEquals("PG56Yj4=", sent.file)
+            assertEquals("words", sent.password)
             assertEquals(null, sent.link)
         }
 
@@ -301,7 +333,7 @@ class DownloadsScreenTest {
         runTest {
             answer(listOf(client(DownloadClientType.SABNZBD)))
             show()
-            waitUntil { "No downloads yet" in text() }
+            waitUntil { "No downloads" in text() }
             button("Add download").click()
             waitUntil { root.all("dialog input[type=file]").isNotEmpty() }
             val input = root.all("dialog input[type=file]").single()
@@ -346,8 +378,8 @@ class DownloadsScreenTest {
             waitUntil { "Downloads aren't set up yet" in text() }
             answer(listOf(client(DownloadClientType.QBITTORRENT)))
             // It takes a few seconds until the page asks again.
-            repeat(4) { waitUntil { "No downloads yet" in text() } }
-            assertContains(text(), "No downloads yet")
+            repeat(4) { waitUntil { "No downloads" in text() } }
+            assertContains(text(), "No downloads")
         }
 
     @Test

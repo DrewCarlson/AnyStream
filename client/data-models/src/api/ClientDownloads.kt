@@ -117,6 +117,8 @@ class ClientDownloadInfo(
     val addedAt: Instant? = null,
     /** What the client says about a problem. */
     val message: String? = null,
+    /** Whether the server lets it be paused or resumed at the moment. */
+    val canPause: Boolean = true,
 )
 
 @Poko
@@ -147,6 +149,13 @@ class AddClientDownloadBody(
     /** A torrent or NZB file in Base64. */
     val file: String? = null,
     val fileName: String? = null,
+    /** For unpacking a Usenet download. Null when it has none, or in its name. */
+    val password: String? = null,
+    /**
+     * Whether this torrent is seeded, see [DownloadClientSettings.seeds]. Null for what is set for the client. Without a title,
+     * nothing is stopped or removed, so it only counts once the download is imported for one.
+     */
+    val seeds: Boolean? = null,
 ) {
     override fun toString(): String = "AddClientDownloadBody(fileName=$fileName)"
 }
@@ -154,6 +163,7 @@ class AddClientDownloadBody(
 @Poko
 @Serializable
 class AddClientDownloadResponse(
+    /** The client that it's sent to, which happens in the background. */
     val clientId: DownloadClientId,
-    val id: String,
+    val acquisitionId: AcquisitionId,
 )

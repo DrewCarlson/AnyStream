@@ -58,6 +58,8 @@ class EpisodeResponse(
      * Null for older servers.
      */
     val filePositions: Map<MediaLinkId, PlaybackState>? = null,
+    /** What is downloaded for it at the moment, null when there is nothing and for older servers. */
+    val acquisition: TitleAcquisition? = null,
 ) : MediaLookupResponse {
     override val title: String = episode.name
 

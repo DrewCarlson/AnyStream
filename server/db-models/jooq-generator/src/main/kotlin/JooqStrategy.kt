@@ -65,6 +65,21 @@ class JooqStrategy : DefaultGeneratorStrategy() {
 
     private companion object {
         // Their classes in the server have the plain name.
-        val ROW_TABLES = setOf("download_client", "quality_profile")
+        val ROW_TABLES = setOf(
+            "download_client",
+            "quality_profile",
+            "wanted_title",
+            "wanted_version",
+            "library_import",
+            "library_import_check",
+            "acquisition",
+            "acquisition_item",
+            "acquisition_file",
+            "acquisition_event",
+            "acquisition_replaced_file",
+            "media_link_release",
+            "recycled_file",
+            "blocked_release",
+        )
     }
 }

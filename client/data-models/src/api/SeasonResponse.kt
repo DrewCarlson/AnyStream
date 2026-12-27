@@ -42,6 +42,8 @@ class SeasonResponse(
     val userStates: Map<MetadataId, UserMediaState> = emptyMap(),
     /** Has to be shown with the episodes when the show isn't in its default order. */
     val orderSources: List<EpisodeOrderSource> = emptyList(),
+    /** What is downloaded for the episodes at the moment, empty for older servers. */
+    val acquisitions: Map<MetadataId, TitleAcquisition> = emptyMap(),
 ) : MediaLookupResponse {
     override val title: String = season.name
 

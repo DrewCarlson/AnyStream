@@ -65,6 +65,27 @@ class FakeDownloadProgram(
     ) {
         downloads[id] = ClientDownload(id, "Name of $id", state).apply(change)
     }
+
+    /** What the program does by itself. */
+    fun update(
+        id: String,
+        state: ClientDownloadState,
+        change: ClientDownload.() -> Unit = {},
+    ) {
+        val present = downloads.getValue(id)
+        downloads[id] = ClientDownload(id, present.name, state).apply {
+            tags = present.tags
+            category = present.category
+            isOwn = present.isOwn
+            sizeBytes = present.sizeBytes
+            leftBytes = present.leftBytes
+            folder = present.folder
+            isFolderExclusive = present.isFolderExclusive
+            infoHashes = present.infoHashes
+            isPrivate = present.isPrivate
+            change()
+        }
+    }
 }
 
 class FakeDownloadClients(
@@ -96,6 +117,7 @@ class FakeDownloadClient(
         val isTorrentClient = protocol == ReleaseProtocol.TORRENT
         canChooseFolder = isTorrentClient
         seeds = isTorrentClient
+        listsFinalFiles = isTorrentClient
         deletesFinishedFiles = isTorrentClient
     }
 

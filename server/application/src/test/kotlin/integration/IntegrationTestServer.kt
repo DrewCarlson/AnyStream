@@ -86,6 +86,8 @@ import kotlin.time.TimeSource
  *
  * [wireHandler] can answer requests to `wire.anystream.dev` instead of the fixtures.
  * [downloadClients] creates other download clients than the built in ones.
+ * [measure] reads the streams of files that are imported.
+ * [storage] keeps the files and the database for another server, which goes on with them like after a restart.
  * [prepare] fills the migrated database before the server starts.
  *
  * Usage:
@@ -104,22 +106,23 @@ fun integrationTest(
     baseUrl: String? = null,
     qbittorrent: AnyStreamConfig.QbittorrentCredentials? = null,
     downloadClients: DownloadClientFactory? = null,
+    measure: MeasureFile? = null,
+    storage: TestStorage? = null,
     timeout: Duration = 60.seconds,
     prepare: suspend (DSLContext) -> Unit = {},
     block: suspend IntegrationTestScope.() -> Unit,
 ) {
     WireFixtures.verifyFixturesAvailable()
 
-    val fs: FileSystem = Jimfs.newFileSystem(Configuration.unix())
+    val usedStorage = storage ?: TestStorage()
+    val fs = usedStorage.fs
     val dataPath = fs.getPath("/anystream").apply { createDirectories() }
     val transcodePath = fs.getPath("/transcode").apply { createDirectories() }
 
     val librariesConfig = libraryFileTree?.let { seedTree(fs, it) }
         ?: AnyStreamConfig.LibrariesConfig()
 
-    // Backups are next to the database.
-    val dbFolder = Files.createTempDirectory("anystream-it-")
-    val databaseUrl = "jdbc:sqlite:${dbFolder.toAbsolutePath().resolve("anystream.db")}"
+    val databaseUrl = usedStorage.databaseUrl
 
     getPath = { fs.getPath(it) }
     val testConfig = AnyStreamConfig(
@@ -156,13 +159,13 @@ fun integrationTest(
 
             application {
                 serverGraph = createDynamicGraphFactory<ServerGraph.Factory>(
-                    TestIOBindings(fs, httpHandler, wireHandler, downloadClients),
+                    TestIOBindings(fs, httpHandler, wireHandler, downloadClients, measure),
                 ).create(testConfig, background)
                 module(serverGraph)
                 server = this
             }
             startApplication()
-            val scope = IntegrationTestScope(this, fs, db, server)
+            val scope = IntegrationTestScope(this, fs, db, server, serverGraph)
             try {
                 block(scope)
             } finally {
@@ -172,9 +175,22 @@ fun integrationTest(
         }
     } finally {
         (dataSource as AutoCloseable).close()
+        if (storage == null) usedStorage.close()
+        getPath = { FileSystems.getDefault().getPath(it) }
+    }
+}
+
+/** The files and the database of a server. */
+class TestStorage : AutoCloseable {
+    val fs: FileSystem = Jimfs.newFileSystem(Configuration.unix())
+
+    /** Backups are next to the database. */
+    private val dbFolder = Files.createTempDirectory("anystream-it-")
+    val databaseUrl = "jdbc:sqlite:${dbFolder.toAbsolutePath().resolve("anystream.db")}"
+
+    override fun close() {
         ignoreFailure { fs.close() }
         ignoreFailure { dbFolder.deleteRecursively() }
-        getPath = { FileSystems.getDefault().getPath(it) }
     }
 }
 
@@ -293,6 +309,7 @@ class IntegrationTestScope(
     /** The database of the server. */
     val db: DSLContext,
     val server: Application,
+    val graph: ServerGraph,
 ) {
     /** A pre-configured client that speaks JSON. */
     val client by lazy {

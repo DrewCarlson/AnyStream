@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.HighQuality
@@ -35,6 +36,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -300,6 +302,8 @@ internal fun TaskProgress(
 private val ActivityKind?.icon: ImageVector
     get() = when (this) {
         ActivityKind.SCAN -> Icons.Rounded.Search
+        ActivityKind.DOWNLOAD -> Icons.Rounded.Download
+        ActivityKind.IMPORT -> Icons.Rounded.VideoLibrary
         ActivityKind.METADATA -> Icons.Rounded.Refresh
         ActivityKind.PREVIEWS -> Icons.Rounded.PhotoLibrary
         ActivityKind.MARKERS -> Icons.Rounded.FastForward

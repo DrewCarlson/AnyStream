@@ -238,4 +238,8 @@ private val WebhookEvent.label: String
         WebhookEvent.TITLES_ADDED -> "Titles added"
         WebhookEvent.USER_NEW_DEVICE -> "Sign-in on a new device"
         WebhookEvent.JOB_FAILED -> "Server task failed"
+        WebhookEvent.DOWNLOAD_STARTED -> "Download started"
+        WebhookEvent.DOWNLOAD_IMPORTED -> "Download imported"
+        WebhookEvent.DOWNLOAD_FAILED -> "Download failed"
+        WebhookEvent.DOWNLOAD_NEEDS_ATTENTION -> "Download needs attention"
     }

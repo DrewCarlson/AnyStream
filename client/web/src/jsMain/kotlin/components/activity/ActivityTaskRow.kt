@@ -45,6 +45,8 @@ import kotlin.time.Instant
 internal val ActivityKind?.icon: String
     get() = when (this) {
         ActivityKind.SCAN -> "bi-search"
+        ActivityKind.DOWNLOAD -> "bi-download"
+        ActivityKind.IMPORT -> "bi-folder-plus"
         ActivityKind.METADATA -> "bi-arrow-repeat"
         ActivityKind.PREVIEWS -> "bi-images"
         ActivityKind.MARKERS -> "bi-skip-forward"

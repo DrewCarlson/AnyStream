@@ -66,6 +66,7 @@
   progress { width: 160px; }
 }
 .as-media-availability { color: var(--as-color-text-secondary); margin: var(--as-space-16) 0 0; font-size: var(--as-text-item); }
+.as-media-download .as-download-progress { max-width: 320px; }
 .as-media-version { display: flex; align-items: center; gap: var(--as-space-12); margin-top: var(--as-space-16); color: var(--as-color-text-secondary); font-size: var(--as-text-detail);
   select { width: auto; min-width: 0; }
 }
@@ -166,6 +167,16 @@
   button:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
 }
 .as-dialog-field { display: grid; gap: var(--as-space-8); font-size: var(--as-text-item); + .as-dialog-field { margin-top: var(--as-space-16); } }
+.as-dialog-check { display: flex; align-items: flex-start; gap: var(--as-space-12); margin-top: var(--as-space-16); font-size: var(--as-text-item); cursor: pointer;
+  input { flex: none; }
+}
+.as-dialog-part { margin-top: var(--as-space-24); }
+.as-title-results { display: grid; margin-top: var(--as-space-8); }
+.as-title-result { display: flex; align-items: center; gap: var(--as-space-12); min-width: 0; padding: var(--as-space-8); border: 0; border-radius: var(--as-radius-small); background: none; color: inherit; text-align: start;
+  &:hover:not(:disabled) { background: var(--as-surface-hover); }
+  &:focus-visible { outline: 2px solid var(--as-color-focus); outline-offset: -2px; }
+}
+.as-title-result-text { display: grid; min-width: 0; overflow-wrap: anywhere; }
 // Stays in sight below content that scrolls.
 .as-dialog-actions {
   position: sticky; bottom: calc(-1 * var(--as-space-24)); z-index: 1; display: flex; justify-content: flex-end; gap: var(--as-space-8);

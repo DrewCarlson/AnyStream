@@ -17,6 +17,7 @@
  */
 package anystream.service.tasks
 
+import anystream.acquisition.importing.AcquisitionHistory
 import anystream.activity.RunSource
 import anystream.db.SettingsDao
 import anystream.di.ServerScope
@@ -79,6 +80,7 @@ class ServerTasks(
     private val podcasts: Podcasts,
     private val unusedFiles: UnusedFiles,
     private val runSource: RunSource,
+    private val acquisitionHistory: AcquisitionHistory,
 ) {
     private val start = TimeSource.Monotonic.markNow()
 
@@ -133,6 +135,12 @@ class ServerTasks(
             description = "Deletes stored artwork, preview thumbnails, and subtitles of removed titles. Your media files aren't affected.",
             findWait = { sinceLastStart -> sinceLastStart?.let { 24.hours - it } ?: (30.minutes - start.elapsedNow()) },
         ) { isRequested -> unusedFiles.remove(isRequested) { removed += it } },
+        ScheduledTask(
+            id = "recycle-bin",
+            name = "Empty the recycle bin",
+            description = "Deletes files that a download replaced more than 7 days ago, or earlier when a disk is almost full.",
+            findWait = { sinceLastStart -> sinceLastStart?.let { 1.hours - it } ?: (15.minutes - start.elapsedNow()) },
+        ) { acquisitionHistory.cleanUp() },
     )
 
     /** Why the last automatic backup failed. */

@@ -73,7 +73,8 @@ class ServerDownloadsApiClient(
     suspend fun addFile(
         name: String,
         content: String,
-    ): AddClientDownloadResponse = add(AddClientDownloadBody(file = content, fileName = name))
+        password: String? = null,
+    ): AddClientDownloadResponse = add(AddClientDownloadBody(file = content, fileName = name, password = password))
 
     private suspend fun add(body: AddClientDownloadBody): AddClientDownloadResponse =
         core.http

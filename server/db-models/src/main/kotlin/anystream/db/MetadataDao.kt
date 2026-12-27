@@ -300,7 +300,7 @@ class MetadataDao(
     /**
      * The titles of [type] that match [query], in its order.
      *
-     * @param libraryId Only titles with a playable file in this library, null for all.
+     * @param libraryId Only titles with a playable file in this library, null for all but those that are only wanted.
      * @param userId Whose history [LibraryQuery.watched], [LibraryQuery.isStarted] and [LibrarySort.LAST_WATCHED] refer to.
      */
     suspend fun findLibraryTitles(
@@ -310,7 +310,7 @@ class MetadataDao(
         query: LibraryQuery = LibraryQuery(),
         userId: UserId? = null,
     ): List<LibraryTitle> {
-        val isVisible = libraryId?.let { METADATA.ID.`in`(playableTitleIds(access, it)) } ?: access.allowsTitle()
+        val isVisible = libraryId?.let { METADATA.ID.`in`(playableTitleIds(access, it)) } ?: access.allowsTitle().andNot(isOnlyWanted())
         val watchedAt = when {
             query.sort != LibrarySort.LAST_WATCHED || userId == null -> emptyMap()
             type == MediaType.BOOK -> db.findLastRead(userId)

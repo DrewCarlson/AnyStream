@@ -61,6 +61,7 @@ import anystream.models.api.TvShowResponse
 import anystream.models.api.TvShowsResponse
 import anystream.service.DiscoveryService
 import anystream.service.PinnedRows
+import anystream.service.acquisition.TitleAcquisitions
 import anystream.service.search.SearchService
 import anystream.service.stream.StreamService
 import anystream.service.stream.WatchedStateService
@@ -85,6 +86,7 @@ import io.ktor.server.plugins.contentnegotiation.ContentNegotiation
 import io.ktor.server.routing.routing
 import io.ktor.server.testing.ApplicationTestBuilder
 import io.ktor.server.testing.testApplication
+import io.mockk.coEvery
 import io.mockk.mockk
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -136,6 +138,7 @@ class WatchedRoutesTest :
                         metadataDao,
                         WatchedStateService(streamService, states, watchedMediaDao, bookDao, audiobookDao),
                         access,
+                        TitleAcquisitions(mockk { coEvery { findForTitles(any(), any(), any()) } returns emptyMap() }),
                     ),
                     LibraryRoutes(reader, mockk(), queries, mockk(), access, mockk()),
                     SearchRoutes(

@@ -17,9 +17,15 @@
  */
 package anystream.service.acquisition
 
+import anystream.db.ACQUISITION_TIME
+import anystream.db.createAcquisition
+import anystream.models.AcquisitionReason
+import anystream.models.AcquisitionRow
+import anystream.models.AcquisitionState
 import anystream.models.DirectoryId
 import anystream.models.FileTransfer
 import anystream.models.LibraryId
+import anystream.models.MetadataId
 import anystream.models.api.ClientDownloadsProblem
 import anystream.models.api.DownloadClientCheck
 import anystream.models.api.DownloadClientWarning
@@ -27,8 +33,12 @@ import anystream.models.api.DownloadClientWarningKind
 import anystream.models.api.HealthStatus
 import anystream.models.api.LibraryFolderCheck
 import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.hours
 
 class DownloadHealthTest :
     FunSpec({
@@ -37,6 +47,30 @@ class DownloadHealthTest :
             transfer: FileTransfer?,
             problem: String? = null,
         ) = LibraryFolderCheck(LibraryId("library"), DirectoryId(path), path, transfer, problem)
+
+        test("downloads that wait for somebody are only told after a day, or when a library has no names") {
+            val movies = LibraryId("movies")
+            val shows = LibraryId("shows")
+
+            fun waiting(
+                id: String,
+                reason: AcquisitionReason,
+                since: Duration,
+                library: LibraryId = movies,
+            ) = createAcquisition(id, MetadataId(id), library, AcquisitionState.NEEDS_ATTENTION)
+                .copy(reason = reason, createdAt = ACQUISITION_TIME - 30.days, completedAt = ACQUISITION_TIME - since)
+
+            fun check(vararg downloads: AcquisitionRow) =
+                checkWaitingDownloads(downloads.toList(), mapOf(movies to "Movies", shows to "Shows"), ACQUISITION_TIME).map { it.message }
+
+            val unclear = waiting("unclear", AcquisitionReason.FILES_UNCLEAR, since = 2.days)
+            check(waiting("new", AcquisitionReason.FILES_UNCLEAR, since = 1.hours)).shouldBeEmpty()
+            check(unclear) shouldBe listOf("1 download has needed attention for more than a day.")
+            check(unclear, unclear, unclear.copy(state = AcquisitionState.SEEDING)).single() shouldContain "2 downloads"
+            // Several of the same library are one problem.
+            val withoutNames = List(2) { waiting("$it", AcquisitionReason.IMPORT_NOT_SET_UP, since = 1.hours, library = shows) }
+            check(*withoutNames.toTypedArray()).single() shouldContain "Shows"
+        }
 
         test("nothing else is checked when the client can't be asked") {
             ClientDownloadsProblem.entries.forEach { problem ->

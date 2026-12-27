@@ -20,6 +20,7 @@ package anystream.acquisition.download
 import anystream.acquisition.SecretStore
 import anystream.db.DownloadClientDao
 import anystream.db.LibraryDao
+import anystream.db.LibraryImportDao
 import anystream.db.bindTestDatabase
 import anystream.models.DownloadClientId
 import anystream.models.DownloadClientRow
@@ -86,6 +87,8 @@ class DownloadClientsTest :
             pathMappings = """[{"client":"/downloads","server":"/data"}]""",
             ratioGoal = null,
             seedMinutesGoal = null,
+            seeds = true,
+            seedsPrivate = true,
             metadataLimitMinutes = 30,
             startLimitMinutes = 360,
             stalledLimitMinutes = 1440,
@@ -103,7 +106,7 @@ class DownloadClientsTest :
             val fs = Jimfs.newFileSystem(Configuration.unix())
             fs.getPath("/data").createDirectories()
             fs.getPath("/media/movies").createDirectories()
-            val folders = DownloadFolders(db, LibraryDao(db), fs, scope).also { it.links = links }
+            val folders = DownloadFolders(LibraryDao(db), LibraryImportDao(db), fs, scope).also { it.links = links }
             return DownloadClients(DownloadClientDao(db), ReversedSecrets, hidden::add, factory, folders, fs)
         }
 

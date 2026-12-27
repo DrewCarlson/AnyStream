@@ -21,6 +21,10 @@ CREATE TABLE download_client
     -- For torrents of public sites without a goal of their own.
     ratio_goal             DOUBLE,
     seed_minutes_goal      INTEGER,
+    -- Otherwise torrents are stopped when they're complete, and removed once the library has everything.
+    seeds                  BOOLEAN NOT NULL,
+    -- Whether those of private trackers are seeded in any case.
+    seeds_private          BOOLEAN NOT NULL,
     metadata_limit_minutes INTEGER NOT NULL,
     start_limit_minutes    INTEGER NOT NULL,
     stalled_limit_minutes  INTEGER NOT NULL,
@@ -117,6 +121,7 @@ CREATE TABLE wanted_version
 );
 
 CREATE INDEX wanted_version_metadata_id ON wanted_version (metadata_id);
+CREATE INDEX wanted_version_library_id ON wanted_version (library_id);
 
 -- How new files are named. Nothing is imported into a library without a row.
 CREATE TABLE library_import
@@ -164,8 +169,9 @@ CREATE TABLE acquisition
     -- Whether somebody else added it to the client, it's never changed there then.
     is_borrowed          BOOLEAN NOT NULL,
     is_private           BOOLEAN,
-    -- Not a foreign key, like the title: the history stays without them.
+    -- Not foreign keys: the history stays without them. The title is the movie or the show, its episodes are items.
     version_id           VARCHAR(24),
+    library_id           VARCHAR(24),
     metadata_id          VARCHAR(24),
     title                TEXT,
     state                TEXT    NOT NULL,
@@ -176,6 +182,8 @@ CREATE TABLE acquisition
     -- Belongs to the reason, like the name of a file.
     reason_detail        TEXT,
     waiting_reason       TEXT,
+    -- Since when it waits for that.
+    waiting_at           TEXT,
     -- Whether another release may be downloaded instead, while this one stays in the client.
     is_superseded        BOOLEAN NOT NULL,
     send_count           INTEGER NOT NULL,
@@ -194,8 +202,6 @@ CREATE TABLE acquisition
     published_at         TEXT,
     tier                 INTEGER,
     points               INTEGER,
-    -- What to send to the client, encrypted. Null once the client has it.
-    source               TEXT,
     -- Where the client saved it, in the file system of the client.
     folder               TEXT,
     size_bytes           BIGINT,
@@ -208,6 +214,12 @@ CREATE TABLE acquisition
     -- What the site asks for.
     minimum_ratio        DOUBLE,
     minimum_seed_minutes INTEGER,
+    -- What a person chose for this one. Null for what is set for the client.
+    seeds                BOOLEAN,
+    -- Whether the server stopped it, since it isn't seeded.
+    is_stopped           BOOLEAN NOT NULL,
+    -- Why it's still in the client although it isn't seeded.
+    kept_reason          TEXT,
     created_at           TEXT    NOT NULL,
     completed_at         TEXT,
     imported_at          TEXT,
@@ -219,6 +231,14 @@ CREATE INDEX acquisition_state ON acquisition (state);
 CREATE INDEX acquisition_info_hash ON acquisition (info_hash);
 CREATE INDEX acquisition_client_key ON acquisition (client_id, client_key);
 CREATE INDEX acquisition_metadata_id ON acquisition (metadata_id);
+
+-- What to send to the client, encrypted. Files can be large, so they aren't part of the rows that are read all the time.
+CREATE TABLE acquisition_source
+(
+    acquisition_id VARCHAR(24) PRIMARY KEY NOT NULL,
+    source         TEXT NOT NULL,
+    FOREIGN KEY (acquisition_id) REFERENCES acquisition (id) ON DELETE CASCADE
+);
 
 -- The movie or the episodes that it's for.
 CREATE TABLE acquisition_item
@@ -237,16 +257,22 @@ CREATE TABLE acquisition_file
 (
     acquisition_id VARCHAR(24) NOT NULL,
     file_index     INTEGER     NOT NULL,
+    -- VIDEO, SUBTITLE or OTHER.
+    kind           TEXT        NOT NULL,
+    -- In the folder of the download, like the client names it.
     source_path    TEXT        NOT NULL,
     size_bytes     BIGINT      NOT NULL,
     -- A JSON list, several for a file with more than one episode.
     metadata_ids   TEXT        NOT NULL,
+    -- Whether a person chose the titles.
+    is_assigned    BOOLEAN     NOT NULL,
     target_path    TEXT,
     temporary_path TEXT,
     transfer       TEXT,
     step           TEXT        NOT NULL,
     media_link_id  VARCHAR(24),
     problem        TEXT,
+    problem_detail TEXT,
     PRIMARY KEY (acquisition_id, file_index),
     FOREIGN KEY (acquisition_id) REFERENCES acquisition (id) ON DELETE CASCADE
 );
@@ -261,17 +287,23 @@ CREATE TABLE acquisition_event
     kind             TEXT NOT NULL,
     acquisition_id   VARCHAR(24),
     protocol         TEXT,
+    library_id       VARCHAR(24),
+    -- The movie or the first episode, null for a whole show.
     metadata_id      VARCHAR(24),
     root_metadata_id VARCHAR(24),
     title            TEXT,
+    -- How many movies or episodes it's about.
+    item_count       INTEGER,
     release_title    TEXT,
     info_hash        TEXT,
     provider_name    TEXT,
-    -- JSON.
+    -- Like 1080p WEB-DL.
     quality          TEXT,
     points           INTEGER,
     reason           TEXT,
     reason_detail    TEXT,
+    -- The replaced file, as long as it can be restored.
+    recycled_id      VARCHAR(24),
     user_id          VARCHAR(24)
 );
 
@@ -299,20 +331,27 @@ CREATE INDEX media_link_release_version_id ON media_link_release (version_id);
 -- Replaced files that can still be restored.
 CREATE TABLE recycled_file
 (
-    id            VARCHAR(24) PRIMARY KEY NOT NULL,
-    library_id    VARCHAR(24) NOT NULL,
-    path          TEXT        NOT NULL,
-    original_path TEXT        NOT NULL,
+    id               VARCHAR(24) PRIMARY KEY NOT NULL,
+    library_id       VARCHAR(24) NOT NULL,
+    -- The video that a subtitle belongs to.
+    parent_id        VARCHAR(24),
+    path             TEXT        NOT NULL,
+    original_path    TEXT        NOT NULL,
+    -- Its record, which stays when another file takes its path.
+    media_link_id    VARCHAR(24),
+    root_metadata_id VARCHAR(24),
     -- A JSON list.
-    metadata_ids  TEXT        NOT NULL,
-    title         TEXT        NOT NULL,
-    size_bytes    BIGINT      NOT NULL,
+    metadata_ids     TEXT        NOT NULL,
+    title            TEXT        NOT NULL,
+    size_bytes       BIGINT      NOT NULL,
     -- What was known about its release as JSON.
-    release       TEXT,
-    planned_at    TEXT        NOT NULL,
+    release          TEXT,
+    -- When a person chose its title.
+    chosen_at        BIGINT,
+    planned_at       TEXT        NOT NULL,
     -- Null until the file was moved.
-    moved_at      TEXT,
-    delete_at     TEXT
+    moved_at         TEXT,
+    delete_at        TEXT
 );
 
 -- The files that a download replaces, a new one can take the place of several.
@@ -320,6 +359,8 @@ CREATE TABLE acquisition_replaced_file
 (
     acquisition_id VARCHAR(24) NOT NULL,
     media_link_id  VARCHAR(24) NOT NULL,
+    -- The new file that takes its place.
+    file_index     INTEGER     NOT NULL,
     recycled_id    VARCHAR(24),
     is_done        BOOLEAN     NOT NULL,
     PRIMARY KEY (acquisition_id, media_link_id),
@@ -332,6 +373,8 @@ CREATE TABLE blocked_release
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
     -- Null when it's blocked for all titles, like one with a program instead of a video.
     metadata_id   VARCHAR(24),
+    -- That of the download, null when it's blocked for all titles.
+    library_id    VARCHAR(24),
     protocol      TEXT NOT NULL,
     info_hash     TEXT,
     release_title TEXT NOT NULL,

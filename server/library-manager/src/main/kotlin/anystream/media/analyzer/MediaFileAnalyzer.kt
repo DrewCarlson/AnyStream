@@ -24,6 +24,7 @@ import anystream.disc.DiscException
 import anystream.disc.discInputArguments
 import anystream.disc.openDisc
 import anystream.disc.toDiscException
+import anystream.library.files.MeasuredFile
 import anystream.media.VIDEO_EXTENSIONS
 import anystream.media.util.toStreamEncoding
 import anystream.models.MediaLink
@@ -35,13 +36,24 @@ import com.github.kokorin.jaffree.JaffreeException
 import com.github.kokorin.jaffree.LogLevel
 import com.github.kokorin.jaffree.StreamType
 import com.github.kokorin.jaffree.ffprobe.FFprobe
+import com.github.kokorin.jaffree.process.JaffreeAbnormalExitException
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.*
 import org.slf4j.LoggerFactory
+import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.channels.FileChannel
+import java.nio.file.Path
+import java.nio.file.StandardOpenOption
 import kotlin.io.path.Path
 import kotlin.io.path.exists
+import kotlin.io.path.isRegularFile
 import kotlin.jvm.java
+
+/** What FFmpeg says about files that it could read, but doesn't understand. */
+private const val INVALID_DATA = "Invalid data found"
+private const val CHECKED_BYTES = 1024 * 1024
 
 @SingleIn(ServerScope::class)
 @Inject
@@ -92,6 +104,41 @@ class MediaFileAnalyzer(
             .ifEmpty { listOf(MediaAnalyzerResult.ErrorNothingToImport) }
     }
 
+    /** Reads a file that isn't in a library, or not yet. Without any streams when it's broken, and null when that isn't known. */
+    suspend fun measure(file: Path): MeasuredFile? {
+        val streams = try {
+            if (!withContext(Dispatchers.IO) { file.isRegularFile() }) return null
+            readStreams(MediaLinkId(file.toString()), file.toString(), disc = null)
+        } catch (e: JaffreeException) {
+            // The disk can be the reason as well.
+            if (!e.isAboutContent() || !withContext(Dispatchers.IO) { file.canBeRead() }) {
+                logger.warn("A video couldn't be checked: {}", e.message)
+                return null
+            }
+            emptyList()
+        }
+        return MeasuredFile(streams.mapNotNull { it.duration }.maxOrNull(), streams)
+    }
+
+    /** Everything else can be the fault of the server, like a missing program or too little memory. */
+    private fun JaffreeException.isAboutContent(): Boolean =
+        this is JaffreeAbnormalExitException && processErrorLogMessages.any { INVALID_DATA in it.message }
+
+    /** The start and the end, where the structure of a video is. */
+    private fun Path.canBeRead(): Boolean =
+        try {
+            FileChannel.open(this, StandardOpenOption.READ).use { channel ->
+                listOf(0, channel.size() - CHECKED_BYTES).all { position ->
+                    val buffer = ByteBuffer.allocate(CHECKED_BYTES)
+                    val start = position.toLong().coerceAtLeast(0)
+                    while (buffer.hasRemaining() && channel.read(buffer, start + buffer.position()) >= 0) Unit
+                    buffer.position().toLong() == minOf(channel.size(), CHECKED_BYTES.toLong())
+                }
+            }
+        } catch (_: IOException) {
+            false
+        }
+
     /** Reads the file again when a scan noticed meanwhile that it was replaced, or moved before it could be read. */
     private suspend fun processCurrentFile(mediaLink: MediaLink): MediaAnalyzerResult {
         val result: Result<MediaAnalyzerResult> = try {
@@ -116,11 +163,7 @@ class MediaFileAnalyzer(
         logger.debug("Processing media streams for {}", mediaLink)
         val disc = if (mediaLink.isDisc) withContext(Dispatchers.IO) { openDisc(Path(mediaLink.filePath.orEmpty())) } else null
         return try {
-            val streams = awaitAll(
-                ffprobe().processStreamsAsync(mediaLink, disc, StreamType.VIDEO_NOT_PICTURE),
-                ffprobe().processStreamsAsync(mediaLink, disc, StreamType.AUDIO),
-                ffprobe().processStreamsAsync(mediaLink, disc, StreamType.SUBTITLE),
-            ).flatten()
+            val streams = readStreams(mediaLink.id, mediaLink.filePath.orEmpty(), disc)
             MediaAnalyzerResult.Success(mediaLink.id.value, streams)
         } catch (e: JaffreeException) {
             if (disc != null) throw e.toDiscException()
@@ -129,8 +172,20 @@ class MediaFileAnalyzer(
         }
     }
 
+    private suspend fun readStreams(
+        mediaLinkId: MediaLinkId,
+        filePath: String,
+        disc: Disc?,
+    ): List<StreamEncoding> =
+        awaitAll(
+            ffprobe().processStreamsAsync(mediaLinkId, filePath, disc, StreamType.VIDEO_NOT_PICTURE),
+            ffprobe().processStreamsAsync(mediaLinkId, filePath, disc, StreamType.AUDIO),
+            ffprobe().processStreamsAsync(mediaLinkId, filePath, disc, StreamType.SUBTITLE),
+        ).flatten()
+
     private fun FFprobe.processStreamsAsync(
-        mediaLink: MediaLink,
+        mediaLinkId: MediaLinkId,
+        filePath: String,
         disc: Disc?,
         streamType: StreamType,
     ): Deferred<List<StreamEncoding>> {
@@ -140,7 +195,7 @@ class MediaFileAnalyzer(
             setSelectStreams(streamType)
             setShowEntries("stream=index:stream_tags=language,LANGUAGE,title")
             if (disc == null) {
-                setInput(mediaLink.filePath.orEmpty())
+                setInput(filePath)
             } else {
                 setLogLevel(LogLevel.ERROR)
                 discInputArguments(disc.script).forEach { addArgument(it) }
@@ -148,7 +203,7 @@ class MediaFileAnalyzer(
             }
             val result = execute()
             result.streams.mapNotNull { stream ->
-                val encoding = stream.toStreamEncoding(mediaLink.id, result.format?.duration)
+                val encoding = stream.toStreamEncoding(mediaLinkId, result.format?.duration)
                 disc?.languageOf(stream.index)?.let { encoding?.copy(language = it) } ?: encoding
             }
         }

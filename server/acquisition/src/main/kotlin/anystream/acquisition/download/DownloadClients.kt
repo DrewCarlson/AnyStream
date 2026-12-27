@@ -31,6 +31,10 @@ import anystream.models.api.DownloadClientWarningKind
 import anystream.models.api.PathMapping
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import java.nio.file.FileSystem
 import java.util.concurrent.ConcurrentHashMap
 
@@ -48,8 +52,15 @@ class DownloadClients(
     private val fileSystem: FileSystem,
 ) {
     private val connected = ConcurrentHashMap<DownloadClientId, ConnectedDownloadClient>()
+    private val changed = MutableSharedFlow<DownloadClientId>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
+
+    /** The clients whose settings were saved or deleted. */
+    val changes: Flow<DownloadClientId> = changed.asSharedFlow()
 
     suspend fun findEnabled(): List<ConnectedDownloadClient> = dao.findAll().filter { it.isEnabled }.map(::connect)
+
+    /** Also those that are turned off. */
+    suspend fun findAll(): List<ConnectedDownloadClient> = dao.findAll().map(::connect)
 
     /** The one that new downloads go to. */
     suspend fun findEnabled(protocol: DownloadProtocol): ConnectedDownloadClient? = dao.findEnabled(protocol)?.let(::connect)
@@ -60,6 +71,7 @@ class DownloadClients(
     /** Has to be called when settings were saved or deleted. The next one starts anew, also after a refused login. */
     fun forget(id: DownloadClientId) {
         connected.remove(id)?.close()
+        changed.tryEmit(id)
     }
 
     /** The password or API key, which is never logged from then on. Null when there is none, or when it can't be read. */
@@ -113,7 +125,7 @@ class DownloadClients(
     private fun create(row: DownloadClientRow): ConnectedDownloadClient {
         val secret = readSecret(row)
         val paths = PathMapper(json.decodeFromString<List<PathMapping>>(row.pathMappings), fileSystem)
-        if (row.secret != null && secret == null) return ConnectedDownloadClient(row, client = null, paths)
+        if (row.secret != null && secret == null) return ConnectedDownloadClient(row, client = null, paths, folders::findLibraryFolders)
         val config = DownloadClientConfig(
             id = row.id.value,
             name = row.name,
@@ -123,7 +135,7 @@ class DownloadClients(
             category = row.category,
             folder = row.folder,
         )
-        return ConnectedDownloadClient(row, factory.create(row.type, config), paths)
+        return ConnectedDownloadClient(row, factory.create(row.type, config), paths, folders::findLibraryFolders)
     }
 }
 
@@ -133,6 +145,6 @@ private fun DownloadClientStatus.findWarnings(): List<DownloadClientWarning> =
         if (removesDownloads) add(DownloadClientWarning(DownloadClientWarningKind.REMOVES_DOWNLOADS))
         if (isCategoryMissing) add(DownloadClientWarning(DownloadClientWarningKind.CATEGORY_MISSING))
         if (unpacks == false) add(DownloadClientWarning(DownloadClientWarningKind.NOT_UNPACKING))
-        if ((freeBytes ?: Long.MAX_VALUE) < LITTLE_SPACE) add(DownloadClientWarning(DownloadClientWarningKind.LOW_SPACE))
+        if (isDiskFull || (freeBytes ?: Long.MAX_VALUE) < LITTLE_SPACE) add(DownloadClientWarning(DownloadClientWarningKind.LOW_SPACE))
         warnings.mapTo(this) { DownloadClientWarning(DownloadClientWarningKind.MESSAGE, message = it) }
     }

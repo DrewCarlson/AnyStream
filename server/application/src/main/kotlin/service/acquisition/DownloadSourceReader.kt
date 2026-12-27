@@ -19,8 +19,8 @@ package anystream.service.acquisition
 
 import anystream.acquisition.download.findMagnetHashes
 import anystream.acquisition.provider.DownloadSource
+import anystream.acquisition.tracking.RELEASE_PASSWORD
 import anystream.di.ServerScope
-import anystream.models.api.AddClientDownloadBody
 import anystream.models.api.ClientDownloadsProblem
 import anystream.models.api.MAX_DOWNLOAD_FILE_BYTES
 import anystream.service.podcast.readBytes
@@ -46,7 +46,7 @@ private val FILE_ENDING = Regex("""\.(torrent|nzb)$""", RegexOption.IGNORE_CASE)
 
 class AddedSource(
     val source: DownloadSource,
-    /** Null when only the source has one. */
+    /** Can end with a password, see [RELEASE_PASSWORD]. Null when only the source has one. */
     val name: String?,
 )
 
@@ -62,15 +62,19 @@ class DownloadSourceReader(
      * Throws a [ClientDownloadsException] when it's neither a magnet link, nor a torrent or NZB file, or when the address of
      * one can't be loaded.
      */
-    suspend fun read(body: AddClientDownloadBody): AddedSource {
-        val link = body.link?.trim().orEmpty()
-        val file = body.file.orEmpty()
+    suspend fun read(
+        link: String?,
+        file: String?,
+        fileName: String?,
+    ): AddedSource {
+        val address = link?.trim().orEmpty()
+        val upload = file.orEmpty()
         val source = when {
-            link.isEmpty() == file.isEmpty() -> null
-            file.isNotEmpty() -> runCatching { Base64.Mime.decode(file) }.getOrNull()?.let(::readUpload)
-            else -> readMagnetLink(link) ?: load(link)
+            address.isEmpty() == upload.isEmpty() -> null
+            upload.isNotEmpty() -> runCatching { Base64.Mime.decode(upload) }.getOrNull()?.let(::readUpload)
+            else -> readMagnetLink(address) ?: load(address)
         } ?: throw ClientDownloadsException(ClientDownloadsProblem.INVALID_SOURCE)
-        return AddedSource(source, cleanName(body.fileName) ?: cleanName(findMagnetName(link)))
+        return AddedSource(source, cleanName(fileName) ?: cleanName(findMagnetName(address)))
     }
 
     private suspend fun load(address: String): DownloadSource? {
@@ -120,12 +124,17 @@ private fun findMagnetName(link: String): String? {
     return runCatching { parseQueryString(link.substringAfter('?', ""))["dn"] }.getOrNull()
 }
 
-private fun cleanName(name: String?): String? =
-    name
-        ?.substringAfterLast('/')
-        ?.substringAfterLast('\\')
-        ?.filterNot(Char::isISOControl)
-        ?.trim()
-        ?.replace(FILE_ENDING, "")
-        ?.take(MAX_NAME_LENGTH)
-        ?.ifBlank { null }
+/** The password can have slashes, and must not be cut or become a part of the name. */
+private fun cleanName(name: String?): String? {
+    val fullName = name?.trim()?.replace(FILE_ENDING, "") ?: return null
+    val password = RELEASE_PASSWORD.find(fullName)?.value.orEmpty()
+    val clean = fullName
+        .replace(RELEASE_PASSWORD, "")
+        .substringAfterLast('/')
+        .substringAfterLast('\\')
+        .filterNot(Char::isISOControl)
+        .trim()
+        .replace(FILE_ENDING, "")
+        .take(MAX_NAME_LENGTH)
+    return (clean + password).ifBlank { null }
+}

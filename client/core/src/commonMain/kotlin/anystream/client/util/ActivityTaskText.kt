@@ -30,6 +30,8 @@ import kotlin.time.Instant
 val ActivityTask.title: String
     get() = when (kind) {
         ActivityKind.SCAN -> "Scanning ${libraryName ?: "library"}"
+        ActivityKind.DOWNLOAD -> "Downloading"
+        ActivityKind.IMPORT -> "Importing downloads"
         ActivityKind.METADATA -> "Refreshing metadata"
         ActivityKind.PREVIEWS -> "Creating preview thumbnails"
         ActivityKind.MARKERS -> "Detecting intros and credits"
@@ -41,6 +43,8 @@ val ActivityTask.title: String
 /** For places without much room. */
 val ActivityTask.shortTitle: String
     get() = when (kind) {
+        ActivityKind.DOWNLOAD -> "Downloads"
+        ActivityKind.IMPORT -> "Imports"
         ActivityKind.METADATA -> "Metadata"
         ActivityKind.PREVIEWS -> "Preview thumbnails"
         ActivityKind.MARKERS -> "Intros and credits"
@@ -75,6 +79,9 @@ private fun ActivityTask.waitingText(formatTime: (Instant) -> String): String {
         ActivityWaitingReason.PROVIDER -> "The metadata provider isn't responding" + time?.let { " · Next attempt at $it" }.orEmpty()
         ActivityWaitingReason.SCHEDULE -> time?.let { "Starts at $it" } ?: "Waiting"
         ActivityWaitingReason.DISK_FULL -> "Not enough disk space"
+        ActivityWaitingReason.DOWNLOAD_CLIENT -> "The download client isn't responding"
+        ActivityWaitingReason.FILE_IN_USE -> "Waiting while a file is being played"
+        ActivityWaitingReason.LIBRARY -> "The library is disconnected"
         ActivityWaitingReason.PAUSED -> time?.let { "Paused until $it" } ?: "Paused"
         null -> "Waiting"
     }
@@ -105,6 +112,8 @@ val ActivityHistoryEntry.title: String
         if (failed > 0 && done == 0 && isBackgroundKind(kind)) return failuresTitle(kind, failed)
         val (finished, unfinished) = when (kind) {
             ActivityKind.SCAN -> (libraryName ?: "library").let { "Scanned $it" to "Scan of $it" }
+            ActivityKind.DOWNLOAD -> "Downloaded" to "Download"
+            ActivityKind.IMPORT -> "Imported downloads" to "Import"
             ActivityKind.METADATA -> "Refreshed metadata" to "Metadata refresh"
             ActivityKind.PREVIEWS -> "Created preview thumbnails" to "Preview thumbnails"
             ActivityKind.MARKERS -> "Detected intros and credits" to "Intros and credits"
@@ -156,6 +165,7 @@ private fun countOf(
 ): String {
     val unit = when (kind) {
         ActivityKind.METADATA -> "title"
+        ActivityKind.DOWNLOAD, ActivityKind.IMPORT -> "download"
         ActivityKind.PREVIEWS, ActivityKind.MARKERS, ActivityKind.OPTIMIZE -> "video"
         ActivityKind.LOUDNESS -> "track"
         ActivityKind.SCAN, ActivityKind.SERVER_TASK, null -> "file"

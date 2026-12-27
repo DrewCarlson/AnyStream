@@ -53,6 +53,8 @@ class DownloadClientDaoTest :
             pathMappings = """[{"client":"/downloads","server":"/data"}]""",
             ratioGoal = 1.5,
             seedMinutesGoal = null,
+            seeds = true,
+            seedsPrivate = true,
             metadataLimitMinutes = 30,
             startLimitMinutes = 360,
             stalledLimitMinutes = 1440,

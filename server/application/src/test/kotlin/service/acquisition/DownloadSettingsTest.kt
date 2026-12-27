@@ -23,6 +23,7 @@ import anystream.acquisition.download.DownloadFolders
 import anystream.config.AnyStreamConfig
 import anystream.db.DownloadClientDao
 import anystream.db.LibraryDao
+import anystream.db.LibraryImportDao
 import anystream.db.SettingsDao
 import anystream.db.bindFileSystem
 import anystream.db.bindTestDatabase
@@ -55,7 +56,7 @@ class DownloadSettingsTest :
         ): DownloadSettings {
             hidden.clear()
             val dao = DownloadClientDao(db)
-            val folders = DownloadFolders(db, LibraryDao(db), fs, scope)
+            val folders = DownloadFolders(LibraryDao(db), LibraryImportDao(db), fs, scope)
             val clients = DownloadClients(dao, ReversedSecrets, hidden::add, programs, folders, fs)
             return DownloadSettings(config, dao, SettingsDao(db), ReversedSecrets, hidden::add, clients)
         }

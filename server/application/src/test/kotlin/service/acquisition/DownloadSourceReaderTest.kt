@@ -17,7 +17,6 @@
  */
 package anystream.service.acquisition
 
-import anystream.models.api.AddClientDownloadBody
 import anystream.models.api.ClientDownloadsProblem
 import anystream.models.api.MAX_DOWNLOAD_FILE_BYTES
 import anystream.util.PublicHttp
@@ -62,7 +61,7 @@ class DownloadSourceReaderTest :
             link: String? = null,
             file: ByteArray? = null,
             fileName: String? = null,
-        ) = reader.read(AddClientDownloadBody(link, file?.let(Base64::encode), fileName))
+        ) = reader.read(link, file?.let(Base64::encode), fileName)
 
         test("a magnet link is used as it is, with its name") {
             val added = read(link = " $LINK ")
@@ -77,6 +76,12 @@ class DownloadSourceReaderTest :
             }
             read(file = NZB, fileName = "Movie.torrent").source.nzbFile shouldBe NZB
             read(file = NZB).name.shouldBeNull()
+        }
+
+        test("a password in the name is neither cut nor seen as a folder") {
+            val long = "Movie.".repeat(50)
+            read(file = NZB, fileName = "$long{{pass/word}}.nzb").name shouldBe long.take(200) + "{{pass/word}}"
+            read(file = NZB, fileName = """C:\files\Movie{{a\b}}.nzb""").name shouldBe """Movie{{a\b}}"""
         }
 
         test("an address is loaded, and can lead to a magnet link") {

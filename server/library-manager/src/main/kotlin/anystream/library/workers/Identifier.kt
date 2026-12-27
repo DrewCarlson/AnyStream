@@ -207,8 +207,11 @@ class Identifier(
         if (link.mediaKind == MediaKind.AUDIOBOOK) return identifyAudiobook(link, rootJobId, scope, trigger)
         if (link.mediaKind == MediaKind.BOOK) return identifyBook(link, rootJobId, scope, trigger)
 
+        // Names and NFO files are only guesses compared with what was downloaded.
+        val isImported = !link.isRenamed && mediaLinkDao.hasImportedTitle(link)
+
         if (jobRow.payload.decodeJobPayload<JobPayload.NfoMatch>() != null) {
-            val isReplaceable = link.metadataId != null && link.extraType == null
+            val isReplaceable = link.metadataId != null && link.extraType == null && !isImported
             if (!isReplaceable) return WorkerOutcome.Success(JobResult.None)
             return identifyByNfo(link, rootJobId, scope, trigger)
                 ?: renumberByNfo(link, rootJobId, scope, trigger)
@@ -217,7 +220,7 @@ class Identifier(
 
         val titleId = link.metadataId
         if (jobRow.payload.decodeJobPayload<JobPayload.Recheck>() != null && titleId != null && !link.isRenamed) {
-            if (link.extraType != null) return WorkerOutcome.Success(JobResult.None)
+            if (link.extraType != null || isImported) return WorkerOutcome.Success(JobResult.None)
             return recheck(link, titleId, rootJobId, scope, trigger)
         }
 
@@ -227,6 +230,11 @@ class Identifier(
         }
 
         val resume = jobRow.payload.decodeJobPayload<JobPayload.Identify>()
+        if (isImported && resume?.replaces == true && !resume.force) {
+            // Another order can still have another episode of the same show.
+            val root = metadataDao.find(link.rootMetadataId ?: checkNotNull(link.metadataId))
+            if (root?.remoteId != resume.rootRemoteId.canonical) return WorkerOutcome.Success(JobResult.None)
+        }
 
         if (link.metadataId == null && resume?.force != true && updateExtraType(link)) return identifyExtra(link, rootJobId, scope, trigger)
         if (link.extraType != null && resume?.force != true) return identifyExtra(link, rootJobId, scope, trigger)
@@ -1552,6 +1560,7 @@ class Identifier(
     ): WorkerOutcome<JobResult> {
         val targetId = targetIds.first()
         val additionalIds = targetIds.drop(1)
+        if (!manual && isImportedSince(link)) return WorkerOutcome.Success(JobResult.None)
         val oldIds = listOfNotNull(link.metadataId) + mediaLinkDao.findAdditionalEpisodeIds(link.id)
         val kind = when {
             manual -> ItemChangeKind.MANUALLY_MATCHED
@@ -1590,6 +1599,14 @@ class Identifier(
                 problem = JobProblem(ProblemCode.UNCERTAIN_MATCH, title, target = UNCERTAIN_TARGET).takeIf { uncertain && !manual },
             ),
         )
+    }
+
+    /** Whether an import has told the title of [link] while its name was looked up. It's analyzed by the import. */
+    private suspend fun isImportedSince(link: MediaLink): Boolean {
+        val current = mediaLinkDao.findById(link.id) ?: return false
+        val isSameFile = current.sizeBytes == link.sizeBytes && current.modifiedAt == link.modifiedAt
+        val isChanged = !isSameFile || current.metadataId != link.metadataId
+        return isChanged && current.filePath == link.filePath && current.renamedAt == null && mediaLinkDao.hasImportedTitle(current)
     }
 
     /** After the provider got the episodes that only the name of a file told before, see [findOwnEpisodes]. */

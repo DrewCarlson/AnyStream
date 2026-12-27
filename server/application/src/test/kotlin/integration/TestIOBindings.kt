@@ -20,6 +20,9 @@ package anystream.integration
 import anystream.acquisition.download.BuiltInDownloadClients
 import anystream.acquisition.download.DownloadClientFactory
 import anystream.di.ServerScope
+import anystream.library.files.DiskLibraryFiles
+import anystream.library.files.LibraryFiles
+import anystream.library.files.MeasuredFile
 import anystream.metadata.testing.WireFixtures
 import anystream.util.PublicHttp
 import dev.zacsweers.metro.BindingContainer
@@ -37,9 +40,20 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.headersOf
 import io.ktor.serialization.kotlinx.json.json
 import java.nio.file.FileSystem
+import java.nio.file.Path
 
 /** Answers requests to external services, or returns null to use the default response. */
 typealias ExternalHttpHandler = MockRequestHandleScope.(HttpRequestData) -> HttpResponseData?
+
+/** Reads the streams of a file, since FFmpeg can't open those of the tests. */
+typealias MeasureFile = suspend (Path) -> MeasuredFile?
+
+private class MeasuredLibraryFiles(
+    private val files: LibraryFiles,
+    private val measure: MeasureFile,
+) : LibraryFiles by files {
+    override suspend fun measure(path: Path): MeasuredFile? = measure.invoke(path)
+}
 
 @BindingContainer
 class TestIOBindings(
@@ -47,6 +61,7 @@ class TestIOBindings(
     private val httpHandler: ExternalHttpHandler = { null },
     private val wireHandler: ExternalHttpHandler = { null },
     private val downloadClients: DownloadClientFactory? = null,
+    private val measure: MeasureFile? = null,
 ) {
     @SingleIn(ServerScope::class)
     @Provides
@@ -72,6 +87,10 @@ class TestIOBindings(
             install(ContentNegotiation) { json() }
         }
     }
+
+    @SingleIn(ServerScope::class)
+    @Provides
+    fun provideLibraryFiles(files: DiskLibraryFiles): LibraryFiles = measure?.let { MeasuredLibraryFiles(files, it) } ?: files
 
     @SingleIn(ServerScope::class)
     @Provides

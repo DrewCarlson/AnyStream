@@ -63,6 +63,7 @@ import anystream.models.api.DownloadInfo
 import anystream.models.api.DownloadInfoRequest
 import anystream.models.api.DownloadTracksRequest
 import anystream.models.api.NextDownloads
+import anystream.service.acquisition.SentFiles
 import anystream.service.stats.ServerTrafficMeter
 import anystream.service.stats.TrafficMeter
 import anystream.service.stream.DownloadProvider
@@ -288,6 +289,7 @@ class DownloadRoutesTest :
                 fs,
             )
             val previews = PreviewStore(tempdir().toPath())
+            val sentFiles = SentFiles()
             val server = embeddedServer(Netty, configure = { configureEngine("127.0.0.1", 0) }) {
                 install(TrafficMeter) { meter = ServerTrafficMeter() }
                 install(ContentNegotiation) { json(json) }
@@ -310,7 +312,7 @@ class DownloadRoutesTest :
                 val nextDownloads = NextDownloadQueries(MetadataDao(db), MediaLinkDao(db), WatchedMediaDao(db))
                 routing {
                     route("/api") {
-                        DownloadRoutes(downloads, conversions, nextDownloads, UserAccessDao(db), sessions, previews).init(this)
+                        DownloadRoutes(downloads, conversions, nextDownloads, UserAccessDao(db), sessions, previews, sentFiles).init(this)
                     }
                 }
             }.start()

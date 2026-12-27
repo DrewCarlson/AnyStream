@@ -26,6 +26,7 @@ import anystream.models.api.PathMapping
 import com.google.common.jimfs.Configuration
 import com.google.common.jimfs.Jimfs
 import io.kotest.assertions.throwables.shouldThrow
+import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactly
@@ -34,6 +35,7 @@ import kotlinx.coroutines.awaitCancellation
 import java.net.ConnectException
 import kotlin.io.path.createDirectories
 import kotlin.io.path.createParentDirectories
+import kotlin.io.path.createSymbolicLinkPointingTo
 import kotlin.io.path.exists
 import kotlin.io.path.writeText
 import kotlin.time.Clock
@@ -51,6 +53,7 @@ private class StubClient : DownloadClient {
     val removed = mutableListOf<Pair<String, Boolean>>()
     var isClosed = false
     var onStop: () -> Unit = {}
+    var categoryFolder: String? = null
 
     override val id = "id"
     override val name = "Client"
@@ -82,6 +85,8 @@ private class StubClient : DownloadClient {
         skippedFiles: Set<Int>,
     ) = answer(Unit)
 
+    override suspend fun findCategoryFolder() = categoryFolder
+
     override suspend fun pause(id: String) = answer(Unit)
 
     override suspend fun resume(id: String) = answer(Unit)
@@ -104,7 +109,9 @@ class ConnectedDownloadClientTest :
         val fs = Jimfs.newFileSystem(Configuration.unix())
         val paths = PathMapper(listOf(PathMapping("/downloads", "/data")), fs)
 
-        fun connect(client: DownloadClient?) = ConnectedDownloadClient(SETTINGS, client, paths, 100.milliseconds, time)
+        val libraries = listOf(fs.getPath("/data/media/movies"))
+
+        fun connect(client: DownloadClient?) = ConnectedDownloadClient(SETTINGS, client, paths, { libraries }, 100.milliseconds, time)
 
         suspend fun ConnectedDownloadClient.findProblem(isTest: Boolean = false): DownloadClientProblem? =
             try {
@@ -233,6 +240,42 @@ class ConnectedDownloadClientTest :
             files.resolve("movie.mkv").exists() shouldBe true
         }
 
+        test("a folder with a library or other downloads is never deleted, whatever the client says") {
+            createFiles()
+            val movie = libraries
+                .single()
+                .resolve("movie.mkv")
+                .createParentDirectories()
+                .also { it.writeText("movie") }
+            fs.getPath("/data/link").createSymbolicLinkPointingTo(fs.getPath("/data/media"))
+            val neighbor = ClientDownload("other", "Other", ClientDownloadState.FINISHED).apply { folder = "/downloads/shared/Other" }
+            fs.getPath("/data/shared/Other").createDirectories()
+            for (path in listOf(
+                "/downloads",
+                "/downloads/media",
+                "/downloads/media/movies",
+                "/downloads/link/movies",
+                "/downloads/shared",
+                "/downloads/usenet",
+            )) {
+                withClue(path) {
+                    val client = StubClient().apply {
+                        downloads += finished(path)
+                        downloads += neighbor
+                        categoryFolder = "/downloads/usenet/anystream"
+                    }
+                    fs.getPath("/data/usenet/anystream").createDirectories()
+                    shouldThrow<DownloadClientException> { connect(client).remove("job", withFiles = true) }.problem shouldBe
+                        DownloadClientProblem.FILES_NOT_DELETED
+                    client.removed.shouldBeEmpty()
+                }
+            }
+            movie.exists() shouldBe true
+            files.resolve("movie.mkv").exists() shouldBe true
+            fs.getPath("/data/shared/Other").exists() shouldBe true
+            fs.getPath("/data/usenet/anystream").exists() shouldBe true
+        }
+
         test("files of failed downloads that are unpacked already are deleted as well") {
             val failed = fs.getPath("/data/_FAILED_Movie [anystream-1]").createDirectories()
             failed.resolve("movie.mkv").writeText("movie")
@@ -279,6 +322,8 @@ private val SETTINGS = DownloadClientRow(
     pathMappings = "[]",
     ratioGoal = null,
     seedMinutesGoal = null,
+    seeds = true,
+    seedsPrivate = true,
     metadataLimitMinutes = 30,
     startLimitMinutes = 360,
     stalledLimitMinutes = 1440,

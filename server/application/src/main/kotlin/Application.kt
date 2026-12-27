@@ -202,6 +202,17 @@ fun Application.module(serverGraph: ServerGraph) {
     // What a crash left behind.
     ignoreFailure { config.paths.streams.deleteRecursively() }
     runBlocking {
+        try {
+            serverGraph.downloadSettings.start()
+        } catch (e: Exception) {
+            log.error("Couldn't read the download clients", e)
+        }
+        try {
+            // A scan would take a file for deleted that was being replaced when the server stopped.
+            serverGraph.importer.start()
+        } catch (e: Exception) {
+            log.error("Couldn't continue the imports of downloads", e)
+        }
         serverGraph.libraryBootstrap.initializeLibraries(
             buildMap {
                 put(MediaKind.TV, config.libraries.tv.directories)
@@ -215,11 +226,6 @@ fun Application.module(serverGraph: ServerGraph) {
         // Age limits must not hide what an older version didn't know the age of.
         serverGraph.metadataDao.updateMinimumAges()
         serverGraph.dlnaSettings.createSettings()
-        try {
-            serverGraph.downloadSettings.start()
-        } catch (e: Exception) {
-            log.error("Couldn't read the download clients", e)
-        }
         if (serverGraph.userDao.countUsers() == 0) {
             log.warn("Nobody has signed up yet. The first person who does becomes the administrator, so create your account now.")
         }
@@ -230,8 +236,10 @@ fun Application.module(serverGraph: ServerGraph) {
         withTimeoutOrNull(30.seconds) { plugins.join() }
         serverGraph.workerSupervisor.start()
         serverGraph.fileSystemWatcher.start()
+        serverGraph.acquisitionTracker.start()
         launch(Dispatchers.IO) { serverGraph.serverTasks.run() }
         launch(Dispatchers.IO) { serverGraph.webhookEvents.run() }
+        launch(Dispatchers.IO) { serverGraph.libraryImportChecks.run() }
         launch(Dispatchers.IO) { serverGraph.scrobbling.run() }
         launch(Dispatchers.IO) { serverGraph.viewingTimeMonitor.run() }
     }
@@ -261,7 +269,7 @@ fun Application.module(serverGraph: ServerGraph) {
             // ffmpeg would outlive the server.
             withTimeoutOrNull(5.seconds) { backgroundWork.cancelAndJoin() }
             ignoreFailure { serverGraph.workerSupervisor.stop() }
-            ignoreFailure { serverGraph.fileSystemWatcher.stop() }
+            withTimeoutOrNull(10.seconds) { ignoreFailure { serverGraph.fileSystemWatcher.stop() } }
             ignoreFailure { serverGraph.streamService.stopAll() }
             withTimeoutOrNull(5.seconds) { ignoreFailure { serverGraph.plugins.stop() } }
         }

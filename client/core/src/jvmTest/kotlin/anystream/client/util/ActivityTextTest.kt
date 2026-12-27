@@ -28,6 +28,7 @@ import anystream.models.api.ActivityKind
 import anystream.models.api.ActivityResult
 import anystream.models.api.ActivityState
 import anystream.models.api.ActivityTask
+import anystream.models.api.ActivityWaitingReason
 import anystream.models.api.ItemChangeView
 import anystream.models.api.OperationKindView
 import anystream.models.api.OperationStateView
@@ -71,6 +72,27 @@ class ActivityTextTest :
                 entry(1, ActivityKind.LOUDNESS),
             ).withFailedFiles() shouldBe setOf(4L, 3L)
             entry(1, ActivityKind.SCAN, failed = 0, result = ActivityResult.CANCELLED).title shouldBe "Scan of Movies canceled"
+        }
+
+        test("downloads and imports say what they wait for") {
+            fun task(
+                kind: ActivityKind,
+                waiting: ActivityWaitingReason? = null,
+                left: Int? = null,
+            ) = ActivityTask(
+                id = "task",
+                kind = kind,
+                state = if (waiting == null) ActivityState.RUNNING else ActivityState.WAITING,
+                total = left,
+                waiting = waiting,
+                startedAt = Instant.fromEpochSeconds(0),
+            )
+            task(ActivityKind.DOWNLOAD, left = 2).statusText { "10:00" } shouldBe "2 downloads left"
+            task(ActivityKind.IMPORT, left = 1).statusText { "10:00" } shouldBe "1 download left"
+            task(ActivityKind.IMPORT, ActivityWaitingReason.FILE_IN_USE).statusText { "10:00" } shouldBe
+                "Waiting while a file is being played"
+            task(ActivityKind.DOWNLOAD, ActivityWaitingReason.DOWNLOAD_CLIENT).statusText { "10:00" } shouldBe
+                "The download client isn't responding"
         }
 
         test("every problem has wording and a fix that matches whether it blocks the file") {

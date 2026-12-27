@@ -49,7 +49,55 @@ These settings are under **Advanced**:
 | Download folder | Where these torrents are saved, as a path in qBittorrent. Leave it empty to use the category's folder. |
 | Path mapping    | Where AnyStream finds a folder of qBittorrent. See [Folders](#folders).                        |
 
-The seeding limits of qBittorrent apply to these torrents.
+### Seeding
+
+Torrents that AnyStream has added to your library keep seeding until they reach their goal. AnyStream then removes them from
+qBittorrent together with the files in the download folder. The files in your library stay. Torrents that were only partly added, or
+whose files other torrents use, [keep their files](4-importing-downloads.md#after-the-import).
+
+| Setting                   | Description                                                                              |
+|---------------------------|------------------------------------------------------------------------------------------|
+| After the download        | **Seed**, or [**Don't seed**](#dont-seed).                                               |
+| Seed until this ratio     | How much is uploaded, compared with the size. `1` is as much as was downloaded.          |
+| Seed for this many days   | Reaching either the ratio or the time is enough.                                         |
+| Remove finished downloads | Turn it off to keep all torrents until you remove them yourself.                         |
+
+If you leave both empty, the goal is a ratio of 1 or 7 days. This only applies to public trackers. Torrents of private
+trackers stay until you remove them, because removing them too early could cost you your account there.
+
+qBittorrent may update the seeding time of a torrent that nobody loads only now and then, so it can stay a little longer than the days
+that you set.
+
+AnyStream never removes torrents that you added in qBittorrent, or in AnyStream without a title. The seeding limits of qBittorrent apply
+to all torrents as well. Set them to stop torrents, not to remove them.
+
+### Don't Seed
+
+If you choose **Don't seed** under **After the download**, AnyStream stops a torrent as soon as it's complete, adds its files to your
+library, and removes it from qBittorrent together with the downloaded files. You can also choose this for a single torrent, under
+**More options** when you add it.
+
+A torrent is only removed when all of its videos and subtitles are in your library, and AnyStream has looked again that these files
+are there with the right size. Otherwise, it stays in qBittorrent and doesn't seed:
+
+- When the import fails, waits for something, or needs your attention
+- When only a part of it could be added to your library. The queue shows this under **Not seeding**, and you decide when to remove it.
+  Samples, extras, and other files that are never added don't count. Neither do episodes that your library has in the same or a better
+  quality.
+- When its file isn't in your library anymore
+- When **Remove finished downloads** is off
+
+If another torrent in qBittorrent uses the same files, the torrent is removed and the files stay.
+
+**Also for private trackers** is off. Most of them require seeding, so this can cost you your account there. While it's off, torrents
+of private trackers seed as usual and stay until you remove them. The same goes for torrents as long as qBittorrent doesn't tell whether
+they are private.
+
+A change of these settings also applies to torrents that are loading or seeding. AnyStream stops or starts each torrent only once, so you
+can still start one yourself in qBittorrent. Torrents that you added in qBittorrent, or in AnyStream without a title, are never stopped
+or removed.
+
+### Login
 
 AnyStream stores the password encrypted and never shows it again. If you change the address to another
 server, enter the password again. The key is `scrobbling.key` in the
@@ -81,6 +129,10 @@ also work.
 
 Don't save downloads inside a library folder, or unfinished files appear in your library.
 
+If you use **Keep incomplete torrents in** in qBittorrent, choose a folder on the same disk as the finished ones. Moving files to
+another disk takes long, and qBittorrent doesn't always finish it after a restart. AnyStream copies files to the disk of your library
+itself and [compares every copy](4-importing-downloads.md#copies-are-compared), so qBittorrent never has to move them.
+
 **Test** checks all of this, and whether files can be **hard linked** from the download folder into your movie and TV libraries. A
 hard link lets the library and the torrent share one file, so it doesn't take up space twice. It only works on the same disk, and in
 Docker only within the same mount.
@@ -94,24 +146,14 @@ Once connected, users with the **Manage downloads** permission can:
 - Pause and resume torrents
 - Remove torrents. Their downloaded files stay on the server, unless you select **Also delete the files from disk**
 
-Torrent management is under **Downloads** in the menu of the web client. Users who can only see some libraries or have an age
-limit don't have access to it, even with the permission, because AnyStream can't tell what a torrent contains.
+All of this is under **Downloads > All downloads** in the menu of the web client. Users who can only see some libraries or have an age
+limit don't have access to it, even with the permission, because AnyStream can't tell what a torrent contains. They can still add
+downloads for titles they have access to, and see these in the **Queue**.
 
 ## Adding Downloads to Your Library
 
-Finished downloads appear in your library if they're in one of [its folders](2-library-management.md), which AnyStream
-watches and scans.
-
-1. Give AnyStream and qBittorrent access to the same media folder. With Docker, mount it into both containers.
-2. In qBittorrent, open Tools > Preferences > Downloads and set the **Default Save Path** to a folder outside of your
-   libraries, or enable **Keep incomplete torrents in** with such a folder. Otherwise, AnyStream could add unfinished files.
-3. Send finished downloads to a library folder. Create a category for each library, with the library's folder as its save
-   path. In qBittorrent, right-click a download, turn on **Automatic Torrent Management** and choose the category. Torrents that you
-   add in AnyStream are always in the category `anystream` first and don't follow the category's folder until you turn this on. You can also use
-   **Set location** instead, or move the files yourself.
-
-Name your files as described in [Library Management](2-library-management.md) so AnyStream can recognize them. If you move a
-file outside of qBittorrent, qBittorrent can't seed the torrent anymore.
+Add a torrent for a movie or show, and AnyStream names the files and adds them to your library when it's finished. See
+[Importing Downloads](4-importing-downloads.md).
 
 ## Troubleshooting
 
@@ -124,5 +166,11 @@ The **Downloads** page, **Test** in the settings, and [Health](7-maintenance.md#
   unblock it.
 - **This version of qBittorrent is too old**. AnyStream requires qBittorrent 5.0 or newer.
 - **qBittorrent sent an unexpected response**. Another program uses the address.
+- **The client reports an error for a finished torrent**. This can happen when qBittorrent is restarted while it moves the files to
+  another disk. Click **Try again** in the queue, and qBittorrent checks the files and continues.
+- **A finished torrent stays in the folder for incomplete ones**. qBittorrent doesn't always finish a move that a restart has
+  interrupted. The files are complete. If the queue says that the folder wasn't found, add a **path mapping** for that folder as well and
+  click **Try again**. To avoid this, keep both folders on the same disk. qBittorrent can leave an unfinished copy in
+  the other folder, which you can delete.
 - **qBittorrent removes finished downloads by itself**. Change what happens at the seeding limits under Tools > Preferences >
   BitTorrent to stop torrents instead of removing them.
