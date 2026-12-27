@@ -49,6 +49,12 @@ internal class Loaded<T>(
     /** The load whose result is shown. An older one that takes longer is out of date. */
     private var finished = 0
 
+    /** Shows what is known without loading it. What was asked for before is out of date. */
+    fun show(value: T) {
+        finished = ++started
+        this.value = value
+    }
+
     suspend fun load() {
         val number = ++started
         running++

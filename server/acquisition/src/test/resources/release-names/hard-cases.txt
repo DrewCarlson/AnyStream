@@ -1,0 +1,471 @@
+# Names that are hard to read, written by hand. The format is described in README.md.
+
+# Movies
+Harbor.Lights.2019.1080p.BluRay.x264-NORTH => title=Harbor Lights | year=2019 | quality=P1080 BLURAY | codec=H264 | group=NORTH
+1776.1979.720p.BluRay.x264-OAK => title=1776 | year=1979 | quality=P720 BLURAY | codec=H264 | group=OAK
+Orbit.2049.2017.2160p.UHD.BluRay.x265-OAK => title=Orbit 2049 | year=2017 | quality=P2160 BLURAY | codec=H265 | group=OAK
+Winter 1984 (2020) [1080p] [WEBRip] [YTS.MX] => title=Winter 1984 | year=2020 | quality=P1080 WEB_RIP | group=YTS.MX
+(1995) Paper Moons 720p BluRay => title=Paper Moons | year=1995 | quality=P720 BLURAY
+Paper.Moons.1080p.BluRay.x264.1995 => title=Paper Moons | year=1995 | quality=P1080 BLURAY | codec=H264
+A.R.C.A.D.E.2015.1080p.WEB-DL.DD5.1.H.264-FOX => title=A.R.C.A.D.E. | year=2015 | quality=P1080 WEB_DL | codec=H264 | audio=AC3 5.1 | group=FOX
+Quiet River AKA Der stille Fluss 2020 1080p BluRay x264-FOX => title=Quiet River // Der stille Fluss // Quiet River AKA Der stille Fluss | year=2020 | quality=P1080 BLURAY | codec=H264 | group=FOX
+Тихая река / Quiet River (2020) BDRip 1080p | D => title=Тихая река // Quiet River | year=2020 | quality=P1080 BLURAY
+The.Good.German.Baker.2006.GERMAN.DL.1080p.BluRay.x264-FOX => title=The Good German Baker | year=2006 | quality=P1080 BLURAY | codec=H264 | languages=deu original several | group=FOX
+The.Good.German.1080p.BluRay.x264-FOX => title=The Good German | quality=P1080 BLURAY | codec=H264 | group=FOX
+Quiet.River.German.DL.1080p.BluRay.x264-FOX => title=Quiet River | quality=P1080 BLURAY | codec=H264 | languages=deu original several | group=FOX
+Quiet.River.Directors.Cut.2007.1080p.BluRay.x264-FOX => title=Quiet River // Quiet River Directors Cut | year=2007 | edition=Directors Cut | quality=P1080 BLURAY | codec=H264 | group=FOX
+Quiet.River.2007.Directors.Cut.German.1080p.BluRay.x264-FOX => title=Quiet River | year=2007 | edition=Directors Cut | quality=P1080 BLURAY | codec=H264 | languages=deu | group=FOX
+Uncut.Stones.2019.1080p.WEB.H264-FOX => title=Uncut Stones | year=2019 | quality=P1080 WEB_DL | codec=H264 | group=FOX
+Quiet.River.2020.HDTS.x264-FOX => title=Quiet River | year=2020 | quality=TELESYNC | codec=H264 | group=FOX
+Quiet.River.2020.TS.XviD-FOX => title=Quiet River | year=2020 | quality=TELESYNC | codec=MPEG4 | group=FOX
+Quiet.River.2020.2160p.UHD.BluRay.REMUX.HDR10+.DV.HEVC.TrueHD.7.1.Atmos-FraMeSToR => title=Quiet River | year=2020 | quality=P2160 BLURAY REMUX | codec=H265 | hdr=DOLBY_VISION+HDR10_PLUS | audio=TRUEHD 7.1 ATMOS | group=FraMeSToR
+Quiet.River.2020.COMPLETE.UHD.BLURAY-FOX => title=Quiet River | year=2020 | quality=P2160 BLURAY DISC | group=FOX
+Quiet.River.2020.1080p.Blu-ray.AVC.DTS-HD.MA.5.1-FOX => title=Quiet River | year=2020 | quality=P1080 BLURAY DISC | codec=H264 | audio=DTS_HD_MA 5.1 | group=FOX
+Quiet.River.2020.German.DL.1080p.BluRay.AVC.DTS-HD.MA.5.1-FOX => title=Quiet River | year=2020 | quality=P1080 BLURAY REMUX | codec=H264 | audio=DTS_HD_MA 5.1 | languages=deu original several | group=FOX
+Quiet.River.2020.UHD.BluRay.1080p.DDP5.1.x265.10bit-D-Z0N3 => title=Quiet River | year=2020 | quality=P1080 BLURAY | codec=H265 | bits=10 | audio=EAC3 5.1 | group=D-Z0N3
+Quiet.River.2020.4Kto1080p.BluRay.x264-FOX => title=Quiet River | year=2020 | quality=P1080 BLURAY | codec=H264 | group=FOX
+Quiet River (2020) (1080p BluRay x265 HEVC 10bit AAC 7.1 Tigole) [QxR] => title=Quiet River | year=2020 | quality=P1080 BLURAY | codec=H265 | bits=10 | audio=AAC 7.1 | group=QxR
+Quiet River 2020 1080p WEB-DL [UKR/Eng + Sub rus] FOX => title=Quiet River | year=2020 | quality=P1080 WEB_DL | languages=eng+ukr | subtitles=rus
+Quiet.River.2020.SUBFRENCH.1080p.WEB.H264-FOX => title=Quiet River | year=2020 | quality=P1080 WEB_DL | codec=H264 | subtitles=fra | group=FOX
+Quiet.River.2020.VOSTFR.1080p.WEB.H264-FOX => title=Quiet River | year=2020 | quality=P1080 WEB_DL | codec=H264 | languages=original | subtitles=fra | group=FOX
+Quiet.River.2020.MULTi.1080p.WEB.H264-FOX => title=Quiet River | year=2020 | quality=P1080 WEB_DL | codec=H264 | languages=several | group=FOX
+Quiet.River.2020.1080p.WEB-DL.DTS-ES.x264-FOX => title=Quiet River | year=2020 | quality=P1080 WEB_DL | codec=H264 | audio=DTS_ES | group=FOX
+Quiet.River.2020.PLSUB.1080p.WEB-DL.x264-FOX => title=Quiet River | year=2020 | quality=P1080 WEB_DL | codec=H264 | subtitles=pol | group=FOX
+Quiet.River.2020.HC.1080p.WEB-DL.x264-FOX => title=Quiet River | year=2020 | quality=P1080 WEB_DL | codec=H264 | subtitles=burned | group=FOX
+Quiet.River.2020.REAL.PROPER.1080p.WEB-DL.x264-FOX => title=Quiet River | year=2020 | quality=P1080 WEB_DL | revision=2 real 1 | codec=H264 | group=FOX
+Quiet.River.2020.1080p.WEB-DL.x264-FOX[rarbg] => title=Quiet River | year=2020 | quality=P1080 WEB_DL | codec=H264 | group=FOX
+Quiet.River.2020.CD1.XviD.DVDRip-FOX => title=Quiet River | year=2020 | quality=DVD | codec=MPEG4 | group=FOX | part=1
+Dust.Part.One.2021.1080p.WEB.H264-FOX => title=Dust Part One | year=2021 | quality=P1080 WEB_DL | codec=H264 | group=FOX
+Quiet River => title=Quiet River
+Quiet River (2020) {tmdb-12345} [Bluray-1080p][DTS 5.1][x264]-FOX => title=Quiet River | year=2020 | quality=P1080 BLURAY | codec=H264 | audio=DTS 5.1 | group=FOX | tmdb=12345
+Quiet.River.2020.AMZN.WEB-DL.1080p.DDP5.1.Atmos.H.264-FOX => title=Quiet River | year=2020 | quality=P1080 WEB_DL | codec=H264 | audio=EAC3 5.1 ATMOS | service=AMZN | group=FOX
+Quiet.River.2020.3D.HSBS.1080p.BluRay.x264-FOX => title=Quiet River | year=2020 | quality=P1080 BLURAY | codec=H264 | 3d | group=FOX
+Quiet.River.2020.720p.HDTV.MPEG2-FOX => title=Quiet River | year=2020 | quality=P720 TV RAW | codec=MPEG2 | group=FOX
+Quiet.River.2020.DVD9.PAL-FOX => title=Quiet River | year=2020 | quality=DVD DISC | group=FOX
+Quiet.River.2020.50th.Anniversary.Edition.1080p.BluRay.x264-FOX => title=Quiet River | year=2020 | edition=50th Anniversary Edition | quality=P1080 BLURAY | codec=H264 | group=FOX
+Web.of.Lanterns.2018.1080p.WEB-DL.H264-FOX => title=Web of Lanterns | year=2018 | quality=P1080 WEB_DL | codec=H264 | group=FOX
+Rogue.Harvest.2016.1080p.BluRay.x264-FOX => title=Rogue Harvest | year=2016 | quality=P1080 BLURAY | codec=H264 | group=FOX
+The.Lantern.Holiday.Special.2014.1080p.WEB.H264-FOX => title=The Lantern Holiday Special | year=2014 | quality=P1080 WEB_DL | codec=H264 | group=FOX
+The.Final.Cut.of.Nora.2004.720p.BluRay.x264-FOX => title=The Final Cut of Nora | year=2004 | quality=P720 BLURAY | codec=H264 | group=FOX
+AKA.2012.1080p.WEB.H264-FOX => title=AKA | year=2012 | quality=P1080 WEB_DL | codec=H264 | group=FOX
+Aka.Nora.2012.1080p.WEB.H264-FOX => title=Aka Nora | year=2012 | quality=P1080 WEB_DL | codec=H264 | group=FOX
+7.2009.1080p.BluRay.x264-FOX => title=7 | year=2009 | quality=P1080 BLURAY | codec=H264 | group=FOX
+V.H.O.2.2013.720p.BluRay.x264-FOX => title=V.H.O.2 | year=2013 | quality=P720 BLURAY | codec=H264 | group=FOX
+Dr. Harrow (2016) 1080p BluRay x264-FOX => title=Dr. Harrow | year=2016 | quality=P1080 BLURAY | codec=H264 | group=FOX
+The.Paper.Kite.1897.1080p.WEB.H264-FOX => title=The Paper Kite | year=1897 | quality=P1080 WEB_DL | codec=H264 | group=FOX
+Red.Harbor.2012.2009.1080p.BluRay.x264-FOX => title=Red Harbor 2012 | year=2009 | quality=P1080 BLURAY | codec=H264 | group=FOX
+2067.2020.1080p.BluRay.x264-FOX => title=2067 | year=2020 | quality=P1080 BLURAY | codec=H264 | group=FOX
+2067.1080p.BluRay.x264-FOX => title=2067 | quality=P1080 BLURAY | codec=H264 | group=FOX
+Quiet River (Stiller Fluss) (2020) 1080p => title=Quiet River // Stiller Fluss // Quiet River Stiller Fluss | year=2020 | quality=P1080
+Quiet.River.2020.1080p.BluRay.Hybrid-REMUX.AVC.TrueHD.5.1-FOX => title=Quiet River | year=2020 | quality=P1080 BLURAY REMUX | codec=H264 | audio=TRUEHD 5.1 | group=FOX
+Quiet.River.2020.1080p.BluRay.x264-REMUXED => title=Quiet River | year=2020 | quality=P1080 BLURAY | codec=H264 | group=REMUXED
+Quiet.River.2020.BDRemux.1080p.DTS-HD.MA.7.1-FOX => title=Quiet River | year=2020 | quality=P1080 BLURAY REMUX | audio=DTS_HD_MA 7.1 | group=FOX
+Quiet River 2020 UHDRemux 2160p HDR DV => title=Quiet River | year=2020 | quality=P2160 BLURAY REMUX | hdr=DOLBY_VISION+HDR10
+Quiet.River.2020.720p.Remux.AVC-FOX => title=Quiet River | year=2020 | quality=P720 BLURAY REMUX | codec=H264 | group=FOX
+Quiet.River.2020.960p.BluRay.x264-FOX => title=Quiet River | year=2020 | quality=P720 BLURAY | codec=H264 | group=FOX
+Quiet.River.2020.1440p.WEB-DL.AV1.Opus-FOX => title=Quiet River | year=2020 | quality=P1080 WEB_DL | codec=AV1 | audio=OPUS | group=FOX
+Quiet River 2020 1920x1080 WEB-DL => title=Quiet River | year=2020 | quality=P1080 WEB_DL
+Quiet River 2020 640x480 DVDRip XviD => title=Quiet River | year=2020 | quality=P480 DVD | codec=MPEG4
+Quiet.River.2020.Theatrical.Cut.BD50.VC-1.TrueHD.5.1-FOX => title=Quiet River | year=2020 | edition=Theatrical Cut | quality=BLURAY DISC | codec=VC1 | audio=TRUEHD 5.1 | group=FOX
+Quiet.River.2020.1080p.BluRay.x264.DTS-X.7.1-FOX => title=Quiet River | year=2020 | quality=P1080 BLURAY | codec=H264 | audio=DTS_X 7.1 | group=FOX
+Quiet.River.2020.1080p.BluRay.DTS.x264-FOX => title=Quiet River | year=2020 | quality=P1080 BLURAY | codec=H264 | audio=DTS | group=FOX
+Quiet.River.2020.1080p.BluRay.x264.DTS-HD.HRA.5.1-FOX => title=Quiet River | year=2020 | quality=P1080 BLURAY | codec=H264 | audio=DTS_HD 5.1 | group=FOX
+Quiet.River.2020.1080p.WEB-DL.DD+5.1.H.264-FOX => title=Quiet River | year=2020 | quality=P1080 WEB_DL | codec=H264 | audio=EAC3 5.1 | group=FOX
+Quiet.River.2020.1080p.WEB-DL.EAC3.2.0.x265-FOX => title=Quiet River | year=2020 | quality=P1080 WEB_DL | codec=H265 | audio=EAC3 2.0 | group=FOX
+Quiet.River.2020.1080p.WEBRip.6CH.x265.HEVC-FOX => title=Quiet River | year=2020 | quality=P1080 WEB_RIP | codec=H265 | audio=5.1 | group=FOX
+Quiet.River.2020.2160p.WEB-DL.DV.HDR10Plus.DDP5.1.Atmos.H.265-FOX => title=Quiet River | year=2020 | quality=P2160 WEB_DL | codec=H265 | hdr=DOLBY_VISION+HDR10_PLUS | audio=EAC3 5.1 ATMOS | group=FOX
+Quiet.River.2020.2160p.WEB-DL.DoVi.H.265-FOX => title=Quiet River | year=2020 | quality=P2160 WEB_DL | codec=H265 | hdr=DOLBY_VISION | group=FOX
+Quiet.River.2020.2160p.HDTV.HLG.HEVC-FOX => title=Quiet River | year=2020 | quality=P2160 TV | codec=H265 | hdr=HLG | group=FOX
+Quiet.River.2020.DVDSCR.XviD-FOX => title=Quiet River | year=2020 | quality=SCREENER | codec=MPEG4 | group=FOX
+Quiet.River.2020.HDCAM.x264-FOX => title=Quiet River | year=2020 | quality=CAM | codec=H264 | group=FOX
+Quiet.River.2020.CAM.XviD-FOX => title=Quiet River | year=2020 | quality=CAM | codec=MPEG4 | group=FOX
+Quiet.River.2020.R5.XviD-FOX => title=Quiet River | year=2020 | quality=REGIONAL | codec=MPEG4 | group=FOX
+Quiet.River.2020.WORKPRINT.XviD-FOX => title=Quiet River | year=2020 | quality=WORKPRINT | codec=MPEG4 | group=FOX
+Quiet.River.2020.TELECINE.XviD-FOX => title=Quiet River | year=2020 | quality=TELECINE | codec=MPEG4 | group=FOX
+Quiet.River.2020.DVDRip.ts => title=Quiet River | year=2020 | quality=DVD
+Quiet.River.2020.iso => title=Quiet River | year=2020 | quality=DISC
+Quiet River 2020 [ES.EN] 1080p WEB-DL => title=Quiet River | year=2020 | quality=P1080 WEB_DL | languages=eng+spa
+Quiet River 2020 1080p BluRay ENG-ITA-FRE x264 => title=Quiet River | year=2020 | quality=P1080 BLURAY | codec=H264 | languages=eng+fra+ita
+Quiet River 2020 1080p WEB-DL 3xUkr Eng => title=Quiet River | year=2020 | quality=P1080 WEB_DL | languages=eng+ukr
+Quiet.River.2020.German.ML.1080p.BluRay.x264-FOX => title=Quiet River | year=2020 | quality=P1080 BLURAY | codec=H264 | languages=deu+eng original several | group=FOX
+Quiet.River.2020.pt-BR.1080p.WEB-DL.x264-FOX => title=Quiet River | year=2020 | quality=P1080 WEB_DL | codec=H264 | languages=por | group=FOX
+Quiet.River.2020.Dublado.1080p.WEB-DL.x264-FOX => title=Quiet River | year=2020 | quality=P1080 WEB_DL | codec=H264 | languages=por | group=FOX
+Quiet.River.2020.PLDUB.1080p.WEB-DL.x264-FOX => title=Quiet River | year=2020 | quality=P1080 WEB_DL | codec=H264 | languages=pol | group=FOX
+Quiet.River.2020.1080p.WEB-DL.x264.PL-FOX => title=Quiet River | year=2020 | quality=P1080 WEB_DL | codec=H264 | languages=pol | group=FOX
+Quiet.River.2020.Dubbed.1080p.WEB-DL.x264-FOX => title=Quiet River | year=2020 | quality=P1080 WEB_DL | codec=H264 | group=FOX | unclear=LANGUAGES
+Quiet.River.2020.English.Subs.1080p.WEB-DL.x264-FOX => title=Quiet River | year=2020 | quality=P1080 WEB_DL | codec=H264 | subtitles=eng | group=FOX
+Quiet.River.2020.KORSUB.1080p.WEB-DL.x264-FOX => title=Quiet River | year=2020 | quality=P1080 WEB_DL | codec=H264 | subtitles=kor burned | group=FOX
+Quiet.River.2020.JAPANESE.1080p.BluRay.x264-FOX => title=Quiet River | year=2020 | quality=P1080 BLURAY | codec=H264 | languages=jpn | group=FOX
+The.Danish.Lamp.2015.1080p.BluRay.x264-FOX => title=The Danish Lamp | year=2015 | quality=P1080 BLURAY | codec=H264 | group=FOX
+Irishwoman.2019.1080p.NF.WEB-DL.x264-FOX => title=Irishwoman | year=2019 | quality=P1080 WEB_DL | codec=H264 | service=NF | group=FOX
+Quiet.River.2020.ITA.ENG.1080p.BluRay.x264-FOX => title=Quiet River | year=2020 | quality=P1080 BLURAY | codec=H264 | languages=eng+ita | group=FOX
+Quiet.River.2020.TRUEFRENCH.1080p.BluRay.x264-FOX => title=Quiet River | year=2020 | quality=P1080 BLURAY | codec=H264 | languages=fra | group=FOX
+Quiet.River.2020.MULTi.VFF.1080p.BluRay.x264-FOX => title=Quiet River | year=2020 | quality=P1080 BLURAY | codec=H264 | languages=fra several | group=FOX
+Quiet.River.2020.Hindi.Tamil.1080p.WEB-DL.x264.ESub-FOX => title=Quiet River | year=2020 | quality=P1080 WEB_DL | codec=H264 | languages=hin+tam | subtitles=eng | group=FOX
+Quiet.River.2020.1080p.WEB-DL.x264.MSubs-FOX => title=Quiet River | year=2020 | quality=P1080 WEB_DL | codec=H264 | group=FOX
+Quiet.River.2020.NORDiC.1080p.WEB-DL.H.264-FOX => title=Quiet River | year=2020 | quality=P1080 WEB_DL | codec=H264 | subtitles=dan+fin+nor+swe | group=FOX
+Quiet.River.2020.1080p.WEB-DL.x264-FOX English => title=Quiet River | year=2020 | quality=P1080 WEB_DL | codec=H264 | languages=eng | group=FOX
+Quiet.River.2020.1080p.BluRay.x264.KRaLiMaRKo => title=Quiet River | year=2020 | quality=P1080 BLURAY | codec=H264 | group=KRaLiMaRKo
+Quiet.River.2020.1080p.BluRay.x264-E.N.D => title=Quiet River | year=2020 | quality=P1080 BLURAY | codec=H264 | group=E.N.D
+Quiet.River.2020.1080p.BluRay.x264-12345 => title=Quiet River | year=2020 | quality=P1080 BLURAY | codec=H264
+Quiet.River.2020.1080p.WEB-DL => title=Quiet River | year=2020 | quality=P1080 WEB_DL
+Quiet.River.2020.1080p.WEB-DL.x264-[YTS.MX] => title=Quiet River | year=2020 | quality=P1080 WEB_DL | codec=H264 | group=YTS.MX
+Quiet.River.2020.1080p.WEB-DL.x264-FOX-sample => title=Quiet River | year=2020 | quality=P1080 WEB_DL | codec=H264 | group=FOX
+Quiet.River.2020.iT.WEB-DL.1080p.AAC2.0.H.264-FOX => title=Quiet River | year=2020 | quality=P1080 WEB_DL | codec=H264 | audio=AAC 2.0 | service=iT | group=FOX
+Quiet River 2020 Netflix WEB-DL 1080p => title=Quiet River | year=2020 | quality=P1080 WEB_DL | service=NF
+Quiet.River.2020.IMAX.2160p.WEB-DL.x265-FOX => title=Quiet River | year=2020 | edition=IMAX | quality=P2160 WEB_DL | codec=H265 | group=FOX
+Quiet.River.2020.UNRATED.EXTENDED.720p.BluRay.x264-FOX => title=Quiet River | year=2020 | edition=UNRATED EXTENDED | quality=P720 BLURAY | codec=H264 | group=FOX
+Quiet.River.2020.2in1.1080p.BluRay.x264-FOX => title=Quiet River | year=2020 | edition=2in1 | quality=P1080 BLURAY | codec=H264 | group=FOX
+Quiet.River.2020.DC.1080p.BluRay.x264-FOX => title=Quiet River | year=2020 | edition=DC | quality=P1080 BLURAY | codec=H264 | group=FOX
+Quiet.River.2020.LIMITED.INTERNAL.1080p.BluRay.x264-FOX => title=Quiet River | year=2020 | quality=P1080 BLURAY | codec=H264 | group=FOX
+Quiet River (2020) {edition-Final Cut} {imdb-tt1234567} 1080p => title=Quiet River | year=2020 | edition=Final Cut | quality=P1080 | imdb=tt1234567
+Quiet.River.2020.1080p.BluRay.x264.PROPER-FOX => title=Quiet River | year=2020 | quality=P1080 BLURAY | revision=2 | codec=H264 | group=FOX
+Real.Steelworks.2011.1080p.BluRay.x264-FOX => title=Real Steelworks | year=2011 | quality=P1080 BLURAY | codec=H264 | group=FOX
+Quiet.River.2020.1080i.BluRay.REMUX.VC-1.PCM.2.0-FOX => title=Quiet River | year=2020 | quality=P1080 BLURAY REMUX | codec=VC1 | audio=PCM 2.0 | group=FOX
+Quiet.River.720p.WEB-DL.XviD.Quiet.River-FOX => title=Quiet River | quality=P720 WEB_DL | codec=MPEG4 | group=FOX
+Quiet.River.2020.1080p.BluRay.x264.DTS.5.1.AC3.2.0-FOX => title=Quiet River | year=2020 | quality=P1080 BLURAY | codec=H264 | audio=DTS 5.1, AC3 2.0 | group=FOX
+Quiet.River.2020.1080p.BluRay.TrueHD.Atmos.7.1.x265-FOX => title=Quiet River | year=2020 | quality=P1080 BLURAY | codec=H265 | audio=TRUEHD 7.1 ATMOS | group=FOX
+Quiet.River.2020.1080p.BluRay.Atmos.TrueHD.7.1.x265-FOX => title=Quiet River | year=2020 | quality=P1080 BLURAY | codec=H265 | audio=TRUEHD 7.1 ATMOS | group=FOX
+Quiet.River.2020.1080p.WEB-DL.DDPA5.1.H.264-FOX => title=Quiet River | year=2020 | quality=P1080 WEB_DL | codec=H264 | audio=EAC3 5.1 ATMOS | group=FOX
+Quiet.River.2020.1080p.BluRay.DTS-HDMA.5.1.x264-FOX => title=Quiet River | year=2020 | quality=P1080 BLURAY | codec=H264 | audio=DTS_HD_MA 5.1 | group=FOX
+Quiet.River.2020.1080p.BluRay.10bit.x265-FOX => title=Quiet River | year=2020 | quality=P1080 BLURAY | codec=H265 | bits=10 | group=FOX
+Quiet.River.2020.1080p.BluRay.Hi10P.x264-FOX => title=Quiet River | year=2020 | quality=P1080 BLURAY | codec=H264 | bits=10 | group=FOX
+Quiet.River.2020.12bit.2160p.WEB-DL.H.265-FOX => title=Quiet River | year=2020 | quality=P2160 WEB_DL | codec=H265 | bits=12 | group=FOX
+Quiet.River.2020.1080p.BluRay.MP3.x264-FOX => title=Quiet River | year=2020 | quality=P1080 BLURAY | codec=H264 | audio=MP3 | group=FOX
+Quiet.River.2020.1080p.BluRay.HE-AAC.2.0.x264-FOX => title=Quiet River | year=2020 | quality=P1080 BLURAY | codec=H264 | audio=AAC 2.0 | group=FOX
+Quiet.River.2020.1080p.BluRay.2xDTS.x264-FOX => title=Quiet River | year=2020 | quality=P1080 BLURAY | codec=H264 | audio=DTS | group=FOX
+Quiet.River.2020.FULL.BLURAY.1080p.AVC-FOX => title=Quiet River | year=2020 | quality=P1080 BLURAY DISC | codec=H264 | group=FOX
+Quiet.River.2020.UNTOUCHED.BluRay.1080p-FOX => title=Quiet River | year=2020 | quality=P1080 BLURAY DISC | group=FOX
+Quiet.River.2020.BD66.2160p-FOX => title=Quiet River | year=2020 | quality=P2160 BLURAY DISC | group=FOX
+Quiet.River.2020.NTSC.DVDR-FOX => title=Quiet River | year=2020 | quality=DVD DISC | group=FOX
+Quiet.River.2020.2160p.BluRay.HEVC.TrueHD.7.1.Atmos-FOX => title=Quiet River | year=2020 | quality=P2160 BLURAY DISC | codec=H265 | audio=TRUEHD 7.1 ATMOS | group=FOX
+Quiet.River.2020.2160p.BluRay.x265.TrueHD.7.1.Atmos-FOX => title=Quiet River | year=2020 | quality=P2160 BLURAY | codec=H265 | audio=TRUEHD 7.1 ATMOS | group=FOX
+Quiet.River.2020.720p.1080p.WEB-DL.x264-FOX => title=Quiet River | year=2020 | quality=P720 WEB_DL | codec=H264 | group=FOX | unclear=QUALITY
+Quiet.River.2020.HDTV.WEB-DL.1080p.x264-FOX => title=Quiet River | year=2020 | quality=P1080 TV | codec=H264 | group=FOX | unclear=QUALITY
+Quiet.River.2020.Half-SBS.1080p.BluRay.x264-FOX => title=Quiet River | year=2020 | quality=P1080 BLURAY | codec=H264 | 3d | group=FOX
+Quiet.River.2020.3D.H-OU.1080p.BluRay.x264-FOX => title=Quiet River | year=2020 | quality=P1080 BLURAY | codec=H264 | 3d | group=FOX
+Quiet.River.2020.4K.WEB-DL.x265-FOX => title=Quiet River | year=2020 | quality=P2160 WEB_DL | codec=H265 | group=FOX
+Quiet.River.2020.UHD.WEB-DL.x265-FOX => title=Quiet River | year=2020 | quality=P2160 WEB_DL | codec=H265 | group=FOX
+Quiet.River.2020.WEB.1080p-FOX => title=Quiet River | year=2020 | quality=P1080 WEB_DL | group=FOX
+Quiet.River.2020.iTunesHD.1080p.x264-FOX => title=Quiet River | year=2020 | quality=P1080 WEB_DL | codec=H264 | group=FOX
+Quiet.River.2020.DLMux.1080p.x264-FOX => title=Quiet River | year=2020 | quality=P1080 WEB_DL | codec=H264 | group=FOX
+Quiet.River.2020.SATRip.XviD-FOX => title=Quiet River | year=2020 | quality=TV | codec=MPEG4 | group=FOX
+Quiet.River.2020.BluRay-FOX => title=Quiet River | year=2020 | quality=BLURAY | group=FOX
+Quiet.River.2020-FOX => title=Quiet River | year=2020 | group=FOX
+Quiet River (2020) => title=Quiet River | year=2020
+Quiet River 2020 => title=Quiet River | year=2020
+Quiet-River-2020-1080p-WEB-DL-x264-FOX => title=Quiet-River | year=2020 | quality=P1080 WEB_DL | codec=H264 | group=FOX
+Spider-Lily 2020 1080p WEB-DL x264-FOX => title=Spider-Lily | year=2020 | quality=P1080 WEB_DL | codec=H264 | group=FOX
+Spider-Lily.2020.1080p.WEB-DL.x264-FOX => title=Spider-Lily | year=2020 | quality=P1080 WEB_DL | codec=H264 | group=FOX
+Quiet River: The Return (2020) 1080p WEB-DL x264-FOX => title=Quiet River: The Return | year=2020 | quality=P1080 WEB_DL | codec=H264 | group=FOX
+Nora's.Quiet.River.2020.1080p.WEB-DL.x264-FOX => title=Nora's Quiet River | year=2020 | quality=P1080 WEB_DL | codec=H264 | group=FOX
+Copper & Salt (2020) 1080p WEB-DL x264-FOX => title=Copper & Salt | year=2020 | quality=P1080 WEB_DL | codec=H264 | group=FOX
+What.If....2020.1080p.WEB-DL.x264-FOX => title=What If | year=2020 | quality=P1080 WEB_DL | codec=H264 | group=FOX
+Léa.et.la.Forêt.2020.FRENCH.1080p.WEB-DL.x264-FOX => title=Léa et la Forêt | year=2020 | quality=P1080 WEB_DL | codec=H264 | languages=fra | group=FOX
+Тихая.река.2020.1080p.WEB-DL.x264-FOX => title=Тихая река | year=2020 | quality=P1080 WEB_DL | codec=H264 | group=FOX
+Quiet.River.a.k.a.Stiller.Fluss.2020.1080p.WEB-DL.x264-FOX => title=Quiet River // Stiller Fluss // Quiet River a.k.a.Stiller Fluss | year=2020 | quality=P1080 WEB_DL | codec=H264 | group=FOX
+Quiet.River.2020.PROPER.REPACK.1080p.WEB-DL.x264-FOX => title=Quiet River | year=2020 | quality=P1080 WEB_DL | revision=2 repack | codec=H264 | group=FOX
+Quiet.River.2020.REAL.REAL.PROPER.1080p.WEB-DL.x264-FOX => title=Quiet River | year=2020 | quality=P1080 WEB_DL | revision=2 real 2 | codec=H264 | group=FOX
+Quiet.River.2020.1080p.WEB-DL.x264-FOX-1 => title=Quiet River | year=2020 | quality=P1080 WEB_DL | codec=H264
+Quiet.River.2020.CD2.DVDRip.XviD-FOX => title=Quiet River | year=2020 | quality=DVD | codec=MPEG4 | group=FOX | part=2
+Quiet.River.2020.DVDRip.XviD.Disc1-FOX => title=Quiet River | year=2020 | quality=DVD | codec=MPEG4 | group=FOX | part=1
+Quiet.River.UNRATED.2007.DVDRip.XviD-FOX => title=Quiet River // Quiet River UNRATED | year=2007 | edition=UNRATED | quality=DVD | codec=MPEG4 | group=FOX
+Quiet.River.Remastered.1978.1080p.BluRay.x264-FOX => title=Quiet River // Quiet River Remastered | year=1978 | edition=Remastered | quality=P1080 BLURAY | codec=H264 | group=FOX
+Quiet.River.1978.Remastered.2010.1080p.BluRay.x264-FOX => title=Quiet River | year=1978 | edition=Remastered | quality=P1080 BLURAY | codec=H264 | group=FOX
+Quiet.River.2020.1080p.WEB-DL.x264-WEB => title=Quiet River | year=2020 | quality=P1080 WEB_DL | codec=H264
+Quiet.River.tt1234567.2020.1080p.WEB-DL.x264-FOX => title=Quiet River | year=2020 | quality=P1080 WEB_DL | codec=H264 | group=FOX | imdb=tt1234567
+Quiet.River.2020.1080p.WEB-DL.x264-FOX [tvdbid-998877] => title=Quiet River | year=2020 | quality=P1080 WEB_DL | codec=H264 | group=FOX | tvdb=998877
+Quiet.River.2020.French.Dubbed.1080p.WEB-DL.x264-FOX => title=Quiet River | year=2020 | quality=P1080 WEB_DL | codec=H264 | languages=fra | group=FOX
+Quiet.River.2020.1080p.WEB-DL.x264.Multi.Subs-FOX => title=Quiet River | year=2020 | quality=P1080 WEB_DL | codec=H264 | group=FOX
+Quiet River 2020 1080p WEB-DL [Hindi + English] x264-FOX => title=Quiet River | year=2020 | quality=P1080 WEB_DL | codec=H264 | languages=eng+hin | group=FOX
+Quiet River 2020 1080p WEB-DL DE/EN x264-FOX => title=Quiet River | year=2020 | quality=P1080 WEB_DL | codec=H264 | languages=deu+eng | group=FOX
+Quiet.River.2020.SUBBED.1080p.WEB-DL.x264-FOX => title=Quiet River | year=2020 | quality=P1080 WEB_DL | codec=H264 | group=FOX
+Quiet.River.2020.HARDSUBBED.1080p.WEB-DL.x264-FOX => title=Quiet River | year=2020 | quality=P1080 WEB_DL | codec=H264 | subtitles=burned | group=FOX
+Quiet.River.2020.Original.Audio.1080p.WEB-DL.x264-FOX => title=Quiet River | year=2020 | quality=P1080 WEB_DL | codec=H264 | languages=original | group=FOX
+Quiet.River.2020.English.1080p.WEB-DL.x264-FOX => title=Quiet River | year=2020 | quality=P1080 WEB_DL | codec=H264 | languages=eng | group=FOX
+Quiet.River.2020.German.1080p.BluRay.DTS.DL.x264-FOX => title=Quiet River | year=2020 | quality=P1080 BLURAY | codec=H264 | audio=DTS | languages=deu original several | group=FOX
+Quiet.River.2020.LATiNO.1080p.WEB-DL.x264-FOX => title=Quiet River | year=2020 | quality=P1080 WEB_DL | codec=H264 | languages=spa | group=FOX
+
+# Shows
+Dust.Part.One.1080p.WEB.H264-FOX => title=Dust // Dust Part One | episodes=part 1 | quality=P1080 WEB_DL | codec=H264 | group=FOX | unclear=EPISODES
+Silver.Coast.S01E02.1080p.WEB.H264-FOX => title=Silver Coast | episodes=S1E2 | quality=P1080 WEB_DL | codec=H264 | group=FOX
+Silver.Coast.S01E02E03.1080p.WEB.H264-FOX => title=Silver Coast | episodes=S1E2+3 | quality=P1080 WEB_DL | codec=H264 | group=FOX
+Silver.Coast.S01E91-E100.1080p.WEB.H264-FOX => title=Silver Coast | episodes=S1E91-100 | quality=P1080 WEB_DL | codec=H264 | group=FOX
+Silver.Coast.S6.E1E3.1080p.WEB.H264-FOX => title=Silver Coast | quality=P1080 WEB_DL | codec=H264 | group=FOX | unclear=EPISODES
+Silver.Coast.S42.Ep10718-10722.720p.WEB.H264-FOX => title=Silver Coast | episodes=S42E10718-10722 | quality=P720 WEB_DL | codec=H264 | group=FOX
+Silver.Coast.S03E01-06.720p.WEB.H264-FOX => title=Silver Coast | episodes=S3E1-6 | quality=P720 WEB_DL | codec=H264 | group=FOX
+Silver.Coast.S1E1-4.of.10.720p.WEB.H264-FOX => title=Silver Coast | episodes=S1E1-4 | quality=P720 WEB_DL | codec=H264 | group=FOX
+Silver.Coast.S01E05-E03.720p.WEB.H264-FOX => title=Silver Coast | quality=P720 WEB_DL | codec=H264 | group=FOX | unclear=EPISODES
+Silver.Coast.S01E01b.720p.WEB.H264-FOX => title=Silver Coast | episodes=S1E1 | quality=P720 WEB_DL | codec=H264 | group=FOX | unclear=EPISODES
+Silver.Coast.S11E00.720p.WEB.H264-FOX => title=Silver Coast | episodes=S11E0 | quality=P720 WEB_DL | codec=H264 | group=FOX
+Silver.Coast.S2016E231.720p.WEB.H264-FOX => title=Silver Coast | episodes=S2016E231 | quality=P720 WEB_DL | codec=H264 | group=FOX
+Silver.Coast.2009x09.720p.HDTV.x264-FOX => title=Silver Coast | episodes=S2009E9 | quality=P720 TV | codec=H264 | group=FOX
+Silver Coast - 1x02 - The French Baker [HDTV].avi => title=Silver Coast | episodes=S1E2 | named=The French Baker | quality=TV
+Silver.Coast.S01.1080p.WEB.H264-FOX => title=Silver Coast | episodes=S1 | quality=P1080 WEB_DL | codec=H264 | group=FOX
+Silver.Coast.S01-S03.1080p.WEB.H264-FOX => title=Silver Coast | episodes=S1-3 | quality=P1080 WEB_DL | codec=H264 | group=FOX
+Silver.Coast.S01.S04.1080p.WEB.H264-FOX => title=Silver Coast | episodes=S1-4 | quality=P1080 WEB_DL | codec=H264 | group=FOX
+Silver.Coast.S01.S01.1080p.WEB.H264-FOX => title=Silver Coast | episodes=S1 | quality=P1080 WEB_DL | codec=H264 | group=FOX
+Silver.Coast.S07.Vol.1.1080p.WEB.H264-FOX => title=Silver Coast | episodes=S7 part 1 | quality=P1080 WEB_DL | codec=H264 | group=FOX
+Silver.Coast.S03.Part.2.1080p.WEB.H264-FOX => title=Silver Coast | episodes=S3 part 2 | quality=P1080 WEB_DL | codec=H264 | group=FOX
+Silver.Coast.S01.Extras.1080p.WEB.H264-FOX => title=Silver Coast | episodes=S1 extras | quality=P1080 WEB_DL | codec=H264 | group=FOX
+Silver Coast Season 1-3 Complete 720p WEB-DL => title=Silver Coast | episodes=S1-3 | quality=P720 WEB_DL
+Silver Coast (2019) Season 2 (1080p BluRay x265 FOX) => title=Silver Coast | year=2019 | episodes=S2 | quality=P1080 BLURAY | codec=H265 | group=FOX
+Silver.Coast.Complete.Series.720p.BluRay.x264-FOX => title=Silver Coast | episodes=series | quality=P720 BLURAY | codec=H264 | group=FOX
+Silver.Coast.COMPLETE.720p.BluRay.x264-FOX => title=Silver Coast | episodes=series | quality=P720 BLURAY | codec=H264 | group=FOX | unclear=EPISODES
+Silver.Coast.Tonight.2024.01.15.Jane.Roe.1080p.WEB.H264-FOX => title=Silver Coast Tonight | episodes=date 2024-01-15 | named=Jane Roe | quality=P1080 WEB_DL | codec=H264 | group=FOX
+Silver.Coast.05-06-2024.720p.WEB.H264-FOX => title=Silver Coast | quality=P720 WEB_DL | codec=H264 | group=FOX | unclear=EPISODES
+Silver.Coast.25.06.2024.720p.WEB.H264-FOX => title=Silver Coast | episodes=date 2024-06-25 | quality=P720 WEB_DL | codec=H264 | group=FOX
+Silver.Coast.E37.190120.720p.HDTV.H264-FOX => title=Silver Coast | episodes=abs 37 | quality=P720 TV | codec=H264 | group=FOX
+Silver.Coast.103.HDTV.XviD-FOX => title=Silver Coast // Silver Coast 103 | episodes=S1E3 | quality=TV | codec=MPEG4 | group=FOX | unclear=EPISODES
+Silver.Coast.2009.416.HDTV.XviD-FOX => title=Silver Coast // Silver Coast 2009 416 | year=2009 | episodes=S4E16 | quality=TV | codec=MPEG4 | group=FOX | unclear=EPISODES
+Silver.Coast.10708.HDTV.XviD-FOX => title=Silver Coast // Silver Coast 10708 | episodes=S1E7+8 | quality=TV | codec=MPEG4 | group=FOX | unclear=EPISODES
+24.S01E02.1080p.WEB.H264-FOX => title=24 | episodes=S1E2 | quality=P1080 WEB_DL | codec=H264 | group=FOX
+Silver.Coast.S01E02.The.French.Connection.German.DL.1080p.WEB.H264-FOX => title=Silver Coast | episodes=S1E2 | named=The French Connection | quality=P1080 WEB_DL | codec=H264 | languages=deu original several | group=FOX
+Silver.Coast.S01E02.The.French.1080p.WEB.H264-FOX => title=Silver Coast | episodes=S1E2 | named=The French | quality=P1080 WEB_DL | codec=H264 | group=FOX
+Silver.Coast.S01E02.21-0.1080p.WEB.H264-FOX => title=Silver Coast | episodes=S1E2 | quality=P1080 WEB_DL | codec=H264 | group=FOX
+Silver.Coast.Cap.111_120.HDTV.Castellano => title=Silver Coast | episodes=S1E11-20 | quality=TV | languages=spa
+Silver Coast - Temporada 1 [HDTV][Cap.101][Castellano] => title=Silver Coast | episodes=S1E1 | quality=TV | languages=spa
+Silver.Coast.1of6.Dawn.720p.HDTV.x264-FOX => title=Silver Coast | episodes=part 1 of 6 | named=Dawn | quality=P720 TV | codec=H264 | group=FOX
+Silver.Coast.Part.1.720p.HDTV.x264-FOX => title=Silver Coast // Silver Coast Part 1 | episodes=part 1 | quality=P720 TV | codec=H264 | group=FOX | unclear=EPISODES
+Red.Web.S01E02.720p.HDTV.x264-FOX => title=Red Web | episodes=S1E2 | quality=P720 TV | codec=H264 | group=FOX
+Silver.Coast.US.S02E03.720p.HDTV.x264-FOX => title=Silver Coast US | episodes=S2E3 | quality=P720 TV | codec=H264 | group=FOX
+Silver.Coast.2019.S02E03.720p.HDTV.x264-FOX => title=Silver Coast | year=2019 | episodes=S2E3 | quality=P720 TV | codec=H264 | group=FOX
+Silver Coast (2019) - S02E03 - The Long Way Home [WEBDL-1080p][EAC3 5.1][h264]-FOX => title=Silver Coast | year=2019 | episodes=S2E3 | named=The Long Way Home | quality=P1080 WEB_DL | codec=H264 | audio=EAC3 5.1 | group=FOX
+Silver.Coast.S02E03.PROPER.720p.HDTV.x264-FOX => title=Silver Coast | episodes=S2E3 | quality=P720 TV | revision=2 | codec=H264 | group=FOX
+Silver.Coast.S02E03E04E05.720p.HDTV.x264-FOX => title=Silver Coast | episodes=S2E3-5 | quality=P720 TV | codec=H264 | group=FOX
+Silver.Coast.S02E03+E05.720p.HDTV.x264-FOX => title=Silver Coast | episodes=S2E3+5 | quality=P720 TV | codec=H264 | group=FOX
+Silver.Coast.S02E03-04-05.720p.HDTV.x264-FOX => title=Silver Coast | episodes=S2E3-5 | quality=P720 TV | codec=H264 | group=FOX
+Silver.Coast.S01E10-S02E01.720p.HDTV.x264-FOX => title=Silver Coast | quality=P720 TV | codec=H264 | group=FOX | unclear=EPISODES
+Silver.Coast.S01.S02.S04.720p.HDTV.x264-FOX => title=Silver Coast | episodes=S1+2+4 | quality=P720 TV | codec=H264 | group=FOX
+Silver.Coast.S01+S03.720p.HDTV.x264-FOX => title=Silver Coast | episodes=S1+3 | quality=P720 TV | codec=H264 | group=FOX
+Silver.Coast.Season.1.720p.HDTV.x264-FOX => title=Silver Coast | episodes=S1 | quality=P720 TV | codec=H264 | group=FOX
+Silver.Coast.Staffel.2.German.DL.1080p.BluRay.x264-FOX => title=Silver Coast | episodes=S2 | quality=P1080 BLURAY | codec=H264 | languages=deu original several | group=FOX
+Silver.Coast.S02.German.DL.1080p.BluRay.x264-FOX => title=Silver Coast | episodes=S2 | quality=P1080 BLURAY | codec=H264 | languages=deu original several | group=FOX
+Silver.Coast.S02E03.Die.Nacht.German.DL.1080p.WEB.x264-FOX => title=Silver Coast | episodes=S2E3 | named=Die Nacht | quality=P1080 WEB_DL | codec=H264 | languages=deu original several | group=FOX
+Silver.Coast.S01D02.1080p.BluRay.x264-FOX => title=Silver Coast | episodes=S1 part 2 | quality=P1080 BLURAY | codec=H264 | group=FOX
+Silver.Coast.S01.COMPLETE.BLURAY-FOX => title=Silver Coast | episodes=S1 | quality=BLURAY DISC | group=FOX
+Silver.Coast.S05.Christmas.Special.1080p.WEB.H264-FOX => title=Silver Coast | episodes=special S5 Christmas Special | quality=P1080 WEB_DL | codec=H264 | group=FOX
+Silver.Coast.S00E03.1080p.WEB.H264-FOX => title=Silver Coast | episodes=S0E3 | quality=P1080 WEB_DL | codec=H264 | group=FOX
+Silver.Coast.S00.1080p.WEB.H264-FOX => title=Silver Coast | episodes=S0 | quality=P1080 WEB_DL | codec=H264 | group=FOX
+Silver Coast Season 2 Episode 4 1080p WEB-DL => title=Silver Coast | episodes=S2E4 | quality=P1080 WEB_DL
+Silver Coast season 1 to 3 720p => title=Silver Coast | episodes=S1-3 | quality=P720
+Silver Coast Seasons 1 & 2 720p WEB-DL => title=Silver Coast | episodes=S1+2 | quality=P720 WEB_DL
+Silver Coast Complete Season 2 720p WEB-DL => title=Silver Coast | episodes=S2 | quality=P720 WEB_DL
+Silver.Coast.Episode.12.720p.HDTV.x264-FOX => title=Silver Coast | episodes=abs 12 | quality=P720 TV | codec=H264 | group=FOX
+Silver.Coast.Part.Three.1080p.WEB.H264-FOX => title=Silver Coast // Silver Coast Part Three | episodes=part 3 | quality=P1080 WEB_DL | codec=H264 | group=FOX | unclear=EPISODES
+Silver Coast (1-8 of 8) 720p WEB-DL => title=Silver Coast | episodes=part 1-8 of 8 | quality=P720 WEB_DL
+Silver.Coast.S01.1-8.of.8.720p.WEB-DL.x264-FOX => title=Silver Coast | episodes=S1 | quality=P720 WEB_DL | codec=H264 | group=FOX
+Silver.Coast.Tonight.2024-01-15.720p.WEB.H264-FOX => title=Silver Coast Tonight | episodes=date 2024-01-15 | quality=P720 WEB_DL | codec=H264 | group=FOX
+Silver.Coast.Tonight.2024.01.15.Part.2.720p.WEB.H264-FOX => title=Silver Coast Tonight | episodes=date 2024-01-15 part 2 | quality=P720 WEB_DL | codec=H264 | group=FOX
+Silver.Coast.Tonight.20240115.720p.WEB.H264-FOX => title=Silver Coast Tonight | episodes=date 2024-01-15 | quality=P720 WEB_DL | codec=H264 | group=FOX
+Silver.Coast.S01E05.2024.01.15.720p.WEB.H264-FOX => title=Silver Coast | episodes=S1E5 | quality=P720 WEB_DL | codec=H264 | group=FOX
+Silver.Coast.Tonight.2030.01.15.720p.WEB.H264-FOX => title=Silver Coast Tonight | quality=P720 WEB_DL | codec=H264 | group=FOX | unclear=EPISODES
+Silver.Coast.Room.101.2019.1080p.BluRay.x264-FOX => title=Silver Coast Room 101 | year=2019 | quality=P1080 BLURAY | codec=H264 | group=FOX
+Silver.Coast.S01E01-1080p.WEB.H264-FOX => title=Silver Coast | episodes=S1E1 | quality=P1080 WEB_DL | codec=H264 | group=FOX
+Silver.Coast.S01E05.x264.5.1.AAC-FOX => title=Silver Coast | episodes=S1E5 | codec=H264 | audio=AAC 5.1 | group=FOX
+Silver.Coast.s01e05.720p.hdtv.x264-fox => title=Silver Coast | episodes=S1E5 | quality=P720 TV | codec=H264 | group=fox
+Silver.Coast.S01E01.100.Ways.To.Leave.1080p.WEB.H264-FOX => title=Silver Coast | episodes=S1E1 | named=100 Ways To Leave | quality=P1080 WEB_DL | codec=H264 | group=FOX
+Silver.Coast.S01E05.Part.2.1080p.WEB.H264-FOX => title=Silver Coast | episodes=S1E5 | named=Part 2 | quality=P1080 WEB_DL | codec=H264 | group=FOX
+Silver.Coast.S01E05.Part.One.German.1080p.WEB.H264-FOX => title=Silver Coast | episodes=S1E5 | named=Part One | quality=P1080 WEB_DL | codec=H264 | languages=deu | group=FOX
+Silver Coast S01E05 1080p WEB-DL => title=Silver Coast | episodes=S1E5 | quality=P1080 WEB_DL
+Silver_Coast_S01E05_720p_HDTV_x264-FOX => title=Silver Coast | episodes=S1E5 | quality=P720 TV | codec=H264 | group=FOX
+Silver.Coast.S01E05.iNTERNAL.720p.HDTV.x264-FOX => title=Silver Coast | episodes=S1E5 | quality=P720 TV | codec=H264 | group=FOX
+Silver.Coast.S01E05.Real.Friends.720p.HDTV.x264-FOX => title=Silver Coast | episodes=S1E5 | named=Real Friends | quality=P720 TV | codec=H264 | group=FOX
+Silver.Coast.S01E05.REPACK.720p.HDTV.x264-FOX => title=Silver Coast | episodes=S1E5 | quality=P720 TV | revision=2 repack | codec=H264 | group=FOX
+Silver.Coast.S01E05.WEBRip.x264-FOX => title=Silver Coast | episodes=S1E5 | quality=WEB_RIP | codec=H264 | group=FOX
+Silver.Coast.S01E05.HDTV.x264-FOX[eztv.re].mkv => title=Silver Coast | episodes=S1E5 | quality=TV | codec=H264 | group=FOX
+Silver.Coast.S01E05-FOX => title=Silver Coast | episodes=S1E5 | group=FOX
+Silver.Coast.S01.E05.1080p.WEB.H264-FOX => title=Silver Coast | episodes=S1E5 | quality=P1080 WEB_DL | codec=H264 | group=FOX
+Silver Coast S1 E5 1080p => title=Silver Coast | episodes=S1E5 | quality=P1080
+Silver Coast s01e05-06 720p => title=Silver Coast | episodes=S1E5+6 | quality=P720
+Silver.Coast.S01E05E05.720p.HDTV.x264-FOX => title=Silver Coast | episodes=S1E5 | quality=P720 TV | codec=H264 | group=FOX
+Silver.Coast.S2024E05.720p.WEB.H264-FOX => title=Silver Coast | episodes=S2024E5 | quality=P720 WEB_DL | codec=H264 | group=FOX
+Silver.Coast.2024.S05E01.720p.WEB.H264-FOX => title=Silver Coast | year=2024 | episodes=S5E1 | quality=P720 WEB_DL | codec=H264 | group=FOX
+Silver Coast (US) (2019) S01E05 1080p => title=Silver Coast US | year=2019 | episodes=S1E5 | quality=P1080
+Silver.Coast.S01E05.1080p.AMZN.WEB-DL.DDP5.1.H.264-FOX => title=Silver Coast | episodes=S1E5 | quality=P1080 WEB_DL | codec=H264 | audio=EAC3 5.1 | service=AMZN | group=FOX
+Silver.Coast.S01E05.MULTi.1080p.WEB.H264-FOX => title=Silver Coast | episodes=S1E5 | quality=P1080 WEB_DL | codec=H264 | languages=several | group=FOX
+Silver.Coast.S01E05.FRENCH.720p.HDTV.x264-FOX => title=Silver Coast | episodes=S1E5 | quality=P720 TV | codec=H264 | languages=fra | group=FOX
+Silver.Coast.S01E05.VOSTFR.720p.HDTV.x264-FOX => title=Silver Coast | episodes=S1E5 | quality=P720 TV | codec=H264 | languages=original | subtitles=fra | group=FOX
+Silver.Coast.S01.MULTi.1080p.BluRay.x264-FOX => title=Silver Coast | episodes=S1 | quality=P1080 BLURAY | codec=H264 | languages=several | group=FOX
+Silver.Coast.S01.1080p.BluRay.REMUX.AVC.DTS-HD.MA.5.1-FOX => title=Silver Coast | episodes=S1 | quality=P1080 BLURAY REMUX | codec=H264 | audio=DTS_HD_MA 5.1 | group=FOX
+Silver.Coast.S01.2160p.UHD.BluRay.REMUX.HDR.HEVC.TrueHD.7.1-FOX => title=Silver Coast | episodes=S1 | quality=P2160 BLURAY REMUX | codec=H265 | hdr=HDR10 | audio=TRUEHD 7.1 | group=FOX
+Silver.Coast.Season.One.720p.HDTV.x264-FOX => title=Silver Coast | episodes=S1 | quality=P720 TV | codec=H264 | group=FOX
+Silver.Coast.First.Season.720p.HDTV.x264-FOX => title=Silver Coast | episodes=S1 | quality=P720 TV | codec=H264 | group=FOX
+Silver Coast 3rd Season 720p WEB-DL => title=Silver Coast | episodes=S3 | quality=P720 WEB_DL
+Silver.Coast.Saison.2.FRENCH.720p.HDTV.x264-FOX => title=Silver Coast | episodes=S2 | quality=P720 TV | codec=H264 | languages=fra | group=FOX
+Silver.Coast.S01-06.720p.BluRay.x264-FOX => title=Silver Coast | episodes=S1-6 | quality=P720 BLURAY | codec=H264 | group=FOX
+Silver.Coast.S01-S06.COMPLETE.SERIES.720p.BluRay.x264-FOX => title=Silver Coast | episodes=S1-6 | quality=P720 BLURAY | codec=H264 | group=FOX
+Silver.Coast.S01.S02.S03.720p.BluRay.x264-FOX => title=Silver Coast | episodes=S1-3 | quality=P720 BLURAY | codec=H264 | group=FOX
+Silver.Coast.The.Complete.Series.720p.BluRay.x264-FOX => title=Silver Coast | episodes=series | quality=P720 BLURAY | codec=H264 | group=FOX
+Silver.Coast.S01.Bonus.Disc.1080p.BluRay.x264-FOX => title=Silver Coast | episodes=S1 extras | quality=P1080 BLURAY | codec=H264 | group=FOX
+Silver.Coast.S01.Cour.2.1080p.WEB.H264-FOX => title=Silver Coast | episodes=S1 part 2 | quality=P1080 WEB_DL | codec=H264 | group=FOX
+Silver.Coast.Folge.12.German.720p.HDTV.x264-FOX => title=Silver Coast | episodes=abs 12 | quality=P720 TV | codec=H264 | languages=deu | group=FOX
+Silver.Coast.2of6.720p.HDTV.x264-FOX => title=Silver Coast | episodes=part 2 of 6 | quality=P720 TV | codec=H264 | group=FOX
+Silver.Coast.Part.2.of.6.720p.HDTV.x264-FOX => title=Silver Coast | episodes=part 2 of 6 | quality=P720 TV | codec=H264 | group=FOX
+Silver.Coast.Pt.II.720p.HDTV.x264-FOX => title=Silver Coast // Silver Coast Pt II | episodes=part 2 | quality=P720 TV | codec=H264 | group=FOX | unclear=EPISODES
+Silver.Coast.Tonight.15.01.2024.720p.WEB.H264-FOX => title=Silver Coast Tonight | episodes=date 2024-01-15 | quality=P720 WEB_DL | codec=H264 | group=FOX
+Silver.Coast.Tonight.2024.13.45.720p.WEB.H264-FOX => title=Silver Coast Tonight | year=2024 | quality=P720 WEB_DL | codec=H264 | group=FOX
+Silver.Coast.Tonight.03.03.2024.720p.WEB.H264-FOX => title=Silver Coast Tonight | episodes=date 2024-03-03 | quality=P720 WEB_DL | codec=H264 | group=FOX
+Northbound.1999.2012.S01E02.720p.WEB.H264-FOX => title=Northbound 1999 | year=2012 | episodes=S1E2 | quality=P720 WEB_DL | codec=H264 | group=FOX
+Island.86.S01E02.720p.WEB.H264-FOX => title=Island 86 | episodes=S1E2 | quality=P720 WEB_DL | codec=H264 | group=FOX
+1986.S01E02.720p.WEB.H264-FOX => title=1986 | episodes=S1E2 | quality=P720 WEB_DL | codec=H264 | group=FOX
+1986.2016.S01E02.720p.WEB.H264-FOX => title=1986 | year=2016 | episodes=S1E2 | quality=P720 WEB_DL | codec=H264 | group=FOX
+
+# Anime
+[Foxes] Blade Garden - 153 [1080p].mkv => title=Blade Garden | episodes=abs 153 | quality=P1080 | group=Foxes
+[Foxes] Blade Garden - 05v2 [1080p][ABCD1234].mkv => title=Blade Garden | episodes=abs 5 | quality=P1080 | revision=2 | group=Foxes | checksum=ABCD1234
+[Foxes] Blade Garden - 01-12 [BD 1080p HEVC 10bit FLAC][Batch] => title=Blade Garden | episodes=abs 1-12 pack | quality=P1080 BLURAY | codec=H265 | bits=10 | audio=FLAC | group=Foxes
+[Foxes] Blade Garden S2 - 05 (1080p) [A1B2C3D4].mkv => title=Blade Garden | episodes=S2E5 | quality=P1080 | group=Foxes | checksum=A1B2C3D4
+[Foxes] Blade Garden 2nd Season - 05 [720p] => title=Blade Garden | episodes=S2E5 | quality=P720 | group=Foxes
+[Foxes] Blade Garden II - 05 [720p] => title=Blade Garden II | episodes=abs 5 | quality=P720 | group=Foxes
+[Foxes] Blade Garden - S02E03 (28) [1080p] => title=Blade Garden | episodes=S2E3 abs 28 | quality=P1080 | group=Foxes
+[Foxes] Blade Garden - 11.5 [1080p] => title=Blade Garden | episodes=special | quality=P1080 | group=Foxes
+[Foxes] Blade Garden OVA 2 [1080p] => title=Blade Garden | episodes=special OVA 2 | quality=P1080 | group=Foxes
+[Foxes] 100 S3 - 01 [1080p] => title=100 | episodes=S3E1 | quality=P1080 | group=Foxes
+[Foxes] 86 - 01 [1080p] => title=86 | episodes=abs 1 | quality=P1080 | group=Foxes
+[Foxes][Blade Garden][05][1080p][HEVC] => title=Blade Garden | episodes=abs 5 | quality=P1080 | codec=H265 | group=Foxes
+[Foxes]_Blade_Garden_-_05_[720p][ABCD1234].mkv => title=Blade Garden | episodes=abs 5 | quality=P720 | group=Foxes | checksum=ABCD1234
+[Foxes] Blade Garden (Yaiba no Niwa) - 05 [Dual Audio][Multi-Subs][BDRip 1080p] => title=Blade Garden // Yaiba no Niwa // Blade Garden Yaiba no Niwa | episodes=abs 5 | quality=P1080 BLURAY | languages=several | group=Foxes
+Blade Garden - 153 - The Gate [1080p] => title=Blade Garden | episodes=abs 153 | named=The Gate | quality=P1080
+Blade.Garden.E05.1080p.WEB.x264-FOX => title=Blade Garden | episodes=abs 5 | quality=P1080 WEB_DL | codec=H264 | group=FOX
+[Foxes] Blade Garden [BD 1080p][Batch] => title=Blade Garden | episodes=series | quality=P1080 BLURAY | group=Foxes | unclear=EPISODES
+[Foxes] Blade Garden Movie (2019) [BD 1080p] => title=Blade Garden Movie | year=2019 | quality=P1080 BLURAY | group=Foxes
+[Foxes] Blade Garden - 01 ~ 12 [1080p] => title=Blade Garden | episodes=abs 1-12 pack | quality=P1080 | group=Foxes
+[Foxes] Blade Garden (01-12) [1080p] [Batch] => title=Blade Garden | episodes=abs 1-12 pack | quality=P1080 | group=Foxes
+[Foxes] Blade Garden S01 (01-24) [BD 1080p] => title=Blade Garden | episodes=S1E1-24 | quality=P1080 BLURAY | group=Foxes
+[Foxes] Blade Garden Season 2 [BD 1080p] => title=Blade Garden | episodes=S2 | quality=P1080 BLURAY | group=Foxes
+[Foxes] Blade Garden 05 [1080p] => title=Blade Garden | episodes=abs 5 | quality=P1080 | group=Foxes
+[Foxes] Blade Garden - 1050 [1080p] => title=Blade Garden | episodes=abs 1050 | quality=P1080 | group=Foxes
+[Foxes] Blade Garden - 05 END [1080p] => title=Blade Garden | episodes=abs 5 | quality=P1080 | group=Foxes
+[Foxes] Blade Garden - 05 (2019) [1080p] => title=Blade Garden | episodes=abs 5 | quality=P1080 | group=Foxes
+[Foxes] Blade Garden 2019 - 05 [1080p] => title=Blade Garden | year=2019 | episodes=abs 5 | quality=P1080 | group=Foxes
+[Foxes] Blade Garden - 05 - The Gate (BD 1920x1080 x264 FLAC) [0A1B2C3D] => title=Blade Garden | episodes=abs 5 | named=The Gate | quality=P1080 BLURAY | codec=H264 | audio=FLAC | group=Foxes | checksum=0A1B2C3D
+[Foxes] Blade Garden: Second Bloom - 05 (WEB 1080p HEVC EAC3) => title=Blade Garden: Second Bloom | episodes=abs 5 | quality=P1080 WEB_DL | codec=H265 | audio=EAC3 | group=Foxes
+[Foxes] Blade Garden - NCOP 1 [1080p] => title=Blade Garden | episodes=special NCOP 1 | quality=P1080 | group=Foxes
+[Foxes-Raws] Blade Garden - 05 (AT-X 1280x720 x264 AAC) => title=Blade Garden | episodes=abs 5 | quality=P720 | codec=H264 | audio=AAC | group=Foxes-Raws
+【Foxes】【Blade Garden】【05】【1080P】【GB】 => title=Blade Garden | episodes=abs 5 | quality=P1080 | group=Foxes
+[Foxes] Blade Garden - S01E05v3 [1080p] => title=Blade Garden | episodes=S1E5 | quality=P1080 | revision=3 | group=Foxes
+Blade Garden - 05 [1080p][Foxes] => title=Blade Garden | episodes=abs 5 | quality=P1080 | group=Foxes
+Blade.Garden.S02E03.028.1080p.WEB.x264-FOX => title=Blade Garden | episodes=S2E3 | quality=P1080 WEB_DL | codec=H264 | group=FOX
+Blade Garden (2019) - S02E03 - 028 - The Gate [Bluray-1080p][JA][10bit][x265]-FOX => title=Blade Garden | year=2019 | episodes=S2E3 abs 28 | named=The Gate | quality=P1080 BLURAY | codec=H265 | bits=10 | languages=jpn | group=FOX
+[Foxes] Blade Garden Final Season - 60 [1080p] => title=Blade Garden Final Season | episodes=abs 60 | quality=P1080 | group=Foxes
+[Foxes] Blade Garden v2 [BD 1080p] => title=Blade Garden v2 | quality=P1080 BLURAY | group=Foxes
+[Foxes] Blade Garden - 5 [1080p] => title=Blade Garden | episodes=abs 5 | quality=P1080 | group=Foxes
+[Foxes] Blade Garden - 153-155 [1080p] => title=Blade Garden | episodes=abs 153-155 pack | quality=P1080 | group=Foxes
+[Foxes] Blade Garden - 05v2-06v2 [720p] => title=Blade Garden | episodes=abs 5+6 pack | quality=P720 | revision=2 | group=Foxes
+[Foxes] Blade Garden - Special 1 [720p] => title=Blade Garden | episodes=special Special 1 | quality=P720 | group=Foxes
+[Foxes] Blade Garden OVA [720p] => title=Blade Garden | episodes=special OVA | quality=P720 | group=Foxes
+[Foxes] Blade Garden Season 2 - 05 [720p] => title=Blade Garden | episodes=S2E5 | quality=P720 | group=Foxes
+[Foxes] Blade Garden 2nd Season (01-13) [BD 1080p] [Batch] => title=Blade Garden | episodes=S2E1-13 | quality=P1080 BLURAY | group=Foxes
+[Foxes] Blade Garden: The Final Petal - 60 [1080p] => title=Blade Garden: The Final Petal | episodes=abs 60 | quality=P1080 | group=Foxes
+[Foxes] Blade Garden / Yaiba no Niwa - 05 [1080p] => title=Blade Garden // Yaiba no Niwa | episodes=abs 5 | quality=P1080 | group=Foxes
+[Foxes] Blade Garden | Yaiba no Niwa - 05 [1080p] => title=Blade Garden // Yaiba no Niwa | episodes=abs 5 | quality=P1080 | group=Foxes
+[Foxes] Blade.Garden.05.[1080p] => title=Blade Garden | episodes=abs 5 | quality=P1080 | group=Foxes
+[Foxes] Blade Garden - 05 [BDRip 1920x1080 HEVC-10bit FLAC] [DEADBEEF] => title=Blade Garden | episodes=abs 5 | quality=P1080 BLURAY | codec=H265 | bits=10 | audio=FLAC | group=Foxes | checksum=DEADBEEF
+[Foxes] Blade Garden - 05 (1080p WEB-DL AAC) [Dual-Audio] [20240115] => title=Blade Garden | episodes=abs 5 | quality=P1080 WEB_DL | audio=AAC | languages=several | group=Foxes
+[Foxes] Blade Garden - 05 [English Dub] [1080p] => title=Blade Garden | episodes=abs 5 | quality=P1080 | languages=eng | group=Foxes
+[Foxes] Blade Garden - 05 [Eng Subs] [1080p] => title=Blade Garden | episodes=abs 5 | quality=P1080 | subtitles=eng | group=Foxes
+[Foxes].Blade.Garden.S02E03.1080p.WEB.x264.mkv => title=Blade Garden | episodes=S2E3 | quality=P1080 WEB_DL | codec=H264 | group=Foxes
+[Foxes] Blade Garden Movie 2 [BD 1080p] => title=Blade Garden Movie 2 | quality=P1080 BLURAY | group=Foxes
+[Foxes] Blade Garden - Movie [BD 1080p] => title=Blade Garden - Movie | quality=P1080 BLURAY | group=Foxes
+[Foxes] Blade Garden [01-12][1080p][BDRip] => title=Blade Garden | episodes=abs 1-12 pack | quality=P1080 BLURAY | group=Foxes
+[Foxes] 100 Lanterns 100 [1080p] => title=100 Lanterns | episodes=abs 100 | quality=P1080 | group=Foxes
+Blade.Garden.S01.1080p.BluRay.Dual.Audio.10bit.FLAC.x265-FOX => title=Blade Garden | episodes=S1 | quality=P1080 BLURAY | codec=H265 | bits=10 | audio=FLAC | languages=several | group=FOX
+
+# Usenet, websites and names written backwards
+www.example.org - Quiet River 2020 1080p WEB-DL AAC2.0 H.264-FOX => title=Quiet River | year=2020 | quality=P1080 WEB_DL | codec=H264 | audio=AAC 2.0 | group=FOX
+Quiet.River.2020.REPACK2.1080p.WEB-DL.x264-FOX-xpost-Obfuscated => title=Quiet River | year=2020 | quality=P1080 WEB_DL | revision=3 repack | codec=H264 | group=FOX
+[01/50] - "Quiet.River.2020.1080p.WEB-DL.x264-FOX.part01.rar" yEnc (1/200) => title=Quiet River | year=2020 | quality=P1080 WEB_DL | codec=H264 | group=FOX
+Quiet.River.2020.1080p.WEB-DL.x264-FOX{{secret}} => title=Quiet River | year=2020 | quality=P1080 WEB_DL | codec=H264 | group=FOX
+XOF-462x.LD-BEW.p0801.0202.reviR.teiuQ => title=Quiet River | year=2020 | quality=P1080 WEB_DL | codec=H264 | group=FOX
+(12/88) "Silver.Coast.S01E02.720p.WEB.H264-FOX.vol03+04.par2" - 1.2 GB - yEnc (3/70) => title=Silver Coast | episodes=S1E2 | quality=P720 WEB_DL | codec=H264 | group=FOX
+Quiet.River.2020.1080p.WEB-DL.x264-FOX.nzb => title=Quiet River | year=2020 | quality=P1080 WEB_DL | codec=H264 | group=FOX
+Quiet.River.2020.1080p.WEB-DL.x264-FOX-AsRequested-postbot => title=Quiet River | year=2020 | quality=P1080 WEB_DL | codec=H264 | group=FOX
+[ www.example.com ] - Quiet.River.2020.1080p.WEB-DL.x264-FOX => title=Quiet River | year=2020 | quality=P1080 WEB_DL | codec=H264 | group=FOX
+Quiet.River.2020.1080p.WEB-DL.x264-FOX-[example.com] => title=Quiet River | year=2020 | quality=P1080 WEB_DL | codec=H264 | group=FOX
+xof-462x.vtdh.p027.50e10s.tsaoc.revlis => title=silver coast | episodes=S1E5 | quality=P720 TV | codec=H264 | group=fox
+"Silver Coast S01E05 (1080p WEB-DL x265 FOX).mkv" yEnc (01/99) => title=Silver Coast | episodes=S1E5 | quality=P1080 WEB_DL | codec=H265 | group=FOX
+[12345]-[FULL]-[#a.b.teevee]-[ Silver.Coast.S01E05.720p.HDTV.x264-FOX ]-[01/34] - "silver.coast.s01e05.720p.hdtv.x264-fox.nfo" yEnc (1/1) => title=silver coast | episodes=S1E5 | quality=P720 TV | codec=H264 | group=fox
+
+# Made up names, which are refused
+a8f3b2c1d4e5f60718293a4b5c6d7e8f => refused
+b00bs => refused
+abc => refused
+123 => refused
+Backup_72023S02-12 => refused
+5d1c7a62-8f1b-4c1e-9a0d-1f2e3d4c5b6a => refused
+QmFzZTY0U3RyaW5nVGhhdFNheXNOb3RoaW5n => refused
+S01E05.1080p.WEB.H264-FOX => refused
+aXbYcZdQwErTyUiOpLkJhG => refused
+4f1d2c3b5a69788796a5b4c3d2e1f001.1080p => refused
+[00/12] - "f3a9c1d27b.part1.rar" yEnc (1/20) => refused
+Zx9Qw3Rt7Yp1 => refused
+2dfe0a7c81b94f3e => refused
+
+# Several episodes, bonus material, dubs, and years behind what looks like a season
+Silver.Coast.S01E01.to.E10.1080p.WEB-DL.x264-FOX => title=Silver Coast | episodes=S1E1-10 | quality=P1080 WEB_DL | codec=H264 | group=FOX
+Silver Coast S01E01 to S01E10 1080p WEB-DL x264-FOX => title=Silver Coast | episodes=S1E1-10 | quality=P1080 WEB_DL | codec=H264 | group=FOX
+Silver Coast S01E01~E10 1080p WEB-DL x264-FOX => title=Silver Coast | episodes=S1E1-10 | quality=P1080 WEB_DL | codec=H264 | group=FOX
+Silver Coast S01E01,E02,E03 1080p WEB-DL x264-FOX => title=Silver Coast | episodes=S1E1-3 | quality=P1080 WEB_DL | codec=H264 | group=FOX
+Silver Coast S01E01/E02 1080p WEB-DL x264-FOX => title=Silver Coast | episodes=S1E1+2 | quality=P1080 WEB_DL | codec=H264 | group=FOX
+Silver Coast S01E01 and E02 1080p WEB-DL x264-FOX => title=Silver Coast | episodes=S1E1+2 | quality=P1080 WEB_DL | codec=H264 | group=FOX
+Silver Coast S01E01 & 02 1080p WEB-DL x264-FOX => title=Silver Coast | episodes=S1E1+2 | quality=P1080 WEB_DL | codec=H264 | group=FOX
+Silver Coast S01E01+02 1080p WEB-DL x264-FOX => title=Silver Coast | episodes=S1E1+2 | quality=P1080 WEB_DL | codec=H264 | group=FOX
+Silver Coast S01 E01 to 10 of 24 1080p WEB-DL x264-FOX => title=Silver Coast | episodes=S1E1-10 | quality=P1080 WEB_DL | codec=H264 | group=FOX
+Silver Coast 1x01 to 1x10 1080p WEB-DL x264-FOX => title=Silver Coast | episodes=S1E1-10 | quality=P1080 WEB_DL | codec=H264 | group=FOX
+Silver Coast Season 1 Episode 1 to 10 1080p WEB-DL x264-FOX => title=Silver Coast | episodes=S1E1-10 | quality=P1080 WEB_DL | codec=H264 | group=FOX
+Harbor.Lights.S1.E1.And.E2.1080p.WEB-DL.x264-FOX => title=Harbor Lights | episodes=S1E1+2 | quality=P1080 WEB_DL | codec=H264 | group=FOX
+[Foxes] Blade Garden - 05 & 06 [1080p] => title=Blade Garden | episodes=abs 5+6 pack | quality=P1080 | group=Foxes
+[Foxes] Blade Garden - 05, 06 [1080p] => title=Blade Garden | episodes=abs 5+6 pack | quality=P1080 | group=Foxes
+[Foxes] Blade Garden [05 & 06] [1080p] => title=Blade Garden | episodes=abs 5+6 pack | quality=P1080 | group=Foxes
+Silver Coast S01 EP (01-10) 1080p WEB-DL => title=Silver Coast | episodes=S1E1-10 | quality=P1080 WEB_DL
+Silver Coast S01 [E01-E10] 1080p WEB-DL => title=Silver Coast | episodes=S1E1-10 | quality=P1080 WEB_DL
+Silver Coast Season 1 Episodes 1-10 1080p WEB-DL => title=Silver Coast | episodes=S1E1-10 | quality=P1080 WEB_DL
+Silver Coast S01 (01-10 of 24) 1080p WEB-DL => title=Silver Coast | episodes=S1E1-10 | quality=P1080 WEB_DL
+Quiet.River.2021.iTA.1080p.WEB-DL.x264-FOX => title=Quiet River | year=2021 | quality=P1080 WEB_DL | codec=H264 | languages=ita | group=FOX
+Quiet.River.2021.iTA-ENG.1080p.WEB-DL.x264-FOX => title=Quiet River | year=2021 | quality=P1080 WEB_DL | codec=H264 | languages=eng+ita | group=FOX
+Quiet.River.2021.iTA.ENG.1080p.WEB-DL.x264-FOX => title=Quiet River | year=2021 | quality=P1080 WEB_DL | codec=H264 | languages=eng+ita | group=FOX
+Silver.Coast.S01E01.iTA.1080p.WEB-DL.x264-FOX => title=Silver Coast | episodes=S1E1 | quality=P1080 WEB_DL | codec=H264 | languages=ita | group=FOX
+Quiet.River.iTA.1080p.WEB-DL.x264-FOX => title=Quiet River | quality=P1080 WEB_DL | codec=H264 | languages=ita | group=FOX
+Quiet.River.2021.Dublaj.1080p.WEB-DL.x264-FOX => title=Quiet River | year=2021 | quality=P1080 WEB_DL | codec=H264 | languages=tur | group=FOX
+Quiet.River.2021.CZ.Dabing.1080p.WEB-DL.x264-FOX => title=Quiet River | year=2021 | quality=P1080 WEB_DL | codec=H264 | languages=ces | group=FOX
+Quiet.River.2021.EXTRAS.1080p.BluRay.x264-FOX => title=Quiet River | year=2021 | quality=P1080 BLURAY | codec=H264 | bonus | group=FOX
+Quiet.River.2021.BONUS.DISC.1080p.BluRay.x264-FOX => title=Quiet River | year=2021 | quality=P1080 BLURAY | codec=H264 | bonus | group=FOX
+Quiet.River.2021.Featurettes.1080p.BluRay.x264-FOX => title=Quiet River | year=2021 | quality=P1080 BLURAY | codec=H264 | bonus | group=FOX
+Quiet.River.2021.Trailer.1080p.WEB-DL.x264-FOX => title=Quiet River | year=2021 | quality=P1080 WEB_DL | codec=H264 | bonus | group=FOX
+Quiet.River.2021.Making.Of.1080p.WEB-DL.x264-FOX => title=Quiet River | year=2021 | quality=P1080 WEB_DL | codec=H264 | bonus | group=FOX
+Quiet.River.2021.SAMPLE.1080p.WEB-DL.x264-FOX => title=Quiet River | year=2021 | quality=P1080 WEB_DL | codec=H264 | bonus | group=FOX
+Silver.Coast.S01E01.Sample.1080p.WEB-DL.x264-FOX => title=Silver Coast | episodes=S1E1 | named=Sample | quality=P1080 WEB_DL | codec=H264 | bonus | group=FOX
+Silver.Coast.S01E05.Bonus.1080p.WEB-DL.x264-FOX => title=Silver Coast | episodes=S1E5 | named=Bonus | quality=P1080 WEB_DL | codec=H264 | bonus | group=FOX
+Goblins.2.The.New.Batch.1990.1080p.BluRay.x264-FOX => title=Goblins 2 The New Batch | year=1990 | quality=P1080 BLURAY | codec=H264 | group=FOX
+The.Stale.Batch.2016.1080p.BluRay.x264-FOX => title=The Stale Batch | year=2016 | quality=P1080 BLURAY | codec=H264 | group=FOX
+The.Stale.Batch.S01E01.1080p.WEB-DL.x264-FOX => title=The Stale Batch | episodes=S1E1 | quality=P1080 WEB_DL | codec=H264 | group=FOX
+[Foxes] Blade Garden (Batch) [1080p] => title=Blade Garden | episodes=series | quality=P1080 | group=Foxes | unclear=EPISODES
+Quiet.Season.3.2010.1080p.BluRay.x264-FOX => title=Quiet Season 3 | year=2010 | quality=P1080 BLURAY | codec=H264 | group=FOX
+Quiet Season 2 (2008) 1080p BluRay => title=Quiet Season 2 | year=2008 | quality=P1080 BLURAY
+Silver.Season.2.2015.1080p.WEB-DL.x264-FOX => title=Silver Season 2 | year=2015 | quality=P1080 WEB_DL | codec=H264 | group=FOX
+Red.Cap.2012.1080p.BluRay.x264-FOX => title=Red Cap | year=2012 | quality=P1080 BLURAY | codec=H264 | group=FOX
+Quiet.River.2004.WS.16x9.DVDRip.XviD-FOX => title=Quiet River | year=2004 | quality=DVD | codec=MPEG4 | group=FOX
+Silver.Coast.S01.16x9.DVDRip.XviD-FOX => title=Silver Coast | episodes=S1 | quality=DVD | codec=MPEG4 | group=FOX
+Silver.Coast.S01.4x3.DVDRip.XviD-FOX => title=Silver Coast | episodes=S1 | quality=DVD | codec=MPEG4 | group=FOX
+12x12.2018.1080p.BluRay.x264-FOX => title=12x12 | year=2018 | quality=P1080 BLURAY | codec=H264 | group=FOX
+6x6.2019.1080p.BluRay.x264-FOX => title=6x6 | year=2019 | quality=P1080 BLURAY | codec=H264 | group=FOX
+Silver.Coast.S01.2010.1080p.BluRay.x264-FOX => title=Silver Coast | episodes=S1 | quality=P1080 BLURAY | codec=H264 | group=FOX
+Silver.Coast.Season.1.2010.1080p.BluRay.x264-FOX => title=Silver Coast Season 1 | year=2010 | quality=P1080 BLURAY | codec=H264 | group=FOX
+Silver Coast S01E01+03 1080p WEB-DL x264-FOX => title=Silver Coast | quality=P1080 WEB_DL | codec=H264 | group=FOX | unclear=EPISODES
+Silver Coast S01E05/24 1080p WEB-DL x264-FOX => title=Silver Coast | quality=P1080 WEB_DL | codec=H264 | group=FOX | unclear=EPISODES
+Silver Coast S01E05 and 12 Others 1080p WEB-DL x264-FOX => title=Silver Coast | quality=P1080 WEB_DL | codec=H264 | group=FOX | unclear=EPISODES
+Silver Coast S01E01-E03,E05 1080p WEB-DL x264-FOX => title=Silver Coast | quality=P1080 WEB_DL | codec=H264 | group=FOX | unclear=EPISODES
+Silver Coast S01E01E03 1080p WEB-DL x264-FOX => title=Silver Coast | quality=P1080 WEB_DL | codec=H264 | group=FOX | unclear=EPISODES
+Silver Coast S01 (10 of 24) 1080p WEB-DL => title=Silver Coast | quality=P1080 WEB_DL | unclear=EPISODES
+Silver Coast S01 (24 of 24) 1080p WEB-DL => title=Silver Coast | episodes=S1 | quality=P1080 WEB_DL
+Silver Coast 1x01 & 1x02 1080p WEB-DL x264-FOX => title=Silver Coast | episodes=S1E1+2 | quality=P1080 WEB_DL | codec=H264 | group=FOX
+Silver Coast Season 1 Episodes 1 & 2 1080p WEB-DL x264-FOX => title=Silver Coast | episodes=S1E1+2 | quality=P1080 WEB_DL | codec=H264 | group=FOX
+Silver Coast Season 2 Episodes 01-10 of 24 1080p WEB-DL => title=Silver Coast | episodes=S2E1-10 | quality=P1080 WEB_DL
+The.Lost.Episodes.2020.1080p.WEB-DL.x264-FOX => title=The Lost Episodes | year=2020 | quality=P1080 WEB_DL | codec=H264 | group=FOX
+[Foxes] Blade Garden - 05 to 08 [1080p] => title=Blade Garden | episodes=abs 5-8 pack | quality=P1080 | group=Foxes
+Quiet.River.2021.1080p.BluRay.with.Extras.x264-FOX => title=Quiet River | year=2021 | quality=P1080 BLURAY | codec=H264 | group=FOX
+Quiet River (2021) + Extras 1080p BluRay x264-FOX => title=Quiet River | year=2021 | quality=P1080 BLURAY | codec=H264 | group=FOX
+Trailer.Park.2006.1080p.BluRay.x264-FOX => title=Trailer Park | year=2006 | quality=P1080 BLURAY | codec=H264 | group=FOX
+Silver.Coast.S01E05.The.Trailer.Park.1080p.WEB-DL.x264-FOX => title=Silver Coast | episodes=S1E5 | named=The Trailer Park | quality=P1080 WEB_DL | codec=H264 | group=FOX
+Quiet.River.2021.iTALiAN.1080p.WEB-DL.x264-FOX => title=Quiet River | year=2021 | quality=P1080 WEB_DL | codec=H264 | languages=ita | group=FOX

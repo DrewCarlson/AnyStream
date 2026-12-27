@@ -55,12 +55,10 @@ private val WITH_PROVIDER = AnyStreamConfig.Oidc(
     ),
 )
 
-private val WITH_DOWNLOADS = AnyStreamConfig.QbittorrentCredentials("http://qbittorrent.test", "user", "password")
-
 class OpenApiIntegrationTest :
     FunSpec({
         test("every route is described, or internal for a reason") {
-            integrationTest(oidc = WITH_PROVIDER, qbittorrent = WITH_DOWNLOADS) {
+            integrationTest(oidc = WITH_PROVIDER) {
                 val operations = Operations.load()
                 val described = operations.groups.values.flatMap { it.keys }
                 val routes = findApiRoutes(server.routing {})

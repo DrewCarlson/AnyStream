@@ -17,15 +17,20 @@
  */
 package anystream.service.health
 
+import anystream.acquisition.download.ConnectedDownloadClient
+import anystream.acquisition.download.DownloadClients
 import anystream.config.AnyStreamConfig
 import anystream.db.LibraryDao
 import anystream.db.SettingsDao
 import anystream.di.ServerScope
 import anystream.models.api.HealthCheck
 import anystream.models.api.HealthStatus
+import anystream.service.acquisition.DOWNLOAD_CLIENT_CHECK
+import anystream.service.acquisition.toHealthChecks
 import anystream.service.backup.DatabaseBackups
 import anystream.service.stream.preview.PreviewGenerator
 import anystream.service.tasks.ServerTasks
+import anystream.util.CheckRunner
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CoroutineScope
@@ -65,6 +70,7 @@ class ServerHealth(
     private val backups: DatabaseBackups,
     private val tasks: ServerTasks,
     private val previewGenerator: PreviewGenerator,
+    private val downloadClients: DownloadClients,
     private val fs: FileSystem,
     scope: CoroutineScope,
 ) {
@@ -93,8 +99,8 @@ class ServerHealth(
                 async { checkStorage("Transcoding folder", "transcode", config.paths.transcode) },
                 async { check("Backups", "backups") { checkBackups() } },
             )
-            val folders = if (database.await().status == HealthStatus.OK) checkLibraries() else emptyList()
-            listOf(database.await()) + checks.awaitAll() + folders
+            val stored = if (database.await().status == HealthStatus.OK) checkLibraries() + checkDownloadClients() else emptyList()
+            listOf(database.await()) + checks.awaitAll() + stored
         }
 
     private suspend fun checkDatabase(): HealthCheck =
@@ -151,6 +157,28 @@ class ServerHealth(
                     }
                 }.awaitAll()
         }
+
+    private suspend fun checkDownloadClients(): List<HealthCheck> =
+        coroutineScope {
+            downloadClients
+                .findEnabled()
+                .map { async { checkDownloadClient(it) } }
+                .awaitAll()
+                .flatten()
+        }
+
+    private suspend fun checkDownloadClient(client: ConnectedDownloadClient): List<HealthCheck> {
+        val name = client.settings.name
+        val id = "download client ${client.settings.id.value}"
+        val result = runner.run(id) { downloadClients.check(client) }
+            ?: return listOf(
+                HealthCheck(DOWNLOAD_CLIENT_CHECK, HealthStatus.ERROR, "$name didn't answer after ${TIMEOUT.inWholeSeconds} seconds"),
+            )
+        return result.map { it.toHealthChecks(name) }.getOrElse {
+            logger.warn("The check '{}' failed", id, it)
+            listOf(HealthCheck(DOWNLOAD_CLIENT_CHECK, HealthStatus.ERROR, "$name couldn't be checked"))
+        }
+    }
 
     private suspend fun checkBackups(): Pair<HealthStatus, String> {
         val interval = settings.getDuration("backups.interval", 24.hours)

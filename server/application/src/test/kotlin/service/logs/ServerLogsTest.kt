@@ -55,6 +55,16 @@ class ServerLogsTest :
             ).forEach { (text, expected) -> redactor.redact(text) shouldBe expected }
         }
 
+        test("secrets from the settings are removed as soon as they are known") {
+            val settings = LogRedactor(AnyStreamConfig())
+            settings.hide("pass")
+            settings.hide("pass word+1")
+            settings.hide("ab")
+            settings.redact("Login with pass word+1 failed for ab") shouldBe "Login with *** failed for ab"
+            settings.redact("Asked http://localhost/?p=pass%20word%2B1") shouldBe "Asked http://localhost/?p=***"
+            settings.redact("Login with pass failed") shouldBe "Login with *** failed"
+        }
+
         test("everything else stays") {
             listOf(
                 "Scanned /media/Movies/The Secret Life (2013)/file.mkv in 3s",

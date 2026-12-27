@@ -40,6 +40,7 @@ internal fun IconButton(
     isActive: Boolean = false,
     isEnabled: Boolean = true,
     tooltipPlacement: String = "top",
+    tooltip: String? = null,
     attrs: AttrsScope<HTMLButtonElement>.() -> Unit = {},
     onClick: (SyntheticMouseEvent) -> Unit,
 ) {
@@ -48,7 +49,7 @@ internal fun IconButton(
         if (isActive) classes("active")
         type(ButtonType.Button)
         if (!isEnabled) disabled()
-        tooltip(label, tooltipPlacement)
+        tooltip(label, tooltipPlacement, tooltip)
         onClick { onClick(it) }
         attrs()
     }) { BiIcon(icon) }
@@ -64,6 +65,7 @@ internal fun OverflowMenu(
     label: String = "More",
     icon: String = "bi-three-dots",
     isActive: Boolean = false,
+    tooltip: String? = null,
 ) {
     val items = groups.joinGroups()
     if (items.isEmpty()) return
@@ -72,6 +74,7 @@ internal fun OverflowMenu(
         icon = icon,
         label = label,
         isActive = isActive,
+        tooltip = tooltip,
         attrs = {
             attr("aria-haspopup", "menu")
             attr("aria-expanded", menu.isOpen.toString())

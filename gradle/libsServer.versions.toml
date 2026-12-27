@@ -1,5 +1,6 @@
 [versions]
-qbittorrent = "1.1.0-alpha02"
+qbittorrent = "1.1.0-local"
+torrentsearch = "0.12.0-local"
 jdbc_sqlite = "3.55.0.0"
 jooq = "3.21.10"
 bouncy_castle = "1.87"
@@ -20,8 +21,8 @@ flyway-core = "org.flywaydb:flyway-core:13.15.0"
 mockk = { module = "io.mockk:mockk", version.ref = "mockk" }
 jdbc-sqlite = { module = "org.xerial:sqlite-jdbc", version.ref = "jdbc_sqlite" }
 hikari = "com.zaxxer:HikariCP:7.1.0"
-qbittorrent-models = { module = "org.drewcarlson:qbittorrent-models", version.ref = "qbittorrent" }
 qbittorrent-client = { module = "org.drewcarlson:qbittorrent-client", version.ref = "qbittorrent" }
+torrentsearch = { module = "org.drewcarlson:torrentsearch", version.ref = "torrentsearch" }
 jaffree = { module = "org.drewcarlson:jaffree", version.ref = "jaffree" }
 bouncyCastle = { module = "org.bouncycastle:bcprov-jdk18on", version.ref = "bouncy_castle" }
 logback = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }

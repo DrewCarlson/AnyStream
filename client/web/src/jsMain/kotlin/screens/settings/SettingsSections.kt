@@ -140,6 +140,13 @@ val SETTINGS_GROUPS = listOf(
                 topics = listOf("Optimized versions", "Storage limit", "Simultaneous transcodes", "Hardware acceleration", "HDR"),
             ),
             SettingsSectionDef(
+                key = "downloads",
+                label = "Downloads",
+                icon = "bi-download",
+                permissions = SERVER,
+                topics = listOf("qBittorrent", "SABnzbd", "Torrents", "Usenet", "Download folder", "Path mapping", "Seeding"),
+            ),
+            SettingsSectionDef(
                 key = "network",
                 label = "Network and access",
                 icon = "bi-globe",

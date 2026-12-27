@@ -135,7 +135,7 @@ private fun Pages(
     }
     if (canDownload || canManage) {
         PageGroup("Manage".takeIf { isExpanded }) {
-            if (canDownload) SideNavItem("Downloads", "bi-download", "/requests", isExpanded)
+            if (canDownload) SideNavItem("Downloads", "bi-download", "/downloads", isExpanded)
             if (canManage) {
                 val openProblems by client.problems.openCount.collectAsState()
                 LaunchedEffect(Unit) { client.problems.keepOpenCount() }

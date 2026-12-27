@@ -163,8 +163,8 @@ AnyStream works without any configuration.
     | `TRUSTED_PROXIES` | private addresses                                                                                                | Trusted reverse proxies. See [Reverse Proxy](configure-server.md#reverse-proxy).                     |
 
     Each environment variable above maps to its corresponding key in the YAML config file. Values set in the
-    YAML file take precedence over environment variables. For qBittorrent and OIDC configuration, see
-    [Connecting qBittorrent](../4-connecting-qbittorrent.md) and [OIDC Authentication](../5-oidc-authentication.md).
+    YAML file take precedence over environment variables. For download clients and OIDC, see
+    [Connecting qBittorrent](../4-connecting-qbittorrent.md), [Connecting SABnzbd](../4-connecting-sabnzbd.md), and [OIDC Authentication](../5-oidc-authentication.md).
 
 ### Run on Windows
 

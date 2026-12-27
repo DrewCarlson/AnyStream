@@ -42,6 +42,12 @@ allprojects {
     repositories {
         maven("https://repo1.maven.org/maven2/")
         google()
+        // Local builds of the two libraries for downloads, until they are released.
+        mavenLocal {
+            content {
+                includeVersionByRegex("org\\.drewcarlson", ".*", ".*-local")
+            }
+        }
     }
 
     System.getenv("GITHUB_REF")?.let { ref ->

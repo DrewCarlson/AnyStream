@@ -18,6 +18,7 @@
 package anystream.integration
 
 import anystream.ServerGraph
+import anystream.acquisition.download.DownloadClientFactory
 import anystream.config.AnyStreamConfig
 import anystream.config.getPath
 import anystream.db.converter.JooqConverterProvider
@@ -84,6 +85,7 @@ import kotlin.time.TimeSource
  *    empty 200s for any other URL (covers ImageStore image downloads).
  *
  * [wireHandler] can answer requests to `wire.anystream.dev` instead of the fixtures.
+ * [downloadClients] creates other download clients than the built in ones.
  * [prepare] fills the migrated database before the server starts.
  *
  * Usage:
@@ -101,6 +103,7 @@ fun integrationTest(
     wireHandler: ExternalHttpHandler = { null },
     baseUrl: String? = null,
     qbittorrent: AnyStreamConfig.QbittorrentCredentials? = null,
+    downloadClients: DownloadClientFactory? = null,
     timeout: Duration = 60.seconds,
     prepare: suspend (DSLContext) -> Unit = {},
     block: suspend IntegrationTestScope.() -> Unit,
@@ -153,13 +156,13 @@ fun integrationTest(
 
             application {
                 serverGraph = createDynamicGraphFactory<ServerGraph.Factory>(
-                    TestIOBindings(fs, httpHandler, wireHandler),
+                    TestIOBindings(fs, httpHandler, wireHandler, downloadClients),
                 ).create(testConfig, background)
                 module(serverGraph)
                 server = this
             }
             startApplication()
-            val scope = IntegrationTestScope(this, db, server)
+            val scope = IntegrationTestScope(this, fs, db, server)
             try {
                 block(scope)
             } finally {
@@ -285,6 +288,8 @@ private val LIBRARY_KIND_PREFIXES = listOf("movie", "tv", "music", "audiobook", 
 
 class IntegrationTestScope(
     val app: ApplicationTestBuilder,
+    /** Has the libraries and the data of the server. */
+    val fs: FileSystem,
     /** The database of the server. */
     val db: DSLContext,
     val server: Application,

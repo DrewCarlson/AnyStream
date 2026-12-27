@@ -77,8 +77,7 @@ Create a `docker-compose.yml` and copy one of the following examples:
           QBT_PASSWORD: adminadmin
         volumes:
           - /path/to/anystream:/app/storage
-          - /path/to/media:/app/media
-          - /path/to/qbittorrent/downloads:/app/downloads
+          - /path/to/data:/data
         links:
           - qbittorrent
         depends_on:
@@ -101,15 +100,39 @@ Create a `docker-compose.yml` and copy one of the following examples:
           - UMASK_SET=022
         volumes:
           - /path/to/qbittorrent/config:/config
-          - /path/to/qbittorrent/downloads:/downloads
-          - /path/to/media:/content
+          - /path/to/data:/data
     ```
+
+    In qBittorrent, set the **Default Save Path** to `/data/downloads`. `QBT_URL`, `QBT_USER`, and `QBT_PASSWORD` are only used
+    for the first start, see [Connecting qBittorrent](../4-connecting-qbittorrent.md). To add SABnzbd, see
+    [Connecting SABnzbd](../4-connecting-sabnzbd.md#docker).
 
 Once you've configured the `docker-compose.yml` file, start it with:
 
 ```shell
 docker compose up -d
 ```
+
+### One Folder for Downloads and Media
+
+If you download with qBittorrent or SABnzbd, keep downloads and media in one parent folder on the same disk:
+
+```
+/path/to/data
+├── downloads
+└── media
+    ├── Movies
+    └── TV
+```
+
+- Mount the parent folder into AnyStream as a whole, like `/path/to/data:/data`. With one mount for downloads and another one for
+  media, files can't be hard linked between them and would take up space twice, even on the same disk.
+- Use the same path inside every container, so AnyStream finds the files where the download client saved them. Otherwise, add a
+  [path mapping](../4-connecting-qbittorrent.md#folders).
+- Add `/data/media/Movies` and `/data/media/TV` to your libraries, but not `/data` or `/data/media`.
+- The containers need the same user, or a group with write access to these folders. AnyStream runs with UID and GID 1000.
+
+If you already mount your media at `/app/media`, keep that mount until you've added the new paths to your libraries.
 
 ### Environment Variables
 
@@ -128,9 +151,9 @@ The following environment variables can be set on the AnyStream container:
 | `EFFICIENT_CODECS` | `false`                     | Set to `true` to transcode to [HEVC and AV1](../6-streaming.md#hevc-and-av1) where possible. |
 | `TRUSTED_PROXIES` | private addresses            | Trusted reverse proxies. See [Reverse Proxy](configure-server.md#reverse-proxy). |
 | `WEB_PATH`       | `/app/client-web`             | Path to web client files (pre-installed in the image).                    |
-| `QBT_URL`        | (none)                        | qBittorrent Web API URL (e.g. `http://qbittorrent:9090`).                |
-| `QBT_USER`       | (none)                        | qBittorrent username.                                                     |
-| `QBT_PASSWORD`   | (none)                        | qBittorrent password.                                                     |
+| `QBT_URL`        | (none)                        | Address of [qBittorrent](../4-connecting-qbittorrent.md) (e.g. `http://qbittorrent:9090`). Only used once. |
+| `QBT_USER`       | (none)                        | qBittorrent username. Only used once.                                     |
+| `QBT_PASSWORD`   | (none)                        | qBittorrent password. Only used once.                                     |
 
 ### Volumes
 
@@ -138,7 +161,7 @@ The following environment variables can be set on the AnyStream container:
 |------------------|---------------------------------------------------------------|
 | `/app/storage`   | Persistent data directory (database, config, images).         |
 | `/app/media`     | Your media library (mount your movies, TV shows, music, audiobooks, books here). |
-| `/app/downloads` | Download directory (shared with qBittorrent if used).         |
+| `/data`          | One parent folder for [downloads and media](#one-folder-for-downloads-and-media), if you use a download client. Any path works. |
 
 ### Health
 

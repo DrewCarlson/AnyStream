@@ -1,0 +1,113 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.models
+
+import dev.drewhamilton.poko.Poko
+import kotlinx.serialization.Serializable
+
+/** Why the server doesn't download a release by itself. Clients have the texts. */
+enum class RefusalReason(
+    /** Whether a person can download it anyway. */
+    val canBeIgnored: Boolean = true,
+) {
+    // What it is
+    NAME_NOT_UNDERSTOOD,
+    OTHER_TITLE,
+    OTHER_YEAR,
+    UNCERTAIN_TITLE,
+    OTHER_EPISODE,
+    UNCERTAIN_EPISODE,
+
+    /** Has more episodes than searched, and too few of them are wanted. */
+    TOO_MANY_EPISODES,
+    PARTIAL_SEASON,
+    SEVERAL_SEASONS,
+
+    /** One movie in several files, like CD1 and CD2. */
+    MOVIE_IN_PARTS,
+
+    /** Only trailers, interviews and the like. */
+    BONUS_MATERIAL,
+
+    // When
+    NOT_AVAILABLE_YET,
+    SEASON_NOT_OVER,
+    PUBLISHED_TOO_EARLY,
+
+    // Quality
+    QUALITY_UNKNOWN,
+    QUALITY_NOT_WANTED,
+    REQUIRED_PREFERENCE_MISSING,
+    UNWANTED_PREFERENCE,
+    TOO_FEW_POINTS,
+    OTHER_LANGUAGE,
+    BURNED_IN_SUBTITLES,
+    TOO_SMALL,
+    TOO_LARGE,
+
+    /** Without a size, only one with enough seeders is safe. */
+    SIZE_UNKNOWN,
+
+    // The file that is there
+    FILE_AS_GOOD,
+    TARGET_REACHED,
+    UPGRADES_OFF,
+    FILE_SOURCE_UNKNOWN,
+    FILE_NOT_BOUND,
+    FILE_HAS_OTHER_EDITION,
+
+    /** The present file has episodes that would be lost. Keeping both files is possible. */
+    FILE_HAS_MORE_EPISODES(canBeIgnored = false),
+
+    // Other downloads
+    ALREADY_DOWNLOADING,
+    CORRECTION_OF_OTHER_GROUP,
+    ALREADY_IMPORTED,
+
+    // Whether it can work
+    BLOCKED,
+    TOO_FEW_SEEDERS,
+    PROVIDER_PAUSED,
+
+    /** No client is set up for torrents or Usenet. */
+    NO_CLIENT(canBeIgnored = false),
+    NOT_ENOUGH_SPACE,
+
+    /** Known to have a program or script. */
+    DANGEROUS_FILE(canBeIgnored = false),
+
+    // What users have set
+    NOT_MONITORED,
+    AUTOMATIC_DOWNLOADS_OFF,
+    WAITING_FOR_BETTER,
+    WAITING_FOR_PROTOCOL,
+}
+
+internal object RefusalReasonSerializer : TolerantEnumSerializer<RefusalReason>(RefusalReason.entries)
+
+@Poko
+@Serializable
+class Refusal(
+    /** Null for reasons that only newer servers know. */
+    @Serializable(RefusalReasonSerializer::class)
+    val reason: RefusalReason?,
+    /** What the release has, in a form that needs no translation, like `720p`, `1979` or a number of bytes. */
+    val actual: String? = null,
+    /** What it should have. */
+    val expected: String? = null,
+)

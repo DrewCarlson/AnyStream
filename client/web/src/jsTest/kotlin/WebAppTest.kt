@@ -133,6 +133,17 @@ class WebAppTest {
         }
 
     @Test
+    fun theOldAddressLeadsToTheDownloads() =
+        runTest {
+            val app = open("/requests")
+            waitUntil { fields.size == 2 }
+            logIn()
+            waitUntil { address == "/downloads" }
+            assertEquals("/downloads", address)
+            app.client.user.logout()
+        }
+
+    @Test
     fun anotherProfileStartsOverInEveryTab() =
         runTest {
             val app = open("/search")

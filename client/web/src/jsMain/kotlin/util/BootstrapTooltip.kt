@@ -22,16 +22,20 @@ import org.jetbrains.compose.web.attributes.AttrsScope
 import org.w3c.dom.Element
 import kotlin.js.json
 
-/** Shows the `aria-label` of an element, which is [label] unless it is set again, while it has the mouse or the focus. */
+/**
+ * Shows the `aria-label` of an element, which is [label] unless it is set again, while it has the mouse or the focus.
+ * With a [text] it shows that instead, for labels that are too long.
+ */
 fun <TElement : Element> AttrsScope<TElement>.tooltip(
     label: String,
     placement: String = "top",
+    text: String? = null,
 ) {
     attr("aria-label", label)
     ref { element ->
         val options = json(
             // Asked every time, because the label can change.
-            "title" to { element.getAttribute("aria-label").orEmpty() },
+            "title" to { text ?: element.getAttribute("aria-label").orEmpty() },
             "placement" to placement,
             // An open dialog covers everything outside of it.
             "container" to (element.closest("dialog") ?: document.body),

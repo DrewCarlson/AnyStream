@@ -18,6 +18,10 @@
 package anystream.db.converter
 
 import anystream.models.*
+import anystream.models.AcquisitionId
+import anystream.models.DownloadClientId
+import anystream.models.QualityProfileId
+import anystream.models.WantedVersionId
 import org.jooq.Converter
 import kotlin.reflect.KClass
 
@@ -70,3 +74,15 @@ class UserListIdConverter : IdConverter<UserListId>(::UserListId, UserListId::cl
 
 @Suppress("UNUSED")
 class CollectionIdConverter : IdConverter<CollectionId>(::CollectionId, CollectionId::class)
+
+@Suppress("UNUSED")
+class DownloadClientIdConverter : IdConverter<DownloadClientId>(::DownloadClientId, DownloadClientId::class)
+
+@Suppress("UNUSED")
+class QualityProfileIdConverter : IdConverter<QualityProfileId>(::QualityProfileId, QualityProfileId::class)
+
+@Suppress("UNUSED")
+class WantedVersionIdConverter : IdConverter<WantedVersionId>(::WantedVersionId, WantedVersionId::class)
+
+@Suppress("UNUSED")
+class AcquisitionIdConverter : IdConverter<AcquisitionId>(::AcquisitionId, AcquisitionId::class)

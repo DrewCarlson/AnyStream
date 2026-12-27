@@ -73,7 +73,9 @@ private val DESCRIPTION = Regex(
         """web(?:-?dl|-?rip)?|hdtv|remux|(?:aac|e?ac3|ddp?|dts|flac|opus|truehd)[\d. ]*|proper|repack|s\d{1,2}(?:-?s?\d{1,2})?)(?![\p{L}\d]).*$""",
     RegexOption.IGNORE_CASE,
 )
-private const val NUMBER = """(\d{1,4})(-\d{1,4})?(?:v\d)?"""
+
+/** Of "01+03", only the first one is known, as a file can't have a gap. */
+private const val NUMBER = """(\d{1,4})(-\d{1,4})?(?:\+\d{1,4})*(?:v\d)?"""
 private const val PADDED_NUMBER = """(0\d{1,3})(-\d{1,4})?(?:v\d)?"""
 
 /** Numbers without a season, the least ambiguous first. */
@@ -150,7 +152,7 @@ class TvFileNameParser : FileNameParser {
             // "S01E10-S02E01" is no range of a season.
             named.any { it.groupValues[1].run { isNotEmpty() && toInt() != season } } -> null
 
-            else -> named.last().groupValues[2].toInt()
+            else -> readLastOfNamed(first.toInt(), others, named)
         }
         return Match(range.first, range.last + 1, EpisodeFile(season, first.toInt(), last?.takeIf { isRange(first.toInt(), it) }))
     }
@@ -180,6 +182,24 @@ class TvFileNameParser : FileNameParser {
         val first = match.groupValues[1]
         val last = readLast(first, match.groupValues[2])?.takeIf { isRange(first.toInt(), it) }
         return Match(match.range.first, match.range.last + 1, EpisodeFile(absoluteNumber = first.toInt(), lastEpisodeNumber = last))
+    }
+
+    /** The end of "E01E02" and "E01-E03". "E01E03" doesn't say that it has the second one, so it ends with the first. */
+    private fun readLastOfNamed(
+        first: Int,
+        text: String,
+        named: List<MatchResult>,
+    ): Int {
+        var last = first
+        var position = 0
+        for (match in named) {
+            val number = match.groupValues[2].toInt()
+            val hasDash = '-' in text.substring(position, match.range.first)
+            position = match.range.last + 1
+            if (number > last + 1 && !hasDash) break
+            last = number
+        }
+        return last
     }
 
     /** The end of "01-02-03". Numbers that don't go on from there are something else. */

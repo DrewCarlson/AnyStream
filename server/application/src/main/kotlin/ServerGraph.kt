@@ -17,6 +17,10 @@
  */
 package anystream
 
+import anystream.acquisition.KnownSecrets
+import anystream.acquisition.SecretStore
+import anystream.acquisition.download.BuiltInDownloadClients
+import anystream.acquisition.download.DownloadClientFactory
 import anystream.config.AnyStreamConfig
 import anystream.db.MetadataDao
 import anystream.db.SettingsDao
@@ -39,12 +43,16 @@ import anystream.library.workers.WorkerSupervisor
 import anystream.metadata.core.RefreshCommandSink
 import anystream.music.MusicCoverReader
 import anystream.routes.RoutingControllers
+import anystream.service.acquisition.DownloadSettings
+import anystream.service.acquisition.VaultSecretStore
 import anystream.service.backup.DatabaseBackups
 import anystream.service.discovery.ServerAnnouncer
 import anystream.service.dlna.DlnaSettings
 import anystream.service.dlna.SsdpServer
+import anystream.service.logs.LogRedactor
 import anystream.service.logs.ServerLogs
 import anystream.service.plugins.Plugins
+import anystream.service.scrobble.CredentialsVault
 import anystream.service.scrobble.Scrobbling
 import anystream.service.stats.ServerTrafficMeter
 import anystream.service.stream.KillableFFmpeg
@@ -64,7 +72,6 @@ import anystream.service.stream.readHardwareOptions
 import anystream.service.stream.subtitle.SubtitleExtractor
 import anystream.service.stream.viewing.ViewingTimeMonitor
 import anystream.service.tasks.ServerTasks
-import anystream.service.torrent.createQBittorrentClient
 import anystream.service.user.ApiKeys
 import anystream.service.user.OidcProviderService
 import anystream.service.webhook.WebhookEvents
@@ -87,7 +94,6 @@ import org.jooq.ExecutorProvider
 import org.jooq.SQLDialect
 import org.jooq.impl.DSL
 import org.jooq.impl.DefaultConfiguration
-import qbittorrent.QBittorrentClient
 import java.nio.file.FileSystem
 import java.nio.file.FileSystems
 import java.nio.file.Path
@@ -116,6 +122,7 @@ interface ServerGraph {
     val viewingTimeMonitor: ViewingTimeMonitor
     val plugins: Plugins
     val scrobbling: Scrobbling
+    val downloadSettings: DownloadSettings
     val routingControllers: RoutingControllers
     val oidcProviderService: OidcProviderService
     val trafficMeter: ServerTrafficMeter
@@ -289,11 +296,16 @@ interface ServerGraph {
             coordinator.submit(command, cause = anystream.models.RunCause.SCHEDULE)
         }
 
+    @SingleIn(ServerScope::class)
     @Provides
-    fun provideQBittorrentClient(
-        config: AnyStreamConfig,
-        http: HttpClient,
-    ): QBittorrentClient? = config.qbittorrent?.let { createQBittorrentClient(it, http.engine) }
+    fun provideSecretStore(vault: CredentialsVault): SecretStore = VaultSecretStore(vault)
+
+    @Provides
+    fun provideKnownSecrets(redactor: LogRedactor): KnownSecrets = redactor
+
+    @SingleIn(ServerScope::class)
+    @Provides
+    fun provideDownloadClientFactory(http: HttpClient): DownloadClientFactory = BuiltInDownloadClients(http.engine)
 
     @DependencyGraph.Factory
     fun interface Factory {

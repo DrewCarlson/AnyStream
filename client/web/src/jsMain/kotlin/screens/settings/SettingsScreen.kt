@@ -36,6 +36,7 @@ import anystream.screens.settings.sections.ActivitySection
 import anystream.screens.settings.sections.AllServerSettingsSection
 import anystream.screens.settings.sections.ConversionSection
 import anystream.screens.settings.sections.DashboardSection
+import anystream.screens.settings.sections.DownloadsSection
 import anystream.screens.settings.sections.HardwareSection
 import anystream.screens.settings.sections.HistorySection
 import anystream.screens.settings.sections.HomeScreenSection
@@ -67,7 +68,6 @@ private const val FIRST_SECTION = "account"
 private val MOVED_SECTIONS = mapOf(
     "advanced" to "/settings/maintenance",
     "prepared" to "/settings/conversion",
-    "downloads" to "/requests",
 )
 
 /** Pages without an entry of their own, and the section that leads to them. */
@@ -158,6 +158,10 @@ private fun RouteBuilder.SettingsContent(section: String) {
 
         "statistics" -> {
             PlaybackStatisticsSection()
+        }
+
+        "downloads" -> {
+            DownloadsSection()
         }
 
         "conversion" -> {

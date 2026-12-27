@@ -164,6 +164,10 @@ class TvFileNameParserTest :
                 "Friends.S01E01-02" to numbered(1, 1, 2),
                 "Friends.S01E01.E02" to numbered(1, 1, 2),
                 "Friends S01E01 & E02" to numbered(1, 1, 2),
+                // The second one isn't in the file.
+                "Friends.S01E01E03" to numbered(1, 1),
+                "Friends.S01E01.S01E03" to numbered(1, 1),
+                "Friends.S01E01-E03" to numbered(1, 1, 3),
                 "Friends 1x01-02" to numbered(1, 1, 2),
                 "Friends.S01E05-06-07" to numbered(1, 5, 7),
                 "Friends - S01E05-06-07-08 - Title" to numbered(1, 5, 8),

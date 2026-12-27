@@ -91,7 +91,9 @@ the config file. Environment variables correspond to these YAML keys:
 | `QBT_USER`           | `qbittorrent.user`   |
 | `QBT_PASSWORD`       | `qbittorrent.password` |
 
-The qBittorrent variables only work together, and only if the file has no `qbittorrent` section.
+The qBittorrent variables only work together, and only if the file has no `qbittorrent` section. AnyStream copies them to its
+settings once. After that, change them under **Settings > Downloads**. See
+[Connecting qBittorrent](../4-connecting-qbittorrent.md).
 
 Files created by older versions contain `base_url`, `web`, `paths`, `database_url`, and `qbittorrent`, and some also
 `port` and `host`. Remove anything you want to set with environment variables.
@@ -137,8 +139,8 @@ These permissions are available:
 | Administrator        | Everything below, manage users, and create and restore backups.                               |
 | Watch                | Browse and stream media from the library.                                                     |
 | Manage libraries     | Add, remove, and scan library folders.                                                        |
-| Manage downloads     | View, add, pause, resume, and remove torrents in qBittorrent, including their files.          |
-| Configure the server | Access server settings, active streams, statistics of all users, health, tasks, and logs.     |
+| Manage downloads     | View, add, pause, resume, and remove downloads in qBittorrent and SABnzbd, including their files. |
+| Configure the server | Access server settings and download clients, active streams, statistics of all users, health, tasks, and logs.     |
 
 ## Managing Users
 
@@ -238,7 +240,7 @@ proxy_http_version 1.1;
 proxy_set_header Upgrade $http_upgrade;
 proxy_set_header Connection $connection_upgrade;
 proxy_read_timeout 1h;
-client_max_body_size 25m;
+client_max_body_size 45m;
 ```
 
 and in the `http` block:
@@ -251,7 +253,8 @@ map $http_upgrade $connection_upgrade {
 ```
 
 Every proxy has to forward WebSockets. Otherwise, media doesn't play and pairing codes don't appear. Caddy and Traefik do this by
-default. The body size allows you to upload [your own artwork](../2-library-management.md#editing-titles) up to 20 MB.
+default. The body size allows you to upload [your own artwork](../2-library-management.md#editing-titles) up to 20 MB, and
+NZB files up to 32 MB.
 
 `$remote_addr` replaces any address sent by the visitor. Only use `$proxy_add_x_forwarded_for` instead if there's
 another proxy in front of Nginx.

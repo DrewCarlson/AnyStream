@@ -21,17 +21,24 @@ import io.ktor.http.*
 import io.ktor.server.application.*
 import io.ktor.server.plugins.*
 import io.ktor.server.request.*
+import io.ktor.util.*
 import io.ktor.utils.io.*
 
+private val OWN_LIMIT = AttributeKey<Long>("BodyLimit")
+
+/** For the few requests that need another limit than the others. Has to be set before the body is received. */
+fun ApplicationCall.limitBody(maxBytes: Long) = attributes.put(OWN_LIMIT, maxBytes)
+
 /**
- * Refuses requests with more than [maxBytes], also those that don't tell their size.
+ * Refuses requests with more than [defaultMaxBytes], also those that don't tell their size.
  *
  * The plugin of Ktor also copies the messages of web sockets in some engines, which then arrive too late.
  */
-fun Application.limitBodies(maxBytes: Long) {
+fun Application.limitBodies(defaultMaxBytes: Long) {
     receivePipeline.intercept(ApplicationReceivePipeline.Before) { body ->
         val isWebSocket = call.request.httpMethod == HttpMethod.Get && call.request.header(HttpHeaders.Upgrade) != null
         if (body !is ByteReadChannel || isWebSocket) return@intercept
+        val maxBytes = call.attributes.getOrNull(OWN_LIMIT) ?: defaultMaxBytes
         if ((call.request.contentLength() ?: 0) > maxBytes) throw PayloadTooLargeException(maxBytes)
         val limited = call.writer {
             body.copyTo(channel, maxBytes)

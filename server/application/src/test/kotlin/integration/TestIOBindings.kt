@@ -17,6 +17,8 @@
  */
 package anystream.integration
 
+import anystream.acquisition.download.BuiltInDownloadClients
+import anystream.acquisition.download.DownloadClientFactory
 import anystream.di.ServerScope
 import anystream.metadata.testing.WireFixtures
 import anystream.util.PublicHttp
@@ -44,6 +46,7 @@ class TestIOBindings(
     val fileSystem: FileSystem,
     private val httpHandler: ExternalHttpHandler = { null },
     private val wireHandler: ExternalHttpHandler = { null },
+    private val downloadClients: DownloadClientFactory? = null,
 ) {
     @SingleIn(ServerScope::class)
     @Provides
@@ -73,4 +76,8 @@ class TestIOBindings(
     @SingleIn(ServerScope::class)
     @Provides
     fun providePublicHttp(http: HttpClient): PublicHttp = PublicHttp { http }
+
+    @SingleIn(ServerScope::class)
+    @Provides
+    fun provideDownloadClientFactory(http: HttpClient): DownloadClientFactory = downloadClients ?: BuiltInDownloadClients(http.engine)
 }

@@ -66,6 +66,7 @@ nav:
   - Clients and Mobile Apps: 3-clients-and-mobile.md
   - Music Apps: 3-music-apps.md
   - Connecting qBittorrent: 4-connecting-qbittorrent.md
+  - Connecting SABnzbd: 4-connecting-sabnzbd.md
   - OIDC Authentication: 5-oidc-authentication.md
   - API Keys and Webhooks: 8-api-and-webhooks.md
   - API Reference: 10-api-reference.md

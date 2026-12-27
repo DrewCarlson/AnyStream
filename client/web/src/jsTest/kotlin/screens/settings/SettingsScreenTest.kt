@@ -78,7 +78,8 @@ class SettingsScreenTest {
     @Test
     fun theSearchFindsWhatIsOnAPage() =
         check(Permission.Global) {
-            assertEquals(15, addresses.size)
+            assertEquals(16, addresses.size)
+            assertContains(addresses, "downloads")
             assertEquals(listOf("server", "activity", "library"), addresses.drop(6).take(3))
             val search = root.querySelector("nav input") as HTMLInputElement
             search.value = "webhook"

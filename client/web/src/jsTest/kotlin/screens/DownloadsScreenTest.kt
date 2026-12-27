@@ -22,36 +22,44 @@ import anystream.FakeApp
 import anystream.FakeRouter
 import anystream.FakeServer
 import anystream.all
-import anystream.client.AnyStreamClient
-import anystream.client.SessionDataStore
+import anystream.client.json
+import anystream.models.DownloadClientId
+import anystream.models.DownloadClientType
+import anystream.models.Permission
+import anystream.models.api.AddClientDownloadBody
+import anystream.models.api.ClientDownloadFile
+import anystream.models.api.ClientDownloadFilesResponse
+import anystream.models.api.ClientDownloadInfo
+import anystream.models.api.ClientDownloadState
+import anystream.models.api.ClientDownloadsProblem
+import anystream.models.api.ClientDownloadsResponse
+import anystream.models.api.ClientStatus
+import anystream.models.api.DownloadClientInfo
+import anystream.models.api.DownloadClientSettings
+import anystream.models.api.DownloadClientsResponse
+import anystream.models.api.MAX_DOWNLOAD_FILE_BYTES
 import anystream.waitUntil
-import io.ktor.client.HttpClient
-import io.ktor.client.engine.mock.MockEngine
-import io.ktor.client.engine.mock.respond
-import io.ktor.http.HttpStatusCode
-import io.ktor.http.headersOf
 import kotlinx.browser.document
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
 import org.jetbrains.compose.web.renderComposable
 import org.w3c.dom.EventInit
 import org.w3c.dom.events.Event
+import org.w3c.files.File
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
-private const val TORRENT =
-    """{"added_on":0,"amount_left":5,"auto_tmm":false,"availability":0,"category":"","completed":5,"completion_on":0,""" +
-        """"content_path":"","dl_limit":0,"dlspeed":0,"downloaded":0,"downloaded_session":0,"eta":0,"f_l_piece_prio":false,""" +
-        """"force_start":false,"hash":"abc","last_activity":0,"magnet_uri":"","max_ratio":0,"max_seeding_time":0,"name":"Movie",""" +
-        """"num_complete":0,"num_incomplete":0,"num_leechs":0,"num_seeds":0,"priority":0,"progress":0.5,"ratio":0,"ratio_limit":0,""" +
-        """"save_path":"","seeding_time":0,"seeding_time_limit":0,"seen_complete":0,"seq_dl":false,"size":10,"state":"stoppedDL",""" +
-        """"super_seeding":false,"tags":"","time_active":0,"total_size":10,"tracker":"","up_limit":0,"uploaded":0,""" +
-        """"uploaded_session":0,"upspeed":0}"""
+private const val DOWNLOADS = "/api/client-downloads"
 
 class DownloadsScreenTest {
     private val root = document.createElement("div").also { document.body!!.appendChild(it) }
     private val server = FakeServer()
+    private val router = FakeRouter()
     private var composition: Composition? = null
 
     @AfterTest
@@ -60,13 +68,54 @@ class DownloadsScreenTest {
         root.remove()
     }
 
-    private fun show(client: AnyStreamClient = server.client) {
-        composition = renderComposable(root) { FakeApp(client, FakeRouter()) { DownloadsScreen() } }
+    private fun show() {
+        composition = renderComposable(root) { FakeApp(server.client, router) { DownloadsScreen() } }
+    }
+
+    private fun client(
+        type: DownloadClientType,
+        name: String = type.name,
+        problem: ClientDownloadsProblem? = null,
+        canPause: Boolean = true,
+    ) = ClientStatus(
+        id = DownloadClientId(type.name),
+        name = name,
+        type = type,
+        protocol = type.protocol,
+        isWorking = problem == null,
+        problem = problem,
+        canPause = canPause,
+    )
+
+    private fun download(
+        name: String,
+        state: ClientDownloadState,
+        type: DownloadClientType = DownloadClientType.QBITTORRENT,
+        message: String? = null,
+    ) = ClientDownloadInfo(
+        clientId = DownloadClientId(type.name),
+        id = name.lowercase(),
+        name = name,
+        protocol = type.protocol,
+        state = state,
+        sizeBytes = 10_000_000,
+        leftBytes = if (state.isComplete) 0 else 5_000_000,
+        message = message,
+    )
+
+    private fun answer(
+        clients: List<ClientStatus>,
+        vararg downloads: ClientDownloadInfo,
+    ) {
+        server.bodies[DOWNLOADS] = json.encodeToString(ClientDownloadsResponse(clients, downloads.toList()))
     }
 
     private fun text() = root.textContent.orEmpty()
 
-    private fun button(name: String) = root.all("button").single { it.textContent?.trim() == name || it.getAttribute("aria-label") == name }
+    private fun buttons(name: String) =
+        root.all("button").filter { it.textContent?.trim() == name || it.getAttribute("aria-label") == name }
+
+    private fun button(name: String) = buttons(name).single()
 
     private suspend fun choose(entry: String) {
         button("More options for Movie").click()
@@ -82,73 +131,253 @@ class DownloadsScreenTest {
             waitUntil { "Couldn't load your downloads" in text() }
             assertContains(text(), "Couldn't load your downloads")
 
-            server.bodies["/api/torrents"] = "[]"
+            answer(listOf(client(DownloadClientType.QBITTORRENT)))
             button("Try again").click()
             waitUntil { "No downloads yet" in text() }
             assertContains(text(), "No downloads yet")
         }
 
     @Test
+    fun withoutAClientTheStepsAreShownToThoseWhoCanDoThem() =
+        runTest {
+            answer(emptyList())
+            server.session.writePermissions(setOf(Permission.ManageTorrents, Permission.ConfigureSystem))
+            show()
+            waitUntil { "Set up downloads" in text() }
+            assertEquals(3, root.all(".as-empty-state li").size)
+            assertEquals(0, root.all(".as-empty-state li.is-done").size)
+            root.all("a").single { it.textContent == "Add a download client" }.click()
+            assertEquals(listOf("/settings/downloads"), router.opened)
+        }
+
+    @Test
+    fun aClientThatIsOffMarksTheFirstSteps() =
+        runTest {
+            answer(emptyList())
+            val settings = DownloadClientSettings(DownloadClientType.QBITTORRENT, "Home", isEnabled = false, url = "http://client.test")
+            server.bodies["/api/download-clients"] =
+                json.encodeToString(DownloadClientsResponse(listOf(DownloadClientInfo(DownloadClientId("home"), settings))))
+            server.session.writePermissions(setOf(Permission.ManageTorrents, Permission.ConfigureSystem))
+            show()
+            waitUntil { "Turn it on" in text() }
+            assertEquals(listOf(true, true, false), root.all(".as-empty-state li").map { it.classList.contains("is-done") })
+            root.all("a").single { it.textContent == "Open download settings" }.click()
+            assertEquals(listOf("/settings/downloads"), router.opened)
+        }
+
+    @Test
+    fun othersAreSentToAnAdministrator() =
+        runTest {
+            answer(emptyList())
+            server.session.writePermissions(setOf(Permission.ManageTorrents))
+            show()
+            waitUntil { "Downloads aren't set up yet" in text() }
+            assertContains(text(), "Ask a server administrator")
+            assertEquals(0, root.all(".as-empty-state ol, .as-empty-state a").size)
+        }
+
+    @Test
     fun theReasonIsShownInsteadOfAnEmptyList() =
         runTest {
-            val engine = MockEngine {
-                respond("""{"problem":"LOGIN_REFUSED"}""", HttpStatusCode.ServiceUnavailable, headersOf("Content-Type", "application/json"))
-            }
-            val dataStore = object : SessionDataStore {
-                override fun read(key: String): String? = null
-
-                override fun write(
-                    key: String,
-                    value: String,
-                ) = Unit
-
-                override fun remove(key: String) = Unit
-            }
-            show(AnyStreamClient("https://test.invalid", HttpClient(engine), server.session, dataStore))
+            answer(listOf(client(DownloadClientType.QBITTORRENT, "Home", ClientDownloadsProblem.LOGIN_REFUSED)))
+            show()
             waitUntil { "rejected the login" in text() }
-            assertContains(text(), "rejected the login")
-            assertEquals(false, "No downloads yet" in text())
+            assertContains(text(), "Home rejected the login")
+            assertFalse("No downloads yet" in text())
+        }
+
+    @Test
+    fun aClientThatWorksIsShownNextToOneThatDoesNot() =
+        runTest {
+            answer(
+                listOf(
+                    client(DownloadClientType.QBITTORRENT, "Torrents", ClientDownloadsProblem.UNREACHABLE),
+                    client(DownloadClientType.SABNZBD, "Usenet"),
+                ),
+                download("Movie", ClientDownloadState.EXTRACTING, DownloadClientType.SABNZBD),
+            )
+            show()
+            waitUntil { "Movie" in text() }
+            assertContains(
+                root
+                    .all("[role=alert]")
+                    .single()
+                    .textContent
+                    .orEmpty(),
+                "Couldn't connect to Torrents.",
+            )
+            assertContains(text(), "Extracting · 50% · 10 MB · Usenet")
+        }
+
+    @Test
+    fun problemsComeFirstWithTheirMessage() =
+        runTest {
+            answer(
+                listOf(client(DownloadClientType.QBITTORRENT)),
+                download("Done", ClientDownloadState.FINISHED),
+                download("Broken", ClientDownloadState.FAILED, message = "Disk full"),
+                download("Active", ClientDownloadState.DOWNLOADING),
+            )
+            show()
+            waitUntil { "Broken" in text() }
+            assertEquals(listOf("Needs attention", "Downloading", "Finished"), root.all("h3").map { it.textContent })
+            assertEquals(listOf("Broken", "Active", "Done"), root.all(".as-setting-label").map { it.textContent })
+            assertContains(text(), "Disk full")
+            assertEquals(1, root.all(".as-download-progress").size)
+        }
+
+    @Test
+    fun onlyTheNewestFinishedDownloadsAreShownAtFirst() =
+        runTest {
+            val downloads = List(60) { download("Movie $it", ClientDownloadState.FINISHED) }
+            answer(listOf(client(DownloadClientType.QBITTORRENT)), *downloads.toTypedArray())
+            show()
+            waitUntil { "Movie 1" in text() }
+            assertEquals(50, root.all(".as-download").size)
+            button("Show all 60").click()
+            waitUntil { root.all(".as-download").size == 60 }
+            assertEquals(60, root.all(".as-download").size)
+        }
+
+    @Test
+    fun aClientThatCannotPauseHasNoButtonForIt() =
+        runTest {
+            answer(
+                listOf(client(DownloadClientType.QBITTORRENT, canPause = false)),
+                download("Movie", ClientDownloadState.DOWNLOADING),
+            )
+            show()
+            waitUntil { "Movie" in text() }
+            assertEquals(0, buttons("Pause Movie").size)
         }
 
     @Test
     fun aMagnetLinkIsAdded() =
         runTest {
-            server.bodies["/api/torrents"] = "[]"
+            answer(listOf(client(DownloadClientType.QBITTORRENT)))
+            server.results[DOWNLOADS] = """{"clientId":"QBITTORRENT","id":"abc"}"""
             show()
             waitUntil { "No downloads yet" in text() }
             button("Add download").click()
-            waitUntil { root.all("dialog input").isNotEmpty() }
-            val field = root.all("dialog input").single()
-            field.asDynamic().value = "magnet:?xt=urn:btih:abc"
+            waitUntil { root.all("dialog input[type=text]").isNotEmpty() }
+            assertTrue(button("Add").hasAttribute("disabled"))
+            val field = root.all("dialog input[type=text]").single()
+            field.asDynamic().value = " magnet:?xt=urn:btih:abc "
             field.dispatchEvent(Event("input", EventInit(bubbles = true)))
             waitUntil { !button("Add").hasAttribute("disabled") }
             button("Add").click()
             waitUntil { root.all("dialog").isEmpty() }
-            assertContains(server.requests, "POST /api/torrents")
-            assertContains(server.changes.single(), "magnet:?xt=urn:btih:abc")
+            assertContains(server.requests, "POST $DOWNLOADS")
+            val sent = json.decodeFromString<AddClientDownloadBody>(server.changes.single())
+            assertEquals("magnet:?xt=urn:btih:abc", sent.link)
+            assertEquals(null, sent.file)
+        }
+
+    @Test
+    fun aFileIsAddedWithItsContent() =
+        runTest {
+            answer(listOf(client(DownloadClientType.SABNZBD)))
+            server.results[DOWNLOADS] = """{"clientId":"SABNZBD","id":"abc"}"""
+            show()
+            waitUntil { "No downloads yet" in text() }
+            button("Add download").click()
+            waitUntil { root.all("dialog input[type=file]").isNotEmpty() }
+            val input = root.all("dialog input[type=file]").single()
+            val transfer = js("new DataTransfer()")
+            transfer.items.add(File(arrayOf("<nzb>"), "Movie.nzb"))
+            input.asDynamic().files = transfer.files
+            input.dispatchEvent(Event("change", EventInit(bubbles = true)))
+            waitUntil { "Movie.nzb" in text() }
+            button("Add").click()
+            waitUntil { root.all("dialog").isEmpty() }
+            val sent = json.decodeFromString<AddClientDownloadBody>(server.changes.single())
+            assertEquals("Movie.nzb", sent.fileName)
+            assertEquals("PG56Yj4=", sent.file)
+            assertEquals(null, sent.link)
+        }
+
+    @Test
+    fun aFileThatIsTooLargeIsNotSent() =
+        runTest {
+            answer(listOf(client(DownloadClientType.SABNZBD)))
+            show()
+            waitUntil { "No downloads yet" in text() }
+            button("Add download").click()
+            waitUntil { root.all("dialog input[type=file]").isNotEmpty() }
+            val input = root.all("dialog input[type=file]").single()
+            val transfer = js("new DataTransfer()")
+            transfer.items.add(File(arrayOf("a".repeat(MAX_DOWNLOAD_FILE_BYTES + 1)), "Show.nzb"))
+            input.asDynamic().files = transfer.files
+            input.dispatchEvent(Event("change", EventInit(bubbles = true)))
+            waitUntil { "too large" in text() }
+            assertContains(text(), "This file is too large. Choose one up to 32 MB.")
+            assertTrue(button("Add").hasAttribute("disabled"))
+            assertTrue(server.changes.isEmpty())
+        }
+
+    @Test
+    fun othersAreNotSentToTheSettings() =
+        runTest {
+            answer(listOf(client(DownloadClientType.QBITTORRENT, "Home", ClientDownloadsProblem.LOGIN_REFUSED)))
+            server.session.writePermissions(setOf(Permission.ManageTorrents))
+            show()
+            waitUntil { "rejected the login" in text() }
+            assertContains(text(), "Ask a server administrator to correct the login.")
+            assertFalse("settings" in text())
+        }
+
+    @Test
+    fun downloadsThatDoNotTransferAreNotCalledNothing() =
+        runTest {
+            answer(
+                listOf(client(DownloadClientType.SABNZBD)),
+                download("Movie", ClientDownloadState.EXTRACTING, DownloadClientType.SABNZBD),
+            )
+            show()
+            waitUntil { "Movie" in text() }
+            assertFalse("Nothing is downloading" in text())
+        }
+
+    @Test
+    fun aClientThatIsAddedElsewhereAppears() =
+        runTest {
+            answer(emptyList())
+            show()
+            waitUntil { "Downloads aren't set up yet" in text() }
+            answer(listOf(client(DownloadClientType.QBITTORRENT)))
+            // It takes a few seconds until the page asks again.
+            repeat(4) { waitUntil { "No downloads yet" in text() } }
+            assertContains(text(), "No downloads yet")
         }
 
     @Test
     fun aDownloadIsResumedAndRemoved() =
         runTest {
-            server.bodies["/api/torrents"] = "[$TORRENT]"
-            server.bodies["/api/torrents/abc/files"] =
-                """[{"index":0,"name":"Movie.mkv","size":10,"progress":0.5,"priority":1,"piece_range":[0,1],"availability":1}]"""
+            val path = "$DOWNLOADS/QBITTORRENT/movie"
+            answer(listOf(client(DownloadClientType.QBITTORRENT)), download("Movie", ClientDownloadState.PAUSED))
+            val files = listOf(
+                ClientDownloadFile(0, "Movie.mkv", sizeBytes = 10, leftBytes = 5),
+                ClientDownloadFile(1, "Sample.mkv", sizeBytes = 10, leftBytes = 10, isWanted = false),
+            )
+            server.bodies["$path/files"] = json.encodeToString(ClientDownloadFilesResponse(files))
             show()
             waitUntil { "Movie" in text() }
             button("Resume Movie").click()
-            waitUntil { "POST /api/torrents/abc/resume" in server.requests }
-            assertContains(server.requests, "POST /api/torrents/abc/resume")
+            waitUntil { "POST $path/resume" in server.requests }
+            assertContains(server.requests, "POST $path/resume")
 
             choose("Show files")
             waitUntil { "Movie.mkv" in text() }
-            assertContains(text(), "Movie.mkv")
+            assertEquals(
+                listOf("Movie.mkv10 B · 50%", "Sample.mkv10 B · Not downloaded"),
+                root.all("dialog li").map { it.textContent },
+            )
             button("Close").click()
             waitUntil { root.all("dialog").isEmpty() }
 
             choose("Remove")
             root.all("dialog button").single { it.textContent == "Remove" }.click()
-            waitUntil { "DELETE /api/torrents/abc" in server.requests }
-            assertContains(server.requests, "DELETE /api/torrents/abc")
+            waitUntil { "DELETE $path" in server.requests }
+            assertContains(server.requests, "DELETE $path")
         }
 }

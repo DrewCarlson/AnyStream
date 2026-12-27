@@ -56,8 +56,15 @@ class JooqStrategy : DefaultGeneratorStrategy() {
         return if (definition is TableDefinition && mode == GeneratorStrategy.Mode.DEFAULT) {
             // Make generated table class names distinct with a 'Table' suffix
             "${super.getJavaClassName(definition, mode)}Table"
+        } else if (mode == GeneratorStrategy.Mode.POJO && definition?.name in ROW_TABLES) {
+            "${super.getJavaClassName(definition, mode)}Row"
         } else {
             super.getJavaClassName(definition, mode)
         }
+    }
+
+    private companion object {
+        // Their classes in the server have the plain name.
+        val ROW_TABLES = setOf("download_client", "quality_profile")
     }
 }

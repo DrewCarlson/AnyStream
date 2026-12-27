@@ -32,8 +32,11 @@ const val MATCHING_VERSION_SETTING = "libraries.matching_version"
 /** Until when work in the background is paused, see [SettingsDao.savePausedUntil]. */
 const val PAUSED_UNTIL_SETTING = "background.paused_until"
 
+/** Whether the download client of the configuration was saved, see [SettingsDao.saveConfigurationTakenOver]. */
+const val CONFIGURATION_TAKEN_OVER_SETTING = "downloads.configuration_taken_over"
+
 /** They aren't shown with the others. */
-val INTERNAL_SETTINGS = setOf(MATCHING_VERSION_SETTING, PAUSED_UNTIL_SETTING)
+val INTERNAL_SETTINGS = setOf(MATCHING_VERSION_SETTING, PAUSED_UNTIL_SETTING, CONFIGURATION_TAKEN_OVER_SETTING)
 
 /** Reads the values that administrators can change, the default is used for missing and invalid ones. */
 @SingleIn(ServerScope::class)
@@ -89,6 +92,18 @@ class SettingsDao(
             title = "Background work paused until",
             description = "Until when work that isn't urgent is paused.",
             default = "",
+        )
+
+    /** A client that was changed or deleted in the settings must not come back with the next start. */
+    suspend fun saveConfigurationTakenOver() =
+        saveInternal(
+            key = CONFIGURATION_TAKEN_OVER_SETTING,
+            value = "true",
+            type = "bool",
+            category = "downloads",
+            title = "Configuration taken over",
+            description = "Whether the download client of the configuration was added to the settings.",
+            default = "false",
         )
 
     private suspend fun saveInternal(

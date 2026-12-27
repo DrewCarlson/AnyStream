@@ -47,6 +47,11 @@ private const val MAX_CONNECTIONS = 200
 private const val MAX_CONNECTIONS_PER_HOST = 20
 private val REDIRECTS = setOf(301, 302, 303, 307, 308)
 
+/** The address leads to a magnet [link], which can't be loaded. The link isn't in the message, as it can have a key. */
+class MagnetRedirectException(
+    val link: String,
+) : IOException("The address leads to a magnet link")
+
 /** Loads addresses that any user can enter, so it never connects to the server itself or to devices in its network. */
 class PublicHttp(
     createClient: () -> HttpClient = { createPublicClient() },
@@ -98,6 +103,7 @@ private fun Url.withoutUser(): Url =
 
 private fun HttpResponse.findRedirect(url: Url): Url? {
     val location = headers[HttpHeaders.Location]?.takeIf { status.value in REDIRECTS } ?: return null
+    if (location.startsWith("magnet:", ignoreCase = true)) throw MagnetRedirectException(location)
     // The parameters can be secrets of this website, and so is the password.
     val next = URLBuilder(url.withoutUser())
         .apply { encodedParameters.clear() }

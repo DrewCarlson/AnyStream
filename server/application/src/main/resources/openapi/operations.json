@@ -1370,34 +1370,53 @@
         "response": "ImportServer"
       }
     },
-    "Torrents": {
-      "GET /api/torrents": {
-        "summary": "All torrents in qBittorrent",
-        "response": "List<qbittorrent.models.Torrent>"
+    "Server downloads": {
+      "GET /api/client-downloads": {
+        "summary": "All downloads in the download clients of the server, also those that others added there",
+        "response": "ClientDownloadsResponse"
       },
-      "POST /api/torrents": {
-        "summary": "Add a torrent with a magnet link. It's saved in qBittorrent's default folder",
-        "body": "AddTorrentBody"
+      "POST /api/client-downloads": {
+        "summary": "Download a magnet link, a torrent file, or an NZB file without adding it to the library",
+        "body": "AddClientDownloadBody",
+        "response": "AddClientDownloadResponse"
       },
-      "GET /api/torrents/global": {
-        "summary": "The speed of qBittorrent",
-        "response": "qbittorrent.models.GlobalTransferInfo"
+      "GET /api/client-downloads/{clientId}/{id}/files": {
+        "summary": "The files of a download",
+        "response": "ClientDownloadFilesResponse"
       },
-      "GET /api/torrents/{hash}/files": {
-        "summary": "The files of a torrent",
-        "response": "List<qbittorrent.models.TorrentFile>"
+      "POST /api/client-downloads/{clientId}/{id}/pause": {
+        "summary": "Pause a download"
       },
-      "POST /api/torrents/{hash}/pause": {
-        "summary": "Pause a torrent"
+      "POST /api/client-downloads/{clientId}/{id}/resume": {
+        "summary": "Resume a download"
       },
-      "POST /api/torrents/{hash}/resume": {
-        "summary": "Resume a torrent"
-      },
-      "DELETE /api/torrents/{hash}": {
-        "summary": "Delete a torrent",
+      "DELETE /api/client-downloads/{clientId}/{id}": {
+        "summary": "Remove a download from its client",
         "query": {
-          "deleteFiles": "boolean: Also delete its files, false by default"
+          "withFiles": "boolean: Also delete its files, false by default"
         }
+      },
+      "GET /api/download-clients": {
+        "summary": "The download clients in the settings, without their passwords and keys",
+        "response": "DownloadClientsResponse"
+      },
+      "POST /api/download-clients": {
+        "summary": "Add a download client. If it's on, others for the same protocol are turned off",
+        "body": "DownloadClientBody",
+        "response": "DownloadClientInfo"
+      },
+      "PUT /api/download-clients/{id}": {
+        "summary": "Change a download client. Without a secret, the current one is kept, unless the type or address of the client changes",
+        "body": "DownloadClientBody",
+        "response": "DownloadClientInfo"
+      },
+      "DELETE /api/download-clients/{id}": {
+        "summary": "Delete a download client from the settings. Its downloads aren't changed"
+      },
+      "POST /api/download-clients/check": {
+        "summary": "Test the settings of a download client and its folders without saving them",
+        "body": "DownloadClientBody",
+        "response": "DownloadClientCheck"
       }
     }
   }

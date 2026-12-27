@@ -1,0 +1,1305 @@
+# Invented names of releases with what ReleaseParser has to read from them. The format is described in README.md.
+
+# Movies: title, year, resolution, source, codec and sound
+Harbor.Lights.1931.BluRay.x264-NORTH => title=Harbor Lights | year=1931 | quality=BLURAY | codec=H264 | group=NORTH
+The.Paper.Kite.1968.1080p.WEB-DL.DDP5.1.x265-OAK => title=The Paper Kite | year=1968 | quality=P1080 WEB_DL | codec=H265 | audio=EAC3 5.1 | group=OAK
+1776.2005.720p.WEBRip.DD5.1.H.264-FOXES => title=1776 | year=2005 | quality=P720 WEB_RIP | codec=H264 | audio=AC3 5.1 | group=FOXES
+Orbit.2049.1947.720p.WEB.AAC2.0.H.265-iNKWELL => title=Orbit 2049 | year=1947 | quality=P720 WEB_DL | codec=H265 | audio=AAC 2.0 | group=iNKWELL
+Winter.1984.1984.2160p.HDTV.DTS.H264-LANTERN => title=Winter 1984 | year=1984 | quality=P2160 TV | codec=H264 | audio=DTS | group=LANTERN
+A.Good.German.Baker.2021.2160p.BDRip.DTS-HD.MA.5.1.HEVC-TiDE => title=A Good German Baker | year=2021 | quality=P2160 BLURAY | codec=H265 | audio=DTS_HD_MA 5.1 | group=TiDE
+The.French.Lantern.1963.480p.BRRip.TrueHD.7.1.Atmos.AV1-MARBLE => title=The French Lantern | year=1963 | quality=P480 BLURAY | codec=AV1 | audio=TRUEHD 7.1 ATMOS | group=MARBLE
+Uncut.Stones.2000.576p.BluRay.REMUX.DDP5.1.Atmos.XviD-QUARTZ => title=Uncut Stones | year=2000 | quality=P576 BLURAY REMUX | codec=MPEG4 | audio=EAC3 5.1 ATMOS | group=QUARTZ
+Web.of.Lanterns.1942.1080i.Blu-ray.AC3.x265-d3lta => title=Web of Lanterns | year=1942 | quality=P1080 BLURAY | codec=H265 | audio=AC3 | group=d3lta
+Rogue.Harvest.1979.WEB-Rip.FLAC2.0.H.264-RiVER => title=Rogue Harvest | year=1979 | quality=WEB_RIP | codec=H264 | audio=FLAC 2.0 | group=RiVER
+Seven.Quiet.Rooms.2016.1080p.BDRemux.EAC3.5.1.H.265-W4F => title=Seven Quiet Rooms | year=2016 | quality=P1080 BLURAY REMUX | codec=H265 | audio=EAC3 5.1 | group=W4F
+2067.1958.1080p.PDTV.AAC5.1.H264-PiNE => title=2067 | year=1958 | quality=P1080 TV | codec=H264 | audio=AAC 5.1 | group=PiNE
+Real.Steelworks.1995.720p.WEB-DL.DTS-X.7.1.HEVC-OAK => title=Real Steelworks | year=1995 | quality=P720 WEB_DL | codec=H265 | audio=DTS_X 7.1 | group=OAK
+Director.of.Dust.1937.720p.WEBRip.DTS-ES.AV1-FOXES => title=Director of Dust | year=1937 | quality=P720 WEB_RIP | codec=AV1 | audio=DTS_ES | group=FOXES
+Limited.Partners.1974.480p.WEB.LPCM.2.0.XviD-iNKWELL => title=Limited Partners | year=1974 | quality=P480 WEB_DL | codec=MPEG4 | audio=PCM 2.0 | group=iNKWELL
+The.Internal.Garden.2011.480p.HDTV.Opus.5.1.x264-LANTERN => title=The Internal Garden | year=2011 | quality=P480 TV | codec=H264 | audio=OPUS 5.1 | group=LANTERN
+Room.101.1953.576p.BDRip.DDP5.1.H.264-TiDE => title=Room 101 | year=1953 | quality=P576 BLURAY | codec=H264 | audio=EAC3 5.1 | group=TiDE
+Copper.and.Salt.1990.576p.BRRip.DD5.1.H.265-MARBLE => title=Copper and Salt | year=1990 | quality=P576 BLURAY | codec=H265 | audio=AC3 5.1 | group=MARBLE
+Nora.in.Chinatown.1932.BluRay.REMUX.AAC2.0.H264-QUARTZ => title=Nora in Chinatown | year=1932 | quality=BLURAY REMUX | codec=H264 | audio=AAC 2.0 | group=QUARTZ
+Dune.Walkers.Part.Two.1969.1080i.Blu-ray.DTS.HEVC-d3lta => title=Dune Walkers Part Two | year=1969 | quality=P1080 BLURAY | codec=H265 | audio=DTS | group=d3lta
+Three.Hours.to.Kesto.2006.1080p.WEB-Rip.DTS-HD.MA.5.1.AV1-RiVER => title=Three Hours to Kesto | year=2006 | quality=P1080 WEB_RIP | codec=AV1 | audio=DTS_HD_MA 5.1 | group=RiVER
+Extended.Family.Dinner.1948.720p.BDRemux.TrueHD.7.1.Atmos.XviD-W4F => title=Extended Family Dinner | year=1948 | quality=P720 BLURAY REMUX | codec=MPEG4 | audio=TRUEHD 7.1 ATMOS | group=W4F
+Proper.Manners.1985.2160p.PDTV.DDP5.1.Atmos.x264-PiNE => title=Proper Manners | year=1985 | quality=P2160 TV | codec=H264 | audio=EAC3 5.1 ATMOS | group=PiNE
+Tin.Man.3.2022.2160p.BluRay.AC3.x265-NORTH => title=Tin Man 3 | year=2022 | quality=P2160 BLURAY | codec=H265 | audio=AC3 | group=NORTH
+Cam.and.the.Fox.1964.480p.WEBRip.FLAC2.0.H.265-FOXES => title=Cam and the Fox | year=1964 | quality=P480 WEB_RIP | codec=H265 | audio=FLAC 2.0 | group=FOXES
+Dual.Horizon.2001.480p.WEB.EAC3.5.1.H264-iNKWELL => title=Dual Horizon | year=2001 | quality=P480 WEB_DL | codec=H264 | audio=EAC3 5.1 | group=iNKWELL
+The.Last.Polish.Winter.1943.576p.HDTV.AAC5.1.HEVC-LANTERN => title=The Last Polish Winter | year=1943 | quality=P576 TV | codec=H265 | audio=AAC 5.1 | group=LANTERN
+Ice.Station.9.1980.BDRip.DTS-X.7.1.AV1-TiDE => title=Ice Station 9 | year=1980 | quality=BLURAY | codec=AV1 | audio=DTS_X 7.1 | group=TiDE
+Hindsight.2020.2017.1080p.BRRip.DTS-ES.XviD-MARBLE => title=Hindsight 2020 | year=2017 | quality=P1080 BLURAY | codec=MPEG4 | audio=DTS_ES | group=MARBLE
+Complete.Strangers.1959.1080p.BluRay.REMUX.LPCM.2.0.x264-QUARTZ => title=Complete Strangers | year=1959 | quality=P1080 BLURAY REMUX | codec=H264 | audio=PCM 2.0 | group=QUARTZ
+Final.Cutters.1996.720p.Blu-ray.Opus.5.1.x265-d3lta => title=Final Cutters | year=1996 | quality=P720 BLURAY | codec=H265 | audio=OPUS 5.1 | group=d3lta
+X.Marks.Nothing.1938.720p.WEB-Rip.H.264-RiVER => title=X Marks Nothing | year=1938 | quality=P720 WEB_RIP | codec=H264 | group=RiVER
+Festival.of.Rain.1975.2160p.BDRemux.DD5.1.H264-W4F => title=Festival of Rain | year=1975 | quality=P2160 BLURAY REMUX | codec=H264 | audio=AC3 5.1 | group=W4F
+A.Season.in.Marlow.2012.2160p.PDTV.AAC2.0.HEVC-PiNE => title=A Season in Marlow | year=2012 | quality=P2160 TV | codec=H265 | audio=AAC 2.0 | group=PiNE
+Atmos.Fear.1954.480p.BluRay.DTS.AV1-NORTH => title=Atmos Fear | year=1954 | quality=P480 BLURAY | codec=AV1 | audio=DTS | group=NORTH
+The.Danish.Lamp.1991.576p.WEB-DL.DTS-HD.MA.5.1.XviD-OAK => title=The Danish Lamp | year=1991 | quality=P576 WEB_DL | codec=MPEG4 | audio=DTS_HD_MA 5.1 | group=OAK
+Original.Sinners.1933.WEB.TrueHD.7.1.Atmos.x264-iNKWELL => title=Original Sinners | year=1933 | quality=WEB_DL | codec=H264 | audio=TRUEHD 7.1 ATMOS | group=iNKWELL
+Special.Delivery.1970.1080i.HDTV.DDP5.1.Atmos.x265-LANTERN => title=Special Delivery | year=1970 | quality=P1080 TV | codec=H265 | audio=EAC3 5.1 ATMOS | group=LANTERN
+Episode.of.Light.2007.1080p.BDRip.AC3.H.264-TiDE => title=Episode of Light | year=2007 | quality=P1080 BLURAY | codec=H264 | audio=AC3 | group=TiDE
+Ten.Below.1949.1080p.BRRip.FLAC2.0.H.265-MARBLE => title=Ten Below | year=1949 | quality=P1080 BLURAY | codec=H265 | audio=FLAC 2.0 | group=MARBLE
+Harbor.Lights.1986.720p.BluRay.REMUX.EAC3.5.1.HEVC-QUARTZ => title=Harbor Lights | year=1986 | quality=P720 BLURAY REMUX | codec=H265 | audio=EAC3 5.1 | group=QUARTZ
+The.Paper.Kite.2023.720p.Blu-ray.AAC5.1.AV1-d3lta => title=The Paper Kite | year=2023 | quality=P720 BLURAY | codec=AV1 | audio=AAC 5.1 | group=d3lta
+1776.1965.480p.WEB-Rip.DTS-X.7.1.XviD-RiVER => title=1776 | year=1965 | quality=P480 WEB_RIP | codec=MPEG4 | audio=DTS_X 7.1 | group=RiVER
+Orbit.2049.2002.480p.BDRemux.DTS-ES.x264-W4F => title=Orbit 2049 | year=2002 | quality=P480 BLURAY REMUX | codec=H264 | audio=DTS_ES | group=W4F
+Winter.1984.1944.576p.PDTV.LPCM.2.0.x265-PiNE => title=Winter 1984 | year=1944 | quality=P576 TV | codec=H265 | audio=PCM 2.0 | group=PiNE
+A.Good.German.Baker.1981.BluRay.Opus.5.1.H.264-NORTH => title=A Good German Baker | year=1981 | quality=BLURAY | codec=H264 | audio=OPUS 5.1 | group=NORTH
+The.French.Lantern.2018.1080i.WEB-DL.H.265-OAK => title=The French Lantern | year=2018 | quality=P1080 WEB_DL | codec=H265 | group=OAK
+Uncut.Stones.1960.1080i.WEBRip.DDP5.1.H264-FOXES => title=Uncut Stones | year=1960 | quality=P1080 WEB_RIP | codec=H264 | audio=EAC3 5.1 | group=FOXES
+Web.of.Lanterns.1997.1080p.HDTV.AAC2.0.AV1-LANTERN => title=Web of Lanterns | year=1997 | quality=P1080 TV | codec=AV1 | audio=AAC 2.0 | group=LANTERN
+Rogue.Harvest.1939.720p.BDRip.DTS.XviD-TiDE => title=Rogue Harvest | year=1939 | quality=P720 BLURAY | codec=MPEG4 | audio=DTS | group=TiDE
+Seven.Quiet.Rooms.1976.2160p.BRRip.DTS-HD.MA.5.1.x264-MARBLE => title=Seven Quiet Rooms | year=1976 | quality=P2160 BLURAY | codec=H264 | audio=DTS_HD_MA 5.1 | group=MARBLE
+2067.2013.2160p.BluRay.REMUX.TrueHD.7.1.Atmos.x265-QUARTZ => title=2067 | year=2013 | quality=P2160 BLURAY REMUX | codec=H265 | audio=TRUEHD 7.1 ATMOS | group=QUARTZ
+Real.Steelworks.1955.480p.Blu-ray.DDP5.1.Atmos.H.264-d3lta => title=Real Steelworks | year=1955 | quality=P480 BLURAY | codec=H264 | audio=EAC3 5.1 ATMOS | group=d3lta
+Director.of.Dust.1992.480p.WEB-Rip.AC3.H.265-RiVER => title=Director of Dust | year=1992 | quality=P480 WEB_RIP | codec=H265 | audio=AC3 | group=RiVER
+Limited.Partners.1934.BDRemux.FLAC2.0.H264-W4F => title=Limited Partners | year=1934 | quality=BLURAY REMUX | codec=H264 | audio=FLAC 2.0 | group=W4F
+The.Internal.Garden.1971.576p.PDTV.EAC3.5.1.HEVC-PiNE => title=The Internal Garden | year=1971 | quality=P576 TV | codec=H265 | audio=EAC3 5.1 | group=PiNE
+Room.101.2008.1080p.BluRay.AAC5.1.XviD-NORTH => title=Room 101 | year=2008 | quality=P1080 BLURAY | codec=MPEG4 | audio=AAC 5.1 | group=NORTH
+Copper.and.Salt.1950.1080p.WEB-DL.DTS-X.7.1.x264-OAK => title=Copper and Salt | year=1950 | quality=P1080 WEB_DL | codec=H264 | audio=DTS_X 7.1 | group=OAK
+Nora.in.Chinatown.1987.720p.WEBRip.DTS-ES.x265-FOXES => title=Nora in Chinatown | year=1987 | quality=P720 WEB_RIP | codec=H265 | audio=DTS_ES | group=FOXES
+Dune.Walkers.Part.Two.2024.720p.WEB.LPCM.2.0.H.264-iNKWELL => title=Dune Walkers Part Two | year=2024 | quality=P720 WEB_DL | codec=H264 | audio=PCM 2.0 | group=iNKWELL
+Three.Hours.to.Kesto.1966.2160p.BDRip.Opus.5.1.H.265-TiDE => title=Three Hours to Kesto | year=1966 | quality=P2160 BLURAY | codec=H265 | audio=OPUS 5.1 | group=TiDE
+Extended.Family.Dinner.2003.2160p.BRRip.H264-MARBLE => title=Extended Family Dinner | year=2003 | quality=P2160 BLURAY | codec=H264 | group=MARBLE
+Proper.Manners.1945.480p.BluRay.REMUX.DDP5.1.HEVC-QUARTZ => title=Proper Manners | year=1945 | quality=P480 BLURAY REMUX | codec=H265 | audio=EAC3 5.1 | group=QUARTZ
+Tin.Man.3.1982.Blu-ray.DD5.1.AV1-d3lta => title=Tin Man 3 | year=1982 | quality=BLURAY | codec=AV1 | audio=AC3 5.1 | group=d3lta
+Cam.and.the.Fox.2019.1080i.WEB-Rip.DTS.x264-RiVER => title=Cam and the Fox | year=2019 | quality=P1080 WEB_RIP | codec=H264 | audio=DTS | group=RiVER
+Dual.Horizon.1961.1080i.BDRemux.DTS-HD.MA.5.1.x265-W4F => title=Dual Horizon | year=1961 | quality=P1080 BLURAY REMUX | codec=H265 | audio=DTS_HD_MA 5.1 | group=W4F
+The.Last.Polish.Winter.1998.1080p.PDTV.TrueHD.7.1.Atmos.H.264-PiNE => title=The Last Polish Winter | year=1998 | quality=P1080 TV | codec=H264 | audio=TRUEHD 7.1 ATMOS | group=PiNE
+Ice.Station.9.1940.1080p.BluRay.DDP5.1.Atmos.H.265-NORTH => title=Ice Station 9 | year=1940 | quality=P1080 BLURAY | codec=H265 | audio=EAC3 5.1 ATMOS | group=NORTH
+Hindsight.2020.1977.720p.WEB-DL.AC3.H264-OAK => title=Hindsight 2020 | year=1977 | quality=P720 WEB_DL | codec=H264 | audio=AC3 | group=OAK
+Complete.Strangers.2014.720p.WEBRip.FLAC2.0.HEVC-FOXES => title=Complete Strangers | year=2014 | quality=P720 WEB_RIP | codec=H265 | audio=FLAC 2.0 | group=FOXES
+Final.Cutters.1956.480p.WEB.EAC3.5.1.AV1-iNKWELL => title=Final Cutters | year=1956 | quality=P480 WEB_DL | codec=AV1 | audio=EAC3 5.1 | group=iNKWELL
+X.Marks.Nothing.1993.480p.HDTV.AAC5.1.XviD-LANTERN => title=X Marks Nothing | year=1993 | quality=P480 TV | codec=MPEG4 | audio=AAC 5.1 | group=LANTERN
+Festival.of.Rain.1935.BRRip.DTS-X.7.1.x265-MARBLE => title=Festival of Rain | year=1935 | quality=BLURAY | codec=H265 | audio=DTS_X 7.1 | group=MARBLE
+A.Season.in.Marlow.1972.576p.BluRay.REMUX.DTS-ES.H.264-QUARTZ => title=A Season in Marlow | year=1972 | quality=P576 BLURAY REMUX | codec=H264 | audio=DTS_ES | group=QUARTZ
+Atmos.Fear.2009.1080i.Blu-ray.LPCM.2.0.H.265-d3lta => title=Atmos Fear | year=2009 | quality=P1080 BLURAY | codec=H265 | audio=PCM 2.0 | group=d3lta
+The.Danish.Lamp.1951.1080i.WEB-Rip.Opus.5.1.H264-RiVER => title=The Danish Lamp | year=1951 | quality=P1080 WEB_RIP | codec=H264 | audio=OPUS 5.1 | group=RiVER
+Original.Sinners.1988.1080p.BDRemux.HEVC-W4F => title=Original Sinners | year=1988 | quality=P1080 BLURAY REMUX | codec=H265 | group=W4F
+Special.Delivery.2025.720p.PDTV.DDP5.1.AV1-PiNE => title=Special Delivery | year=2025 | quality=P720 TV | codec=AV1 | audio=EAC3 5.1 | group=PiNE
+Episode.of.Light.1967.2160p.BluRay.DD5.1.XviD-NORTH => title=Episode of Light | year=1967 | quality=P2160 BLURAY | codec=MPEG4 | audio=AC3 5.1 | group=NORTH
+Ten.Below.2004.2160p.WEB-DL.AAC2.0.x264-OAK => title=Ten Below | year=2004 | quality=P2160 WEB_DL | codec=H264 | audio=AAC 2.0 | group=OAK
+Harbor.Lights.1946.480p.WEBRip.DTS-HD.MA.5.1.H.264-FOXES => title=Harbor Lights | year=1946 | quality=P480 WEB_RIP | codec=H264 | audio=DTS_HD_MA 5.1 | group=FOXES
+The.Paper.Kite.1983.WEB.TrueHD.7.1.Atmos.H.265-iNKWELL => title=The Paper Kite | year=1983 | quality=WEB_DL | codec=H265 | audio=TRUEHD 7.1 ATMOS | group=iNKWELL
+1776.2020.576p.HDTV.DDP5.1.Atmos.H264-LANTERN => title=1776 | year=2020 | quality=P576 TV | codec=H264 | audio=EAC3 5.1 ATMOS | group=LANTERN
+Orbit.2049.1962.576p.BDRip.AC3.HEVC-TiDE => title=Orbit 2049 | year=1962 | quality=P576 BLURAY | codec=H265 | audio=AC3 | group=TiDE
+Winter.1984.1999.1080p.BluRay.REMUX.FLAC2.0.AV1-QUARTZ => title=Winter 1984 | year=1999 | quality=P1080 BLURAY REMUX | codec=AV1 | audio=FLAC 2.0 | group=QUARTZ
+A.Good.German.Baker.1941.1080p.Blu-ray.EAC3.5.1.XviD-d3lta => title=A Good German Baker | year=1941 | quality=P1080 BLURAY | codec=MPEG4 | audio=EAC3 5.1 | group=d3lta
+The.French.Lantern.1978.720p.WEB-Rip.AAC5.1.x264-RiVER => title=The French Lantern | year=1978 | quality=P720 WEB_RIP | codec=H264 | audio=AAC 5.1 | group=RiVER
+Uncut.Stones.2015.720p.BDRemux.DTS-X.7.1.x265-W4F => title=Uncut Stones | year=2015 | quality=P720 BLURAY REMUX | codec=H265 | audio=DTS_X 7.1 | group=W4F
+Web.of.Lanterns.1957.2160p.PDTV.DTS-ES.H.265-PiNE => title=Web of Lanterns | year=1957 | quality=P2160 TV | codec=H265 | audio=DTS_ES | group=PiNE
+Rogue.Harvest.1994.2160p.BluRay.LPCM.2.0.H264-NORTH => title=Rogue Harvest | year=1994 | quality=P2160 BLURAY | codec=H264 | audio=PCM 2.0 | group=NORTH
+Seven.Quiet.Rooms.1936.WEB-DL.Opus.5.1.HEVC-OAK => title=Seven Quiet Rooms | year=1936 | quality=WEB_DL | codec=H265 | audio=OPUS 5.1 | group=OAK
+2067.1973.576p.WEBRip.AV1-FOXES => title=2067 | year=1973 | quality=P576 WEB_RIP | codec=AV1 | group=FOXES
+Real.Steelworks.2010.1080i.WEB.DDP5.1.XviD-iNKWELL => title=Real Steelworks | year=2010 | quality=P1080 WEB_DL | codec=MPEG4 | audio=EAC3 5.1 | group=iNKWELL
+Director.of.Dust.1952.1080i.HDTV.DD5.1.x264-LANTERN => title=Director of Dust | year=1952 | quality=P1080 TV | codec=H264 | audio=AC3 5.1 | group=LANTERN
+Limited.Partners.1989.1080p.BDRip.AAC2.0.x265-TiDE => title=Limited Partners | year=1989 | quality=P1080 BLURAY | codec=H265 | audio=AAC 2.0 | group=TiDE
+The.Internal.Garden.1931.1080p.BRRip.DTS.H.264-MARBLE => title=The Internal Garden | year=1931 | quality=P1080 BLURAY | codec=H264 | audio=DTS | group=MARBLE
+Room.101.1968.720p.Blu-ray.TrueHD.7.1.Atmos.H264-d3lta => title=Room 101 | year=1968 | quality=P720 BLURAY | codec=H264 | audio=TRUEHD 7.1 ATMOS | group=d3lta
+Copper.and.Salt.2005.720p.WEB-Rip.DDP5.1.Atmos.HEVC-RiVER => title=Copper and Salt | year=2005 | quality=P720 WEB_RIP | codec=H265 | audio=EAC3 5.1 ATMOS | group=RiVER
+Nora.in.Chinatown.1947.480p.BDRemux.AC3.AV1-W4F => title=Nora in Chinatown | year=1947 | quality=P480 BLURAY REMUX | codec=AV1 | audio=AC3 | group=W4F
+Dune.Walkers.Part.Two.1984.PDTV.FLAC2.0.XviD-PiNE => title=Dune Walkers Part Two | year=1984 | quality=TV | codec=MPEG4 | audio=FLAC 2.0 | group=PiNE
+Three.Hours.to.Kesto.2021.576p.BluRay.EAC3.5.1.x264-NORTH => title=Three Hours to Kesto | year=2021 | quality=P576 BLURAY | codec=H264 | audio=EAC3 5.1 | group=NORTH
+Extended.Family.Dinner.1963.576p.WEB-DL.AAC5.1.x265-OAK => title=Extended Family Dinner | year=1963 | quality=P576 WEB_DL | codec=H265 | audio=AAC 5.1 | group=OAK
+Proper.Manners.2000.1080i.WEBRip.DTS-X.7.1.H.264-FOXES => title=Proper Manners | year=2000 | quality=P1080 WEB_RIP | codec=H264 | audio=DTS_X 7.1 | group=FOXES
+Tin.Man.3.1942.1080i.WEB.DTS-ES.H.265-iNKWELL => title=Tin Man 3 | year=1942 | quality=P1080 WEB_DL | codec=H265 | audio=DTS_ES | group=iNKWELL
+Cam.and.the.Fox.1979.1080p.HDTV.LPCM.2.0.HEVC-LANTERN => title=Cam and the Fox | year=1979 | quality=P1080 TV | codec=H265 | audio=PCM 2.0 | group=LANTERN
+Dual.Horizon.2016.720p.BDRip.Opus.5.1.AV1-TiDE => title=Dual Horizon | year=2016 | quality=P720 BLURAY | codec=AV1 | audio=OPUS 5.1 | group=TiDE
+The.Last.Polish.Winter.1958.2160p.BRRip.XviD-MARBLE => title=The Last Polish Winter | year=1958 | quality=P2160 BLURAY | codec=MPEG4 | group=MARBLE
+Ice.Station.9.1995.2160p.BluRay.REMUX.DDP5.1.x264-QUARTZ => title=Ice Station 9 | year=1995 | quality=P2160 BLURAY REMUX | codec=H264 | audio=EAC3 5.1 | group=QUARTZ
+Hindsight.2020.1937.WEB-Rip.DD5.1.x265-RiVER => title=Hindsight 2020 | year=1937 | quality=WEB_RIP | codec=H265 | audio=AC3 5.1 | group=RiVER
+Complete.Strangers.1974.480p.BDRemux.AAC2.0.H.264-W4F => title=Complete Strangers | year=1974 | quality=P480 BLURAY REMUX | codec=H264 | audio=AAC 2.0 | group=W4F
+Final.Cutters.2011.576p.PDTV.DTS.H.265-PiNE => title=Final Cutters | year=2011 | quality=P576 TV | codec=H265 | audio=DTS | group=PiNE
+X.Marks.Nothing.1953.576p.BluRay.DTS-HD.MA.5.1.H264-NORTH => title=X Marks Nothing | year=1953 | quality=P576 BLURAY | codec=H264 | audio=DTS_HD_MA 5.1 | group=NORTH
+Festival.of.Rain.1990.1080p.WEB-DL.DDP5.1.Atmos.AV1-OAK => title=Festival of Rain | year=1990 | quality=P1080 WEB_DL | codec=AV1 | audio=EAC3 5.1 ATMOS | group=OAK
+A.Season.in.Marlow.1932.1080p.WEBRip.AC3.XviD-FOXES => title=A Season in Marlow | year=1932 | quality=P1080 WEB_RIP | codec=MPEG4 | audio=AC3 | group=FOXES
+Atmos.Fear.1969.720p.WEB.FLAC2.0.x264-iNKWELL => title=Atmos Fear | year=1969 | quality=P720 WEB_DL | codec=H264 | audio=FLAC 2.0 | group=iNKWELL
+The.Danish.Lamp.2006.720p.HDTV.EAC3.5.1.x265-LANTERN => title=The Danish Lamp | year=2006 | quality=P720 TV | codec=H265 | audio=EAC3 5.1 | group=LANTERN
+Original.Sinners.1948.2160p.BDRip.AAC5.1.H.264-TiDE => title=Original Sinners | year=1948 | quality=P2160 BLURAY | codec=H264 | audio=AAC 5.1 | group=TiDE
+Special.Delivery.1985.BRRip.DTS-X.7.1.H.265-MARBLE => title=Special Delivery | year=1985 | quality=BLURAY | codec=H265 | audio=DTS_X 7.1 | group=MARBLE
+Episode.of.Light.2022.480p.BluRay.REMUX.DTS-ES.H264-QUARTZ => title=Episode of Light | year=2022 | quality=P480 BLURAY REMUX | codec=H264 | audio=DTS_ES | group=QUARTZ
+Ten.Below.1964.576p.Blu-ray.LPCM.2.0.HEVC-d3lta => title=Ten Below | year=1964 | quality=P576 BLURAY | codec=H265 | audio=PCM 2.0 | group=d3lta
+Harbor.Lights.2001.1080i.BDRemux.Opus.5.1.XviD-W4F => title=Harbor Lights | year=2001 | quality=P1080 BLURAY REMUX | codec=MPEG4 | audio=OPUS 5.1 | group=W4F
+The.Paper.Kite.1943.1080i.PDTV.x264-PiNE => title=The Paper Kite | year=1943 | quality=P1080 TV | codec=H264 | group=PiNE
+1776.1980.1080p.BluRay.DDP5.1.x265-NORTH => title=1776 | year=1980 | quality=P1080 BLURAY | codec=H265 | audio=EAC3 5.1 | group=NORTH
+Orbit.2049.2017.1080p.WEB-DL.DD5.1.H.264-OAK => title=Orbit 2049 | year=2017 | quality=P1080 WEB_DL | codec=H264 | audio=AC3 5.1 | group=OAK
+Winter.1984.1959.720p.WEBRip.AAC2.0.H.265-FOXES => title=Winter 1984 | year=1959 | quality=P720 WEB_RIP | codec=H265 | audio=AAC 2.0 | group=FOXES
+A.Good.German.Baker.1996.720p.WEB.DTS.H264-iNKWELL => title=A Good German Baker | year=1996 | quality=P720 WEB_DL | codec=H264 | audio=DTS | group=iNKWELL
+The.French.Lantern.1938.HDTV.DTS-HD.MA.5.1.HEVC-LANTERN => title=The French Lantern | year=1938 | quality=TV | codec=H265 | audio=DTS_HD_MA 5.1 | group=LANTERN
+Uncut.Stones.1975.480p.BDRip.TrueHD.7.1.Atmos.AV1-TiDE => title=Uncut Stones | year=1975 | quality=P480 BLURAY | codec=AV1 | audio=TRUEHD 7.1 ATMOS | group=TiDE
+Web.of.Lanterns.2012.576p.BRRip.AC3.x264-MARBLE => title=Web of Lanterns | year=2012 | quality=P576 BLURAY | codec=H264 | audio=AC3 | group=MARBLE
+Rogue.Harvest.1954.576p.BluRay.REMUX.FLAC2.0.x265-QUARTZ => title=Rogue Harvest | year=1954 | quality=P576 BLURAY REMUX | codec=H265 | audio=FLAC 2.0 | group=QUARTZ
+Seven.Quiet.Rooms.1991.1080i.Blu-ray.EAC3.5.1.H.264-d3lta => title=Seven Quiet Rooms | year=1991 | quality=P1080 BLURAY | codec=H264 | audio=EAC3 5.1 | group=d3lta
+2067.1933.1080i.WEB-Rip.AAC5.1.H.265-RiVER => title=2067 | year=1933 | quality=P1080 WEB_RIP | codec=H265 | audio=AAC 5.1 | group=RiVER
+Real.Steelworks.1970.1080p.PDTV.DTS-X.7.1.H264-PiNE => title=Real Steelworks | year=1970 | quality=P1080 TV | codec=H264 | audio=DTS_X 7.1 | group=PiNE
+Director.of.Dust.2007.720p.BluRay.DTS-ES.HEVC-NORTH => title=Director of Dust | year=2007 | quality=P720 BLURAY | codec=H265 | audio=DTS_ES | group=NORTH
+Limited.Partners.1949.2160p.WEB-DL.LPCM.2.0.AV1-OAK => title=Limited Partners | year=1949 | quality=P2160 WEB_DL | codec=AV1 | audio=PCM 2.0 | group=OAK
+The.Internal.Garden.1986.WEBRip.Opus.5.1.XviD-FOXES => title=The Internal Garden | year=1986 | quality=WEB_RIP | codec=MPEG4 | audio=OPUS 5.1 | group=FOXES
+Room.101.2023.480p.WEB.x265-iNKWELL => title=Room 101 | year=2023 | quality=P480 WEB_DL | codec=H265 | group=iNKWELL
+Copper.and.Salt.1965.480p.HDTV.DDP5.1.H.264-LANTERN => title=Copper and Salt | year=1965 | quality=P480 TV | codec=H264 | audio=EAC3 5.1 | group=LANTERN
+Nora.in.Chinatown.2002.576p.BDRip.DD5.1.H.265-TiDE => title=Nora in Chinatown | year=2002 | quality=P576 BLURAY | codec=H265 | audio=AC3 5.1 | group=TiDE
+Dune.Walkers.Part.Two.1944.576p.BRRip.AAC2.0.H264-MARBLE => title=Dune Walkers Part Two | year=1944 | quality=P576 BLURAY | codec=H264 | audio=AAC 2.0 | group=MARBLE
+Three.Hours.to.Kesto.1981.1080p.BluRay.REMUX.DTS.HEVC-QUARTZ => title=Three Hours to Kesto | year=1981 | quality=P1080 BLURAY REMUX | codec=H265 | audio=DTS | group=QUARTZ
+Extended.Family.Dinner.2018.1080p.Blu-ray.DTS-HD.MA.5.1.AV1-d3lta => title=Extended Family Dinner | year=2018 | quality=P1080 BLURAY | codec=AV1 | audio=DTS_HD_MA 5.1 | group=d3lta
+Proper.Manners.1960.720p.WEB-Rip.TrueHD.7.1.Atmos.XviD-RiVER => title=Proper Manners | year=1960 | quality=P720 WEB_RIP | codec=MPEG4 | audio=TRUEHD 7.1 ATMOS | group=RiVER
+Tin.Man.3.1997.720p.BDRemux.DDP5.1.Atmos.x264-W4F => title=Tin Man 3 | year=1997 | quality=P720 BLURAY REMUX | codec=H264 | audio=EAC3 5.1 ATMOS | group=W4F
+Cam.and.the.Fox.1939.BluRay.FLAC2.0.H.264-NORTH => title=Cam and the Fox | year=1939 | quality=BLURAY | codec=H264 | audio=FLAC 2.0 | group=NORTH
+Dual.Horizon.1976.2160p.WEB-DL.EAC3.5.1.H.265-OAK => title=Dual Horizon | year=1976 | quality=P2160 WEB_DL | codec=H265 | audio=EAC3 5.1 | group=OAK
+The.Last.Polish.Winter.2013.480p.WEBRip.AAC5.1.H264-FOXES => title=The Last Polish Winter | year=2013 | quality=P480 WEB_RIP | codec=H264 | audio=AAC 5.1 | group=FOXES
+Ice.Station.9.1955.576p.WEB.DTS-X.7.1.HEVC-iNKWELL => title=Ice Station 9 | year=1955 | quality=P576 WEB_DL | codec=H265 | audio=DTS_X 7.1 | group=iNKWELL
+Hindsight.2020.1992.1080i.HDTV.DTS-ES.AV1-LANTERN => title=Hindsight 2020 | year=1992 | quality=P1080 TV | codec=AV1 | audio=DTS_ES | group=LANTERN
+Complete.Strangers.1934.1080i.BDRip.LPCM.2.0.XviD-TiDE => title=Complete Strangers | year=1934 | quality=P1080 BLURAY | codec=MPEG4 | audio=PCM 2.0 | group=TiDE
+Final.Cutters.1971.1080p.BRRip.Opus.5.1.x264-MARBLE => title=Final Cutters | year=1971 | quality=P1080 BLURAY | codec=H264 | audio=OPUS 5.1 | group=MARBLE
+X.Marks.Nothing.2008.1080p.BluRay.REMUX.x265-QUARTZ => title=X Marks Nothing | year=2008 | quality=P1080 BLURAY REMUX | codec=H265 | group=QUARTZ
+Festival.of.Rain.1950.720p.Blu-ray.DDP5.1.H.265-d3lta => title=Festival of Rain | year=1950 | quality=P720 BLURAY | codec=H265 | audio=EAC3 5.1 | group=d3lta
+A.Season.in.Marlow.1987.WEB-Rip.DD5.1.H264-RiVER => title=A Season in Marlow | year=1987 | quality=WEB_RIP | codec=H264 | audio=AC3 5.1 | group=RiVER
+Atmos.Fear.2024.480p.BDRemux.AAC2.0.HEVC-W4F => title=Atmos Fear | year=2024 | quality=P480 BLURAY REMUX | codec=H265 | audio=AAC 2.0 | group=W4F
+The.Danish.Lamp.1966.480p.PDTV.DTS.AV1-PiNE => title=The Danish Lamp | year=1966 | quality=P480 TV | codec=AV1 | audio=DTS | group=PiNE
+Original.Sinners.2003.576p.WEB-DL.DTS-HD.MA.5.1.XviD-OAK => title=Original Sinners | year=2003 | quality=P576 WEB_DL | codec=MPEG4 | audio=DTS_HD_MA 5.1 | group=OAK
+Special.Delivery.1945.576p.WEBRip.TrueHD.7.1.Atmos.x264-FOXES => title=Special Delivery | year=1945 | quality=P576 WEB_RIP | codec=H264 | audio=TRUEHD 7.1 ATMOS | group=FOXES
+Episode.of.Light.1982.1080i.WEB.DDP5.1.Atmos.x265-iNKWELL => title=Episode of Light | year=1982 | quality=P1080 WEB_DL | codec=H265 | audio=EAC3 5.1 ATMOS | group=iNKWELL
+Ten.Below.2019.1080i.HDTV.AC3.H.264-LANTERN => title=Ten Below | year=2019 | quality=P1080 TV | codec=H264 | audio=AC3 | group=LANTERN
+Harbor.Lights.1961.1080p.BDRip.EAC3.5.1.H264-TiDE => title=Harbor Lights | year=1961 | quality=P1080 BLURAY | codec=H264 | audio=EAC3 5.1 | group=TiDE
+The.Paper.Kite.1998.720p.BRRip.AAC5.1.HEVC-MARBLE => title=The Paper Kite | year=1998 | quality=P720 BLURAY | codec=H265 | audio=AAC 5.1 | group=MARBLE
+1776.1940.BluRay.REMUX.DTS-X.7.1.AV1-QUARTZ => title=1776 | year=1940 | quality=BLURAY REMUX | codec=AV1 | audio=DTS_X 7.1 | group=QUARTZ
+Orbit.2049.1977.2160p.Blu-ray.DTS-ES.XviD-d3lta => title=Orbit 2049 | year=1977 | quality=P2160 BLURAY | codec=MPEG4 | audio=DTS_ES | group=d3lta
+Winter.1984.2014.480p.WEB-Rip.LPCM.2.0.x264-RiVER => title=Winter 1984 | year=2014 | quality=P480 WEB_RIP | codec=H264 | audio=PCM 2.0 | group=RiVER
+A.Good.German.Baker.1956.480p.BDRemux.Opus.5.1.x265-W4F => title=A Good German Baker | year=1956 | quality=P480 BLURAY REMUX | codec=H265 | audio=OPUS 5.1 | group=W4F
+The.French.Lantern.1993.576p.PDTV.H.264-PiNE => title=The French Lantern | year=1993 | quality=P576 TV | codec=H264 | group=PiNE
+Uncut.Stones.1935.576p.BluRay.DDP5.1.H.265-NORTH => title=Uncut Stones | year=1935 | quality=P576 BLURAY | codec=H265 | audio=EAC3 5.1 | group=NORTH
+Web.of.Lanterns.1972.1080p.WEBRip.DD5.1.HEVC-FOXES => title=Web of Lanterns | year=1972 | quality=P1080 WEB_RIP | codec=H265 | audio=AC3 5.1 | group=FOXES
+Rogue.Harvest.2009.1080p.WEB.AAC2.0.AV1-iNKWELL => title=Rogue Harvest | year=2009 | quality=P1080 WEB_DL | codec=AV1 | audio=AAC 2.0 | group=iNKWELL
+Seven.Quiet.Rooms.1951.720p.HDTV.DTS.XviD-LANTERN => title=Seven Quiet Rooms | year=1951 | quality=P720 TV | codec=MPEG4 | audio=DTS | group=LANTERN
+2067.1988.BDRip.DTS-HD.MA.5.1.x264-TiDE => title=2067 | year=1988 | quality=BLURAY | codec=H264 | audio=DTS_HD_MA 5.1 | group=TiDE
+Real.Steelworks.2025.2160p.BRRip.TrueHD.7.1.Atmos.x265-MARBLE => title=Real Steelworks | year=2025 | quality=P2160 BLURAY | codec=H265 | audio=TRUEHD 7.1 ATMOS | group=MARBLE
+Director.of.Dust.1967.2160p.BluRay.REMUX.DDP5.1.Atmos.H.264-QUARTZ => title=Director of Dust | year=1967 | quality=P2160 BLURAY REMUX | codec=H264 | audio=EAC3 5.1 ATMOS | group=QUARTZ
+Limited.Partners.2004.480p.Blu-ray.AC3.H.265-d3lta => title=Limited Partners | year=2004 | quality=P480 BLURAY | codec=H265 | audio=AC3 | group=d3lta
+The.Internal.Garden.1946.576p.WEB-Rip.FLAC2.0.H264-RiVER => title=The Internal Garden | year=1946 | quality=P576 WEB_RIP | codec=H264 | audio=FLAC 2.0 | group=RiVER
+Room.101.1983.1080i.BDRemux.AAC5.1.AV1-W4F => title=Room 101 | year=1983 | quality=P1080 BLURAY REMUX | codec=AV1 | audio=AAC 5.1 | group=W4F
+Copper.and.Salt.2020.1080i.PDTV.DTS-X.7.1.XviD-PiNE => title=Copper and Salt | year=2020 | quality=P1080 TV | codec=MPEG4 | audio=DTS_X 7.1 | group=PiNE
+Nora.in.Chinatown.1962.1080p.BluRay.DTS-ES.x264-NORTH => title=Nora in Chinatown | year=1962 | quality=P1080 BLURAY | codec=H264 | audio=DTS_ES | group=NORTH
+Dune.Walkers.Part.Two.1999.1080p.WEB-DL.LPCM.2.0.x265-OAK => title=Dune Walkers Part Two | year=1999 | quality=P1080 WEB_DL | codec=H265 | audio=PCM 2.0 | group=OAK
+Three.Hours.to.Kesto.1941.WEB.Opus.5.1.H.264-iNKWELL => title=Three Hours to Kesto | year=1941 | quality=WEB_DL | codec=H264 | audio=OPUS 5.1 | group=iNKWELL
+Extended.Family.Dinner.1978.720p.HDTV.H.265-LANTERN => title=Extended Family Dinner | year=1978 | quality=P720 TV | codec=H265 | group=LANTERN
+Proper.Manners.2015.480p.BDRip.DDP5.1.H264-TiDE => title=Proper Manners | year=2015 | quality=P480 BLURAY | codec=H264 | audio=EAC3 5.1 | group=TiDE
+Tin.Man.3.1957.480p.BRRip.DD5.1.HEVC-MARBLE => title=Tin Man 3 | year=1957 | quality=P480 BLURAY | codec=H265 | audio=AC3 5.1 | group=MARBLE
+Cam.and.the.Fox.1994.576p.BluRay.REMUX.AAC2.0.XviD-QUARTZ => title=Cam and the Fox | year=1994 | quality=P576 BLURAY REMUX | codec=MPEG4 | audio=AAC 2.0 | group=QUARTZ
+Dual.Horizon.1936.576p.Blu-ray.DTS.x264-d3lta => title=Dual Horizon | year=1936 | quality=P576 BLURAY | codec=H264 | audio=DTS | group=d3lta
+The.Last.Polish.Winter.1973.1080i.WEB-Rip.DTS-HD.MA.5.1.x265-RiVER => title=The Last Polish Winter | year=1973 | quality=P1080 WEB_RIP | codec=H265 | audio=DTS_HD_MA 5.1 | group=RiVER
+Ice.Station.9.2010.1080i.BDRemux.TrueHD.7.1.Atmos.H.264-W4F => title=Ice Station 9 | year=2010 | quality=P1080 BLURAY REMUX | codec=H264 | audio=TRUEHD 7.1 ATMOS | group=W4F
+Hindsight.2020.1952.1080p.PDTV.DDP5.1.Atmos.H.265-PiNE => title=Hindsight 2020 | year=1952 | quality=P1080 TV | codec=H265 | audio=EAC3 5.1 ATMOS | group=PiNE
+Complete.Strangers.1989.BluRay.AC3.H264-NORTH => title=Complete Strangers | year=1989 | quality=BLURAY | codec=H264 | audio=AC3 | group=NORTH
+Final.Cutters.1931.2160p.WEB-DL.FLAC2.0.HEVC-OAK => title=Final Cutters | year=1931 | quality=P2160 WEB_DL | codec=H265 | audio=FLAC 2.0 | group=OAK
+X.Marks.Nothing.1968.2160p.WEBRip.EAC3.5.1.AV1-FOXES => title=X Marks Nothing | year=1968 | quality=P2160 WEB_RIP | codec=AV1 | audio=EAC3 5.1 | group=FOXES
+Festival.of.Rain.2005.480p.HDTV.DTS-X.7.1.x264-LANTERN => title=Festival of Rain | year=2005 | quality=P480 TV | codec=H264 | audio=DTS_X 7.1 | group=LANTERN
+A.Season.in.Marlow.1947.480p.BDRip.DTS-ES.x265-TiDE => title=A Season in Marlow | year=1947 | quality=P480 BLURAY | codec=H265 | audio=DTS_ES | group=TiDE
+Atmos.Fear.1984.576p.BRRip.LPCM.2.0.H.264-MARBLE => title=Atmos Fear | year=1984 | quality=P576 BLURAY | codec=H264 | audio=PCM 2.0 | group=MARBLE
+The.Danish.Lamp.2021.576p.BluRay.REMUX.Opus.5.1.H.265-QUARTZ => title=The Danish Lamp | year=2021 | quality=P576 BLURAY REMUX | codec=H265 | audio=OPUS 5.1 | group=QUARTZ
+Original.Sinners.1963.1080p.Blu-ray.H264-d3lta => title=Original Sinners | year=1963 | quality=P1080 BLURAY | codec=H264 | group=d3lta
+Special.Delivery.2000.1080p.WEB-Rip.DDP5.1.HEVC-RiVER => title=Special Delivery | year=2000 | quality=P1080 WEB_RIP | codec=H265 | audio=EAC3 5.1 | group=RiVER
+Episode.of.Light.1942.BDRemux.DD5.1.AV1-W4F => title=Episode of Light | year=1942 | quality=BLURAY REMUX | codec=AV1 | audio=AC3 5.1 | group=W4F
+Ten.Below.1979.720p.PDTV.AAC2.0.XviD-PiNE => title=Ten Below | year=1979 | quality=P720 TV | codec=MPEG4 | audio=AAC 2.0 | group=PiNE
+Harbor.Lights.2016.2160p.BluRay.DTS.x265-NORTH => title=Harbor Lights | year=2016 | quality=P2160 BLURAY | codec=H265 | audio=DTS | group=NORTH
+The.Paper.Kite.1958.2160p.WEB-DL.DTS-HD.MA.5.1.H.264-OAK => title=The Paper Kite | year=1958 | quality=P2160 WEB_DL | codec=H264 | audio=DTS_HD_MA 5.1 | group=OAK
+1776.1995.480p.WEBRip.TrueHD.7.1.Atmos.H.265-FOXES => title=1776 | year=1995 | quality=P480 WEB_RIP | codec=H265 | audio=TRUEHD 7.1 ATMOS | group=FOXES
+Orbit.2049.1937.576p.WEB.DDP5.1.Atmos.H264-iNKWELL => title=Orbit 2049 | year=1937 | quality=P576 WEB_DL | codec=H264 | audio=EAC3 5.1 ATMOS | group=iNKWELL
+Winter.1984.1974.1080i.BDRip.AC3.HEVC-TiDE => title=Winter 1984 | year=1974 | quality=P1080 BLURAY | codec=H265 | audio=AC3 | group=TiDE
+A.Good.German.Baker.2011.1080i.BRRip.FLAC2.0.AV1-MARBLE => title=A Good German Baker | year=2011 | quality=P1080 BLURAY | codec=AV1 | audio=FLAC 2.0 | group=MARBLE
+The.French.Lantern.1953.1080p.BluRay.REMUX.EAC3.5.1.XviD-QUARTZ => title=The French Lantern | year=1953 | quality=P1080 BLURAY REMUX | codec=MPEG4 | audio=EAC3 5.1 | group=QUARTZ
+Uncut.Stones.1990.Blu-ray.AAC5.1.x264-d3lta => title=Uncut Stones | year=1990 | quality=BLURAY | codec=H264 | audio=AAC 5.1 | group=d3lta
+Web.of.Lanterns.1932.720p.WEB-Rip.DTS-ES.H.264-RiVER => title=Web of Lanterns | year=1932 | quality=P720 WEB_RIP | codec=H264 | audio=DTS_ES | group=RiVER
+Rogue.Harvest.1969.720p.BDRemux.LPCM.2.0.H.265-W4F => title=Rogue Harvest | year=1969 | quality=P720 BLURAY REMUX | codec=H265 | audio=PCM 2.0 | group=W4F
+Seven.Quiet.Rooms.2006.480p.PDTV.Opus.5.1.H264-PiNE => title=Seven Quiet Rooms | year=2006 | quality=P480 TV | codec=H264 | audio=OPUS 5.1 | group=PiNE
+2067.1948.480p.BluRay.HEVC-NORTH => title=2067 | year=1948 | quality=P480 BLURAY | codec=H265 | group=NORTH
+Real.Steelworks.1985.576p.WEB-DL.DDP5.1.AV1-OAK => title=Real Steelworks | year=1985 | quality=P576 WEB_DL | codec=AV1 | audio=EAC3 5.1 | group=OAK
+Director.of.Dust.2022.576p.WEBRip.DD5.1.XviD-FOXES => title=Director of Dust | year=2022 | quality=P576 WEB_RIP | codec=MPEG4 | audio=AC3 5.1 | group=FOXES
+Limited.Partners.1964.1080i.WEB.AAC2.0.x264-iNKWELL => title=Limited Partners | year=1964 | quality=P1080 WEB_DL | codec=H264 | audio=AAC 2.0 | group=iNKWELL
+The.Internal.Garden.2001.1080i.HDTV.DTS.x265-LANTERN => title=The Internal Garden | year=2001 | quality=P1080 TV | codec=H265 | audio=DTS | group=LANTERN
+Room.101.1943.BRRip.DTS-HD.MA.5.1.H.265-MARBLE => title=Room 101 | year=1943 | quality=BLURAY | codec=H265 | audio=DTS_HD_MA 5.1 | group=MARBLE
+Copper.and.Salt.1980.720p.BluRay.REMUX.TrueHD.7.1.Atmos.H264-QUARTZ => title=Copper and Salt | year=1980 | quality=P720 BLURAY REMUX | codec=H264 | audio=TRUEHD 7.1 ATMOS | group=QUARTZ
+Nora.in.Chinatown.2017.2160p.Blu-ray.DDP5.1.Atmos.HEVC-d3lta => title=Nora in Chinatown | year=2017 | quality=P2160 BLURAY | codec=H265 | audio=EAC3 5.1 ATMOS | group=d3lta
+Dune.Walkers.Part.Two.1959.2160p.WEB-Rip.AC3.AV1-RiVER => title=Dune Walkers Part Two | year=1959 | quality=P2160 WEB_RIP | codec=AV1 | audio=AC3 | group=RiVER
+Three.Hours.to.Kesto.1996.480p.BDRemux.FLAC2.0.XviD-W4F => title=Three Hours to Kesto | year=1996 | quality=P480 BLURAY REMUX | codec=MPEG4 | audio=FLAC 2.0 | group=W4F
+Extended.Family.Dinner.1938.480p.PDTV.EAC3.5.1.x264-PiNE => title=Extended Family Dinner | year=1938 | quality=P480 TV | codec=H264 | audio=EAC3 5.1 | group=PiNE
+Proper.Manners.1975.576p.BluRay.AAC5.1.x265-NORTH => title=Proper Manners | year=1975 | quality=P576 BLURAY | codec=H265 | audio=AAC 5.1 | group=NORTH
+Tin.Man.3.2012.576p.WEB-DL.DTS-X.7.1.H.264-OAK => title=Tin Man 3 | year=2012 | quality=P576 WEB_DL | codec=H264 | audio=DTS_X 7.1 | group=OAK
+Cam.and.the.Fox.1954.1080p.WEBRip.LPCM.2.0.H264-FOXES => title=Cam and the Fox | year=1954 | quality=P1080 WEB_RIP | codec=H264 | audio=PCM 2.0 | group=FOXES
+Dual.Horizon.1991.WEB.Opus.5.1.HEVC-iNKWELL => title=Dual Horizon | year=1991 | quality=WEB_DL | codec=H265 | audio=OPUS 5.1 | group=iNKWELL
+The.Last.Polish.Winter.1933.720p.HDTV.AV1-LANTERN => title=The Last Polish Winter | year=1933 | quality=P720 TV | codec=AV1 | group=LANTERN
+Ice.Station.9.1970.720p.BDRip.DDP5.1.XviD-TiDE => title=Ice Station 9 | year=1970 | quality=P720 BLURAY | codec=MPEG4 | audio=EAC3 5.1 | group=TiDE
+Hindsight.2020.2007.2160p.BluRay.REMUX.DD5.1.x264-QUARTZ => title=Hindsight 2020 | year=2007 | quality=P2160 BLURAY REMUX | codec=H264 | audio=AC3 5.1 | group=QUARTZ
+Complete.Strangers.1949.2160p.Blu-ray.AAC2.0.x265-d3lta => title=Complete Strangers | year=1949 | quality=P2160 BLURAY | codec=H265 | audio=AAC 2.0 | group=d3lta
+Final.Cutters.1986.480p.WEB-Rip.DTS.H.264-RiVER => title=Final Cutters | year=1986 | quality=P480 WEB_RIP | codec=H264 | audio=DTS | group=RiVER
+X.Marks.Nothing.2023.576p.BDRemux.DTS-HD.MA.5.1.H.265-W4F => title=X Marks Nothing | year=2023 | quality=P576 BLURAY REMUX | codec=H265 | audio=DTS_HD_MA 5.1 | group=W4F
+Festival.of.Rain.1965.1080i.PDTV.TrueHD.7.1.Atmos.HEVC-PiNE => title=Festival of Rain | year=1965 | quality=P1080 TV | codec=H265 | audio=TRUEHD 7.1 ATMOS | group=PiNE
+A.Season.in.Marlow.2002.1080i.BluRay.DDP5.1.Atmos.AV1-NORTH => title=A Season in Marlow | year=2002 | quality=P1080 BLURAY | codec=AV1 | audio=EAC3 5.1 ATMOS | group=NORTH
+Atmos.Fear.1944.WEB-DL.AC3.XviD-OAK => title=Atmos Fear | year=1944 | quality=WEB_DL | codec=MPEG4 | audio=AC3 | group=OAK
+The.Danish.Lamp.1981.1080p.WEBRip.FLAC2.0.x264-FOXES => title=The Danish Lamp | year=1981 | quality=P1080 WEB_RIP | codec=H264 | audio=FLAC 2.0 | group=FOXES
+Original.Sinners.2018.720p.WEB.EAC3.5.1.x265-iNKWELL => title=Original Sinners | year=2018 | quality=P720 WEB_DL | codec=H265 | audio=EAC3 5.1 | group=iNKWELL
+Special.Delivery.1960.720p.HDTV.AAC5.1.H.264-LANTERN => title=Special Delivery | year=1960 | quality=P720 TV | codec=H264 | audio=AAC 5.1 | group=LANTERN
+Episode.of.Light.1997.480p.BDRip.DTS-X.7.1.H.265-TiDE => title=Episode of Light | year=1997 | quality=P480 BLURAY | codec=H265 | audio=DTS_X 7.1 | group=TiDE
+Ten.Below.1939.480p.BRRip.DTS-ES.H264-MARBLE => title=Ten Below | year=1939 | quality=P480 BLURAY | codec=H264 | audio=DTS_ES | group=MARBLE
+Harbor.Lights.1976.576p.Blu-ray.Opus.5.1.AV1-d3lta => title=Harbor Lights | year=1976 | quality=P576 BLURAY | codec=AV1 | audio=OPUS 5.1 | group=d3lta
+The.Paper.Kite.2013.576p.WEB-Rip.XviD-RiVER => title=The Paper Kite | year=2013 | quality=P576 WEB_RIP | codec=MPEG4 | group=RiVER
+1776.1955.1080i.BDRemux.DDP5.1.x264-W4F => title=1776 | year=1955 | quality=P1080 BLURAY REMUX | codec=H264 | audio=EAC3 5.1 | group=W4F
+Orbit.2049.1992.PDTV.DD5.1.x265-PiNE => title=Orbit 2049 | year=1992 | quality=TV | codec=H265 | audio=AC3 5.1 | group=PiNE
+Winter.1984.1934.1080p.BluRay.AAC2.0.H.264-NORTH => title=Winter 1984 | year=1934 | quality=P1080 BLURAY | codec=H264 | audio=AAC 2.0 | group=NORTH
+A.Good.German.Baker.1971.720p.WEB-DL.DTS.H.265-OAK => title=A Good German Baker | year=1971 | quality=P720 WEB_DL | codec=H265 | audio=DTS | group=OAK
+The.French.Lantern.2008.2160p.WEBRip.DTS-HD.MA.5.1.H264-FOXES => title=The French Lantern | year=2008 | quality=P2160 WEB_RIP | codec=H264 | audio=DTS_HD_MA 5.1 | group=FOXES
+Uncut.Stones.1950.2160p.WEB.TrueHD.7.1.Atmos.HEVC-iNKWELL => title=Uncut Stones | year=1950 | quality=P2160 WEB_DL | codec=H265 | audio=TRUEHD 7.1 ATMOS | group=iNKWELL
+Web.of.Lanterns.1987.480p.HDTV.DDP5.1.Atmos.XviD-LANTERN => title=Web of Lanterns | year=1987 | quality=P480 TV | codec=MPEG4 | audio=EAC3 5.1 ATMOS | group=LANTERN
+Rogue.Harvest.2024.480p.BDRip.AC3.x264-TiDE => title=Rogue Harvest | year=2024 | quality=P480 BLURAY | codec=H264 | audio=AC3 | group=TiDE
+Seven.Quiet.Rooms.1966.576p.BRRip.FLAC2.0.x265-MARBLE => title=Seven Quiet Rooms | year=1966 | quality=P576 BLURAY | codec=H265 | audio=FLAC 2.0 | group=MARBLE
+2067.2003.576p.BluRay.REMUX.EAC3.5.1.H.264-QUARTZ => title=2067 | year=2003 | quality=P576 BLURAY REMUX | codec=H264 | audio=EAC3 5.1 | group=QUARTZ
+Real.Steelworks.1945.WEB-Rip.AAC5.1.H.265-RiVER => title=Real Steelworks | year=1945 | quality=WEB_RIP | codec=H265 | audio=AAC 5.1 | group=RiVER
+Director.of.Dust.1982.1080p.BDRemux.DTS-X.7.1.H264-W4F => title=Director of Dust | year=1982 | quality=P1080 BLURAY REMUX | codec=H264 | audio=DTS_X 7.1 | group=W4F
+Limited.Partners.2019.720p.PDTV.DTS-ES.HEVC-PiNE => title=Limited Partners | year=2019 | quality=P720 TV | codec=H265 | audio=DTS_ES | group=PiNE
+The.Internal.Garden.1961.720p.BluRay.LPCM.2.0.AV1-NORTH => title=The Internal Garden | year=1961 | quality=P720 BLURAY | codec=AV1 | audio=PCM 2.0 | group=NORTH
+Room.101.1998.2160p.WEB-DL.x264-OAK => title=Room 101 | year=1998 | quality=P2160 WEB_DL | codec=H264 | group=OAK
+Copper.and.Salt.1940.2160p.WEBRip.DDP5.1.x265-FOXES => title=Copper and Salt | year=1940 | quality=P2160 WEB_RIP | codec=H265 | audio=EAC3 5.1 | group=FOXES
+Nora.in.Chinatown.1977.480p.WEB.DD5.1.H.264-iNKWELL => title=Nora in Chinatown | year=1977 | quality=P480 WEB_DL | codec=H264 | audio=AC3 5.1 | group=iNKWELL
+Dune.Walkers.Part.Two.2014.576p.HDTV.AAC2.0.H.265-LANTERN => title=Dune Walkers Part Two | year=2014 | quality=P576 TV | codec=H265 | audio=AAC 2.0 | group=LANTERN
+Three.Hours.to.Kesto.1956.1080i.BDRip.DTS.H264-TiDE => title=Three Hours to Kesto | year=1956 | quality=P1080 BLURAY | codec=H264 | audio=DTS | group=TiDE
+Extended.Family.Dinner.1993.BRRip.DTS-HD.MA.5.1.HEVC-MARBLE => title=Extended Family Dinner | year=1993 | quality=BLURAY | codec=H265 | audio=DTS_HD_MA 5.1 | group=MARBLE
+Proper.Manners.1935.1080p.BluRay.REMUX.TrueHD.7.1.Atmos.AV1-QUARTZ => title=Proper Manners | year=1935 | quality=P1080 BLURAY REMUX | codec=AV1 | audio=TRUEHD 7.1 ATMOS | group=QUARTZ
+Tin.Man.3.1972.1080p.Blu-ray.DDP5.1.Atmos.XviD-d3lta => title=Tin Man 3 | year=1972 | quality=P1080 BLURAY | codec=MPEG4 | audio=EAC3 5.1 ATMOS | group=d3lta
+Cam.and.the.Fox.2009.720p.BDRemux.AC3.x265-W4F => title=Cam and the Fox | year=2009 | quality=P720 BLURAY REMUX | codec=H265 | audio=AC3 | group=W4F
+Dual.Horizon.1951.720p.PDTV.FLAC2.0.H.264-PiNE => title=Dual Horizon | year=1951 | quality=P720 TV | codec=H264 | audio=FLAC 2.0 | group=PiNE
+The.Last.Polish.Winter.1988.480p.BluRay.EAC3.5.1.H.265-NORTH => title=The Last Polish Winter | year=1988 | quality=P480 BLURAY | codec=H265 | audio=EAC3 5.1 | group=NORTH
+Ice.Station.9.2025.480p.WEB-DL.AAC5.1.H264-OAK => title=Ice Station 9 | year=2025 | quality=P480 WEB_DL | codec=H264 | audio=AAC 5.1 | group=OAK
+Hindsight.2020.1967.576p.WEBRip.DTS-X.7.1.HEVC-FOXES => title=Hindsight 2020 | year=1967 | quality=P576 WEB_RIP | codec=H265 | audio=DTS_X 7.1 | group=FOXES
+Complete.Strangers.2004.576p.WEB.DTS-ES.AV1-iNKWELL => title=Complete Strangers | year=2004 | quality=P576 WEB_DL | codec=AV1 | audio=DTS_ES | group=iNKWELL
+Final.Cutters.1946.HDTV.LPCM.2.0.XviD-LANTERN => title=Final Cutters | year=1946 | quality=TV | codec=MPEG4 | audio=PCM 2.0 | group=LANTERN
+X.Marks.Nothing.1983.1080i.BDRip.Opus.5.1.x264-TiDE => title=X Marks Nothing | year=1983 | quality=P1080 BLURAY | codec=H264 | audio=OPUS 5.1 | group=TiDE
+Festival.of.Rain.2020.1080p.BRRip.DDP5.1.H.264-MARBLE => title=Festival of Rain | year=2020 | quality=P1080 BLURAY | codec=H264 | audio=EAC3 5.1 | group=MARBLE
+A.Season.in.Marlow.1962.720p.BluRay.REMUX.DD5.1.H.265-QUARTZ => title=A Season in Marlow | year=1962 | quality=P720 BLURAY REMUX | codec=H265 | audio=AC3 5.1 | group=QUARTZ
+Atmos.Fear.1999.2160p.Blu-ray.AAC2.0.H264-d3lta => title=Atmos Fear | year=1999 | quality=P2160 BLURAY | codec=H264 | audio=AAC 2.0 | group=d3lta
+The.Danish.Lamp.1941.2160p.WEB-Rip.DTS.HEVC-RiVER => title=The Danish Lamp | year=1941 | quality=P2160 WEB_RIP | codec=H265 | audio=DTS | group=RiVER
+Original.Sinners.1978.480p.PDTV.DTS-HD.MA.5.1.AV1-PiNE => title=Original Sinners | year=1978 | quality=P480 TV | codec=AV1 | audio=DTS_HD_MA 5.1 | group=PiNE
+Special.Delivery.2015.480p.BluRay.TrueHD.7.1.Atmos.XviD-NORTH => title=Special Delivery | year=2015 | quality=P480 BLURAY | codec=MPEG4 | audio=TRUEHD 7.1 ATMOS | group=NORTH
+Episode.of.Light.1957.576p.WEB-DL.DDP5.1.Atmos.x264-OAK => title=Episode of Light | year=1957 | quality=P576 WEB_DL | codec=H264 | audio=EAC3 5.1 ATMOS | group=OAK
+Ten.Below.1994.WEBRip.AC3.x265-FOXES => title=Ten Below | year=1994 | quality=WEB_RIP | codec=H265 | audio=AC3 | group=FOXES
+Harbor.Lights.1936.1080p.WEB.FLAC2.0.H.265-iNKWELL => title=Harbor Lights | year=1936 | quality=P1080 WEB_DL | codec=H265 | audio=FLAC 2.0 | group=iNKWELL
+The.Paper.Kite.1973.1080p.HDTV.EAC3.5.1.H264-LANTERN => title=The Paper Kite | year=1973 | quality=P1080 TV | codec=H264 | audio=EAC3 5.1 | group=LANTERN
+1776.2010.720p.BDRip.AAC5.1.HEVC-TiDE => title=1776 | year=2010 | quality=P720 BLURAY | codec=H265 | audio=AAC 5.1 | group=TiDE
+Orbit.2049.1952.720p.BRRip.DTS-X.7.1.AV1-MARBLE => title=Orbit 2049 | year=1952 | quality=P720 BLURAY | codec=AV1 | audio=DTS_X 7.1 | group=MARBLE
+Winter.1984.1989.2160p.BluRay.REMUX.DTS-ES.XviD-QUARTZ => title=Winter 1984 | year=1989 | quality=P2160 BLURAY REMUX | codec=MPEG4 | audio=DTS_ES | group=QUARTZ
+A.Good.German.Baker.1931.2160p.Blu-ray.LPCM.2.0.x264-d3lta => title=A Good German Baker | year=1931 | quality=P2160 BLURAY | codec=H264 | audio=PCM 2.0 | group=d3lta
+The.French.Lantern.1968.480p.WEB-Rip.Opus.5.1.x265-RiVER => title=The French Lantern | year=1968 | quality=P480 WEB_RIP | codec=H265 | audio=OPUS 5.1 | group=RiVER
+Uncut.Stones.2005.576p.BDRemux.H.264-W4F => title=Uncut Stones | year=2005 | quality=P576 BLURAY REMUX | codec=H264 | group=W4F
+Web.of.Lanterns.1947.BluRay.DD5.1.H264-NORTH => title=Web of Lanterns | year=1947 | quality=BLURAY | codec=H264 | audio=AC3 5.1 | group=NORTH
+Rogue.Harvest.1984.1080i.WEB-DL.AAC2.0.HEVC-OAK => title=Rogue Harvest | year=1984 | quality=P1080 WEB_DL | codec=H265 | audio=AAC 2.0 | group=OAK
+Seven.Quiet.Rooms.2021.1080p.WEBRip.DTS.AV1-FOXES => title=Seven Quiet Rooms | year=2021 | quality=P1080 WEB_RIP | codec=AV1 | audio=DTS | group=FOXES
+2067.1963.1080p.WEB.DTS-HD.MA.5.1.XviD-iNKWELL => title=2067 | year=1963 | quality=P1080 WEB_DL | codec=MPEG4 | audio=DTS_HD_MA 5.1 | group=iNKWELL
+Real.Steelworks.2000.720p.HDTV.TrueHD.7.1.Atmos.x264-LANTERN => title=Real Steelworks | year=2000 | quality=P720 TV | codec=H264 | audio=TRUEHD 7.1 ATMOS | group=LANTERN
+Director.of.Dust.1942.720p.BDRip.DDP5.1.Atmos.x265-TiDE => title=Director of Dust | year=1942 | quality=P720 BLURAY | codec=H265 | audio=EAC3 5.1 ATMOS | group=TiDE
+Limited.Partners.1979.480p.BRRip.AC3.H.264-MARBLE => title=Limited Partners | year=1979 | quality=P480 BLURAY | codec=H264 | audio=AC3 | group=MARBLE
+The.Internal.Garden.2016.480p.BluRay.REMUX.FLAC2.0.H.265-QUARTZ => title=The Internal Garden | year=2016 | quality=P480 BLURAY REMUX | codec=H265 | audio=FLAC 2.0 | group=QUARTZ
+Room.101.1958.576p.Blu-ray.EAC3.5.1.HEVC-d3lta => title=Room 101 | year=1958 | quality=P576 BLURAY | codec=H265 | audio=EAC3 5.1 | group=d3lta
+Copper.and.Salt.1995.WEB-Rip.AAC5.1.AV1-RiVER => title=Copper and Salt | year=1995 | quality=WEB_RIP | codec=AV1 | audio=AAC 5.1 | group=RiVER
+Nora.in.Chinatown.1937.1080i.BDRemux.DTS-X.7.1.XviD-W4F => title=Nora in Chinatown | year=1937 | quality=P1080 BLURAY REMUX | codec=MPEG4 | audio=DTS_X 7.1 | group=W4F
+Dune.Walkers.Part.Two.1974.1080i.PDTV.DTS-ES.x264-PiNE => title=Dune Walkers Part Two | year=1974 | quality=P1080 TV | codec=H264 | audio=DTS_ES | group=PiNE
+
+# Movies: languages and subtitles
+The.Paper.Kite.1960.SUBFRENCH.1080p.BluRay.x264-NORTH => title=The Paper Kite | year=1960 | quality=P1080 BLURAY | codec=H264 | subtitles=fra | group=NORTH
+Winter.1984.1967.MULTi.720p.WEB-DL.x265-OAK => title=Winter 1984 | year=1967 | quality=P720 WEB_DL | codec=H265 | languages=several | group=OAK
+Uncut.Stones.1974.FRENCH.2160p.WEBRip.H.264-FOXES => title=Uncut Stones | year=1974 | quality=P2160 WEB_RIP | codec=H264 | languages=fra | group=FOXES
+Seven.Quiet.Rooms.1981.VOSTFR.1080p.WEB.H.265-iNKWELL => title=Seven Quiet Rooms | year=1981 | quality=P1080 WEB_DL | codec=H265 | languages=original | subtitles=fra | group=iNKWELL
+Director.of.Dust.1988.GERMAN.720p.HDTV.H264-LANTERN => title=Director of Dust | year=1988 | quality=P720 TV | codec=H264 | languages=deu | group=LANTERN
+Room.101.1995.SPANISH.2160p.BluRay.x264-TiDE => title=Room 101 | year=1995 | quality=P2160 BLURAY | codec=H264 | languages=spa | group=TiDE
+Dune.Walkers.Part.Two.2002.NLSUBS.1080p.WEB-DL.x265-MARBLE => title=Dune Walkers Part Two | year=2002 | quality=P1080 WEB_DL | codec=H265 | subtitles=nld | group=MARBLE
+Proper.Manners.2009.DUAL.720p.WEBRip.H.264-QUARTZ => title=Proper Manners | year=2009 | quality=P720 WEB_RIP | codec=H264 | languages=several | group=QUARTZ
+Dual.Horizon.2016.ENG.ITA.2160p.WEB.H.265-d3lta => title=Dual Horizon | year=2016 | quality=P2160 WEB_DL | codec=H265 | languages=eng+ita | group=d3lta
+Hindsight.2020.2023.SWESUB.1080p.HDTV.H264-RiVER => title=Hindsight 2020 | year=2023 | quality=P1080 TV | codec=H264 | subtitles=swe | group=RiVER
+X.Marks.Nothing.1964.German.ML.720p.BluRay.x264-W4F => title=X Marks Nothing | year=1964 | quality=P720 BLURAY | codec=H264 | languages=deu+eng original several | group=W4F
+Atmos.Fear.1971.Hindi.2160p.WEB-DL.x265-PiNE => title=Atmos Fear | year=1971 | quality=P2160 WEB_DL | codec=H265 | languages=hin | group=PiNE
+Special.Delivery.1978.German.Subbed.1080p.WEBRip.H.264-NORTH => title=Special Delivery | year=1978 | quality=P1080 WEB_RIP | codec=H264 | subtitles=deu | group=NORTH
+Harbor.Lights.1985.German.DL.720p.WEB.H.265-OAK => title=Harbor Lights | year=1985 | quality=P720 WEB_DL | codec=H265 | languages=deu original several | group=OAK
+Orbit.2049.1992.MULTi.2160p.HDTV.H264-FOXES => title=Orbit 2049 | year=1992 | quality=P2160 TV | codec=H264 | languages=several | group=FOXES
+The.French.Lantern.1999.KORSUB.1080p.BluRay.x264-iNKWELL => title=The French Lantern | year=1999 | quality=P1080 BLURAY | codec=H264 | subtitles=kor burned | group=iNKWELL
+Rogue.Harvest.2006.iTALiAN.720p.WEB-DL.x265-LANTERN => title=Rogue Harvest | year=2006 | quality=P720 WEB_DL | codec=H265 | languages=ita | group=LANTERN
+Real.Steelworks.2013.GERMAN.2160p.WEBRip.H.264-TiDE => title=Real Steelworks | year=2013 | quality=P2160 WEB_RIP | codec=H264 | languages=deu | group=TiDE
+The.Internal.Garden.2020.HC.1080p.WEB.H.265-MARBLE => title=The Internal Garden | year=2020 | quality=P1080 WEB_DL | codec=H265 | subtitles=burned | group=MARBLE
+Nora.in.Chinatown.1961.JAPANESE.720p.HDTV.H264-QUARTZ => title=Nora in Chinatown | year=1961 | quality=P720 TV | codec=H264 | languages=jpn | group=QUARTZ
+Extended.Family.Dinner.1968.DUAL.2160p.BluRay.x264-d3lta => title=Extended Family Dinner | year=1968 | quality=P2160 BLURAY | codec=H264 | languages=several | group=d3lta
+Cam.and.the.Fox.1975.ESubs.1080p.WEB-DL.x265-RiVER => title=Cam and the Fox | year=1975 | quality=P1080 WEB_DL | codec=H265 | subtitles=eng | group=RiVER
+Ice.Station.9.1982.MULTi.VFF.720p.WEBRip.H.264-W4F => title=Ice Station 9 | year=1982 | quality=P720 WEB_RIP | codec=H264 | languages=fra several | group=W4F
+Final.Cutters.1989.German.ML.2160p.WEB.H.265-PiNE => title=Final Cutters | year=1989 | quality=P2160 WEB_DL | codec=H265 | languages=deu+eng original several | group=PiNE
+A.Season.in.Marlow.1996.PL.SUBBED.1080p.HDTV.H264-NORTH => title=A Season in Marlow | year=1996 | quality=P1080 TV | codec=H264 | subtitles=pol | group=NORTH
+Original.Sinners.2003.KOREAN.720p.BluRay.x264-OAK => title=Original Sinners | year=2003 | quality=P720 BLURAY | codec=H264 | languages=kor | group=OAK
+Ten.Below.2010.German.DL.2160p.WEB-DL.x265-FOXES => title=Ten Below | year=2010 | quality=P2160 WEB_DL | codec=H265 | languages=deu original several | group=FOXES
+1776.2017.Eng.Subs.1080p.WEBRip.H.264-iNKWELL => title=1776 | year=2017 | quality=P1080 WEB_RIP | codec=H264 | subtitles=eng | group=iNKWELL
+A.Good.German.Baker.2024.FRENCH.720p.WEB.H.265-LANTERN => title=A Good German Baker | year=2024 | quality=P720 WEB_DL | codec=H265 | languages=fra | group=LANTERN
+Web.of.Lanterns.1965.iTALiAN.2160p.HDTV.H264-TiDE => title=Web of Lanterns | year=1965 | quality=P2160 TV | codec=H264 | languages=ita | group=TiDE
+2067.1972.SUBFRENCH.1080p.BluRay.x264-MARBLE => title=2067 | year=1972 | quality=P1080 BLURAY | codec=H264 | subtitles=fra | group=MARBLE
+Limited.Partners.1979.SPANISH.720p.WEB-DL.x265-QUARTZ => title=Limited Partners | year=1979 | quality=P720 WEB_DL | codec=H265 | languages=spa | group=QUARTZ
+Copper.and.Salt.1986.JAPANESE.2160p.WEBRip.H.264-d3lta => title=Copper and Salt | year=1986 | quality=P2160 WEB_RIP | codec=H264 | languages=jpn | group=d3lta
+Three.Hours.to.Kesto.1993.VOSTFR.1080p.WEB.H.265-RiVER => title=Three Hours to Kesto | year=1993 | quality=P1080 WEB_DL | codec=H265 | languages=original | subtitles=fra | group=RiVER
+Tin.Man.3.2000.ENG.ITA.720p.HDTV.H264-W4F => title=Tin Man 3 | year=2000 | quality=P720 TV | codec=H264 | languages=eng+ita | group=W4F
+The.Last.Polish.Winter.2007.MULTi.VFF.2160p.BluRay.x264-PiNE => title=The Last Polish Winter | year=2007 | quality=P2160 BLURAY | codec=H264 | languages=fra several | group=PiNE
+Complete.Strangers.2014.NLSUBS.1080p.WEB-DL.x265-NORTH => title=Complete Strangers | year=2014 | quality=P1080 WEB_DL | codec=H265 | subtitles=nld | group=NORTH
+Festival.of.Rain.2021.Hindi.720p.WEBRip.H.264-OAK => title=Festival of Rain | year=2021 | quality=P720 WEB_RIP | codec=H264 | languages=hin | group=OAK
+The.Danish.Lamp.1962.KOREAN.2160p.WEB.H.265-FOXES => title=The Danish Lamp | year=1962 | quality=P2160 WEB_DL | codec=H265 | languages=kor | group=FOXES
+Episode.of.Light.1969.SWESUB.1080p.HDTV.H264-iNKWELL => title=Episode of Light | year=1969 | quality=P1080 TV | codec=H264 | subtitles=swe | group=iNKWELL
+The.Paper.Kite.1976.MULTi.720p.BluRay.x264-LANTERN => title=The Paper Kite | year=1976 | quality=P720 BLURAY | codec=H264 | languages=several | group=LANTERN
+Winter.1984.1983.FRENCH.2160p.WEB-DL.x265-TiDE => title=Winter 1984 | year=1983 | quality=P2160 WEB_DL | codec=H265 | languages=fra | group=TiDE
+Uncut.Stones.1990.German.Subbed.1080p.WEBRip.H.264-MARBLE => title=Uncut Stones | year=1990 | quality=P1080 WEB_RIP | codec=H264 | subtitles=deu | group=MARBLE
+Seven.Quiet.Rooms.1997.GERMAN.720p.WEB.H.265-QUARTZ => title=Seven Quiet Rooms | year=1997 | quality=P720 WEB_DL | codec=H265 | languages=deu | group=QUARTZ
+Director.of.Dust.2004.SPANISH.2160p.HDTV.H264-d3lta => title=Director of Dust | year=2004 | quality=P2160 TV | codec=H264 | languages=spa | group=d3lta
+Room.101.2011.KORSUB.1080p.BluRay.x264-RiVER => title=Room 101 | year=2011 | quality=P1080 BLURAY | codec=H264 | subtitles=kor burned | group=RiVER
+Dune.Walkers.Part.Two.2018.DUAL.720p.WEB-DL.x265-W4F => title=Dune Walkers Part Two | year=2018 | quality=P720 WEB_DL | codec=H265 | languages=several | group=W4F
+Proper.Manners.2025.ENG.ITA.2160p.WEBRip.H.264-PiNE => title=Proper Manners | year=2025 | quality=P2160 WEB_RIP | codec=H264 | languages=eng+ita | group=PiNE
+Dual.Horizon.1966.HC.1080p.WEB.H.265-NORTH => title=Dual Horizon | year=1966 | quality=P1080 WEB_DL | codec=H265 | subtitles=burned | group=NORTH
+Hindsight.2020.1973.German.ML.720p.HDTV.H264-OAK => title=Hindsight 2020 | year=1973 | quality=P720 TV | codec=H264 | languages=deu+eng original several | group=OAK
+X.Marks.Nothing.1980.Hindi.2160p.BluRay.x264-FOXES => title=X Marks Nothing | year=1980 | quality=P2160 BLURAY | codec=H264 | languages=hin | group=FOXES
+Atmos.Fear.1987.ESubs.1080p.WEB-DL.x265-iNKWELL => title=Atmos Fear | year=1987 | quality=P1080 WEB_DL | codec=H265 | subtitles=eng | group=iNKWELL
+Special.Delivery.1994.German.DL.720p.WEBRip.H.264-LANTERN => title=Special Delivery | year=1994 | quality=P720 WEB_RIP | codec=H264 | languages=deu original several | group=LANTERN
+Harbor.Lights.2001.MULTi.2160p.WEB.H.265-TiDE => title=Harbor Lights | year=2001 | quality=P2160 WEB_DL | codec=H265 | languages=several | group=TiDE
+Orbit.2049.2008.PL.SUBBED.1080p.HDTV.H264-MARBLE => title=Orbit 2049 | year=2008 | quality=P1080 TV | codec=H264 | subtitles=pol | group=MARBLE
+The.French.Lantern.2015.iTALiAN.720p.BluRay.x264-QUARTZ => title=The French Lantern | year=2015 | quality=P720 BLURAY | codec=H264 | languages=ita | group=QUARTZ
+Rogue.Harvest.2022.GERMAN.2160p.WEB-DL.x265-d3lta => title=Rogue Harvest | year=2022 | quality=P2160 WEB_DL | codec=H265 | languages=deu | group=d3lta
+Real.Steelworks.1963.Eng.Subs.1080p.WEBRip.H.264-RiVER => title=Real Steelworks | year=1963 | quality=P1080 WEB_RIP | codec=H264 | subtitles=eng | group=RiVER
+The.Internal.Garden.1970.JAPANESE.720p.WEB.H.265-W4F => title=The Internal Garden | year=1970 | quality=P720 WEB_DL | codec=H265 | languages=jpn | group=W4F
+Nora.in.Chinatown.1977.DUAL.2160p.HDTV.H264-PiNE => title=Nora in Chinatown | year=1977 | quality=P2160 TV | codec=H264 | languages=several | group=PiNE
+Extended.Family.Dinner.1984.SUBFRENCH.1080p.BluRay.x264-NORTH => title=Extended Family Dinner | year=1984 | quality=P1080 BLURAY | codec=H264 | subtitles=fra | group=NORTH
+Cam.and.the.Fox.1991.MULTi.VFF.720p.WEB-DL.x265-OAK => title=Cam and the Fox | year=1991 | quality=P720 WEB_DL | codec=H265 | languages=fra several | group=OAK
+Ice.Station.9.1998.German.ML.2160p.WEBRip.H.264-FOXES => title=Ice Station 9 | year=1998 | quality=P2160 WEB_RIP | codec=H264 | languages=deu+eng original several | group=FOXES
+Final.Cutters.2005.VOSTFR.1080p.WEB.H.265-iNKWELL => title=Final Cutters | year=2005 | quality=P1080 WEB_DL | codec=H265 | languages=original | subtitles=fra | group=iNKWELL
+A.Season.in.Marlow.2012.KOREAN.720p.HDTV.H264-LANTERN => title=A Season in Marlow | year=2012 | quality=P720 TV | codec=H264 | languages=kor | group=LANTERN
+Original.Sinners.2019.German.DL.2160p.BluRay.x264-TiDE => title=Original Sinners | year=2019 | quality=P2160 BLURAY | codec=H264 | languages=deu original several | group=TiDE
+Ten.Below.1960.NLSUBS.1080p.WEB-DL.x265-MARBLE => title=Ten Below | year=1960 | quality=P1080 WEB_DL | codec=H265 | subtitles=nld | group=MARBLE
+1776.1967.FRENCH.720p.WEBRip.H.264-QUARTZ => title=1776 | year=1967 | quality=P720 WEB_RIP | codec=H264 | languages=fra | group=QUARTZ
+A.Good.German.Baker.1974.iTALiAN.2160p.WEB.H.265-d3lta => title=A Good German Baker | year=1974 | quality=P2160 WEB_DL | codec=H265 | languages=ita | group=d3lta
+Web.of.Lanterns.1981.SWESUB.1080p.HDTV.H264-RiVER => title=Web of Lanterns | year=1981 | quality=P1080 TV | codec=H264 | subtitles=swe | group=RiVER
+2067.1988.SPANISH.720p.BluRay.x264-W4F => title=2067 | year=1988 | quality=P720 BLURAY | codec=H264 | languages=spa | group=W4F
+Limited.Partners.1995.JAPANESE.2160p.WEB-DL.x265-PiNE => title=Limited Partners | year=1995 | quality=P2160 WEB_DL | codec=H265 | languages=jpn | group=PiNE
+Copper.and.Salt.2002.German.Subbed.1080p.WEBRip.H.264-NORTH => title=Copper and Salt | year=2002 | quality=P1080 WEB_RIP | codec=H264 | subtitles=deu | group=NORTH
+Three.Hours.to.Kesto.2009.ENG.ITA.720p.WEB.H.265-OAK => title=Three Hours to Kesto | year=2009 | quality=P720 WEB_DL | codec=H265 | languages=eng+ita | group=OAK
+Tin.Man.3.2016.MULTi.VFF.2160p.HDTV.H264-FOXES => title=Tin Man 3 | year=2016 | quality=P2160 TV | codec=H264 | languages=fra several | group=FOXES
+The.Last.Polish.Winter.2023.KORSUB.1080p.BluRay.x264-iNKWELL => title=The Last Polish Winter | year=2023 | quality=P1080 BLURAY | codec=H264 | subtitles=kor burned | group=iNKWELL
+Complete.Strangers.1964.Hindi.720p.WEB-DL.x265-LANTERN => title=Complete Strangers | year=1964 | quality=P720 WEB_DL | codec=H265 | languages=hin | group=LANTERN
+Festival.of.Rain.1971.KOREAN.2160p.WEBRip.H.264-TiDE => title=Festival of Rain | year=1971 | quality=P2160 WEB_RIP | codec=H264 | languages=kor | group=TiDE
+The.Danish.Lamp.1978.HC.1080p.WEB.H.265-MARBLE => title=The Danish Lamp | year=1978 | quality=P1080 WEB_DL | codec=H265 | subtitles=burned | group=MARBLE
+Episode.of.Light.1985.MULTi.720p.HDTV.H264-QUARTZ => title=Episode of Light | year=1985 | quality=P720 TV | codec=H264 | languages=several | group=QUARTZ
+The.Paper.Kite.1992.FRENCH.2160p.BluRay.x264-d3lta => title=The Paper Kite | year=1992 | quality=P2160 BLURAY | codec=H264 | languages=fra | group=d3lta
+Winter.1984.1999.ESubs.1080p.WEB-DL.x265-RiVER => title=Winter 1984 | year=1999 | quality=P1080 WEB_DL | codec=H265 | subtitles=eng | group=RiVER
+Uncut.Stones.2006.GERMAN.720p.WEBRip.H.264-W4F => title=Uncut Stones | year=2006 | quality=P720 WEB_RIP | codec=H264 | languages=deu | group=W4F
+Seven.Quiet.Rooms.2013.SPANISH.2160p.WEB.H.265-PiNE => title=Seven Quiet Rooms | year=2013 | quality=P2160 WEB_DL | codec=H265 | languages=spa | group=PiNE
+Director.of.Dust.2020.PL.SUBBED.1080p.HDTV.H264-NORTH => title=Director of Dust | year=2020 | quality=P1080 TV | codec=H264 | subtitles=pol | group=NORTH
+Room.101.1961.DUAL.720p.BluRay.x264-OAK => title=Room 101 | year=1961 | quality=P720 BLURAY | codec=H264 | languages=several | group=OAK
+Dune.Walkers.Part.Two.1968.ENG.ITA.2160p.WEB-DL.x265-FOXES => title=Dune Walkers Part Two | year=1968 | quality=P2160 WEB_DL | codec=H265 | languages=eng+ita | group=FOXES
+Proper.Manners.1975.Eng.Subs.1080p.WEBRip.H.264-iNKWELL => title=Proper Manners | year=1975 | quality=P1080 WEB_RIP | codec=H264 | subtitles=eng | group=iNKWELL
+Dual.Horizon.1982.German.ML.720p.WEB.H.265-LANTERN => title=Dual Horizon | year=1982 | quality=P720 WEB_DL | codec=H265 | languages=deu+eng original several | group=LANTERN
+Hindsight.2020.1989.Hindi.2160p.HDTV.H264-TiDE => title=Hindsight 2020 | year=1989 | quality=P2160 TV | codec=H264 | languages=hin | group=TiDE
+X.Marks.Nothing.1996.SUBFRENCH.1080p.BluRay.x264-MARBLE => title=X Marks Nothing | year=1996 | quality=P1080 BLURAY | codec=H264 | subtitles=fra | group=MARBLE
+Atmos.Fear.2003.German.DL.720p.WEB-DL.x265-QUARTZ => title=Atmos Fear | year=2003 | quality=P720 WEB_DL | codec=H265 | languages=deu original several | group=QUARTZ
+Special.Delivery.2010.MULTi.2160p.WEBRip.H.264-d3lta => title=Special Delivery | year=2010 | quality=P2160 WEB_RIP | codec=H264 | languages=several | group=d3lta
+Harbor.Lights.2017.VOSTFR.1080p.WEB.H.265-RiVER => title=Harbor Lights | year=2017 | quality=P1080 WEB_DL | codec=H265 | languages=original | subtitles=fra | group=RiVER
+Orbit.2049.2024.iTALiAN.720p.HDTV.H264-W4F => title=Orbit 2049 | year=2024 | quality=P720 TV | codec=H264 | languages=ita | group=W4F
+The.French.Lantern.1965.GERMAN.2160p.BluRay.x264-PiNE => title=The French Lantern | year=1965 | quality=P2160 BLURAY | codec=H264 | languages=deu | group=PiNE
+Rogue.Harvest.1972.NLSUBS.1080p.WEB-DL.x265-NORTH => title=Rogue Harvest | year=1972 | quality=P1080 WEB_DL | codec=H265 | subtitles=nld | group=NORTH
+Real.Steelworks.1979.JAPANESE.720p.WEBRip.H.264-OAK => title=Real Steelworks | year=1979 | quality=P720 WEB_RIP | codec=H264 | languages=jpn | group=OAK
+The.Internal.Garden.1986.DUAL.2160p.WEB.H.265-FOXES => title=The Internal Garden | year=1986 | quality=P2160 WEB_DL | codec=H265 | languages=several | group=FOXES
+Nora.in.Chinatown.1993.SWESUB.1080p.HDTV.H264-iNKWELL => title=Nora in Chinatown | year=1993 | quality=P1080 TV | codec=H264 | subtitles=swe | group=iNKWELL
+Extended.Family.Dinner.2000.MULTi.VFF.720p.BluRay.x264-LANTERN => title=Extended Family Dinner | year=2000 | quality=P720 BLURAY | codec=H264 | languages=fra several | group=LANTERN
+Cam.and.the.Fox.2007.German.ML.2160p.WEB-DL.x265-TiDE => title=Cam and the Fox | year=2007 | quality=P2160 WEB_DL | codec=H265 | languages=deu+eng original several | group=TiDE
+Ice.Station.9.2014.German.Subbed.1080p.WEBRip.H.264-MARBLE => title=Ice Station 9 | year=2014 | quality=P1080 WEB_RIP | codec=H264 | subtitles=deu | group=MARBLE
+Final.Cutters.2021.KOREAN.720p.WEB.H.265-QUARTZ => title=Final Cutters | year=2021 | quality=P720 WEB_DL | codec=H265 | languages=kor | group=QUARTZ
+A.Season.in.Marlow.1962.German.DL.2160p.HDTV.H264-d3lta => title=A Season in Marlow | year=1962 | quality=P2160 TV | codec=H264 | languages=deu original several | group=d3lta
+Original.Sinners.1969.KORSUB.1080p.BluRay.x264-RiVER => title=Original Sinners | year=1969 | quality=P1080 BLURAY | codec=H264 | subtitles=kor burned | group=RiVER
+Ten.Below.1976.FRENCH.720p.WEB-DL.x265-W4F => title=Ten Below | year=1976 | quality=P720 WEB_DL | codec=H265 | languages=fra | group=W4F
+1776.1983.iTALiAN.2160p.WEBRip.H.264-PiNE => title=1776 | year=1983 | quality=P2160 WEB_RIP | codec=H264 | languages=ita | group=PiNE
+A.Good.German.Baker.1990.HC.1080p.WEB.H.265-NORTH => title=A Good German Baker | year=1990 | quality=P1080 WEB_DL | codec=H265 | subtitles=burned | group=NORTH
+Web.of.Lanterns.1997.SPANISH.720p.HDTV.H264-OAK => title=Web of Lanterns | year=1997 | quality=P720 TV | codec=H264 | languages=spa | group=OAK
+
+# Movies: editions
+1776 (1970) Extended 1080p BluRay x264-NORTH => title=1776 | year=1970 | edition=Extended | quality=P1080 BLURAY | codec=H264 | group=NORTH
+Rogue.Harvest.1981.Directors.Cut.720p.WEB-DL.x265-OAK => title=Rogue Harvest | year=1981 | edition=Directors Cut | quality=P720 WEB_DL | codec=H265 | group=OAK
+Room.101.1992.UNRATED.2160p.WEBRip.H.264-FOXES => title=Room 101 | year=1992 | edition=UNRATED | quality=P2160 WEB_RIP | codec=H264 | group=FOXES
+Tin.Man.3.2003.Theatrical.Cut.1080p.WEB.H.265-iNKWELL => title=Tin Man 3 | year=2003 | edition=Theatrical Cut | quality=P1080 WEB_DL | codec=H265 | group=iNKWELL
+Final Cutters (2014) Final Cut 720p BluRay H264-LANTERN => title=Final Cutters | year=2014 | edition=Final Cut | quality=P720 BLURAY | codec=H264 | group=LANTERN
+Special.Delivery.2025.IMAX.2160p.WEB-DL.x264-TiDE => title=Special Delivery | year=2025 | edition=IMAX | quality=P2160 WEB_DL | codec=H264 | group=TiDE
+Winter.1984.1980.Remastered.1080p.WEBRip.x265-MARBLE => title=Winter 1984 | year=1980 | edition=Remastered | quality=P1080 WEB_RIP | codec=H265 | group=MARBLE
+2067.1991.Open.Matte.720p.WEB.H.264-QUARTZ => title=2067 | year=1991 | edition=Open Matte | quality=P720 WEB_DL | codec=H264 | group=QUARTZ
+Nora in Chinatown (2002) 25th Anniversary Edition 2160p BluRay H.265-d3lta => title=Nora in Chinatown | year=2002 | edition=25th Anniversary Edition | quality=P2160 BLURAY | codec=H265 | group=d3lta
+Dual.Horizon.2013.Special.Edition.1080p.WEB-DL.H264-RiVER => title=Dual Horizon | year=2013 | edition=Special Edition | quality=P1080 WEB_DL | codec=H264 | group=RiVER
+Festival.of.Rain.2024.Redux.720p.WEBRip.x264-W4F => title=Festival of Rain | year=2024 | edition=Redux | quality=P720 WEB_RIP | codec=H264 | group=W4F
+Ten.Below.1979.Extended.Edition.2160p.WEB.x265-PiNE => title=Ten Below | year=1979 | edition=Extended Edition | quality=P2160 WEB_DL | codec=H265 | group=PiNE
+The French Lantern (1990) Ultimate Edition 1080p BluRay H.264-NORTH => title=The French Lantern | year=1990 | edition=Ultimate Edition | quality=P1080 BLURAY | codec=H264 | group=NORTH
+Director.of.Dust.2001.UNCUT.720p.WEB-DL.H.265-OAK => title=Director of Dust | year=2001 | edition=UNCUT | quality=P720 WEB_DL | codec=H265 | group=OAK
+Three.Hours.to.Kesto.2012.Criterion.Collection.2160p.WEBRip.H264-FOXES => title=Three Hours to Kesto | year=2012 | edition=Criterion Collection | quality=P2160 WEB_RIP | codec=H264 | group=FOXES
+Ice.Station.9.2023.Alternate.Cut.1080p.WEB.x264-iNKWELL => title=Ice Station 9 | year=2023 | edition=Alternate Cut | quality=P1080 WEB_DL | codec=H264 | group=iNKWELL
+Atmos Fear (1978) Directors Cut 720p BluRay x265-LANTERN => title=Atmos Fear | year=1978 | edition=Directors Cut | quality=P720 BLURAY | codec=H265 | group=LANTERN
+The.Paper.Kite.1989.UNRATED.2160p.WEB-DL.H.264-TiDE => title=The Paper Kite | year=1989 | edition=UNRATED | quality=P2160 WEB_DL | codec=H264 | group=TiDE
+Web.of.Lanterns.2000.Theatrical.Cut.1080p.WEBRip.H.265-MARBLE => title=Web of Lanterns | year=2000 | edition=Theatrical Cut | quality=P1080 WEB_RIP | codec=H265 | group=MARBLE
+The.Internal.Garden.2011.Final.Cut.720p.WEB.H264-QUARTZ => title=The Internal Garden | year=2011 | edition=Final Cut | quality=P720 WEB_DL | codec=H264 | group=QUARTZ
+Proper Manners (2022) IMAX 2160p BluRay x264-d3lta => title=Proper Manners | year=2022 | edition=IMAX | quality=P2160 BLURAY | codec=H264 | group=d3lta
+Complete.Strangers.1977.Remastered.1080p.WEB-DL.x265-RiVER => title=Complete Strangers | year=1977 | edition=Remastered | quality=P1080 WEB_DL | codec=H265 | group=RiVER
+Original.Sinners.1988.Open.Matte.720p.WEBRip.H.264-W4F => title=Original Sinners | year=1988 | edition=Open Matte | quality=P720 WEB_RIP | codec=H264 | group=W4F
+Orbit.2049.1999.25th.Anniversary.Edition.2160p.WEB.H.265-PiNE => title=Orbit 2049 | year=1999 | edition=25th Anniversary Edition | quality=P2160 WEB_DL | codec=H265 | group=PiNE
+Seven Quiet Rooms (2010) Special Edition 1080p BluRay H264-NORTH => title=Seven Quiet Rooms | year=2010 | edition=Special Edition | quality=P1080 BLURAY | codec=H264 | group=NORTH
+Copper.and.Salt.2021.Redux.720p.WEB-DL.x264-OAK => title=Copper and Salt | year=2021 | edition=Redux | quality=P720 WEB_DL | codec=H264 | group=OAK
+Cam.and.the.Fox.1976.Extended.Edition.2160p.WEBRip.x265-FOXES => title=Cam and the Fox | year=1976 | edition=Extended Edition | quality=P2160 WEB_RIP | codec=H265 | group=FOXES
+X.Marks.Nothing.1987.Ultimate.Edition.1080p.WEB.H.264-iNKWELL => title=X Marks Nothing | year=1987 | edition=Ultimate Edition | quality=P1080 WEB_DL | codec=H264 | group=iNKWELL
+Episode of Light (1998) UNCUT 720p BluRay H.265-LANTERN => title=Episode of Light | year=1998 | edition=UNCUT | quality=P720 BLURAY | codec=H265 | group=LANTERN
+A.Good.German.Baker.2009.Criterion.Collection.2160p.WEB-DL.H264-TiDE => title=A Good German Baker | year=2009 | edition=Criterion Collection | quality=P2160 WEB_DL | codec=H264 | group=TiDE
+Real.Steelworks.2020.Alternate.Cut.1080p.WEBRip.x264-MARBLE => title=Real Steelworks | year=2020 | edition=Alternate Cut | quality=P1080 WEB_RIP | codec=H264 | group=MARBLE
+Dune.Walkers.Part.Two.1975.Extended.720p.WEB.x265-QUARTZ => title=Dune Walkers Part Two | year=1975 | edition=Extended | quality=P720 WEB_DL | codec=H265 | group=QUARTZ
+The Last Polish Winter (1986) UNRATED 2160p BluRay H.264-d3lta => title=The Last Polish Winter | year=1986 | edition=UNRATED | quality=P2160 BLURAY | codec=H264 | group=d3lta
+A.Season.in.Marlow.1997.Theatrical.Cut.1080p.WEB-DL.H.265-RiVER => title=A Season in Marlow | year=1997 | edition=Theatrical Cut | quality=P1080 WEB_DL | codec=H265 | group=RiVER
+Harbor.Lights.2008.Final.Cut.720p.WEBRip.H264-W4F => title=Harbor Lights | year=2008 | edition=Final Cut | quality=P720 WEB_RIP | codec=H264 | group=W4F
+Uncut.Stones.2019.IMAX.2160p.WEB.x264-PiNE => title=Uncut Stones | year=2019 | edition=IMAX | quality=P2160 WEB_DL | codec=H264 | group=PiNE
+Limited Partners (1974) Remastered 1080p BluRay x265-NORTH => title=Limited Partners | year=1974 | edition=Remastered | quality=P1080 BLURAY | codec=H265 | group=NORTH
+Extended.Family.Dinner.1985.Open.Matte.720p.WEB-DL.H.264-OAK => title=Extended Family Dinner | year=1985 | edition=Open Matte | quality=P720 WEB_DL | codec=H264 | group=OAK
+Hindsight.2020.1996.25th.Anniversary.Edition.2160p.WEBRip.H.265-FOXES => title=Hindsight 2020 | year=1996 | edition=25th Anniversary Edition | quality=P2160 WEB_RIP | codec=H265 | group=FOXES
+The.Danish.Lamp.2007.Special.Edition.1080p.WEB.H264-iNKWELL => title=The Danish Lamp | year=2007 | edition=Special Edition | quality=P1080 WEB_DL | codec=H264 | group=iNKWELL
+1776 (2018) Redux 720p BluRay x264-LANTERN => title=1776 | year=2018 | edition=Redux | quality=P720 BLURAY | codec=H264 | group=LANTERN
+Rogue.Harvest.1973.Extended.Edition.2160p.WEB-DL.x265-TiDE => title=Rogue Harvest | year=1973 | edition=Extended Edition | quality=P2160 WEB_DL | codec=H265 | group=TiDE
+Room.101.1984.Ultimate.Edition.1080p.WEBRip.H.264-MARBLE => title=Room 101 | year=1984 | edition=Ultimate Edition | quality=P1080 WEB_RIP | codec=H264 | group=MARBLE
+Tin.Man.3.1995.UNCUT.720p.WEB.H.265-QUARTZ => title=Tin Man 3 | year=1995 | edition=UNCUT | quality=P720 WEB_DL | codec=H265 | group=QUARTZ
+Final Cutters (2006) Criterion Collection 2160p BluRay H264-d3lta => title=Final Cutters | year=2006 | edition=Criterion Collection | quality=P2160 BLURAY | codec=H264 | group=d3lta
+Special.Delivery.2017.Alternate.Cut.1080p.WEB-DL.x264-RiVER => title=Special Delivery | year=2017 | edition=Alternate Cut | quality=P1080 WEB_DL | codec=H264 | group=RiVER
+Winter.1984.1972.Extended.720p.WEBRip.x265-W4F => title=Winter 1984 | year=1972 | edition=Extended | quality=P720 WEB_RIP | codec=H265 | group=W4F
+2067.1983.Directors.Cut.2160p.WEB.H.264-PiNE => title=2067 | year=1983 | edition=Directors Cut | quality=P2160 WEB_DL | codec=H264 | group=PiNE
+Nora in Chinatown (1994) Theatrical Cut 1080p BluRay H.265-NORTH => title=Nora in Chinatown | year=1994 | edition=Theatrical Cut | quality=P1080 BLURAY | codec=H265 | group=NORTH
+Dual.Horizon.2005.Final.Cut.720p.WEB-DL.H264-OAK => title=Dual Horizon | year=2005 | edition=Final Cut | quality=P720 WEB_DL | codec=H264 | group=OAK
+Festival.of.Rain.2016.IMAX.2160p.WEBRip.x264-FOXES => title=Festival of Rain | year=2016 | edition=IMAX | quality=P2160 WEB_RIP | codec=H264 | group=FOXES
+Ten.Below.1971.Remastered.1080p.WEB.x265-iNKWELL => title=Ten Below | year=1971 | edition=Remastered | quality=P1080 WEB_DL | codec=H265 | group=iNKWELL
+The French Lantern (1982) Open Matte 720p BluRay H.264-LANTERN => title=The French Lantern | year=1982 | edition=Open Matte | quality=P720 BLURAY | codec=H264 | group=LANTERN
+Director.of.Dust.1993.25th.Anniversary.Edition.2160p.WEB-DL.H.265-TiDE => title=Director of Dust | year=1993 | edition=25th Anniversary Edition | quality=P2160 WEB_DL | codec=H265 | group=TiDE
+Three.Hours.to.Kesto.2004.Special.Edition.1080p.WEBRip.H264-MARBLE => title=Three Hours to Kesto | year=2004 | edition=Special Edition | quality=P1080 WEB_RIP | codec=H264 | group=MARBLE
+Ice.Station.9.2015.Redux.720p.WEB.x264-QUARTZ => title=Ice Station 9 | year=2015 | edition=Redux | quality=P720 WEB_DL | codec=H264 | group=QUARTZ
+Atmos Fear (1970) Extended Edition 2160p BluRay x265-d3lta => title=Atmos Fear | year=1970 | edition=Extended Edition | quality=P2160 BLURAY | codec=H265 | group=d3lta
+The.Paper.Kite.1981.Ultimate.Edition.1080p.WEB-DL.H.264-RiVER => title=The Paper Kite | year=1981 | edition=Ultimate Edition | quality=P1080 WEB_DL | codec=H264 | group=RiVER
+Web.of.Lanterns.1992.UNCUT.720p.WEBRip.H.265-W4F => title=Web of Lanterns | year=1992 | edition=UNCUT | quality=P720 WEB_RIP | codec=H265 | group=W4F
+The.Internal.Garden.2003.Criterion.Collection.2160p.WEB.H264-PiNE => title=The Internal Garden | year=2003 | edition=Criterion Collection | quality=P2160 WEB_DL | codec=H264 | group=PiNE
+Proper Manners (2014) Alternate Cut 1080p BluRay x264-NORTH => title=Proper Manners | year=2014 | edition=Alternate Cut | quality=P1080 BLURAY | codec=H264 | group=NORTH
+Complete.Strangers.2025.Extended.720p.WEB-DL.x265-OAK => title=Complete Strangers | year=2025 | edition=Extended | quality=P720 WEB_DL | codec=H265 | group=OAK
+Original.Sinners.1980.Directors.Cut.2160p.WEBRip.H.264-FOXES => title=Original Sinners | year=1980 | edition=Directors Cut | quality=P2160 WEB_RIP | codec=H264 | group=FOXES
+Orbit.2049.1991.UNRATED.1080p.WEB.H.265-iNKWELL => title=Orbit 2049 | year=1991 | edition=UNRATED | quality=P1080 WEB_DL | codec=H265 | group=iNKWELL
+Seven Quiet Rooms (2002) Final Cut 720p BluRay H264-LANTERN => title=Seven Quiet Rooms | year=2002 | edition=Final Cut | quality=P720 BLURAY | codec=H264 | group=LANTERN
+Copper.and.Salt.2013.IMAX.2160p.WEB-DL.x264-TiDE => title=Copper and Salt | year=2013 | edition=IMAX | quality=P2160 WEB_DL | codec=H264 | group=TiDE
+Cam.and.the.Fox.2024.Remastered.1080p.WEBRip.x265-MARBLE => title=Cam and the Fox | year=2024 | edition=Remastered | quality=P1080 WEB_RIP | codec=H265 | group=MARBLE
+X.Marks.Nothing.1979.Open.Matte.720p.WEB.H.264-QUARTZ => title=X Marks Nothing | year=1979 | edition=Open Matte | quality=P720 WEB_DL | codec=H264 | group=QUARTZ
+Episode of Light (1990) 25th Anniversary Edition 2160p BluRay H.265-d3lta => title=Episode of Light | year=1990 | edition=25th Anniversary Edition | quality=P2160 BLURAY | codec=H265 | group=d3lta
+A.Good.German.Baker.2001.Special.Edition.1080p.WEB-DL.H264-RiVER => title=A Good German Baker | year=2001 | edition=Special Edition | quality=P1080 WEB_DL | codec=H264 | group=RiVER
+Real.Steelworks.2012.Redux.720p.WEBRip.x264-W4F => title=Real Steelworks | year=2012 | edition=Redux | quality=P720 WEB_RIP | codec=H264 | group=W4F
+Dune.Walkers.Part.Two.2023.Extended.Edition.2160p.WEB.x265-PiNE => title=Dune Walkers Part Two | year=2023 | edition=Extended Edition | quality=P2160 WEB_DL | codec=H265 | group=PiNE
+The Last Polish Winter (1978) Ultimate Edition 1080p BluRay H.264-NORTH => title=The Last Polish Winter | year=1978 | edition=Ultimate Edition | quality=P1080 BLURAY | codec=H264 | group=NORTH
+A.Season.in.Marlow.1989.UNCUT.720p.WEB-DL.H.265-OAK => title=A Season in Marlow | year=1989 | edition=UNCUT | quality=P720 WEB_DL | codec=H265 | group=OAK
+Harbor.Lights.2000.Criterion.Collection.2160p.WEBRip.H264-FOXES => title=Harbor Lights | year=2000 | edition=Criterion Collection | quality=P2160 WEB_RIP | codec=H264 | group=FOXES
+Uncut.Stones.2011.Alternate.Cut.1080p.WEB.x264-iNKWELL => title=Uncut Stones | year=2011 | edition=Alternate Cut | quality=P1080 WEB_DL | codec=H264 | group=iNKWELL
+Limited Partners (2022) Extended 720p BluRay x265-LANTERN => title=Limited Partners | year=2022 | edition=Extended | quality=P720 BLURAY | codec=H265 | group=LANTERN
+Extended.Family.Dinner.1977.Directors.Cut.2160p.WEB-DL.H.264-TiDE => title=Extended Family Dinner | year=1977 | edition=Directors Cut | quality=P2160 WEB_DL | codec=H264 | group=TiDE
+Hindsight.2020.1988.UNRATED.1080p.WEBRip.H.265-MARBLE => title=Hindsight 2020 | year=1988 | edition=UNRATED | quality=P1080 WEB_RIP | codec=H265 | group=MARBLE
+The.Danish.Lamp.1999.Theatrical.Cut.720p.WEB.H264-QUARTZ => title=The Danish Lamp | year=1999 | edition=Theatrical Cut | quality=P720 WEB_DL | codec=H264 | group=QUARTZ
+
+# Movies: corrected releases, dynamic range and services
+Winter.1984.1990.PROPER.1080p.BluRay.x264-iNKWELL => title=Winter 1984 | year=1990 | quality=P1080 BLURAY | revision=2 | codec=H264 | group=iNKWELL
+Director.of.Dust.1995.2160p.WEB-DL.HDR.x265-LANTERN => title=Director of Dust | year=1995 | quality=P2160 WEB_DL | codec=H265 | hdr=HDR10 | group=LANTERN
+Proper.Manners.2000.1080p.AMZN.WEB-DL.AAC2.0.H.264-TiDE => title=Proper Manners | year=2000 | quality=P1080 WEB_DL | codec=H264 | audio=AAC 2.0 | service=AMZN | group=TiDE
+X.Marks.Nothing.2005.REPACK.1080p.BluRay.H.265-MARBLE => title=X Marks Nothing | year=2005 | quality=P1080 BLURAY | revision=2 repack | codec=H265 | group=MARBLE
+Harbor.Lights.2010.2160p.WEB-DL.DV.x264-QUARTZ => title=Harbor Lights | year=2010 | quality=P2160 WEB_DL | codec=H264 | hdr=DOLBY_VISION | group=QUARTZ
+Rogue.Harvest.2015.1080p.NF.WEB-DL.DD5.1.x265-d3lta => title=Rogue Harvest | year=2015 | quality=P1080 WEB_DL | codec=H265 | audio=AC3 5.1 | service=NF | group=d3lta
+Nora.in.Chinatown.2020.REPACK2.1080p.BluRay.H.264-RiVER => title=Nora in Chinatown | year=2020 | quality=P1080 BLURAY | revision=3 repack | codec=H264 | group=RiVER
+Ice.Station.9.2025.2160p.WEB-DL.HDR10.H.265-W4F => title=Ice Station 9 | year=2025 | quality=P2160 WEB_DL | codec=H265 | hdr=HDR10 | group=W4F
+Original.Sinners.1994.1080p.DSNP.WEB-DL.DDP5.1.x264-PiNE => title=Original Sinners | year=1994 | quality=P1080 WEB_DL | codec=H264 | audio=EAC3 5.1 | service=DSNP | group=PiNE
+A.Good.German.Baker.1999.RERIP.1080p.BluRay.x265-NORTH => title=A Good German Baker | year=1999 | quality=P1080 BLURAY | revision=2 repack | codec=H265 | group=NORTH
+Limited.Partners.2004.2160p.WEB-DL.DV.HDR.H.264-OAK => title=Limited Partners | year=2004 | quality=P2160 WEB_DL | codec=H264 | hdr=DOLBY_VISION+HDR10 | group=OAK
+Tin.Man.3.2009.1080p.HMAX.WEB-DL.DTS.H.265-FOXES => title=Tin Man 3 | year=2009 | quality=P1080 WEB_DL | codec=H265 | audio=DTS | service=HMAX | group=FOXES
+Festival.of.Rain.2014.REAL.PROPER.1080p.BluRay.x264-iNKWELL => title=Festival of Rain | year=2014 | quality=P1080 BLURAY | revision=2 real 1 | codec=H264 | group=iNKWELL
+The.Paper.Kite.2019.2160p.WEB-DL.HDR10Plus.x265-LANTERN => title=The Paper Kite | year=2019 | quality=P2160 WEB_DL | codec=H265 | hdr=HDR10_PLUS | group=LANTERN
+Seven.Quiet.Rooms.2024.1080p.ATVP.WEB-DL.AAC2.0.H.264-TiDE => title=Seven Quiet Rooms | year=2024 | quality=P1080 WEB_DL | codec=H264 | audio=AAC 2.0 | service=ATVP | group=TiDE
+Dune.Walkers.Part.Two.1993.PROPER2.1080p.BluRay.H.265-MARBLE => title=Dune Walkers Part Two | year=1993 | quality=P1080 BLURAY | revision=3 | codec=H265 | group=MARBLE
+Hindsight.2020.1998.2160p.WEB-DL.DoVi.HDR10.x264-QUARTZ => title=Hindsight 2020 | year=1998 | quality=P2160 WEB_DL | codec=H264 | hdr=DOLBY_VISION+HDR10 | group=QUARTZ
+Special.Delivery.2003.1080p.HULU.WEB-DL.DD5.1.x265-d3lta => title=Special Delivery | year=2003 | quality=P1080 WEB_DL | codec=H265 | audio=AC3 5.1 | service=HULU | group=d3lta
+The.French.Lantern.2008.PROPER.1080p.BluRay.H.264-RiVER => title=The French Lantern | year=2008 | quality=P1080 BLURAY | revision=2 | codec=H264 | group=RiVER
+The.Internal.Garden.2013.2160p.WEB-DL.HLG.H.265-W4F => title=The Internal Garden | year=2013 | quality=P2160 WEB_DL | codec=H265 | hdr=HLG | group=W4F
+Cam.and.the.Fox.2018.1080p.PCOK.WEB-DL.DDP5.1.x264-PiNE => title=Cam and the Fox | year=2018 | quality=P1080 WEB_DL | codec=H264 | audio=EAC3 5.1 | service=PCOK | group=PiNE
+A.Season.in.Marlow.2023.REPACK.1080p.BluRay.x265-NORTH => title=A Season in Marlow | year=2023 | quality=P1080 BLURAY | revision=2 repack | codec=H265 | group=NORTH
+1776.1992.2160p.WEB-DL.HDR.H.264-OAK => title=1776 | year=1992 | quality=P2160 WEB_DL | codec=H264 | hdr=HDR10 | group=OAK
+2067.1997.1080p.iT.WEB-DL.DTS.H.265-FOXES => title=2067 | year=1997 | quality=P1080 WEB_DL | codec=H265 | audio=DTS | service=iT | group=FOXES
+Three.Hours.to.Kesto.2002.REPACK2.1080p.BluRay.x264-iNKWELL => title=Three Hours to Kesto | year=2002 | quality=P1080 BLURAY | revision=3 repack | codec=H264 | group=iNKWELL
+Complete.Strangers.2007.2160p.WEB-DL.DV.x265-LANTERN => title=Complete Strangers | year=2007 | quality=P2160 WEB_DL | codec=H265 | hdr=DOLBY_VISION | group=LANTERN
+Episode.of.Light.2012.1080p.CR.WEB-DL.AAC2.0.H.264-TiDE => title=Episode of Light | year=2012 | quality=P1080 WEB_DL | codec=H264 | audio=AAC 2.0 | service=CR | group=TiDE
+Uncut.Stones.2017.RERIP.1080p.BluRay.H.265-MARBLE => title=Uncut Stones | year=2017 | quality=P1080 BLURAY | revision=2 repack | codec=H265 | group=MARBLE
+Room.101.2022.2160p.WEB-DL.HDR10.x264-QUARTZ => title=Room 101 | year=2022 | quality=P2160 WEB_DL | codec=H264 | hdr=HDR10 | group=QUARTZ
+Dual.Horizon.1991.1080p.MAX.WEB-DL.DD5.1.x265-d3lta => title=Dual Horizon | year=1991 | quality=P1080 WEB_DL | codec=H265 | audio=AC3 5.1 | service=MAX | group=d3lta
+Atmos.Fear.1996.REAL.PROPER.1080p.BluRay.H.264-RiVER => title=Atmos Fear | year=1996 | quality=P1080 BLURAY | revision=2 real 1 | codec=H264 | group=RiVER
+Orbit.2049.2001.2160p.WEB-DL.DV.HDR.H.265-W4F => title=Orbit 2049 | year=2001 | quality=P2160 WEB_DL | codec=H265 | hdr=DOLBY_VISION+HDR10 | group=W4F
+Real.Steelworks.2006.1080p.AMZN.WEB-DL.DDP5.1.x264-PiNE => title=Real Steelworks | year=2006 | quality=P1080 WEB_DL | codec=H264 | audio=EAC3 5.1 | service=AMZN | group=PiNE
+Extended.Family.Dinner.2011.PROPER2.1080p.BluRay.x265-NORTH => title=Extended Family Dinner | year=2011 | quality=P1080 BLURAY | revision=3 | codec=H265 | group=NORTH
+Final.Cutters.2016.2160p.WEB-DL.HDR10Plus.H.264-OAK => title=Final Cutters | year=2016 | quality=P2160 WEB_DL | codec=H264 | hdr=HDR10_PLUS | group=OAK
+Ten.Below.2021.1080p.NF.WEB-DL.DTS.H.265-FOXES => title=Ten Below | year=2021 | quality=P1080 WEB_DL | codec=H265 | audio=DTS | service=NF | group=FOXES
+Web.of.Lanterns.1990.PROPER.1080p.BluRay.x264-iNKWELL => title=Web of Lanterns | year=1990 | quality=P1080 BLURAY | revision=2 | codec=H264 | group=iNKWELL
+Copper.and.Salt.1995.2160p.WEB-DL.DoVi.HDR10.x265-LANTERN => title=Copper and Salt | year=1995 | quality=P2160 WEB_DL | codec=H265 | hdr=DOLBY_VISION+HDR10 | group=LANTERN
+The.Last.Polish.Winter.2000.1080p.DSNP.WEB-DL.AAC2.0.H.264-TiDE => title=The Last Polish Winter | year=2000 | quality=P1080 WEB_DL | codec=H264 | audio=AAC 2.0 | service=DSNP | group=TiDE
+The.Danish.Lamp.2005.REPACK.1080p.BluRay.H.265-MARBLE => title=The Danish Lamp | year=2005 | quality=P1080 BLURAY | revision=2 repack | codec=H265 | group=MARBLE
+Winter.1984.2010.2160p.WEB-DL.HLG.x264-QUARTZ => title=Winter 1984 | year=2010 | quality=P2160 WEB_DL | codec=H264 | hdr=HLG | group=QUARTZ
+Director.of.Dust.2015.1080p.HMAX.WEB-DL.DD5.1.x265-d3lta => title=Director of Dust | year=2015 | quality=P1080 WEB_DL | codec=H265 | audio=AC3 5.1 | service=HMAX | group=d3lta
+Proper.Manners.2020.REPACK2.1080p.BluRay.H.264-RiVER => title=Proper Manners | year=2020 | quality=P1080 BLURAY | revision=3 repack | codec=H264 | group=RiVER
+X.Marks.Nothing.2025.2160p.WEB-DL.HDR.H.265-W4F => title=X Marks Nothing | year=2025 | quality=P2160 WEB_DL | codec=H265 | hdr=HDR10 | group=W4F
+Harbor.Lights.1994.1080p.ATVP.WEB-DL.DDP5.1.x264-PiNE => title=Harbor Lights | year=1994 | quality=P1080 WEB_DL | codec=H264 | audio=EAC3 5.1 | service=ATVP | group=PiNE
+Rogue.Harvest.1999.RERIP.1080p.BluRay.x265-NORTH => title=Rogue Harvest | year=1999 | quality=P1080 BLURAY | revision=2 repack | codec=H265 | group=NORTH
+Nora.in.Chinatown.2004.2160p.WEB-DL.DV.H.264-OAK => title=Nora in Chinatown | year=2004 | quality=P2160 WEB_DL | codec=H264 | hdr=DOLBY_VISION | group=OAK
+Ice.Station.9.2009.1080p.HULU.WEB-DL.DTS.H.265-FOXES => title=Ice Station 9 | year=2009 | quality=P1080 WEB_DL | codec=H265 | audio=DTS | service=HULU | group=FOXES
+Original.Sinners.2014.REAL.PROPER.1080p.BluRay.x264-iNKWELL => title=Original Sinners | year=2014 | quality=P1080 BLURAY | revision=2 real 1 | codec=H264 | group=iNKWELL
+A.Good.German.Baker.2019.2160p.WEB-DL.HDR10.x265-LANTERN => title=A Good German Baker | year=2019 | quality=P2160 WEB_DL | codec=H265 | hdr=HDR10 | group=LANTERN
+Limited.Partners.2024.1080p.PCOK.WEB-DL.AAC2.0.H.264-TiDE => title=Limited Partners | year=2024 | quality=P1080 WEB_DL | codec=H264 | audio=AAC 2.0 | service=PCOK | group=TiDE
+Tin.Man.3.1993.PROPER2.1080p.BluRay.H.265-MARBLE => title=Tin Man 3 | year=1993 | quality=P1080 BLURAY | revision=3 | codec=H265 | group=MARBLE
+Festival.of.Rain.1998.2160p.WEB-DL.DV.HDR.x264-QUARTZ => title=Festival of Rain | year=1998 | quality=P2160 WEB_DL | codec=H264 | hdr=DOLBY_VISION+HDR10 | group=QUARTZ
+The.Paper.Kite.2003.1080p.iT.WEB-DL.DD5.1.x265-d3lta => title=The Paper Kite | year=2003 | quality=P1080 WEB_DL | codec=H265 | audio=AC3 5.1 | service=iT | group=d3lta
+Seven.Quiet.Rooms.2008.PROPER.1080p.BluRay.H.264-RiVER => title=Seven Quiet Rooms | year=2008 | quality=P1080 BLURAY | revision=2 | codec=H264 | group=RiVER
+Dune.Walkers.Part.Two.2013.2160p.WEB-DL.HDR10Plus.H.265-W4F => title=Dune Walkers Part Two | year=2013 | quality=P2160 WEB_DL | codec=H265 | hdr=HDR10_PLUS | group=W4F
+Hindsight.2020.2018.1080p.CR.WEB-DL.DDP5.1.x264-PiNE => title=Hindsight 2020 | year=2018 | quality=P1080 WEB_DL | codec=H264 | audio=EAC3 5.1 | service=CR | group=PiNE
+Special.Delivery.2023.REPACK.1080p.BluRay.x265-NORTH => title=Special Delivery | year=2023 | quality=P1080 BLURAY | revision=2 repack | codec=H265 | group=NORTH
+The.French.Lantern.1992.2160p.WEB-DL.DoVi.HDR10.H.264-OAK => title=The French Lantern | year=1992 | quality=P2160 WEB_DL | codec=H264 | hdr=DOLBY_VISION+HDR10 | group=OAK
+The.Internal.Garden.1997.1080p.MAX.WEB-DL.DTS.H.265-FOXES => title=The Internal Garden | year=1997 | quality=P1080 WEB_DL | codec=H265 | audio=DTS | service=MAX | group=FOXES
+Cam.and.the.Fox.2002.REPACK2.1080p.BluRay.x264-iNKWELL => title=Cam and the Fox | year=2002 | quality=P1080 BLURAY | revision=3 repack | codec=H264 | group=iNKWELL
+A.Season.in.Marlow.2007.2160p.WEB-DL.HLG.x265-LANTERN => title=A Season in Marlow | year=2007 | quality=P2160 WEB_DL | codec=H265 | hdr=HLG | group=LANTERN
+1776.2012.1080p.AMZN.WEB-DL.AAC2.0.H.264-TiDE => title=1776 | year=2012 | quality=P1080 WEB_DL | codec=H264 | audio=AAC 2.0 | service=AMZN | group=TiDE
+2067.2017.RERIP.1080p.BluRay.H.265-MARBLE => title=2067 | year=2017 | quality=P1080 BLURAY | revision=2 repack | codec=H265 | group=MARBLE
+Three.Hours.to.Kesto.2022.2160p.WEB-DL.HDR.x264-QUARTZ => title=Three Hours to Kesto | year=2022 | quality=P2160 WEB_DL | codec=H264 | hdr=HDR10 | group=QUARTZ
+Complete.Strangers.1991.1080p.NF.WEB-DL.DD5.1.x265-d3lta => title=Complete Strangers | year=1991 | quality=P1080 WEB_DL | codec=H265 | audio=AC3 5.1 | service=NF | group=d3lta
+Episode.of.Light.1996.REAL.PROPER.1080p.BluRay.H.264-RiVER => title=Episode of Light | year=1996 | quality=P1080 BLURAY | revision=2 real 1 | codec=H264 | group=RiVER
+Uncut.Stones.2001.2160p.WEB-DL.DV.H.265-W4F => title=Uncut Stones | year=2001 | quality=P2160 WEB_DL | codec=H265 | hdr=DOLBY_VISION | group=W4F
+Room.101.2006.1080p.DSNP.WEB-DL.DDP5.1.x264-PiNE => title=Room 101 | year=2006 | quality=P1080 WEB_DL | codec=H264 | audio=EAC3 5.1 | service=DSNP | group=PiNE
+Dual.Horizon.2011.PROPER2.1080p.BluRay.x265-NORTH => title=Dual Horizon | year=2011 | quality=P1080 BLURAY | revision=3 | codec=H265 | group=NORTH
+Atmos.Fear.2016.2160p.WEB-DL.HDR10.H.264-OAK => title=Atmos Fear | year=2016 | quality=P2160 WEB_DL | codec=H264 | hdr=HDR10 | group=OAK
+Orbit.2049.2021.1080p.HMAX.WEB-DL.DTS.H.265-FOXES => title=Orbit 2049 | year=2021 | quality=P1080 WEB_DL | codec=H265 | audio=DTS | service=HMAX | group=FOXES
+Real.Steelworks.1990.PROPER.1080p.BluRay.x264-iNKWELL => title=Real Steelworks | year=1990 | quality=P1080 BLURAY | revision=2 | codec=H264 | group=iNKWELL
+Extended.Family.Dinner.1995.2160p.WEB-DL.DV.HDR.x265-LANTERN => title=Extended Family Dinner | year=1995 | quality=P2160 WEB_DL | codec=H265 | hdr=DOLBY_VISION+HDR10 | group=LANTERN
+Final.Cutters.2000.1080p.ATVP.WEB-DL.AAC2.0.H.264-TiDE => title=Final Cutters | year=2000 | quality=P1080 WEB_DL | codec=H264 | audio=AAC 2.0 | service=ATVP | group=TiDE
+Ten.Below.2005.REPACK.1080p.BluRay.H.265-MARBLE => title=Ten Below | year=2005 | quality=P1080 BLURAY | revision=2 repack | codec=H265 | group=MARBLE
+Web.of.Lanterns.2010.2160p.WEB-DL.HDR10Plus.x264-QUARTZ => title=Web of Lanterns | year=2010 | quality=P2160 WEB_DL | codec=H264 | hdr=HDR10_PLUS | group=QUARTZ
+Copper.and.Salt.2015.1080p.HULU.WEB-DL.DD5.1.x265-d3lta => title=Copper and Salt | year=2015 | quality=P1080 WEB_DL | codec=H265 | audio=AC3 5.1 | service=HULU | group=d3lta
+The.Last.Polish.Winter.2020.REPACK2.1080p.BluRay.H.264-RiVER => title=The Last Polish Winter | year=2020 | quality=P1080 BLURAY | revision=3 repack | codec=H264 | group=RiVER
+The.Danish.Lamp.2025.2160p.WEB-DL.DoVi.HDR10.H.265-W4F => title=The Danish Lamp | year=2025 | quality=P2160 WEB_DL | codec=H265 | hdr=DOLBY_VISION+HDR10 | group=W4F
+Winter.1984.1994.1080p.PCOK.WEB-DL.DDP5.1.x264-PiNE => title=Winter 1984 | year=1994 | quality=P1080 WEB_DL | codec=H264 | audio=EAC3 5.1 | service=PCOK | group=PiNE
+Director.of.Dust.1999.RERIP.1080p.BluRay.x265-NORTH => title=Director of Dust | year=1999 | quality=P1080 BLURAY | revision=2 repack | codec=H265 | group=NORTH
+Proper.Manners.2004.2160p.WEB-DL.HLG.H.264-OAK => title=Proper Manners | year=2004 | quality=P2160 WEB_DL | codec=H264 | hdr=HLG | group=OAK
+X.Marks.Nothing.2009.1080p.iT.WEB-DL.DTS.H.265-FOXES => title=X Marks Nothing | year=2009 | quality=P1080 WEB_DL | codec=H265 | audio=DTS | service=iT | group=FOXES
+Harbor.Lights.2014.REAL.PROPER.1080p.BluRay.x264-iNKWELL => title=Harbor Lights | year=2014 | quality=P1080 BLURAY | revision=2 real 1 | codec=H264 | group=iNKWELL
+Rogue.Harvest.2019.2160p.WEB-DL.HDR.x265-LANTERN => title=Rogue Harvest | year=2019 | quality=P2160 WEB_DL | codec=H265 | hdr=HDR10 | group=LANTERN
+Nora.in.Chinatown.2024.1080p.CR.WEB-DL.AAC2.0.H.264-TiDE => title=Nora in Chinatown | year=2024 | quality=P1080 WEB_DL | codec=H264 | audio=AAC 2.0 | service=CR | group=TiDE
+Ice.Station.9.1993.PROPER2.1080p.BluRay.H.265-MARBLE => title=Ice Station 9 | year=1993 | quality=P1080 BLURAY | revision=3 | codec=H265 | group=MARBLE
+Original.Sinners.1998.2160p.WEB-DL.DV.x264-QUARTZ => title=Original Sinners | year=1998 | quality=P2160 WEB_DL | codec=H264 | hdr=DOLBY_VISION | group=QUARTZ
+A.Good.German.Baker.2003.1080p.MAX.WEB-DL.DD5.1.x265-d3lta => title=A Good German Baker | year=2003 | quality=P1080 WEB_DL | codec=H265 | audio=AC3 5.1 | service=MAX | group=d3lta
+Limited.Partners.2008.PROPER.1080p.BluRay.H.264-RiVER => title=Limited Partners | year=2008 | quality=P1080 BLURAY | revision=2 | codec=H264 | group=RiVER
+Tin.Man.3.2013.2160p.WEB-DL.HDR10.H.265-W4F => title=Tin Man 3 | year=2013 | quality=P2160 WEB_DL | codec=H265 | hdr=HDR10 | group=W4F
+Festival.of.Rain.2018.1080p.AMZN.WEB-DL.DDP5.1.x264-PiNE => title=Festival of Rain | year=2018 | quality=P1080 WEB_DL | codec=H264 | audio=EAC3 5.1 | service=AMZN | group=PiNE
+The.Paper.Kite.2023.REPACK.1080p.BluRay.x265-NORTH => title=The Paper Kite | year=2023 | quality=P1080 BLURAY | revision=2 repack | codec=H265 | group=NORTH
+Seven.Quiet.Rooms.1992.2160p.WEB-DL.DV.HDR.H.264-OAK => title=Seven Quiet Rooms | year=1992 | quality=P2160 WEB_DL | codec=H264 | hdr=DOLBY_VISION+HDR10 | group=OAK
+Dune.Walkers.Part.Two.1997.1080p.NF.WEB-DL.DTS.H.265-FOXES => title=Dune Walkers Part Two | year=1997 | quality=P1080 WEB_DL | codec=H265 | audio=DTS | service=NF | group=FOXES
+Hindsight.2020.2002.REPACK2.1080p.BluRay.x264-iNKWELL => title=Hindsight 2020 | year=2002 | quality=P1080 BLURAY | revision=3 repack | codec=H264 | group=iNKWELL
+Special.Delivery.2007.2160p.WEB-DL.HDR10Plus.x265-LANTERN => title=Special Delivery | year=2007 | quality=P2160 WEB_DL | codec=H265 | hdr=HDR10_PLUS | group=LANTERN
+The.French.Lantern.2012.1080p.DSNP.WEB-DL.AAC2.0.H.264-TiDE => title=The French Lantern | year=2012 | quality=P1080 WEB_DL | codec=H264 | audio=AAC 2.0 | service=DSNP | group=TiDE
+The.Internal.Garden.2017.RERIP.1080p.BluRay.H.265-MARBLE => title=The Internal Garden | year=2017 | quality=P1080 BLURAY | revision=2 repack | codec=H265 | group=MARBLE
+Cam.and.the.Fox.2022.2160p.WEB-DL.DoVi.HDR10.x264-QUARTZ => title=Cam and the Fox | year=2022 | quality=P2160 WEB_DL | codec=H264 | hdr=DOLBY_VISION+HDR10 | group=QUARTZ
+A.Season.in.Marlow.1991.1080p.HMAX.WEB-DL.DD5.1.x265-d3lta => title=A Season in Marlow | year=1991 | quality=P1080 WEB_DL | codec=H265 | audio=AC3 5.1 | service=HMAX | group=d3lta
+1776.1996.REAL.PROPER.1080p.BluRay.H.264-RiVER => title=1776 | year=1996 | quality=P1080 BLURAY | revision=2 real 1 | codec=H264 | group=RiVER
+2067.2001.2160p.WEB-DL.HLG.H.265-W4F => title=2067 | year=2001 | quality=P2160 WEB_DL | codec=H265 | hdr=HLG | group=W4F
+Three.Hours.to.Kesto.2006.1080p.ATVP.WEB-DL.DDP5.1.x264-PiNE => title=Three Hours to Kesto | year=2006 | quality=P1080 WEB_DL | codec=H264 | audio=EAC3 5.1 | service=ATVP | group=PiNE
+Complete.Strangers.2011.PROPER2.1080p.BluRay.x265-NORTH => title=Complete Strangers | year=2011 | quality=P1080 BLURAY | revision=3 | codec=H265 | group=NORTH
+Episode.of.Light.2016.2160p.WEB-DL.HDR.H.264-OAK => title=Episode of Light | year=2016 | quality=P2160 WEB_DL | codec=H264 | hdr=HDR10 | group=OAK
+Uncut.Stones.2021.1080p.HULU.WEB-DL.DTS.H.265-FOXES => title=Uncut Stones | year=2021 | quality=P1080 WEB_DL | codec=H265 | audio=DTS | service=HULU | group=FOXES
+Room.101.1990.PROPER.1080p.BluRay.x264-iNKWELL => title=Room 101 | year=1990 | quality=P1080 BLURAY | revision=2 | codec=H264 | group=iNKWELL
+Dual.Horizon.1995.2160p.WEB-DL.DV.x265-LANTERN => title=Dual Horizon | year=1995 | quality=P2160 WEB_DL | codec=H265 | hdr=DOLBY_VISION | group=LANTERN
+
+# Movies: names with spaces and brackets
+A Good German Baker (1950) [1080p] [BluRay] => title=A Good German Baker | year=1950 | quality=P1080 BLURAY
+Room 101 (1963) 720p WEB-DL DDP5.1 x265-OAK => title=Room 101 | year=1963 | quality=P720 WEB_DL | codec=H265 | audio=EAC3 5.1 | group=OAK
+Ice Station 9 1976 2160p WEBRip DD5.1 H.264-FOXES => title=Ice Station 9 | year=1976 | quality=P2160 WEB_RIP | codec=H264 | audio=AC3 5.1 | group=FOXES
+Episode of Light (1989) (1080p WEB H.265 AAC2.0 iNKWELL) => title=Episode of Light | year=1989 | quality=P1080 WEB_DL | codec=H265 | audio=AAC 2.0 | group=iNKWELL
+Rogue Harvest [2002] 720p HDTV DTS H264-LANTERN.mkv => title=Rogue Harvest | year=2002 | quality=P720 TV | codec=H264 | audio=DTS | group=LANTERN
+Three Hours to Kesto (2015) [2160p] [BDRip] => title=Three Hours to Kesto | year=2015 | quality=P2160 BLURAY
+X Marks Nothing (1952) 1080p BRRip TrueHD 7.1 Atmos x265-MARBLE => title=X Marks Nothing | year=1952 | quality=P1080 BLURAY | codec=H265 | audio=TRUEHD 7.1 ATMOS | group=MARBLE
+1776 1965 720p Blu-ray DDP5.1 Atmos H.264-QUARTZ => title=1776 | year=1965 | quality=P720 BLURAY | codec=H264 | audio=EAC3 5.1 ATMOS | group=QUARTZ
+Director of Dust (1978) (2160p WEB-Rip H.265 AC3 d3lta) => title=Director of Dust | year=1978 | quality=P2160 WEB_RIP | codec=H265 | audio=AC3 | group=d3lta
+Cam and the Fox [1991] 1080p BDRemux H264-RiVER.mkv => title=Cam and the Fox | year=1991 | quality=P1080 BLURAY REMUX | codec=H264 | group=RiVER
+The Danish Lamp (2004) [720p] [PDTV] => title=The Danish Lamp | year=2004 | quality=P720 TV
+The French Lantern (2017) 2160p BluRay DD5.1 x265-PiNE => title=The French Lantern | year=2017 | quality=P2160 BLURAY | codec=H265 | audio=AC3 5.1 | group=PiNE
+Copper & Salt 1954 1080p WEB-DL AAC2.0 H.264-NORTH => title=Copper & Salt | year=1954 | quality=P1080 WEB_DL | codec=H264 | audio=AAC 2.0 | group=NORTH
+Hindsight 2020 (1967) (720p WEBRip H.265 DTS OAK) => title=Hindsight 2020 | year=1967 | quality=P720 WEB_RIP | codec=H265 | audio=DTS | group=OAK
+Ten Below [1980] 2160p WEB DTS-HD MA 5.1 H264-FOXES.mkv => title=Ten Below | year=1980 | quality=P2160 WEB_DL | codec=H264 | audio=DTS_HD_MA 5.1 | group=FOXES
+Seven Quiet Rooms (1993) [1080p] [HDTV] => title=Seven Quiet Rooms | year=1993 | quality=P1080 TV
+Extended Family Dinner (2006) 720p BDRip DDP5.1 Atmos x265-LANTERN => title=Extended Family Dinner | year=2006 | quality=P720 BLURAY | codec=H265 | audio=EAC3 5.1 ATMOS | group=LANTERN
+Festival of Rain 2019 2160p BRRip AC3 H.264-TiDE => title=Festival of Rain | year=2019 | quality=P2160 BLURAY | codec=H264 | audio=AC3 | group=TiDE
+Orbit 2049 (1956) (1080p Blu-ray H.265 MARBLE) => title=Orbit 2049 | year=1956 | quality=P1080 BLURAY | codec=H265 | group=MARBLE
+Limited Partners [1969] 720p WEB-Rip DDP5.1 H264-QUARTZ.mkv => title=Limited Partners | year=1969 | quality=P720 WEB_RIP | codec=H264 | audio=EAC3 5.1 | group=QUARTZ
+Dual Horizon (1982) [2160p] [BDRemux] => title=Dual Horizon | year=1982 | quality=P2160 BLURAY REMUX
+Original Sinners (1995) 1080p PDTV AAC2.0 x265-RiVER => title=Original Sinners | year=1995 | quality=P1080 TV | codec=H265 | audio=AAC 2.0 | group=RiVER
+Uncut Stones 2008 720p BluRay DTS H.264-W4F => title=Uncut Stones | year=2008 | quality=P720 BLURAY | codec=H264 | audio=DTS | group=W4F
+Nora in Chinatown (2021) (2160p WEB-DL H.265 DTS-HD MA 5.1 PiNE) => title=Nora in Chinatown | year=2021 | quality=P2160 WEB_DL | codec=H265 | audio=DTS_HD_MA 5.1 | group=PiNE
+Complete Strangers [1958] 1080p WEBRip TrueHD 7.1 Atmos H264-NORTH.mkv => title=Complete Strangers | year=1958 | quality=P1080 WEB_RIP | codec=H264 | audio=TRUEHD 7.1 ATMOS | group=NORTH
+Harbor Lights (1971) [720p] [WEB] => title=Harbor Lights | year=1971 | quality=P720 WEB_DL
+2067 (1984) 2160p HDTV AC3 x265-FOXES => title=2067 | year=1984 | quality=P2160 TV | codec=H265 | audio=AC3 | group=FOXES
+Proper Manners 1997 1080p BDRip H.264-iNKWELL => title=Proper Manners | year=1997 | quality=P1080 BLURAY | codec=H264 | group=iNKWELL
+A Season in Marlow (2010) (720p BRRip H.265 DDP5.1 LANTERN) => title=A Season in Marlow | year=2010 | quality=P720 BLURAY | codec=H265 | audio=EAC3 5.1 | group=LANTERN
+Winter 1984 [2023] 2160p Blu-ray DD5.1 H264-TiDE.mkv => title=Winter 1984 | year=2023 | quality=P2160 BLURAY | codec=H264 | audio=AC3 5.1 | group=TiDE
+The Internal Garden (1960) [1080p] [WEB-Rip] => title=The Internal Garden | year=1960 | quality=P1080 WEB_RIP
+The Last Polish Winter (1973) 720p BDRemux DTS x265-QUARTZ => title=The Last Polish Winter | year=1973 | quality=P720 BLURAY REMUX | codec=H265 | audio=DTS | group=QUARTZ
+Special Delivery 1986 2160p PDTV DTS-HD MA 5.1 H.264-d3lta => title=Special Delivery | year=1986 | quality=P2160 TV | codec=H264 | audio=DTS_HD_MA 5.1 | group=d3lta
+Web of Lanterns (1999) (1080p BluRay H.265 TrueHD 7.1 Atmos RiVER) => title=Web of Lanterns | year=1999 | quality=P1080 BLURAY | codec=H265 | audio=TRUEHD 7.1 ATMOS | group=RiVER
+Dune Walkers Part Two [2012] 720p WEB-DL DDP5.1 Atmos H264-W4F.mkv => title=Dune Walkers Part Two | year=2012 | quality=P720 WEB_DL | codec=H264 | audio=EAC3 5.1 ATMOS | group=W4F
+Final Cutters (2025) [2160p] [WEBRip] => title=Final Cutters | year=2025 | quality=P2160 WEB_RIP
+The Paper Kite (1962) 1080p WEB x265-NORTH => title=The Paper Kite | year=1962 | quality=P1080 WEB_DL | codec=H265 | group=NORTH
+Real Steelworks 1975 720p HDTV DDP5.1 H.264-OAK => title=Real Steelworks | year=1975 | quality=P720 TV | codec=H264 | audio=EAC3 5.1 | group=OAK
+Tin Man 3 (1988) (2160p BDRip H.265 DD5.1 FOXES) => title=Tin Man 3 | year=1988 | quality=P2160 BLURAY | codec=H265 | audio=AC3 5.1 | group=FOXES
+Atmos Fear [2001] 1080p BRRip AAC2.0 H264-iNKWELL.mkv => title=Atmos Fear | year=2001 | quality=P1080 BLURAY | codec=H264 | audio=AAC 2.0 | group=iNKWELL
+A Good German Baker (2014) [720p] [Blu-ray] => title=A Good German Baker | year=2014 | quality=P720 BLURAY
+Room 101 (1951) 2160p WEB-Rip DTS-HD MA 5.1 x265-TiDE => title=Room 101 | year=1951 | quality=P2160 WEB_RIP | codec=H265 | audio=DTS_HD_MA 5.1 | group=TiDE
+Ice Station 9 1964 1080p BDRemux TrueHD 7.1 Atmos H.264-MARBLE => title=Ice Station 9 | year=1964 | quality=P1080 BLURAY REMUX | codec=H264 | audio=TRUEHD 7.1 ATMOS | group=MARBLE
+Episode of Light (1977) (720p PDTV H.265 DDP5.1 Atmos QUARTZ) => title=Episode of Light | year=1977 | quality=P720 TV | codec=H265 | audio=EAC3 5.1 ATMOS | group=QUARTZ
+Rogue Harvest [1990] 2160p BluRay AC3 H264-d3lta.mkv => title=Rogue Harvest | year=1990 | quality=P2160 BLURAY | codec=H264 | audio=AC3 | group=d3lta
+Three Hours to Kesto (2003) [1080p] [WEB-DL] => title=Three Hours to Kesto | year=2003 | quality=P1080 WEB_DL
+X Marks Nothing (2016) 720p WEBRip DDP5.1 x265-W4F => title=X Marks Nothing | year=2016 | quality=P720 WEB_RIP | codec=H265 | audio=EAC3 5.1 | group=W4F
+1776 1953 2160p WEB DD5.1 H.264-PiNE => title=1776 | year=1953 | quality=P2160 WEB_DL | codec=H264 | audio=AC3 5.1 | group=PiNE
+Director of Dust (1966) (1080p HDTV H.265 AAC2.0 NORTH) => title=Director of Dust | year=1966 | quality=P1080 TV | codec=H265 | audio=AAC 2.0 | group=NORTH
+Cam and the Fox [1979] 720p BDRip DTS H264-OAK.mkv => title=Cam and the Fox | year=1979 | quality=P720 BLURAY | codec=H264 | audio=DTS | group=OAK
+The Danish Lamp (1992) [2160p] [BRRip] => title=The Danish Lamp | year=1992 | quality=P2160 BLURAY
+The French Lantern (2005) 1080p Blu-ray TrueHD 7.1 Atmos x265-iNKWELL => title=The French Lantern | year=2005 | quality=P1080 BLURAY | codec=H265 | audio=TRUEHD 7.1 ATMOS | group=iNKWELL
+Copper & Salt 2018 720p WEB-Rip DDP5.1 Atmos H.264-LANTERN => title=Copper & Salt | year=2018 | quality=P720 WEB_RIP | codec=H264 | audio=EAC3 5.1 ATMOS | group=LANTERN
+Hindsight 2020 (1955) (2160p BDRemux H.265 AC3 TiDE) => title=Hindsight 2020 | year=1955 | quality=P2160 BLURAY REMUX | codec=H265 | audio=AC3 | group=TiDE
+Ten Below [1968] 1080p PDTV H264-MARBLE.mkv => title=Ten Below | year=1968 | quality=P1080 TV | codec=H264 | group=MARBLE
+Seven Quiet Rooms (1981) [720p] [BluRay] => title=Seven Quiet Rooms | year=1981 | quality=P720 BLURAY
+Extended Family Dinner (1994) 2160p WEB-DL DD5.1 x265-d3lta => title=Extended Family Dinner | year=1994 | quality=P2160 WEB_DL | codec=H265 | audio=AC3 5.1 | group=d3lta
+Festival of Rain 2007 1080p WEBRip AAC2.0 H.264-RiVER => title=Festival of Rain | year=2007 | quality=P1080 WEB_RIP | codec=H264 | audio=AAC 2.0 | group=RiVER
+Orbit 2049 (2020) (720p WEB H.265 DTS W4F) => title=Orbit 2049 | year=2020 | quality=P720 WEB_DL | codec=H265 | audio=DTS | group=W4F
+Limited Partners [1957] 2160p HDTV DTS-HD MA 5.1 H264-PiNE.mkv => title=Limited Partners | year=1957 | quality=P2160 TV | codec=H264 | audio=DTS_HD_MA 5.1 | group=PiNE
+Dual Horizon (1970) [1080p] [BDRip] => title=Dual Horizon | year=1970 | quality=P1080 BLURAY
+Original Sinners (1983) 720p BRRip DDP5.1 Atmos x265-OAK => title=Original Sinners | year=1983 | quality=P720 BLURAY | codec=H265 | audio=EAC3 5.1 ATMOS | group=OAK
+Uncut Stones 1996 2160p Blu-ray AC3 H.264-FOXES => title=Uncut Stones | year=1996 | quality=P2160 BLURAY | codec=H264 | audio=AC3 | group=FOXES
+Nora in Chinatown (2009) (1080p WEB-Rip H.265 iNKWELL) => title=Nora in Chinatown | year=2009 | quality=P1080 WEB_RIP | codec=H265 | group=iNKWELL
+Complete Strangers [2022] 720p BDRemux DDP5.1 H264-LANTERN.mkv => title=Complete Strangers | year=2022 | quality=P720 BLURAY REMUX | codec=H264 | audio=EAC3 5.1 | group=LANTERN
+Harbor Lights (1959) [2160p] [PDTV] => title=Harbor Lights | year=1959 | quality=P2160 TV
+2067 (1972) 1080p BluRay AAC2.0 x265-MARBLE => title=2067 | year=1972 | quality=P1080 BLURAY | codec=H265 | audio=AAC 2.0 | group=MARBLE
+Proper Manners 1985 720p WEB-DL DTS H.264-QUARTZ => title=Proper Manners | year=1985 | quality=P720 WEB_DL | codec=H264 | audio=DTS | group=QUARTZ
+A Season in Marlow (1998) (2160p WEBRip H.265 DTS-HD MA 5.1 d3lta) => title=A Season in Marlow | year=1998 | quality=P2160 WEB_RIP | codec=H265 | audio=DTS_HD_MA 5.1 | group=d3lta
+Winter 1984 [2011] 1080p WEB TrueHD 7.1 Atmos H264-RiVER.mkv => title=Winter 1984 | year=2011 | quality=P1080 WEB_DL | codec=H264 | audio=TRUEHD 7.1 ATMOS | group=RiVER
+The Internal Garden (2024) [720p] [HDTV] => title=The Internal Garden | year=2024 | quality=P720 TV
+The Last Polish Winter (1961) 2160p BDRip AC3 x265-PiNE => title=The Last Polish Winter | year=1961 | quality=P2160 BLURAY | codec=H265 | audio=AC3 | group=PiNE
+Special Delivery 1974 1080p BRRip H.264-NORTH => title=Special Delivery | year=1974 | quality=P1080 BLURAY | codec=H264 | group=NORTH
+Web of Lanterns (1987) (720p Blu-ray H.265 DDP5.1 OAK) => title=Web of Lanterns | year=1987 | quality=P720 BLURAY | codec=H265 | audio=EAC3 5.1 | group=OAK
+Dune Walkers Part Two [2000] 2160p WEB-Rip DD5.1 H264-FOXES.mkv => title=Dune Walkers Part Two | year=2000 | quality=P2160 WEB_RIP | codec=H264 | audio=AC3 5.1 | group=FOXES
+Final Cutters (2013) [1080p] [BDRemux] => title=Final Cutters | year=2013 | quality=P1080 BLURAY REMUX
+The Paper Kite (1950) 720p PDTV DTS x265-LANTERN => title=The Paper Kite | year=1950 | quality=P720 TV | codec=H265 | audio=DTS | group=LANTERN
+Real Steelworks 1963 2160p BluRay DTS-HD MA 5.1 H.264-TiDE => title=Real Steelworks | year=1963 | quality=P2160 BLURAY | codec=H264 | audio=DTS_HD_MA 5.1 | group=TiDE
+Tin Man 3 (1976) (1080p WEB-DL H.265 TrueHD 7.1 Atmos MARBLE) => title=Tin Man 3 | year=1976 | quality=P1080 WEB_DL | codec=H265 | audio=TRUEHD 7.1 ATMOS | group=MARBLE
+Atmos Fear [1989] 720p WEBRip DDP5.1 Atmos H264-QUARTZ.mkv => title=Atmos Fear | year=1989 | quality=P720 WEB_RIP | codec=H264 | audio=EAC3 5.1 ATMOS | group=QUARTZ
+
+# Movies: not made from what was published
+Harbor.Lights.2024.HDCAM.x264-NORTH => title=Harbor Lights | year=2024 | quality=CAM | codec=H264 | group=NORTH
+Orbit.2049.2024.CAM.x264-OAK => title=Orbit 2049 | year=2024 | quality=CAM | codec=H264 | group=OAK
+The.French.Lantern.2024.CAMRip.x264-FOXES => title=The French Lantern | year=2024 | quality=CAM | codec=H264 | group=FOXES
+Rogue.Harvest.2024.HQCAM.x264-iNKWELL => title=Rogue Harvest | year=2024 | quality=CAM | codec=H264 | group=iNKWELL
+Real.Steelworks.2024.HDTS.x264-LANTERN => title=Real Steelworks | year=2024 | quality=TELESYNC | codec=H264 | group=LANTERN
+The.Internal.Garden.2024.TS.x264-TiDE => title=The Internal Garden | year=2024 | quality=TELESYNC | codec=H264 | group=TiDE
+Nora.in.Chinatown.2024.TELESYNC.x264-MARBLE => title=Nora in Chinatown | year=2024 | quality=TELESYNC | codec=H264 | group=MARBLE
+Extended.Family.Dinner.2024.PreDVDRip.x264-QUARTZ => title=Extended Family Dinner | year=2024 | quality=TELESYNC | codec=H264 | group=QUARTZ
+Cam.and.the.Fox.2024.HDTC.x264-d3lta => title=Cam and the Fox | year=2024 | quality=TELECINE | codec=H264 | group=d3lta
+Ice.Station.9.2024.TELECINE.x264-RiVER => title=Ice Station 9 | year=2024 | quality=TELECINE | codec=H264 | group=RiVER
+Final.Cutters.2024.DVDSCR.x264-W4F => title=Final Cutters | year=2024 | quality=SCREENER | codec=H264 | group=W4F
+A.Season.in.Marlow.2024.BDSCR.x264-PiNE => title=A Season in Marlow | year=2024 | quality=SCREENER | codec=H264 | group=PiNE
+Original.Sinners.2024.SCREENER.x264-NORTH => title=Original Sinners | year=2024 | quality=SCREENER | codec=H264 | group=NORTH
+Ten.Below.2024.WORKPRINT.x264-OAK => title=Ten Below | year=2024 | quality=WORKPRINT | codec=H264 | group=OAK
+1776.2024.R5.x264-FOXES => title=1776 | year=2024 | quality=REGIONAL | codec=H264 | group=FOXES
+A.Good.German.Baker.2024.1080p.HDCAM.x264-iNKWELL => title=A Good German Baker | year=2024 | quality=P1080 CAM | codec=H264 | group=iNKWELL
+Web.of.Lanterns.2024.1080p.CAM.x264-LANTERN => title=Web of Lanterns | year=2024 | quality=P1080 CAM | codec=H264 | group=LANTERN
+2067.2024.1080p.CAMRip.x264-TiDE => title=2067 | year=2024 | quality=P1080 CAM | codec=H264 | group=TiDE
+Limited.Partners.2024.1080p.HQCAM.x264-MARBLE => title=Limited Partners | year=2024 | quality=P1080 CAM | codec=H264 | group=MARBLE
+Copper.and.Salt.2024.1080p.HDTS.x264-QUARTZ => title=Copper and Salt | year=2024 | quality=P1080 TELESYNC | codec=H264 | group=QUARTZ
+Three.Hours.to.Kesto.2024.1080p.TS.x264-d3lta => title=Three Hours to Kesto | year=2024 | quality=P1080 TELESYNC | codec=H264 | group=d3lta
+Tin.Man.3.2024.1080p.TELESYNC.x264-RiVER => title=Tin Man 3 | year=2024 | quality=P1080 TELESYNC | codec=H264 | group=RiVER
+The.Last.Polish.Winter.2024.1080p.PreDVDRip.x264-W4F => title=The Last Polish Winter | year=2024 | quality=P1080 TELESYNC | codec=H264 | group=W4F
+Complete.Strangers.2024.1080p.HDTC.x264-PiNE => title=Complete Strangers | year=2024 | quality=P1080 TELECINE | codec=H264 | group=PiNE
+Festival.of.Rain.2024.1080p.TELECINE.x264-NORTH => title=Festival of Rain | year=2024 | quality=P1080 TELECINE | codec=H264 | group=NORTH
+The.Danish.Lamp.2024.1080p.DVDSCR.x264-OAK => title=The Danish Lamp | year=2024 | quality=P1080 SCREENER | codec=H264 | group=OAK
+Episode.of.Light.2024.1080p.BDSCR.x264-FOXES => title=Episode of Light | year=2024 | quality=P1080 SCREENER | codec=H264 | group=FOXES
+The.Paper.Kite.2024.1080p.SCREENER.x264-iNKWELL => title=The Paper Kite | year=2024 | quality=P1080 SCREENER | codec=H264 | group=iNKWELL
+Winter.1984.2024.1080p.WORKPRINT.x264-LANTERN => title=Winter 1984 | year=2024 | quality=P1080 WORKPRINT | codec=H264 | group=LANTERN
+Uncut.Stones.2024.1080p.R5.x264-TiDE => title=Uncut Stones | year=2024 | quality=P1080 REGIONAL | codec=H264 | group=TiDE
+
+# Shows: single episodes
+Silver.Coast.S01E01.1080p.BluRay.x264-NORTH => title=Silver Coast | episodes=S1E1 | quality=P1080 BLURAY | codec=H264 | group=NORTH
+The.Lighthouse.Keepers.S02E08.Pilot.720p.WEB-DL.x265-OAK => title=The Lighthouse Keepers | episodes=S2E8 | named=Pilot | quality=P720 WEB_DL | codec=H265 | group=OAK
+24 Doors - S03E15 - Pilot 2160p WEBRip H.264-FOXES => title=24 Doors | episodes=S3E15 | named=Pilot | quality=P2160 WEB_RIP | codec=H264 | group=FOXES
+Marlow.and.Finch.2003.S04E22.1080p.WEB.H.265-iNKWELL => title=Marlow and Finch | year=2003 | episodes=S4E22 | quality=P1080 WEB_DL | codec=H265 | group=iNKWELL
+Red.Web.5x03.720p.HDTV.H264-LANTERN => title=Red Web | episodes=S5E3 | quality=P720 TV | codec=H264 | group=LANTERN
+The German Affair (2006) - 6x10 - The Long Way Home [2160p BluRay x264]-TiDE => title=The German Affair | year=2006 | episodes=S6E10 | named=The Long Way Home | quality=P2160 BLURAY | codec=H264 | group=TiDE
+Room.9.S07E17.1080p.WEB-DL.x265-MARBLE => title=Room 9 | episodes=S7E17 | quality=P1080 WEB_DL | codec=H265 | group=MARBLE
+Northbound.1999.S08E24.The.Long.Way.Home.720p.WEBRip.H.264-QUARTZ => title=Northbound | year=1999 | episodes=S8E24 | named=The Long Way Home | quality=P720 WEB_RIP | codec=H264 | group=QUARTZ
+Quiet Division - S09E05 - The Long Way Home 2160p WEB H.265-d3lta => title=Quiet Division | episodes=S9E5 | named=The Long Way Home | quality=P2160 WEB_DL | codec=H265 | group=d3lta
+Harrow.2009.S10E12.1080p.HDTV.H264-RiVER => title=Harrow | year=2009 | episodes=S10E12 | quality=P1080 TV | codec=H264 | group=RiVER
+The.Part.Timers.11x19.720p.BluRay.x264-W4F => title=The Part Timers | episodes=S11E19 | quality=P720 BLURAY | codec=H264 | group=W4F
+Fox Valley Medical (2012) - 12x26 - A Matter of Salt [2160p WEB-DL x265]-PiNE => title=Fox Valley Medical | year=2012 | episodes=S12E26 | named=A Matter of Salt | quality=P2160 WEB_DL | codec=H265 | group=PiNE
+Season.of.Ash.S13E07.1080p.WEBRip.H.264-NORTH => title=Season of Ash | episodes=S13E7 | quality=P1080 WEB_RIP | codec=H264 | group=NORTH
+Island.86.S14E14.A.Matter.of.Salt.720p.WEB.H.265-OAK => title=Island 86 | episodes=S14E14 | named=A Matter of Salt | quality=P720 WEB_DL | codec=H265 | group=OAK
+Ruby Street - S01E21 - A Matter of Salt 2160p HDTV H264-FOXES => title=Ruby Street | episodes=S1E21 | named=A Matter of Salt | quality=P2160 TV | codec=H264 | group=FOXES
+The.Dub.Club.2015.S02E02.1080p.BluRay.x264-iNKWELL => title=The Dub Club | year=2015 | episodes=S2E2 | quality=P1080 BLURAY | codec=H264 | group=iNKWELL
+Lost.Papers.3x09.720p.WEB-DL.x265-LANTERN => title=Lost Papers | episodes=S3E9 | quality=P720 WEB_DL | codec=H265 | group=LANTERN
+Copper Hill PD (2018) - 4x16 - Ashes [2160p WEBRip H.264]-TiDE => title=Copper Hill PD | year=2018 | episodes=S4E16 | named=Ashes | quality=P2160 WEB_RIP | codec=H264 | group=TiDE
+Nightshift.S05E23.1080p.WEB.H.265-MARBLE => title=Nightshift | episodes=S5E23 | quality=P1080 WEB_DL | codec=H265 | group=MARBLE
+Two.Tables.Down.S06E04.Ashes.720p.HDTV.H264-QUARTZ => title=Two Tables Down | episodes=S6E4 | named=Ashes | quality=P720 TV | codec=H264 | group=QUARTZ
+Silver Coast - S07E11 - The French Baker 2160p BluRay x264-d3lta => title=Silver Coast | episodes=S7E11 | named=The French Baker | quality=P2160 BLURAY | codec=H264 | group=d3lta
+The.Lighthouse.Keepers.2021.S08E18.1080p.WEB-DL.x265-RiVER => title=The Lighthouse Keepers | year=2021 | episodes=S8E18 | quality=P1080 WEB_DL | codec=H265 | group=RiVER
+24.Doors.9x25.720p.WEBRip.H.264-W4F => title=24 Doors | episodes=S9E25 | quality=P720 WEB_RIP | codec=H264 | group=W4F
+Marlow and Finch (2004) - 10x06 - The French Baker [2160p WEB H.265]-PiNE => title=Marlow and Finch | year=2004 | episodes=S10E6 | named=The French Baker | quality=P2160 WEB_DL | codec=H265 | group=PiNE
+Red.Web.S11E13.1080p.HDTV.H264-NORTH => title=Red Web | episodes=S11E13 | quality=P1080 TV | codec=H264 | group=NORTH
+The.German.Affair.S12E20.Twelve.Miles.720p.BluRay.x264-OAK => title=The German Affair | episodes=S12E20 | named=Twelve Miles | quality=P720 BLURAY | codec=H264 | group=OAK
+Room 9 - S13E01 - Twelve Miles 2160p WEB-DL x265-FOXES => title=Room 9 | episodes=S13E1 | named=Twelve Miles | quality=P2160 WEB_DL | codec=H265 | group=FOXES
+Northbound.1999.2002.S14E08.1080p.WEBRip.H.264-iNKWELL => title=Northbound 1999 | year=2002 | episodes=S14E8 | quality=P1080 WEB_RIP | codec=H264 | group=iNKWELL
+Quiet.Division.1x15.720p.WEB.H.265-LANTERN => title=Quiet Division | episodes=S1E15 | quality=P720 WEB_DL | codec=H265 | group=LANTERN
+Harrow (2010) - 2x22 - Twelve Miles [2160p HDTV H264]-TiDE => title=Harrow | year=2010 | episodes=S2E22 | named=Twelve Miles | quality=P2160 TV | codec=H264 | group=TiDE
+The.Part.Timers.S03E03.1080p.BluRay.x264-MARBLE => title=The Part Timers | episodes=S3E3 | quality=P1080 BLURAY | codec=H264 | group=MARBLE
+Fox.Valley.Medical.S04E10.No.Signal.720p.WEB-DL.x265-QUARTZ => title=Fox Valley Medical | episodes=S4E10 | named=No Signal | quality=P720 WEB_DL | codec=H265 | group=QUARTZ
+Season of Ash - S05E17 - No Signal 2160p WEBRip H.264-d3lta => title=Season of Ash | episodes=S5E17 | named=No Signal | quality=P2160 WEB_RIP | codec=H264 | group=d3lta
+Island.86.2008.S06E24.1080p.WEB.H.265-RiVER => title=Island 86 | year=2008 | episodes=S6E24 | quality=P1080 WEB_DL | codec=H265 | group=RiVER
+Ruby.Street.7x05.720p.HDTV.H264-W4F => title=Ruby Street | episodes=S7E5 | quality=P720 TV | codec=H264 | group=W4F
+The Dub Club (2016) - 8x12 - Mr. Finch Regrets [2160p BluRay x264]-PiNE => title=The Dub Club | year=2016 | episodes=S8E12 | named=Mr. Finch Regrets | quality=P2160 BLURAY | codec=H264 | group=PiNE
+Lost.Papers.S09E19.1080p.WEB-DL.x265-NORTH => title=Lost Papers | episodes=S9E19 | quality=P1080 WEB_DL | codec=H265 | group=NORTH
+Copper.Hill.PD.S10E26.Mr.Finch.Regrets.720p.WEBRip.H.264-OAK => title=Copper Hill PD | episodes=S10E26 | named=Mr Finch Regrets | quality=P720 WEB_RIP | codec=H264 | group=OAK
+Nightshift - S11E07 - Mr. Finch Regrets 2160p WEB H.265-FOXES => title=Nightshift | episodes=S11E7 | named=Mr. Finch Regrets | quality=P2160 WEB_DL | codec=H265 | group=FOXES
+Two.Tables.Down.2014.S12E14.1080p.HDTV.H264-iNKWELL => title=Two Tables Down | year=2014 | episodes=S12E14 | quality=P1080 TV | codec=H264 | group=iNKWELL
+Silver.Coast.13x21.720p.BluRay.x264-LANTERN => title=Silver Coast | episodes=S13E21 | quality=P720 BLURAY | codec=H264 | group=LANTERN
+The Lighthouse Keepers (2002) - 14x02 - Pilot [2160p WEB-DL x265]-TiDE => title=The Lighthouse Keepers | year=2002 | episodes=S14E2 | named=Pilot | quality=P2160 WEB_DL | codec=H265 | group=TiDE
+24.Doors.S01E09.1080p.WEBRip.H.264-MARBLE => title=24 Doors | episodes=S1E9 | quality=P1080 WEB_RIP | codec=H264 | group=MARBLE
+Marlow.and.Finch.S02E16.Pilot.720p.WEB.H.265-QUARTZ => title=Marlow and Finch | episodes=S2E16 | named=Pilot | quality=P720 WEB_DL | codec=H265 | group=QUARTZ
+Red Web - S03E23 - Pilot 2160p HDTV H264-d3lta => title=Red Web | episodes=S3E23 | named=Pilot | quality=P2160 TV | codec=H264 | group=d3lta
+The.German.Affair.2020.S04E04.1080p.BluRay.x264-RiVER => title=The German Affair | year=2020 | episodes=S4E4 | quality=P1080 BLURAY | codec=H264 | group=RiVER
+Room.9.5x11.720p.WEB-DL.x265-W4F => title=Room 9 | episodes=S5E11 | quality=P720 WEB_DL | codec=H265 | group=W4F
+Northbound 1999 (2008) - 6x18 - The Long Way Home [2160p WEBRip H.264]-PiNE => title=Northbound 1999 | year=2008 | episodes=S6E18 | named=The Long Way Home | quality=P2160 WEB_RIP | codec=H264 | group=PiNE
+Quiet.Division.S07E25.1080p.WEB.H.265-NORTH => title=Quiet Division | episodes=S7E25 | quality=P1080 WEB_DL | codec=H265 | group=NORTH
+Harrow.S08E06.The.Long.Way.Home.720p.HDTV.H264-OAK => title=Harrow | episodes=S8E6 | named=The Long Way Home | quality=P720 TV | codec=H264 | group=OAK
+The Part Timers - S09E13 - A Matter of Salt 2160p BluRay x264-FOXES => title=The Part Timers | episodes=S9E13 | named=A Matter of Salt | quality=P2160 BLURAY | codec=H264 | group=FOXES
+Fox.Valley.Medical.2001.S10E20.1080p.WEB-DL.x265-iNKWELL => title=Fox Valley Medical | year=2001 | episodes=S10E20 | quality=P1080 WEB_DL | codec=H265 | group=iNKWELL
+Season.of.Ash.11x01.720p.WEBRip.H.264-LANTERN => title=Season of Ash | episodes=S11E1 | quality=P720 WEB_RIP | codec=H264 | group=LANTERN
+Island 86 (2014) - 12x08 - A Matter of Salt [2160p WEB H.265]-TiDE => title=Island 86 | year=2014 | episodes=S12E8 | named=A Matter of Salt | quality=P2160 WEB_DL | codec=H265 | group=TiDE
+Ruby.Street.S13E15.1080p.HDTV.H264-MARBLE => title=Ruby Street | episodes=S13E15 | quality=P1080 TV | codec=H264 | group=MARBLE
+The.Dub.Club.S14E22.Ashes.720p.BluRay.x264-QUARTZ => title=The Dub Club | episodes=S14E22 | named=Ashes | quality=P720 BLURAY | codec=H264 | group=QUARTZ
+Lost Papers - S01E03 - Ashes 2160p WEB-DL x265-d3lta => title=Lost Papers | episodes=S1E3 | named=Ashes | quality=P2160 WEB_DL | codec=H265 | group=d3lta
+Copper.Hill.PD.2007.S02E10.1080p.WEBRip.H.264-RiVER => title=Copper Hill PD | year=2007 | episodes=S2E10 | quality=P1080 WEB_RIP | codec=H264 | group=RiVER
+Nightshift.3x17.720p.WEB.H.265-W4F => title=Nightshift | episodes=S3E17 | quality=P720 WEB_DL | codec=H265 | group=W4F
+Two Tables Down (2020) - 4x24 - Ashes [2160p HDTV H264]-PiNE => title=Two Tables Down | year=2020 | episodes=S4E24 | named=Ashes | quality=P2160 TV | codec=H264 | group=PiNE
+Silver.Coast.S05E05.1080p.BluRay.x264-NORTH => title=Silver Coast | episodes=S5E5 | quality=P1080 BLURAY | codec=H264 | group=NORTH
+The.Lighthouse.Keepers.S06E12.The.French.Baker.720p.WEB-DL.x265-OAK => title=The Lighthouse Keepers | episodes=S6E12 | named=The French Baker | quality=P720 WEB_DL | codec=H265 | group=OAK
+24 Doors - S07E19 - The French Baker 2160p WEBRip H.264-FOXES => title=24 Doors | episodes=S7E19 | named=The French Baker | quality=P2160 WEB_RIP | codec=H264 | group=FOXES
+Marlow.and.Finch.2013.S08E26.1080p.WEB.H.265-iNKWELL => title=Marlow and Finch | year=2013 | episodes=S8E26 | quality=P1080 WEB_DL | codec=H265 | group=iNKWELL
+Red.Web.9x07.720p.HDTV.H264-LANTERN => title=Red Web | episodes=S9E7 | quality=P720 TV | codec=H264 | group=LANTERN
+The German Affair (2006) - 10x14 - Twelve Miles [2160p BluRay x264]-TiDE => title=The German Affair | year=2006 | episodes=S10E14 | named=Twelve Miles | quality=P2160 BLURAY | codec=H264 | group=TiDE
+Room.9.S11E21.1080p.WEB-DL.x265-MARBLE => title=Room 9 | episodes=S11E21 | quality=P1080 WEB_DL | codec=H265 | group=MARBLE
+Northbound.1999.S12E02.Twelve.Miles.720p.WEBRip.H.264-QUARTZ => title=Northbound | year=1999 | episodes=S12E2 | named=Twelve Miles | quality=P720 WEB_RIP | codec=H264 | group=QUARTZ
+Quiet Division - S13E09 - Twelve Miles 2160p WEB H.265-d3lta => title=Quiet Division | episodes=S13E9 | named=Twelve Miles | quality=P2160 WEB_DL | codec=H265 | group=d3lta
+Harrow.2019.S14E16.1080p.HDTV.H264-RiVER => title=Harrow | year=2019 | episodes=S14E16 | quality=P1080 TV | codec=H264 | group=RiVER
+The.Part.Timers.1x23.720p.BluRay.x264-W4F => title=The Part Timers | episodes=S1E23 | quality=P720 BLURAY | codec=H264 | group=W4F
+Fox Valley Medical (2012) - 2x04 - No Signal [2160p WEB-DL x265]-PiNE => title=Fox Valley Medical | year=2012 | episodes=S2E4 | named=No Signal | quality=P2160 WEB_DL | codec=H265 | group=PiNE
+Season.of.Ash.S03E11.1080p.WEBRip.H.264-NORTH => title=Season of Ash | episodes=S3E11 | quality=P1080 WEB_RIP | codec=H264 | group=NORTH
+Island.86.S04E18.No.Signal.720p.WEB.H.265-OAK => title=Island 86 | episodes=S4E18 | named=No Signal | quality=P720 WEB_DL | codec=H265 | group=OAK
+Ruby Street - S05E25 - No Signal 2160p HDTV H264-FOXES => title=Ruby Street | episodes=S5E25 | named=No Signal | quality=P2160 TV | codec=H264 | group=FOXES
+The.Dub.Club.2000.S06E06.1080p.BluRay.x264-iNKWELL => title=The Dub Club | year=2000 | episodes=S6E6 | quality=P1080 BLURAY | codec=H264 | group=iNKWELL
+Lost.Papers.7x13.720p.WEB-DL.x265-LANTERN => title=Lost Papers | episodes=S7E13 | quality=P720 WEB_DL | codec=H265 | group=LANTERN
+Copper Hill PD (2018) - 8x20 - Mr. Finch Regrets [2160p WEBRip H.264]-TiDE => title=Copper Hill PD | year=2018 | episodes=S8E20 | named=Mr. Finch Regrets | quality=P2160 WEB_RIP | codec=H264 | group=TiDE
+Nightshift.S09E01.1080p.WEB.H.265-MARBLE => title=Nightshift | episodes=S9E1 | quality=P1080 WEB_DL | codec=H265 | group=MARBLE
+Two.Tables.Down.S10E08.Mr.Finch.Regrets.720p.HDTV.H264-QUARTZ => title=Two Tables Down | episodes=S10E8 | named=Mr Finch Regrets | quality=P720 TV | codec=H264 | group=QUARTZ
+Silver Coast - S11E15 - Pilot 2160p BluRay x264-d3lta => title=Silver Coast | episodes=S11E15 | named=Pilot | quality=P2160 BLURAY | codec=H264 | group=d3lta
+The.Lighthouse.Keepers.2006.S12E22.1080p.WEB-DL.x265-RiVER => title=The Lighthouse Keepers | year=2006 | episodes=S12E22 | quality=P1080 WEB_DL | codec=H265 | group=RiVER
+24.Doors.13x03.720p.WEBRip.H.264-W4F => title=24 Doors | episodes=S13E3 | quality=P720 WEB_RIP | codec=H264 | group=W4F
+Marlow and Finch (2004) - 14x10 - Pilot [2160p WEB H.265]-PiNE => title=Marlow and Finch | year=2004 | episodes=S14E10 | named=Pilot | quality=P2160 WEB_DL | codec=H265 | group=PiNE
+Red.Web.S01E17.1080p.HDTV.H264-NORTH => title=Red Web | episodes=S1E17 | quality=P1080 TV | codec=H264 | group=NORTH
+The.German.Affair.S02E24.The.Long.Way.Home.720p.BluRay.x264-OAK => title=The German Affair | episodes=S2E24 | named=The Long Way Home | quality=P720 BLURAY | codec=H264 | group=OAK
+Room 9 - S03E05 - The Long Way Home 2160p WEB-DL x265-FOXES => title=Room 9 | episodes=S3E5 | named=The Long Way Home | quality=P2160 WEB_DL | codec=H265 | group=FOXES
+Northbound.1999.2012.S04E12.1080p.WEBRip.H.264-iNKWELL => title=Northbound 1999 | year=2012 | episodes=S4E12 | quality=P1080 WEB_RIP | codec=H264 | group=iNKWELL
+Quiet.Division.5x19.720p.WEB.H.265-LANTERN => title=Quiet Division | episodes=S5E19 | quality=P720 WEB_DL | codec=H265 | group=LANTERN
+Harrow (2010) - 6x26 - The Long Way Home [2160p HDTV H264]-TiDE => title=Harrow | year=2010 | episodes=S6E26 | named=The Long Way Home | quality=P2160 TV | codec=H264 | group=TiDE
+The.Part.Timers.S07E07.1080p.BluRay.x264-MARBLE => title=The Part Timers | episodes=S7E7 | quality=P1080 BLURAY | codec=H264 | group=MARBLE
+Fox.Valley.Medical.S08E14.A.Matter.of.Salt.720p.WEB-DL.x265-QUARTZ => title=Fox Valley Medical | episodes=S8E14 | named=A Matter of Salt | quality=P720 WEB_DL | codec=H265 | group=QUARTZ
+Season of Ash - S09E21 - A Matter of Salt 2160p WEBRip H.264-d3lta => title=Season of Ash | episodes=S9E21 | named=A Matter of Salt | quality=P2160 WEB_RIP | codec=H264 | group=d3lta
+Island.86.2018.S10E02.1080p.WEB.H.265-RiVER => title=Island 86 | year=2018 | episodes=S10E2 | quality=P1080 WEB_DL | codec=H265 | group=RiVER
+Ruby.Street.11x09.720p.HDTV.H264-W4F => title=Ruby Street | episodes=S11E9 | quality=P720 TV | codec=H264 | group=W4F
+The Dub Club (2016) - 12x16 - Ashes [2160p BluRay x264]-PiNE => title=The Dub Club | year=2016 | episodes=S12E16 | named=Ashes | quality=P2160 BLURAY | codec=H264 | group=PiNE
+Lost.Papers.S13E23.1080p.WEB-DL.x265-NORTH => title=Lost Papers | episodes=S13E23 | quality=P1080 WEB_DL | codec=H265 | group=NORTH
+Copper.Hill.PD.S14E04.Ashes.720p.WEBRip.H.264-OAK => title=Copper Hill PD | episodes=S14E4 | named=Ashes | quality=P720 WEB_RIP | codec=H264 | group=OAK
+Nightshift - S01E11 - Ashes 2160p WEB H.265-FOXES => title=Nightshift | episodes=S1E11 | named=Ashes | quality=P2160 WEB_DL | codec=H265 | group=FOXES
+Two.Tables.Down.2024.S02E18.1080p.HDTV.H264-iNKWELL => title=Two Tables Down | year=2024 | episodes=S2E18 | quality=P1080 TV | codec=H264 | group=iNKWELL
+Silver.Coast.3x25.720p.BluRay.x264-LANTERN => title=Silver Coast | episodes=S3E25 | quality=P720 BLURAY | codec=H264 | group=LANTERN
+The Lighthouse Keepers (2002) - 4x06 - The French Baker [2160p WEB-DL x265]-TiDE => title=The Lighthouse Keepers | year=2002 | episodes=S4E6 | named=The French Baker | quality=P2160 WEB_DL | codec=H265 | group=TiDE
+24.Doors.S05E13.1080p.WEBRip.H.264-MARBLE => title=24 Doors | episodes=S5E13 | quality=P1080 WEB_RIP | codec=H264 | group=MARBLE
+Marlow.and.Finch.S06E20.The.French.Baker.720p.WEB.H.265-QUARTZ => title=Marlow and Finch | episodes=S6E20 | named=The French Baker | quality=P720 WEB_DL | codec=H265 | group=QUARTZ
+Red Web - S07E01 - The French Baker 2160p HDTV H264-d3lta => title=Red Web | episodes=S7E1 | named=The French Baker | quality=P2160 TV | codec=H264 | group=d3lta
+The.German.Affair.2005.S08E08.1080p.BluRay.x264-RiVER => title=The German Affair | year=2005 | episodes=S8E8 | quality=P1080 BLURAY | codec=H264 | group=RiVER
+Room.9.9x15.720p.WEB-DL.x265-W4F => title=Room 9 | episodes=S9E15 | quality=P720 WEB_DL | codec=H265 | group=W4F
+Northbound 1999 (2008) - 10x22 - Twelve Miles [2160p WEBRip H.264]-PiNE => title=Northbound 1999 | year=2008 | episodes=S10E22 | named=Twelve Miles | quality=P2160 WEB_RIP | codec=H264 | group=PiNE
+Quiet.Division.S11E03.1080p.WEB.H.265-NORTH => title=Quiet Division | episodes=S11E3 | quality=P1080 WEB_DL | codec=H265 | group=NORTH
+Harrow.S12E10.Twelve.Miles.720p.HDTV.H264-OAK => title=Harrow | episodes=S12E10 | named=Twelve Miles | quality=P720 TV | codec=H264 | group=OAK
+The Part Timers - S13E17 - No Signal 2160p BluRay x264-FOXES => title=The Part Timers | episodes=S13E17 | named=No Signal | quality=P2160 BLURAY | codec=H264 | group=FOXES
+Fox.Valley.Medical.2011.S14E24.1080p.WEB-DL.x265-iNKWELL => title=Fox Valley Medical | year=2011 | episodes=S14E24 | quality=P1080 WEB_DL | codec=H265 | group=iNKWELL
+Season.of.Ash.1x05.720p.WEBRip.H.264-LANTERN => title=Season of Ash | episodes=S1E5 | quality=P720 WEB_RIP | codec=H264 | group=LANTERN
+Island 86 (2014) - 2x12 - No Signal [2160p WEB H.265]-TiDE => title=Island 86 | year=2014 | episodes=S2E12 | named=No Signal | quality=P2160 WEB_DL | codec=H265 | group=TiDE
+Ruby.Street.S03E19.1080p.HDTV.H264-MARBLE => title=Ruby Street | episodes=S3E19 | quality=P1080 TV | codec=H264 | group=MARBLE
+The.Dub.Club.S04E26.Mr.Finch.Regrets.720p.BluRay.x264-QUARTZ => title=The Dub Club | episodes=S4E26 | named=Mr Finch Regrets | quality=P720 BLURAY | codec=H264 | group=QUARTZ
+Lost Papers - S05E07 - Mr. Finch Regrets 2160p WEB-DL x265-d3lta => title=Lost Papers | episodes=S5E7 | named=Mr. Finch Regrets | quality=P2160 WEB_DL | codec=H265 | group=d3lta
+Copper.Hill.PD.2017.S06E14.1080p.WEBRip.H.264-RiVER => title=Copper Hill PD | year=2017 | episodes=S6E14 | quality=P1080 WEB_RIP | codec=H264 | group=RiVER
+Nightshift.7x21.720p.WEB.H.265-W4F => title=Nightshift | episodes=S7E21 | quality=P720 WEB_DL | codec=H265 | group=W4F
+Two Tables Down (2020) - 8x02 - Mr. Finch Regrets [2160p HDTV H264]-PiNE => title=Two Tables Down | year=2020 | episodes=S8E2 | named=Mr. Finch Regrets | quality=P2160 TV | codec=H264 | group=PiNE
+Silver.Coast.S09E09.1080p.BluRay.x264-NORTH => title=Silver Coast | episodes=S9E9 | quality=P1080 BLURAY | codec=H264 | group=NORTH
+The.Lighthouse.Keepers.S10E16.Pilot.720p.WEB-DL.x265-OAK => title=The Lighthouse Keepers | episodes=S10E16 | named=Pilot | quality=P720 WEB_DL | codec=H265 | group=OAK
+24 Doors - S11E23 - Pilot 2160p WEBRip H.264-FOXES => title=24 Doors | episodes=S11E23 | named=Pilot | quality=P2160 WEB_RIP | codec=H264 | group=FOXES
+Marlow.and.Finch.2023.S12E04.1080p.WEB.H.265-iNKWELL => title=Marlow and Finch | year=2023 | episodes=S12E4 | quality=P1080 WEB_DL | codec=H265 | group=iNKWELL
+Red.Web.13x11.720p.HDTV.H264-LANTERN => title=Red Web | episodes=S13E11 | quality=P720 TV | codec=H264 | group=LANTERN
+The German Affair (2006) - 14x18 - The Long Way Home [2160p BluRay x264]-TiDE => title=The German Affair | year=2006 | episodes=S14E18 | named=The Long Way Home | quality=P2160 BLURAY | codec=H264 | group=TiDE
+Room.9.S01E25.1080p.WEB-DL.x265-MARBLE => title=Room 9 | episodes=S1E25 | quality=P1080 WEB_DL | codec=H265 | group=MARBLE
+Northbound.1999.S02E06.The.Long.Way.Home.720p.WEBRip.H.264-QUARTZ => title=Northbound | year=1999 | episodes=S2E6 | named=The Long Way Home | quality=P720 WEB_RIP | codec=H264 | group=QUARTZ
+Quiet Division - S03E13 - The Long Way Home 2160p WEB H.265-d3lta => title=Quiet Division | episodes=S3E13 | named=The Long Way Home | quality=P2160 WEB_DL | codec=H265 | group=d3lta
+Harrow.2004.S04E20.1080p.HDTV.H264-RiVER => title=Harrow | year=2004 | episodes=S4E20 | quality=P1080 TV | codec=H264 | group=RiVER
+The.Part.Timers.5x01.720p.BluRay.x264-W4F => title=The Part Timers | episodes=S5E1 | quality=P720 BLURAY | codec=H264 | group=W4F
+Fox Valley Medical (2012) - 6x08 - A Matter of Salt [2160p WEB-DL x265]-PiNE => title=Fox Valley Medical | year=2012 | episodes=S6E8 | named=A Matter of Salt | quality=P2160 WEB_DL | codec=H265 | group=PiNE
+Season.of.Ash.S07E15.1080p.WEBRip.H.264-NORTH => title=Season of Ash | episodes=S7E15 | quality=P1080 WEB_RIP | codec=H264 | group=NORTH
+Island.86.S08E22.A.Matter.of.Salt.720p.WEB.H.265-OAK => title=Island 86 | episodes=S8E22 | named=A Matter of Salt | quality=P720 WEB_DL | codec=H265 | group=OAK
+Ruby Street - S09E03 - A Matter of Salt 2160p HDTV H264-FOXES => title=Ruby Street | episodes=S9E3 | named=A Matter of Salt | quality=P2160 TV | codec=H264 | group=FOXES
+The.Dub.Club.2010.S10E10.1080p.BluRay.x264-iNKWELL => title=The Dub Club | year=2010 | episodes=S10E10 | quality=P1080 BLURAY | codec=H264 | group=iNKWELL
+Lost.Papers.11x17.720p.WEB-DL.x265-LANTERN => title=Lost Papers | episodes=S11E17 | quality=P720 WEB_DL | codec=H265 | group=LANTERN
+Copper Hill PD (2018) - 12x24 - Ashes [2160p WEBRip H.264]-TiDE => title=Copper Hill PD | year=2018 | episodes=S12E24 | named=Ashes | quality=P2160 WEB_RIP | codec=H264 | group=TiDE
+Nightshift.S13E05.1080p.WEB.H.265-MARBLE => title=Nightshift | episodes=S13E5 | quality=P1080 WEB_DL | codec=H265 | group=MARBLE
+Two.Tables.Down.S14E12.Ashes.720p.HDTV.H264-QUARTZ => title=Two Tables Down | episodes=S14E12 | named=Ashes | quality=P720 TV | codec=H264 | group=QUARTZ
+Silver Coast - S01E19 - The French Baker 2160p BluRay x264-d3lta => title=Silver Coast | episodes=S1E19 | named=The French Baker | quality=P2160 BLURAY | codec=H264 | group=d3lta
+The.Lighthouse.Keepers.2016.S02E26.1080p.WEB-DL.x265-RiVER => title=The Lighthouse Keepers | year=2016 | episodes=S2E26 | quality=P1080 WEB_DL | codec=H265 | group=RiVER
+24.Doors.3x07.720p.WEBRip.H.264-W4F => title=24 Doors | episodes=S3E7 | quality=P720 WEB_RIP | codec=H264 | group=W4F
+Marlow and Finch (2004) - 4x14 - The French Baker [2160p WEB H.265]-PiNE => title=Marlow and Finch | year=2004 | episodes=S4E14 | named=The French Baker | quality=P2160 WEB_DL | codec=H265 | group=PiNE
+Red.Web.S05E21.1080p.HDTV.H264-NORTH => title=Red Web | episodes=S5E21 | quality=P1080 TV | codec=H264 | group=NORTH
+The.German.Affair.S06E02.Twelve.Miles.720p.BluRay.x264-OAK => title=The German Affair | episodes=S6E2 | named=Twelve Miles | quality=P720 BLURAY | codec=H264 | group=OAK
+Room 9 - S07E09 - Twelve Miles 2160p WEB-DL x265-FOXES => title=Room 9 | episodes=S7E9 | named=Twelve Miles | quality=P2160 WEB_DL | codec=H265 | group=FOXES
+Northbound.1999.2022.S08E16.1080p.WEBRip.H.264-iNKWELL => title=Northbound 1999 | year=2022 | episodes=S8E16 | quality=P1080 WEB_RIP | codec=H264 | group=iNKWELL
+Quiet.Division.9x23.720p.WEB.H.265-LANTERN => title=Quiet Division | episodes=S9E23 | quality=P720 WEB_DL | codec=H265 | group=LANTERN
+Harrow (2010) - 10x04 - Twelve Miles [2160p HDTV H264]-TiDE => title=Harrow | year=2010 | episodes=S10E4 | named=Twelve Miles | quality=P2160 TV | codec=H264 | group=TiDE
+
+# Shows: several episodes in one file
+The.Lighthouse.Keepers.S01E01E02.720p.WEB-DL.H.264-NORTH => title=The Lighthouse Keepers | episodes=S1E1+2 | quality=P720 WEB_DL | codec=H264 | group=NORTH
+Red.Web.S02E02-E04.720p.WEB-DL.H.264-OAK => title=Red Web | episodes=S2E2-4 | quality=P720 WEB_DL | codec=H264 | group=OAK
+Northbound.1999.S03E03-06.720p.WEB-DL.H.264-FOXES => title=Northbound | year=1999 | episodes=S3E3-6 | quality=P720 WEB_DL | codec=H264 | group=FOXES
+The.Part.Timers.S04E04E05E06E07E08.720p.WEB-DL.H.264-iNKWELL => title=The Part Timers | episodes=S4E4-8 | quality=P720 WEB_DL | codec=H264 | group=iNKWELL
+Island.86.S05E05-06.720p.WEB-DL.H.264-LANTERN => title=Island 86 | episodes=S5E5+6 | quality=P720 WEB_DL | codec=H264 | group=LANTERN
+Lost.Papers.6x06-6x07.720p.WEB-DL.H.264-TiDE => title=Lost Papers | episodes=S6E6+7 | quality=P720 WEB_DL | codec=H264 | group=TiDE
+Two.Tables.Down.S07E07E08.720p.WEB-DL.H.264-MARBLE => title=Two Tables Down | episodes=S7E7+8 | quality=P720 WEB_DL | codec=H264 | group=MARBLE
+24.Doors.S08E08-E12.720p.WEB-DL.H.264-QUARTZ => title=24 Doors | episodes=S8E8-12 | quality=P720 WEB_DL | codec=H264 | group=QUARTZ
+The.German.Affair.S09E09-10.720p.WEB-DL.H.264-d3lta => title=The German Affair | episodes=S9E9+10 | quality=P720 WEB_DL | codec=H264 | group=d3lta
+Quiet.Division.S01E10E11E12.720p.WEB-DL.H.264-RiVER => title=Quiet Division | episodes=S1E10-12 | quality=P720 WEB_DL | codec=H264 | group=RiVER
+Fox.Valley.Medical.S02E11-12-13-14.720p.WEB-DL.H.264-W4F => title=Fox Valley Medical | episodes=S2E11-14 | quality=P720 WEB_DL | codec=H264 | group=W4F
+Ruby.Street.3x12-3x13.720p.WEB-DL.H.264-PiNE => title=Ruby Street | episodes=S3E12+13 | quality=P720 WEB_DL | codec=H264 | group=PiNE
+Copper.Hill.PD.S04E13E14.720p.WEB-DL.H.264-NORTH => title=Copper Hill PD | episodes=S4E13+14 | quality=P720 WEB_DL | codec=H264 | group=NORTH
+Silver.Coast.S05E14-E16.720p.WEB-DL.H.264-OAK => title=Silver Coast | episodes=S5E14-16 | quality=P720 WEB_DL | codec=H264 | group=OAK
+Marlow.and.Finch.S06E15-18.720p.WEB-DL.H.264-FOXES => title=Marlow and Finch | episodes=S6E15-18 | quality=P720 WEB_DL | codec=H264 | group=FOXES
+Room.9.S07E16E17E18E19E20.720p.WEB-DL.H.264-iNKWELL => title=Room 9 | episodes=S7E16-20 | quality=P720 WEB_DL | codec=H264 | group=iNKWELL
+Harrow.S08E17-18.720p.WEB-DL.H.264-LANTERN => title=Harrow | episodes=S8E17+18 | quality=P720 WEB_DL | codec=H264 | group=LANTERN
+Season.of.Ash.9x18-9x19.720p.WEB-DL.H.264-TiDE => title=Season of Ash | episodes=S9E18+19 | quality=P720 WEB_DL | codec=H264 | group=TiDE
+The.Dub.Club.S01E19E20.720p.WEB-DL.H.264-MARBLE => title=The Dub Club | episodes=S1E19+20 | quality=P720 WEB_DL | codec=H264 | group=MARBLE
+Nightshift.S02E01-E05.720p.WEB-DL.H.264-QUARTZ => title=Nightshift | episodes=S2E1-5 | quality=P720 WEB_DL | codec=H264 | group=QUARTZ
+The.Lighthouse.Keepers.S03E02-03.720p.WEB-DL.H.264-d3lta => title=The Lighthouse Keepers | episodes=S3E2+3 | quality=P720 WEB_DL | codec=H264 | group=d3lta
+Red.Web.S04E03E04E05.720p.WEB-DL.H.264-RiVER => title=Red Web | episodes=S4E3-5 | quality=P720 WEB_DL | codec=H264 | group=RiVER
+Northbound.1999.S05E04-05-06-07.720p.WEB-DL.H.264-W4F => title=Northbound | year=1999 | episodes=S5E4-7 | quality=P720 WEB_DL | codec=H264 | group=W4F
+The.Part.Timers.6x05-6x06.720p.WEB-DL.H.264-PiNE => title=The Part Timers | episodes=S6E5+6 | quality=P720 WEB_DL | codec=H264 | group=PiNE
+Island.86.S07E06E07.720p.WEB-DL.H.264-NORTH => title=Island 86 | episodes=S7E6+7 | quality=P720 WEB_DL | codec=H264 | group=NORTH
+Lost.Papers.S08E07-E09.720p.WEB-DL.H.264-OAK => title=Lost Papers | episodes=S8E7-9 | quality=P720 WEB_DL | codec=H264 | group=OAK
+Two.Tables.Down.S09E08-11.720p.WEB-DL.H.264-FOXES => title=Two Tables Down | episodes=S9E8-11 | quality=P720 WEB_DL | codec=H264 | group=FOXES
+24.Doors.S01E09E10E11E12E13.720p.WEB-DL.H.264-iNKWELL => title=24 Doors | episodes=S1E9-13 | quality=P720 WEB_DL | codec=H264 | group=iNKWELL
+The.German.Affair.S02E10-11.720p.WEB-DL.H.264-LANTERN => title=The German Affair | episodes=S2E10+11 | quality=P720 WEB_DL | codec=H264 | group=LANTERN
+Quiet.Division.3x11-3x12.720p.WEB-DL.H.264-TiDE => title=Quiet Division | episodes=S3E11+12 | quality=P720 WEB_DL | codec=H264 | group=TiDE
+Fox.Valley.Medical.S04E12E13.720p.WEB-DL.H.264-MARBLE => title=Fox Valley Medical | episodes=S4E12+13 | quality=P720 WEB_DL | codec=H264 | group=MARBLE
+Ruby.Street.S05E13-E17.720p.WEB-DL.H.264-QUARTZ => title=Ruby Street | episodes=S5E13-17 | quality=P720 WEB_DL | codec=H264 | group=QUARTZ
+Copper.Hill.PD.S06E14-15.720p.WEB-DL.H.264-d3lta => title=Copper Hill PD | episodes=S6E14+15 | quality=P720 WEB_DL | codec=H264 | group=d3lta
+Silver.Coast.S07E15E16E17.720p.WEB-DL.H.264-RiVER => title=Silver Coast | episodes=S7E15-17 | quality=P720 WEB_DL | codec=H264 | group=RiVER
+Marlow.and.Finch.S08E16-17-18-19.720p.WEB-DL.H.264-W4F => title=Marlow and Finch | episodes=S8E16-19 | quality=P720 WEB_DL | codec=H264 | group=W4F
+Room.9.9x17-9x18.720p.WEB-DL.H.264-PiNE => title=Room 9 | episodes=S9E17+18 | quality=P720 WEB_DL | codec=H264 | group=PiNE
+Harrow.S01E18E19.720p.WEB-DL.H.264-NORTH => title=Harrow | episodes=S1E18+19 | quality=P720 WEB_DL | codec=H264 | group=NORTH
+Season.of.Ash.S02E19-E21.720p.WEB-DL.H.264-OAK => title=Season of Ash | episodes=S2E19-21 | quality=P720 WEB_DL | codec=H264 | group=OAK
+The.Dub.Club.S03E01-04.720p.WEB-DL.H.264-FOXES => title=The Dub Club | episodes=S3E1-4 | quality=P720 WEB_DL | codec=H264 | group=FOXES
+Nightshift.S04E02E03E04E05E06.720p.WEB-DL.H.264-iNKWELL => title=Nightshift | episodes=S4E2-6 | quality=P720 WEB_DL | codec=H264 | group=iNKWELL
+The.Lighthouse.Keepers.S05E03-04.720p.WEB-DL.H.264-LANTERN => title=The Lighthouse Keepers | episodes=S5E3+4 | quality=P720 WEB_DL | codec=H264 | group=LANTERN
+Red.Web.6x04-6x05.720p.WEB-DL.H.264-TiDE => title=Red Web | episodes=S6E4+5 | quality=P720 WEB_DL | codec=H264 | group=TiDE
+Northbound.1999.S07E05E06.720p.WEB-DL.H.264-MARBLE => title=Northbound | year=1999 | episodes=S7E5+6 | quality=P720 WEB_DL | codec=H264 | group=MARBLE
+The.Part.Timers.S08E06-E10.720p.WEB-DL.H.264-QUARTZ => title=The Part Timers | episodes=S8E6-10 | quality=P720 WEB_DL | codec=H264 | group=QUARTZ
+Island.86.S09E07-08.720p.WEB-DL.H.264-d3lta => title=Island 86 | episodes=S9E7+8 | quality=P720 WEB_DL | codec=H264 | group=d3lta
+Lost.Papers.S01E08E09E10.720p.WEB-DL.H.264-RiVER => title=Lost Papers | episodes=S1E8-10 | quality=P720 WEB_DL | codec=H264 | group=RiVER
+Two.Tables.Down.S02E09-10-11-12.720p.WEB-DL.H.264-W4F => title=Two Tables Down | episodes=S2E9-12 | quality=P720 WEB_DL | codec=H264 | group=W4F
+24.Doors.3x10-3x11.720p.WEB-DL.H.264-PiNE => title=24 Doors | episodes=S3E10+11 | quality=P720 WEB_DL | codec=H264 | group=PiNE
+The.German.Affair.S04E11E12.720p.WEB-DL.H.264-NORTH => title=The German Affair | episodes=S4E11+12 | quality=P720 WEB_DL | codec=H264 | group=NORTH
+Quiet.Division.S05E12-E14.720p.WEB-DL.H.264-OAK => title=Quiet Division | episodes=S5E12-14 | quality=P720 WEB_DL | codec=H264 | group=OAK
+Fox.Valley.Medical.S06E13-16.720p.WEB-DL.H.264-FOXES => title=Fox Valley Medical | episodes=S6E13-16 | quality=P720 WEB_DL | codec=H264 | group=FOXES
+Ruby.Street.S07E14E15E16E17E18.720p.WEB-DL.H.264-iNKWELL => title=Ruby Street | episodes=S7E14-18 | quality=P720 WEB_DL | codec=H264 | group=iNKWELL
+Copper.Hill.PD.S08E15-16.720p.WEB-DL.H.264-LANTERN => title=Copper Hill PD | episodes=S8E15+16 | quality=P720 WEB_DL | codec=H264 | group=LANTERN
+Silver.Coast.9x16-9x17.720p.WEB-DL.H.264-TiDE => title=Silver Coast | episodes=S9E16+17 | quality=P720 WEB_DL | codec=H264 | group=TiDE
+Marlow.and.Finch.S01E17E18.720p.WEB-DL.H.264-MARBLE => title=Marlow and Finch | episodes=S1E17+18 | quality=P720 WEB_DL | codec=H264 | group=MARBLE
+Room.9.S02E18-E22.720p.WEB-DL.H.264-QUARTZ => title=Room 9 | episodes=S2E18-22 | quality=P720 WEB_DL | codec=H264 | group=QUARTZ
+Harrow.S03E19-20.720p.WEB-DL.H.264-d3lta => title=Harrow | episodes=S3E19+20 | quality=P720 WEB_DL | codec=H264 | group=d3lta
+Season.of.Ash.S04E01E02E03.720p.WEB-DL.H.264-RiVER => title=Season of Ash | episodes=S4E1-3 | quality=P720 WEB_DL | codec=H264 | group=RiVER
+The.Dub.Club.S05E02-03-04-05.720p.WEB-DL.H.264-W4F => title=The Dub Club | episodes=S5E2-5 | quality=P720 WEB_DL | codec=H264 | group=W4F
+Nightshift.6x03-6x04.720p.WEB-DL.H.264-PiNE => title=Nightshift | episodes=S6E3+4 | quality=P720 WEB_DL | codec=H264 | group=PiNE
+
+# Shows: seasons and complete shows
+24.Doors.S01.1080p.BluRay.x265-NORTH => title=24 Doors | episodes=S1 | quality=P1080 BLURAY | codec=H265 | group=NORTH
+The.German.Affair.S02-S04.720p.BluRay.x265-OAK => title=The German Affair | episodes=S2-4 | quality=P720 BLURAY | codec=H265 | group=OAK
+Quiet.Division.Season.3.2160p.BluRay.x265-FOXES => title=Quiet Division | episodes=S3 | quality=P2160 BLURAY | codec=H265 | group=FOXES
+Fox.Valley.Medical.S04.Part.2.1080p.BluRay.x265-iNKWELL => title=Fox Valley Medical | episodes=S4 part 2 | quality=P1080 BLURAY | codec=H265 | group=iNKWELL
+Ruby Street Season 5 Complete 720p BluRay x265-LANTERN => title=Ruby Street | episodes=S5 | quality=P720 BLURAY | codec=H265 | group=LANTERN
+Copper.Hill.PD.S06.Extras.2160p.BluRay.x265-TiDE => title=Copper Hill PD | episodes=S6 extras | quality=P2160 BLURAY | codec=H265 | group=TiDE
+Silver.Coast.S07.German.DL.1080p.BluRay.x265-MARBLE => title=Silver Coast | episodes=S7 | quality=P1080 BLURAY | codec=H265 | languages=deu original several | group=MARBLE
+Marlow.and.Finch.Complete.Series.720p.BluRay.x265-QUARTZ => title=Marlow and Finch | episodes=series | quality=P720 BLURAY | codec=H265 | group=QUARTZ
+Room 9 (2008) S09 (2160p BluRay x265 d3lta) => title=Room 9 | year=2008 | episodes=S9 | quality=P2160 BLURAY | codec=H265 | group=d3lta
+Harrow.S10.1080p.BluRay.x265-RiVER => title=Harrow | episodes=S10 | quality=P1080 BLURAY | codec=H265 | group=RiVER
+Season.of.Ash.S11-S13.720p.BluRay.x265-W4F => title=Season of Ash | episodes=S11-13 | quality=P720 BLURAY | codec=H265 | group=W4F
+The.Dub.Club.Season.12.2160p.BluRay.x265-PiNE => title=The Dub Club | episodes=S12 | quality=P2160 BLURAY | codec=H265 | group=PiNE
+Nightshift.S01.Part.2.1080p.BluRay.x265-NORTH => title=Nightshift | episodes=S1 part 2 | quality=P1080 BLURAY | codec=H265 | group=NORTH
+The Lighthouse Keepers Season 2 Complete 720p BluRay x265-OAK => title=The Lighthouse Keepers | episodes=S2 | quality=P720 BLURAY | codec=H265 | group=OAK
+Red.Web.S03.Extras.2160p.BluRay.x265-FOXES => title=Red Web | episodes=S3 extras | quality=P2160 BLURAY | codec=H265 | group=FOXES
+Northbound.1999.S04.German.DL.1080p.BluRay.x265-iNKWELL => title=Northbound | year=1999 | episodes=S4 | quality=P1080 BLURAY | codec=H265 | languages=deu original several | group=iNKWELL
+The.Part.Timers.Complete.Series.720p.BluRay.x265-LANTERN => title=The Part Timers | episodes=series | quality=P720 BLURAY | codec=H265 | group=LANTERN
+Island 86 (2017) S06 (2160p BluRay x265 TiDE) => title=Island 86 | year=2017 | episodes=S6 | quality=P2160 BLURAY | codec=H265 | group=TiDE
+Lost.Papers.S07.1080p.BluRay.x265-MARBLE => title=Lost Papers | episodes=S7 | quality=P1080 BLURAY | codec=H265 | group=MARBLE
+Two.Tables.Down.S08-S10.720p.BluRay.x265-QUARTZ => title=Two Tables Down | episodes=S8-10 | quality=P720 BLURAY | codec=H265 | group=QUARTZ
+24.Doors.Season.9.2160p.BluRay.x265-d3lta => title=24 Doors | episodes=S9 | quality=P2160 BLURAY | codec=H265 | group=d3lta
+The.German.Affair.S10.Part.2.1080p.BluRay.x265-RiVER => title=The German Affair | episodes=S10 part 2 | quality=P1080 BLURAY | codec=H265 | group=RiVER
+Quiet Division Season 11 Complete 720p BluRay x265-W4F => title=Quiet Division | episodes=S11 | quality=P720 BLURAY | codec=H265 | group=W4F
+Fox.Valley.Medical.S12.Extras.2160p.BluRay.x265-PiNE => title=Fox Valley Medical | episodes=S12 extras | quality=P2160 BLURAY | codec=H265 | group=PiNE
+Ruby.Street.S01.German.DL.1080p.BluRay.x265-NORTH => title=Ruby Street | episodes=S1 | quality=P1080 BLURAY | codec=H265 | languages=deu original several | group=NORTH
+Copper.Hill.PD.Complete.Series.720p.BluRay.x265-OAK => title=Copper Hill PD | episodes=series | quality=P720 BLURAY | codec=H265 | group=OAK
+Silver Coast (2006) S03 (2160p BluRay x265 FOXES) => title=Silver Coast | year=2006 | episodes=S3 | quality=P2160 BLURAY | codec=H265 | group=FOXES
+Marlow.and.Finch.S04.1080p.BluRay.x265-iNKWELL => title=Marlow and Finch | episodes=S4 | quality=P1080 BLURAY | codec=H265 | group=iNKWELL
+Room.9.S05-S07.720p.BluRay.x265-LANTERN => title=Room 9 | episodes=S5-7 | quality=P720 BLURAY | codec=H265 | group=LANTERN
+Harrow.Season.6.2160p.BluRay.x265-TiDE => title=Harrow | episodes=S6 | quality=P2160 BLURAY | codec=H265 | group=TiDE
+Season.of.Ash.S07.Part.2.1080p.BluRay.x265-MARBLE => title=Season of Ash | episodes=S7 part 2 | quality=P1080 BLURAY | codec=H265 | group=MARBLE
+The Dub Club Season 8 Complete 720p BluRay x265-QUARTZ => title=The Dub Club | episodes=S8 | quality=P720 BLURAY | codec=H265 | group=QUARTZ
+Nightshift.S09.Extras.2160p.BluRay.x265-d3lta => title=Nightshift | episodes=S9 extras | quality=P2160 BLURAY | codec=H265 | group=d3lta
+The.Lighthouse.Keepers.S10.German.DL.1080p.BluRay.x265-RiVER => title=The Lighthouse Keepers | episodes=S10 | quality=P1080 BLURAY | codec=H265 | languages=deu original several | group=RiVER
+Red.Web.Complete.Series.720p.BluRay.x265-W4F => title=Red Web | episodes=series | quality=P720 BLURAY | codec=H265 | group=W4F
+Northbound 1999 (2015) S12 (2160p BluRay x265 PiNE) => title=Northbound 1999 | year=2015 | episodes=S12 | quality=P2160 BLURAY | codec=H265 | group=PiNE
+The.Part.Timers.S01.1080p.BluRay.x265-NORTH => title=The Part Timers | episodes=S1 | quality=P1080 BLURAY | codec=H265 | group=NORTH
+Island.86.S02-S04.720p.BluRay.x265-OAK => title=Island 86 | episodes=S2-4 | quality=P720 BLURAY | codec=H265 | group=OAK
+Lost.Papers.Season.3.2160p.BluRay.x265-FOXES => title=Lost Papers | episodes=S3 | quality=P2160 BLURAY | codec=H265 | group=FOXES
+Two.Tables.Down.S04.Part.2.1080p.BluRay.x265-iNKWELL => title=Two Tables Down | episodes=S4 part 2 | quality=P1080 BLURAY | codec=H265 | group=iNKWELL
+24 Doors Season 5 Complete 720p BluRay x265-LANTERN => title=24 Doors | episodes=S5 | quality=P720 BLURAY | codec=H265 | group=LANTERN
+The.German.Affair.S06.Extras.2160p.BluRay.x265-TiDE => title=The German Affair | episodes=S6 extras | quality=P2160 BLURAY | codec=H265 | group=TiDE
+Quiet.Division.S07.German.DL.1080p.BluRay.x265-MARBLE => title=Quiet Division | episodes=S7 | quality=P1080 BLURAY | codec=H265 | languages=deu original several | group=MARBLE
+Fox.Valley.Medical.Complete.Series.720p.BluRay.x265-QUARTZ => title=Fox Valley Medical | episodes=series | quality=P720 BLURAY | codec=H265 | group=QUARTZ
+Ruby Street (2004) S09 (2160p BluRay x265 d3lta) => title=Ruby Street | year=2004 | episodes=S9 | quality=P2160 BLURAY | codec=H265 | group=d3lta
+Copper.Hill.PD.S10.1080p.BluRay.x265-RiVER => title=Copper Hill PD | episodes=S10 | quality=P1080 BLURAY | codec=H265 | group=RiVER
+Silver.Coast.S11-S13.720p.BluRay.x265-W4F => title=Silver Coast | episodes=S11-13 | quality=P720 BLURAY | codec=H265 | group=W4F
+Marlow.and.Finch.Season.12.2160p.BluRay.x265-PiNE => title=Marlow and Finch | episodes=S12 | quality=P2160 BLURAY | codec=H265 | group=PiNE
+Room.9.S01.Part.2.1080p.BluRay.x265-NORTH => title=Room 9 | episodes=S1 part 2 | quality=P1080 BLURAY | codec=H265 | group=NORTH
+Harrow Season 2 Complete 720p BluRay x265-OAK => title=Harrow | episodes=S2 | quality=P720 BLURAY | codec=H265 | group=OAK
+Season.of.Ash.S03.Extras.2160p.BluRay.x265-FOXES => title=Season of Ash | episodes=S3 extras | quality=P2160 BLURAY | codec=H265 | group=FOXES
+The.Dub.Club.S04.German.DL.1080p.BluRay.x265-iNKWELL => title=The Dub Club | episodes=S4 | quality=P1080 BLURAY | codec=H265 | languages=deu original several | group=iNKWELL
+Nightshift.Complete.Series.720p.BluRay.x265-LANTERN => title=Nightshift | episodes=series | quality=P720 BLURAY | codec=H265 | group=LANTERN
+The Lighthouse Keepers (2013) S06 (2160p BluRay x265 TiDE) => title=The Lighthouse Keepers | year=2013 | episodes=S6 | quality=P2160 BLURAY | codec=H265 | group=TiDE
+Red.Web.S07.1080p.BluRay.x265-MARBLE => title=Red Web | episodes=S7 | quality=P1080 BLURAY | codec=H265 | group=MARBLE
+Northbound.1999.S08-S10.720p.BluRay.x265-QUARTZ => title=Northbound | year=1999 | episodes=S8-10 | quality=P720 BLURAY | codec=H265 | group=QUARTZ
+The.Part.Timers.Season.9.2160p.BluRay.x265-d3lta => title=The Part Timers | episodes=S9 | quality=P2160 BLURAY | codec=H265 | group=d3lta
+Island.86.S10.Part.2.1080p.BluRay.x265-RiVER => title=Island 86 | episodes=S10 part 2 | quality=P1080 BLURAY | codec=H265 | group=RiVER
+Lost Papers Season 11 Complete 720p BluRay x265-W4F => title=Lost Papers | episodes=S11 | quality=P720 BLURAY | codec=H265 | group=W4F
+Two.Tables.Down.S12.Extras.2160p.BluRay.x265-PiNE => title=Two Tables Down | episodes=S12 extras | quality=P2160 BLURAY | codec=H265 | group=PiNE
+24.Doors.S01.German.DL.1080p.BluRay.x265-NORTH => title=24 Doors | episodes=S1 | quality=P1080 BLURAY | codec=H265 | languages=deu original several | group=NORTH
+The.German.Affair.Complete.Series.720p.BluRay.x265-OAK => title=The German Affair | episodes=series | quality=P720 BLURAY | codec=H265 | group=OAK
+Quiet Division (2002) S03 (2160p BluRay x265 FOXES) => title=Quiet Division | year=2002 | episodes=S3 | quality=P2160 BLURAY | codec=H265 | group=FOXES
+Fox.Valley.Medical.S04.1080p.BluRay.x265-iNKWELL => title=Fox Valley Medical | episodes=S4 | quality=P1080 BLURAY | codec=H265 | group=iNKWELL
+Ruby.Street.S05-S07.720p.BluRay.x265-LANTERN => title=Ruby Street | episodes=S5-7 | quality=P720 BLURAY | codec=H265 | group=LANTERN
+Copper.Hill.PD.Season.6.2160p.BluRay.x265-TiDE => title=Copper Hill PD | episodes=S6 | quality=P2160 BLURAY | codec=H265 | group=TiDE
+Silver.Coast.S07.Part.2.1080p.BluRay.x265-MARBLE => title=Silver Coast | episodes=S7 part 2 | quality=P1080 BLURAY | codec=H265 | group=MARBLE
+Marlow and Finch Season 8 Complete 720p BluRay x265-QUARTZ => title=Marlow and Finch | episodes=S8 | quality=P720 BLURAY | codec=H265 | group=QUARTZ
+Room.9.S09.Extras.2160p.BluRay.x265-d3lta => title=Room 9 | episodes=S9 extras | quality=P2160 BLURAY | codec=H265 | group=d3lta
+Harrow.S10.German.DL.1080p.BluRay.x265-RiVER => title=Harrow | episodes=S10 | quality=P1080 BLURAY | codec=H265 | languages=deu original several | group=RiVER
+Season.of.Ash.Complete.Series.720p.BluRay.x265-W4F => title=Season of Ash | episodes=series | quality=P720 BLURAY | codec=H265 | group=W4F
+The Dub Club (2011) S12 (2160p BluRay x265 PiNE) => title=The Dub Club | year=2011 | episodes=S12 | quality=P2160 BLURAY | codec=H265 | group=PiNE
+Nightshift.S01.1080p.BluRay.x265-NORTH => title=Nightshift | episodes=S1 | quality=P1080 BLURAY | codec=H265 | group=NORTH
+The.Lighthouse.Keepers.S02-S04.720p.BluRay.x265-OAK => title=The Lighthouse Keepers | episodes=S2-4 | quality=P720 BLURAY | codec=H265 | group=OAK
+Red.Web.Season.3.2160p.BluRay.x265-FOXES => title=Red Web | episodes=S3 | quality=P2160 BLURAY | codec=H265 | group=FOXES
+Northbound.1999.S04.Part.2.1080p.BluRay.x265-iNKWELL => title=Northbound | year=1999 | episodes=S4 part 2 | quality=P1080 BLURAY | codec=H265 | group=iNKWELL
+The Part Timers Season 5 Complete 720p BluRay x265-LANTERN => title=The Part Timers | episodes=S5 | quality=P720 BLURAY | codec=H265 | group=LANTERN
+Island.86.S06.Extras.2160p.BluRay.x265-TiDE => title=Island 86 | episodes=S6 extras | quality=P2160 BLURAY | codec=H265 | group=TiDE
+Lost.Papers.S07.German.DL.1080p.BluRay.x265-MARBLE => title=Lost Papers | episodes=S7 | quality=P1080 BLURAY | codec=H265 | languages=deu original several | group=MARBLE
+Two.Tables.Down.Complete.Series.720p.BluRay.x265-QUARTZ => title=Two Tables Down | episodes=series | quality=P720 BLURAY | codec=H265 | group=QUARTZ
+24 Doors (2000) S09 (2160p BluRay x265 d3lta) => title=24 Doors | year=2000 | episodes=S9 | quality=P2160 BLURAY | codec=H265 | group=d3lta
+The.German.Affair.S10.1080p.BluRay.x265-RiVER => title=The German Affair | episodes=S10 | quality=P1080 BLURAY | codec=H265 | group=RiVER
+Quiet.Division.S11-S13.720p.BluRay.x265-W4F => title=Quiet Division | episodes=S11-13 | quality=P720 BLURAY | codec=H265 | group=W4F
+Fox.Valley.Medical.Season.12.2160p.BluRay.x265-PiNE => title=Fox Valley Medical | episodes=S12 | quality=P2160 BLURAY | codec=H265 | group=PiNE
+Ruby.Street.S01.Part.2.1080p.BluRay.x265-NORTH => title=Ruby Street | episodes=S1 part 2 | quality=P1080 BLURAY | codec=H265 | group=NORTH
+Copper Hill PD Season 2 Complete 720p BluRay x265-OAK => title=Copper Hill PD | episodes=S2 | quality=P720 BLURAY | codec=H265 | group=OAK
+Silver.Coast.S03.Extras.2160p.BluRay.x265-FOXES => title=Silver Coast | episodes=S3 extras | quality=P2160 BLURAY | codec=H265 | group=FOXES
+Marlow.and.Finch.S04.German.DL.1080p.BluRay.x265-iNKWELL => title=Marlow and Finch | episodes=S4 | quality=P1080 BLURAY | codec=H265 | languages=deu original several | group=iNKWELL
+Room.9.Complete.Series.720p.BluRay.x265-LANTERN => title=Room 9 | episodes=series | quality=P720 BLURAY | codec=H265 | group=LANTERN
+Harrow (2009) S06 (2160p BluRay x265 TiDE) => title=Harrow | year=2009 | episodes=S6 | quality=P2160 BLURAY | codec=H265 | group=TiDE
+
+# Shows: by date
+The.Late.Hour.2015-01-03.720p.WEB.H264-NORTH => title=The Late Hour | episodes=date 2015-01-03 | quality=P720 WEB_DL | codec=H264 | group=NORTH
+Marlow.Tonight.2015.04.10.Jane.Roe.720p.WEB.H264-OAK => title=Marlow Tonight | episodes=date 2015-04-10 | named=Jane Roe | quality=P720 WEB_DL | codec=H264 | group=OAK
+Daily.Harbor.2015.07.16.720p.WEB.H264-FOXES => title=Daily Harbor | episodes=date 2015-07-16 | quality=P720 WEB_DL | codec=H264 | group=FOXES
+Ruby.and.Friends.2015-10-21.Jane.Roe.720p.WEB.H264-iNKWELL => title=Ruby and Friends | episodes=date 2015-10-21 | named=Jane Roe | quality=P720 WEB_DL | codec=H264 | group=iNKWELL
+The.Late.Hour.2016.01.26.720p.WEB.H264-LANTERN => title=The Late Hour | episodes=date 2016-01-26 | quality=P720 WEB_DL | codec=H264 | group=LANTERN
+Marlow.Tonight.2016.05.02.Jane.Roe.720p.WEB.H264-TiDE => title=Marlow Tonight | episodes=date 2016-05-02 | named=Jane Roe | quality=P720 WEB_DL | codec=H264 | group=TiDE
+Daily.Harbor.2016-08-07.720p.WEB.H264-MARBLE => title=Daily Harbor | episodes=date 2016-08-07 | quality=P720 WEB_DL | codec=H264 | group=MARBLE
+Ruby.and.Friends.2016.11.12.Jane.Roe.720p.WEB.H264-QUARTZ => title=Ruby and Friends | episodes=date 2016-11-12 | named=Jane Roe | quality=P720 WEB_DL | codec=H264 | group=QUARTZ
+The.Late.Hour.2017.02.17.720p.WEB.H264-d3lta => title=The Late Hour | episodes=date 2017-02-17 | quality=P720 WEB_DL | codec=H264 | group=d3lta
+Marlow.Tonight.2017-05-25.Jane.Roe.720p.WEB.H264-RiVER => title=Marlow Tonight | episodes=date 2017-05-25 | named=Jane Roe | quality=P720 WEB_DL | codec=H264 | group=RiVER
+Daily.Harbor.2017.08.30.720p.WEB.H264-W4F => title=Daily Harbor | episodes=date 2017-08-30 | quality=P720 WEB_DL | codec=H264 | group=W4F
+Ruby.and.Friends.2017.12.05.Jane.Roe.720p.WEB.H264-PiNE => title=Ruby and Friends | episodes=date 2017-12-05 | named=Jane Roe | quality=P720 WEB_DL | codec=H264 | group=PiNE
+The.Late.Hour.2018-03-12.720p.WEB.H264-NORTH => title=The Late Hour | episodes=date 2018-03-12 | quality=P720 WEB_DL | codec=H264 | group=NORTH
+Marlow.Tonight.2018.06.17.Jane.Roe.720p.WEB.H264-OAK => title=Marlow Tonight | episodes=date 2018-06-17 | named=Jane Roe | quality=P720 WEB_DL | codec=H264 | group=OAK
+Daily.Harbor.2018.09.22.720p.WEB.H264-FOXES => title=Daily Harbor | episodes=date 2018-09-22 | quality=P720 WEB_DL | codec=H264 | group=FOXES
+Ruby.and.Friends.2018-12-28.Jane.Roe.720p.WEB.H264-iNKWELL => title=Ruby and Friends | episodes=date 2018-12-28 | named=Jane Roe | quality=P720 WEB_DL | codec=H264 | group=iNKWELL
+The.Late.Hour.2019.04.04.720p.WEB.H264-LANTERN => title=The Late Hour | episodes=date 2019-04-04 | quality=P720 WEB_DL | codec=H264 | group=LANTERN
+Marlow.Tonight.2019.07.10.Jane.Roe.720p.WEB.H264-TiDE => title=Marlow Tonight | episodes=date 2019-07-10 | named=Jane Roe | quality=P720 WEB_DL | codec=H264 | group=TiDE
+Daily.Harbor.2019-10-15.720p.WEB.H264-MARBLE => title=Daily Harbor | episodes=date 2019-10-15 | quality=P720 WEB_DL | codec=H264 | group=MARBLE
+Ruby.and.Friends.2020.01.20.Jane.Roe.720p.WEB.H264-QUARTZ => title=Ruby and Friends | episodes=date 2020-01-20 | named=Jane Roe | quality=P720 WEB_DL | codec=H264 | group=QUARTZ
+The.Late.Hour.2020.04.26.720p.WEB.H264-d3lta => title=The Late Hour | episodes=date 2020-04-26 | quality=P720 WEB_DL | codec=H264 | group=d3lta
+Marlow.Tonight.2020-08-01.Jane.Roe.720p.WEB.H264-RiVER => title=Marlow Tonight | episodes=date 2020-08-01 | named=Jane Roe | quality=P720 WEB_DL | codec=H264 | group=RiVER
+Daily.Harbor.2020.11.06.720p.WEB.H264-W4F => title=Daily Harbor | episodes=date 2020-11-06 | quality=P720 WEB_DL | codec=H264 | group=W4F
+Ruby.and.Friends.2021.02.11.Jane.Roe.720p.WEB.H264-PiNE => title=Ruby and Friends | episodes=date 2021-02-11 | named=Jane Roe | quality=P720 WEB_DL | codec=H264 | group=PiNE
+The.Late.Hour.2021-05-19.720p.WEB.H264-NORTH => title=The Late Hour | episodes=date 2021-05-19 | quality=P720 WEB_DL | codec=H264 | group=NORTH
+Marlow.Tonight.2021.08.24.Jane.Roe.720p.WEB.H264-OAK => title=Marlow Tonight | episodes=date 2021-08-24 | named=Jane Roe | quality=P720 WEB_DL | codec=H264 | group=OAK
+Daily.Harbor.2021.11.29.720p.WEB.H264-FOXES => title=Daily Harbor | episodes=date 2021-11-29 | quality=P720 WEB_DL | codec=H264 | group=FOXES
+Ruby.and.Friends.2022-03-06.Jane.Roe.720p.WEB.H264-iNKWELL => title=Ruby and Friends | episodes=date 2022-03-06 | named=Jane Roe | quality=P720 WEB_DL | codec=H264 | group=iNKWELL
+The.Late.Hour.2022.06.11.720p.WEB.H264-LANTERN => title=The Late Hour | episodes=date 2022-06-11 | quality=P720 WEB_DL | codec=H264 | group=LANTERN
+Marlow.Tonight.2022.09.16.Jane.Roe.720p.WEB.H264-TiDE => title=Marlow Tonight | episodes=date 2022-09-16 | named=Jane Roe | quality=P720 WEB_DL | codec=H264 | group=TiDE
+Daily.Harbor.2022-12-22.720p.WEB.H264-MARBLE => title=Daily Harbor | episodes=date 2022-12-22 | quality=P720 WEB_DL | codec=H264 | group=MARBLE
+Ruby.and.Friends.2023.03.29.Jane.Roe.720p.WEB.H264-QUARTZ => title=Ruby and Friends | episodes=date 2023-03-29 | named=Jane Roe | quality=P720 WEB_DL | codec=H264 | group=QUARTZ
+The.Late.Hour.2023.07.04.720p.WEB.H264-d3lta => title=The Late Hour | episodes=date 2023-07-04 | quality=P720 WEB_DL | codec=H264 | group=d3lta
+Marlow.Tonight.2023-10-09.Jane.Roe.720p.WEB.H264-RiVER => title=Marlow Tonight | episodes=date 2023-10-09 | named=Jane Roe | quality=P720 WEB_DL | codec=H264 | group=RiVER
+Daily.Harbor.2024.01.14.720p.WEB.H264-W4F => title=Daily Harbor | episodes=date 2024-01-14 | quality=P720 WEB_DL | codec=H264 | group=W4F
+Ruby.and.Friends.2024.04.20.Jane.Roe.720p.WEB.H264-PiNE => title=Ruby and Friends | episodes=date 2024-04-20 | named=Jane Roe | quality=P720 WEB_DL | codec=H264 | group=PiNE
+The.Late.Hour.2024-07-26.720p.WEB.H264-NORTH => title=The Late Hour | episodes=date 2024-07-26 | quality=P720 WEB_DL | codec=H264 | group=NORTH
+Marlow.Tonight.2024.10.31.Jane.Roe.720p.WEB.H264-OAK => title=Marlow Tonight | episodes=date 2024-10-31 | named=Jane Roe | quality=P720 WEB_DL | codec=H264 | group=OAK
+Daily.Harbor.2025.02.05.720p.WEB.H264-FOXES => title=Daily Harbor | episodes=date 2025-02-05 | quality=P720 WEB_DL | codec=H264 | group=FOXES
+Ruby.and.Friends.2025-05-13.Jane.Roe.720p.WEB.H264-iNKWELL => title=Ruby and Friends | episodes=date 2025-05-13 | named=Jane Roe | quality=P720 WEB_DL | codec=H264 | group=iNKWELL
+
+# Anime
+[Foxes] Blade Garden - 01 [1080p].mkv => title=Blade Garden | episodes=abs 1 | quality=P1080 | group=Foxes
+[MoonSubs] Hoshi no Machi - 18 (720p) [3FB386F0].mkv => title=Hoshi no Machi | episodes=abs 18 | quality=P720 | group=MoonSubs | checksum=3FB386F0
+[Inkwell] Clockwork Sparrow - 35v2 [2160p][DDEB00A1].mkv => title=Clockwork Sparrow | episodes=abs 35 | quality=P2160 | revision=2 | group=Inkwell | checksum=DDEB00A1
+[Paper-Raws] Sora ni Todoke - 01-15 [BD 1080p HEVC 10bit FLAC] => title=Sora ni Todoke | episodes=abs 1-15 pack | quality=P1080 BLURAY | codec=H265 | bits=10 | audio=FLAC | group=Paper-Raws
+[Lantern Fansubs] 100 Lanterns S3 - 22 [720p] => title=100 Lanterns | episodes=S3E22 | quality=P720 | group=Lantern Fansubs
+[TideSubs] 86 Steps - S04E15 [2160p][Multi-Subs] => title=86 Steps | episodes=S4E15 | quality=P2160 | group=TideSubs
+[MoonSubs] Mahou Bakery (01-24) [BD 1080p] [Dual Audio] [Batch] => title=Mahou Bakery | episodes=abs 1-24 pack | quality=P1080 BLURAY | languages=several | group=MoonSubs
+[Inkwell]_Iron_Petal_-_120_[WEB_720p_x264_AAC].mkv => title=Iron Petal | episodes=abs 120 | quality=P720 WEB_DL | codec=H264 | audio=AAC | group=Inkwell
+[Paper-Raws] Kaze to Umi - S04E06 (167) (WEB-DL 2160p) => title=Kaze to Umi | episodes=S4E6 abs 167 | quality=P2160 WEB_DL | group=Paper-Raws
+[Lantern Fansubs] Tower of Rain 2nd Season - 11 [1080p] => title=Tower of Rain | episodes=S2E11 | quality=P1080 | group=Lantern Fansubs
+[TideSubs] Neko Detective - 171 [720p].mkv => title=Neko Detective | episodes=abs 171 | quality=P720 | group=TideSubs
+[Foxes] Blade Garden II - 188 (2160p) [6DDE47DA].mkv => title=Blade Garden II | episodes=abs 188 | quality=P2160 | group=Foxes | checksum=6DDE47DA
+[Inkwell] Shiro no Hana - 15v2 [1080p][0C15C18B].mkv => title=Shiro no Hana | episodes=abs 15 | quality=P1080 | revision=2 | group=Inkwell | checksum=0C15C18B
+[Paper-Raws] Dragon Post Office - 01-25 [BD 720p HEVC 10bit FLAC] => title=Dragon Post Office | episodes=abs 1-25 pack | quality=P720 BLURAY | codec=H265 | bits=10 | audio=FLAC | group=Paper-Raws
+[Lantern Fansubs] Yoru Cafe S4 - 02 [2160p] => title=Yoru Cafe | episodes=S4E2 | quality=P2160 | group=Lantern Fansubs
+[TideSubs] Blade Garden - S02E19 [1080p][Multi-Subs] => title=Blade Garden | episodes=S2E19 | quality=P1080 | group=TideSubs
+[Foxes] Hoshi no Machi (01-24) [BD 720p] [Dual Audio] [Batch] => title=Hoshi no Machi | episodes=abs 1-24 pack | quality=P720 BLURAY | languages=several | group=Foxes
+[MoonSubs]_Clockwork_Sparrow_-_100_[WEB_2160p_x264_AAC].mkv => title=Clockwork Sparrow | episodes=abs 100 | quality=P2160 WEB_DL | codec=H264 | audio=AAC | group=MoonSubs
+[Paper-Raws] Sora ni Todoke - S02E10 (147) (WEB-DL 1080p) => title=Sora ni Todoke | episodes=S2E10 abs 147 | quality=P1080 WEB_DL | group=Paper-Raws
+[Lantern Fansubs] 100 Lanterns 2nd Season - 15 [720p] => title=100 Lanterns | episodes=S2E15 | quality=P720 | group=Lantern Fansubs
+[TideSubs] 86 Steps - 151 [2160p].mkv => title=86 Steps | episodes=abs 151 | quality=P2160 | group=TideSubs
+[Foxes] Mahou Bakery - 168 (1080p) [9C0908C4].mkv => title=Mahou Bakery | episodes=abs 168 | quality=P1080 | group=Foxes | checksum=9C0908C4
+[MoonSubs] Iron Petal - 185v2 [720p][3A408275].mkv => title=Iron Petal | episodes=abs 185 | quality=P720 | revision=2 | group=MoonSubs | checksum=3A408275
+[Inkwell] Kaze to Umi - 01-21 [BD 2160p HEVC 10bit FLAC] => title=Kaze to Umi | episodes=abs 1-21 pack | quality=P2160 BLURAY | codec=H265 | bits=10 | audio=FLAC | group=Inkwell
+[Lantern Fansubs] Tower of Rain S2 - 06 [1080p] => title=Tower of Rain | episodes=S2E6 | quality=P1080 | group=Lantern Fansubs
+[TideSubs] Neko Detective - S03E23 [720p][Multi-Subs] => title=Neko Detective | episodes=S3E23 | quality=P720 | group=TideSubs
+[Foxes] Blade Garden II (01-24) [BD 2160p] [Dual Audio] [Batch] => title=Blade Garden II | episodes=abs 1-24 pack | quality=P2160 BLURAY | languages=several | group=Foxes
+[MoonSubs]_Shiro_no_Hana_-_80_[WEB_1080p_x264_AAC].mkv => title=Shiro no Hana | episodes=abs 80 | quality=P1080 WEB_DL | codec=H264 | audio=AAC | group=MoonSubs
+[Inkwell] Dragon Post Office - S03E02 (127) (WEB-DL 720p) => title=Dragon Post Office | episodes=S3E2 abs 127 | quality=P720 WEB_DL | group=Inkwell
+[Paper-Raws] Yoru Cafe 2nd Season - 19 [2160p] => title=Yoru Cafe | episodes=S2E19 | quality=P2160 | group=Paper-Raws
+[TideSubs] Blade Garden - 131 [1080p].mkv => title=Blade Garden | episodes=abs 131 | quality=P1080 | group=TideSubs
+[Foxes] Hoshi no Machi - 148 (720p) [CA33C9AE].mkv => title=Hoshi no Machi | episodes=abs 148 | quality=P720 | group=Foxes | checksum=CA33C9AE
+[MoonSubs] Clockwork Sparrow - 165v2 [2160p][686B435F].mkv => title=Clockwork Sparrow | episodes=abs 165 | quality=P2160 | revision=2 | group=MoonSubs | checksum=686B435F
+[Inkwell] Sora ni Todoke - 01-17 [BD 1080p HEVC 10bit FLAC] => title=Sora ni Todoke | episodes=abs 1-17 pack | quality=P1080 BLURAY | codec=H265 | bits=10 | audio=FLAC | group=Inkwell
+[Paper-Raws] 100 Lanterns S3 - 10 [720p] => title=100 Lanterns | episodes=S3E10 | quality=P720 | group=Paper-Raws
+[Lantern Fansubs] 86 Steps - S04E03 [2160p][Multi-Subs] => title=86 Steps | episodes=S4E3 | quality=P2160 | group=Lantern Fansubs
+[Foxes] Mahou Bakery (01-24) [BD 1080p] [Dual Audio] [Batch] => title=Mahou Bakery | episodes=abs 1-24 pack | quality=P1080 BLURAY | languages=several | group=Foxes
+[MoonSubs]_Iron_Petal_-_60_[WEB_720p_x264_AAC].mkv => title=Iron Petal | episodes=abs 60 | quality=P720 WEB_DL | codec=H264 | audio=AAC | group=MoonSubs
+[Inkwell] Kaze to Umi - S04E06 (107) (WEB-DL 2160p) => title=Kaze to Umi | episodes=S4E6 abs 107 | quality=P2160 WEB_DL | group=Inkwell
+[Paper-Raws] Tower of Rain 2nd Season - 23 [1080p] => title=Tower of Rain | episodes=S2E23 | quality=P1080 | group=Paper-Raws
+[Lantern Fansubs] Neko Detective - 111 [720p].mkv => title=Neko Detective | episodes=abs 111 | quality=P720 | group=Lantern Fansubs
+[TideSubs] Blade Garden II - 128 (2160p) [F85E8A98].mkv => title=Blade Garden II | episodes=abs 128 | quality=P2160 | group=TideSubs | checksum=F85E8A98
+[MoonSubs] Shiro no Hana - 145v2 [1080p][96960449].mkv => title=Shiro no Hana | episodes=abs 145 | quality=P1080 | revision=2 | group=MoonSubs | checksum=96960449
+[Inkwell] Dragon Post Office - 01-13 [BD 720p HEVC 10bit FLAC] => title=Dragon Post Office | episodes=abs 1-13 pack | quality=P720 BLURAY | codec=H265 | bits=10 | audio=FLAC | group=Inkwell
+[Paper-Raws] Yoru Cafe S4 - 12 [2160p] => title=Yoru Cafe | episodes=S4E12 | quality=P2160 | group=Paper-Raws
+[Lantern Fansubs] Blade Garden - S02E07 [1080p][Multi-Subs] => title=Blade Garden | episodes=S2E7 | quality=P1080 | group=Lantern Fansubs
+[TideSubs] Hoshi no Machi (01-24) [BD 720p] [Dual Audio] [Batch] => title=Hoshi no Machi | episodes=abs 1-24 pack | quality=P720 BLURAY | languages=several | group=TideSubs
+[Foxes]_Clockwork_Sparrow_-_40_[WEB_2160p_x264_AAC].mkv => title=Clockwork Sparrow | episodes=abs 40 | quality=P2160 WEB_DL | codec=H264 | audio=AAC | group=Foxes
+[Inkwell] Sora ni Todoke - S02E10 (87) (WEB-DL 1080p) => title=Sora ni Todoke | episodes=S2E10 abs 87 | quality=P1080 WEB_DL | group=Inkwell
+[Paper-Raws] 100 Lanterns 2nd Season - 03 [720p] => title=100 Lanterns | episodes=S2E3 | quality=P720 | group=Paper-Raws
+[Lantern Fansubs] 86 Steps - 91 [2160p].mkv => title=86 Steps | episodes=abs 91 | quality=P2160 | group=Lantern Fansubs
+[TideSubs] Mahou Bakery - 108 (1080p) [26894B82].mkv => title=Mahou Bakery | episodes=abs 108 | quality=P1080 | group=TideSubs | checksum=26894B82
+[Foxes] Iron Petal - 125v2 [720p][C4C0C533].mkv => title=Iron Petal | episodes=abs 125 | quality=P720 | revision=2 | group=Foxes | checksum=C4C0C533
+[MoonSubs] Kaze to Umi - 01-23 [BD 2160p HEVC 10bit FLAC] => title=Kaze to Umi | episodes=abs 1-23 pack | quality=P2160 BLURAY | codec=H265 | bits=10 | audio=FLAC | group=MoonSubs
+[Paper-Raws] Tower of Rain S2 - 16 [1080p] => title=Tower of Rain | episodes=S2E16 | quality=P1080 | group=Paper-Raws
+[Lantern Fansubs] Neko Detective - S03E09 [720p][Multi-Subs] => title=Neko Detective | episodes=S3E9 | quality=P720 | group=Lantern Fansubs
+[TideSubs] Blade Garden II (01-24) [BD 2160p] [Dual Audio] [Batch] => title=Blade Garden II | episodes=abs 1-24 pack | quality=P2160 BLURAY | languages=several | group=TideSubs
+[Foxes]_Shiro_no_Hana_-_20_[WEB_1080p_x264_AAC].mkv => title=Shiro no Hana | episodes=abs 20 | quality=P1080 WEB_DL | codec=H264 | audio=AAC | group=Foxes
+[MoonSubs] Dragon Post Office - S03E02 (67) (WEB-DL 720p) => title=Dragon Post Office | episodes=S3E2 abs 67 | quality=P720 WEB_DL | group=MoonSubs
+[Inkwell] Yoru Cafe 2nd Season - 07 [2160p] => title=Yoru Cafe | episodes=S2E7 | quality=P2160 | group=Inkwell
+[Lantern Fansubs] Blade Garden - 71 [1080p].mkv => title=Blade Garden | episodes=abs 71 | quality=P1080 | group=Lantern Fansubs
+[TideSubs] Hoshi no Machi - 88 (720p) [54B40C6C].mkv => title=Hoshi no Machi | episodes=abs 88 | quality=P720 | group=TideSubs | checksum=54B40C6C
+[Foxes] Clockwork Sparrow - 105v2 [2160p][F2EB861D].mkv => title=Clockwork Sparrow | episodes=abs 105 | quality=P2160 | revision=2 | group=Foxes | checksum=F2EB861D
+[MoonSubs] Sora ni Todoke - 01-19 [BD 1080p HEVC 10bit FLAC] => title=Sora ni Todoke | episodes=abs 1-19 pack | quality=P1080 BLURAY | codec=H265 | bits=10 | audio=FLAC | group=MoonSubs
+[Inkwell] 100 Lanterns S3 - 20 [720p] => title=100 Lanterns | episodes=S3E20 | quality=P720 | group=Inkwell
+[Paper-Raws] 86 Steps - S04E13 [2160p][Multi-Subs] => title=86 Steps | episodes=S4E13 | quality=P2160 | group=Paper-Raws
+[TideSubs] Mahou Bakery (01-24) [BD 1080p] [Dual Audio] [Batch] => title=Mahou Bakery | episodes=abs 1-24 pack | quality=P1080 BLURAY | languages=several | group=TideSubs
+[Foxes]_Iron_Petal_-_190_[WEB_720p_x264_AAC].mkv => title=Iron Petal | episodes=abs 190 | quality=P720 WEB_DL | codec=H264 | audio=AAC | group=Foxes
+[MoonSubs] Kaze to Umi - S04E06 (47) (WEB-DL 2160p) => title=Kaze to Umi | episodes=S4E6 abs 47 | quality=P2160 WEB_DL | group=MoonSubs
+[Inkwell] Tower of Rain 2nd Season - 11 [1080p] => title=Tower of Rain | episodes=S2E11 | quality=P1080 | group=Inkwell
+[Paper-Raws] Neko Detective - 51 [720p].mkv => title=Neko Detective | episodes=abs 51 | quality=P720 | group=Paper-Raws
+[Lantern Fansubs] Blade Garden II - 68 (2160p) [82DECD56].mkv => title=Blade Garden II | episodes=abs 68 | quality=P2160 | group=Lantern Fansubs | checksum=82DECD56
+[Foxes] Shiro no Hana - 85v2 [1080p][21164707].mkv => title=Shiro no Hana | episodes=abs 85 | quality=P1080 | revision=2 | group=Foxes | checksum=21164707
+[MoonSubs] Dragon Post Office - 01-15 [BD 720p HEVC 10bit FLAC] => title=Dragon Post Office | episodes=abs 1-15 pack | quality=P720 BLURAY | codec=H265 | bits=10 | audio=FLAC | group=MoonSubs
+[Inkwell] Yoru Cafe S4 - 24 [2160p] => title=Yoru Cafe | episodes=S4E24 | quality=P2160 | group=Inkwell
+[Paper-Raws] Blade Garden - S02E17 [1080p][Multi-Subs] => title=Blade Garden | episodes=S2E17 | quality=P1080 | group=Paper-Raws
+[Lantern Fansubs] Hoshi no Machi (01-24) [BD 720p] [Dual Audio] [Batch] => title=Hoshi no Machi | episodes=abs 1-24 pack | quality=P720 BLURAY | languages=several | group=Lantern Fansubs
+[TideSubs]_Clockwork_Sparrow_-_170_[WEB_2160p_x264_AAC].mkv => title=Clockwork Sparrow | episodes=abs 170 | quality=P2160 WEB_DL | codec=H264 | audio=AAC | group=TideSubs
+[MoonSubs] Sora ni Todoke - S02E08 (217) (WEB-DL 1080p) => title=Sora ni Todoke | episodes=S2E8 abs 217 | quality=P1080 WEB_DL | group=MoonSubs
+[Inkwell] 100 Lanterns 2nd Season - 15 [720p] => title=100 Lanterns | episodes=S2E15 | quality=P720 | group=Inkwell
+[Paper-Raws] 86 Steps - 31 [2160p].mkv => title=86 Steps | episodes=abs 31 | quality=P2160 | group=Paper-Raws
+[Lantern Fansubs] Mahou Bakery - 48 (1080p) [B1098E40].mkv => title=Mahou Bakery | episodes=abs 48 | quality=P1080 | group=Lantern Fansubs | checksum=B1098E40
+[TideSubs] Iron Petal - 65v2 [720p][4F4107F1].mkv => title=Iron Petal | episodes=abs 65 | quality=P720 | revision=2 | group=TideSubs | checksum=4F4107F1
+[Foxes] Kaze to Umi - 01-25 [BD 2160p HEVC 10bit FLAC] => title=Kaze to Umi | episodes=abs 1-25 pack | quality=P2160 BLURAY | codec=H265 | bits=10 | audio=FLAC | group=Foxes
+[Inkwell] Tower of Rain S2 - 04 [1080p] => title=Tower of Rain | episodes=S2E4 | quality=P1080 | group=Inkwell
+[Paper-Raws] Neko Detective - S03E21 [720p][Multi-Subs] => title=Neko Detective | episodes=S3E21 | quality=P720 | group=Paper-Raws
+[Lantern Fansubs] Blade Garden II (01-24) [BD 2160p] [Dual Audio] [Batch] => title=Blade Garden II | episodes=abs 1-24 pack | quality=P2160 BLURAY | languages=several | group=Lantern Fansubs
+[TideSubs]_Shiro_no_Hana_-_150_[WEB_1080p_x264_AAC].mkv => title=Shiro no Hana | episodes=abs 150 | quality=P1080 WEB_DL | codec=H264 | audio=AAC | group=TideSubs
+[Foxes] Dragon Post Office - S03E12 (197) (WEB-DL 720p) => title=Dragon Post Office | episodes=S3E12 abs 197 | quality=P720 WEB_DL | group=Foxes
+[MoonSubs] Yoru Cafe 2nd Season - 17 [2160p] => title=Yoru Cafe | episodes=S2E17 | quality=P2160 | group=MoonSubs
+[Paper-Raws] Blade Garden - 11 [1080p].mkv => title=Blade Garden | episodes=abs 11 | quality=P1080 | group=Paper-Raws
+[Lantern Fansubs] Hoshi no Machi - 28 (720p) [DF344F2A].mkv => title=Hoshi no Machi | episodes=abs 28 | quality=P720 | group=Lantern Fansubs | checksum=DF344F2A
+[TideSubs] Clockwork Sparrow - 45v2 [2160p][7D6BC8DB].mkv => title=Clockwork Sparrow | episodes=abs 45 | quality=P2160 | revision=2 | group=TideSubs | checksum=7D6BC8DB
+[Foxes] Sora ni Todoke - 01-21 [BD 1080p HEVC 10bit FLAC] => title=Sora ni Todoke | episodes=abs 1-21 pack | quality=P1080 BLURAY | codec=H265 | bits=10 | audio=FLAC | group=Foxes
+[MoonSubs] 100 Lanterns S3 - 08 [720p] => title=100 Lanterns | episodes=S3E8 | quality=P720 | group=MoonSubs
+[Inkwell] 86 Steps - S04E01 [2160p][Multi-Subs] => title=86 Steps | episodes=S4E1 | quality=P2160 | group=Inkwell
+[Lantern Fansubs] Mahou Bakery (01-24) [BD 1080p] [Dual Audio] [Batch] => title=Mahou Bakery | episodes=abs 1-24 pack | quality=P1080 BLURAY | languages=several | group=Lantern Fansubs
+[TideSubs]_Iron_Petal_-_130_[WEB_720p_x264_AAC].mkv => title=Iron Petal | episodes=abs 130 | quality=P720 WEB_DL | codec=H264 | audio=AAC | group=TideSubs
+[Foxes] Kaze to Umi - S04E04 (177) (WEB-DL 2160p) => title=Kaze to Umi | episodes=S4E4 abs 177 | quality=P2160 WEB_DL | group=Foxes
+[MoonSubs] Tower of Rain 2nd Season - 21 [1080p] => title=Tower of Rain | episodes=S2E21 | quality=P1080 | group=MoonSubs
+[Inkwell] Neko Detective - 181 [720p].mkv => title=Neko Detective | episodes=abs 181 | quality=P720 | group=Inkwell
+[Paper-Raws] Blade Garden II - 08 (2160p) [0D5F1014].mkv => title=Blade Garden II | episodes=abs 8 | quality=P2160 | group=Paper-Raws | checksum=0D5F1014
+[TideSubs] Shiro no Hana - 25v2 [1080p][AB9689C5].mkv => title=Shiro no Hana | episodes=abs 25 | quality=P1080 | revision=2 | group=TideSubs | checksum=AB9689C5
+[Foxes] Dragon Post Office - 01-17 [BD 720p HEVC 10bit FLAC] => title=Dragon Post Office | episodes=abs 1-17 pack | quality=P720 BLURAY | codec=H265 | bits=10 | audio=FLAC | group=Foxes
+[MoonSubs] Yoru Cafe S4 - 12 [2160p] => title=Yoru Cafe | episodes=S4E12 | quality=P2160 | group=MoonSubs
+[Inkwell] Blade Garden - S02E05 [1080p][Multi-Subs] => title=Blade Garden | episodes=S2E5 | quality=P1080 | group=Inkwell
+[Paper-Raws] Hoshi no Machi (01-24) [BD 720p] [Dual Audio] [Batch] => title=Hoshi no Machi | episodes=abs 1-24 pack | quality=P720 BLURAY | languages=several | group=Paper-Raws
+[Lantern_Fansubs]_Clockwork_Sparrow_-_110_[WEB_2160p_x264_AAC].mkv => title=Clockwork Sparrow | episodes=abs 110 | quality=P2160 WEB_DL | codec=H264 | audio=AAC | group=Lantern_Fansubs
+[Foxes] Sora ni Todoke - S02E08 (157) (WEB-DL 1080p) => title=Sora ni Todoke | episodes=S2E8 abs 157 | quality=P1080 WEB_DL | group=Foxes
+[MoonSubs] 100 Lanterns 2nd Season - 01 [720p] => title=100 Lanterns | episodes=S2E1 | quality=P720 | group=MoonSubs
+[Inkwell] 86 Steps - 161 [2160p].mkv => title=86 Steps | episodes=abs 161 | quality=P2160 | group=Inkwell
+[Paper-Raws] Mahou Bakery - 178 (1080p) [3B89D0FE].mkv => title=Mahou Bakery | episodes=abs 178 | quality=P1080 | group=Paper-Raws | checksum=3B89D0FE
+[Lantern Fansubs] Iron Petal - 05v2 [720p][D9C14AAF].mkv => title=Iron Petal | episodes=abs 5 | quality=P720 | revision=2 | group=Lantern Fansubs | checksum=D9C14AAF
+[TideSubs] Kaze to Umi - 01-13 [BD 2160p HEVC 10bit FLAC] => title=Kaze to Umi | episodes=abs 1-13 pack | quality=P2160 BLURAY | codec=H265 | bits=10 | audio=FLAC | group=TideSubs
+[MoonSubs] Tower of Rain S2 - 16 [1080p] => title=Tower of Rain | episodes=S2E16 | quality=P1080 | group=MoonSubs
+[Inkwell] Neko Detective - S03E09 [720p][Multi-Subs] => title=Neko Detective | episodes=S3E9 | quality=P720 | group=Inkwell
+[Paper-Raws] Blade Garden II (01-24) [BD 2160p] [Dual Audio] [Batch] => title=Blade Garden II | episodes=abs 1-24 pack | quality=P2160 BLURAY | languages=several | group=Paper-Raws
+[Lantern_Fansubs]_Shiro_no_Hana_-_90_[WEB_1080p_x264_AAC].mkv => title=Shiro no Hana | episodes=abs 90 | quality=P1080 WEB_DL | codec=H264 | audio=AAC | group=Lantern_Fansubs
+[TideSubs] Dragon Post Office - S03E12 (137) (WEB-DL 720p) => title=Dragon Post Office | episodes=S3E12 abs 137 | quality=P720 WEB_DL | group=TideSubs
+[Foxes] Yoru Cafe 2nd Season - 05 [2160p] => title=Yoru Cafe | episodes=S2E5 | quality=P2160 | group=Foxes
+[Inkwell] Blade Garden - 141 [1080p].mkv => title=Blade Garden | episodes=abs 141 | quality=P1080 | group=Inkwell
+[Paper-Raws] Hoshi no Machi - 158 (720p) [69B491E8].mkv => title=Hoshi no Machi | episodes=abs 158 | quality=P720 | group=Paper-Raws | checksum=69B491E8
+[Lantern Fansubs] Clockwork Sparrow - 175v2 [2160p][07EC0B99].mkv => title=Clockwork Sparrow | episodes=abs 175 | quality=P2160 | revision=2 | group=Lantern Fansubs | checksum=07EC0B99
+[TideSubs] Sora ni Todoke - 01-23 [BD 1080p HEVC 10bit FLAC] => title=Sora ni Todoke | episodes=abs 1-23 pack | quality=P1080 BLURAY | codec=H265 | bits=10 | audio=FLAC | group=TideSubs
+[Foxes] 100 Lanterns S3 - 20 [720p] => title=100 Lanterns | episodes=S3E20 | quality=P720 | group=Foxes
+[MoonSubs] 86 Steps - S04E13 [2160p][Multi-Subs] => title=86 Steps | episodes=S4E13 | quality=P2160 | group=MoonSubs
+[Paper-Raws] Mahou Bakery (01-24) [BD 1080p] [Dual Audio] [Batch] => title=Mahou Bakery | episodes=abs 1-24 pack | quality=P1080 BLURAY | languages=several | group=Paper-Raws
+[Lantern_Fansubs]_Iron_Petal_-_70_[WEB_720p_x264_AAC].mkv => title=Iron Petal | episodes=abs 70 | quality=P720 WEB_DL | codec=H264 | audio=AAC | group=Lantern_Fansubs
+[TideSubs] Kaze to Umi - S04E04 (117) (WEB-DL 2160p) => title=Kaze to Umi | episodes=S4E4 abs 117 | quality=P2160 WEB_DL | group=TideSubs
+[Foxes] Tower of Rain 2nd Season - 09 [1080p] => title=Tower of Rain | episodes=S2E9 | quality=P1080 | group=Foxes
+[MoonSubs] Neko Detective - 121 [720p].mkv => title=Neko Detective | episodes=abs 121 | quality=P720 | group=MoonSubs
+[Inkwell] Blade Garden II - 138 (2160p) [97DF52D2].mkv => title=Blade Garden II | episodes=abs 138 | quality=P2160 | group=Inkwell | checksum=97DF52D2
+[Lantern Fansubs] Shiro no Hana - 155v2 [1080p][3616CC83].mkv => title=Shiro no Hana | episodes=abs 155 | quality=P1080 | revision=2 | group=Lantern Fansubs | checksum=3616CC83
+[TideSubs] Dragon Post Office - 01-19 [BD 720p HEVC 10bit FLAC] => title=Dragon Post Office | episodes=abs 1-19 pack | quality=P720 BLURAY | codec=H265 | bits=10 | audio=FLAC | group=TideSubs
+[Foxes] Yoru Cafe S4 - 22 [2160p] => title=Yoru Cafe | episodes=S4E22 | quality=P2160 | group=Foxes
+[MoonSubs] Blade Garden - S02E17 [1080p][Multi-Subs] => title=Blade Garden | episodes=S2E17 | quality=P1080 | group=MoonSubs
+[Inkwell] Hoshi no Machi (01-24) [BD 720p] [Dual Audio] [Batch] => title=Hoshi no Machi | episodes=abs 1-24 pack | quality=P720 BLURAY | languages=several | group=Inkwell
+[Paper-Raws]_Clockwork_Sparrow_-_50_[WEB_2160p_x264_AAC].mkv => title=Clockwork Sparrow | episodes=abs 50 | quality=P2160 WEB_DL | codec=H264 | audio=AAC | group=Paper-Raws
+[TideSubs] Sora ni Todoke - S02E08 (97) (WEB-DL 1080p) => title=Sora ni Todoke | episodes=S2E8 abs 97 | quality=P1080 WEB_DL | group=TideSubs
+[Foxes] 100 Lanterns 2nd Season - 13 [720p] => title=100 Lanterns | episodes=S2E13 | quality=P720 | group=Foxes
+[MoonSubs] 86 Steps - 101 [2160p].mkv => title=86 Steps | episodes=abs 101 | quality=P2160 | group=MoonSubs
+[Inkwell] Mahou Bakery - 118 (1080p) [C60A13BC].mkv => title=Mahou Bakery | episodes=abs 118 | quality=P1080 | group=Inkwell | checksum=C60A13BC
+[Paper-Raws] Iron Petal - 135v2 [720p][64418D6D].mkv => title=Iron Petal | episodes=abs 135 | quality=P720 | revision=2 | group=Paper-Raws | checksum=64418D6D
+[Lantern Fansubs] Kaze to Umi - 01-15 [BD 2160p HEVC 10bit FLAC] => title=Kaze to Umi | episodes=abs 1-15 pack | quality=P2160 BLURAY | codec=H265 | bits=10 | audio=FLAC | group=Lantern Fansubs
+[Foxes] Tower of Rain S2 - 02 [1080p] => title=Tower of Rain | episodes=S2E2 | quality=P1080 | group=Foxes
+[MoonSubs] Neko Detective - S03E19 [720p][Multi-Subs] => title=Neko Detective | episodes=S3E19 | quality=P720 | group=MoonSubs
+[Inkwell] Blade Garden II (01-24) [BD 2160p] [Dual Audio] [Batch] => title=Blade Garden II | episodes=abs 1-24 pack | quality=P2160 BLURAY | languages=several | group=Inkwell
+[Paper-Raws]_Shiro_no_Hana_-_30_[WEB_1080p_x264_AAC].mkv => title=Shiro no Hana | episodes=abs 30 | quality=P1080 WEB_DL | codec=H264 | audio=AAC | group=Paper-Raws
+[Lantern Fansubs] Dragon Post Office - S03E12 (77) (WEB-DL 720p) => title=Dragon Post Office | episodes=S3E12 abs 77 | quality=P720 WEB_DL | group=Lantern Fansubs
+[TideSubs] Yoru Cafe 2nd Season - 17 [2160p] => title=Yoru Cafe | episodes=S2E17 | quality=P2160 | group=TideSubs
+
+# Usenet
+Silver.Coast.S01E01.720p.WEB.H264-NORTH.nzb => title=Silver Coast | episodes=S1E1 | quality=P720 WEB_DL | codec=H264 | group=NORTH
+"The.Paper.Kite.1971.720p.WEB.H264-OAK.part01.rar" yEnc (1/41) => title=The Paper Kite | year=1971 | quality=P720 WEB_DL | codec=H264 | group=OAK
+[02/60] - "24.Doors.S03E03.720p.WEB.H264-FOXES.vol007+08.par2" yEnc (1/9) => title=24 Doors | episodes=S3E3 | quality=P720 WEB_DL | codec=H264 | group=FOXES
+Orbit.2049.1973.720p.WEB.H264-iNKWELL-xpost => title=Orbit 2049 | year=1973 | quality=P720 WEB_DL | codec=H264 | group=iNKWELL
+Red.Web.S05E05.720p.WEB.H264-LANTERN-Obfuscated => title=Red Web | episodes=S5E5 | quality=P720 WEB_DL | codec=H264 | group=LANTERN
+A.Good.German.Baker.1975.720p.WEB.H264-TiDE-AsRequested => title=A Good German Baker | year=1975 | quality=P720 WEB_DL | codec=H264 | group=TiDE
+Room.9.S02E07.720p.WEB.H264-MARBLE-postbot-Scrambled => title=Room 9 | episodes=S2E7 | quality=P720 WEB_DL | codec=H264 | group=MARBLE
+(01/34) "Uncut.Stones.1977.720p.WEB.H264-QUARTZ.r17" - 700 MB - yEnc (1/84) => title=Uncut Stones | year=1977 | quality=P720 WEB_DL | codec=H264 | group=QUARTZ
+Quiet.Division.S04E09.720p.WEB.H264-d3lta-BUYMORE => title=Quiet Division | episodes=S4E9 | quality=P720 WEB_DL | codec=H264 | group=d3lta
+Rogue.Harvest.1979.720p.WEB.H264-RiVER{{lantern}} => title=Rogue Harvest | year=1979 | quality=P720 WEB_DL | codec=H264 | group=RiVER
+The.Part.Timers.S01E11.720p.WEB.H264-W4F.nzb => title=The Part Timers | episodes=S1E11 | quality=P720 WEB_DL | codec=H264 | group=W4F
+"2067.1981.720p.WEB.H264-PiNE.part01.rar" yEnc (1/51) => title=2067 | year=1981 | quality=P720 WEB_DL | codec=H264 | group=PiNE
+[12/60] - "Season.of.Ash.S03E13.720p.WEB.H264-NORTH.vol007+08.par2" yEnc (1/9) => title=Season of Ash | episodes=S3E13 | quality=P720 WEB_DL | codec=H264 | group=NORTH
+Director.of.Dust.1983.720p.WEB.H264-OAK-xpost => title=Director of Dust | year=1983 | quality=P720 WEB_DL | codec=H264 | group=OAK
+Ruby.Street.S05E15.720p.WEB.H264-FOXES-Obfuscated => title=Ruby Street | episodes=S5E15 | quality=P720 WEB_DL | codec=H264 | group=FOXES
+The.Internal.Garden.1985.720p.WEB.H264-iNKWELL-AsRequested => title=The Internal Garden | year=1985 | quality=P720 WEB_DL | codec=H264 | group=iNKWELL
+Lost.Papers.S02E17.720p.WEB.H264-LANTERN-postbot-Scrambled => title=Lost Papers | episodes=S2E17 | quality=P720 WEB_DL | codec=H264 | group=LANTERN
+(01/34) "Copper.and.Salt.1987.720p.WEB.H264-TiDE.r17" - 700 MB - yEnc (1/84) => title=Copper and Salt | year=1987 | quality=P720 WEB_DL | codec=H264 | group=TiDE
+Nightshift.S04E19.720p.WEB.H264-MARBLE-BUYMORE => title=Nightshift | episodes=S4E19 | quality=P720 WEB_DL | codec=H264 | group=MARBLE
+Dune.Walkers.Part.Two.1989.720p.WEB.H264-QUARTZ{{lantern}} => title=Dune Walkers Part Two | year=1989 | quality=P720 WEB_DL | codec=H264 | group=QUARTZ
+Silver.Coast.S01E01.720p.WEB.H264-d3lta.nzb => title=Silver Coast | episodes=S1E1 | quality=P720 WEB_DL | codec=H264 | group=d3lta
+"Extended.Family.Dinner.1991.720p.WEB.H264-RiVER.part01.rar" yEnc (1/61) => title=Extended Family Dinner | year=1991 | quality=P720 WEB_DL | codec=H264 | group=RiVER
+[22/60] - "24.Doors.S03E03.720p.WEB.H264-W4F.vol007+08.par2" yEnc (1/9) => title=24 Doors | episodes=S3E3 | quality=P720 WEB_DL | codec=H264 | group=W4F
+Tin.Man.3.1993.720p.WEB.H264-PiNE-xpost => title=Tin Man 3 | year=1993 | quality=P720 WEB_DL | codec=H264 | group=PiNE
+Red.Web.S05E05.720p.WEB.H264-NORTH-Obfuscated => title=Red Web | episodes=S5E5 | quality=P720 WEB_DL | codec=H264 | group=NORTH
+Dual.Horizon.1995.720p.WEB.H264-OAK-AsRequested => title=Dual Horizon | year=1995 | quality=P720 WEB_DL | codec=H264 | group=OAK
+Room.9.S02E07.720p.WEB.H264-FOXES-postbot-Scrambled => title=Room 9 | episodes=S2E7 | quality=P720 WEB_DL | codec=H264 | group=FOXES
+(01/34) "Ice.Station.9.1997.720p.WEB.H264-iNKWELL.r17" - 700 MB - yEnc (1/84) => title=Ice Station 9 | year=1997 | quality=P720 WEB_DL | codec=H264 | group=iNKWELL
+Quiet.Division.S04E09.720p.WEB.H264-LANTERN-BUYMORE => title=Quiet Division | episodes=S4E9 | quality=P720 WEB_DL | codec=H264 | group=LANTERN
+Complete.Strangers.1999.720p.WEB.H264-TiDE{{lantern}} => title=Complete Strangers | year=1999 | quality=P720 WEB_DL | codec=H264 | group=TiDE
+The.Part.Timers.S01E11.720p.WEB.H264-MARBLE.nzb => title=The Part Timers | episodes=S1E11 | quality=P720 WEB_DL | codec=H264 | group=MARBLE
+"X.Marks.Nothing.2001.720p.WEB.H264-QUARTZ.part01.rar" yEnc (1/71) => title=X Marks Nothing | year=2001 | quality=P720 WEB_DL | codec=H264 | group=QUARTZ
+[32/60] - "Season.of.Ash.S03E13.720p.WEB.H264-d3lta.vol007+08.par2" yEnc (1/9) => title=Season of Ash | episodes=S3E13 | quality=P720 WEB_DL | codec=H264 | group=d3lta
+A.Season.in.Marlow.2003.720p.WEB.H264-RiVER-xpost => title=A Season in Marlow | year=2003 | quality=P720 WEB_DL | codec=H264 | group=RiVER
+Ruby.Street.S05E15.720p.WEB.H264-W4F-Obfuscated => title=Ruby Street | episodes=S5E15 | quality=P720 WEB_DL | codec=H264 | group=W4F
+The.Danish.Lamp.2005.720p.WEB.H264-PiNE-AsRequested => title=The Danish Lamp | year=2005 | quality=P720 WEB_DL | codec=H264 | group=PiNE
+Lost.Papers.S02E17.720p.WEB.H264-NORTH-postbot-Scrambled => title=Lost Papers | episodes=S2E17 | quality=P720 WEB_DL | codec=H264 | group=NORTH
+(01/34) "Special.Delivery.2007.720p.WEB.H264-OAK.r17" - 700 MB - yEnc (1/84) => title=Special Delivery | year=2007 | quality=P720 WEB_DL | codec=H264 | group=OAK
+Nightshift.S04E19.720p.WEB.H264-FOXES-BUYMORE => title=Nightshift | episodes=S4E19 | quality=P720 WEB_DL | codec=H264 | group=FOXES
+Ten.Below.2009.720p.WEB.H264-iNKWELL{{lantern}} => title=Ten Below | year=2009 | quality=P720 WEB_DL | codec=H264 | group=iNKWELL
+Silver.Coast.S01E01.720p.WEB.H264-LANTERN.nzb => title=Silver Coast | episodes=S1E1 | quality=P720 WEB_DL | codec=H264 | group=LANTERN
+"The.Paper.Kite.2011.720p.WEB.H264-TiDE.part01.rar" yEnc (1/81) => title=The Paper Kite | year=2011 | quality=P720 WEB_DL | codec=H264 | group=TiDE
+[42/60] - "24.Doors.S03E03.720p.WEB.H264-MARBLE.vol007+08.par2" yEnc (1/9) => title=24 Doors | episodes=S3E3 | quality=P720 WEB_DL | codec=H264 | group=MARBLE
+Orbit.2049.2013.720p.WEB.H264-QUARTZ-xpost => title=Orbit 2049 | year=2013 | quality=P720 WEB_DL | codec=H264 | group=QUARTZ
+Red.Web.S05E05.720p.WEB.H264-d3lta-Obfuscated => title=Red Web | episodes=S5E5 | quality=P720 WEB_DL | codec=H264 | group=d3lta
+A.Good.German.Baker.2015.720p.WEB.H264-RiVER-AsRequested => title=A Good German Baker | year=2015 | quality=P720 WEB_DL | codec=H264 | group=RiVER
+Room.9.S02E07.720p.WEB.H264-W4F-postbot-Scrambled => title=Room 9 | episodes=S2E7 | quality=P720 WEB_DL | codec=H264 | group=W4F
+(01/34) "Uncut.Stones.2017.720p.WEB.H264-PiNE.r17" - 700 MB - yEnc (1/84) => title=Uncut Stones | year=2017 | quality=P720 WEB_DL | codec=H264 | group=PiNE
+Quiet.Division.S04E09.720p.WEB.H264-NORTH-BUYMORE => title=Quiet Division | episodes=S4E9 | quality=P720 WEB_DL | codec=H264 | group=NORTH
+Rogue.Harvest.2019.720p.WEB.H264-OAK{{lantern}} => title=Rogue Harvest | year=2019 | quality=P720 WEB_DL | codec=H264 | group=OAK
+8b0e7153bf7c3706d85c524e44006655 => refused
+bcG154GF6GebAdfFEaCcb32A => refused
+98921396-ad8d-b52a-5680-4f5910e6d8e6 => refused
+"b9fa5ff5180bc0dbc0e15637ebb8e3b91d26ab4a.part03.rar" yEnc (1/50) => refused
+829a95249f512c17b8ed411fa644d35d.1080p.mkv => refused
+b41d94e5efaf89fc43c5fa52f8b2b19b => refused
+165aha866bc4F2Ah18ac5agb => refused
+d111eb37-8016-a5be-ac73-5b48cc3136d8 => refused
+"b8bdb5eba456bf92d5d98065e5751f75143a5f61.part08.rar" yEnc (1/50) => refused
+debc267b0bc8d3b1939a9b4ddbe45cf6.1080p.mkv => refused
+42b0c3a4acdd7f9fcc589f8d0a9f94f0 => refused
+D53gHbB9EeAh11aHh9BHhaE7 => refused
+fd23a604-4925-4b0e-7e05-fe139ba859ef => refused
+"f30499a90ebb4108e360ddfcfc69e290d9f945ff.part13.rar" yEnc (1/50) => refused
+a4d1278220ad2cf1337349e455d52613.1080p.mkv => refused
+c2813c40d2affbb1494978278947bec5 => refused
+E6A4cC25BCD03gHeghcD90A1 => refused
+b99a0948-6276-0dbc-d926-f1d2269ae5fc => refused
+"d732f64cb79abcc4b9db165c23115661ffb0df9d.part18.rar" yEnc (1/50) => refused
+aee36452bcf48385971f1bba10ef43a9.1080p.mkv => refused
+e7516072cb95eb92e57561d80e1ed511 => refused
+102dD6CH9hChB5H4Bhe9BBaf => refused
+7224fdbb-4e52-a3f7-0d24-09a0e0058761 => refused
+"65c672a325260ebfdc409e7349f28ca442f72d78.part23.rar" yEnc (1/50) => refused
+1f7169b32dac0940e401d83c4a29548f.1080p.mkv => refused
+a91200314bd807d4b6ab0553854edd3a => refused
+cgHg3fFgB85F1hh3ADEf5BGA => refused
+086a3561-e8b2-93b5-3c5f-b47e7b63fa55 => refused
+"bce66869b7bb71fcb447fc135c396aff26c035c0.part28.rar" yEnc (1/50) => refused
+a09cfce14db0699202bd90872129b6f2.1080p.mkv => refused

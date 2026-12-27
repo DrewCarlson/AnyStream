@@ -18,6 +18,8 @@
 package anystream.components.activity
 
 import androidx.compose.runtime.*
+import org.jetbrains.compose.web.attributes.ButtonType
+import org.jetbrains.compose.web.attributes.type
 import org.jetbrains.compose.web.dom.Button
 import org.jetbrains.compose.web.dom.Div
 import org.jetbrains.compose.web.dom.Text
@@ -30,6 +32,8 @@ fun Disclosure(
     var expanded by remember { mutableStateOf(false) }
     Div({ classes("as-disclosure") }) {
         Button({
+            // Otherwise it would send the form around it.
+            type(ButtonType.Button)
             attr("aria-expanded", expanded.toString())
             onClick { expanded = !expanded }
         }) {

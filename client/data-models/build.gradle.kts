@@ -27,7 +27,6 @@ kotlin {
                 implementation(libsCommon.serialization.core)
                 implementation(libsCommon.serialization.json)
                 api(libsCommon.datetime)
-                api(libsServer.qbittorrent.models)
             }
         }
     }

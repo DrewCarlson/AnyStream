@@ -42,7 +42,7 @@ history, watchlists, playlists, collections, ratings, followed shows, and proble
 
     The [connected accounts](3-clients-and-mobile.md#connected-accounts) of users are encrypted. The key is the
     `scrobbling.key` file in the data folder. If you move to another server, copy this file too, or users have to connect
-    their accounts again.
+    their accounts again. The logins of download clients are encrypted with the same key.
 
 Backups are in the `backups` folder next to the database, and their names start with the name of the database. They don't help
 if that disk fails, so download backups or copy the folder to another computer regularly. Every file is complete and can be
@@ -85,8 +85,9 @@ support `.restore`. For those, replace `anystream.db` with the backup, and delet
 ## Health
 
 **Settings > Maintenance** checks the database, FFmpeg, free disk space, all library folders, and backups, including whether
-the last automatic backup worked. A check that doesn't respond within 5 seconds is shown as a problem. This is often caused by
-a disconnected network drive.
+the last automatic backup worked. If you use [qBittorrent](4-connecting-qbittorrent.md) or
+[SABnzbd](4-connecting-sabnzbd.md), it also checks their connection and download folders. A check that doesn't respond within
+5 seconds is shown as a problem. This is often caused by a disconnected network drive.
 
 For monitoring, `/api/health` responds without a login. It returns status 200 if the server and its database work, and 503
 otherwise. Missing disks and other problems don't change the status, because restarting the server wouldn't fix them.

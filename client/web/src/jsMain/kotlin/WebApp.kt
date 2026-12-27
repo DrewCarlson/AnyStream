@@ -300,14 +300,15 @@ private fun ContentContainer(appGraph: JsAppGraph) {
                 string { id -> currentRoute = Routes.Collection(CollectionId(id)) }
                 noMatch { redirect("/home") }
             }
-            route("requests") {
+            route("downloads") {
                 noMatch {
                     isWebExclusiveRoute = true
                     DownloadsScreen()
                 }
             }
-            route("downloads") {
-                noMatch { redirect("/requests") }
+            route("requests") {
+                // The address of the downloads in earlier versions.
+                noMatch { redirect("/downloads") }
             }
             route("search") {
                 noMatch {

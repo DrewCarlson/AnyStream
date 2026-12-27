@@ -17,10 +17,12 @@
  */
 package anystream.service.logs
 
+import anystream.acquisition.KnownSecrets
 import anystream.config.AnyStreamConfig
 import anystream.di.ServerScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import io.ktor.http.encodeURLParameter
 
 private const val HIDDEN = "***"
 
@@ -43,9 +45,21 @@ private val ADDRESS_LOGIN = Regex("(://)[^/\\s@]+@")
 @Inject
 class LogRedactor(
     config: AnyStreamConfig,
-) {
-    private val secrets = listOfNotNull(config.qbittorrent?.password, config.oidc.provider?.clientSecret)
-        .filter { it.length >= MIN_SECRET_LENGTH }
+) : KnownSecrets {
+    /** The longest first, as one can be a part of another. */
+    @Volatile
+    private var secrets = emptyList<String>()
+
+    init {
+        listOfNotNull(config.qbittorrent?.password, config.oidc.provider?.clientSecret).forEach(::hide)
+    }
+
+    /** Also where it's part of an address. */
+    @Synchronized
+    override fun hide(secret: String) {
+        if (secret.length < MIN_SECRET_LENGTH) return
+        secrets = (secrets + secret + secret.encodeURLParameter()).distinct().sortedByDescending(String::length)
+    }
 
     fun redact(text: String): String =
         secrets

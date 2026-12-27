@@ -61,6 +61,7 @@ kotlin {
 
 dependencies {
     implementation(projects.client.dataModels)
+    implementation(projects.server.acquisition)
     implementation(projects.server.dbModels)
     implementation(projects.server.libraryManager)
     implementation(projects.server.metadataManager)
@@ -116,7 +117,6 @@ dependencies {
 
     implementation(libsCommon.jmdns)
 
-    implementation(libsServer.qbittorrent.client)
     implementation(libsCommon.ktor.client.apache5)
     testImplementation(libsCommon.coroutines.test)
     testImplementation(libsCommon.ktor.server.tests)

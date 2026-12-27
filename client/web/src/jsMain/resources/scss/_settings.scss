@@ -254,6 +254,11 @@ a.as-setting-row {
 .as-library-no-folders { padding: var(--as-space-8) var(--as-space-12) var(--as-space-16); }
 
 .as-download > .bi { color: var(--as-color-text-secondary); font-size: 18px; }
+.as-setting-row.as-download {
+  flex-wrap: nowrap;
+  > .as-setting-actions { gap: 0; }
+  @media (max-width: 575px) { column-gap: var(--as-space-8); }
+}
 
 .as-download-progress {
   height: 4px;
@@ -262,6 +267,39 @@ a.as-setting-row {
   background: var(--as-surface-hover);
   overflow: hidden;
   > div { height: 100%; background: var(--as-color-accent); transition: width .3s ease; }
+}
+
+.as-download-steps {
+  display: grid;
+  gap: var(--as-space-8);
+  margin: var(--as-space-16) 0 var(--as-space-24);
+  padding-left: var(--as-space-24);
+  color: var(--as-color-text-secondary);
+  font-size: var(--as-text-item);
+  line-height: 1.5;
+  text-align: left;
+  .is-done .bi { margin-left: var(--as-space-8); color: var(--as-color-accent); }
+}
+
+// Stay together when they don't fit next to the text.
+.as-setting-actions { display: flex; flex-shrink: 0; align-items: center; gap: var(--as-space-8); }
+
+.as-download-client-form { max-width: 560px; }
+
+// A line of its own below the client.
+.as-download-client-check {
+  flex-basis: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  ul { margin: var(--as-space-8) 0 0; padding-left: var(--as-space-16); list-style: disc; }
+}
+
+.as-path-mapping {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--as-space-8);
+  margin-bottom: var(--as-space-12);
+  > label { flex: 1 1 0; min-width: 0; font-size: var(--as-text-detail); }
 }
 
 // ── Small windows show the sections or one of them ──────────────
@@ -282,6 +320,7 @@ a.as-setting-row {
 }
 
 @media (max-width: 575px) {
+  .as-path-mapping { flex-wrap: wrap; > label { flex-basis: 100%; } }
   .as-user-details { padding-left: 0; }
   .as-playing-card { flex-direction: column; }
   .as-playing-image { flex: none; width: 100%; }

@@ -276,7 +276,7 @@ private fun ArtworkOptions(
     }
 }
 
-private suspend fun Blob.readBytes(): ByteArray {
+internal suspend fun Blob.readBytes(): ByteArray {
     val buffer = asDynamic().arrayBuffer().unsafeCast<Promise<ArrayBuffer>>().await()
     return Int8Array(buffer).unsafeCast<ByteArray>()
 }

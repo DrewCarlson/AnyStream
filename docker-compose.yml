@@ -9,15 +9,16 @@ services:
       - "8888:8888"
     environment:
       PORT: 8888
+      # Only for the first start, the settings of the server are used afterwards.
       QBT_URL: http://qbittorrent:9090
       QBT_USER: admin
       QBT_PASSWORD: adminadmin
     # Create ./anystream-storage first, Docker would create it for root: mkdir -p anystream-storage
     # It must belong to UID 1000, set "user: UID:GID" when yours is another one.
+    # Downloads and media are in one folder, so that files can be linked instead of copied, see docs/installation/docker.md.
     volumes:
       - ./anystream-storage:/app/storage
-      - ./qbittorrent/content:/content
-      - ./qbittorrent/downloads:/downloads
+      - ./qbittorrent/data:/data
     links:
       - qbittorrent
     depends_on:
@@ -46,5 +47,4 @@ services:
       - "9090:9090"
     volumes:
       - ./qbittorrent/config:/config
-      - ./qbittorrent/downloads:/downloads
-      - ./qbittorrent/content:/content
+      - ./qbittorrent/data:/data

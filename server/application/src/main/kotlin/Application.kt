@@ -215,6 +215,11 @@ fun Application.module(serverGraph: ServerGraph) {
         // Age limits must not hide what an older version didn't know the age of.
         serverGraph.metadataDao.updateMinimumAges()
         serverGraph.dlnaSettings.createSettings()
+        try {
+            serverGraph.downloadSettings.start()
+        } catch (e: Exception) {
+            log.error("Couldn't read the download clients", e)
+        }
         if (serverGraph.userDao.countUsers() == 0) {
             log.warn("Nobody has signed up yet. The first person who does becomes the administrator, so create your account now.")
         }
@@ -359,11 +364,6 @@ private fun Application.logConfiguration(config: AnyStreamConfig) {
     val musicDirs = libs.music.directories
     val bookDirs = libs.books.directories
 
-    if (config.qbittorrent == null) {
-        log.info("qBittorrent: not configured")
-    } else {
-        log.info("qBittorrent: configured (${config.qbittorrent.url})")
-    }
     if (config.oidc.enable && config.oidc.provider != null) {
         log.info("OIDC: enabled (provider=${config.oidc.provider.name})")
     } else {

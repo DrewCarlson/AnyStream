@@ -1,0 +1,352 @@
+-- Programs that download for the server, like qBittorrent and SABnzbd.
+CREATE TABLE download_client
+(
+    id                     VARCHAR(24) PRIMARY KEY NOT NULL,
+    type                   TEXT    NOT NULL,
+    -- TORRENT or USENET.
+    protocol               TEXT    NOT NULL,
+    name                   TEXT    NOT NULL,
+    is_enabled             BOOLEAN NOT NULL,
+    url                    TEXT    NOT NULL,
+    -- Null when it signs in with an API key.
+    username               TEXT,
+    -- The password or the API key, encrypted.
+    secret                 TEXT,
+    -- What the server adds gets this category.
+    category               TEXT    NOT NULL,
+    -- Where the client saves, in its own file system. Null for the folder of the category.
+    folder                 TEXT,
+    -- Where folders of the client are for the server, a JSON list.
+    path_mappings          TEXT    NOT NULL,
+    -- For torrents of public sites without a goal of their own.
+    ratio_goal             DOUBLE,
+    seed_minutes_goal      INTEGER,
+    metadata_limit_minutes INTEGER NOT NULL,
+    start_limit_minutes    INTEGER NOT NULL,
+    stalled_limit_minutes  INTEGER NOT NULL,
+    removes_finished       BOOLEAN NOT NULL,
+    created_at             TEXT    NOT NULL
+);
+
+-- Only one is used for each protocol.
+CREATE UNIQUE INDEX download_client_enabled ON download_client (protocol) WHERE is_enabled;
+
+CREATE TABLE quality_profile
+(
+    id                    VARCHAR(24) PRIMARY KEY NOT NULL,
+    name                  TEXT    NOT NULL,
+    is_default            BOOLEAN NOT NULL,
+    -- A JSON list, the best one first. Each is a set of qualities that are equally good.
+    tiers                 TEXT    NOT NULL,
+    -- The place in the list from which on a file isn't replaced anymore. Null to never replace files.
+    target_tier           INTEGER,
+    target_points         INTEGER,
+    minimum_points        INTEGER,
+    -- original, any or an ISO 639-2/T code.
+    audio_language        TEXT    NOT NULL,
+    wait_minutes          INTEGER NOT NULL,
+    preferred_protocol    TEXT,
+    -- How long the other protocol waits for the preferred one.
+    protocol_wait_minutes INTEGER NOT NULL,
+    -- JSON lists.
+    sizes                 TEXT    NOT NULL,
+    preferences           TEXT    NOT NULL
+);
+
+CREATE UNIQUE INDEX quality_profile_default ON quality_profile (is_default) WHERE is_default;
+
+INSERT INTO quality_profile (id, name, is_default, tiers, target_tier, audio_language, wait_minutes, protocol_wait_minutes, sizes, preferences)
+VALUES
+    ('000000000000000000000001', '1080p', TRUE,
+     '[{"qualities":[{"resolution":"P1080","source":"WEB_DL"},{"resolution":"P1080","source":"WEB_RIP"},{"resolution":"P1080","source":"BLURAY"}]},{"qualities":[{"resolution":"P1080","source":"TV"}]},{"qualities":[{"resolution":"P720","source":"WEB_DL"},{"resolution":"P720","source":"WEB_RIP"},{"resolution":"P720","source":"BLURAY"}]},{"qualities":[{"resolution":"P720","source":"TV"}]}]',
+     0, 'original', 0, 0,
+     '[{"minimum":2,"preferred":8,"maximum":25},{"resolution":"P480","minimum":2,"preferred":8,"maximum":25},{"resolution":"P576","minimum":2,"preferred":8,"maximum":25},{"resolution":"P720","minimum":4,"preferred":20,"maximum":60},{"resolution":"P1080","minimum":6,"preferred":45,"maximum":150},{"resolution":"P1080","isRemux":true,"minimum":80,"preferred":200,"maximum":400},{"resolution":"P2160","minimum":15,"preferred":120,"maximum":400},{"resolution":"P2160","isRemux":true,"minimum":200,"preferred":450,"maximum":1000}]',
+     '[{"effect":"AVOID","points":-50,"conditions":[{"type":"hdr","kinds":["DOLBY_VISION"],"isWithoutFallback":true}]}]'),
+    ('000000000000000000000002', '4K', FALSE,
+     '[{"qualities":[{"resolution":"P2160","source":"WEB_DL"},{"resolution":"P2160","source":"WEB_RIP"},{"resolution":"P2160","source":"BLURAY"}]},{"qualities":[{"resolution":"P2160","source":"TV"}]},{"qualities":[{"resolution":"P1080","source":"WEB_DL"},{"resolution":"P1080","source":"WEB_RIP"},{"resolution":"P1080","source":"BLURAY"}]},{"qualities":[{"resolution":"P1080","source":"TV"}]}]',
+     0, 'original', 0, 0,
+     '[{"minimum":2,"preferred":8,"maximum":25},{"resolution":"P480","minimum":2,"preferred":8,"maximum":25},{"resolution":"P576","minimum":2,"preferred":8,"maximum":25},{"resolution":"P720","minimum":4,"preferred":20,"maximum":60},{"resolution":"P1080","minimum":6,"preferred":45,"maximum":150},{"resolution":"P1080","isRemux":true,"minimum":80,"preferred":200,"maximum":400},{"resolution":"P2160","minimum":15,"preferred":120,"maximum":400},{"resolution":"P2160","isRemux":true,"minimum":200,"preferred":450,"maximum":1000}]',
+     '[{"effect":"AVOID","points":-50,"conditions":[{"type":"hdr","kinds":["DOLBY_VISION"],"isWithoutFallback":true}]}]'),
+    ('000000000000000000000003', '720p', FALSE,
+     '[{"qualities":[{"resolution":"P720","source":"WEB_DL"},{"resolution":"P720","source":"WEB_RIP"},{"resolution":"P720","source":"BLURAY"}]},{"qualities":[{"resolution":"P720","source":"TV"}]}]',
+     0, 'original', 0, 0,
+     '[{"minimum":2,"preferred":8,"maximum":25},{"resolution":"P480","minimum":2,"preferred":8,"maximum":25},{"resolution":"P576","minimum":2,"preferred":8,"maximum":25},{"resolution":"P720","minimum":4,"preferred":20,"maximum":60},{"resolution":"P1080","minimum":6,"preferred":45,"maximum":150},{"resolution":"P1080","isRemux":true,"minimum":80,"preferred":200,"maximum":400},{"resolution":"P2160","minimum":15,"preferred":120,"maximum":400},{"resolution":"P2160","isRemux":true,"minimum":200,"preferred":450,"maximum":1000}]',
+     '[{"effect":"AVOID","points":-50,"conditions":[{"type":"hdr","kinds":["DOLBY_VISION"],"isWithoutFallback":true}]}]'),
+    ('000000000000000000000004', 'Any', FALSE,
+     '[{"qualities":[{"resolution":"P2160","source":"BLURAY","modifier":"REMUX"},{"resolution":"P2160","source":"WEB_DL"},{"resolution":"P2160","source":"WEB_RIP"},{"resolution":"P2160","source":"BLURAY"}]},{"qualities":[{"resolution":"P2160","source":"TV"}]},{"qualities":[{"resolution":"P1080","source":"BLURAY","modifier":"REMUX"},{"resolution":"P1080","source":"WEB_DL"},{"resolution":"P1080","source":"WEB_RIP"},{"resolution":"P1080","source":"BLURAY"}]},{"qualities":[{"resolution":"P1080","source":"TV"}]},{"qualities":[{"resolution":"P720","source":"WEB_DL"},{"resolution":"P720","source":"WEB_RIP"},{"resolution":"P720","source":"BLURAY"}]},{"qualities":[{"resolution":"P720","source":"TV"}]},{"qualities":[{"source":"WEB_DL"},{"source":"WEB_RIP"},{"source":"BLURAY"},{"source":"DVD"},{"source":"TV"},{"resolution":"P480","source":"WEB_DL"},{"resolution":"P480","source":"WEB_RIP"},{"resolution":"P480","source":"BLURAY"},{"resolution":"P480","source":"DVD"},{"resolution":"P480","source":"TV"},{"resolution":"P576","source":"WEB_DL"},{"resolution":"P576","source":"WEB_RIP"},{"resolution":"P576","source":"BLURAY"},{"resolution":"P576","source":"DVD"},{"resolution":"P576","source":"TV"}]}]',
+     NULL, 'original', 0, 0,
+     '[{"minimum":2,"preferred":8,"maximum":25},{"resolution":"P480","minimum":2,"preferred":8,"maximum":25},{"resolution":"P576","minimum":2,"preferred":8,"maximum":25},{"resolution":"P720","minimum":4,"preferred":20,"maximum":60},{"resolution":"P1080","minimum":6,"preferred":45,"maximum":150},{"resolution":"P1080","isRemux":true,"minimum":80,"preferred":200,"maximum":400},{"resolution":"P2160","minimum":15,"preferred":120,"maximum":400},{"resolution":"P2160","isRemux":true,"minimum":200,"preferred":450,"maximum":1000}]',
+     '[{"effect":"AVOID","points":-50,"conditions":[{"type":"hdr","kinds":["DOLBY_VISION"],"isWithoutFallback":true}]}]');
+
+-- Movies and shows that the server downloads by itself.
+CREATE TABLE wanted_title
+(
+    metadata_id     VARCHAR(24) PRIMARY KEY NOT NULL,
+    is_monitored    BOOLEAN NOT NULL,
+    -- From when on a movie is searched.
+    availability    TEXT,
+    -- Which episodes of a show are searched, and since when.
+    rule            TEXT,
+    rule_set_at     TEXT,
+    -- How releases of the show count its episodes, and the episode order that was confirmed for them.
+    numbering       TEXT,
+    confirmed_order TEXT,
+    added_by        VARCHAR(24),
+    added_at        TEXT    NOT NULL,
+    FOREIGN KEY (metadata_id) REFERENCES metadata (id) ON DELETE CASCADE
+);
+
+-- What is wanted of a title, which can be several times in different qualities.
+CREATE TABLE wanted_version
+(
+    id                 VARCHAR(24) PRIMARY KEY NOT NULL,
+    metadata_id        VARCHAR(24) NOT NULL,
+    library_id         VARCHAR(24) NOT NULL,
+    -- Null for the usual folder of the library.
+    directory_id       VARCHAR(24),
+    -- The folder of the title below it, null until the pattern has named one.
+    folder             TEXT,
+    quality_profile_id VARCHAR(24) NOT NULL,
+    -- Tells versions apart, null for the only one.
+    label              TEXT,
+    created_at         TEXT        NOT NULL,
+    FOREIGN KEY (metadata_id) REFERENCES wanted_title (metadata_id) ON DELETE CASCADE,
+    FOREIGN KEY (library_id) REFERENCES library (id) ON DELETE CASCADE,
+    FOREIGN KEY (directory_id) REFERENCES directory (id) ON DELETE SET NULL,
+    FOREIGN KEY (quality_profile_id) REFERENCES quality_profile (id)
+);
+
+CREATE INDEX wanted_version_metadata_id ON wanted_version (metadata_id);
+
+-- How new files are named. Nothing is imported into a library without a row.
+CREATE TABLE library_import
+(
+    library_id              VARCHAR(24) PRIMARY KEY NOT NULL,
+    -- Where new titles go.
+    directory_id            VARCHAR(24),
+    title_folder_pattern    TEXT NOT NULL,
+    -- Of movies and usual episodes.
+    file_pattern            TEXT NOT NULL,
+    -- The others are only for shows, and null for the usual ones.
+    season_folder_pattern   TEXT,
+    specials_folder_pattern TEXT,
+    daily_file_pattern      TEXT,
+    anime_file_pattern      TEXT,
+    colon_style             TEXT NOT NULL,
+    episode_style           TEXT NOT NULL,
+    FOREIGN KEY (library_id) REFERENCES library (id) ON DELETE CASCADE,
+    FOREIGN KEY (directory_id) REFERENCES directory (id) ON DELETE SET NULL
+);
+
+-- Whether files can be linked from the download folder, for each disk of a library and each client.
+CREATE TABLE library_import_check
+(
+    client_id    VARCHAR(24) NOT NULL,
+    directory_id VARCHAR(24) NOT NULL,
+    transfer     TEXT        NOT NULL,
+    problem      TEXT,
+    checked_at   TEXT        NOT NULL,
+    PRIMARY KEY (client_id, directory_id),
+    FOREIGN KEY (client_id) REFERENCES download_client (id) ON DELETE CASCADE,
+    FOREIGN KEY (directory_id) REFERENCES directory (id) ON DELETE CASCADE
+);
+
+-- Everything that the server sent to a client. Without a title, it only appears in the queue and is never imported,
+-- renamed or removed by itself.
+CREATE TABLE acquisition
+(
+    id                   VARCHAR(24) PRIMARY KEY NOT NULL,
+    client_id            VARCHAR(24),
+    protocol             TEXT    NOT NULL,
+    -- The id in the client, null until it has answered.
+    client_key           TEXT,
+    info_hash            TEXT,
+    -- Whether somebody else added it to the client, it's never changed there then.
+    is_borrowed          BOOLEAN NOT NULL,
+    is_private           BOOLEAN,
+    -- Not a foreign key, like the title: the history stays without them.
+    version_id           VARCHAR(24),
+    metadata_id          VARCHAR(24),
+    title                TEXT,
+    state                TEXT    NOT NULL,
+    client_state         TEXT,
+    -- What has to be removed from the client, until it's done.
+    client_removal       TEXT,
+    reason               TEXT,
+    -- Belongs to the reason, like the name of a file.
+    reason_detail        TEXT,
+    waiting_reason       TEXT,
+    -- Whether another release may be downloaded instead, while this one stays in the client.
+    is_superseded        BOOLEAN NOT NULL,
+    send_count           INTEGER NOT NULL,
+    started_by           TEXT    NOT NULL,
+    user_id              VARCHAR(24),
+    -- Whether present files stay.
+    keeps_others         BOOLEAN NOT NULL,
+    release_title        TEXT    NOT NULL,
+    -- What was read from its name as JSON, null when nothing was.
+    release              TEXT,
+    provider_id          VARCHAR(24),
+    provider_name        TEXT,
+    -- The id of the release at the provider.
+    release_key          TEXT,
+    details_url          TEXT,
+    published_at         TEXT,
+    tier                 INTEGER,
+    points               INTEGER,
+    -- What to send to the client, encrypted. Null once the client has it.
+    source               TEXT,
+    -- Where the client saved it, in the file system of the client.
+    folder               TEXT,
+    size_bytes           BIGINT,
+    left_bytes           BIGINT,
+    progress_at          TEXT,
+    idle_seconds         BIGINT  NOT NULL,
+    ratio_goal           DOUBLE,
+    seed_minutes_goal    INTEGER,
+    needs_both_goals     BOOLEAN NOT NULL,
+    -- What the site asks for.
+    minimum_ratio        DOUBLE,
+    minimum_seed_minutes INTEGER,
+    created_at           TEXT    NOT NULL,
+    completed_at         TEXT,
+    imported_at          TEXT,
+    finished_at          TEXT,
+    FOREIGN KEY (client_id) REFERENCES download_client (id) ON DELETE SET NULL
+);
+
+CREATE INDEX acquisition_state ON acquisition (state);
+CREATE INDEX acquisition_info_hash ON acquisition (info_hash);
+CREATE INDEX acquisition_client_key ON acquisition (client_id, client_key);
+CREATE INDEX acquisition_metadata_id ON acquisition (metadata_id);
+
+-- The movie or the episodes that it's for.
+CREATE TABLE acquisition_item
+(
+    acquisition_id VARCHAR(24) NOT NULL,
+    metadata_id    VARCHAR(24) NOT NULL,
+    state          TEXT        NOT NULL,
+    PRIMARY KEY (acquisition_id, metadata_id),
+    FOREIGN KEY (acquisition_id) REFERENCES acquisition (id) ON DELETE CASCADE
+);
+
+CREATE INDEX acquisition_item_metadata_id ON acquisition_item (metadata_id);
+
+-- Every file of an import and how far it is, so that it can go on after a restart.
+CREATE TABLE acquisition_file
+(
+    acquisition_id VARCHAR(24) NOT NULL,
+    file_index     INTEGER     NOT NULL,
+    source_path    TEXT        NOT NULL,
+    size_bytes     BIGINT      NOT NULL,
+    -- A JSON list, several for a file with more than one episode.
+    metadata_ids   TEXT        NOT NULL,
+    target_path    TEXT,
+    temporary_path TEXT,
+    transfer       TEXT,
+    step           TEXT        NOT NULL,
+    media_link_id  VARCHAR(24),
+    problem        TEXT,
+    PRIMARY KEY (acquisition_id, file_index),
+    FOREIGN KEY (acquisition_id) REFERENCES acquisition (id) ON DELETE CASCADE
+);
+
+CREATE INDEX acquisition_file_target_path ON acquisition_file (target_path);
+
+-- What was done, kept for good.
+CREATE TABLE acquisition_event
+(
+    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    happened_at      TEXT NOT NULL,
+    kind             TEXT NOT NULL,
+    acquisition_id   VARCHAR(24),
+    protocol         TEXT,
+    metadata_id      VARCHAR(24),
+    root_metadata_id VARCHAR(24),
+    title            TEXT,
+    release_title    TEXT,
+    info_hash        TEXT,
+    provider_name    TEXT,
+    -- JSON.
+    quality          TEXT,
+    points           INTEGER,
+    reason           TEXT,
+    reason_detail    TEXT,
+    user_id          VARCHAR(24)
+);
+
+CREATE INDEX acquisition_event_title ON acquisition_event (root_metadata_id, happened_at);
+
+-- What can't be measured in a file.
+CREATE TABLE media_link_release
+(
+    media_link_id  VARCHAR(24) PRIMARY KEY NOT NULL,
+    -- The wanted version that the file belongs to. It's only replaced with one.
+    version_id     VARCHAR(24),
+    acquisition_id VARCHAR(24),
+    release_title  TEXT,
+    origin         TEXT NOT NULL,
+    -- What was read from the name of the release as JSON.
+    release        TEXT,
+    tier           INTEGER,
+    points         INTEGER,
+    imported_at    TEXT,
+    FOREIGN KEY (media_link_id) REFERENCES media_link (id) ON DELETE CASCADE
+);
+
+CREATE INDEX media_link_release_version_id ON media_link_release (version_id);
+
+-- Replaced files that can still be restored.
+CREATE TABLE recycled_file
+(
+    id            VARCHAR(24) PRIMARY KEY NOT NULL,
+    library_id    VARCHAR(24) NOT NULL,
+    path          TEXT        NOT NULL,
+    original_path TEXT        NOT NULL,
+    -- A JSON list.
+    metadata_ids  TEXT        NOT NULL,
+    title         TEXT        NOT NULL,
+    size_bytes    BIGINT      NOT NULL,
+    -- What was known about its release as JSON.
+    release       TEXT,
+    planned_at    TEXT        NOT NULL,
+    -- Null until the file was moved.
+    moved_at      TEXT,
+    delete_at     TEXT
+);
+
+-- The files that a download replaces, a new one can take the place of several.
+CREATE TABLE acquisition_replaced_file
+(
+    acquisition_id VARCHAR(24) NOT NULL,
+    media_link_id  VARCHAR(24) NOT NULL,
+    recycled_id    VARCHAR(24),
+    is_done        BOOLEAN     NOT NULL,
+    PRIMARY KEY (acquisition_id, media_link_id),
+    FOREIGN KEY (acquisition_id) REFERENCES acquisition (id) ON DELETE CASCADE
+);
+
+-- Releases that aren't downloaded again.
+CREATE TABLE blocked_release
+(
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    -- Null when it's blocked for all titles, like one with a program instead of a video.
+    metadata_id   VARCHAR(24),
+    protocol      TEXT NOT NULL,
+    info_hash     TEXT,
+    release_title TEXT NOT NULL,
+    -- Together with the title, they tell releases without a hash apart.
+    provider_id   VARCHAR(24),
+    release_key   TEXT,
+    size_bytes    BIGINT,
+    published_at  TEXT,
+    reason        TEXT NOT NULL,
+    reason_detail TEXT,
+    blocked_at    TEXT NOT NULL,
+    -- Null when it's blocked for good.
+    expires_at    TEXT,
+    user_id       VARCHAR(24)
+);
+
+CREATE INDEX blocked_release_info_hash ON blocked_release (info_hash);
+CREATE INDEX blocked_release_title ON blocked_release (release_title);

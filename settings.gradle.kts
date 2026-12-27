@@ -9,6 +9,7 @@ include(
     ":client:ui:xc-framework",
     ":client:presentation",
     ":client:data-models",
+    ":server:acquisition",
     ":server:application",
     ":server:db-models",
     ":server:db-models:testing",

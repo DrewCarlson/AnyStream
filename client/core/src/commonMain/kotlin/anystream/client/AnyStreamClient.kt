@@ -45,12 +45,12 @@ import anystream.client.api.PreparedVersionsApiClient
 import anystream.client.api.ProblemsApiClient
 import anystream.client.api.SceneApiClient
 import anystream.client.api.ScrobblingApiClient
+import anystream.client.api.ServerDownloadsApiClient
 import anystream.client.api.SettingsApiClient
 import anystream.client.api.StorageApiClient
 import anystream.client.api.StreamApiClient
 import anystream.client.api.SubtitlesApiClient
 import anystream.client.api.ThemeApiClient
-import anystream.client.api.TorrentsApiClient
 import anystream.client.api.TwoStepApiClient
 import anystream.client.api.UserApiClient
 import anystream.client.together.TogetherClient
@@ -97,7 +97,7 @@ class AnyStreamClient(
     val notifications = NotificationsClient(core = core)
     val admin = AdminApiClient(core = core, notifications = notifications)
     val serverImport = ImportApiClient(core = core)
-    val torrents = TorrentsApiClient(core = core)
+    val serverDownloads = ServerDownloadsApiClient(core = core)
     val images = ImagesApiClient(core = core)
     val themes = ThemeApiClient(core = core)
     val scenes = SceneApiClient(core = core)

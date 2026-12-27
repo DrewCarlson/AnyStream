@@ -30,6 +30,7 @@ import anystream.library.jobs.TargetKind
 import anystream.library.jobs.stubJobScopeResolver
 import anystream.models.DirectoryId
 import anystream.models.MediaKind
+import anystream.util.createTemporaryName
 import com.google.common.jimfs.Configuration
 import com.google.common.jimfs.Jimfs
 import com.google.common.jimfs.WatchServiceConfiguration
@@ -165,6 +166,32 @@ class FileSystemWatcherTest :
                     val rescans = rescansFrom(jobDao)
                     rescans.shouldHaveSize(1)
                     rescans.single() shouldBe directoryId
+                }
+            }
+
+        test("temporary files of the server are nothing to scan for")
+            .config(timeout = Duration.parse("10s")) {
+                val root = makeTempRoot()
+                seedRootDirectory(root)
+                val jobDao = InMemoryJobDao()
+                val events = Channel<Path>(Channel.UNLIMITED)
+
+                coroutineScope {
+                    val watcher = makeWatcher(jobDao, this)
+                    val debouncer = async { watcher.debounceForTest(root, null, events, debounceMs = 100L) }
+                    repeat(3) { events.send(root.resolve(createTemporaryName())) }
+                    delay(400)
+                    rescansFrom(jobDao).shouldHaveSize(0)
+
+                    // Others are still seen.
+                    events.send(root.resolve(createTemporaryName()))
+                    events.send(root.resolve("movie.mkv"))
+                    withTimeout(3_000) {
+                        while (rescansFrom(jobDao).isEmpty()) delay(20)
+                    }
+                    events.close()
+                    withTimeout(2_000) { debouncer.await() }
+                    rescansFrom(jobDao).shouldHaveSize(1)
                 }
             }
 

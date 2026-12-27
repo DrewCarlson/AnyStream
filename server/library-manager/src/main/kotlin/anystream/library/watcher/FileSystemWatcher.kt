@@ -26,6 +26,7 @@ import anystream.library.LibraryCoordinator
 import anystream.models.Directory
 import anystream.models.DirectoryId
 import anystream.util.ignoreFailure
+import anystream.util.isTemporaryFile
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CoroutineScope
@@ -357,11 +358,15 @@ class FileSystemWatcher(
         val pending = LinkedHashSet<Path>()
         var lastEventAt = TimeSource.Monotonic.markNow()
 
+        fun add(path: Path) {
+            if (!path.isTemporaryFile()) pending.add(affectedDirectory(path, root))
+        }
+
         while (true) {
             if (pending.isEmpty()) {
                 // Block until something arrives or the channel closes.
                 val first = events.receiveCatching().getOrNull() ?: break
-                pending.add(affectedDirectory(first, root))
+                add(first)
                 lastEventAt = TimeSource.Monotonic.markNow()
             }
 
@@ -375,7 +380,7 @@ class FileSystemWatcher(
             // Drain anything available, otherwise wait remaining ms.
             val drained = events.tryReceive().getOrNull()
             if (drained != null) {
-                pending.add(affectedDirectory(drained, root))
+                add(drained)
                 lastEventAt = TimeSource.Monotonic.markNow()
             } else {
                 delay(minOf(remaining, 50L))
@@ -385,7 +390,7 @@ class FileSystemWatcher(
                 // Drain remaining and emit before exit.
                 while (true) {
                     val more = events.tryReceive().getOrNull() ?: break
-                    pending.add(affectedDirectory(more, root))
+                    add(more)
                 }
                 emitRescans(pending, directory)
                 pending.clear()

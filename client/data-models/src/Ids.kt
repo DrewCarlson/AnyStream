@@ -109,3 +109,34 @@ value class CollectionId(
 ) : IdBase {
     override fun toString(): String = value
 }
+
+/** Of the settings of a download client, not of a download in it. */
+@JvmInline @Serializable
+value class DownloadClientId(
+    override val value: String,
+) : IdBase {
+    override fun toString(): String = value
+}
+
+@JvmInline @Serializable
+value class QualityProfileId(
+    override val value: String,
+) : IdBase {
+    override fun toString(): String = value
+}
+
+/** A version that is wanted of a title: library, folder and quality. */
+@JvmInline @Serializable
+value class WantedVersionId(
+    override val value: String,
+) : IdBase {
+    override fun toString(): String = value
+}
+
+/** A download that the server takes care of. */
+@JvmInline @Serializable
+value class AcquisitionId(
+    override val value: String,
+) : IdBase {
+    override fun toString(): String = value
+}
