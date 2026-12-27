@@ -43,7 +43,7 @@ import anystream.components.media.count
 import anystream.models.api.ActivityHistoryEntry
 import anystream.models.api.ActivityKind
 import anystream.models.api.ActivityResult
-import anystream.screens.admin.fileAddress
+import anystream.screens.settings.fileAddress
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.web.attributes.ButtonType
 import org.jetbrains.compose.web.attributes.type
@@ -154,7 +154,7 @@ private fun FailedFiles(
             list.take(FILES_SHOWN).forEach { file ->
                 key(file.mediaLinkId) {
                     Li {
-                        LinkedText(fileAddress(file.mediaLinkId)) { Text(file.fileName) }
+                        LinkedText(fileAddress(file.mediaLinkId.value)) { Text(file.fileName) }
                         val detail = listOfNotNull(file.libraryName, file.message).joinToString(" · ")
                         if (detail.isNotEmpty()) Div({ classes("as-activity-item-detail") }) { Text(detail) }
                     }

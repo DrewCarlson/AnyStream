@@ -22,6 +22,7 @@ import anystream.db.ScrobbleTitle
 import anystream.db.SettingsDao
 import anystream.di.ServerScope
 import anystream.models.api.ScrobbleService.LASTFM
+import anystream.settings.ServerSettings
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import io.ktor.client.request.forms.FormDataContent
@@ -57,9 +58,9 @@ class LastFm(
     private val http: ScrobbleHttp,
     private val settings: SettingsDao,
 ) : PageLoginClient {
-    private suspend fun findKey() = settings.getText("scrobbling.lastfm_key")
+    private suspend fun findKey() = settings.get(ServerSettings.LastFmKey)
 
-    private suspend fun findSecret() = settings.getText("scrobbling.lastfm_secret")
+    private suspend fun findSecret() = settings.get(ServerSettings.LastFmSecret)
 
     override suspend fun isAvailable(): Boolean = findKey().isNotEmpty() && findSecret().isNotEmpty()
 
@@ -102,14 +103,28 @@ class LastFm(
         if ("track[0]" in parameters) call("track.scrobble", parameters)
     }
 
+    /** Why these can't be used, null when they can. */
+    suspend fun findProblem(
+        key: String,
+        secret: String,
+    ): String? =
+        try {
+            call("auth.getToken", key = key, secret = secret)
+            null
+        } catch (e: ScrobbleException) {
+            if (e.isKeyRejected) "Last.fm rejected the API key or the shared secret." else "Couldn't reach Last.fm. Try again later."
+        }
+
     /** @param expects an error that the caller handles. */
     private suspend fun call(
         method: String,
         parameters: Map<String, String> = emptyMap(),
         expects: Int? = null,
+        key: String? = null,
+        secret: String? = null,
     ): LastFmAnswer {
-        val signed = parameters + mapOf("method" to method, "api_key" to findKey())
-        val signature = signLastFm(signed, findSecret())
+        val signed = parameters + mapOf("method" to method, "api_key" to (key ?: findKey()))
+        val signature = signLastFm(signed, secret ?: findSecret())
         val answer = http.request(LASTFM) {
             this.method = HttpMethod.Post
             url(API)

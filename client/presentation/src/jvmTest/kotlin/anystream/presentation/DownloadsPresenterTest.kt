@@ -20,7 +20,6 @@ package anystream.presentation
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import anystream.client.SignOut
 import anystream.client.downloads.DownloadFiles
 import anystream.client.downloads.DownloadItem
 import anystream.client.downloads.DownloadKey
@@ -51,19 +50,21 @@ import anystream.models.api.MusicAlbum
 import anystream.models.api.MusicAlbumResponse
 import anystream.models.api.MusicTrack
 import anystream.models.api.NextDownloads
+import anystream.models.api.NumberStyle
 import anystream.models.api.TvShowResponse
 import anystream.presentation.app.AppUiModel
 import anystream.presentation.app.AppUiProps
-import anystream.presentation.downloads.DownloadsScreenModel
-import anystream.presentation.downloads.DownloadsScreenPresenter
-import anystream.presentation.downloads.DownloadsScreenProps
+import anystream.presentation.downloads.SAVE_LABEL
+import anystream.presentation.downloads.SavedScreenModel
+import anystream.presentation.downloads.SavedScreenPresenter
+import anystream.presentation.downloads.SavedScreenProps
 import anystream.presentation.downloads.canPlay
 import anystream.presentation.downloads.canRetry
 import anystream.presentation.downloads.detail
-import anystream.presentation.downloads.downloadQualityOptions
 import anystream.presentation.downloads.formatBytes
 import anystream.presentation.downloads.keepEpisodesOptions
-import anystream.presentation.downloads.shownProgress
+import anystream.presentation.downloads.shareOf
+import anystream.presentation.downloads.signOutText
 import anystream.presentation.downloads.statusText
 import anystream.presentation.downloads.toMediaItem
 import anystream.presentation.home.HomeScreenModel
@@ -78,9 +79,14 @@ import anystream.presentation.music.MusicDetailsProps
 import anystream.presentation.player.AdjacentEpisodes
 import anystream.presentation.player.PlayNext
 import anystream.presentation.player.findAdjacentEpisodes
-import anystream.presentation.profile.ProfileScreenModel
-import anystream.presentation.profile.ProfileScreenPresenter
-import anystream.presentation.profile.ProfileScreenProps
+import anystream.presentation.settings.AllSettingsPresenter
+import anystream.presentation.settings.AllSettingsProps
+import anystream.presentation.settings.pages.SettingControl
+import anystream.presentation.settings.pages.SettingGroupContent
+import anystream.presentation.settings.pages.SettingInput
+import anystream.presentation.settings.pages.SettingRow
+import anystream.presentation.settings.pages.SettingsModel
+import anystream.presentation.settings.pages.SettingsPresenter
 import anystream.routing.DeepLinks
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.nulls.shouldBeNull
@@ -92,6 +98,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.withTimeout
@@ -179,6 +186,15 @@ private fun item(
     return DownloadItem(record, status, progress = .345f, position = null)
 }
 
+private suspend fun StateFlow<Any>.awaitRow(isExpected: (SettingRow) -> Boolean): SettingRow {
+    fun SettingsModel.rows() =
+        sections
+            .flatMap { it.pages }
+            .flatMap { it.groups }
+            .flatMap { (it.content as? SettingGroupContent.Rows)?.rows.orEmpty() }
+    return awaitModel<SettingsModel> { it.rows().any(isExpected) }.rows().first(isExpected)
+}
+
 class DownloadsPresenterTest :
     FunSpec({
         class Fixture {
@@ -210,6 +226,12 @@ class DownloadsPresenterTest :
 
             suspend fun awaitSignedOut() = withTimeout(1.minutes) { while (client.user.isAuthenticated()) delay(5.milliseconds) }
 
+            /** What the settings of the device change. */
+            fun settings(block: suspend (StateFlow<Any>) -> Unit) {
+                val presenter = AllSettingsPresenter(client, SettingsPresenter(client), emptyMap(), downloads)
+                present({ presenter.model(AllSettingsProps(NumberStyle.English)) }, block)
+            }
+
             fun title(downloads: Downloads? = this.downloads): MediaScreenPresenter = MediaScreenPresenter(client, downloads)
         }
 
@@ -221,21 +243,21 @@ class DownloadsPresenterTest :
             present({ presenter.model(props) }) { models ->
                 fixture.server.statuses["/api/downloads/${file.value}"] = HttpStatusCode.UnprocessableEntity
                 models
-                    .awaitModel<MediaScreenModel.Loaded> { it.download?.label == "Download" }
+                    .awaitModel<MediaScreenModel.Loaded> { it.download?.label == SAVE_LABEL }
                     .download!!
                     .onClick()
-                val refused = models.awaitModel<MediaScreenModel.Loaded> { it.feedback != null && it.download?.label == "Download" }
+                val refused = models.awaitModel<MediaScreenModel.Loaded> { it.feedback != null && it.download?.label == SAVE_LABEL }
                 refused.feedback?.detail shouldBe
                     "This device can't play the file, and the server can't transcode it for you."
 
                 fixture.server.statuses.clear()
                 refused.download!!.onClick()
-                val running = models.awaitModel<MediaScreenModel.Loaded> { it.download?.label == "Downloading 34%" }
+                val running = models.awaitModel<MediaScreenModel.Loaded> { it.download?.label == "Saving 34%" }
                 isOpened shouldBe false
                 running.download!!.onClick()
                 isOpened shouldBe true
                 fixture.transfers.complete()
-                models.awaitModel<MediaScreenModel.Loaded> { it.download?.label == "Downloaded" }.download!!.isComplete shouldBe true
+                models.awaitModel<MediaScreenModel.Loaded> { it.download?.label == "Saved" }.download!!.isComplete shouldBe true
             }
         }
 
@@ -244,15 +266,15 @@ class DownloadsPresenterTest :
             val presenter = fixture.title()
             val props = MediaScreenProps(MetadataId("id"), fixture.server.changes())
             present({ presenter.model(props) }) { models ->
-                models.awaitModel<MediaScreenModel.Loaded> { it.download?.label == "Download" }.download!!.onClick()
-                models.awaitModel<MediaScreenModel.Loaded> { it.download?.label == "Downloading 34%" }
+                models.awaitModel<MediaScreenModel.Loaded> { it.download?.label == SAVE_LABEL }.download!!.onClick()
+                models.awaitModel<MediaScreenModel.Loaded> { it.download?.label == "Saving 34%" }
                 delay(1.seconds)
                 val shown = models.value
                 fixture.transfers.progress(.348f)
                 delay(1.seconds)
                 (models.value === shown) shouldBe true
                 fixture.transfers.progress(.355f)
-                models.awaitModel<MediaScreenModel.Loaded> { it.download?.label == "Downloading 35%" }
+                models.awaitModel<MediaScreenModel.Loaded> { it.download?.label == "Saving 35%" }
             }
         }
 
@@ -263,7 +285,7 @@ class DownloadsPresenterTest :
             val presenter = fixture.title()
             present({ presenter.model(MediaScreenProps(MetadataId("s1"), fixture.server.changes())) }) { models ->
                 val loaded = models.awaitModel<MediaScreenModel.Loaded> { model -> model.episodes.any { it.download != null } }
-                loaded.episodes.map { it.download?.label } shouldBe listOf(null, "Downloaded", null)
+                loaded.episodes.map { it.download?.label } shouldBe listOf(null, "Saved", null)
             }
         }
 
@@ -285,36 +307,106 @@ class DownloadsPresenterTest :
             }
         }
 
-        test("downloads are listed and removed") {
+        test("what couldn't be saved is tried again or removed") {
             val fixture = Fixture()
             fixture.download()
-            val presenter = DownloadsScreenPresenter(fixture.downloads)
-            present({ presenter.model(DownloadsScreenProps {}) }) { models ->
-                val loaded = models.awaitModel<DownloadsScreenModel> { it.items?.size == 1 && it.freeSpace > 0 }
-                loaded.allowsMobileData shouldBe false
-                loaded.onSetAllowsMobileData(true)
-                models.awaitModel<DownloadsScreenModel> { it.allowsMobileData }
-
+            fixture.transfers.states.update { states -> states?.mapValues { TransferState(Failed(Failed.Reason.OTHER), 0f) } }
+            val presenter = SavedScreenPresenter(fixture.downloads)
+            present({ presenter.model(SavedScreenProps({})) }) { models ->
+                val stopped = models.awaitModel<SavedScreenModel> { it.saving?.singleOrNull()?.hasFailed == true }
                 fixture.server.statuses["/api/downloads/${file.value}"] = HttpStatusCode.NotFound
-                loaded.onRetry(loaded.items!!.single())
-                val failed = models.awaitModel<DownloadsScreenModel> { it.message != null }
+                stopped.saving!!.single().onRetry!!()
+                val failed = models.awaitModel<SavedScreenModel> { it.message != null }
                 failed.message shouldBe "This file isn't on the server anymore."
                 failed.onMessageShown()
-                models.awaitModel<DownloadsScreenModel> { it.message == null }
-                loaded.onRemove(loaded.items.single())
-                models.awaitModel<DownloadsScreenModel> { it.items?.isEmpty() == true }
+                models.awaitModel<SavedScreenModel> { it.message == null }
+                stopped.saving.single().onRemove()
+                models.awaitModel<SavedScreenModel> { it.isEmpty }
             }
+        }
+
+        test("what is saved is a list of titles, apart from what is still on its way") {
+            val fixture = Fixture()
+            val saved = EpisodeResponse(episode, show("show")).toDownloadTitle().shouldNotBeNull()
+            val others = listOf("second", "third").map(::MediaLinkId)
+            others.forEach { fixture.server.bodies["/api/downloads/$it"] = { json.encodeToString(info) } }
+            var opened: MediaLinkId? = null
+            var isInSettings = false
+            val presenter = SavedScreenPresenter(fixture.downloads)
+            val props = SavedScreenProps(onPlay = { opened = it }, onSettingsClicked = { isInSettings = true })
+            present({ presenter.model(props) }) { models ->
+                models.awaitModel<SavedScreenModel> { it.isEmpty }.onSettingsClicked()
+                isInSettings shouldBe true
+                fixture.downloads.start(file, saved)
+                val saving = models.awaitModel<SavedScreenModel> { it.saving?.size == 1 && it.freeSpace > 0 }
+                saving.titles shouldBe emptyList()
+                saving.saving!!.single().run { listOf(name, status, onPlay) } shouldBe listOf("show", "0.5 of 1.5 GB", null)
+                saving.spaceText shouldBe "517 MB used, 5.0 GB free"
+
+                fixture.downloads.start(others[0], saved.copy(mediaId = MetadataId("e2")))
+                fixture.transfers.complete()
+                val shown = models.awaitModel<SavedScreenModel> {
+                    it.titles
+                        ?.singleOrNull()
+                        ?.items
+                        ?.size == 2
+                }
+                shown.saving shouldBe emptyList()
+                val title = shown.titles!!.single()
+                title.run { listOf(detail, isKept) } shouldBe listOf("2 episodes · 3.0 GB", false)
+                shown.spaceText shouldBe "3.0 GB used, 5.0 GB free"
+                title.items.first { it.id == file.value }.onPlay!!()
+                opened shouldBe file
+
+                fixture.downloads.start(others[1], DownloadTitle(MetadataId("m"), "Movie"))
+                models.awaitModel<SavedScreenModel> { it.saving?.size == 1 }
+                title.onRemove()
+                val rest = models.awaitModel<SavedScreenModel> { it.titles?.isEmpty() == true }
+                rest.saving!!.single().onRemove()
+                models.awaitModel<SavedScreenModel> { it.isEmpty }
+            }
+        }
+
+        test("a show that is removed isn't kept on the device any longer") {
+            val fixture = Fixture()
+            val tvShow = show("show")
+            fixture.server.bodies["/api/downloads/shows/${tvShow.id.value}"] = {
+                json.encodeToString(NextDownloads(tvShow, listOf(NextDownloads.File(file, listOf(episode)))))
+            }
+            fixture.downloads.keepEpisodes(tvShow.id, tvShow.name, 3)
+            withTimeout(5.seconds) { fixture.transfers.states.first { !it.isNullOrEmpty() } }
+            fixture.transfers.complete()
+            val presenter = SavedScreenPresenter(fixture.downloads)
+            present({ presenter.model(SavedScreenProps({})) }) { models ->
+                models
+                    .awaitModel<SavedScreenModel> { it.titles?.singleOrNull()?.isKept == true }
+                    .titles!!
+                    .single()
+                    .onRemove()
+                models.awaitModel<SavedScreenModel> { it.isEmpty }
+            }
+            fixture.downloads.keptShows.first() shouldBe emptyList()
+        }
+
+        test("signing out tells what is removed, and sizes have one unit") {
+            listOf(0, 1, 4).map(::signOutText) shouldBe
+                listOf(null, "The title saved on this device is removed.", "The 4 titles saved on this device are removed.")
+            shareOf(.64f, 1_400_000_000) shouldBe "0.9 of 1.4 GB"
+            shareOf(.5f, 300_000_000) shouldBe "150 of 300 MB"
         }
 
         test("a smaller quality is remembered on the device and asked for") {
             val fixture = Fixture()
-            val presenter = DownloadsScreenPresenter(fixture.downloads)
-            present({ presenter.model(DownloadsScreenProps {}) }) { models ->
-                val quality = DOWNLOAD_QUALITIES.last()
-                models.awaitModel<DownloadsScreenModel> { it.items != null }.onSetQuality(quality)
-                models.awaitModel<DownloadsScreenModel> { it.quality == quality }
+            fixture.run {
+                settings { models ->
+                    val row = models.awaitRow { it.id == "device.saved-quality" }
+                    row.text shouldBe "Original"
+                    val smallest = (row.control as SettingControl.Choice).options.last()
+                    row.onSave(SettingInput.Values(smallest.value))
+                    models.awaitRow { it.id == "device.saved-quality" && it.text == smallest.title }
+                }
+                downloads.quality.first() shouldBe DOWNLOAD_QUALITIES.last()
             }
-            downloadQualityOptions.map { it.second }.first() shouldBe "Original"
         }
 
         test("a show keeps its next episodes on the device") {
@@ -333,21 +425,25 @@ class DownloadsPresenterTest :
             }
             withTimeout(5.seconds) { fixture.downloads.items.first { it?.singleOrNull()?.mediaLinkId == file } }
 
-            val list = DownloadsScreenPresenter(fixture.downloads)
-            present({ list.model(DownloadsScreenProps {}) }) { models ->
-                val model = models.awaitModel<DownloadsScreenModel> { it.keptShows.size == 1 }
-                model.onKeepEpisodes(model.keptShows.single(), 0)
-                models.awaitModel<DownloadsScreenModel> { it.keptShows.isEmpty() }.items?.size shouldBe 1
+            fixture.settings { models ->
+                val row = models.awaitRow { it.id == "device.keep-episodes.show" }
+                row.run { listOf(title, text) } shouldBe listOf(tvShow.name, "Next 3 episodes")
+                row.onSave(SettingInput.Values("0"))
+                withTimeout(5.seconds) { fixture.downloads.keptShows.first { it.isEmpty() } }
             }
+            fixture.downloads.items.value
+                ?.size shouldBe 1
             keepEpisodesOptions(4).map { it.first } shouldBe listOf(0, 1, 3, 4, 5, 10)
         }
 
         test("signing out deletes the files") {
             val fixture = Fixture()
             fixture.download()
-            val presenter = ProfileScreenPresenter(fixture.client, SignOut(fixture.client, fixture.downloads), fixture.downloads)
-            present({ presenter.model(ProfileScreenProps({}, {}, {}, {}, {}, {}, {}, {})) }) { models ->
-                models.awaitModel<ProfileScreenModel> { it.downloadCount == 1 }.onLogoutClicked()
+            val presenter = appUiPresenter(fixture.server, fixture.client, downloads = fixture.downloads)
+            present({ presenter.model(AppUiProps(authState = authed)) }) { models ->
+                val menu = models.awaitModel<AppUiModel> { it.menu.signOut.warning != null }.menu
+                menu.signOut.warning shouldBe signOutText(1)
+                menu.signOut.onSignOut()
                 fixture.awaitSignedOut()
             }
             fixture.files.content.keys
@@ -361,11 +457,14 @@ class DownloadsPresenterTest :
             fixture.play(20.minutes)
             val answer = CompletableDeferred<String>()
             fixture.server.bodies["/api/stream/progress"] = { answer.await() }
-            val presenter = ProfileScreenPresenter(fixture.client, SignOut(fixture.client, fixture.downloads), fixture.downloads)
+            val presenter = appUiPresenter(fixture.server, fixture.client, downloads = fixture.downloads)
             var isOpen by mutableStateOf(true)
-            present({ if (isOpen) presenter.model(ProfileScreenProps({}, {}, {}, {}, {}, {}, {}, {})) else Unit }) { models ->
-                models.awaitModel<ProfileScreenModel> { it.downloadCount == 1 }.onLogoutClicked()
-                models.awaitModel<ProfileScreenModel> { it.isLoggingOut }
+            present({ if (isOpen) presenter.model(AppUiProps(authState = authed)) else Unit }) { models ->
+                models
+                    .awaitModel<AppUiModel> { it.menu.signOut.warning != null }
+                    .menu.signOut
+                    .onSignOut()
+                models.awaitModel<AppUiModel> { it.menu.signOut.isRunning }
                 isOpen = false
                 models.awaitModel<Unit>()
                 fixture.client.user.isAuthenticated() shouldBe true
@@ -418,32 +517,32 @@ class DownloadsPresenterTest :
             present({ presenter.model(props) }) { models ->
                 fixture.server.statuses["/api/downloads/a"] = HttpStatusCode.NotFound
                 models
-                    .awaitModel<AlbumScreenModel> { it.download?.action?.label == "Download" }
+                    .awaitModel<AlbumScreenModel> { it.download?.action?.label == SAVE_LABEL }
                     .download!!
                     .action
                     .onClick()
                 val failed = models.awaitModel<AlbumScreenModel> {
-                    it.download?.message != null && it.download.action.label == "Download failed"
+                    it.download?.message != null && it.download.action.label == "Couldn't save"
                 }
                 failed.download?.message shouldBe "This file isn't on the server anymore."
                 fixture.server.statuses.clear()
                 fixture.downloads.retryAudio(album.toAudioDownload().key)
                 models
-                    .awaitModel<AlbumScreenModel> { it.download?.action?.label == "Downloading 34%" }
+                    .awaitModel<AlbumScreenModel> { it.download?.action?.label == "Saving 34%" }
                     .download!!
                     .action
                     .onClick()
                 isOpened shouldBe true
             }
-            val list = DownloadsScreenPresenter(fixture.downloads)
-            present({ list.model(DownloadsScreenProps {}) }) { models ->
-                val loading = models.awaitModel<DownloadsScreenModel> { it.audio.size == 1 }.audio.single()
-                loading.run { listOf(detail, statusText, canPlay) } shouldBe listOf("Artist", "Downloading · 0 of 1 files", false)
+            val list = SavedScreenPresenter(fixture.downloads)
+            present({ list.model(SavedScreenProps({})) }) { models ->
+                val loading = models.awaitModel<SavedScreenModel> { it.saving?.size == 1 }.saving!!.single()
+                loading.run { listOf(detail, status, audio?.canPlay) } shouldBe listOf("Artist", "0 of 1 files", false)
                 fixture.transfers.complete()
-                val model = models.awaitModel<DownloadsScreenModel> { it.audio.singleOrNull()?.canPlay == true }
-                model.audio.single().run { listOf(statusText, canRetry, shownProgress) } shouldBe listOf("1.5 GB", false, null)
-                model.onRemoveAudio(model.audio.single())
-                models.awaitModel<DownloadsScreenModel> { it.audio.isEmpty() }
+                val title = models.awaitModel<SavedScreenModel> { it.titles?.size == 1 }.titles!!.single()
+                title.items.single().run { listOf(status, onRetry, progress) } shouldBe listOf("1.5 GB", null, null)
+                title.onRemove()
+                models.awaitModel<SavedScreenModel> { it.isEmpty }
             }
             withTimeout(5.seconds) { fixture.transfers.states.first { it.isNullOrEmpty() } }
         }
@@ -455,12 +554,12 @@ class DownloadsPresenterTest :
             ) = item(1, status = status, isOutdated = isOutdated).run { statusText to canRetry }
             textOf(DownloadStatus.Complete) shouldBe ("1.5 GB" to false)
             textOf(DownloadStatus.Complete, isOutdated = true) shouldBe ("1.5 GB · Newer version available" to true)
-            textOf(DownloadStatus.Running) shouldBe ("Downloading · 34% of 1.5 GB" to false)
-            textOf(Waiting(Waiting.Reason.WIFI)) shouldBe ("Waiting for Wi-Fi · 34% of 1.5 GB" to false)
+            textOf(DownloadStatus.Running) shouldBe ("0.5 of 1.5 GB" to false)
+            textOf(Waiting(Waiting.Reason.WIFI)) shouldBe ("Waiting for Wi-Fi" to false)
             textOf(DownloadStatus.Preparing(isRunning = true)) shouldBe ("Transcoding on the server · 34%" to false)
             textOf(DownloadStatus.Preparing(isRunning = false)) shouldBe ("Waiting for the server to transcode it" to false)
             textOf(Failed(Failed.Reason.CONVERSION)) shouldBe ("The server couldn't transcode it: Unknown error" to true)
-            textOf(Failed(Failed.Reason.OTHER)) shouldBe ("The download was interrupted at 34%." to true)
+            textOf(Failed(Failed.Reason.OTHER)) shouldBe ("Saving stopped at 34%." to true)
             listOf(999_499_999L, 999_999_999L, 2_960_000_000L).map(::formatBytes) shouldBe listOf("999 MB", "1.0 GB", "3.0 GB")
             listOf(0L, 12L, 45_600L, 999_400L, 1_200_000L).map(::formatBytes) shouldBe listOf("0 KB", "1 KB", "46 KB", "999 KB", "1 MB")
         }

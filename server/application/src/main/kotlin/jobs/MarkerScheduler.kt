@@ -31,6 +31,7 @@ import anystream.service.stream.fileVersion
 import anystream.service.stream.markers.EpisodeSound
 import anystream.service.stream.markers.MarkerDetector
 import anystream.service.stream.markers.MarkerException
+import anystream.settings.ServerSettings
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CancellationException
@@ -164,7 +165,7 @@ class MarkerScheduler(
             }
         }
 
-    private suspend fun isEnabled(): Boolean = settings.getBoolean("markers.enabled", default = true)
+    private suspend fun isEnabled(): Boolean = settings.get(ServerSettings.DetectMarkers)
 
     /** Returns null when the file can't be read at the moment. */
     private suspend fun scanEpisode(episode: MarkerCandidate): MarkerCandidate? {

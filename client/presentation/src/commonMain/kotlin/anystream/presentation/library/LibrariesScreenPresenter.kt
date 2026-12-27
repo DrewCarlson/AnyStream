@@ -42,12 +42,14 @@ import anystream.models.api.Notification
 import anystream.presentation.core.LastLoaded
 import anystream.presentation.core.Presenter
 import anystream.presentation.core.ScreenModel
+import anystream.presentation.downloads.savedSummary
 import anystream.presentation.music.REFETCH_DEBOUNCE
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.flowOf
@@ -91,7 +93,10 @@ class LibrariesScreenPresenter(
     @Composable
     override fun model(props: LibrariesScreenProps): LibrariesScreenModel {
         val libraries by client.library.libraries.collectAsState()
-        val downloadCount by remember { downloads?.count ?: flowOf(null) }.collectAsState(if (downloads == null) null else 0)
+        val newEpisodes by client.newEpisodes.unseenCount.collectAsState()
+        val saved by remember {
+            downloads?.run { combine(items, audio) { videos, audio -> savedSummary(videos.orEmpty(), audio.orEmpty()) } } ?: flowOf(null)
+        }.collectAsState(null)
         val content = remember(props.lastLoaded) {
             props.lastLoaded.content as? Content ?: Content().also { props.lastLoaded.content = it }
         }
@@ -134,7 +139,7 @@ class LibrariesScreenPresenter(
                     .map { library -> previews[library.id].let { LibraryTileModel(library, it?.count, it?.coverIds.orEmpty()) } }
                     .takeIf { it.isNotEmpty() || content.isLoaded }
             },
-            lists = remember(libraries, downloadCount) { libraryLists(libraries, downloadCount) },
+            lists = remember(libraries, newEpisodes, saved) { libraryLists(libraries, newEpisodes, canSave = downloads != null, saved) },
             onlyLibrary = if (onlyLibrary == null || libraryModel == null) {
                 null
             } else {

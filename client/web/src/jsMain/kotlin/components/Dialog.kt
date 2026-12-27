@@ -33,6 +33,7 @@ import org.jetbrains.compose.web.dom.P
 import org.jetbrains.compose.web.dom.TagElement
 import org.jetbrains.compose.web.dom.Text
 import org.w3c.dom.HTMLElement
+import org.w3c.dom.events.KeyboardEvent
 
 private val dialogBuilder = ElementBuilder.createBuilder<HTMLElement>("dialog")
 
@@ -88,8 +89,28 @@ fun DialogFrame(
                     event.preventDefault()
                     currentOnClose()
                 })
+                // Some browsers close it at the second Escape without asking anybody, unless the key itself is handled.
+                element.addEventListener("keydown", { event ->
+                    if ((event as? KeyboardEvent)?.key != "Escape" || event.defaultPrevented) return@addEventListener
+                    event.preventDefault()
+                    // A menu closes itself first.
+                    if (element.querySelector("[role=menu]") == null) currentOnClose()
+                })
+                element.addEventListener("close", {
+                    if (element.isConnected) {
+                        element.asDynamic().showModal()
+                        currentOnClose()
+                    }
+                })
                 element.asDynamic().showModal()
-                onDispose { opener?.takeIf { it.isConnected }?.focus() }
+                onDispose {
+                    if (opener?.isConnected == true && opener != document.body) {
+                        opener.focus()
+                    } else {
+                        // It is gone, like the row of what was deleted.
+                        focusPage()
+                    }
+                }
             }
             attrs()
         },

@@ -19,6 +19,7 @@ package anystream.presentation.app
 
 import anystream.models.UserId
 import anystream.presentation.core.ScreenModel
+import anystream.presentation.settings.pages.SettingsModel
 import anystream.routing.Routes
 
 data class AppUiModel(
@@ -50,6 +51,19 @@ data class AppUiModel(
     val newEpisodesCount: Int? = null,
     /** For [AppProps.savedScreens], null when there is nothing to return to. */
     val saveScreens: () -> String? = { null },
+    /** What the menu has besides the tabs. */
+    val menu: MainMenuModel = MainMenuModel(),
+    /** The list and all pages, while one of the settings is open. */
+    val settings: SettingsModel? = null,
+    /** Where the open page of the settings has to scroll to, null when it did. */
+    val settingsPlace: SettingsPlace? = null,
+)
+
+/** Each request is another object, also for the same place. */
+class SettingsPlace(
+    /** For [SettingsModel.findPlace]. */
+    val id: String,
+    val onShown: () -> Unit,
 )
 
 /** A link leads to another server than the one that is used, which can also be another address of the same one. */

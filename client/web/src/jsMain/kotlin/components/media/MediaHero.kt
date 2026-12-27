@@ -42,6 +42,7 @@ import anystream.presentation.media.STANDARD_EDITION
 import anystream.presentation.model.MenuOptionIcon
 import anystream.presentation.server.text
 import anystream.screens.PLAYLIST_ICON
+import anystream.screens.settings.fileAddress
 import anystream.startOver
 import anystream.state.LocalMediaImageVersions
 import anystream.util.clockTimeAfter
@@ -315,7 +316,7 @@ private fun MoreMenu(
         val file = play?.mediaLinkId?.takeIf { details.response is MovieResponse || details.response is EpisodeResponse }
         val title = ManagedTitle(details.item.mediaId, details.item.mediaType, details.title)
         model.management.menuItems(title) + listOfNotNull(
-            file?.let { ContextMenuItem.action("Fix match", icon = "bi-search") { router.navigate("/settings/library/items/$it") } },
+            file?.let { ContextMenuItem.action("Fix match", icon = "bi-search") { router.navigate(fileAddress(it.toString())) } },
         ) + model.menuOptions.map { ContextMenuItem.action(it.label, icon = it.icon?.bootstrapIcon, onClick = it.onClick) }
     }
     OverflowMenu(listOf(playing, lists, sharing, downloads, managing))

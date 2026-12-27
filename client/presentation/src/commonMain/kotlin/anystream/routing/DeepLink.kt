@@ -81,7 +81,7 @@ enum class AppShortcut(
     internal val stack: List<Routes>,
 ) {
     SEARCH(listOf(Routes.Search)),
-    DOWNLOADS(listOf(Routes.Libraries, Routes.Downloads)),
+    DOWNLOADS(listOf(Routes.Libraries, Routes.Saved)),
 }
 
 /** Keeps the last link that was opened until the user is signed in. */

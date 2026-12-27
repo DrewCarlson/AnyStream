@@ -33,8 +33,10 @@ import anystream.service.acquisition.checkReleaseProviders
 import anystream.service.acquisition.checkWaitingDownloads
 import anystream.service.acquisition.toHealthChecks
 import anystream.service.backup.DatabaseBackups
+import anystream.service.settings.SettingsService
 import anystream.service.stream.preview.PreviewGenerator
 import anystream.service.tasks.ServerTasks
+import anystream.settings.ServerSettings
 import anystream.util.CheckRunner
 import anystream.util.isHiddenFromLibrary
 import dev.zacsweers.metro.Inject
@@ -74,6 +76,7 @@ class ServerHealth(
     private val db: DSLContext,
     private val libraryDao: LibraryDao,
     private val settings: SettingsDao,
+    private val settingsService: SettingsService,
     private val backups: DatabaseBackups,
     private val tasks: ServerTasks,
     private val previewGenerator: PreviewGenerator,
@@ -113,7 +116,16 @@ class ServerHealth(
         }
 
     private suspend fun findStoredChecks(): List<HealthCheck> =
-        checkLibraries() + checkDownloadClients() + checkDownloads() + checkReleaseProviders(providers.findAll())
+        checkLibraries() + checkDownloadClients() + checkDownloads() + checkReleaseProviders(providers.findAll()) + checkRestart()
+
+    private suspend fun checkRestart(): List<HealthCheck> {
+        val text = when (val count = settingsService.countWaiting()) {
+            0 -> return emptyList()
+            1 -> "1 changed setting needs a restart of the server"
+            else -> "$count changed settings need a restart of the server"
+        }
+        return listOf(HealthCheck(HealthCheck.RESTART, HealthStatus.WARNING, text))
+    }
 
     private suspend fun checkDownloads(): List<HealthCheck> {
         val waiting = acquisitions.findRelevant(ContentAccess.All).map { it.acquisition }
@@ -199,7 +211,7 @@ class ServerHealth(
     }
 
     private suspend fun checkBackups(): Pair<HealthStatus, String> {
-        val interval = settings.getDuration("backups.interval", 24.hours)
+        val interval = settings.get(ServerSettings.BackupInterval)
         val state = backups.get()
         val problem = tasks.backupProblem
         val now = Clock.System.now()

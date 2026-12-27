@@ -1,11 +1,51 @@
-// What is around every page: side menu, top bar and the shortcuts of phones.
+// What is around every page: the menus and the top bar.
 :root {
   --as-topbar-height: calc(var(--as-control-size) + 2 * var(--as-space-16));
 }
 
-// ── Side menu ───────────────────────────────────────────────────
+// ── Main menu or settings ───────────────────────────────────────
+$menu-width: 240px;
+$menu-motion: .2s cubic-bezier(.2, .7, .2, 1);
+
+@keyframes as-menu-from-right { from { transform: translateX(100%); } }
+@keyframes as-menu-from-left { from { transform: translateX(-100%); opacity: .4; } }
+@keyframes as-menu-to-left { to { transform: translateX(-100%); opacity: .4; } }
+@keyframes as-menu-to-right { to { transform: translateX(100%); } }
+// The same twice, as an animation only starts again with another name.
+@keyframes as-page-of-settings { from { opacity: 0; } }
+@keyframes as-page-of-app { from { opacity: 0; } }
+
 .as-navigation-panel { flex-shrink: 0; min-height: 0; }
 
+.as-menu-panes {
+  position: relative;
+  height: 100%;
+  // The collapsed menu gets wider while the settings come in.
+  &.is-moving { overflow: clip; transition: width $menu-motion; }
+}
+
+.as-menu-pane {
+  height: 100%;
+  &.is-settings { width: $menu-width; }
+  &.is-leaving { position: absolute; inset: 0 auto 0 0; }
+  &.is-entering { animation: as-menu-from-left $menu-motion; }
+  &.is-leaving { animation: as-menu-to-left $menu-motion forwards; }
+  &.is-entering.is-settings { animation-name: as-menu-from-right; }
+  &.is-leaving.is-settings { animation-name: as-menu-to-right; }
+}
+
+@media (min-width: 992px) {
+  .as-menu-panes { width: $menu-width; }
+  .as-menu-panes:has(> .as-menu-pane:not(.is-leaving, .is-settings) > .as-sidebar:not(.is-expanded)) { width: 64px; }
+  .as-app-content.is-in-settings { animation: as-page-of-settings .2s ease-out; }
+  .as-app-content.is-outside-settings { animation: as-page-of-app .2s ease-out; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .as-menu-panes, .as-menu-pane, .as-app-content { animation: none !important; transition: none !important; }
+}
+
+// ── Main menu ───────────────────────────────────────────────────
 .as-sidebar {
   display: flex;
   flex-direction: column;
@@ -13,7 +53,7 @@
   width: 64px;
   height: 100%;
   background: var(--as-surface);
-  &.is-expanded { width: 232px; }
+  &.is-expanded { width: $menu-width; }
 }
 
 .as-sidebar-header {
@@ -63,6 +103,7 @@
   flex-shrink: 0;
   gap: 2px;
   padding: var(--as-space-8);
+  border-top: 1px solid var(--as-border);
 }
 
 .as-sidenav-item {
@@ -114,7 +155,136 @@
   .as-sidenav-icon + & { position: absolute; top: 2px; right: 2px; }
 }
 
-.as-sidenav-account { min-height: 48px; padding-inline: var(--as-space-8); }
+// The picture is a little wider than the icons, with its center below theirs.
+.as-menu-settings { gap: 10px; min-height: 48px; padding-inline: var(--as-space-12); }
+
+// ── Settings ────────────────────────────────────────────────────
+.as-settings-menu {
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  &:not(.is-page) { height: 100%; background: var(--as-surface); }
+  > .as-sidebar-footer:empty { display: none; }
+  &.is-page { padding-bottom: max(var(--as-space-48), env(safe-area-inset-bottom)); }
+  > .as-menu-scroll { flex: 1; min-height: 0; padding: 0 var(--as-space-8) var(--as-space-16); }
+  &:not(.is-page) > .as-menu-scroll { overflow: hidden auto; scrollbar-width: thin; }
+  &.is-page > :not(.as-page-header) { margin-inline: calc(var(--as-page-margin) - var(--as-space-12)); }
+  &.is-page > .as-menu-scroll { padding: 0; }
+  ul { margin: 0; }
+}
+
+.as-settings-menu-back,
+.as-settings-menu-person,
+.as-settings-menu-entry,
+.as-settings-menu-result {
+  display: flex;
+  align-items: center;
+  gap: var(--as-space-12);
+  width: 100%;
+  border: 0;
+  border-radius: var(--as-radius-small);
+  background: none;
+  color: var(--as-color-text-secondary);
+  font-size: var(--as-text-item);
+  font-weight: 500;
+  text-align: left;
+  text-decoration: none;
+  transition: background-color var(--as-motion-fast), color var(--as-motion-fast);
+  &:hover { background: var(--as-surface); color: var(--as-color-text); }
+  // The list around it cuts off everything outside.
+  &:focus-visible { outline: 2px solid var(--as-color-focus); outline-offset: -2px; }
+}
+
+.as-settings-menu-back {
+  flex-shrink: 0;
+  width: auto;
+  height: 44px;
+  margin: var(--as-space-12) var(--as-space-8) 0;
+  padding: 0 var(--as-space-12);
+  color: var(--as-color-text);
+  > .bi { font-size: 14px; }
+  > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
+
+.as-settings-menu-title { margin: var(--as-space-8) 20px var(--as-space-8); font-size: var(--as-text-section); font-weight: 600; }
+
+.as-settings-menu-person {
+  flex-shrink: 0;
+  width: auto;
+  min-height: 44px;
+  margin: 0 var(--as-space-8);
+  padding: var(--as-space-4) var(--as-space-12);
+  color: var(--as-color-text);
+}
+.as-settings-menu-switch { color: var(--as-color-text-secondary); font-size: var(--as-text-detail); }
+
+.as-profiles {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: var(--as-space-12);
+  padding: var(--as-space-8) 0 var(--as-space-16);
+  button {
+    display: grid;
+    justify-items: center;
+    align-content: start;
+    gap: var(--as-space-8);
+    width: 116px;
+    padding: var(--as-space-12) var(--as-space-8);
+    border: 0;
+    border-radius: var(--as-radius-medium);
+    background: none;
+    color: var(--as-color-text);
+    font-weight: 500;
+    overflow-wrap: anywhere;
+    &:hover, &[aria-current] { background: var(--as-surface); }
+    &:focus-visible { outline: 2px solid var(--as-color-focus); outline-offset: -2px; }
+  }
+}
+
+.as-settings-menu-search { margin: var(--as-space-8) var(--as-space-12) var(--as-space-4); }
+
+.as-settings-menu-changed {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: var(--as-control-size);
+  padding: 0 var(--as-space-8);
+  color: var(--as-color-text-secondary);
+  font-size: var(--as-text-detail);
+  cursor: pointer;
+}
+
+.as-settings-menu-section {
+  margin-top: var(--as-space-12);
+  > .as-sidebar-heading { display: flex; justify-content: space-between; }
+}
+.as-settings-menu-note { font-weight: 400; }
+
+.as-settings-menu-entry {
+  min-height: 36px;
+  padding: var(--as-space-4) var(--as-space-12);
+  &.active { background: var(--as-surface-hover); color: var(--as-color-text); > .bi:first-child { color: var(--as-color-accent); } }
+  > .bi:first-child { flex-shrink: 0; width: 20px; font-size: 16px; line-height: 1; text-align: center; }
+  > .badge { color: white; }
+}
+.as-settings-menu-chevron { color: var(--as-color-text-disabled); font-size: 12px; }
+
+.as-settings-menu-result {
+  align-items: flex-start;
+  padding: var(--as-space-8) var(--as-space-12);
+  color: var(--as-color-text);
+  > .bi { flex-shrink: 0; width: 20px; color: var(--as-color-text-secondary); font-size: 16px; line-height: 1.4; text-align: center; }
+  .as-sidenav-detail { color: var(--as-color-text-secondary); }
+}
+
+.as-settings-menu-empty {
+  margin: 0;
+  padding: var(--as-space-12);
+  color: var(--as-color-text-secondary);
+  font-size: var(--as-text-item);
+  &:empty { padding: 0; }
+}
 
 // ── Top bar ─────────────────────────────────────────────────────
 .as-topbar {
@@ -131,9 +301,11 @@
 
 .as-topbar-actions { display: flex; gap: var(--as-space-8); margin: 0 -8px 0 auto; }
 
+.as-iconbtn.as-topbar-menu { margin-left: -12px; i { font-size: 24px; } }
+
 .as-topbar-logo {
   border-radius: var(--as-radius-small);
-  img { height: 30px; }
+  img { height: 24px; }
   &:focus-visible { outline: 2px solid var(--as-color-focus); outline-offset: 4px; }
 }
 
@@ -276,65 +448,71 @@
   font-size: var(--as-text-detail);
 }
 
-// ── Phones ──────────────────────────────────────────────────────
-.as-tabbar {
-  display: flex;
-  flex-shrink: 0;
-  // Below the players, which come after it.
-  order: 1;
-  padding-bottom: env(safe-area-inset-bottom);
-  background: var(--as-surface-solid);
-}
+// ── Narrow windows ──────────────────────────────────────────────
+@keyframes as-veil-in { from { opacity: 0; } }
 
-.as-tabbar-item {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  height: var(--as-tabbar-height);
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--as-color-text-secondary);
-  font-size: var(--as-text-smallest);
-  font-weight: 500;
-  text-decoration: none;
-  .bi { font-size: 22px; line-height: 1.1; }
-  &.active { color: var(--as-color-text); .bi { color: var(--as-color-accent); } }
-  &:focus-visible { outline: 2px solid var(--as-color-focus); outline-offset: -4px; }
-}
-
-#main-panel:has(> .as-tabbar) {
-  --as-tabbar-height: 56px;
-  .as-music-bar { padding-bottom: 0; }
-  > .as-toast-stack { bottom: calc(var(--as-tabbar-height) + 12px + env(safe-area-inset-bottom)); }
-}
-
-@media (max-width: 767px) {
-  :root { --as-topbar-height: calc(var(--as-control-size) + 2 * var(--as-space-8)); }
+// The same width as WIDE_MENU.
+@media (max-width: 991px) {
+  :root { --as-topbar-height: 56px; }
+  .as-topbar { gap: var(--as-space-8); }
+  .as-topbar .as-iconbtn { width: 44px; height: 44px; }
 
   .as-navigation-panel {
     position: fixed;
     inset: 0 auto 0 0;
     z-index: 1050;
-    width: min(300px, calc(100vw - 48px));
+    width: min(300px, 86%);
     padding-top: env(safe-area-inset-top);
     padding-bottom: env(safe-area-inset-bottom);
     background: var(--bs-body-bg);
     box-shadow: var(--as-shadow);
     transform: translateX(-105%);
     visibility: hidden;
-    transition: transform var(--as-motion-slow), visibility var(--as-motion-slow);
+    transition: transform .25s cubic-bezier(.05, .7, .1, 1), visibility .25s;
     &.is-open { transform: none; visibility: visible; }
-    .as-sidebar { width: 100%; }
+    .as-sidebar.is-expanded { width: 100%; }
+    .as-sidenav-item { min-height: 44px; }
   }
   .as-navigation-close {
     position: absolute;
     top: calc(var(--as-space-16) + env(safe-area-inset-top));
     right: var(--as-space-12);
     z-index: 1;
+    width: 44px;
+    height: 44px;
   }
-  .as-navigation-backdrop { position: fixed; inset: 0; z-index: 1040; background: rgba(0, 0, 0, .6); }
+  .as-navigation-backdrop { position: fixed; inset: 0; z-index: 1040; background: rgba(0, 0, 0, .6); animation: as-veil-in .2s ease-out; }
+  .as-settings-menu-entry { min-height: 48px; }
+  .as-settings-menu-search { max-width: 480px; }
+}
+
+// ── Pages of the settings ───────────────────────────────────────
+// The top bar is empty above it.
+.as-settings-body { padding: 0 var(--as-page-margin); }
+@media (max-width: 991px) { .as-settings-body { padding-top: var(--as-space-8); } }
+
+// ── All libraries and lists ─────────────────────────────────────
+.as-library-tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr));
+  gap: var(--as-space-12);
+  margin: var(--as-space-8) 0 var(--as-space-24);
+  a {
+    display: flex;
+    align-items: center;
+    gap: var(--as-space-12);
+    min-height: 64px;
+    padding: 0 var(--as-space-16);
+    border-radius: var(--as-radius-medium);
+    background: var(--as-surface);
+    color: var(--as-color-text);
+    font-size: var(--as-text-item);
+    font-weight: 500;
+    text-decoration: none;
+    transition: background-color var(--as-motion-fast);
+    &:hover { background: var(--as-surface-hover); }
+    &:focus-visible { outline: 2px solid var(--as-color-focus); outline-offset: 2px; }
+    > .bi { color: var(--as-color-text-secondary); font-size: 20px; }
+    > span:nth-child(2) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  }
 }

@@ -69,7 +69,7 @@ internal fun TaskSheet(
     val isDone = task.state == ActivityState.DONE
     val actions = listOfNotNull(
         MenuAction("Try now", Icons.Rounded.Refresh, onClick = onTryNow).takeIf { task.canRetry && !isDone },
-        MenuAction("Cancel", Icons.Rounded.Close, onClick = onCancel).takeIf { task.canCancel && !isDone },
+        MenuAction("Cancel task", Icons.Rounded.Close, onClick = onCancel).takeIf { task.canCancel && !isDone },
         pauseAction?.takeIf { task.kind.canBePaused && !isDone },
     )
     BottomSheet(onDismiss) {

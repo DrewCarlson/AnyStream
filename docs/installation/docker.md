@@ -212,8 +212,8 @@ Desktop on macOS and Windows, apps can't find the server, so enter its address m
 ### Hardware Acceleration
 
 To [transcode videos with hardware acceleration](../6-streaming.md#hardware-acceleration), the container needs access to
-your GPU. Add the section for your hardware to the `anystream` service. Then check **Settings > Transcoding > Hardware
-acceleration**, or [run the full test](hardware.md#run-the-full-test):
+your GPU. Add the section for your hardware to the `anystream` service. Then check
+**Settings > Transcoding**, or [run the full test](hardware.md#run-the-full-test):
 
 ```shell
 docker exec anystream ./entrypoint.sh --check-hardware

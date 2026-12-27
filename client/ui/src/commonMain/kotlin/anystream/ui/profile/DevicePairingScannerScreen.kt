@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -54,13 +55,28 @@ fun DevicePairingScannerScreen(
     model: PairingScannerScreenModel,
     modifier: Modifier = Modifier,
 ) {
+    // What is around it has used them up, but this is behind the bars of the system.
+    val insets = WindowInsets.safeDrawing.asPaddingValues()
     Box(
         modifier = modifier.fillMaxSize(),
     ) {
         QrScanner(
             onScan = model.onScanned,
             isEnabled = !model.hasFailed && model.device == null,
-        )
+        ) {
+            Text(
+                text = "Scan the code on the other device",
+                style = MaterialTheme.typography.bodyLarge,
+                color = Color.White,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(insets)
+                    .padding(Space.l)
+                    .background(Color.Black.copy(alpha = 0.6f), Corners.full)
+                    .padding(horizontal = Space.m, vertical = Space.s),
+            )
+        }
         val failure = model.failure
         val device = model.device
         if (failure != null) {
@@ -71,23 +87,10 @@ fun DevicePairingScannerScreen(
             )
         } else if (device != null) {
             Confirmation(device)
-        } else {
-            Text(
-                text = "Scan the code on the other device",
-                style = MaterialTheme.typography.titleSmall,
-                color = Color.White,
-                textAlign = TextAlign.Center,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .windowInsetsPadding(WindowInsets.safeDrawing)
-                    .padding(Space.l)
-                    .background(Color.Black.copy(alpha = 0.6f), Corners.full)
-                    .padding(horizontal = Space.m, vertical = Space.s),
-            )
         }
         BackButton(
             onClick = model.onCancelled,
-            modifier = Modifier.windowInsetsPadding(WindowInsets.safeDrawing),
+            modifier = Modifier.padding(insets),
             tint = Color.White,
         )
     }

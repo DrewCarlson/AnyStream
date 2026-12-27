@@ -114,7 +114,7 @@ class Webhooks internal constructor(
             name = body.name,
             url = body.url,
             secret = secureRandom.nextBytes(SECRET_BYTES).toHexString(),
-            events = encodeEvents(body.events),
+            events = encodeEvents(requireNotNull(body.events)),
             isEnabled = body.isEnabled,
             createdAt = Clock.System.now(),
             failures = 0,
@@ -123,11 +123,11 @@ class Webhooks internal constructor(
         return CreateWebhookResponse(webhook.secret, webhook.toInfo())
     }
 
-    /** Returns false when it doesn't exist. */
+    /** Leaves its events as they are when there are none in the [body]. Returns false when it doesn't exist. */
     suspend fun update(
         id: String,
         body: WebhookBody,
-    ): Boolean = webhookDao.update(id, body.name, body.url, encodeEvents(body.events), body.isEnabled)
+    ): Boolean = webhookDao.update(id, body.name, body.url, body.events?.let(::encodeEvents), body.isEnabled)
 
     /** Returns false when it doesn't exist. */
     suspend fun delete(id: String): Boolean = webhookDao.delete(id).also { locks.remove(id) }

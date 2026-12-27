@@ -180,7 +180,7 @@ internal fun LoginScreen(
 /** Longer fields aren't easier to fill. */
 internal fun Modifier.formWidth(): Modifier = widthIn(max = 480.dp).fillMaxWidth()
 
-private const val SCAN_STEPS = "Open AnyStream on a phone where you're signed in, then go to Profile and choose Pair a device"
+private const val SCAN_STEPS = "Open AnyStream on a phone where you're signed in, then go to Settings > Account and choose Pair a device"
 
 /** A code for another device that is already signed in. */
 @Composable

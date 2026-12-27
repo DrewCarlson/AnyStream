@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.outlined.CheckCircle
@@ -58,13 +59,18 @@ import anystream.models.MetadataId
 import anystream.presentation.media.MediaCardAction
 import anystream.presentation.media.MediaCardModel
 import anystream.presentation.media.PlaylistEdit
+import anystream.ui.forms.SidePanel
 import anystream.ui.theme.Space
 import anystream.ui.theme.colors
+import anystream.ui.util.LocalKeyFocus
+import anystream.ui.util.TV_MARGIN
+import anystream.ui.util.fadesAtEnds
 import anystream.ui.util.menuKeys
 import anystream.ui.util.scrollsVertically
 import anystream.ui.util.takesFocus
 
 /** @param header stays above the [content], which can be scrolled. */
+@Suppress("ktlint:compose:content-slot-reused")
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun BottomSheet(
@@ -72,6 +78,23 @@ internal fun BottomSheet(
     header: @Composable ColumnScope.() -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    if (LocalKeyFocus.current.isTelevision) {
+        val scroll = rememberScrollState()
+        SidePanel(onDismiss, Modifier.menuKeys()) {
+            header()
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .fadesAtEnds(scroll, colors.surfaceContainer)
+                    .scrollsVertically(scroll)
+                    .padding(bottom = TV_MARGIN),
+            ) {
+                content()
+            }
+        }
+        return
+    }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         modifier = Modifier.menuKeys(),

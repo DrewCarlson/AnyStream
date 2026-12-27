@@ -48,7 +48,7 @@ internal fun ProblemDialog(model: ProblemFormModel) {
 
 @Composable
 private fun ProblemSent(model: ProblemFormModel) {
-    P({ attr("role", "status") }) { Text("You'll find the answer under Problem reports in your account menu.") }
+    P({ attr("role", "status") }) { Text("You'll find the answer in Settings under Help and about.") }
     Div({ classes("as-dialog-actions") }) {
         Button({
             classes("as-btn-primary")

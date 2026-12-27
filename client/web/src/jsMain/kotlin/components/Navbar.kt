@@ -19,23 +19,26 @@ package anystream.components
 
 import androidx.compose.runtime.*
 import anystream.LocalAnyStreamClient
+import anystream.client.Attention
+import anystream.client.attention
 import anystream.components.activity.BiIcon
 import anystream.components.together.DevicesButton
-import anystream.presentation.newepisodes.toBadge
+import anystream.screens.settings.SETTINGS_ADDRESS
 import anystream.util.ExternalClickMask
 import anystream.util.rememberDomElement
-import anystream.util.tooltip
 import app.softwork.routingcompose.Router
 import kotlinx.browser.document
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import org.jetbrains.compose.web.attributes.ButtonType
 import org.jetbrains.compose.web.attributes.placeholder
+import org.jetbrains.compose.web.attributes.type
 import org.jetbrains.compose.web.dom.*
 import org.w3c.dom.HTMLElement
 import org.w3c.dom.HTMLInputElement
 import org.w3c.dom.Node
 
-private const val NEW_EPISODES = "/new-episodes"
+private const val SEARCH_PAGE = "/search"
 
 /** Where the bar in front of a page has its full color. */
 private const val TOPBAR_FADE_END = 100.0
@@ -53,20 +56,45 @@ fun Navbar() {
     val currentPath by router.getPath("/")
     val isAuthenticated by client.user.authenticated
         .collectAsState(client.user.isAuthenticated())
+    val navigation = LocalMobileNavigation.current
+    // Both have a field of their own.
+    val hasSearch = !isOnPage(currentPath, SEARCH_PAGE) && !isOnPage(currentPath, SETTINGS_ADDRESS)
 
     Div({ classes("as-topbar") }) {
-        if (isAuthenticated) {
-            when {
-                LocalMobileNavigation.current?.mobile == true -> TopbarLogo()
-
-                // The page has a field of its own.
-                !isOnPage(currentPath, "/search") -> SearchBar()
-            }
-            Div({ classes("as-topbar-actions") }) {
-                DevicesButton()
-                NewEpisodesButton(isOnPage(currentPath, NEW_EPISODES))
+        if (!isAuthenticated) return@Div
+        if (navigation?.mobile == true) {
+            MenuButton(navigation)
+            TopbarLogo()
+        } else if (hasSearch) {
+            SearchBar()
+        }
+        Div({ classes("as-topbar-actions") }) {
+            DevicesButton()
+            if (navigation?.mobile == true && !isOnPage(currentPath, SEARCH_PAGE)) {
+                CardLink(SEARCH_PAGE, {
+                    classes("as-iconbtn")
+                    attr("aria-label", "Search")
+                }) { BiIcon("bi-search") }
             }
         }
+    }
+}
+
+@Composable
+private fun MenuButton(navigation: MobileNavigationState) {
+    val client = LocalAnyStreamClient.current
+    val attention by remember(client) { client.attention }.collectAsState(Attention())
+    val needsAttention = attention.count > 0
+    Button({
+        classes("as-iconbtn", "position-relative", "as-topbar-menu")
+        type(ButtonType.Button)
+        attr("aria-label", if (needsAttention) "Menu, needs attention" else "Menu")
+        attr("aria-controls", "primary-navigation")
+        attr("aria-expanded", navigation.open.toString())
+        onClick { navigation.open = true }
+    }) {
+        BiIcon("bi-list")
+        if (needsAttention) Div({ classes("as-iconbtn-badge") })
     }
 }
 
@@ -76,26 +104,6 @@ private fun TopbarLogo() {
         classes("as-topbar-logo")
         attr("aria-label", "Home")
     }) { Img("/images/as-emblem.svg") }
-}
-
-@Composable
-private fun NewEpisodesButton(isOpen: Boolean) {
-    val unseenCount by LocalAnyStreamClient.current.newEpisodes.unseenCount
-        .collectAsState()
-    // Older servers don't have them.
-    if (unseenCount == null) return
-    val badge = unseenCount.toBadge()
-    CardLink(NEW_EPISODES, {
-        classes("as-iconbtn", "position-relative")
-        if (isOpen) {
-            classes("active")
-            attr("aria-current", "page")
-        }
-        tooltip(if (badge == null) "New episodes" else "New episodes: $badge", "bottom")
-    }) {
-        BiIcon(if (isOpen) "bi-bell-fill" else "bi-bell")
-        if (badge != null) Div({ classes("as-iconbtn-badge") })
-    }
 }
 
 @Composable

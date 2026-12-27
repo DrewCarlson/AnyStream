@@ -92,6 +92,8 @@ class EncoderDetector internal constructor(
     /** Null before [findDevices] and without ffmpeg. */
     internal val build: FFmpegBuild? get() = detection?.build
 
+    internal val hasDetected: Boolean get() = detection != null
+
     /** Empty before [findDevices]. */
     internal val detectedDevices: List<DetectedDevice> get() = detection?.devices.orEmpty()
 

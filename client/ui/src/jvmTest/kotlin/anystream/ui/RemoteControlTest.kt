@@ -17,38 +17,62 @@
  */
 package anystream.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.material3.Typography
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
+import androidx.navigationevent.DirectNavigationEventInput
+import androidx.navigationevent.NavigationEventDispatcher
+import androidx.navigationevent.NavigationEventDispatcherOwner
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
-import anystream.models.TrackPreferences
 import anystream.models.UserId
 import anystream.models.UserPublic
 import anystream.models.api.MusicAlbum
 import anystream.models.api.MusicAlbumResponse
 import anystream.models.api.MusicTrack
 import anystream.models.api.Profile
+import anystream.presentation.app.AppUiModel
 import anystream.presentation.app.LinkPrompt
+import anystream.presentation.app.MainMenuModel
+import anystream.presentation.app.SettingsPageScreenModel
 import anystream.presentation.home.HomeSection
 import anystream.presentation.music.AlbumScreenModel
 import anystream.presentation.music.MusicState
 import anystream.presentation.profile.PinPrompt
 import anystream.presentation.profile.ProfilesScreenModel
-import anystream.presentation.settings.PlaybackSettingsScreenModel
+import anystream.presentation.settings.pages.SettingPlace
+import anystream.presentation.settings.pages.SettingResult
+import anystream.routing.Routes
 import anystream.ui.components.LinkPromptDialog
+import anystream.ui.components.MenuPanes
+import anystream.ui.components.SettingsNavigation
+import anystream.ui.components.SideNavigation
+import anystream.ui.components.settingsNavigationWidth
+import anystream.ui.components.sideNavigationWidth
 import anystream.ui.home.HomeScreen
 import anystream.ui.media.MediaScreen
 import anystream.ui.music.AlbumScreen
 import anystream.ui.profile.ProfilesScreen
-import anystream.ui.settings.PlaybackSettingsScreen
+import anystream.ui.util.keepsFocus
 import anystream.ui.util.pausesWithKey
 import anystream.ui.video.CLOSE_PLAYER
 import anystream.ui.video.PLAYBACK_OPTIONS
@@ -68,6 +92,143 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 private fun profile(name: String) = Profile(UserPublic(UserId(name), name, name), hasPin = true)
+
+private const val THING = "integrations/lights"
+
+private val settingPages = listOf(
+    "account" to "Account",
+    "playback" to "Playback",
+    "subtitles" to "Subtitles",
+    "home" to "Home screen",
+    "integrations" to "Integrations",
+)
+
+/** The menu with the settings in its place, as the app has them. */
+private class SettingsWindow(
+    isTelevision: Boolean = true,
+) : AutoCloseable {
+    val opened = mutableListOf<String>()
+    private var isOpen by mutableStateOf(false)
+    private var page by mutableStateOf("account")
+    private var hasThing by mutableStateOf(false)
+
+    /** What the search in the settings has found. */
+    var results by mutableStateOf<List<SettingResult>?>(null)
+    private val back = DirectNavigationEventInput()
+    private val backOwner = object : NavigationEventDispatcherOwner {
+        override val navigationEventDispatcher = NavigationEventDispatcher().apply { addInput(back) }
+    }
+
+    private val menu
+        get() = MainMenuModel(
+            settingsPage = page.takeIf { isOpen },
+            isBelowPage = hasThing,
+            onLeaveSettings = { change { isOpen = false } },
+        )
+
+    private val model
+        get() = AppUiModel(
+            screen = SettingsPageScreenModel(page),
+            showTabs = true,
+            selectedTab = if (isOpen) Routes.Settings else Routes.Home,
+            screenKeys = if (hasThing) listOf(page, THING) else listOf(page),
+            openScreenKeys = emptySet(),
+            onSelectTab = {},
+            navigate = {},
+            replace = {},
+            goBack = { if (hasThing) change { hasThing = false } else change { isOpen = false } },
+            canGoBack = isOpen,
+            menu = menu,
+        )
+
+    val screen: ScreenFixture = ScreenFixture(
+        isTelevision = isTelevision,
+        width = 960,
+        height = if (isTelevision) 540 else 800,
+        navigation = { onTabClick ->
+            CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides backOwner) {
+                HandleBack(model, isOpen, onScrollToTop = {})
+            }
+            Box(Modifier.zIndex(1f).width(0.dp).wrapContentWidth(Alignment.Start, unbounded = true)) {
+                MenuPanes(
+                    isListOpen = isOpen,
+                    menuWidth = sideNavigationWidth(isTelevision),
+                    listWidth = settingsNavigationWidth(isTelevision),
+                    menu = { isActive, settingsFocus ->
+                        SideNavigation(
+                            selectedTab = Routes.Home,
+                            onTabClick = { tab ->
+                                onTabClick(tab)
+                                if (tab == Routes.Settings) change { isOpen = true }
+                            },
+                            isListBeside = true,
+                            isActive = isActive,
+                            settingsFocus = settingsFocus,
+                        )
+                    },
+                    list = { isActive ->
+                        SettingsNavigation(
+                            settings = settingsModel(*settingPages.toTypedArray(), results = results),
+                            activePage = page,
+                            leaveTitle = "Home",
+                            onOpen = { route ->
+                                val next = (route as Routes.SettingsPage).page
+                                opened += next
+                                change {
+                                    page = next
+                                    hasThing = false
+                                }
+                            },
+                            onLeave = menu.onLeaveSettings,
+                            isActive = isActive,
+                        )
+                    },
+                )
+            }
+        },
+        screens = mapOf<String, @Composable () -> Unit>("start" to { Content("Movie") }) +
+            settingPages.associate { (id, title) -> id to @Composable { Content(title) } } +
+            mapOf(THING to { Content("Lights") }),
+    )
+
+    private fun change(change: () -> Unit) {
+        change()
+        screen.current = when {
+            !isOpen -> "start"
+            hasThing -> THING
+            else -> page
+        }
+    }
+
+    fun openThing() {
+        change {
+            page = "integrations"
+            hasThing = true
+        }
+        screen.advance(600.milliseconds)
+    }
+
+    fun back() {
+        back.backCompleted()
+        screen.advance(600.milliseconds)
+    }
+
+    /** As with a remote control. */
+    fun openSettings() {
+        screen.press(Key.DirectionLeft)
+        screen.moveTo("Settings", Key.DirectionDown)
+        screen.press(Key.DirectionCenter)
+    }
+
+    override fun close() = screen.close()
+}
+
+@Composable
+private fun Content(name: String) {
+    Column(Modifier.padding(start = 330.dp)) {
+        repeat(3) { index -> Text("$name ${index + 1}", Modifier.keepsFocus(isFirst = index == 0).clickable {}) }
+    }
+}
 
 /** What is only noticed from the sofa. */
 class RemoteControlTest :
@@ -190,25 +351,6 @@ class RemoteControlTest :
             ScreenFixture { MediaScreen(model, {}, {}, {}, {}) }.use { it.focused shouldBe "More" }
         }
 
-        test("a setting keeps the focus while it is saved, and can't be changed meanwhile") {
-            var isSaving by mutableStateOf(false)
-            ScreenFixture(hasTabs = false) {
-                PlaybackSettingsScreen(PlaybackSettingsScreenModel.Loaded(TrackPreferences(), isSaving, false) {}, {})
-            }.use { screen ->
-                screen.press(Key.DirectionDown, times = 2)
-                val setting = screen.focused.shouldNotBeNull()
-                isSaving = true
-                screen.advance(500.milliseconds)
-                screen.focused shouldBe setting
-                screen.press(Key.DirectionCenter)
-                screen.names shouldNotContain "Cancel"
-                isSaving = false
-                screen.advance(500.milliseconds)
-                screen.press(Key.DirectionCenter)
-                screen.names shouldContain "Cancel"
-            }
-        }
-
         test("profiles start at the first one when the current one isn't among them") {
             val selected = mutableListOf<String>()
             val model = ProfilesScreenModel.Loaded(
@@ -222,7 +364,7 @@ class RemoteControlTest :
             }
         }
 
-        test("a wrong PIN leads back to its field") {
+        test("a wrong PIN leads back to its digits") {
             val tom = profile("Tom")
             val entered = mutableListOf<String>()
             var model by mutableStateOf(
@@ -230,21 +372,121 @@ class RemoteControlTest :
             )
             ScreenFixture { ProfilesScreen(model, {}) }.use { screen ->
                 fun fail() {
-                    screen.press(Key.DirectionCenter)
-                    screen.enterText("1234")
-                    screen.press(Key.DirectionDown)
-                    if (screen.focused != "Switch") screen.press(Key.DirectionRight)
-                    screen.focused shouldBe "Switch"
+                    listOf(Key.One, Key.Two, Key.Three, Key.Four).forEach(screen::press)
+                    screen.moveTo("Switch", Key.DirectionDown)
                     screen.press(Key.DirectionCenter)
                     model = model.copy(isSwitching = true)
                     screen.advance(500.milliseconds)
                     model = model.copy(isSwitching = false, pinPrompt = model.pinPrompt?.copy(error = "Incorrect PIN."))
                     screen.advance(500.milliseconds)
-                    (SemanticsProperties.EditableText in screen.focusedNode.shouldNotBeNull().config) shouldBe true
+                    screen.focused shouldBe "1"
+                    screen.names shouldContain "PIN, 0 digits"
                 }
                 // The message is the same the second time.
                 repeat(2) { fail() }
                 entered shouldBe listOf("1234", "1234")
+            }
+        }
+
+        test("moving through the list of the settings shows its pages, but not those that are passed") {
+            SettingsWindow().use { window ->
+                val screen = window.screen
+                screen.focused shouldBe "Movie 1"
+                window.openSettings()
+                screen.focused shouldBe "Account"
+                screen.names shouldContain "Account 1"
+                screen.names shouldNotContain "Search"
+                screen.press(Key.DirectionDown)
+                screen.focused shouldBe "Playback"
+                window.opened shouldBe listOf("playback")
+                screen.names shouldContain "Playback 1"
+
+                window.opened.clear()
+                screen.hold(Key.DirectionDown, 120.milliseconds)
+                window.opened.shouldBeEmpty()
+                screen.advance(600.milliseconds)
+                window.opened.size shouldBe 1
+                settingPages.toMap()[window.opened.single()] shouldBe screen.focused
+            }
+        }
+
+        test("right leads into the page that is shown and left back to the list, without the focus of another page") {
+            SettingsWindow().use { window ->
+                val screen = window.screen
+                window.openSettings()
+                screen.press(Key.DirectionRight)
+                screen.focused shouldBe "Account 1"
+                screen.press(Key.DirectionDown)
+                screen.focused shouldBe "Account 2"
+                screen.press(Key.DirectionLeft)
+                screen.focused shouldBe "Account"
+                screen.press(Key.DirectionDown)
+                screen.press(Key.DirectionRight)
+                screen.focused shouldBe "Playback 1"
+                screen.press(Key.DirectionLeft)
+                screen.focused shouldBe "Playback"
+                // The page isn't there yet.
+                screen.hold(Key.DirectionDown, 40.milliseconds)
+                window.opened.last() shouldBe "playback"
+                screen.press(Key.DirectionRight)
+                window.opened.last() shouldBe "subtitles"
+                screen.focused shouldBe "Subtitles 1"
+            }
+        }
+
+        test("back leads from the page of a result to that result") {
+            SettingsWindow().use { window ->
+                val screen = window.screen
+                window.results = listOf("Playback speed", "Text size").zip(listOf("playback", "subtitles")) { title, page ->
+                    SettingResult(title, null, listOf("Settings"), SettingPlace(page, null, title))
+                }
+                window.openSettings()
+                screen.moveTo("Text size", Key.DirectionDown)
+                screen.press(Key.DirectionCenter)
+                screen.focused shouldBe "Subtitles 1"
+                window.back()
+                screen.focused shouldBe "Text size"
+            }
+        }
+
+        test("back leads from a thing to its page, the list, the menu and then out of it") {
+            SettingsWindow().use { window ->
+                val screen = window.screen
+                window.openSettings()
+                screen.press(Key.DirectionRight)
+                window.openThing()
+                screen.focused shouldBe "Lights 1"
+                window.back()
+                screen.names shouldContain "Integrations 1"
+                screen.focused shouldBe "Integrations 1"
+                window.back()
+                screen.focused shouldBe "Integrations"
+                window.back()
+                screen.names shouldNotContain "Integrations"
+                screen.focused shouldBe "Settings"
+                screen.press(Key.DirectionRight)
+                screen.focused shouldBe "Movie 1"
+                // The menu can be used again as before.
+                screen.press(Key.DirectionLeft)
+                screen.focused shouldBe "Home"
+            }
+        }
+
+        test("a finger or mouse doesn't need the way through the list") {
+            SettingsWindow(isTelevision = false).use { window ->
+                val screen = window.screen
+                screen.click("Settings")
+                screen.names shouldContain "Back to Home"
+                screen.click("Playback")
+                window.opened shouldBe listOf("playback")
+                screen.names shouldContain "Playback 1"
+                window.back()
+                screen.names shouldContain "Movie 1"
+                screen.names shouldNotContain "Back to Home"
+
+                screen.click("Settings")
+                screen.click("Back to Home")
+                screen.names shouldContain "Movie 1"
             }
         }
 

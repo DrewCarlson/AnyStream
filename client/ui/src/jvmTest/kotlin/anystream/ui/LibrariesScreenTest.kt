@@ -55,7 +55,13 @@ internal val librariesModel = LibrariesScreenModel(
         LibraryTileModel(otherLibraries[0], count = 1, coverIds = listOf(MetadataId("d"))),
         LibraryTileModel(otherLibraries[1]),
     ),
-    lists = LibraryList.entries.map { LibraryListModel(it, count = 1204.takeIf { _ -> it == LibraryList.DOWNLOADS }) },
+    lists = LibraryList.entries.map { list ->
+        when (list) {
+            LibraryList.NEW_EPISODES -> LibraryListModel(list, badge = "3", spokenBadge = "New episodes: 3")
+            LibraryList.SAVED -> LibraryListModel(list, detail = "4 titles, 12.0 GB")
+            else -> LibraryListModel(list)
+        }
+    },
 )
 
 private fun isFirstTitle(name: String): Boolean = name == "Film 1" || name.startsWith("Film 1,")
@@ -70,9 +76,9 @@ class LibrariesScreenTest :
                 opened shouldBe listOf(Routes.Library(libraryModel.library.id))
                 screen.press(Key.DirectionRight)
                 screen.focused shouldBe "Music"
-                screen.moveTo("Downloads", Key.DirectionDown)
+                screen.moveTo("Saved", Key.DirectionDown)
                 screen.press(Key.DirectionCenter)
-                opened.last() shouldBe Routes.Downloads
+                opened.last() shouldBe Routes.Saved
             }
         }
 
@@ -84,8 +90,8 @@ class LibrariesScreenTest :
                 screen.focused shouldBe "Try again"
                 screen.press(Key.DirectionCenter)
                 refreshes shouldBe 1
-                screen.click("Downloads")
-                opened shouldBe listOf(Routes.Downloads)
+                screen.click("Saved")
+                opened shouldBe listOf(Routes.Saved)
             }
         }
 

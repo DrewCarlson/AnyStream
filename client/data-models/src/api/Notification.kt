@@ -95,6 +95,16 @@ sealed interface Notification {
         override val scope: NotificationScope get() = NotificationScope.Downloads
     }
 
+    /**
+     * Somebody changed a setting of the server, which one isn't told. Only sent to connections that ask for it with
+     * `settings=1`, as older clients can't read it.
+     */
+    @Serializable
+    @SerialName("settings.changed")
+    data object SettingsChanged : Notification {
+        override val scope: NotificationScope get() = NotificationScope.Global
+    }
+
     /** Events were dropped for this connection; reload state over REST. */
     @Serializable
     @SerialName("resync_required")

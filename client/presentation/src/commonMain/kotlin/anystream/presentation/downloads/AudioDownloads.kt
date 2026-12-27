@@ -31,7 +31,7 @@ import anystream.client.downloads.DownloadStatus.Failed
 import anystream.client.downloads.DownloadStatus.Waiting
 import anystream.client.downloads.Downloads
 
-/** Downloads an album, playlist or audiobook, and then leads to it. */
+/** Saves an album, playlist or audiobook to this device, and then leads to it. */
 data class AudioDownloadModel(
     val action: DownloadActionModel,
     /** Something that failed. */
@@ -39,7 +39,7 @@ data class AudioDownloadModel(
     val onMessageShown: () -> Unit = {},
 )
 
-/** @return null where nothing can be downloaded, and while [download] isn't known. */
+/** @return null where nothing can be saved, and while [download] isn't known. */
 @Composable
 internal fun produceAudioDownload(
     downloads: Downloads?,
@@ -54,7 +54,7 @@ internal fun produceAudioDownload(
     if (item == null && download.mediaLinkIds.isEmpty()) return null
     return AudioDownloadModel(
         action = DownloadActionModel(
-            label = item?.run { actionLabel(status, percent) } ?: "Download",
+            label = item?.run { actionLabel(status, percent) } ?: SAVE_LABEL,
             isStarted = item != null,
             isComplete = item?.status == DownloadStatus.Complete,
             onClick = {
@@ -94,22 +94,22 @@ val AudioDownloadItem.statusText: String
         return when (val status = status) {
             DownloadStatus.Complete -> formatBytes(size) + if (isOutdated) " · Newer version available" else ""
 
-            DownloadStatus.Running -> "Downloading · $files"
+            DownloadStatus.Running -> files
 
             is DownloadStatus.Preparing -> "Waiting for the server · $files"
 
             is Waiting -> when (status.reason) {
-                Waiting.Reason.QUEUE -> "Waiting to download · $files"
+                Waiting.Reason.QUEUE -> "Waiting · $files"
                 Waiting.Reason.NETWORK -> "Waiting for a connection · $files"
                 Waiting.Reason.WIFI -> "Waiting for Wi-Fi · $files"
                 Waiting.Reason.SPACE -> "Waiting for free space · $files"
             }
 
             is Failed -> when (status.reason) {
-                Failed.Reason.REPLACED -> "The files on the server have changed. Download them again."
+                Failed.Reason.REPLACED -> "The files on the server have changed. Save them again."
                 Failed.Reason.MISSING -> "Some files aren't available on the server right now · $files"
                 Failed.Reason.SPACE -> "There isn't enough free space on this device · $files"
-                Failed.Reason.CONVERSION, Failed.Reason.OTHER -> "Some files couldn't be downloaded · $files"
+                Failed.Reason.CONVERSION, Failed.Reason.OTHER -> "Some files couldn't be saved · $files"
             }
         }
     }

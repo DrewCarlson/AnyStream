@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.BarChart
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.History
+import androidx.compose.material.icons.rounded.MusicOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -65,8 +66,12 @@ import anystream.presentation.history.label
 import anystream.ui.components.EmptyState
 import anystream.ui.components.ErrorState
 import anystream.ui.components.MediaImage
-import anystream.ui.components.RoundIconButton
+import anystream.ui.components.MenuAction
+import anystream.ui.components.MenuGroup
+import anystream.ui.components.OverflowMenu
+import anystream.ui.components.PageActionButton
 import anystream.ui.components.ScreenHeader
+import anystream.ui.forms.QuestionDialog
 import anystream.ui.music.rowMotion
 import anystream.ui.settings.RetryMessage
 import anystream.ui.settings.SettingsHeading
@@ -76,6 +81,7 @@ import anystream.ui.theme.Space
 import anystream.ui.util.LocalImageProvider
 import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.arrowKeys
+import anystream.ui.util.fadesAtEnds
 import anystream.ui.util.focusShape
 import anystream.ui.util.keepsFocus
 import anystream.ui.util.listWidth
@@ -92,15 +98,21 @@ internal fun HistoryScreen(
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    var isClearing by rememberSaveable { mutableStateOf(false) }
+    var cleared by rememberSaveable { mutableStateOf<Cleared?>(null) }
     val entries = model.entries
     Column(modifier.fillMaxSize()) {
         ScreenHeader(title = "History", onBackClick = onBackClick, modifier = Modifier.listWidth()) {
-            if (!entries.isNullOrEmpty()) {
-                RoundIconButton(Icons.Rounded.BarChart, "Statistics", model.onStatsClicked, isFilled = false)
-                RoundIconButton(Icons.Rounded.DeleteSweep, "Clear history", onClick = { isClearing = true }, isFilled = false)
-            }
+            PageActionButton(Icons.Rounded.BarChart, "Statistics", model.onStatsClicked)
+            val clear = MenuAction("Clear history", Icons.Rounded.DeleteSweep) { cleared = Cleared.WATCHED }
+            val clearListens = MenuAction("Clear listening history", Icons.Rounded.MusicOff) { cleared = Cleared.LISTENED }
+            OverflowMenu(
+                groups = listOf(
+                    MenuGroup(clear.takeIf { !entries.isNullOrEmpty() }, clearListens.takeIf { model.onClearListens != null }),
+                ),
+                isFilled = false,
+            )
         }
+        if (model.areListensCleared) SettingsMessage("Your listening history is cleared.", Modifier.listWidth())
         if (model.hasFailedToDelete) SettingsMessage("Couldn't update your history. Try again.", Modifier.listWidth(), isError = true)
         when {
             entries == null && model.hasFailedToLoad -> {
@@ -120,25 +132,39 @@ internal fun HistoryScreen(
             }
         }
     }
-    if (isClearing) {
-        AlertDialog(
-            onDismissRequest = { isClearing = false },
-            modifier = Modifier.arrowKeys(),
-            title = { Text("Clear history?") },
-            text = { Text("This removes everything from your history and can't be undone. Titles stay marked as watched.") },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        isClearing = false
-                        model.onDeleteAll()
-                    },
-                ) { Text("Clear") }
-            },
-            dismissButton = {
-                TextButton(onClick = { isClearing = false }, modifier = Modifier.takesFocus()) { Text("Cancel") }
-            },
+    cleared?.let { kind ->
+        ClearDialog(
+            kind = kind,
+            onClear = { if (kind == Cleared.WATCHED) model.onDeleteAll() else model.onClearListens?.invoke() },
+            onDismiss = { cleared = null },
         )
     }
+}
+
+private enum class Cleared(
+    val title: String,
+    val text: String,
+) {
+    WATCHED("Clear history?", "This removes everything from your history and can't be undone. Titles stay marked as watched."),
+    LISTENED("Clear listening history?", "This resets your recently played and most played music and can't be undone."),
+}
+
+@Composable
+private fun ClearDialog(
+    kind: Cleared,
+    onClear: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    QuestionDialog(
+        title = kind.title,
+        text = kind.text,
+        confirm = "Clear",
+        onDismiss = onDismiss,
+        onConfirm = {
+            onDismiss()
+            onClear()
+        },
+    )
 }
 
 @Composable
@@ -151,7 +177,7 @@ private fun EntryList(
     val state = rememberLazyListState()
     LazyColumn(
         state = state,
-        modifier = Modifier.fillMaxSize().scrollsToEnds(state),
+        modifier = Modifier.fillMaxSize().fadesAtEnds(state).scrollsToEnds(state),
         contentPadding = PaddingValues(bottom = Space.l + navigationBarHeight()),
     ) {
         days.forEach { (day, dayEntries) ->

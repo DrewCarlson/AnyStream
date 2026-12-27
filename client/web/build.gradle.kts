@@ -69,6 +69,7 @@ kotlin {
             }
         }
         named("jsTest") {
+            kotlin.srcDir("../presentation/src/fixtures/kotlin")
             dependencies {
                 implementation(kotlin("test"))
                 implementation(libsCommon.coroutines.test)

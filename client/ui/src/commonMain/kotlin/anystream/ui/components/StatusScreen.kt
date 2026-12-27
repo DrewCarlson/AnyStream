@@ -95,7 +95,7 @@ internal fun EmptyState(
 
 /**
  * @param message what happened.
- * @param onDownloadsClick when there are downloads to watch instead.
+ * @param onDownloadsClick when there is something on this device to watch instead.
  */
 @Composable
 internal fun ErrorState(
@@ -128,7 +128,7 @@ private fun MessageState(
             Button(onClick = onAction, modifier = Modifier.keepsFocus(isFirst = true)) { Text(actionLabel) }
         }
         if (onDownloadsClick != null) {
-            TextButton(onClick = onDownloadsClick, modifier = Modifier.keepsFocus()) { Text("Open downloads") }
+            TextButton(onClick = onDownloadsClick, modifier = Modifier.keepsFocus()) { Text("Open Saved") }
         }
     }
 }

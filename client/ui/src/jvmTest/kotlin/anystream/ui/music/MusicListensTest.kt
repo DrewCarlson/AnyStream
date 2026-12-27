@@ -28,12 +28,10 @@ import anystream.models.api.MusicArtistResponse
 import anystream.models.api.MusicListensResponse
 import anystream.models.api.MusicTrack
 import anystream.presentation.music.ArtistScreenModel
-import anystream.presentation.music.ListensRemoval
 import anystream.presentation.music.MusicLibraryScreenModel
 import anystream.presentation.music.MusicMixModel
 import anystream.presentation.music.MusicState
 import anystream.ui.ScreenFixture
-import anystream.ui.settings.ListensRemovalRow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldNotContain
@@ -84,17 +82,5 @@ class MusicListensTest :
             }.use { it.click("Play mix") }
             from shouldBe album.artistId
             played shouldBe tracks
-        }
-
-        test("the listening history is only cleared after a question") {
-            var removals = 0
-            ScreenFixture(isTelevision = false, hasTabs = false) {
-                ListensRemovalRow(ListensRemoval(onRemove = { removals += 1 }))
-            }.use { screen ->
-                screen.click("Clear listening history")
-                removals shouldBe 0
-                screen.click("Clear")
-                removals shouldBe 1
-            }
         }
     })

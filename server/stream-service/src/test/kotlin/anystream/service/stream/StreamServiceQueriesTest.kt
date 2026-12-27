@@ -92,6 +92,10 @@ class StreamServiceQueriesTest :
             limits(isAtHome = false) shouldBe (6_000_000 to true)
             UserLimitsDao(db).save(user, UserStreamLimits(maxBitrate = 3_000_000))
             limits(isAtHome = false) shouldBe (3_000_000 to false)
+            listOf("2.5", "2,5").forEach { value ->
+                setRemoteLimit(value)
+                limits(isAtHome = false) shouldBe (2_500_000 to true)
+            }
             setRemoteLimit("many")
             limits(isAtHome = false) shouldBe (3_000_000 to false)
         }

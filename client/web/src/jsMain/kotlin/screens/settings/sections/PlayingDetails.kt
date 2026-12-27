@@ -28,7 +28,6 @@ import androidx.compose.runtime.setValue
 import anystream.LocalAnyStreamClient
 import anystream.components.CardLink
 import anystream.components.Dialog
-import anystream.components.EmptyAction
 import anystream.components.EmptyState
 import anystream.components.ErrorBar
 import anystream.components.LocalToaster
@@ -39,6 +38,7 @@ import anystream.models.Permission
 import anystream.models.PlaybackSessionId
 import anystream.models.api.MAX_SESSION_MESSAGE
 import anystream.presentation.core.LastLoaded
+import anystream.presentation.server.OverviewText
 import anystream.presentation.server.PlayingDetail
 import anystream.presentation.server.PlayingDetailsModel
 import anystream.presentation.server.PlayingDetailsPresenter
@@ -55,7 +55,12 @@ import anystream.presentation.server.rememberPosition
 import anystream.presentation.server.startedAgo
 import anystream.presentation.server.timeLeft
 import anystream.presentation.server.userName
-import anystream.util.clockTimeAfter
+import anystream.presentation.statistics.toClock
+import anystream.screens.settings.navigateTo
+import anystream.screens.settings.overview.BackLink
+import anystream.screens.settings.overviewAddress
+import anystream.screens.settings.playingAddress
+import anystream.screens.settings.settingsAddress
 import app.softwork.routingcompose.Router
 import org.jetbrains.compose.web.attributes.ButtonType
 import org.jetbrains.compose.web.attributes.disabled
@@ -68,7 +73,7 @@ import org.jetbrains.compose.web.dom.DList
 import org.jetbrains.compose.web.dom.DTerm
 import org.jetbrains.compose.web.dom.Div
 import org.jetbrains.compose.web.dom.Form
-import org.jetbrains.compose.web.dom.H2
+import org.jetbrains.compose.web.dom.H1
 import org.jetbrains.compose.web.dom.H3
 import org.jetbrains.compose.web.dom.Label
 import org.jetbrains.compose.web.dom.Li
@@ -86,8 +91,9 @@ import org.jetbrains.compose.web.dom.Tr
 import org.jetbrains.compose.web.dom.Ul
 import org.w3c.dom.HTMLElement
 import kotlin.random.Random
+import kotlin.time.Clock
 
-private const val DASHBOARD = "/settings/server"
+private const val REMOTE_LIMIT = "streaming.remote_max_mbps"
 
 /** The steps between two values are a few seconds, with Shift it is about a minute. */
 private const val LARGE_STEP = 12
@@ -104,10 +110,9 @@ fun PlayingDetails(sessionId: PlaybackSessionId) {
         PlayingDetailsProps(
             sessionId = sessionId,
             lastLoaded = remember(sessionId) { LastLoaded() },
-            onBack = { router.navigate(DASHBOARD) },
-            onPlayingClicked = { router.navigate(playingUrl(it)) },
-            onRemoteLimitClicked = { router.navigate("/settings/network") },
-            onUserLimitClicked = if (canChangeUsers) ({ router.navigate("/settings/users") }) else null,
+            onPlayingClicked = { router.navigateTo(playingAddress(it.value)) },
+            onRemoteLimitClicked = { router.navigateTo(settingsAddress("network", REMOTE_LIMIT)) },
+            onUserLimitClicked = if (canChangeUsers) ({ router.navigateTo(settingsAddress("users")) }) else null,
         ),
     )
     val message = model.feedback.message
@@ -116,17 +121,13 @@ fun PlayingDetails(sessionId: PlaybackSessionId) {
         toaster.show(message, if (model.feedback.isError) ToastLevel.Error else ToastLevel.Success)
         model.feedback.onShown()
     }
-    CardLink(DASHBOARD, { classes("as-playing-back") }) {
-        BiIcon("bi-chevron-left")
-        Text("Dashboard")
-    }
+    BackLink(overviewAddress(), OverviewText.TITLE)
     val session = model.session
     when {
         model.hasEnded -> EmptyState(
             icon = "bi-stop-circle",
             title = PlayingText.ENDED,
             body = session?.let { "${it.title} for ${it.userName}" },
-            action = EmptyAction(PlayingText.BACK, onClick = model.onBack),
         )
 
         session != null -> Details(model, session)
@@ -178,7 +179,7 @@ private fun PlayingHeader(
     Div({ classes("as-playing-header") }) {
         PlayingArtwork(session)
         Div({ classes("as-playing-about") }) {
-            H2 { Text(session.title) }
+            H1 { Text(session.title) }
             session.subtitle?.let { P({ classes("as-playing-quiet") }) { Text(it) } }
             Div({ classes("as-playing-user") }) {
                 PlayingAvatars(session)
@@ -187,22 +188,29 @@ private fun PlayingHeader(
             PlayingBar(session, position)
             Div({ classes("as-playing-times") }) {
                 Span { Text(session.positionLabel(position)) }
-                if (!session.isPaused) session.timeLeft(position)?.let { Span { Text("Ends at ${clockTimeAfter(it)}") } }
+                if (!session.isPaused) session.timeLeft(position)?.let { Span { Text("Ends at ${(Clock.System.now() + it).toClock()}") } }
             }
             Div({ classes("as-playing-actions") }) {
                 if (session.canControl) {
                     Button({
                         classes("as-btn-primary")
                         type(ButtonType.Button)
-                        if (model.isBusy) disabled()
-                        onClick { if (session.isPaused) model.onResume() else model.onPause() }
+                        // Really turned off, it would lose the focus each time.
+                        if (model.isBusy) attr("aria-disabled", "true")
+                        onClick {
+                            when {
+                                model.isBusy -> Unit
+                                session.isPaused -> model.onResume()
+                                else -> model.onPause()
+                            }
+                        }
                     }) {
                         BiIcon(if (session.isPaused) "bi-play-fill" else "bi-pause-fill")
                         Text(if (session.isPaused) PlayingText.RESUME else PlayingText.PAUSE)
                     }
                     ActionButton("bi-chat-left-text", PlayingText.MESSAGE, model.isBusy) { dialog = PlayingDialog.MESSAGE }
                 }
-                ActionButton("bi-stop-fill", PlayingText.STOP, model.isBusy) { dialog = PlayingDialog.STOP }
+                ActionButton("bi-stop-fill", PlayingText.STOP, model.isBusy, isDangerous = true) { dialog = PlayingDialog.STOP }
             }
             if (!session.canControl) P({ classes("as-setting-hint") }) { Text(PlayingText.NOT_CONTROLLED) }
         }
@@ -221,10 +229,12 @@ private fun ActionButton(
     icon: String,
     label: String,
     isBusy: Boolean,
+    isDangerous: Boolean = false,
     onClick: () -> Unit,
 ) {
     Button({
         classes("as-btn-secondary")
+        if (isDangerous) classes("text-danger")
         type(ButtonType.Button)
         attr("aria-haspopup", "dialog")
         if (isBusy) disabled()
@@ -391,7 +401,7 @@ private fun Others(others: List<PlayingSession>) {
     Ul({ classes("list-unstyled", "as-playing-others") }) {
         others.forEach { session ->
             Li {
-                CardLink(playingUrl(session.id), {}) {
+                CardLink(playingAddress(session.id.value), {}) {
                     Span { Text(listOfNotNull(session.userName, session.device).joinToString(" · ")) }
                     BiIcon("bi-chevron-right")
                 }

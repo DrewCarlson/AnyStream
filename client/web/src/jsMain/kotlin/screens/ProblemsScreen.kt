@@ -37,7 +37,6 @@ import anystream.components.ErrorBar
 import anystream.components.ErrorState
 import anystream.components.LocalToaster
 import anystream.components.ToastLevel
-import anystream.models.Permission
 import anystream.models.PlaybackMethod
 import anystream.models.ProblemType
 import anystream.models.api.MAX_PROBLEM_TEXT_LENGTH
@@ -51,6 +50,8 @@ import anystream.presentation.problem.label
 import anystream.presentation.problem.stateLabel
 import anystream.presentation.problem.summary
 import anystream.presentation.server.reasonLabel
+import anystream.routing.OverviewPage
+import anystream.screens.settings.overview.OverviewPageFrame
 import anystream.screens.settings.sections.SettingsButton
 import anystream.util.formatted
 import kotlinx.coroutines.CancellationException
@@ -71,37 +72,32 @@ import org.jetbrains.compose.web.dom.Text
 import org.jetbrains.compose.web.dom.TextArea
 import org.jetbrains.compose.web.dom.Ul
 
-private const val TITLE = "Problem reports"
 private const val ICON = "bi-flag"
 
-/** What the user has reported, and for those who manage the libraries what everybody has. */
+/** What the user who is signed in has reported. */
 @Composable
-fun ProblemsScreen() {
-    val client = LocalAnyStreamClient.current
-    val permissions by remember { client.user.permissions }.collectAsState(client.user.userPermissions())
-    if (Permission.check(Permission.ManageCollection, permissions.orEmpty())) AllReports() else OwnReports()
-}
-
-@Composable
-private fun OwnReports() {
+internal fun OwnReports() {
     val client = LocalAnyStreamClient.current
     val presenter = remember(client) { ProblemReportsScreenPresenter(client) }
     val model = presenter.model(remember { ProblemReportsScreenProps() })
-    ListPage(TITLE) {
-        ReportList(
-            reports = model.reports,
-            empty = { EmptyState(ICON, "No reported problems", "You can report a problem from a title's page or the player.") },
-            failure = model.failure,
-            hasMore = model.hasMore,
-            isLoading = model.isLoading,
-            onRetry = model.onRetry,
-            onLoadMore = model.onLoadMore,
-        ) { ReportRow(it) }
-    }
+    ReportList(
+        reports = model.reports,
+        empty = {
+            P({ classes("as-setting-hint") }) {
+                Text("No reported problems. You can report one from a title's page or the player.")
+            }
+        },
+        failure = model.failure,
+        hasMore = model.hasMore,
+        isLoading = model.isLoading,
+        onRetry = model.onRetry,
+        onLoadMore = model.onLoadMore,
+    ) { ReportRow(it) }
 }
 
+/** What everybody has reported, for those who manage the libraries. */
 @Composable
-private fun AllReports() {
+internal fun AllReports() {
     val client = LocalAnyStreamClient.current
     val toaster = LocalToaster.current
     val scope = rememberCoroutineScope()
@@ -144,8 +140,8 @@ private fun AllReports() {
     }
 
     val kinds = listOf<Pair<ProblemType?, String>>(null to "All") + ProblemType.entries.map { it to it.label }
-    ListPage(
-        title = TITLE,
+    OverviewPageFrame(
+        page = OverviewPage.PROBLEMS,
         actions = {
             ControlSelect("Show", listOf(false to "Open", true to "Closed", null to "All"), showsClosed) { showsClosed = it }
             ControlSelect("Problem", kinds, type) { type = it }

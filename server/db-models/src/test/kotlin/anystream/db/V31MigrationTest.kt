@@ -58,7 +58,7 @@ class V31MigrationTest :
             val user = UserId("user")
             limitsDao.fetch(user) shouldBe UserStreamLimits()
             limitsDao.fetchAll() shouldBe emptyMap()
-            SettingsDao(db).getInt("streaming.remote_max_mbps", -1) shouldBe 0
+            SettingsDao(db).findAll().single { it.key == "streaming.remote_max_mbps" }.value shouldBe "0"
 
             val limits = UserStreamLimits(maxStreams = 2, maxBitrate = 8_000_000, allowsEncoding = false)
             limitsDao.save(user, UserStreamLimits(maxStreams = 1)) shouldBe true

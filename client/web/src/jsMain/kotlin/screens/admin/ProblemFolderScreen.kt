@@ -53,7 +53,9 @@ import anystream.models.api.ProblemGroupMatchBody
 import anystream.models.api.ProblemGroupResult
 import anystream.models.api.ProblemGroupView
 import anystream.models.api.ProblemSectionView
+import anystream.routing.OverviewPage
 import anystream.screens.CancelButton
+import anystream.screens.settings.filesAddress
 import app.softwork.routingcompose.Router
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -69,7 +71,7 @@ import org.jetbrains.compose.web.dom.Button
 import org.jetbrains.compose.web.dom.CheckboxInput
 import org.jetbrains.compose.web.dom.Div
 import org.jetbrains.compose.web.dom.Form
-import org.jetbrains.compose.web.dom.H2
+import org.jetbrains.compose.web.dom.H1
 import org.jetbrains.compose.web.dom.Input
 import org.jetbrains.compose.web.dom.Label
 import org.jetbrains.compose.web.dom.Li
@@ -134,10 +136,10 @@ fun ProblemFolderScreen(directoryId: DirectoryId) {
 
     Button({
         classes("as-back-btn")
-        onClick { router.navigate("/settings/library/items") }
+        onClick { router.navigate(filesAddress()) }
     }) {
         BiIcon("bi-chevron-left")
-        Text("Needs attention")
+        Text(OverviewPage.FILES.title)
     }
     val detail = page.items.firstOrNull()
     if (detail == null) {
@@ -174,7 +176,7 @@ fun ProblemFolderScreen(directoryId: DirectoryId) {
     Div({ classes("as-problem-folder-header") }) {
         ProblemFolderPoster(group)
         Div({ classes("as-problem-folder-text") }) {
-            H2({ classes("as-screen-title") }) { Text(group.name) }
+            H1({ classes("as-screen-title") }) { Text(group.name) }
             Div({ classes("as-item-hint") }) { Text("${group.title.describe()} · ${group.libraryName}") }
             Div({ classes("as-item-hint") }) { Text(detail.path) }
         }

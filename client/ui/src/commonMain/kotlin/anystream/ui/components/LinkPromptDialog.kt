@@ -25,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import anystream.presentation.app.LinkPrompt
+import anystream.presentation.downloads.signOutText
 import anystream.ui.util.arrowKeys
 import anystream.ui.util.takesFocus
 
@@ -44,7 +45,7 @@ internal fun LinkPromptDialog(prompt: LinkPrompt) {
                         append(", but you're signed in to $currentServer. If they're the same server, open it here")
                     }
                     append(".\n\nOnly sign in to servers you trust.")
-                    if (prompt.downloadCount > 0) append(" Signing out deletes your downloads from this device.")
+                    signOutText(prompt.downloadCount)?.let { append(" If you sign out, ${it.replaceFirstChar(Char::lowercase)}") }
                 },
             )
         },

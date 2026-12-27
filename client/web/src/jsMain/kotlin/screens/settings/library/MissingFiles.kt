@@ -19,8 +19,12 @@ package anystream.screens.settings.library
 
 import androidx.compose.runtime.*
 import anystream.LocalAnyStreamClient
+import anystream.components.DialogFrame
 import anystream.components.LocalToaster
 import anystream.components.ToastLevel
+import anystream.components.settings.FooterButton
+import anystream.components.settings.FormPart
+import anystream.components.settings.SubmitButton
 import anystream.models.Library
 import anystream.models.api.MissingFile
 import anystream.models.api.MissingFilesResponse
@@ -62,55 +66,65 @@ fun MissingFiles(
     }
     if (!isOpen) return
 
-    LibraryModal(
-        title = missingFilesLabel(current.total),
-        subtitle = library.name,
-        onClose = { isOpen = false },
-        footer = {
-            SecondaryButton("Close") { isOpen = false }
-            PrimaryButton(if (isRemoving) "Removing…" else "Remove from library", enabled = !isRemoving) {
-                isRemoving = true
-                scope.launch {
-                    try {
-                        val result = client.library.removeMissingFiles(library.id)
-                        toaster.show(
-                            "Removed ${filesLabel(result.removed)}",
-                            if (result.kept > 0) ToastLevel.Warning else ToastLevel.Success,
-                            "Kept ${filesLabel(result.kept)} because they're back or their folder can't be read."
-                                .takeIf { result.kept > 0 },
-                        )
-                        isOpen = false
-                        missing = client.library.getMissingFiles(library.id)
-                        onRemoved()
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (_: Exception) {
-                        toaster.show("Couldn't remove the missing files", ToastLevel.Error, "Try again later.")
-                    } finally {
-                        isRemoving = false
-                    }
-                }
-            }
-        },
-    ) {
-        P {
-            Text(
-                "These files are no longer on disk, so they're hidden from the library. " +
-                    "If a scan finds them again, they come back with their playback positions. ",
-            )
-            Text("If their disk is disconnected, reconnect it and scan the library instead of removing them.")
-        }
-        P {
-            if (current.keptDays > 0) Text("Missing files are removed automatically after ${current.keptDays} days. ")
-            Text("Removing them deletes their playback positions but keeps the watch history.")
-        }
-        Ul({ classes("as-missing-files") }) {
-            current.files.forEach { file ->
-                key(file.id.value) { MissingFileItem(file) }
+    fun remove() {
+        if (isRemoving) return
+        isRemoving = true
+        scope.launch {
+            try {
+                val result = client.library.removeMissingFiles(library.id)
+                toaster.show(
+                    "Removed ${filesLabel(result.removed)}",
+                    if (result.kept > 0) ToastLevel.Warning else ToastLevel.Success,
+                    "Kept ${filesLabel(result.kept)} because they're back or their folder can't be read."
+                        .takeIf { result.kept > 0 },
+                )
+                isOpen = false
+                missing = client.library.getMissingFiles(library.id)
+                onRemoved()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                toaster.show("Couldn't remove the missing files", ToastLevel.Error, "Try again later.")
+            } finally {
+                isRemoving = false
             }
         }
-        if (current.total > current.files.size) P { Text("And ${current.total - current.files.size} more.") }
     }
+
+    val title = missingFilesLabel(current.total)
+    DialogFrame(title, onClose = { isOpen = false }, attrs = { classes("as-form-dialog") }) {
+        FormPart(
+            title = title,
+            help = library.name,
+            isBusy = isRemoving,
+            onSubmit = ::remove,
+            footer = {
+                FooterButton("Close") { isOpen = false }
+                SubmitButton(if (isRemoving) "Removing…" else "Remove from library", isEnabled = !isRemoving)
+            },
+        ) { MissingFileList(current) }
+    }
+}
+
+@Composable
+private fun MissingFileList(missing: MissingFilesResponse) {
+    P {
+        Text(
+            "These files are no longer on disk, so they're hidden from the library. " +
+                "If a scan finds them again, they come back with their playback positions. ",
+        )
+        Text("If their disk is disconnected, reconnect it and scan the library instead of removing them.")
+    }
+    P {
+        if (missing.keptDays > 0) Text("Missing files are removed automatically after ${missing.keptDays} days. ")
+        Text("Removing them deletes their playback positions but keeps the watch history.")
+    }
+    Ul({ classes("as-missing-files") }) {
+        missing.files.forEach { file ->
+            key(file.id.value) { MissingFileItem(file) }
+        }
+    }
+    if (missing.total > missing.files.size) P { Text("And ${missing.total - missing.files.size} more.") }
 }
 
 @Composable

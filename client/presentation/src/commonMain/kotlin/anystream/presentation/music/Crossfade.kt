@@ -35,6 +35,8 @@ private val FADE_STEP = 40.milliseconds
 /** Zero is off. */
 val CROSSFADE_OPTIONS = listOf(0, 2, 4, 6, 8, 12).map { it.seconds }
 
+val Duration.crossfadeLabel: String get() = if (this == ZERO) "Off" else "$inWholeSeconds seconds"
+
 /**
  * How long the current track and the one of [next] are heard together when the user has chosen [crossfade].
  * Not at all inside an album, whose tracks often belong together.

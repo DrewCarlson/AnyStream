@@ -76,7 +76,8 @@ import kotlinx.serialization.json.Json
  * the tasks that the user may see. It always has the whole state, so a slow client only gets the newest one. As it includes
  * the preview thumbnails, [Notification.PreviewsChanged] is only sent to the others.
  *
- * [Notification.AcquisitionsChanged] is only sent to connections with `?acquisitions=1`, as older clients don't know it.
+ * [Notification.AcquisitionsChanged] is only sent to connections with `?acquisitions=1`, and [Notification.SettingsChanged] to
+ * those with `?settings=1`. Older clients lose all notifications of a batch with one that they don't know.
  *
  * Frames on the wire are [NotificationBatch] envelopes flushed every
  * ~100ms so a burst of events ships as one parse on the client.
@@ -104,8 +105,13 @@ class NotificationsRoute(
     override fun init(parent: Route) {
         parent.webSocket("/ws/notifications") {
             val activity = activityCenter.snapshot.takeIf { call.parameters["activity"] == "1" }
-            val hasAcquisitions = call.parameters["acquisitions"] == "1"
-            serveNotifications(bus, userAccessDao::findAccess, activity, hasAcquisitions) {
+            serveNotifications(
+                bus,
+                userAccessDao::findAccess,
+                activity,
+                hasAcquisitions = call.parameters["acquisitions"] == "1",
+                hasSettings = call.parameters["settings"] == "1",
+            ) {
                 jobDao
                     .runningJobs()
                     .filter { it.targetKind == TargetKind.METADATA }
@@ -121,6 +127,7 @@ internal suspend fun DefaultWebSocketServerSession.serveNotifications(
     findAccess: suspend (UserSession) -> ContentAccess,
     activity: StateFlow<ActivitySnapshot>? = null,
     hasAcquisitions: Boolean = false,
+    hasSettings: Boolean = false,
     processingItems: suspend () -> List<MetadataId>,
 ) = withUserSession { session ->
     val json = Json { ignoreUnknownKeys = true }
@@ -132,6 +139,7 @@ internal suspend fun DefaultWebSocketServerSession.serveNotifications(
             bus.events.collect { notification ->
                 if (activity != null && notification is Notification.PreviewsChanged) return@collect
                 if (!hasAcquisitions && notification is Notification.AcquisitionsChanged) return@collect
+                if (!hasSettings && notification == Notification.SettingsChanged) return@collect
                 if (notification != Notification.ResyncRequired && !session.canReceive(notification.scope, findAccess)) return@collect
                 mutex.withLock {
                     pending.add(notification)

@@ -20,8 +20,24 @@ package anystream.di
 import anystream.client.AnyStreamClient
 import anystream.client.CoreBindings
 import anystream.presentation.app.AppPresenter
+import anystream.presentation.settings.AllSettingsPresenter
+import anystream.presentation.settings.pages.SettingFormPresenter
+import anystream.presentation.settings.pages.SettingsPlatform
+import anystream.presentation.settings.things.StepsPresenter
+import anystream.presentation.settings.things.ThingKind
+import anystream.presentation.settings.things.ThingsPresenter
 import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.BindingContainer
+import dev.zacsweers.metro.ContributesTo
 import dev.zacsweers.metro.DependencyGraph
+import dev.zacsweers.metro.Provides
+
+@ContributesTo(AppScope::class)
+@BindingContainer
+object JsBindings {
+    @Provides
+    fun provideSettingsPlatform(): SettingsPlatform = SettingsPlatform(isBrowser = true, asksForGoogleCast = true)
+}
 
 @DependencyGraph(
     AppScope::class,
@@ -30,6 +46,10 @@ import dev.zacsweers.metro.DependencyGraph
 interface JsAppGraph {
     val client: AnyStreamClient
     val appPresenter: AppPresenter
+    val allSettingsPresenter: AllSettingsPresenter
+    val things: Map<ThingKind, ThingsPresenter>
+    val formPresenter: SettingFormPresenter
+    val stepsPresenter: StepsPresenter
 
     @DependencyGraph.Factory
     fun interface Factory {

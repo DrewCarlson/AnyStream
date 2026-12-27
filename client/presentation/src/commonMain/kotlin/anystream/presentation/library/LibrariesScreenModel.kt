@@ -22,6 +22,7 @@ import anystream.models.Library
 import anystream.models.MediaKind
 import anystream.models.MetadataId
 import anystream.presentation.core.ScreenModel
+import anystream.presentation.newepisodes.toBadge
 import anystream.routing.Routes
 
 /** The root of the Library tab. */
@@ -56,38 +57,55 @@ enum class LibraryList(
     val label: String,
     val route: Routes,
 ) {
+    NEW_EPISODES("New episodes", Routes.NewEpisodes),
     WATCHLIST("Watchlist", Routes.Watchlist),
     PLAYLISTS("Playlists", Routes.Playlists),
     MUSIC_PLAYLISTS("Music playlists", Routes.MusicPlaylists),
     PODCASTS("Podcasts", Routes.Podcasts),
-    DOWNLOADS("Downloads", Routes.Downloads),
     HISTORY("History", Routes.History),
+    SAVED("Saved", Routes.Saved),
 }
 
 data class LibraryListModel(
     val list: LibraryList,
-    /** Null when it isn't known without opening the list. */
-    val count: Int? = null,
+    /** What is new in it, like "3". */
+    val badge: String? = null,
+    /** [badge] in words. */
+    val spokenBadge: String? = null,
+    /** What is in it, like "4 titles, 12.0 GB". */
+    val detail: String? = null,
 )
 
 /**
  * Only those that make sense with [libraries], which can be empty because they aren't known yet.
  *
- * @param downloadCount null when this platform can't download.
+ * @param newEpisodes how many weren't seen, null when the server doesn't tell.
+ * @param canSave whether something can be saved on this platform.
+ * @param saved what is on this device, null when there is nothing.
  */
 internal fun libraryLists(
     libraries: List<Library>,
-    downloadCount: Int?,
+    newEpisodes: Int?,
+    canSave: Boolean,
+    saved: String? = null,
 ): List<LibraryListModel> {
     val kinds = libraries.mapTo(mutableSetOf(), Library::mediaKind)
-    val hasVideos = kinds.isEmpty() || MediaKind.MOVIE in kinds || MediaKind.TV in kinds
+    val hasShows = kinds.isEmpty() || MediaKind.TV in kinds
+    val hasVideos = hasShows || MediaKind.MOVIE in kinds
     return LibraryList.entries.mapNotNull { list ->
-        val isUseful = when (list) {
-            LibraryList.WATCHLIST, LibraryList.PLAYLISTS, LibraryList.HISTORY -> hasVideos
-            LibraryList.MUSIC_PLAYLISTS -> MediaKind.MUSIC in kinds
-            LibraryList.PODCASTS -> MediaKind.AUDIOBOOK in kinds
-            LibraryList.DOWNLOADS -> downloadCount != null
+        when (list) {
+            LibraryList.NEW_EPISODES -> newEpisodes?.takeIf { hasShows }?.let { count ->
+                val badge = count.toBadge()
+                LibraryListModel(list, badge, badge?.let { "New episodes: $it" })
+            }
+
+            LibraryList.WATCHLIST, LibraryList.PLAYLISTS, LibraryList.HISTORY -> LibraryListModel(list).takeIf { hasVideos }
+
+            LibraryList.MUSIC_PLAYLISTS -> LibraryListModel(list).takeIf { MediaKind.MUSIC in kinds }
+
+            LibraryList.PODCASTS -> LibraryListModel(list).takeIf { MediaKind.AUDIOBOOK in kinds }
+
+            LibraryList.SAVED -> LibraryListModel(list, detail = saved).takeIf { canSave }
         }
-        if (isUseful) LibraryListModel(list, downloadCount.takeIf { list == LibraryList.DOWNLOADS }) else null
     }
 }

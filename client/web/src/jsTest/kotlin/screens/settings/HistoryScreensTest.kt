@@ -24,16 +24,16 @@ import anystream.FakeRouter
 import anystream.FakeServer
 import anystream.all
 import anystream.client.json
+import anystream.models.Library
+import anystream.models.LibraryId
+import anystream.models.MediaKind
 import anystream.models.MetadataId
-import anystream.models.Permission
 import anystream.models.api.HistoryEntry
 import anystream.models.api.HistoryResponse
-import anystream.screens.settings.sections.HistorySection
-import anystream.screens.settings.sections.PlaybackStatisticsSection
-import anystream.settle
+import anystream.screens.HistoryScreen
+import anystream.screens.OwnStatisticsScreen
 import anystream.waitUntil
 import kotlinx.browser.document
-import kotlinx.browser.window
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.encodeToString
 import org.jetbrains.compose.web.renderComposable
@@ -51,13 +51,11 @@ class HistoryScreensTest {
     private val router = FakeRouter()
     private val now = Clock.System.now()
     private var composition: Composition? = null
-    private val confirm = window.asDynamic().confirm
 
     @AfterTest
     fun cleanUp() {
         composition?.dispose()
         root.remove()
-        window.asDynamic().confirm = confirm
     }
 
     private fun show(content: @Composable () -> Unit) {
@@ -71,15 +69,27 @@ class HistoryScreensTest {
         server.bodies["/api/history"] = json.encodeToString(HistoryResponse(entries.toList(), next))
     }
 
+    private suspend fun choose(action: String) {
+        root.all("[aria-label=More]").single().click()
+        waitUntil { root.all("[role=menuitem]").isNotEmpty() }
+        root.all("[role=menuitem]").single { it.textContent == action }.click()
+    }
+
+    private suspend fun answerQuestion(button: String) {
+        waitUntil { root.all("dialog").isNotEmpty() }
+        root.all("dialog button").single { it.textContent == button }.click()
+        waitUntil { root.all("dialog").isEmpty() }
+    }
+
     private fun entry(id: Int) = HistoryEntry(id, "Movie $id", metadataId = MetadataId("$id"), startedAt = now, watched = 5.minutes)
 
     @Test
     fun entriesAreOpenedLoadedAndRemoved() =
         runTest {
             answer(entry(3), entry(2).copy(metadataId = null), next = "2")
-            show { HistorySection() }
+            show { HistoryScreen() }
             waitUntil { root.all("li").size == 2 }
-            assertEquals(listOf("Today"), root.all("h3").map { it.textContent })
+            assertEquals(listOf("Today"), root.all("h2").map { it.textContent })
             root.all("li a").single().click()
             assertEquals(listOf("/media/3"), router.opened)
 
@@ -99,26 +109,48 @@ class HistoryScreensTest {
     fun everythingIsOnlyRemovedAfterAQuestion() =
         runTest {
             answer(entry(1))
-            show { HistorySection() }
+            show { HistoryScreen() }
             waitUntil { root.all("li").size == 1 }
-            val clear = root.all("button").first { it.textContent == "Clear history" }
-            window.asDynamic().confirm = { _: String -> false }
-            clear.click()
+            choose("Clear history")
+            answerQuestion("Cancel")
             assertTrue(server.requests.none { it.startsWith("DELETE") })
-            window.asDynamic().confirm = { _: String -> true }
-            clear.click()
-            waitUntil { root.all("li").isEmpty() }
+            choose("Clear history")
+            answerQuestion("Clear")
+            waitUntil { "No history yet" in root.textContent.orEmpty() }
             assertContains(server.requests, "DELETE /api/history")
             assertContains(root.textContent.orEmpty(), "No history yet")
         }
 
     @Test
-    fun otherUsersDoNotRequestStatistics() =
+    fun whatWasListenedToIsClearedByItself() =
         runTest {
-            server.session.writePermissions(setOf(Permission.ViewCollection))
-            show { PlaybackStatisticsSection() }
-            settle()
-            assertTrue(server.requests.none { "statistics" in it || "playback-stats" in it })
-            assertTrue(root.all("select").isEmpty())
+            answer(entry(1))
+            server.bodies["/api/library"] = json.encodeToString(listOf(Library(LibraryId("music"), MediaKind.MUSIC, "Music")))
+            server.client.library.getLibraries()
+            show { HistoryScreen() }
+            waitUntil { root.all("li").size == 1 }
+            choose("Clear listening history")
+            answerQuestion("Clear")
+            waitUntil { "Your listening history is cleared." in document.body!!.textContent.orEmpty() }
+            assertContains(document.body!!.textContent.orEmpty(), "Your listening history is cleared.")
+            assertEquals(listOf("DELETE /api/music/listens"), server.requests.filter { it.startsWith("DELETE") })
+            assertContains(root.textContent.orEmpty(), "Movie 1")
+        }
+
+    @Test
+    fun theStatisticsAreOnePageFurther() =
+        runTest {
+            answer()
+            show { HistoryScreen() }
+            root.all("a").single { it.textContent == "Statistics" }.click()
+            assertEquals(listOf("/history/stats"), router.opened)
+        }
+
+    @Test
+    fun theStatisticsLeadBackToTheHistory() =
+        runTest {
+            show { OwnStatisticsScreen() }
+            waitUntil { root.all(".as-back-link").isNotEmpty() }
+            assertEquals("/history", root.all(".as-back-link").single().getAttribute("href"))
         }
 }

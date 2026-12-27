@@ -23,6 +23,7 @@ import anystream.models.UpdateUserError
 import anystream.models.api.ApiKeyInfo
 import anystream.models.api.UserDevice
 import anystream.presentation.core.ScreenModel
+import anystream.presentation.settings.things.toDateText
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
@@ -31,24 +32,13 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
 data class AccountScreenModel(
-    /** The current one is first, null until they are loaded. */
-    val devices: List<UserDevice>? = null,
-    val hasFailedToLoad: Boolean = false,
-    val hasFailedToSignOut: Boolean = false,
     /** Managed profiles never have one. */
     val hasPassword: Boolean = true,
-    /** Null until they are loaded, and with older servers. */
-    val apiKeys: List<ApiKeyInfo>? = null,
-    val hasFailedToRevoke: Boolean = false,
     val isChangingPassword: Boolean = false,
     /** Another object for each attempt. */
     val passwordResult: PasswordResult? = null,
     val twoStep: TwoStepModel = TwoStepModel(),
     val scrobbling: ScrobblingModel = ScrobblingModel(),
-    val onRetry: () -> Unit = {},
-    val onSignOutDevice: (UserDevice) -> Unit = {},
-    val onSignOutOthers: () -> Unit = {},
-    val onRevokeApiKey: (ApiKeyInfo) -> Unit = {},
     val onChangePassword: (currentPassword: String, newPassword: String) -> Unit = { _, _ -> },
 ) : ScreenModel
 
@@ -73,13 +63,25 @@ internal fun tooManyAttemptsMessage(
         if (wait <= 1.minutes) "in a minute." else "in ${(wait + 59.seconds).inWholeMinutes} minutes."
 
 val UserDevice.title: String
-    get() = name ?: client ?: "Unknown device"
+    get() = knownName ?: "Signed in ${signedInAt.toDateText()}"
+
+/** Null for one that signed in before devices told it. */
+internal val UserDevice.knownName: String? get() = name ?: client
 
 /** Who uses it and with which app, and when it was used, like "Lea · Android · 3 hours ago". */
 fun UserDevice.details(now: Instant): String {
     val lastSeenAt = lastSeenAt
     val time = if (isCurrent) "This device" else timeAgo(now - (lastSeenAt ?: signedInAt))
-    val used = if (isCurrent || lastSeenAt != null) time else "Signed in ${time.replaceFirstChar(Char::lowercase)}"
+    val used = when {
+        isCurrent || (lastSeenAt != null && knownName != null) -> time
+
+        knownName != null -> "Signed in ${time.replaceFirstChar(Char::lowercase)}"
+
+        // The title tells when it signed in.
+        lastSeenAt != null -> "Last used ${time.replaceFirstChar(Char::lowercase)}"
+
+        else -> "Not used recently"
+    }
     return listOfNotNull(profileName, client.takeIf { name != null }, used).joinToString(" · ")
 }
 

@@ -46,7 +46,7 @@ internal fun publishShortcuts(context: Context) {
     val shortcuts = listOf(
         shortcut(ACTION_CONTINUE, "Continue watching", R.drawable.ic_shortcut_continue),
         shortcut(ACTION_SEARCH, "Search", R.drawable.ic_shortcut_search),
-        shortcut(ACTION_DOWNLOADS, "Downloads", R.drawable.ic_shortcut_downloads),
+        shortcut(ACTION_DOWNLOADS, "Saved", R.drawable.ic_shortcut_downloads),
     )
     try {
         ShortcutManagerCompat.setDynamicShortcuts(context, shortcuts)

@@ -132,6 +132,19 @@ class SqliteJobDaoTest :
             row.claimedBy.shouldBeNull()
         }
 
+        test("the delays between retries can be changed, and the last one is used for all later ones") {
+            db.execute("UPDATE setting SET value = '\"5s,1m\"' WHERE key = 'jobs.retry_backoff'") shouldBe 1
+            val id = dao.enqueue(newRow(maxAttempts = 9))
+            var now = 100L
+            val delays = List(3) {
+                dao.claim(Stage.DISCOVER, "w", now).shouldNotBeNull()
+                dao.fail(id, "boom", now = now)
+                val next = dao.get(id).shouldNotBeNull().nextAttemptAt
+                (next - now).also { now = next }
+            }
+            delays shouldBe listOf(5_000L, 60_000L, 60_000L)
+        }
+
         test("fail with no retries remaining marks FAILED") {
             val id = dao.enqueue(newRow(maxAttempts = 1))
             dao.claim(Stage.DISCOVER, "w", 100).shouldNotBeNull()

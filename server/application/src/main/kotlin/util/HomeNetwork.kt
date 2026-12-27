@@ -19,6 +19,7 @@ package anystream.util
 
 import anystream.db.SettingsDao
 import anystream.di.ServerScope
+import anystream.settings.ServerSettings
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import io.ktor.server.application.ApplicationCall
@@ -36,15 +37,7 @@ class HomeNetwork(
     internal suspend fun isAtHome(client: ClientAddress): Boolean {
         val address = parseAddress(client.address)
         if (client.isProxy || address == null) return false
-        val networks = splitNetworks(settings.getText("streaming.local_networks"))
+        val networks = settings.get(ServerSettings.HomeNetworks)
         return networks.any { text -> parseNetwork(text)?.contains(address) == true }
     }
 }
-
-/** The parts of a text like `10.0.0.0/8, ::1`. */
-internal fun splitNetworks(text: String): List<String> =
-    text
-        .trim('"')
-        .split(',')
-        .map(String::trim)
-        .filter(String::isNotEmpty)

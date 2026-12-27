@@ -44,19 +44,23 @@ class WebhookDao(
         db.insertInto(WEBHOOK).set(WebhookRecord(webhook)).awaitFirstOrNull()
     }
 
-    /** Also forgets the failures, as somebody took care of them. Returns false when it doesn't exist. */
+    /**
+     * Also forgets the failures, as somebody took care of them. Returns false when it doesn't exist.
+     *
+     * @param events null to leave them.
+     */
     suspend fun update(
         id: String,
         name: String,
         url: String,
-        events: String,
+        events: String?,
         isEnabled: Boolean,
     ): Boolean {
         return db
             .update(WEBHOOK)
             .set(WEBHOOK.NAME, name)
             .set(WEBHOOK.URL, url)
-            .set(WEBHOOK.EVENTS, events)
+            .run { if (events == null) this else set(WEBHOOK.EVENTS, events) }
             .set(WEBHOOK.IS_ENABLED, isEnabled)
             .set(WEBHOOK.FAILURES, 0)
             .where(WEBHOOK.ID.eq(id))

@@ -19,12 +19,14 @@ package anystream.ui
 
 import anystream.client.AnyStreamClient
 import anystream.client.downloads.Downloads
+import anystream.presentation.settings.pages.SettingsPlatform
 import anystream.ui.downloads.StoredDownloadFiles
 import anystream.ui.downloads.UrlSessionTransfers
 import anystream.ui.downloads.downloadDirectory
 import anystream.ui.music.MusicPlayer
 import anystream.ui.util.IosMobileData
 import anystream.ui.util.MobileData
+import anystream.ui.util.findSupportedLeaveActions
 import anystream.ui.video.AvPlayerHandle
 import anystream.ui.video.CastDevices
 import anystream.ui.video.PlayerHandle
@@ -53,6 +55,10 @@ object UiBindings {
     @SingleIn(AppScope::class)
     @Provides
     fun provideMobileData(): MobileData? = IosMobileData()
+
+    @SingleIn(AppScope::class)
+    @Provides
+    fun provideSettingsPlatform(): SettingsPlatform = SettingsPlatform(hasMobileData = true, leaveActions = findSupportedLeaveActions())
 
     @Provides
     fun provideCastDevices(): CastDevices? = null

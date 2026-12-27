@@ -19,14 +19,19 @@ package anystream.components
 
 import androidx.compose.runtime.*
 import anystream.LocalAnyStreamClient
+import anystream.client.Attention
+import anystream.client.attention
 import anystream.components.activity.ACTIVITY_PERMISSIONS
 import anystream.components.activity.ActivityMenuRow
 import anystream.components.activity.BiIcon
 import anystream.components.activity.rememberActivitySnapshot
 import anystream.models.Permission
-import anystream.models.UserPublic
 import anystream.presentation.newepisodes.toBadge
+import anystream.routing.OverviewPage
 import anystream.screens.PLAYLIST_ICON
+import anystream.screens.settings.HISTORY_ADDRESS
+import anystream.screens.settings.SETTINGS_ADDRESS
+import anystream.screens.settings.overviewAddress
 import anystream.util.bootstrapIcon
 import anystream.util.selectedBootstrapIcon
 import anystream.util.tooltip
@@ -34,13 +39,7 @@ import app.softwork.routingcompose.Router
 import kotlinx.browser.localStorage
 import kotlinx.browser.window
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
-import org.jetbrains.compose.web.attributes.ButtonType
-import org.jetbrains.compose.web.attributes.type
 import org.jetbrains.compose.web.dom.*
-import org.w3c.dom.HTMLElement
 
 private const val MENU_EXPANDED_KEY = "menu_expanded"
 
@@ -51,8 +50,9 @@ private const val WIDE_WINDOW = 1200
 internal fun isOnPage(
     path: String,
     page: String,
-): Boolean = path.substringBefore('?').let { it == page || it.startsWith("$page/") }
+): Boolean = path.substringBefore('?').substringBefore('#').let { it == page || it.startsWith("$page/") }
 
+/** The main menu. In narrow windows it is what the drawer shows. */
 @Composable
 fun SideMenu() {
     val client = LocalAnyStreamClient.current
@@ -67,6 +67,7 @@ fun SideMenu() {
 
     Aside({
         classes("as-sidebar")
+        attr("aria-label", "Main menu")
         if (isExpanded) classes("is-expanded")
     }) {
         Div({ classes("as-sidebar-header") }) {
@@ -80,17 +81,29 @@ fun SideMenu() {
             }
         }
         Nav({
-            classes("as-sidebar-pages")
+            classes("as-sidebar-pages", MENU_SCROLL)
             attr("aria-label", "Pages")
         }) { Pages(permissions, isExpanded) }
+        // Never scrolled away, as it tells why there is a dot on the menu button.
         Div({ classes("as-sidebar-footer") }) {
-            if (ACTIVITY_PERMISSIONS.any { Permission.check(it, permissions) }) {
-                rememberActivitySnapshot()?.let { ActivityMenuRow(it, isExpanded) }
+            MenuActivity(permissions, isExpanded)
+            if (Permission.check(Permission.ManageTorrents, permissions)) {
+                SideNavItem("Downloads", "bi-cloud-download", "/downloads", isExpanded, selectedIcon = "bi-cloud-download-fill")
             }
-            SideNavItem("Settings", "bi-gear", "/settings", isExpanded, selectedIcon = "bi-gear-fill")
-            AccountButton(permissions, isExpanded)
+            if (OverviewPage.allowed(permissions).isNotEmpty()) ServerItem(isExpanded)
+            SettingsItem(isExpanded)
         }
     }
+}
+
+/** What the server does, also below the list of settings. */
+@Composable
+internal fun MenuActivity(
+    permissions: Set<Permission>,
+    isExpanded: Boolean,
+) {
+    if (ACTIVITY_PERMISSIONS.none { Permission.check(it, permissions) }) return
+    rememberActivitySnapshot()?.let { ActivityMenuRow(it, isExpanded) }
 }
 
 @Composable
@@ -112,8 +125,6 @@ private fun Pages(
     val client = LocalAnyStreamClient.current
     val libraries by client.library.libraries.collectAsState()
     val canView = Permission.check(Permission.ViewCollection, permissions)
-    val canDownload = Permission.check(Permission.ManageTorrents, permissions)
-    val canManage = Permission.check(Permission.ManageCollection, permissions)
     PageGroup {
         SideNavItem("Home", "bi-house", "/home", isExpanded, selectedIcon = "bi-house-fill")
         SideNavItem("Search", "bi-search", "/search", isExpanded)
@@ -128,18 +139,93 @@ private fun Pages(
             }
         }
     }
-    if (canView) {
-        PageGroup("Lists".takeIf { isExpanded }) {
-            SideNavItem("Playlists", PLAYLIST_ICON, "/playlists", isExpanded)
+    PageGroup("Lists".takeIf { isExpanded }) {
+        YourLists(canView) { list, badge ->
+            SideNavItem(
+                text = list.title,
+                icon = list.icon,
+                path = list.address,
+                isExpanded = isExpanded,
+                selectedIcon = list.selectedIcon,
+                badge = badge,
+                badgeText = badge?.let { "$it new" },
+            )
         }
     }
-    if (canDownload || canManage) {
-        PageGroup("Manage".takeIf { isExpanded }) {
-            if (canDownload) SideNavItem("Downloads", "bi-download", "/downloads", isExpanded)
-            if (canManage) {
-                val openProblems by client.problems.openCount.collectAsState()
-                LaunchedEffect(Unit) { client.problems.keepOpenCount() }
-                SideNavItem("Problem reports", "bi-flag", "/problems", isExpanded, "bi-flag-fill", openProblems.toBadge())
+}
+
+/** What a user collects, also on the page of the libraries. */
+internal enum class YourList(
+    val title: String,
+    val icon: String,
+    val selectedIcon: String,
+    val address: String,
+) {
+    NEW_EPISODES("New episodes", "bi-bell", "bi-bell-fill", "/new-episodes"),
+    WATCHLIST("Watchlist", "bi-bookmark", "bi-bookmark-fill", WATCHLIST_ADDRESS),
+    PLAYLISTS("Playlists", PLAYLIST_ICON, PLAYLIST_ICON, "/playlists"),
+    HISTORY("History", "bi-clock-history", "bi-clock-history", HISTORY_ADDRESS),
+}
+
+internal const val WATCHLIST_ADDRESS = "/watchlist"
+
+/** @param entry gets the number of new things in the list, if there are any */
+@Composable
+internal fun YourLists(
+    canView: Boolean,
+    entry: @Composable (list: YourList, badge: String?) -> Unit,
+) {
+    val unseenCount by LocalAnyStreamClient.current.newEpisodes.unseenCount
+        .collectAsState()
+    YourList.entries.forEach { list ->
+        if (!canView && list != YourList.HISTORY) return@forEach
+        val isNew = list == YourList.NEW_EPISODES
+        // Older servers don't have them.
+        if (isNew && unseenCount == null) return@forEach
+        key(list) { entry(list, unseenCount.takeIf { isNew }.toBadge()) }
+    }
+}
+
+@Composable
+private fun ServerItem(isExpanded: Boolean) {
+    val client = LocalAnyStreamClient.current
+    val attention by remember(client) { client.attention }.collectAsState(Attention())
+    val badge = attention.count.toBadge()
+    SideNavItem(
+        text = "Server",
+        icon = "bi-hdd-stack",
+        path = overviewAddress(),
+        isExpanded = isExpanded,
+        selectedIcon = "bi-hdd-stack-fill",
+        badge = badge,
+        badgeText = badge?.let { "needs attention: $it" },
+    )
+}
+
+@Composable
+private fun SettingsItem(isExpanded: Boolean) {
+    val client = LocalAnyStreamClient.current
+    val currentPath by Router.current.getPath("/")
+    val navigation = LocalMobileNavigation.current
+    val user by client.user.user.collectAsState(client.user.authedUser())
+    val name = user?.displayName.orEmpty()
+    // The entry above has the pages about the server.
+    val isActive = isOnPage(currentPath, SETTINGS_ADDRESS) && !isOnPage(currentPath, overviewAddress())
+    key(isExpanded) {
+        CardLink(SETTINGS_ADDRESS, {
+            classes("as-sidenav-item", "as-menu-settings")
+            if (isActive) {
+                classes("active")
+                attr("aria-current", "page")
+            }
+            if (isExpanded) attr("aria-label", "Settings, $name") else tooltip("Settings", "right")
+        }, afterClick = { navigation?.open = false }) {
+            Avatar(name, size = 24, color = user?.avatarColor)
+            if (isExpanded) {
+                Div({ classes("as-sidenav-label") }) {
+                    Div { Text("Settings") }
+                    Div({ classes("as-sidenav-detail") }) { Text(name) }
+                }
             }
         }
     }
@@ -156,6 +242,7 @@ private fun PageGroup(
     }
 }
 
+/** @param badgeText what the [badge] means, for screen readers. */
 @Composable
 private fun SideNavItem(
     text: String,
@@ -164,6 +251,7 @@ private fun SideNavItem(
     isExpanded: Boolean,
     selectedIcon: String = icon,
     badge: String? = null,
+    badgeText: String? = badge,
 ) {
     val currentPath by Router.current.getPath("/")
     val navigation = LocalMobileNavigation.current
@@ -178,71 +266,11 @@ private fun SideNavItem(
             }
             if (!isExpanded) tooltip(text, "right")
             // Otherwise the collapsed menu would only tell the number.
-            if (badge != null) attr("aria-label", "$text: $badge")
+            if (badge != null) attr("aria-label", "$text, $badgeText")
         }, afterClick = { navigation?.open = false }) {
             BiIcon(if (isActive) selectedIcon else icon, listOf("as-sidenav-icon"))
             if (isExpanded) Span({ classes("as-sidenav-label") }) { Text(text) }
             if (badge != null) Span({ classes("badge", "text-bg-primary", "as-sidenav-badge") }) { Text(badge) }
         }
     }
-}
-
-@Composable
-private fun AccountButton(
-    permissions: Set<Permission>,
-    isExpanded: Boolean,
-) {
-    val client = LocalAnyStreamClient.current
-    val router = Router.current
-    val navigation = LocalMobileNavigation.current
-    val scope = rememberCoroutineScope()
-    val authMutex = remember { Mutex() }
-    val user: UserPublic? by client.user.user.collectAsState(null)
-    val menu = rememberContextMenuState()
-
-    fun open(address: String) {
-        router.navigate(address)
-        navigation?.open = false
-    }
-
-    fun signOut() {
-        // The next user doesn't need the page of this one.
-        router.navigate("/login")
-        scope.launch { authMutex.withLock { client.user.logout() } }
-    }
-    val name = user?.displayName.orEmpty()
-    val items = listOf(
-        listOfNotNull(
-            ContextMenuItem.action("Switch profile", icon = "bi-people") { open("/settings/profiles") },
-            // The others have it among the pages.
-            ContextMenuItem
-                .action("Problem reports", icon = "bi-flag") { open("/problems") }
-                .takeUnless { Permission.check(Permission.ManageCollection, permissions) },
-            ContextMenuItem.link("Help", "https://docs.anystream.dev", icon = "bi-question-circle"),
-        ),
-        listOf(ContextMenuItem.action("Sign out", icon = "bi-box-arrow-right") { signOut() }),
-    ).joinGroups()
-    key(isExpanded) {
-        Button({
-            classes("as-sidenav-item", "as-sidenav-account")
-            type(ButtonType.Button)
-            val label = "Account menu for $name"
-            if (isExpanded) attr("aria-label", label) else tooltip(label, "right")
-            attr("aria-haspopup", "menu")
-            attr("aria-expanded", menu.isOpen.toString())
-            onClick { event ->
-                if (menu.isOpen) menu.close() else menu.openFrom(event.currentTarget as HTMLElement, items)
-            }
-        }) {
-            Avatar(name, size = 32, color = user?.avatarColor)
-            if (isExpanded) {
-                Div({ classes("as-sidenav-label") }) {
-                    Div { Text(name) }
-                    if (Permission.Global in permissions) Div({ classes("as-sidenav-detail") }) { Text("Administrator") }
-                }
-                BiIcon("bi-chevron-expand")
-            }
-        }
-    }
-    menu.Render()
 }

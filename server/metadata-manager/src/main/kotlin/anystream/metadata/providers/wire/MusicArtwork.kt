@@ -17,7 +17,6 @@
  */
 package anystream.metadata.providers.wire
 
-import anystream.db.LOOK_UP_MUSIC_SETTING
 import anystream.db.MusicDetailsDao
 import anystream.db.SettingsDao
 import anystream.di.ServerScope
@@ -25,6 +24,7 @@ import anystream.metadata.core.Artwork
 import anystream.metadata.core.ArtworkSource
 import anystream.models.MediaType
 import anystream.models.Metadata
+import anystream.settings.ServerSettings
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -44,7 +44,7 @@ class MusicArtwork(
         if (!isAlbum && title.mediaType != MediaType.MUSIC_ARTIST) return emptyList()
         val details = dao.find(title.id)
         val isChosen = details?.isChosen == true
-        if (!isChosen && !settings.getBoolean(LOOK_UP_MUSIC_SETTING, default = false)) return emptyList()
+        if (!isChosen && !settings.get(ServerSettings.LookUpMusic)) return emptyList()
         val pictures = if (isAlbum) {
             details?.foundId?.let { catalog.findCovers(it) }
         } else {

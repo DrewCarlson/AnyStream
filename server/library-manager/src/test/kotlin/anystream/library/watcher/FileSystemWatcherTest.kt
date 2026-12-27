@@ -479,6 +479,37 @@ class FileSystemWatcherTest :
                 }
             }
 
+        test("changed settings apply while the watcher runs")
+            .config(timeout = Duration.parse("10s")) {
+                withPollingWatcher { fs, watcher, jobDao ->
+                    val root = Files.createDirectory(fs.getPath("/movies"))
+                    seedRootDirectory(root)
+
+                    suspend fun isNoticed(name: String): Boolean {
+                        val before = rescansFrom(jobDao).size
+                        // The first poll only takes a snapshot.
+                        delay(200)
+                        Files.createFile(root.resolve(name))
+                        delay(500)
+                        return rescansFrom(jobDao).size > before
+                    }
+                    watcher.start()
+                    isNoticed("a.mkv") shouldBe true
+
+                    setSetting("libraries.watch_filesystem", "false")
+                    watcher.applySettings()
+                    isNoticed("b.mkv") shouldBe false
+
+                    setSetting("libraries.watch_filesystem", "true")
+                    watcher.applySettings()
+                    isNoticed("c.mkv") shouldBe true
+
+                    setSetting("watcher.debounce_ms", "60000")
+                    watcher.applySettings()
+                    isNoticed("d.mkv") shouldBe false
+                }
+            }
+
         test("master switch off makes start a no-op")
             .config(timeout = Duration.parse("10s")) {
                 val root = makeTempRoot()

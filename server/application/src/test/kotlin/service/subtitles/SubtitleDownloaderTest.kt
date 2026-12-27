@@ -27,6 +27,7 @@ import anystream.models.MediaLink
 import anystream.models.MediaLinkId
 import anystream.models.api.OnlineSubtitle
 import anystream.service.stream.StreamService
+import anystream.settings.ServerSettings
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
@@ -68,7 +69,10 @@ class SubtitleDownloaderTest :
                 service = service,
                 store = mockk(relaxed = true),
                 dao = DownloadedSubtitleDao(db),
-                settings = mockk<SettingsDao> { coEvery { getText(any()) } answers { languages } },
+                settings = mockk<SettingsDao> {
+                    coEvery { get(ServerSettings.SubtitleLanguages) } answers
+                        { checkNotNull(ServerSettings.SubtitleLanguages.read(languages)) }
+                },
                 streamService = streamService,
             )
 

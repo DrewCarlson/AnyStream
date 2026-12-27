@@ -38,7 +38,6 @@ import anystream.models.api.ImportStatus
 import anystream.models.api.ImportedUser
 import anystream.models.api.ManagedUser
 import anystream.models.api.UnmatchedTitle
-import anystream.screens.settings.SettingsSection
 import anystream.screens.settings.SettingsSubheading
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CancellationException
@@ -60,7 +59,7 @@ private val POLL_INTERVAL = 1.seconds
 
 /** Takes over what users did on a Plex or Jellyfin server. */
 @Composable
-fun ImportSection() {
+internal fun ImportContent() {
     val client = LocalAnyStreamClient.current
     val scope = rememberCoroutineScope()
     val status = rememberLoaded { client.serverImport.getStatus() }
@@ -119,44 +118,39 @@ fun ImportSection() {
             status.load()
         }
 
-    SettingsSection(
-        title = "Import from Plex or Jellyfin",
-        subtitle = "Bring over watch history, ratings, playback positions, watchlists and playlists for your users.",
-    ) {
-        SourceForm(
-            source = source,
-            isEnabled = !isBusy && !isRunning,
-            onChange = { change ->
-                source = change(source)
-                server = null
-            },
-            onConnect = ::connect,
-        )
-        server?.let { connected ->
-            Assignment(connected, users, assigned, isEnabled = !isBusy && !isRunning) { remoteId, userId ->
-                if (userId == null) {
-                    assigned.remove(remoteId)
-                } else {
-                    assigned[remoteId] = userId
-                }
-            }
-            Div({
-                classes("d-flex", "flex-wrap", "mt-3")
-                style { gap(12.px) }
-            }) {
-                val canStart = !isBusy && !isRunning && assigned.isNotEmpty()
-                SettingsButton("Preview", isEnabled = canStart) { start(isPreview = true) }
-                SettingsButton("Import", isEnabled = canStart) { start(isPreview = false) }
+    SourceForm(
+        source = source,
+        isEnabled = !isBusy && !isRunning,
+        onChange = { change ->
+            source = change(source)
+            server = null
+        },
+        onConnect = ::connect,
+    )
+    server?.let { connected ->
+        Assignment(connected, users, assigned, isEnabled = !isBusy && !isRunning) { remoteId, userId ->
+            if (userId == null) {
+                assigned.remove(remoteId)
+            } else {
+                assigned[remoteId] = userId
             }
         }
-        problem?.let { FormMessage(it, isError = true) }
-        if (status.hasFailed) FormMessage("Couldn't load the import status.", isError = true)
-        status.value?.let { current ->
-            Result(current) {
-                request("Couldn't cancel the import. Try again.") {
-                    client.serverImport.cancel()
-                    status.load()
-                }
+        Div({
+            classes("d-flex", "flex-wrap", "mt-3")
+            style { gap(12.px) }
+        }) {
+            val canStart = !isBusy && !isRunning && assigned.isNotEmpty()
+            SettingsButton("Preview", isEnabled = canStart) { start(isPreview = true) }
+            SettingsButton("Import", isEnabled = canStart) { start(isPreview = false) }
+        }
+    }
+    problem?.let { FormMessage(it, isError = true) }
+    if (status.hasFailed) FormMessage("Couldn't load the import status.", isError = true)
+    status.value?.let { current ->
+        Result(current) {
+            request("Couldn't cancel the import. Try again.") {
+                client.serverImport.cancel()
+                status.load()
             }
         }
     }

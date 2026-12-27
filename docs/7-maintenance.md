@@ -1,15 +1,14 @@
 # Backups and Maintenance
 
-**Settings > Maintenance** shows the health of the server, its backups, scheduled tasks, and log, and links to all server
-settings. It requires the "Configure the server" permission, and only administrators can manage backups.
-[Webhooks](8-api-and-webhooks.md#webhooks) and [plugins](9-plugins.md) are in **Settings > Integrations**.
-
-To see what the server is working on, open **Settings > Activity**.
+**Settings > Overview** shows how your server is doing. **Health and log** has all checks and the log, and **Activity** shows
+what the server is working on and its scheduled tasks. This requires the **Configure the server** permission. Backups are in
+**Settings > Backups and import**, and only administrators can manage them.
 
 ## Backups
 
-The server backs up its database once a day while it's running and keeps the last 7 backups. You can change both settings,
-and create a backup at any time with **Back up now**. Manual backups are kept until you delete them.
+The server backs up its database once a day while it's running and keeps the last 7 backups. You can change both in
+**Settings > Backups and import**, and create a backup at any time with **Create backup**. Manual backups are kept until
+you delete them.
 
 The server also backs up the database before:
 
@@ -50,8 +49,8 @@ copied at any time.
 
 ### Restore a Backup
 
-1. Open **Settings > Maintenance**.
-2. Click **Restore** next to the backup. The server checks the backup and updates it to the current version. Nothing
+1. Open **Settings > Backups and import**.
+2. Open the backup and choose **Restore**. The server checks the backup and updates it to the current version. Nothing
    changes yet.
 3. Restart the server.
 
@@ -60,7 +59,7 @@ check them afterward. [API keys](8-api-and-webhooks.md#api-keys) that you revoke
 revoke them once more. You can cancel the restore until you restart the server.
 
 The server saves the current database before it restores the backup. If the backup can't be used, the server keeps the current
-database and shows the reason in **Settings > Maintenance**.
+database and shows the reason in **Settings > Backups and import**.
 
 You can restore backups from older versions of AnyStream, but not from newer ones. To use a backup from another server, copy it
 to the `backups` folder. The file name must end with `.db`.
@@ -84,16 +83,20 @@ support `.restore`. For those, replace `anystream.db` with the backup, and delet
 
 ## Health
 
-**Settings > Maintenance** checks the database, FFmpeg, free disk space, all library folders, and backups, including whether
-the last automatic backup worked. If you use [qBittorrent](4-connecting-qbittorrent.md) or
-[SABnzbd](4-connecting-sabnzbd.md), it also checks their connection and download folders, and whether downloads have been waiting for you. A check that doesn't respond within
-5 seconds is shown as a problem. This is often caused by a disconnected network drive.
+**Settings > Overview > Health and log** checks the database, FFmpeg, free disk space, all library folders, and backups,
+including whether the last automatic backup worked. If you use [qBittorrent](4-connecting-qbittorrent.md) or
+[SABnzbd](4-connecting-sabnzbd.md), it also checks their connection and download folders, and whether downloads have
+been waiting for you. A check that doesn't respond within 5 seconds is shown as a problem. This is often caused by a
+disconnected network drive.
 
 For monitoring, `/api/health` responds without a login. It returns status 200 if the server and its database work, and 503
 otherwise. Missing disks and other problems don't change the status, because restarting the server wouldn't fix them.
 The [Docker image](installation/docker.md#health) uses this address.
 
 ## Scheduled Tasks
+
+**Settings > Overview > Activity** lists the tasks that run automatically. Choose **Run now** to start one yourself. If
+its schedule can be changed, **Change schedule** in its menu leads to the setting.
 
 | Task                      | When it runs                                                                                             |
 |---------------------------|----------------------------------------------------------------------------------------------------------|
@@ -114,10 +117,11 @@ The [Docker image](installation/docker.md#health) uses this address.
 
 ### Pause Background Work
 
-You can pause the work that nobody is waiting for, until a certain time or until you resume it. The pause also continues
-after a restart. It covers preview thumbnails, detecting intros and credits, analyzing loudness, and
-[optimized versions](6-streaming.md#optimized-versions). The server finishes the files it's working on first. It still
-creates preview thumbnails you ask for, transcodes [downloads](6-streaming.md#transcoded-downloads), and scans libraries.
+**Pause background work** in **Settings > Overview > Activity** pauses the work that nobody is waiting for, for an hour,
+until tomorrow, or until you resume it. The pause also continues after a restart. It covers preview thumbnails,
+detecting intros and credits, analyzing loudness, and [optimized versions](6-streaming.md#optimized-versions). The
+server finishes the files it's working on first. It still creates preview thumbnails you ask for, transcodes [files for
+devices](6-streaming.md#transcoding-for-saved-titles), and scans libraries.
 
 ### Files That Fail
 
@@ -132,8 +136,8 @@ start the task yourself.
 
 ## Log
 
-The log shows the latest messages since the server started. Warnings and errors are kept longer than other messages. Passwords,
-sessions, and other secrets are removed, so you can download the log and share it with someone who's helping you. It still
-contains the names of your files.
+The log in **Settings > Overview > Health and log** shows the latest messages since the server started. Warnings and
+errors are kept longer than other messages. Passwords, sessions, and other secrets are removed, so you can download the
+log and share it with someone who's helping you. It still contains the names of your files.
 
 Messages from before a restart are only in the output of the server, for example with `docker logs anystream`.

@@ -18,8 +18,6 @@
 package anystream.activity
 
 import anystream.commands.JobId
-import anystream.db.LOOK_UP_BOOKS_SETTING
-import anystream.db.LOOK_UP_MUSIC_SETTING
 import anystream.db.SettingsDao
 import anystream.db.isPresent
 import anystream.db.tables.references.DIRECTORY
@@ -35,6 +33,7 @@ import anystream.models.MediaKind
 import anystream.models.MediaType
 import anystream.models.ProblemCode
 import anystream.models.Stage
+import anystream.settings.ServerSettings
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.future.await
@@ -159,10 +158,10 @@ class RunQueries(
         val isDue = METADATA.NEXT_REFRESH_AT.le(now.toEpochMilliseconds())
         val isNew = METADATA.NEXT_REFRESH_AT.isNull
         var condition = isDue.and(METADATA.MEDIA_KIND.notIn(MediaKind.MUSIC, MediaKind.AUDIOBOOK, MediaKind.BOOK))
-        if (settings.getBoolean(LOOK_UP_BOOKS_SETTING, default = false)) {
+        if (settings.get(ServerSettings.LookUpBooks)) {
             condition = condition.or(isDue.or(isNew).and(METADATA.MEDIA_KIND.`in`(MediaKind.AUDIOBOOK, MediaKind.BOOK)))
         }
-        if (settings.getBoolean(LOOK_UP_MUSIC_SETTING, default = false)) {
+        if (settings.get(ServerSettings.LookUpMusic)) {
             condition = condition.or(isDue.or(isNew).and(METADATA.MEDIA_TYPE.`in`(MediaType.MUSIC_ALBUM, MediaType.MUSIC_ARTIST)))
         }
         return db.fetchCountAsync(METADATA, METADATA.ROOT_ID.isNull, condition)

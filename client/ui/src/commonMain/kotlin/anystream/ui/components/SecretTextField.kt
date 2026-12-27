@@ -26,6 +26,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.input.InputTransformation
 import androidx.compose.foundation.text.input.KeyboardActionHandler
+import androidx.compose.foundation.text.input.TextFieldDecorator
 import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.text.input.TextObfuscationMode
@@ -44,6 +45,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalDensity
@@ -78,43 +80,29 @@ internal fun SecretTextField(
     leadingIcon: @Composable (() -> Unit)? = null,
     trailingIcon: @Composable (() -> Unit)? = null,
 ) {
-    val text = rememberFieldText(value, onValueChange)
-    val currentAccepts by rememberUpdatedState(accepts)
-    val inputTransformation = remember {
-        InputTransformation { if (!currentAccepts(asCharSequence().toString())) revertAllChanges() }
-    }
     val interactionSource = remember { MutableInteractionSource() }
     val labelHeight = MaterialTheme.typography.bodySmall.lineHeight
     // Half of the label is above the border.
     val labelSpace = with(LocalDensity.current) { labelHeight.toDp() / 2 }
     CompositionLocalProvider(LocalTextSelectionColors provides colors.textSelectionColors) {
-        BasicSecureTextField(
-            state = text.state,
-            modifier = modifier
-                .semantics(mergeDescendants = true) {
-                    if (isError) error("Invalid input")
-                    // Otherwise screen readers get the password.
-                    if (obfuscation != TextObfuscationMode.Visible) editableText = AnnotatedString("•".repeat(text.state.text.length))
-                }.padding(top = labelSpace)
-                .defaultMinSize(OutlinedTextFieldDefaults.MinWidth, OutlinedTextFieldDefaults.MinHeight),
+        SecretInput(
+            value = value,
+            onValueChange = onValueChange,
+            error = if (isError) "Invalid input" else null,
             readOnly = readOnly,
-            inputTransformation = inputTransformation,
-            textStyle = textStyle.copy(color = if (isError) colors.errorTextColor else colors.focusedTextColor),
+            obfuscation = obfuscation,
+            accepts = accepts,
             keyboardOptions = keyboardOptions,
-            onKeyboardAction = KeyboardActionHandler { performDefaultAction ->
-                // What was typed last can still be on its way.
-                text.report(onValueChange)
-                val onDone = keyboardActions.onDone
-                if (keyboardOptions.imeAction == ImeAction.Done && onDone != null) {
-                    DefaultAction(performDefaultAction).onDone()
-                } else {
-                    performDefaultAction()
-                }
-            },
+            keyboardActions = keyboardActions,
+            textStyle = textStyle.copy(color = if (isError) colors.errorTextColor else colors.focusedTextColor),
+            cursorColor = if (isError) colors.errorCursorColor else colors.cursorColor,
             interactionSource = interactionSource,
-            cursorBrush = SolidColor(if (isError) colors.errorCursorColor else colors.cursorColor),
-            decorator = OutlinedTextFieldDefaults.decorator(
-                state = text.state,
+            modifier = modifier
+                .padding(top = labelSpace)
+                .defaultMinSize(OutlinedTextFieldDefaults.MinWidth, OutlinedTextFieldDefaults.MinHeight),
+        ) { state ->
+            OutlinedTextFieldDefaults.decorator(
+                state = state,
                 enabled = true,
                 lineLimits = TextFieldLineLimits.SingleLine,
                 outputTransformation = null,
@@ -133,10 +121,66 @@ internal fun SecretTextField(
                         shape = shape,
                     )
                 },
-            ),
-            textObfuscationMode = obfuscation,
-        )
+            )
+        }
     }
+}
+
+/**
+ * What every field for something secret consists of, without its look.
+ *
+ * @param error what is wrong, for screen readers.
+ * @param keyboardActions only Done is used.
+ */
+@Composable
+internal fun SecretInput(
+    value: String,
+    onValueChange: (String) -> Unit,
+    error: String?,
+    readOnly: Boolean,
+    obfuscation: TextObfuscationMode,
+    accepts: (String) -> Boolean,
+    keyboardOptions: KeyboardOptions,
+    keyboardActions: KeyboardActions,
+    textStyle: TextStyle,
+    cursorColor: Color,
+    interactionSource: MutableInteractionSource,
+    modifier: Modifier = Modifier,
+    decorator: @Composable (TextFieldState) -> TextFieldDecorator,
+) {
+    val text = rememberFieldText(value, onValueChange)
+    val currentAccepts by rememberUpdatedState(accepts)
+    val inputTransformation = remember {
+        InputTransformation { if (!currentAccepts(asCharSequence().toString())) revertAllChanges() }
+    }
+    BasicSecureTextField(
+        state = text.state,
+        // In front of the space around the field, which belongs to it.
+        modifier = Modifier
+            .semantics(mergeDescendants = true) {
+                if (error != null) error(error)
+                // Otherwise screen readers get the password.
+                if (obfuscation != TextObfuscationMode.Visible) editableText = AnnotatedString("•".repeat(text.state.text.length))
+            }.then(modifier),
+        readOnly = readOnly,
+        inputTransformation = inputTransformation,
+        textStyle = textStyle,
+        keyboardOptions = keyboardOptions,
+        onKeyboardAction = KeyboardActionHandler { performDefaultAction ->
+            // What was typed last can still be on its way.
+            text.report(onValueChange)
+            val onDone = keyboardActions.onDone
+            if (keyboardOptions.imeAction == ImeAction.Done && onDone != null) {
+                DefaultAction(performDefaultAction).onDone()
+            } else {
+                performDefaultAction()
+            }
+        },
+        interactionSource = interactionSource,
+        cursorBrush = SolidColor(cursorColor),
+        decorator = decorator(text.state),
+        textObfuscationMode = obfuscation,
+    )
 }
 
 private class DefaultAction(
@@ -147,7 +191,7 @@ private class DefaultAction(
 
 /** Connects the [state] of a field with a text that is kept outside of it. */
 @Stable
-private class FieldText(
+internal class FieldText(
     value: String,
 ) {
     val state = TextFieldState(value)
@@ -155,8 +199,16 @@ private class FieldText(
     /** What both sides knew last. The value from outside is behind while the user types and must not replace the newer text then. */
     private var known = value
 
+    /** On their way through the model. An older one that comes back must not replace what was typed since. */
+    private val reported = mutableListOf<String>()
+
     fun show(value: String) {
-        if (value == known) return
+        if (value == known) {
+            reported.clear()
+            return
+        }
+        if (value in reported) return
+        reported.clear()
         known = value
         if (!state.text.contentEquals(value)) state.setTextAndPlaceCursorAtEnd(value)
     }
@@ -164,6 +216,7 @@ private class FieldText(
     fun report(onValueChange: (String) -> Unit) {
         val text = state.text.toString()
         if (text == known) return
+        reported += known
         known = text
         onValueChange(text)
     }
@@ -171,7 +224,7 @@ private class FieldText(
 
 /** Isn't saved with the screen, unlike the state that Compose remembers. Passwords must not be written to the disk. */
 @Composable
-private fun rememberFieldText(
+internal fun rememberFieldText(
     value: String,
     onValueChange: (String) -> Unit,
 ): FieldText {

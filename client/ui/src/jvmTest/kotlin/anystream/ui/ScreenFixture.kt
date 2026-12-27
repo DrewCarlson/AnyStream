@@ -47,6 +47,10 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.navigationevent.DirectNavigationEventInput
+import androidx.navigationevent.NavigationEventDispatcher
+import androidx.navigationevent.NavigationEventDispatcherOwner
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import anystream.models.Library
 import anystream.models.MetadataId
 import anystream.models.TagId
@@ -95,6 +99,9 @@ internal class ScreenFixture(
     isTelevision: Boolean = true,
     hasTabs: Boolean = true,
     libraries: List<Library> = emptyList(),
+    navigation: @Composable (
+        onTabClick: (Routes) -> Unit,
+    ) -> Unit = { SideNavigation(Routes.Home, onTabClick = it, libraries = libraries) },
     private val screens: Map<String, @Composable () -> Unit>,
 ) : AutoCloseable {
     constructor(
@@ -112,13 +119,21 @@ internal class ScreenFixture(
     private val lifecycleOwner = object : LifecycleOwner {
         override val lifecycle = LifecycleRegistry.createUnsafe(this).apply { currentState = Lifecycle.State.RESUMED }
     }
+    private val back = DirectNavigationEventInput()
+    private val backOwner = object : NavigationEventDispatcherOwner {
+        override val navigationEventDispatcher = NavigationEventDispatcher().apply { addInput(back) }
+    }
     private val scene = ImageComposeScene(width, height, density, coroutineContext = StandardTestDispatcher(scheduler)) {
-        CompositionLocalProvider(LocalLifecycleOwner provides lifecycleOwner, LocalImageProvider provides images) {
+        CompositionLocalProvider(
+            LocalLifecycleOwner provides lifecycleOwner,
+            LocalNavigationEventDispatcherOwner provides backOwner,
+            LocalImageProvider provides images,
+        ) {
             AppTheme(isTelevision) {
                 Surface {
                     KeyNavigation(isEnabled = true, modifier = Modifier.fillMaxSize(), isTelevision = isTelevision) {
                         keyFocus = LocalKeyFocus.current
-                        if (hasTabs) SideNavigation(Routes.Home, onTabClick = { tabs += it }, libraries = libraries)
+                        if (hasTabs) navigation { tabs += it }
                         Box(Modifier.weight(1f).focusGroup().background(MaterialTheme.colorScheme.background)) {
                             val open = screens.keys.toList().let { it.take(it.indexOf(current) + 1) }
                             ScreenTransitions(
@@ -168,6 +183,12 @@ internal class ScreenFixture(
         hold(key, holdFor)
         scene.sendKeyEvent(keyEvent(key, KeyEventType.KeyUp))
         // Scrolling and dialogs are animated.
+        advance(600.milliseconds)
+    }
+
+    /** Like Escape in the window of a desktop and Back on a TV, which closes what is on top. */
+    fun goBack() {
+        back.backCompleted()
         advance(600.milliseconds)
     }
 
@@ -279,7 +300,7 @@ internal class ScreenFixture(
             return scene.semanticsOwners.flatMap { it.rootSemanticsNode.all() }
         }
 
-    private val SemanticsNode.name: String?
+    val SemanticsNode.name: String?
         get() = config.getOrNull(SemanticsProperties.ContentDescription)?.firstOrNull { it.isNotEmpty() }
             ?: config.getOrNull(SemanticsProperties.Text)?.firstOrNull { it.isNotEmpty() }?.text
 

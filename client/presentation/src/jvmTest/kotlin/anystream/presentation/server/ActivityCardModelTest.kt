@@ -78,6 +78,17 @@ class ActivityCardModelTest :
             }
         }
 
+        test("what is shown next to it isn't said twice") {
+            ActivityCardModel(ActivitySnapshot(1, attentionCount = 14), showsAttention = false, needsAttention = true).run {
+                attention.shouldBeNull()
+                isQuiet shouldBe true
+                quietTitle shouldBe "Nothing is running"
+                quietDetail.shouldBeNull()
+                spokenText { "" } shouldBe "Activity. Nothing is running"
+            }
+            ActivityCardModel(ActivitySnapshot(1, isPaused = true), needsAttention = true).quietTitle shouldBe "Background work is paused"
+        }
+
         test("the last task tells what it did") {
             val entry = ActivityHistoryEntry(
                 id = 1,

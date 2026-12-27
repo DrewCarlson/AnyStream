@@ -142,13 +142,22 @@ class LibrariesScreenPresenterTest :
         test("only lists that fit to the libraries are offered") {
             fun lists(
                 vararg libraries: Library,
-                downloadCount: Int? = null,
-            ) = libraryLists(libraries.toList(), downloadCount).map { it.list }
+                newEpisodes: Int? = 0,
+                canSave: Boolean = false,
+            ) = libraryLists(libraries.toList(), newEpisodes, canSave).map { it.list }
 
             lists(music) shouldBe listOf(LibraryList.MUSIC_PLAYLISTS)
-            lists(audiobooks, downloadCount = 0) shouldBe listOf(LibraryList.PODCASTS, LibraryList.DOWNLOADS)
-            lists(shows, music, audiobooks, downloadCount = 2) shouldBe LibraryList.entries.toList()
-            libraryLists(listOf(shows), downloadCount = 2).map { it.count } shouldBe listOf(null, null, 2, null)
+            lists(audiobooks, canSave = true) shouldBe listOf(LibraryList.PODCASTS, LibraryList.SAVED)
+            lists(shows, music, audiobooks, canSave = true) shouldBe LibraryList.entries.toList()
+            // An older server doesn't tell of new episodes.
+            lists(shows, newEpisodes = null) shouldBe listOf(LibraryList.WATCHLIST, LibraryList.PLAYLISTS, LibraryList.HISTORY)
+        }
+
+        test("the lists tell how many episodes are new and what is on the device") {
+            val lists = libraryLists(listOf(shows), newEpisodes = 3, canSave = true, saved = "4 titles, 12.0 GB").associateBy { it.list }
+            lists.getValue(LibraryList.NEW_EPISODES).run { badge to spokenBadge } shouldBe ("3" to "New episodes: 3")
+            lists.getValue(LibraryList.SAVED).detail shouldBe "4 titles, 12.0 GB"
+            libraryLists(listOf(shows), newEpisodes = 0, canSave = false).first().badge shouldBe null
         }
 
         test("a title leaves the watchlist at once") {

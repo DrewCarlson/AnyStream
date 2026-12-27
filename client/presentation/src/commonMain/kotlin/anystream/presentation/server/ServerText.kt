@@ -17,23 +17,14 @@
  */
 package anystream.presentation.server
 
-import anystream.client.util.activeScan
-import anystream.client.util.skippedFilesLabel
 import anystream.models.InviteCode
-import anystream.models.Library
-import anystream.models.Permission
 import anystream.models.api.HardwareDeviceStatus
 import anystream.models.api.HardwareStatus
-import anystream.models.api.LibraryFoldersView
 import anystream.models.api.ManagedUser
-import anystream.models.api.OperationStateView
-import anystream.models.api.OperationSummaryView
-import anystream.models.api.ServerTask
 import anystream.presentation.account.count
 import anystream.presentation.account.timeAgo
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.days
-import kotlin.time.Duration.Companion.hours
 import kotlin.time.Instant
 
 /** Why there is no list of devices to look at, or null. */
@@ -57,93 +48,6 @@ val HardwareDeviceStatus.summary: String
         }
         return listOfNotNull(conversions, load?.let { "${(it * 100).roundToInt()}% busy" }).joinToString(" · ")
     }
-
-internal fun Library.toServerLibrary(
-    /** Null when they aren't known. */
-    folders: LibraryFoldersView?,
-    now: Instant,
-): ServerLibrary {
-    val scan = folders?.folders?.firstNotNullOfOrNull { it.activeScan }
-    val skippedTypes = folders
-        ?.folders
-        .orEmpty()
-        .flatMap { it.skippedTypes.entries }
-        .groupingBy { it.key }
-        .fold(0) { sum, type -> sum + type.value }
-    val lastScan = folders?.folders?.mapNotNull { it.lastScanCompletedAt }?.maxOrNull()
-    return ServerLibrary(
-        id = id,
-        name = name,
-        status = when {
-            folders == null -> null
-            folders.folders.isEmpty() -> "No folders"
-            scan != null -> scan.progressLabel
-            lastScan == null -> "Not scanned yet"
-            else -> "Scanned ${lastScan.toTimeAgo(now)}"
-        },
-        isScanning = scan != null,
-        problemCount = folders?.folders?.sumOf { it.unmatchedCount + it.brokenCount } ?: 0,
-        skippedFiles = skippedFilesLabel(skippedTypes),
-    )
-}
-
-private val OperationSummaryView.progressLabel: String
-    get() = if (discoveryComplete && filesTotal > 0) "$filesProcessed of $filesTotal files" else "Checking folders"
-
-internal fun OperationSummaryView.toRecentScan(now: Instant): RecentScan {
-    val changes = listOfNotNull(
-        "$itemsAdded added".takeIf { itemsAdded > 0 },
-        "$itemsUpdated updated".takeIf { itemsUpdated > 0 },
-        "$itemsRemoved removed".takeIf { itemsRemoved > 0 },
-    ).ifEmpty { listOf("No changes") }
-    val result = when (state) {
-        OperationStateView.Running -> listOf(progressLabel)
-        OperationStateView.Failed -> listOf("Failed")
-        OperationStateView.Cancelled -> listOf("Canceled") + changes
-        OperationStateView.Completed, OperationStateView.Partial -> changes
-    }
-    return RecentScan(
-        id = rootJobId,
-        title = libraryName ?: targetPath,
-        result = (result + (completedAt ?: startedAt).toTimeAgo(now).replaceFirstChar(Char::uppercase)).joinToString(" · "),
-        problem = when {
-            state == OperationStateView.Failed -> lastError
-            itemsFailed > 0 -> "${count(itemsFailed.toLong(), "file")} failed"
-            else -> null
-        },
-    )
-}
-
-/** What it does, or when it did it the last time and does it again. */
-fun ServerTask.status(now: Instant): String {
-    if (isRunning) return listOfNotNull("Running", detail).joinToString(" · ")
-    val last = lastStartedAt?.let { "Last run ${it.toTimeAgo(now)}" }
-    val next = nextStartAt?.let { start ->
-        val left = start - now
-        when {
-            left < 1.hours -> "Next run within an hour"
-            left < 1.days -> "Next run in ${count(left.inWholeHours, "hour")}"
-            else -> "Next run in ${count(left.inWholeDays, "day")}"
-        }
-    }
-    return listOfNotNull(last, next).joinToString(" · ").ifEmpty { "Not run since the server started" }
-}
-
-internal fun ManagedUser.toServerUser(
-    all: List<ManagedUser>,
-    now: Instant,
-): ServerUser {
-    val owner = managedBy?.let { id -> all.firstOrNull { it.user.id == id } }
-    val role = when {
-        managedBy != null -> "Profile of ${owner?.user?.displayName ?: "another user"}"
-        Permission.Global in permissions -> "Administrator"
-        Permission.ConfigureSystem in permissions -> "Manages the server"
-        Permission.ManageCollection in permissions -> "Manages the libraries"
-        else -> null
-    }
-    val login = if (managedBy == null) lastLoginAt?.let { "Signed in ${it.toTimeAgo(now)}" } ?: "Never signed in" else null
-    return ServerUser(user.id, user, listOfNotNull("Disabled".takeIf { isDisabled }, role, login).joinToString(" · "))
-}
 
 internal fun InviteCode.toServerInvite(
     serverUrl: String,

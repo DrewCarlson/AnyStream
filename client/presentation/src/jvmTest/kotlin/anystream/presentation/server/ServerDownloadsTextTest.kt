@@ -177,8 +177,6 @@ class ServerDownloadsTextTest :
                 ),
             )
             check.folderProblems shouldContainExactly listOf("/shows: It's missing.")
-            check.libraryFolders.map { it.transferText } shouldContainExactly
-                listOf("Files are copied", "It's missing.", "Not known until the first download")
         }
 
         test("warnings name the folder and category they are about") {

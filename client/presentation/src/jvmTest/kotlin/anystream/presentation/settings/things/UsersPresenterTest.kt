@@ -1,0 +1,306 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.presentation.settings.things
+
+import anystream.models.AuthSource
+import anystream.models.ContentAccess
+import anystream.models.InviteCode
+import anystream.models.LibraryId
+import anystream.models.Permission
+import anystream.models.UserId
+import anystream.models.UserPublic
+import anystream.models.UserStreamLimits
+import anystream.models.api.ChangeUserError
+import anystream.models.api.CreateInviteBody
+import anystream.models.api.ManagedUser
+import anystream.presentation.FakeServer
+import anystream.presentation.settings.pages.SettingAmount
+import anystream.presentation.settings.pages.SettingFormPresenter
+import anystream.presentation.settings.pages.SettingInput
+import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldContain
+import io.kotest.matchers.collections.shouldContainAll
+import io.kotest.matchers.collections.shouldNotContain
+import io.kotest.matchers.nulls.shouldBeNull
+import io.kotest.matchers.nulls.shouldNotBeNull
+import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldContain
+import io.kotest.matchers.string.shouldNotContain
+import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.CompletableDeferred
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.hours
+
+private const val USERS = "/api/users/admin"
+private const val INVITES = "/api/users/invite"
+private const val KIM = "/api/users/kim"
+private const val SECRET = "invite-secret"
+
+class UsersPresenterTest :
+    FunSpec({
+        fun user(
+            id: String,
+            permission: Permission = Permission.ViewCollection,
+            access: ContentAccess = ContentAccess.All,
+            limits: UserStreamLimits = UserStreamLimits(),
+            isDisabled: Boolean = false,
+            hasTwoStepLogin: Boolean = false,
+            managedBy: UserId? = null,
+            authSource: AuthSource = AuthSource.INTERNAL,
+        ) = ManagedUser(
+            user = UserPublic(UserId(id), id, id.replaceFirstChar(Char::uppercase)),
+            permissions = setOf(permission),
+            authSource = authSource,
+            isDisabled = isDisabled,
+            createdAt = Clock.System.now(),
+            access = access,
+            managedBy = managedBy,
+            limits = limits,
+            hasTwoStepLogin = hasTwoStepLogin,
+        )
+        val own = user("user", Permission.Global)
+
+        fun server(
+            vararg users: ManagedUser,
+            invites: List<InviteCode> = emptyList(),
+        ) = FakeServer().apply {
+            answer(USERS, users.toList())
+            answer(INVITES, invites)
+        }
+
+        fun FakeServer.presenter() = UsersPresenter(client(), SettingFormPresenter(), StepsPresenter())
+
+        test("the list has everyone and the invites, without their secrets") {
+            val invite = InviteCode(SECRET, setOf(Permission.ViewCollection), UserId("user"), Clock.System.now() + 2.days + 1.hours)
+            showThings(server(own, user("kim", isDisabled = true), invites = listOf(invite)).presenter()) {
+                val model = await { it.items != null }
+                model.item("user").text shouldBe "Administrator"
+                model.item("user").actions.shouldBeEmpty()
+                model.item("kim").text shouldBe "Disabled · Watch"
+                model.item("kim").state shouldBe ThingState.OFF
+                val item = model.items.shouldNotBeNull().last()
+                item.title shouldBe "Invite"
+                item.text shouldBe "Watch · Expires in 2 days"
+                item.canOpen shouldBe false
+                model.toString() shouldNotContain SECRET
+                item.actions.first().onRun()
+                awaitSteps { it.end != null }
+                    .end
+                    .shouldNotBeNull()
+                    .link
+                    .orEmpty() shouldContain SECRET
+            }
+        }
+
+        test("the own account can't be changed here") {
+            showThings(server(own).presenter(), openId = "user") {
+                val page = awaitPage()
+                page.topics.shouldBeEmpty()
+                page.actions.shouldBeEmpty()
+                page.form.shouldBeNull()
+            }
+        }
+
+        test("a topic only sends its own part") {
+            val server = server(own, user("kim", access = ContentAccess(maxAge = 12)))
+            server.bodies["$KIM/access"] = { "" }
+            showThings(server.presenter(), openId = "kim") {
+                val page = awaitPage()
+                page.topics shouldContainAll listOf("permissions", "libraries", "age", "streams", "bandwidth", "password")
+                page.topic("age").onOpen()
+                enter("age", "16")
+                awaitForm().onSave()
+                awaitPage { it.form == null }
+            }
+            server.sent<ContentAccess>(HttpMethod.Put, "$KIM/access") shouldBe listOf(ContentAccess(maxAge = 16))
+            server.requests.count { it.method != HttpMethod.Get } shouldBe 1
+        }
+
+        test("who can see everything has no limits to what they see") {
+            showThings(server(own, user("kim", Permission.ManageCollection)).presenter(), openId = "kim") {
+                val page = awaitPage()
+                page.topics shouldNotContain "libraries"
+                page.rows shouldContain ThingRow.Info(null, SEES_EVERYTHING)
+            }
+        }
+
+        test("the web form stops at the part that fails and doesn't send the others again") {
+            val server = server(own, user("kim", access = ContentAccess(maxAge = 12)))
+            server.bodies["$KIM/access"] = {
+                // The list is loaded again after each try.
+                server.answer(USERS, listOf(own, user("kim", access = ContentAccess(maxAge = 16))))
+                ""
+            }
+            server.bodies["$KIM/limits"] = { "" }
+            server.statuses["$KIM/limits"] = HttpStatusCode.InternalServerError
+            showThings(server.presenter(), openId = "kim", isOneForm = true) {
+                enter("age", "16")
+                val form = awaitForm()
+                form.row("streams").onEdit(SettingInput.Amounts(SettingAmount("2")))
+                awaitForm { it !== form }.onSave()
+                awaitForm { it.error != null }.error shouldBe "The limits weren't saved. Try again."
+                server.statuses.remove("$KIM/limits")
+                awaitForm { !it.isBusy }.onSave()
+                await { it.open == null }
+            }
+            server.count(HttpMethod.Put, "$KIM/access") shouldBe 1
+            server.sent<UserStreamLimits>(HttpMethod.Put, "$KIM/limits").last() shouldBe UserStreamLimits(maxStreams = 2)
+        }
+
+        test("a bandwidth that wasn't changed stays exact") {
+            val limits = UserStreamLimits(maxStreams = 2, maxBitrate = 3_456_789)
+            val server = server(own, user("kim", limits = limits))
+            server.bodies["$KIM/limits"] = { "" }
+            showThings(server.presenter(), openId = "kim") {
+                awaitPage().switch("transcoding").onChange(false)
+                await { server.count(HttpMethod.Put, "$KIM/limits") == 1 }
+            }
+            server.sent<UserStreamLimits>(HttpMethod.Put, "$KIM/limits").single() shouldBe limits.copy(allowsEncoding = false)
+        }
+
+        test("the last administrator keeps their permissions") {
+            val server = server(own, user("kim", Permission.Global))
+            server.answer("$KIM/permissions", ChangeUserError(ChangeUserError.Reason.LAST_ADMIN))
+            server.statuses["$KIM/permissions"] = HttpStatusCode.Conflict
+            showThings(server.presenter(), openId = "kim") {
+                awaitPage().topic("permissions").onOpen()
+                enter("admin", "false")
+                awaitForm().onSave()
+                // Somebody without any permission can't do anything.
+                awaitForm { it.row("watch").error != null }.row("watch").error shouldBe "Choose at least one permission"
+                enter("watch", "true")
+                awaitForm().onSave()
+                awaitForm { it.row("admin").error != null }
+            }
+            server.sent<Set<Permission>>(HttpMethod.Put, "$KIM/permissions").single() shouldBe setOf(Permission.ViewCollection)
+        }
+
+        test("disabling asks first, enabling doesn't") {
+            val server = server(own, user("kim"))
+            server.bodies["$KIM/disabled"] = { "" }
+            showThings(server.presenter(), openId = "kim") {
+                awaitPage().switch("disabled").onChange(true)
+                awaitPage { it.question != null }.question?.title shouldBe "Disable Kim?"
+                server.count(HttpMethod.Put, "$KIM/disabled") shouldBe 0
+                server.answer(USERS, listOf(own, user("kim", isDisabled = true)))
+                confirm()
+                awaitPage { it.switch("disabled").isOn && it.question == null }.switch("disabled").onChange(false)
+                await { server.count(HttpMethod.Put, "$KIM/disabled") == 2 }.open?.question.shouldBeNull()
+            }
+        }
+
+        test("two-step login is only offered when it is on") {
+            showThings(server(own, user("kim"), user("ana", hasTwoStepLogin = true)).presenter()) {
+                val model = await { it.items != null }
+                model.item("kim").actions.map { it.id } shouldNotContain "two-step"
+                model.item("ana").actions.run("two-step")
+                awaitPage { it.question != null }.question?.title shouldBe "Turn off two-step login for Ana?"
+            }
+        }
+
+        test("deleting a user names their profiles") {
+            val server = server(own, user("kim"), user("child", managedBy = UserId("kim")))
+            server.bodies[KIM] = { "" }
+            showThings(server.presenter(), openId = "kim") {
+                awaitPage().actions.run("delete")
+                awaitPage { it.question != null }.question?.text.orEmpty() shouldContain "Their profiles are deleted as well."
+                server.answer(USERS, listOf(own))
+                confirm()
+                await { it.items?.size == 1 && it.open == null }
+                openId.shouldBeNull()
+            }
+            server.count(HttpMethod.Delete, KIM) shouldBe 1
+        }
+
+        test("an invite asks what they can see only when there are limits") {
+            val server = server(own)
+            val list = server.bodies.getValue(INVITES)
+            server.answer(INVITES, InviteCode(SECRET, setOf(Permission.ViewCollection), UserId("user")))
+            val created = server.bodies.getValue(INVITES)
+            server.bodies[INVITES] = { if (server.requests.last().method == HttpMethod.Post) created() else list() }
+            showThings(server.presenter(), openId = NEW_THING) {
+                await { it.items != null }
+                awaitSteps { it.count == 2 }
+                fill("admin", "true")
+                awaitSteps { it.count == 1 }.mainText shouldBe "Create invite"
+                fill("admin", "false")
+                awaitSteps { it.count == 2 }.form.onSave()
+                fill("libraries", "movies")
+                answer("age", "12")
+                val end = awaitSteps { it.end != null }.end.shouldNotBeNull()
+                end.title shouldBe "Invite created"
+                end.hasQr shouldBe true
+                end.link.orEmpty() shouldContain SECRET
+                await().toString() shouldNotContain SECRET
+            }
+            val body = server.sent<CreateInviteBody>(HttpMethod.Post, INVITES).single()
+            body.permissions shouldBe setOf(Permission.ViewCollection)
+            // All of them, also those that are added later.
+            body.access shouldBe ContentAccess(libraryIds = null, maxAge = 12)
+            body.access.allowsLibrary(LibraryId("new")) shouldBe true
+        }
+
+        test("a refusal after the form was closed is shown as an error") {
+            val gate = CompletableDeferred<Unit>()
+            val server = server(own, user("kim"))
+            server.bodies["$KIM/limits"] = {
+                gate.await()
+                ""
+            }
+            server.statuses["$KIM/limits"] = HttpStatusCode.InternalServerError
+            showThings(server.presenter(), openId = "kim", isOneForm = true) {
+                val form = awaitForm()
+                form.row("streams").onEdit(SettingInput.Amounts(SettingAmount("2")))
+                awaitForm { it !== form }.onSave()
+                awaitForm { it.isBusy }.onDismiss()
+                await { it.open == null }
+                gate.complete(Unit)
+                val feedback = await { it.feedback != null }.feedback.shouldNotBeNull()
+                feedback.text shouldBe "The limits weren't saved. Try again."
+                feedback.isError shouldBe true
+            }
+        }
+
+        test("the web form says that other permissions sign the user out") {
+            showThings(server(own, user("kim")).presenter(), openId = "kim", isOneForm = true) {
+                awaitForm()
+                    .sections
+                    .first()
+                    .help
+                    .orEmpty() shouldContain "signs them out everywhere"
+            }
+        }
+
+        test("the permissions that are shown can also be used with the identity provider") {
+            val server = server(own, user("kim", authSource = AuthSource.BOTH))
+            server.bodies["$KIM/permissions"] = { "" }
+            showThings(server.presenter(), openId = "kim", isOneForm = true) {
+                awaitPage().actions.run("use-permissions")
+                awaitPage { it.question != null }.question?.text.orEmpty() shouldContain "signs them out everywhere"
+                confirm()
+                await { server.count(HttpMethod.Put, "$KIM/permissions") == 1 }
+            }
+            server.sent<Set<Permission>>(HttpMethod.Put, "$KIM/permissions").single() shouldBe setOf(Permission.ViewCollection)
+            showThings(server(own, user("kim")).presenter(), openId = "kim") {
+                awaitPage().actions.map { it.id } shouldNotContain "use-permissions"
+            }
+        }
+    })

@@ -35,18 +35,21 @@ built-in VPN support.
 
 This requires the **Configure the server** permission.
 
-1. Open **Settings > Downloads** in the web client and click **Add a download client**.
+1. Open **Settings > Downloads** and choose **Add download client**.
 2. Choose **qBittorrent** and enter the address of its Web UI, such as `http://localhost:9090`. If both run in Docker, use
    the name of the container, like `http://qbittorrent:9090`.
-3. Enter the username and password of the Web UI.
-4. Click **Test**, then **Save**.
+3. Enter the username and password of the Web UI. With qBittorrent 5.2 or later, you can use an API key instead.
+4. Choose how long torrents [keep seeding](#seeding), then choose **Add download client**. AnyStream checks the
+   connection first.
 
-These settings are under **Advanced**:
+To change something later, open the client in **Settings > Downloads**. **Test connection** checks it again. These settings are
+under **Advanced**:
 
 | Setting         | Description                                                                                    |
 |-----------------|------------------------------------------------------------------------------------------------|
 | Category        | Torrents you add in AnyStream get this category in qBittorrent. The default is `anystream`.    |
 | Download folder | Where these torrents are saved, as a path in qBittorrent. Leave it empty to use the category's folder. |
+| Time limits     | How long AnyStream waits for the file details, the start, and progress before it gives up on a download. |
 | Path mapping    | Where AnyStream finds a folder of qBittorrent. See [Folders](#folders).                        |
 
 ### Seeding
@@ -58,11 +61,11 @@ whose files other torrents use, [keep their files](4-importing-downloads.md#afte
 | Setting                   | Description                                                                              |
 |---------------------------|------------------------------------------------------------------------------------------|
 | After the download        | **Seed**, or [**Don't seed**](#dont-seed).                                               |
-| Seed until this ratio     | How much is uploaded, compared with the size. `1` is as much as was downloaded.          |
-| Seed for this many days   | Reaching either the ratio or the time is enough.                                         |
+| Stop seeding at a ratio of | How much is uploaded, compared with the size. `1` is as much as was downloaded.         |
+| Stop seeding after        | The number of days. Reaching either the ratio or the time is enough.                     |
 | Remove finished downloads | Turn it off to keep all torrents until you remove them yourself.                         |
 
-If you leave both empty, the goal is a ratio of 1 or 7 days. This only applies to public trackers. Torrents of private
+If both are set to **No limit**, the goal is a ratio of 1 or 7 days. This only applies to public trackers. Torrents of private
 trackers stay until you remove them, because removing them too early could cost you your account there.
 
 qBittorrent may update the seeding time of a torrent that nobody loads only now and then, so it can stay a little longer than the days
@@ -118,10 +121,9 @@ The queue shows why it stays. If AnyStream asks you what to do, nothing is remov
 
 ### Login
 
-AnyStream stores the password encrypted and never shows it again. If you change the address to another
-server, enter the password again. The key is `scrobbling.key` in the
-[data folder](installation/configure-server.md) and isn't part of [backups](7-maintenance.md). If you restore a backup on
-another server, enter the password again.
+AnyStream stores the password or API key encrypted and never shows it again. If you change the address to another
+server, enter it again. The key is `scrobbling.key` in the [data folder](installation/configure-server.md) and isn't
+part of [backups](7-maintenance.md). If you restore a backup on another server, you also have to enter it again.
 
 ### Environment Variables and Config File
 
@@ -148,13 +150,9 @@ also work.
 
 Don't save downloads inside a library folder, or unfinished files appear in your library.
 
-If you use **Keep incomplete torrents in** in qBittorrent, choose a folder on the same disk as the finished ones. Moving files to
-another disk takes long, and qBittorrent doesn't always finish it after a restart. AnyStream copies files to the disk of your library
-itself and [compares every copy](4-importing-downloads.md#copies-are-compared), so qBittorrent never has to move them.
-
-**Test** checks all of this, and whether files can be **hard linked** from the download folder into your movie and TV libraries. A
-hard link lets the library and the torrent share one file, so it doesn't take up space twice. It only works on the same disk, and in
-Docker only within the same mount.
+| After the download        | **Seed**, or [**Don't seed**](#dont-seed).                                               |
+| Stop seeding at a ratio of | How much is uploaded, compared with the size. `1` is as much as was downloaded.         |
+| Stop seeding after        | The number of days. Reaching either the ratio or the time is enough.                     |
 
 ## Using qBittorrent in AnyStream
 

@@ -28,12 +28,12 @@ import anystream.models.MetadataId
 import anystream.models.api.StorageFile
 import anystream.presentation.server.ServerFilesKind
 import anystream.presentation.server.ServerFilesRow
-import anystream.presentation.server.ServerScreenModel
 import anystream.presentation.server.StorageDiskRow
 import anystream.presentation.server.StorageFilter
 import anystream.presentation.server.StorageItem
 import anystream.presentation.server.StorageLibraryRow
 import anystream.presentation.server.StorageListModel
+import anystream.presentation.server.StorageModel
 import anystream.presentation.server.StorageRemoval
 import anystream.presentation.server.StorageSummary
 import anystream.presentation.server.StorageVersionRow
@@ -44,6 +44,7 @@ import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldNotContain
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.shouldNotBe
 
 private val summary = StorageSummary(
     disks = listOf(StorageDiskRow("Movies", listOf("1.0 TB free of 4.0 TB"), usedShare = .75f)),
@@ -66,7 +67,7 @@ class StorageScreenTest :
                     onToggleTitle = { selected = if (it in selected) selected - it else selected + it },
                     onRemoveTitle = { removed += it },
                 )
-                ServerScreen(ServerScreenModel.Storage(summary, list = list), { opened += it }, {})
+                OverviewPageScreen(StorageModel(summary, list = list), { opened += it }, {})
             }.use { screen ->
                 screen.focused shouldBe "Movies"
                 screen.moveTo("Title a", Key.DirectionDown)
@@ -90,35 +91,38 @@ class StorageScreenTest :
             val files = listOf(StorageFile(MediaLinkId("1"), "/movies/a.mkv", 5))
 
             fun model(canDeleteFiles: Boolean) =
-                ServerScreenModel.Storage(
+                StorageModel(
                     summary = summary,
                     list = StorageListModel(items = titles),
                     removal = StorageRemoval(files, "5 KB", canDeleteFiles, onRemove = { answers += it }),
                 )
-            ScreenFixture { ServerScreen(model(canDeleteFiles = true), {}, {}) }.use { screen ->
+            ScreenFixture { OverviewPageScreen(model(canDeleteFiles = true), {}, {}) }.use { screen ->
                 screen.names shouldContain "Remove 1 video?"
                 screen.names shouldContain "/movies/a.mkv"
-                screen.focused shouldBe "Cancel"
+                // Pressing it without looking removes nothing.
+                screen.focused shouldBe "Also delete the files from disk"
                 screen.click("Remove")
                 screen.click("Also delete the files from disk")
                 screen.names shouldNotContain "Remove"
                 screen.click("Delete files")
                 answers shouldBe listOf(false, true)
             }
-            ScreenFixture { ServerScreen(model(canDeleteFiles = false), {}, {}) }.use {
+            ScreenFixture { OverviewPageScreen(model(canDeleteFiles = false), {}, {}) }.use {
                 it.names shouldNotContain "Also delete the files from disk"
+                it.focused shouldNotBe "Remove"
             }
         }
 
         test("what the server made is deleted after a question") {
             val deleted = mutableListOf<ServerFilesKind>()
-            val model = ServerScreenModel.Storage(summary, onDeleteServerFiles = { deleted += it })
-            ScreenFixture { ServerScreen(model, {}, {}) }.use { screen ->
-                screen.moveTo("Downloads", Key.DirectionDown)
+            val model = StorageModel(summary, onDeleteServerFiles = { deleted += it })
+            ScreenFixture { OverviewPageScreen(model, {}, {}) }.use { screen ->
+                screen.moveTo("Transcoded files for devices", Key.DirectionDown)
                 screen.press(Key.DirectionRight)
-                screen.focused shouldBe "Delete all: Downloads"
+                screen.focused shouldBe "More for Transcoded files for devices"
                 screen.press(Key.DirectionCenter)
-                screen.names shouldContain "Delete all downloads?"
+                screen.click("Delete all")
+                screen.names shouldContain "Delete all transcoded files for devices?"
                 deleted.shouldBeEmpty()
                 screen.click("Delete")
                 deleted shouldBe listOf(ServerFilesKind.DOWNLOADS)
@@ -142,7 +146,7 @@ class StorageScreenTest :
                     height = height,
                     isTelevision = false,
                     hasTabs = false,
-                    screens = mapOf("storage" to { ServerScreen(ServerScreenModel.Storage(summary, list = list), {}, {}) }),
+                    screens = mapOf("storage" to { OverviewPageScreen(StorageModel(summary, list = list), {}, {}) }),
                 ).use { screen ->
                     screen.names shouldContain "1 selected"
                     screen.names shouldContain "Select all shown"

@@ -182,7 +182,7 @@ class ProblemFoldersTest {
             assertContains(text(), "Seasons 1, 3")
             assertContains(text(), "Check the show and season")
             root.all("[role=link]").forEach { it.click() }
-            assertEquals(listOf("/settings/library/problems/league", "/settings/library/items/pilot"), router.opened.toList())
+            assertEquals(listOf("/settings/overview/files/problems/league", "/settings/overview/files/pilot"), router.opened.toList())
         }
 
     @Test
@@ -197,17 +197,17 @@ class ProblemFoldersTest {
                 .first { it.textContent == "S03E01.mkv" }
                 .getAttribute("href")
                 .orEmpty()
-            assertEquals("/settings/library/items/e1?from=problems/league", address)
+            assertEquals("/settings/overview/files/e1?from=problems/league", address)
             assertEquals("problems/league", folderPageOf("https://test.invalid$address"))
-            assertNull(folderPageOf("https://test.invalid/settings/library/items/e1"))
-            assertNull(folderPageOf("https://test.invalid/settings/library/items/e1?from=../../logout"))
+            assertNull(folderPageOf("https://test.invalid/settings/overview/files/e1"))
+            assertNull(folderPageOf("https://test.invalid/settings/overview/files/e1?from=../../logout"))
 
             composition?.dispose()
             composition = renderComposable(root) {
                 FakeApp(server.client, router) { ItemDrillIn(MediaLinkId("e1"), from = "problems/league") }
             }
             click("Folder")
-            assertEquals("/settings/library/problems/league", router.opened.last())
+            assertEquals("/settings/overview/files/problems/league", router.opened.last())
         }
 
     @Test
@@ -233,7 +233,7 @@ class ProblemFoldersTest {
             waitUntil { "S01E01.mkv" in text() }
             assertFalse("No files need attention" in text())
             root.all("[role=link]").single().click()
-            assertEquals("/settings/library/items/canceled?from=folders/root", router.opened.last())
+            assertEquals("/settings/overview/files/canceled?from=folders/root", router.opened.last())
         }
     }
 

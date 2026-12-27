@@ -142,7 +142,7 @@ class ProblemsScreenTest {
             server.bodies["/api/problems/all"] = json.encodeToString(ProblemReportsResponse(listOf(report)))
             server.bodies["/api/problems/count"] = """{"open":0}"""
             server.session.writePermissions(setOf(Permission.ManageCollection))
-            show { ProblemsScreen() }
+            show { AllReports() }
             waitUntil { root.all("li").size == 1 }
             val row = root
                 .all("li")
@@ -201,7 +201,7 @@ class ProblemsScreenTest {
             val report = ProblemReport(id = 1, title = "Gone", createdAt = now, answer = "Try again", isClosed = true)
             server.bodies["/api/problems"] = json.encodeToString(ProblemReportsResponse(listOf(report)))
             server.session.writePermissions(setOf(Permission.ViewCollection))
-            show { ProblemsScreen() }
+            show { OwnReports() }
             waitUntil { root.all("li").size == 1 }
             assertContains(
                 root

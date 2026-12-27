@@ -24,7 +24,9 @@ import anystream.client.api.AnyStreamApiCore
 import anystream.client.util.attentionText
 import anystream.client.util.filesLabel
 import anystream.client.util.text
+import anystream.components.LocalMobileNavigation
 import anystream.components.LocalToaster
+import anystream.components.MenuPane
 import anystream.components.Navbar
 import anystream.components.PAGE_CONTENT
 import anystream.components.PageHeadingEffects
@@ -69,6 +71,8 @@ import anystream.presentation.playlist.PlaylistScreenModel
 import anystream.presentation.playlist.PlaylistsScreenModel
 import anystream.presentation.podcast.PodcastScreenModel
 import anystream.presentation.podcast.PodcastsScreenModel
+import anystream.presentation.settings.AllSettingsProps
+import anystream.presentation.settings.pages.SettingsModel
 import anystream.routing.Routes
 import anystream.routing.WebRouter
 import anystream.screens.*
@@ -76,13 +80,30 @@ import anystream.screens.PlaylistScreen
 import anystream.screens.PlaylistsScreen
 import anystream.screens.PodcastScreen
 import anystream.screens.PodcastsScreen
-import anystream.screens.settings.SettingsOverview
+import anystream.screens.settings.GuardedRouter
+import anystream.screens.settings.LastPlace
+import anystream.screens.settings.LocalSettings
+import anystream.screens.settings.LocalUnsavedChanges
+import anystream.screens.settings.SettingsMenu
+import anystream.screens.settings.SettingsPlace
 import anystream.screens.settings.SettingsScreen
+import anystream.screens.settings.SettingsSearchKeys
+import anystream.screens.settings.UnsavedChanges
+import anystream.screens.settings.UnsavedChangesDialog
+import anystream.screens.settings.filesAddress
+import anystream.screens.settings.isOldAddress
+import anystream.screens.settings.isSettingsPath
+import anystream.screens.settings.leaveOldAddress
+import anystream.screens.settings.pageKey
+import anystream.screens.settings.pathParts
 import anystream.state.LocalMediaImageVersions
 import anystream.state.MediaImageVersions
+import anystream.util.GoogleCast
 import anystream.util.authorName
 import app.softwork.routingcompose.BrowserRouter
+import app.softwork.routingcompose.RouteBuilder
 import app.softwork.routingcompose.Router
+import app.softwork.routingcompose.route
 import io.ktor.http.Url
 import kotlinx.browser.document
 import kotlinx.browser.window
@@ -210,7 +231,7 @@ private fun RunResultToasts(client: AnyStreamClient) {
                 // It still changes while its artwork is loaded, also when the page is opened again after its end.
                 val isOld = Clock.System.now() - Instant.fromEpochMilliseconds(completedAt) > 1.minutes
                 if (isOld && run.rootJobId !in running) return@collect
-                val folder = run.directoryId?.let { "?directoryId=${it.value}" }.orEmpty()
+                val folder = run.directoryId?.let { "directoryId=${it.value}" }.orEmpty()
                 toaster.show(
                     "${run.kind.label()} of ${run.libraryName ?: run.targetPath} finished with problems",
                     ToastLevel.Warning,
@@ -222,7 +243,7 @@ private fun RunResultToasts(client: AnyStreamClient) {
 
                         else -> run.lastProblemCode?.text()?.title ?: run.lastError
                     },
-                    ToastAction("Review files", "/settings/library/items$folder"),
+                    ToastAction("Review files", filesAddress(folder)),
                 )
             }
     }
@@ -261,270 +282,292 @@ fun webApp(
 
 @Composable
 private fun ContentContainer(appGraph: JsAppGraph) {
-    val client = appGraph.client
-    var currentRoute by remember { mutableStateOf<Routes>(Routes.Home) }
-    var isWebExclusiveRoute by remember { mutableStateOf(false) }
+    val changes = remember { UnsavedChanges() }
+    changes.WatchBrowser()
     BrowserRouter("/") {
-        ScreenContainer(client) {
-            route("home") {
-                isWebExclusiveRoute = false
-                noMatch { currentRoute = Routes.Home }
-            }
-            route("login") {
-                isWebExclusiveRoute = false
-                noMatch { currentRoute = Routes.Login }
-            }
-            route("signup") {
-                isWebExclusiveRoute = false
-                noMatch { currentRoute = Routes.SignUp }
-            }
-            route("library") {
-                string { id ->
-                    route("collections") {
-                        isWebExclusiveRoute = false
-                        noMatch { currentRoute = Routes.Collections(LibraryId(id)) }
-                    }
-                    noMatch {
-                        isWebExclusiveRoute = true
-                        LibraryScreen(LibraryId(id))
-                    }
-                }
-                noMatch { redirect("/home") }
-            }
-            route("libraries") {
-                // The navigation has all of them.
-                noMatch { redirect("/home") }
-            }
-            route("collections") {
-                isWebExclusiveRoute = false
-                string { id -> currentRoute = Routes.Collection(CollectionId(id)) }
-                noMatch { redirect("/home") }
-            }
-            route("downloads") {
-                noMatch {
-                    isWebExclusiveRoute = true
-                    val path by Router.current.getPath("/")
-                    // The tabs share what they have loaded.
-                    DownloadsScreen(DownloadsTab.at(path))
-                }
-            }
-            route("requests") {
-                // The address of the downloads in earlier versions.
-                noMatch { redirect("/downloads") }
-            }
-            route("search") {
-                noMatch {
-                    isWebExclusiveRoute = true
-                    SearchScreen()
-                }
-            }
-            route("settings") {
-                string { subScreen ->
-                    isWebExclusiveRoute = true
-                    SettingsScreen(subScreen)
-                }
-                noMatch {
-                    isWebExclusiveRoute = true
-                    SettingsOverview()
-                }
-            }
-            route("admin") {
-                route("settings") {
-                    noMatch { redirect("/settings/system") }
-                }
-                noMatch { redirect("/settings/library") }
-            }
-            route("media") {
-                isWebExclusiveRoute = false
-                string { id -> currentRoute = Routes.Details(MetadataId(id)) }
-                noMatch { redirect("/home") }
-            }
-            route("playlists") {
-                isWebExclusiveRoute = false
-                string { id -> currentRoute = Routes.Playlist(UserListId(id)) }
-                noMatch { currentRoute = Routes.Playlists }
-            }
-            route("music") {
-                route("playlists") {
-                    isWebExclusiveRoute = false
-                    string { id -> currentRoute = Routes.MusicPlaylist(UserListId(id)) }
-                    noMatch { currentRoute = Routes.MusicPlaylists }
-                }
-                noMatch { redirect("/home") }
-            }
-            route("album") {
-                isWebExclusiveRoute = false
-                string { id -> currentRoute = Routes.Album(MetadataId(id)) }
-                noMatch { redirect("/home") }
-            }
-            route("artist") {
-                isWebExclusiveRoute = false
-                string { id -> currentRoute = Routes.Artist(MetadataId(id)) }
-                noMatch { redirect("/home") }
-            }
-            route("audiobook") {
-                isWebExclusiveRoute = false
-                string { id -> currentRoute = Routes.Audiobook(MetadataId(id)) }
-                noMatch { redirect("/home") }
-            }
-            route("podcasts") {
-                isWebExclusiveRoute = false
-                string { id -> currentRoute = Routes.Podcast(MetadataId(id)) }
-                noMatch { currentRoute = Routes.Podcasts }
-            }
-            route("new-episodes") {
-                isWebExclusiveRoute = false
-                noMatch { currentRoute = Routes.NewEpisodes }
-            }
-            route("problems") {
-                noMatch {
-                    isWebExclusiveRoute = true
-                    ProblemsScreen()
-                }
-            }
-            route("book") {
-                isWebExclusiveRoute = false
-                string { id -> currentRoute = Routes.Book(MetadataId(id)) }
-                noMatch { redirect("/home") }
-            }
-            route("author") {
-                isWebExclusiveRoute = false
-                noMatch {
-                    val address by Router.current.getPath("/")
-                    val name = authorName(address)
-                    if (name == null) redirect("/home") else currentRoute = Routes.BookAuthor(name)
-                }
-            }
-            route("read") {
-                isWebExclusiveRoute = false
-                string { id ->
-                    string { file -> currentRoute = Routes.ReadBook(MetadataId(id), MediaLinkId(file)) }
-                    noMatch { currentRoute = Routes.ReadBook(MetadataId(id)) }
-                }
-                noMatch { redirect("/home") }
-            }
-            route("person") {
-                string { id ->
-                    isWebExclusiveRoute = true
-                    PersonScreen(TagId(id))
-                }
-                noMatch { redirect("/home") }
-            }
-            noMatch { redirect(if (client.user.isAuthenticated()) "/home" else "/login") }
-
-            // Otherwise the login stays alive behind these pages, with everything that was entered.
-            if (isWebExclusiveRoute && Routes.isOnboardingRoute(currentRoute)) currentRoute = Routes.Home
-
-            val launchInviteCode = remember { Url(window.location.href).parameters["inviteCode"] }
-            val webRouter = WebRouter(Router.current)
-            val appModel = appGraph.appPresenter.model(
-                AppProps(
-                    inviteCode = launchInviteCode,
-                    externalRouter = webRouter,
-                    externalRoute = currentRoute,
-                ),
-            )
-
-            if (!isWebExclusiveRoute) {
-                ThemeMusicEffect(appModel.appUiModel.screen)
-                when (val screenModel = appModel.appUiModel.screen) {
-                    is LoginScreenModel -> {
-                        LoginScreen(screenModel)
-                    }
-
-                    is SignupScreenModel -> {
-                        SignupScreen(screenModel)
-                    }
-
-                    is HomeScreenModel -> {
-                        HomeScreen(screenModel)
-                    }
-
-                    is MediaScreenModel -> {
-                        MediaScreen(screenModel)
-                    }
-
-                    is CollectionsScreenModel -> {
-                        CollectionsScreen(screenModel)
-                    }
-
-                    is CollectionScreenModel -> {
-                        CollectionScreen(screenModel)
-                    }
-
-                    is AlbumScreenModel -> {
-                        AlbumScreen(screenModel)
-                    }
-
-                    is ArtistScreenModel -> {
-                        ArtistScreen(screenModel)
-                    }
-
-                    is MusicPlaylistsScreenModel -> {
-                        PlaylistsScreen(
-                            model = screenModel.playlists,
-                            title = "Music playlists",
-                            path = Routes.MusicPlaylists.path,
-                            advice = "Open an album and choose \"Add to playlist\" in a track's menu.",
-                            hasBackButton = true,
-                        )
-                    }
-
-                    is MusicPlaylistScreenModel -> {
-                        MusicPlaylistScreen(screenModel)
-                    }
-
-                    is AudiobookScreenModel -> {
-                        AudiobookScreen(screenModel)
-                    }
-
-                    is PodcastsScreenModel -> {
-                        PodcastsScreen(screenModel)
-                    }
-
-                    is PodcastScreenModel -> {
-                        PodcastScreen(screenModel)
-                    }
-
-                    is BookScreenModel -> {
-                        BookScreen(screenModel)
-                    }
-
-                    is BookAuthorScreenModel -> {
-                        BookAuthorScreen(screenModel)
-                    }
-
-                    is BookReaderScreenModel -> {
-                        BookReaderScreen(screenModel)
-                    }
-
-                    is PlaylistsScreenModel -> {
-                        PlaylistsScreen(screenModel)
-                    }
-
-                    is PlaylistScreenModel -> {
-                        PlaylistScreen(screenModel)
-                    }
-
-                    is NewEpisodesScreenModel -> {
-                        NewEpisodesScreen(screenModel)
-                    }
-
-                    else -> {}
-                }
+        val browser = Router.current
+        val router = remember(browser) { GuardedRouter(browser, changes) }
+        CompositionLocalProvider(LocalUnsavedChanges provides changes) {
+            router.route("/") {
+                AppContent(appGraph)
+                UnsavedChangesDialog(changes)
             }
         }
-        val metadataId by playerMediaLinkId.collectAsState()
-        metadataId?.let { PlayerScreen(it) }
-        MusicBar(LocalMusicPlayer.current)
     }
 }
 
 @Composable
+private fun RouteBuilder.AppContent(appGraph: JsAppGraph) {
+    val client = appGraph.client
+    var currentRoute by remember { mutableStateOf<Routes>(Routes.Home) }
+    var isWebExclusiveRoute by remember { mutableStateOf(false) }
+    val isOld = leaveOldAddress()
+    ScreenContainer(appGraph) {
+        route("home") {
+            isWebExclusiveRoute = false
+            noMatch { currentRoute = Routes.Home }
+        }
+        route("login") {
+            isWebExclusiveRoute = false
+            noMatch { currentRoute = Routes.Login }
+        }
+        route("signup") {
+            isWebExclusiveRoute = false
+            noMatch { currentRoute = Routes.SignUp }
+        }
+        route("library") {
+            string { id ->
+                route("collections") {
+                    isWebExclusiveRoute = false
+                    noMatch { currentRoute = Routes.Collections(LibraryId(id)) }
+                }
+                noMatch {
+                    isWebExclusiveRoute = true
+                    LibraryScreen(LibraryId(id))
+                }
+            }
+            noMatch {
+                isWebExclusiveRoute = true
+                LibrariesPage()
+            }
+        }
+        route("libraries") {
+            noMatch { redirect("/library") }
+        }
+        route("collections") {
+            isWebExclusiveRoute = false
+            string { id -> currentRoute = Routes.Collection(CollectionId(id)) }
+            noMatch { redirect("/home") }
+        }
+        route("downloads") {
+            noMatch {
+                isWebExclusiveRoute = true
+                val path by Router.current.getPath("/")
+                // The tabs share what they have loaded.
+                DownloadsScreen(DownloadsTab.at(path))
+            }
+        }
+        // Addresses of earlier versions, which leaveOldAddress() replaces.
+        listOf("requests", "problems", "admin").forEach { old ->
+            route(old) { noMatch { isWebExclusiveRoute = true } }
+        }
+        route("history") {
+            route("stats") {
+                noMatch {
+                    isWebExclusiveRoute = true
+                    OwnStatisticsScreen()
+                }
+            }
+            noMatch {
+                isWebExclusiveRoute = true
+                HistoryScreen()
+            }
+        }
+        route("watchlist") {
+            noMatch {
+                isWebExclusiveRoute = true
+                WatchlistScreen()
+            }
+        }
+        route("search") {
+            noMatch {
+                isWebExclusiveRoute = true
+                SearchScreen()
+            }
+        }
+        route("settings") {
+            // Always the same page, so that it stays while its dialogs are opened and closed.
+            noMatch {
+                isWebExclusiveRoute = true
+                if (!isOld) SettingsScreen(appGraph.things)
+            }
+        }
+        route("media") {
+            isWebExclusiveRoute = false
+            string { id -> currentRoute = Routes.Details(MetadataId(id)) }
+            noMatch { redirect("/home") }
+        }
+        route("playlists") {
+            isWebExclusiveRoute = false
+            string { id -> currentRoute = Routes.Playlist(UserListId(id)) }
+            noMatch { currentRoute = Routes.Playlists }
+        }
+        route("music") {
+            route("playlists") {
+                isWebExclusiveRoute = false
+                string { id -> currentRoute = Routes.MusicPlaylist(UserListId(id)) }
+                noMatch { currentRoute = Routes.MusicPlaylists }
+            }
+            noMatch { redirect("/home") }
+        }
+        route("album") {
+            isWebExclusiveRoute = false
+            string { id -> currentRoute = Routes.Album(MetadataId(id)) }
+            noMatch { redirect("/home") }
+        }
+        route("artist") {
+            isWebExclusiveRoute = false
+            string { id -> currentRoute = Routes.Artist(MetadataId(id)) }
+            noMatch { redirect("/home") }
+        }
+        route("audiobook") {
+            isWebExclusiveRoute = false
+            string { id -> currentRoute = Routes.Audiobook(MetadataId(id)) }
+            noMatch { redirect("/home") }
+        }
+        route("podcasts") {
+            isWebExclusiveRoute = false
+            string { id -> currentRoute = Routes.Podcast(MetadataId(id)) }
+            noMatch { currentRoute = Routes.Podcasts }
+        }
+        route("new-episodes") {
+            isWebExclusiveRoute = false
+            noMatch { currentRoute = Routes.NewEpisodes }
+        }
+        route("book") {
+            isWebExclusiveRoute = false
+            string { id -> currentRoute = Routes.Book(MetadataId(id)) }
+            noMatch { redirect("/home") }
+        }
+        route("author") {
+            isWebExclusiveRoute = false
+            noMatch {
+                val address by Router.current.getPath("/")
+                val name = authorName(address)
+                if (name == null) redirect("/home") else currentRoute = Routes.BookAuthor(name)
+            }
+        }
+        route("read") {
+            isWebExclusiveRoute = false
+            string { id ->
+                string { file -> currentRoute = Routes.ReadBook(MetadataId(id), MediaLinkId(file)) }
+                noMatch { currentRoute = Routes.ReadBook(MetadataId(id)) }
+            }
+            noMatch { redirect("/home") }
+        }
+        route("person") {
+            string { id ->
+                isWebExclusiveRoute = true
+                PersonScreen(TagId(id))
+            }
+            noMatch { redirect("/home") }
+        }
+        noMatch { redirect(if (client.user.isAuthenticated()) "/home" else "/login") }
+
+        // Otherwise the login stays alive behind these pages, with everything that was entered.
+        if (isWebExclusiveRoute && Routes.isOnboardingRoute(currentRoute)) currentRoute = Routes.Home
+
+        val launchInviteCode = remember { Url(window.location.href).parameters["inviteCode"] }
+        val webRouter = WebRouter(Router.current)
+        val isAuthenticated by client.user.authenticated.collectAsState(client.user.isAuthenticated())
+        val appModel = appGraph.appPresenter.model(
+            AppProps(
+                inviteCode = launchInviteCode,
+                externalRouter = webRouter,
+                externalRoute = if (isAuthenticated || Routes.isOnboardingRoute(currentRoute)) currentRoute else Routes.Login,
+            ),
+        )
+
+        if (!isWebExclusiveRoute) {
+            ThemeMusicEffect(appModel.appUiModel.screen)
+            when (val screenModel = appModel.appUiModel.screen) {
+                is LoginScreenModel -> {
+                    LoginScreen(screenModel)
+                }
+
+                is SignupScreenModel -> {
+                    SignupScreen(screenModel)
+                }
+
+                is HomeScreenModel -> {
+                    HomeScreen(screenModel)
+                }
+
+                is MediaScreenModel -> {
+                    MediaScreen(screenModel)
+                }
+
+                is CollectionsScreenModel -> {
+                    CollectionsScreen(screenModel)
+                }
+
+                is CollectionScreenModel -> {
+                    CollectionScreen(screenModel)
+                }
+
+                is AlbumScreenModel -> {
+                    AlbumScreen(screenModel)
+                }
+
+                is ArtistScreenModel -> {
+                    ArtistScreen(screenModel)
+                }
+
+                is MusicPlaylistsScreenModel -> {
+                    PlaylistsScreen(
+                        model = screenModel.playlists,
+                        title = "Music playlists",
+                        path = Routes.MusicPlaylists.path,
+                        advice = "Open an album and choose \"Add to playlist\" in a track's menu.",
+                        hasBackButton = true,
+                    )
+                }
+
+                is MusicPlaylistScreenModel -> {
+                    MusicPlaylistScreen(screenModel)
+                }
+
+                is AudiobookScreenModel -> {
+                    AudiobookScreen(screenModel)
+                }
+
+                is PodcastsScreenModel -> {
+                    PodcastsScreen(screenModel)
+                }
+
+                is PodcastScreenModel -> {
+                    PodcastScreen(screenModel)
+                }
+
+                is BookScreenModel -> {
+                    BookScreen(screenModel)
+                }
+
+                is BookAuthorScreenModel -> {
+                    BookAuthorScreen(screenModel)
+                }
+
+                is BookReaderScreenModel -> {
+                    BookReaderScreen(screenModel)
+                }
+
+                is PlaylistsScreenModel -> {
+                    PlaylistsScreen(screenModel)
+                }
+
+                is PlaylistScreenModel -> {
+                    PlaylistScreen(screenModel)
+                }
+
+                is NewEpisodesScreenModel -> {
+                    NewEpisodesScreen(screenModel)
+                }
+
+                else -> {}
+            }
+        }
+    }
+    val metadataId by playerMediaLinkId.collectAsState()
+    metadataId?.let { PlayerScreen(it) }
+    MusicBar(LocalMusicPlayer.current)
+}
+
+@Composable
 private fun ScreenContainer(
-    client: AnyStreamClient,
+    appGraph: JsAppGraph,
     content: ContentBuilder<HTMLDivElement>,
 ) {
+    val client = appGraph.client
     val authRoutes = remember { listOf("/signup", "/login") }
     val isAuthenticated by client.user.authenticated.collectAsState(client.user.isAuthenticated())
     val router = Router.current
@@ -533,30 +576,80 @@ private fun ScreenContainer(
     SideEffect { toaster.router = router }
 
     val hasMenu = authRoutes.none { currentPath.startsWith(it) }
+    // What is searched and typed stays while pages of the settings change.
+    val isInSettings = isAuthenticated && isSettingsPath(currentPath)
+    val settings = if (isInSettings) appGraph.allSettingsPresenter.model(AllSettingsProps()) else null
+    RememberLastPlace(currentPath, isInSettings, hasMenu)
+    if (settings != null) {
+        val usesGoogleCast = client.playbackPreferences.usesGoogleCast
+        // Otherwise the player loads it.
+        LaunchedEffect(usesGoogleCast) { if (!usesGoogleCast) GoogleCast.turnOff() }
+    }
     if (hasMenu) SkipLink()
-    anystream.components.ResponsiveNavigation(
-        hasMenu = hasMenu,
-        menu = { SideMenu() },
-    ) {
-        Navbar()
-        Div({
-            id(PAGE_CONTENT)
-            classes("as-app-content")
-            attr("role", "main")
-        }) {
-            PageHeadingEffects(currentPath.substringBefore('?'))
-            DisposableEffect(currentPath) {
-                scopeElement.scrollTop = 0.0
-                onDispose { }
+    CompositionLocalProvider(LocalSettings provides settings) {
+        anystream.components.ResponsiveNavigation(
+            // The way to the login passes other pages, which can't load anything yet.
+            hasMenu = hasMenu && isAuthenticated,
+            menu = {
+                MenuPane(
+                    isSettings = settings != null && LocalMobileNavigation.current?.mobile != true,
+                    main = { SideMenu() },
+                    settings = { LastSettingsMenu(settings, currentPath) },
+                )
+            },
+        ) {
+            if (isAuthenticated && hasMenu) SettingsSearchKeys(isInSettings)
+            Navbar()
+            val page = pageKey(currentPath)
+            Div({
+                id(PAGE_CONTENT)
+                classes("as-app-content", if (isInSettings) "is-in-settings" else "is-outside-settings")
+                attr("role", "main")
+            }) {
+                PageHeadingEffects(page)
+                // What is only shown differently, like with another sorting, also starts at the top.
+                DisposableEffect(page, currentPath.substringAfter('?', "")) {
+                    scopeElement.scrollTop = 0.0
+                    onDispose { }
+                }
+                content()
             }
-            content()
         }
     }
 
+    SettingsPlace.Follow()
     OpenGroupLinks(client.together, currentPath)
     LaunchedEffect(isAuthenticated, currentPath) {
         if (!isAuthenticated && !authRoutes.any { currentPath.startsWith(it) }) {
             WebRouter(router).replaceStack(Routes.LOGIN_STACK)
         }
     }
+}
+
+/** For the way back out of the settings. */
+@Composable
+private fun RememberLastPlace(
+    path: String,
+    isInSettings: Boolean,
+    hasMenu: Boolean,
+) {
+    val wasInSettings = remember { arrayOf(isInSettings) }
+    if (isInSettings && !wasInSettings[0]) LastPlace.rememberTitle()
+    wasInSettings[0] = isInSettings
+    if (hasMenu && path != "/" && !isSettingsPath(path) && !isOldAddress(path)) LastPlace.remember(path)
+}
+
+/** It keeps what it showed until it has left the window. */
+@Composable
+private fun LastSettingsMenu(
+    settings: SettingsModel?,
+    path: String,
+) {
+    val last = remember { arrayOf<SettingsModel?>(null) }
+    val lastPage = remember { arrayOf<String?>(null) }
+    if (settings != null) {
+        last[0] = settings
+        lastPage[0] = pathParts(path).getOrNull(1) ?: LastPlace.page
+    }
+    last[0]?.let { SettingsMenu(it, lastPage[0], onLeave = {}) }
 }

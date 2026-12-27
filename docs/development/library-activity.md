@@ -1,6 +1,6 @@
 # Library activity storage
 
-The Libraries overview, folder status, and Needs attention views use the same activity
+The list of libraries in the settings, and the folders and Needs attention in **Overview > Files** use the same activity
 API and shared client store. Library change notifications invalidate snapshots;
 they do not carry another independently calculated progress model.
 

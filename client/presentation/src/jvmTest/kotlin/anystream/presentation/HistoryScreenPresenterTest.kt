@@ -18,6 +18,9 @@
 package anystream.presentation
 
 import anystream.client.json
+import anystream.models.Library
+import anystream.models.LibraryId
+import anystream.models.MediaKind
 import anystream.models.api.HistoryEntry
 import anystream.models.api.HistoryResponse
 import anystream.presentation.core.LastLoaded
@@ -130,6 +133,23 @@ class HistoryScreenPresenterTest :
                 models.awaitModel<HistoryScreenModel> { it.entries?.isEmpty() == true }.hasMore shouldBe false
             }
             server.requests.count { it.method == HttpMethod.Delete } shouldBe 1
+        }
+
+        test("the music that was played is only forgotten where there is music") {
+            val server = FakeServer()
+            server.bodies[HISTORY] = { page(1) }
+            val client = server.client()
+            val presenter = HistoryScreenPresenter(client)
+            present({ presenter.model(HistoryScreenProps()) }) { models ->
+                models.awaitModel<HistoryScreenModel> { it.entries != null }.onClearListens shouldBe null
+                server.libraries = listOf(Library(LibraryId("music"), MediaKind.MUSIC, "Music"))
+                client.library.getLibraries()
+                models.awaitModel<HistoryScreenModel> { it.onClearListens != null }.onClearListens!!()
+                models.awaitModel<HistoryScreenModel> { it.hasFailedToDelete }.areListensCleared shouldBe false
+                server.bodies["/api/music/listens"] = { "" }
+                models.awaitModel<HistoryScreenModel>().onClearListens!!()
+                models.awaitModel<HistoryScreenModel> { it.areListensCleared }.ids() shouldBe listOf(1)
+            }
         }
 
         test("entries tell what was watched and when") {

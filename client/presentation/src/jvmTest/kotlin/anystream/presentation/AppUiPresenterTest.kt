@@ -47,12 +47,13 @@ import anystream.models.api.Popular
 import anystream.models.api.RecentlyAdded
 import anystream.models.api.SeasonResponse
 import anystream.models.api.TvShowResponse
-import anystream.presentation.account.AccountScreenModel
-import anystream.presentation.account.AccountScreenPresenter
 import anystream.presentation.app.AppUiModel
 import anystream.presentation.app.AppUiPresenter
 import anystream.presentation.app.AppUiProps
 import anystream.presentation.app.AuthState
+import anystream.presentation.app.SettingsListScreenModel
+import anystream.presentation.app.SettingsPageScreenModel
+import anystream.presentation.app.SettingsThingScreenModel
 import anystream.presentation.audiobook.AudiobookLibraryScreenPresenter
 import anystream.presentation.audiobook.AudiobookScreenPresenter
 import anystream.presentation.auth.AuthScreenPresenter
@@ -69,7 +70,9 @@ import anystream.presentation.books.BookScreenPresenter
 import anystream.presentation.books.BookSeriesScreenPresenter
 import anystream.presentation.collection.CollectionScreenPresenter
 import anystream.presentation.collection.CollectionsScreenPresenter
-import anystream.presentation.downloads.DownloadsScreenPresenter
+import anystream.presentation.downloads.SavedScreenModel
+import anystream.presentation.downloads.SavedScreenPresenter
+import anystream.presentation.downloads.ServerDownloadsPresenter
 import anystream.presentation.history.HistoryScreenModel
 import anystream.presentation.history.HistoryScreenPresenter
 import anystream.presentation.home.HomeScreenModel
@@ -98,26 +101,28 @@ import anystream.presentation.podcast.PodcastScreenPresenter
 import anystream.presentation.podcast.PodcastsScreenPresenter
 import anystream.presentation.problem.ProblemReportsScreenModel
 import anystream.presentation.problem.ProblemReportsScreenPresenter
-import anystream.presentation.profile.ProfileScreenModel
-import anystream.presentation.profile.ProfileScreenPresenter
 import anystream.presentation.profile.ProfilesScreenPresenter
 import anystream.presentation.search.SearchScreenModel
 import anystream.presentation.search.SearchScreenModel.State
 import anystream.presentation.search.SearchScreenPresenter
+import anystream.presentation.server.ActivityModel
+import anystream.presentation.server.FilesModel
+import anystream.presentation.server.OverviewModel
+import anystream.presentation.server.OverviewPagePresenter
+import anystream.presentation.server.OverviewPresenter
 import anystream.presentation.server.PlayingDetailsPresenter
-import anystream.presentation.server.ServerScreenModel
-import anystream.presentation.server.ServerScreenPresenter
-import anystream.presentation.settings.HomeSettingsScreenModel
-import anystream.presentation.settings.HomeSettingsScreenPresenter
-import anystream.presentation.settings.PlaybackSettingsScreenModel
-import anystream.presentation.settings.PlaybackSettingsScreenPresenter
-import anystream.presentation.settings.SubtitleSettingsScreenModel
+import anystream.presentation.settings.AllSettingsPresenter
+import anystream.presentation.settings.pages.SettingsPresenter
+import anystream.presentation.settings.things.FakeThingsPresenter
+import anystream.presentation.settings.things.ThingKind
+import anystream.presentation.settings.things.ThingsPresenter
 import anystream.presentation.statistics.StatsPageModel
 import anystream.presentation.statistics.StatsPresenter
 import anystream.presentation.welcome.WelcomeScreenPresenter
 import anystream.routing.DeepLinks
+import anystream.routing.OverviewPage
+import anystream.routing.PlaceRequest
 import anystream.routing.Routes
-import anystream.routing.ServerPage
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.nulls.shouldBeNull
@@ -166,6 +171,38 @@ class AppUiPresenterTest :
             server.searches() shouldContainExactly listOf("alien", "alien")
         }
 
+        test("the settings keep their search between pages, and a place is shown once") {
+            val presenter = appUiPresenter(FakeServer())
+            present({ presenter.model(AppUiProps(authState = authed)) }) { models ->
+                val home = models.awaitModel<AppUiModel>()
+                home.settings.shouldBeNull()
+                home.navigate(Routes.Settings)
+                val list = models.awaitModel<AppUiModel> { it.settings != null }
+                list.selectedTab shouldBe Routes.Settings
+                list.settings
+                    .shouldNotBeNull()
+                    .search
+                    .onQuery("skip")
+                home.navigate(Routes.SettingsPage("playback", PlaceRequest("device.skip")))
+                val page = models.awaitModel<AppUiModel> { it.settingsPlace != null }
+                page.settings?.search?.query shouldBe "skip"
+                page.settings
+                    ?.search
+                    ?.results
+                    ?.map { it.title } shouldBe listOf("Intros, recaps and credits")
+                page.settingsPlace?.run {
+                    id shouldBe "device.skip"
+                    onShown()
+                }
+                models.awaitModel<AppUiModel> { it.settingsPlace == null }.screenKeys shouldContainExactly
+                    listOf("settings/settings", "settings/settings/playback")
+                home.navigate(Routes.SettingsPage("playback", PlaceRequest("device.skip")))
+                models.awaitModel<AppUiModel> { it.settingsPlace != null }
+                home.onSelectTab(Routes.Home)
+                models.awaitModel<AppUiModel> { it.settings == null }.settingsPlace.shouldBeNull()
+            }
+        }
+
         test("signup is reached from login and leads back to it") {
             val presenter = appUiPresenter(FakeServer(signedIn = false))
             present({ presenter.model(AppUiProps(authState = AuthState.Unauthed)) }) { models ->
@@ -186,8 +223,8 @@ class AppUiPresenterTest :
                 home.canGoBack shouldBe false
                 home.onSelectTab(Routes.Search)
                 models.awaitModel<AppUiModel> { it.selectedTab == Routes.Search }
-                home.onSelectTab(Routes.Profile)
-                models.awaitModel<AppUiModel> { it.selectedTab == Routes.Profile }.canGoBack shouldBe true
+                home.onSelectTab(Routes.Settings)
+                models.awaitModel<AppUiModel> { it.selectedTab == Routes.Settings }.canGoBack shouldBe true
                 home.goBack()
                 models.awaitModel<AppUiModel> { it.selectedTab == Routes.Home }.canGoBack shouldBe false
             }
@@ -247,62 +284,145 @@ class AppUiPresenterTest :
             }
         }
 
-        test("the settings belong to the profile tab and the player hides all tabs") {
+        test("the settings belong to their tab and the player hides all tabs") {
             val presenter = appUiPresenter(FakeServer())
             present({ presenter.model(AppUiProps(authState = authed)) }) { models ->
-                models.awaitModel<AppUiModel>().onSelectTab(Routes.Profile)
-                val profile = models.awaitModel<AppUiModel> { it.screen is ProfileScreenModel }
-                (profile.screen as ProfileScreenModel).serverUrl shouldBe "https://test.local"
-                profile.screen.onAccountClicked()
-                val account = models.awaitModel<AppUiModel> { it.screen is AccountScreenModel }
-                account.selectedTab shouldBe Routes.Profile
+                models.awaitModel<AppUiModel>().onSelectTab(Routes.Settings)
+                val list = models.awaitModel<AppUiModel> { it.screen is SettingsListScreenModel }
+                list.menu.isInSettings shouldBe true
+                list.navigate(Routes.SettingsPage("account"))
+                val account = models.awaitModel<AppUiModel> { (it.screen as? SettingsPageScreenModel)?.page == "account" }
+                account.selectedTab shouldBe Routes.Settings
+                account.menu.settingsPage shouldBe "account"
+                account.showTabs shouldBe true
                 account.goBack()
-                profile.navigate(Routes.History)
-                val history = models.awaitModel<AppUiModel> { it.screen is HistoryScreenModel }
-                history.selectedTab shouldBe Routes.Profile
-                (history.screen as HistoryScreenModel).onStatsClicked()
-                val stats = models.awaitModel<AppUiModel> { it.screen is StatsPageModel }
-                stats.selectedTab shouldBe Routes.Profile
-                stats.goBack()
-                models.awaitModel<AppUiModel> { it.screen is HistoryScreenModel }.goBack()
-                profile.screen.onNewEpisodesClicked()
-                models.awaitModel<AppUiModel> { it.screen is NewEpisodesScreenModel }.goBack()
-                profile.screen.onProblemReportsClicked()
-                models.awaitModel<AppUiModel> { it.screen is ProblemReportsScreenModel }.goBack()
-                profile.screen.onHomeSettingsClicked()
-                models.awaitModel<AppUiModel> { it.screen is HomeSettingsScreenModel }.goBack()
-                profile.screen.onSubtitleSettingsClicked()
-                val subtitles = models.awaitModel<AppUiModel> { it.screen is SubtitleSettingsScreenModel }
-                subtitles.selectedTab shouldBe Routes.Profile
-                subtitles.goBack()
-                profile.screen.onPlaybackSettingsClicked()
-                val settings = models.awaitModel<AppUiModel> { it.screen is PlaybackSettingsScreenModel }
-                settings.selectedTab shouldBe Routes.Profile
-                settings.showTabs shouldBe true
+                models.awaitModel<AppUiModel> { it.screen is SettingsListScreenModel }
 
-                settings.navigate(Routes.Player(MediaLinkId("file")))
+                list.navigate(Routes.History)
+                val history = models.awaitModel<AppUiModel> { it.screen is HistoryScreenModel }
+                history.selectedTab shouldBe Routes.Settings
+                history.menu.isInSettings shouldBe false
+                (history.screen as HistoryScreenModel).onStatsClicked()
+                models.awaitModel<AppUiModel> { it.screen is StatsPageModel }.goBack()
+                list.navigate(Routes.NewEpisodes)
+                models.awaitModel<AppUiModel> { it.screen is NewEpisodesScreenModel }.goBack()
+                list.navigate(Routes.ProblemReports)
+                models.awaitModel<AppUiModel> { it.screen is ProblemReportsScreenModel }.goBack()
+                list.navigate(Routes.Saved)
+                models.awaitModel<AppUiModel> { it.screen is SavedScreenModel }.goBack()
+
+                list.navigate(Routes.Player(MediaLinkId("file")))
                 models.awaitModel<AppUiModel> { it.screen is VideoPlayerModel }.showTabs shouldBe false
             }
         }
 
-        test("the server is only there for those who manage it") {
+        test("the server and its downloads are only there for those who manage them") {
             val server = FakeServer()
             val presenter = appUiPresenter(server)
             present({ presenter.model(AppUiProps(authState = authed)) }) { models ->
-                models.awaitModel<AppUiModel>().onSelectTab(Routes.Profile)
-                val profile = models.awaitModel<AppUiModel> { it.screen is ProfileScreenModel }
-                (profile.screen as ProfileScreenModel).onServerClicked.shouldBeNull()
+                val home = models.awaitModel<AppUiModel>()
+                home.menu.onServerClicked.shouldBeNull()
+                home.menu.onDownloadsClicked.shouldBeNull()
+                server.session.writePermissions(setOf(Permission.ViewCollection, Permission.ManageTorrents))
+                val downloads = models.awaitModel<AppUiModel> { it.menu.onDownloadsClicked != null }
+                downloads.menu.onServerClicked.shouldBeNull()
+
                 server.session.writePermissions(setOf(Permission.ViewCollection, Permission.ManageCollection))
-                val manager = models.awaitModel<AppUiModel> { (it.screen as? ProfileScreenModel)?.onServerClicked != null }
-                (manager.screen as ProfileScreenModel).onServerClicked.shouldNotBeNull()()
-                val overview = models.awaitModel<AppUiModel> { it.screen is ServerScreenModel.Overview }
-                overview.selectedTab shouldBe Routes.Profile
-                overview.showTabs shouldBe true
-                (overview.screen as ServerScreenModel.Overview).onPageClicked(ServerPage.LIBRARIES)
-                val libraries = models.awaitModel<AppUiModel> { it.screen is ServerScreenModel.Libraries }
-                libraries.selectedTab shouldBe Routes.Profile
-                libraries.goBack()
-                models.awaitModel<AppUiModel> { it.screen is ServerScreenModel.Overview }
+                val manager = models.awaitModel<AppUiModel> { it.menu.onServerClicked != null }
+                manager.menu.onDownloadsClicked.shouldBeNull()
+                manager.menu.onServerClicked.shouldNotBeNull()()
+                val overview = models.awaitModel<AppUiModel> { it.screen is OverviewModel }
+                overview.selectedTab shouldBe Routes.Settings
+                overview.menu.settingsPage shouldBe "overview"
+                (overview.screen as OverviewModel).onPageClicked(OverviewPage.FILES)
+                val files = models.awaitModel<AppUiModel> { it.screen is FilesModel }
+                files.screenKeys shouldContainExactly
+                    listOf("settings/settings", "settings/settings/overview", "settings/settings/overview/files")
+                files.menu.settingsPage shouldBe "overview"
+                files.goBack()
+                models.awaitModel<AppUiModel> { it.screen is OverviewModel }
+                manager.menu.onActivityClicked()
+                models.awaitModel<AppUiModel> { it.screen is ActivityModel }
+            }
+        }
+
+        test("beside its list the settings always show a page, and back closes one after the other") {
+            val presenter = appUiPresenter(FakeServer(), things = mapOf(ThingKind.WEBHOOK to FakeThingsPresenter()))
+            present({ presenter.model(AppUiProps(authState = authed)) }) { models ->
+                val home = models.awaitModel<AppUiModel>()
+                home.menu.onListBeside(true)
+                home.onSelectTab(Routes.Search)
+                home.onSelectTab(Routes.Settings)
+                val first = models.awaitModel<AppUiModel> { it.screen is SettingsPageScreenModel }
+                first.menu.settingsPage shouldBe "account"
+                first.menu.leaveTitle shouldBe "Search"
+                first.screenKeys shouldContainExactly listOf("settings/settings/account")
+                first.canGoBack shouldBe true
+
+                first.navigate(Routes.SettingsThing("integrations", ThingKind.WEBHOOK, "lights"))
+                val thing = models.awaitModel<AppUiModel> { it.screen is SettingsThingScreenModel }
+                thing.menu.isBelowPage shouldBe true
+                thing.menu.settingsPage shouldBe "integrations"
+                thing.screenKeys.size shouldBe 2
+                thing.goBack()
+                val page = models.awaitModel<AppUiModel> { (it.screen as? SettingsPageScreenModel)?.page == "integrations" }
+                page.menu.isBelowPage shouldBe false
+                (page.screen as SettingsPageScreenModel).things.keys shouldBe setOf(ThingKind.WEBHOOK)
+                page.goBack()
+                val search = models.awaitModel<AppUiModel> { it.selectedTab == Routes.Search }
+                search.menu.isInSettings shouldBe false
+                // They are there again as the user left them.
+                search.onSelectTab(Routes.Settings)
+                models.awaitModel<AppUiModel> { it.menu.settingsPage == "integrations" }
+            }
+        }
+
+        test("folding shows the list when no page was opened, and otherwise stays on what is open") {
+            val presenter = appUiPresenter(FakeServer(), things = mapOf(ThingKind.WEBHOOK to FakeThingsPresenter()))
+            val page = Routes.SettingsPage("integrations")
+            val thing = Routes.SettingsThing("integrations", ThingKind.WEBHOOK, "lights")
+            present({ presenter.model(AppUiProps(authState = authed)) }) { models ->
+                val home = models.awaitModel<AppUiModel>()
+                val fold = home.menu.onListBeside
+                fold(true)
+                home.onSelectTab(Routes.Settings)
+                models.awaitModel<AppUiModel> { it.screen is SettingsPageScreenModel }
+                fold(false)
+                models.awaitModel<AppUiModel> { it.screen is SettingsListScreenModel }
+                fold(true)
+                models.awaitModel<AppUiModel> { it.screen is SettingsPageScreenModel }
+
+                home.navigate(page)
+                val beside = models.awaitModel<AppUiModel> { it.screenKeys.last() == "settings/${page.path}" }
+                beside.screenKeys.size shouldBe 1
+                fold(false)
+                models.awaitModel<AppUiModel> { it.screenKeys.size == 2 }.screenKeys.last() shouldBe "settings/${page.path}"
+
+                home.navigate(thing)
+                models.awaitModel<AppUiModel> { it.screen is SettingsThingScreenModel }.screenKeys.size shouldBe 3
+                fold(true)
+                val open = models.awaitModel<AppUiModel> { it.screenKeys.size == 2 }
+                open.screenKeys.last() shouldBe "settings/${thing.path}"
+                open.menu.onLeaveSettings()
+                models.awaitModel<AppUiModel> { it.selectedTab == Routes.Home }
+                fold(false)
+                models.awaitModel<AppUiModel> { it.screen !is SettingsThingScreenModel }.selectedTab shouldBe Routes.Home
+            }
+        }
+
+        test("something new is added on its page, also when the page was only shown beside the list") {
+            val presenter = appUiPresenter(FakeServer(), things = mapOf(ThingKind.API_KEY to FakeThingsPresenter()))
+            present({ presenter.model(AppUiProps(authState = authed)) }) { models ->
+                fun AppUiModel.keys() = (screen as? SettingsPageScreenModel)?.things?.get(ThingKind.API_KEY)
+                val home = models.awaitModel<AppUiModel>()
+                home.menu.onListBeside(true)
+                home.onSelectTab(Routes.Settings)
+                val add = models.awaitModel<AppUiModel> { it.keys()?.add != null }.keys()?.add
+                add.shouldNotBeNull().onRun()
+                models.awaitModel<AppUiModel> { it.keys()?.steps != null }
+                home.menu.onListBeside(false)
+                val folded = models.awaitModel<AppUiModel> { it.screenKeys.size == 2 }
+                folded.keys()?.steps.shouldNotBeNull()
             }
         }
 
@@ -364,10 +484,10 @@ class AppUiPresenterTest :
             val presenter = appUiPresenter(FakeServer())
             present({ presenter.model(AppUiProps(authState = authed)) }) { models ->
                 val home = models.awaitModel<AppUiModel>()
-                home.onSelectTab(Routes.Profile)
+                home.onSelectTab(Routes.Settings)
                 home.navigate(Routes.Playlists)
                 home.navigate(Routes.Playlist(UserListId("list")))
-                models.awaitModel<AppUiModel> { it.screen is PlaylistScreenModel }.selectedTab shouldBe Routes.Profile
+                models.awaitModel<AppUiModel> { it.screen is PlaylistScreenModel }.selectedTab shouldBe Routes.Settings
                 home.navigate(Routes.Player(MediaLinkId("first"), UserListId("list")))
                 val player = models.awaitModel<AppUiModel> { it.screen is VideoPlayerModel }.screen as VideoPlayerModel
                 player.onPlayEpisode(MediaLinkId("second"))
@@ -566,8 +686,8 @@ class AppUiPresenterTest :
             val presenter = appUiPresenter(server, client)
             present({ presenter.model(AppUiProps(authState = authed)) }) { models ->
                 val home = models.awaitModel<AppUiModel>()
-                home.onSelectTab(Routes.Profile)
-                models.awaitModel<AppUiModel> { it.screen is ProfileScreenModel }
+                home.onSelectTab(Routes.Settings)
+                models.awaitModel<AppUiModel> { it.screen is SettingsListScreenModel }
                 client.user.logout()
                 models.awaitModel<AppUiModel> { it.screen is LoginScreenModel }.screenKeys shouldContainExactly
                     listOf("welcome/welcome", "welcome/login")
@@ -609,15 +729,14 @@ internal fun appUiPresenter(
     downloads: Downloads? = null,
     serverDiscovery: ServerDiscovery = ServerDiscovery { emptyFlow() },
     oidcLauncher: OidcLauncher = NoOidcLauncher,
+    things: Map<ThingKind, ThingsPresenter> = emptyMap(),
 ): AppUiPresenter {
     val signOut = SignOut(client, downloads)
     return AppUiPresenter(
         client = client,
         deepLinks = deepLinks,
-        accountScreenPresenter = AccountScreenPresenter(client),
         collectionScreenPresenter = CollectionScreenPresenter(client),
         collectionsScreenPresenter = CollectionsScreenPresenter(client),
-        downloadsScreenPresenter = DownloadsScreenPresenter(),
         albumScreenPresenter = AlbumScreenPresenter(client),
         artistScreenPresenter = ArtistScreenPresenter(client),
         audiobookScreenPresenter = AudiobookScreenPresenter(client),
@@ -629,7 +748,6 @@ internal fun appUiPresenter(
         bookSeriesScreenPresenter = BookSeriesScreenPresenter(client),
         historyScreenPresenter = HistoryScreenPresenter(client),
         homeScreenPresenter = HomeScreenPresenter(client),
-        homeSettingsScreenPresenter = HomeSettingsScreenPresenter(client),
         librariesScreenPresenter = LibrariesScreenPresenter(client, downloads),
         libraryScreenPresenter = LibraryScreenPresenter(client),
         authScreenPresenter = AuthScreenPresenter(
@@ -646,21 +764,24 @@ internal fun appUiPresenter(
         newEpisodesScreenPresenter = NewEpisodesScreenPresenter(client),
         pairingScannerScreenPresenter = PairingScannerScreenPresenter(client, FakeNearbyPairing()),
         personScreenPresenter = PersonScreenPresenter(client),
-        playbackSettingsScreenPresenter = PlaybackSettingsScreenPresenter(client),
         playingDetailsPresenter = PlayingDetailsPresenter(client),
         playlistScreenPresenter = PlaylistScreenPresenter(client),
         playlistsScreenPresenter = PlaylistsScreenPresenter(client),
         podcastScreenPresenter = PodcastScreenPresenter(client),
         podcastsScreenPresenter = PodcastsScreenPresenter(client),
         problemReportsScreenPresenter = ProblemReportsScreenPresenter(client),
-        profileScreenPresenter = ProfileScreenPresenter(client, signOut, downloads),
         profilesScreenPresenter = ProfilesScreenPresenter(client),
         searchScreenPresenter = SearchScreenPresenter(client),
-        serverScreenPresenter = ServerScreenPresenter(client),
         statsPresenter = StatsPresenter(client),
         watchlistScreenPresenter = WatchlistScreenPresenter(client),
         welcomeScreenPresenter = WelcomeScreenPresenter(),
         signOut = signOut,
+        allSettingsPresenter = AllSettingsPresenter(client, SettingsPresenter(client), things, downloads),
+        savedScreenPresenter = SavedScreenPresenter(downloads),
+        serverDownloadsPresenter = ServerDownloadsPresenter(client),
+        overviewPresenter = OverviewPresenter(client),
+        overviewPagePresenter = OverviewPagePresenter(client),
+        things = things,
         downloads = downloads,
     )
 }

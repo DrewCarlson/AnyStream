@@ -77,14 +77,18 @@ class WebhookResult(
     val problem: String? = null,
 )
 
-/** Creates or replaces a webhook. */
+/** Creates or changes a webhook. */
 @Poko
 @Serializable
 class WebhookBody(
     val name: String,
     val url: String,
+    /**
+     * Null leaves those of the server as they are, which can have some that this version doesn't know. Needed for a new
+     * webhook.
+     */
     @Serializable(WebhookEventsSerializer::class)
-    val events: Set<WebhookEvent>,
+    val events: Set<WebhookEvent>? = null,
     val isEnabled: Boolean = true,
 )
 

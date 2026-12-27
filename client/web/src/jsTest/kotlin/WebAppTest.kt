@@ -28,6 +28,10 @@ import anystream.models.UserId
 import anystream.models.UserPublic
 import anystream.models.api.AuthProviderType
 import anystream.models.api.CreateSessionResponse
+import anystream.models.api.SettingGroup
+import anystream.models.api.SettingPage
+import anystream.models.api.SettingPages
+import anystream.models.api.SettingSection
 import dev.zacsweers.metro.createGraphFactory
 import kotlinx.browser.document
 import kotlinx.browser.localStorage
@@ -46,6 +50,7 @@ import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 /** The whole app in the address bar of the browser, only the server is missing. */
 class WebAppTest {
@@ -62,7 +67,10 @@ class WebAppTest {
         document.body!!.appendChild(root)
         localStorage.clear()
         sessionStorage.clear()
-        window.asDynamic().fetch = { input: dynamic, init: dynamic -> Promise.resolve(answer(input.toString(), init?.method)) }
+        window.asDynamic().fetch = { input: dynamic, init: dynamic ->
+            requests += input.toString()
+            Promise.resolve(answer(input.toString(), init?.method))
+        }
     }
 
     @AfterTest
@@ -74,6 +82,14 @@ class WebAppTest {
         sessionStorage.clear()
         window.history.replaceState(null, "", originalAddress)
     }
+
+    private val ownSettings = SettingSection(
+        id = "own",
+        title = "You",
+        pages = listOf("account" to "Account", "help" to "Help").map { (id, title) ->
+            SettingPage(id, title, groups = listOf(SettingGroup(id, screen = "help")))
+        },
+    )
 
     private fun answer(
         url: String,
@@ -92,6 +108,10 @@ class WebAppTest {
                 )
             }
 
+            url.endsWith("/api/settings/pages") -> {
+                json.encodeToString(SettingPages(listOf(ownSettings)))
+            }
+
             else -> {
                 null
             }
@@ -99,6 +119,7 @@ class WebAppTest {
         return Response(body.takeIf { method != "HEAD" }, ResponseInit(status = if (body == null) 500 else 200, headers = headers))
     }
 
+    private val requests = mutableListOf<String>()
     private var restarts = 0
 
     private fun open(address: String): JsAppGraph {
@@ -115,6 +136,20 @@ class WebAppTest {
             assertEquals(listOf("text", "password"), fields.map { it.type })
             logIn()
             assertEquals("/media/movie", address)
+            app.client.user.logout()
+        }
+
+    @Test
+    fun nothingIsLoadedBeforeTheLogin() =
+        runTest {
+            val app = open("/home")
+            waitUntil { fields.size == 2 }
+            settle(100)
+            val early = requests.filter { url -> listOf("/api/home", "/api/library").any { it in url } }
+            assertEquals(emptyList(), early)
+            logIn()
+            waitUntil { requests.any { "/api/home" in it } }
+            assertTrue(requests.any { "/api/home" in it })
             app.client.user.logout()
         }
 
@@ -153,6 +188,36 @@ class WebAppTest {
             waitUntil { document.querySelector("h1")?.textContent == "Downloads" }
             assertEquals("Downloads", document.querySelector("h1")?.textContent)
             app.client.user.logout()
+        }
+
+    @Test
+    fun theSettingsReplaceTheMenuAndLeadBack() =
+        runTest {
+            val width = WindowWidth(1440)
+            try {
+                val app = open("/settings/history")
+                waitUntil { fields.size == 2 }
+                logIn()
+                waitUntil { address == "/history" && root.all(".as-menu-settings").isNotEmpty() }
+                assertEquals("/history", address)
+
+                root.all(".as-menu-settings").single().click()
+                waitUntil { address == "/settings/account" && root.all(".as-sidebar").isEmpty() }
+                assertEquals("/settings/account", address)
+                assertTrue(root.all(".as-sidebar").isEmpty())
+                assertEquals(listOf("Account"), root.all(".as-settings-menu [aria-current=page]").map { it.textContent })
+                assertEquals("Account", document.querySelector("h1")?.textContent)
+
+                val back = root.all(".as-settings-menu-back").single()
+                assertEquals("Back to History", back.textContent)
+                back.click()
+                waitUntil { address == "/history" && root.all(".as-settings-menu").isEmpty() }
+                assertEquals("/history", address)
+                assertTrue(root.all(".as-settings-menu").isEmpty())
+                app.client.user.logout()
+            } finally {
+                width.restore()
+            }
         }
 
     @Test

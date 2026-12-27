@@ -17,22 +17,17 @@
  */
 package anystream.metadata.core
 
-import anystream.db.tables.references.SETTING
+import anystream.db.SettingsDao
 import anystream.di.ServerScope
+import anystream.settings.ServerSettings
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
-import kotlinx.coroutines.future.await
 import org.jooq.DSLContext
 import kotlin.time.Duration
 
-/**
- * Read-through accessor for the typed `setting` rows seeded by the V2 migration.
- * Returns the seeded defaults when the row is missing.
- *
- * Plan §2.10.
- */
+/** How often metadata is updated, see [ServerSettings]. */
 interface SettingsLookup {
     suspend fun refreshAiringLeadWindow(): Duration
 
@@ -49,81 +44,29 @@ interface SettingsLookup {
     suspend fun refreshReleasedOldCadence(): Duration
 
     suspend fun refreshEndedCadence(): Duration
-
-    suspend fun imagesRefetchActiveCadence(): Duration
-
-    suspend fun imagesRefetchIdleCadence(): Duration
 }
 
-/**
- * SQLite-backed implementation that reads the `setting` table directly.
- *
- * Settings are stored as JSON-encoded values per V2 migration. Duration values
- * use the wire form `"<n>{s|m|h|d}"`, e.g. `"24h"` or `"7d"`.
- */
 @SingleIn(ServerScope::class)
 @ContributesBinding(scope = ServerScope::class, binding = binding<SettingsLookup>())
 @Inject
 class DatabaseSettingsLookup(
-    private val db: DSLContext,
+    db: DSLContext,
 ) : SettingsLookup {
-    override suspend fun refreshAiringLeadWindow(): Duration = durationOrDefault("refresh.airing_lead_window", DEFAULT_AIRING_LEAD)
+    private val settings = SettingsDao(db)
 
-    override suspend fun refreshAiringTrailWindow(): Duration = durationOrDefault("refresh.airing_trail_window", DEFAULT_AIRING_TRAIL)
+    override suspend fun refreshAiringLeadWindow(): Duration = settings.get(ServerSettings.AiringLead)
 
-    override suspend fun refreshUnreleasedFarCadence(): Duration =
-        durationOrDefault("refresh.unreleased_far_cadence", DEFAULT_UNRELEASED_FAR)
+    override suspend fun refreshAiringTrailWindow(): Duration = settings.get(ServerSettings.AiringTrail)
 
-    override suspend fun refreshUnreleasedNearCadence(): Duration =
-        durationOrDefault("refresh.unreleased_near_cadence", DEFAULT_UNRELEASED_NEAR)
+    override suspend fun refreshUnreleasedFarCadence(): Duration = settings.get(ServerSettings.UnreleasedFarRefresh)
 
-    override suspend fun refreshUnreleasedImminentCadence(): Duration =
-        durationOrDefault("refresh.unreleased_imminent_cadence", DEFAULT_UNRELEASED_IMMINENT)
+    override suspend fun refreshUnreleasedNearCadence(): Duration = settings.get(ServerSettings.UnreleasedNearRefresh)
 
-    override suspend fun refreshReleasedRecentCadence(): Duration =
-        durationOrDefault("refresh.released_recent_cadence", DEFAULT_RELEASED_RECENT)
+    override suspend fun refreshUnreleasedImminentCadence(): Duration = settings.get(ServerSettings.UnreleasedImminentRefresh)
 
-    override suspend fun refreshReleasedOldCadence(): Duration = durationOrDefault("refresh.released_old_cadence", DEFAULT_RELEASED_OLD)
+    override suspend fun refreshReleasedRecentCadence(): Duration = settings.get(ServerSettings.ReleasedRecentRefresh)
 
-    override suspend fun refreshEndedCadence(): Duration = durationOrDefault("refresh.ended_cadence", DEFAULT_ENDED)
+    override suspend fun refreshReleasedOldCadence(): Duration = settings.get(ServerSettings.ReleasedOldRefresh)
 
-    override suspend fun imagesRefetchActiveCadence(): Duration = durationOrDefault("images.refetch_active_cadence", DEFAULT_IMAGES_ACTIVE)
-
-    override suspend fun imagesRefetchIdleCadence(): Duration = durationOrDefault("images.refetch_idle_cadence", DEFAULT_IMAGES_IDLE)
-
-    private suspend fun durationOrDefault(
-        key: String,
-        default: Duration,
-    ): Duration {
-        val raw = db
-            .select(SETTING.VALUE)
-            .from(SETTING)
-            .where(SETTING.KEY.eq(key))
-            .fetchAsync()
-            .await()
-            .firstOrNull()
-            ?.value1()
-            ?: return default
-        // Stored as JSON string literal: "24h"
-        val unquoted = raw.trim().trim('"')
-        return parseDuration(unquoted) ?: default
-    }
-
-    companion object {
-        private val DEFAULT_AIRING_LEAD: Duration = Duration.parse("24h")
-        private val DEFAULT_AIRING_TRAIL: Duration = Duration.parse("6h")
-        private val DEFAULT_UNRELEASED_FAR: Duration = Duration.parse("7d")
-        private val DEFAULT_UNRELEASED_NEAR: Duration = Duration.parse("1d")
-        private val DEFAULT_UNRELEASED_IMMINENT: Duration = Duration.parse("1h")
-        private val DEFAULT_RELEASED_RECENT: Duration = Duration.parse("7d")
-        private val DEFAULT_RELEASED_OLD: Duration = Duration.parse("90d")
-        private val DEFAULT_ENDED: Duration = Duration.parse("90d")
-        private val DEFAULT_IMAGES_ACTIVE: Duration = Duration.parse("7d")
-        private val DEFAULT_IMAGES_IDLE: Duration = Duration.parse("90d")
-
-        fun parseDuration(s: String): Duration? {
-            // Accept "24h", "7d", "30s", "1m"; also ISO/standard form via Duration.parse.
-            return runCatching { Duration.parse(s) }.getOrNull()
-        }
-    }
+    override suspend fun refreshEndedCadence(): Duration = settings.get(ServerSettings.EndedRefresh)
 }

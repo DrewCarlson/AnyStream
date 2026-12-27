@@ -27,6 +27,7 @@ import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import io.ktor.http.HttpStatusCode
 import io.ktor.server.application.install
+import io.ktor.server.request.queryString
 import io.ktor.server.response.respond
 import io.ktor.server.routing.get
 import io.ktor.server.routing.routing
@@ -42,6 +43,31 @@ import io.ktor.server.websocket.WebSockets as ServerWebSockets
 
 class NotificationsClientTest :
     FunSpec({
+        test("it asks for what older clients can't read") {
+            testApplication {
+                val queries = Channel<String>(Channel.UNLIMITED)
+                application {
+                    install(ServerWebSockets)
+                    routing {
+                        webSocket("/api/ws/notifications") {
+                            queries.send(call.request.queryString())
+                            for (frame in incoming) { /* wait for the end */ }
+                        }
+                    }
+                }
+                val session = SessionManager(InMemoryDataStore()).apply { writeToken("token") }
+                val core = AnyStreamApiCore("http://localhost", createClient { install(ClientWebSockets) }, session)
+                val client = NotificationsClient(core)
+                try {
+                    client.start()
+                    withTimeout(10_000) { queries.receive() } shouldBe "activity=1&acquisitions=1&settings=1"
+                } finally {
+                    client.close()
+                    core.http.close()
+                    core.scope.cancel()
+                }
+            }
+        }
         test("token rotation replaces the socket and stop permits a later restart") {
             testApplication {
                 val tokens = Channel<String>(Channel.UNLIMITED)

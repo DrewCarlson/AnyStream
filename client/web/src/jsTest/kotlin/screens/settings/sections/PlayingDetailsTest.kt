@@ -56,6 +56,7 @@ import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
@@ -145,7 +146,7 @@ class PlayingDetailsTest {
                 "Slower than real time",
             ).forEach { assertContains(text(), it) }
             button("Change the limit").click()
-            assertEquals(listOf("/settings/network"), router.opened)
+            assertEquals(listOf("/settings/network#streaming.remote_max_mbps"), router.opened)
         }
 
     @Test
@@ -176,11 +177,12 @@ class PlayingDetailsTest {
             type("Good night")
             server.bodies[SESSIONS] = plays()
             submit("Stop")
-            waitUntil { "Playback has ended" in text() }
+            waitUntil { "This stream has ended" in text() }
             assertContains(server.requests, "DELETE /api/stream/stop/session")
             assertContains(text(), "Song for Lea")
-            button("Back to overview").click()
-            assertEquals(listOf("/settings/server"), router.opened)
+            assertTrue(root.all("button").isEmpty())
+            root.all(".as-back-link").single().click()
+            assertEquals(listOf("/settings/overview"), router.opened)
         }
 
     @Test

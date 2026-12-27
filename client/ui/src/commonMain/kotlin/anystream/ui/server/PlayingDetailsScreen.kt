@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -79,6 +80,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.PointerEventType
 import androidx.compose.ui.input.pointer.PointerType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -90,6 +92,7 @@ import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import anystream.models.api.MAX_SESSION_MESSAGE
+import anystream.models.api.SettingOption
 import anystream.presentation.server.PlayingDetail
 import anystream.presentation.server.PlayingDetailsModel
 import anystream.presentation.server.PlayingGraph
@@ -104,10 +107,23 @@ import anystream.presentation.server.rememberPosition
 import anystream.presentation.server.startedAgo
 import anystream.presentation.server.timeLeft
 import anystream.presentation.server.userName
+import anystream.presentation.settings.pages.FieldKind
 import anystream.ui.components.ChoiceChip
 import anystream.ui.components.EmptyState
 import anystream.ui.components.PrimaryButton
 import anystream.ui.components.ScreenHeader
+import anystream.ui.forms.ButtonKind
+import anystream.ui.forms.FieldEnd
+import anystream.ui.forms.FieldError
+import anystream.ui.forms.FieldHelp
+import anystream.ui.forms.FieldLabel
+import anystream.ui.forms.FormButton
+import anystream.ui.forms.FormFrame
+import anystream.ui.forms.LocalFormFrame
+import anystream.ui.forms.OptionList
+import anystream.ui.forms.QuestionDialog
+import anystream.ui.forms.TextInput
+import anystream.ui.forms.keyboard
 import anystream.ui.login.OutlineTextField
 import anystream.ui.settings.LoadingRows
 import anystream.ui.settings.NavigationRow
@@ -124,7 +140,6 @@ import anystream.ui.util.keepsFocus
 import anystream.ui.util.listWidth
 import anystream.ui.util.rememberClockTime
 import anystream.ui.util.scrollsWithKeys
-import anystream.ui.util.takesFocus
 import anystream.ui.util.windowSize
 
 private val BandwidthColor = Color(0xFF338CED)
@@ -239,33 +254,33 @@ private fun Controls(
         modifier = Modifier.padding(vertical = Space.xxs),
         horizontalArrangement = Arrangement.spacedBy(Space.xs),
         verticalArrangement = Arrangement.spacedBy(Space.xs),
-        itemVerticalAlignment = Alignment.CenterVertically,
     ) {
+        // Three with icons don't fit next to each other on phones.
+        val hasIcons = windowSize != WindowSize.COMPACT
         if (session.canControl) {
-            PrimaryButton(
+            FormButton(
                 text = if (session.isPaused) PlayingText.RESUME else PlayingText.PAUSE,
                 onClick = if (session.isPaused) model.onResume else model.onPause,
                 modifier = Modifier.keepsFocus(isFirst = true),
-                leftIcon = { Icon(if (session.isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause, contentDescription = null) },
+                icon = if (session.isPaused) Icons.Rounded.PlayArrow else Icons.Rounded.Pause,
             )
-            ControlButton(PlayingText.MESSAGE, Icons.AutoMirrored.Rounded.Message, onClick = { onDialog(PlayingDialog.MESSAGE) })
+            FormButton(
+                text = PlayingText.MESSAGE,
+                onClick = { onDialog(PlayingDialog.MESSAGE) },
+                modifier = Modifier.keepsFocus(),
+                icon = Icons.AutoMirrored.Rounded.Message
+                    .takeIf { hasIcons },
+            )
         }
-        ControlButton(PlayingText.STOP, Icons.Rounded.Stop, onClick = { onDialog(PlayingDialog.STOP) }, isFirst = !session.canControl)
+        FormButton(
+            text = PlayingText.STOP,
+            onClick = { onDialog(PlayingDialog.STOP) },
+            modifier = Modifier.keepsFocus(isFirst = !session.canControl),
+            kind = ButtonKind.DANGEROUS,
+            icon = Icons.Rounded.Stop.takeIf { hasIcons },
+        )
     }
     if (!session.canControl) QuietText(PlayingText.NOT_CONTROLLED)
-}
-
-@Composable
-private fun ControlButton(
-    label: String,
-    icon: ImageVector,
-    onClick: () -> Unit,
-    isFirst: Boolean = false,
-) {
-    OutlinedButton(onClick, Modifier.keepsFocus(isFirst)) {
-        Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
-        Text(label, Modifier.padding(start = Space.xs))
-    }
 }
 
 @Composable
@@ -407,10 +422,11 @@ private fun GraphPanel(
         } else {
             GraphPlot(title, graph, color, index, onChoose = { chosen = it })
         }
+        val other = if (isTable) "chart" else "table"
         TextButton(
             onClick = { isTable = !isTable },
-            modifier = Modifier.keepsFocus().semantics { contentDescription = "Show $title as ${if (isTable) "chart" else "table"}" },
-        ) { Text(if (isTable) "Show as chart" else "Show as table") }
+            modifier = Modifier.offset(x = -Space.s).keepsFocus().semantics { contentDescription = "Show $title as $other" },
+        ) { Text("Show as $other") }
     }
 }
 
@@ -550,37 +566,55 @@ private fun MessageDialog(
     onSend: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var text by remember { mutableStateOf(TextFieldValue()) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        modifier = Modifier.arrowKeys(),
-        title = { Text("Message to ${session.userName}") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.s)) {
-                Text(PlayingText.MESSAGE_HINT)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
-                    PlayingText.SUGGESTIONS.forEachIndexed { index, suggestion ->
-                        ChoiceChip(
-                            label = suggestion,
-                            isSelected = false,
-                            onClick = { text = TextFieldValue(suggestion, TextRange(suggestion.length)) },
-                            modifier = Modifier.takesFocus(index == 0),
-                        )
-                    }
+    var text by rememberSaveable { mutableStateOf("") }
+    var isMissing by remember { mutableStateOf(false) }
+    val send = {
+        isMissing = text.isBlank()
+        if (!isMissing) {
+            onDismiss()
+            onSend(text)
+        }
+    }
+    FormFrame(
+        title = "Message to ${session.userName}",
+        mainText = "Send",
+        onMain = send,
+        onClose = onDismiss,
+        hasChanges = text.isNotBlank() && text !in PlayingText.SUGGESTIONS,
+        isBusy = false,
+        isLow = true,
+    ) {
+        val error = "Enter a message.".takeIf { isMissing && text.isBlank() }
+        // Typing takes long with a remote control.
+        val isTelevision = LocalKeyFocus.current.isTelevision
+        if (isTelevision) SuggestionList(text, onChoose = { text = it })
+        MessageField("Message", text, onChange = { text = it }, onDone = send, error = error)
+        if (error != null) FieldError(error) else FieldHelp(PlayingText.MESSAGE_HINT)
+        if (!isTelevision) {
+            FlowRow(Modifier.padding(top = Space.s), horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
+                PlayingText.SUGGESTIONS.forEach { suggestion ->
+                    ChoiceChip(label = suggestion, isSelected = text == suggestion, onClick = { text = suggestion })
                 }
-                MessageField("Message", text, onChange = { text = it })
             }
+        }
+    }
+}
+
+/** On TVs, where pressing one leads on to the button that sends it. */
+@Composable
+private fun SuggestionList(
+    text: String,
+    onChoose: (String) -> Unit,
+) {
+    val focus = LocalFormFrame.current?.focus
+    OptionList(
+        options = PlayingText.SUGGESTIONS.map { SettingOption(it, it) },
+        selected = text,
+        onChoose = {
+            onChoose(it)
+            focus?.moveToButtons()
         },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    onDismiss()
-                    onSend(text.text)
-                },
-                enabled = text.text.isNotBlank(),
-            ) { Text("Send") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        modifier = Modifier.padding(bottom = Space.m),
     )
 }
 
@@ -590,42 +624,45 @@ private fun StopDialog(
     onStop: (String?) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var text by remember { mutableStateOf(TextFieldValue()) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        modifier = Modifier.arrowKeys(),
-        title = { Text("Stop ${session.title}?") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(Space.s)) {
-                Text("Playback stops for ${session.userName}. They can start it again.")
-                // Other players couldn't show it.
-                if (session.canControl) MessageField(PlayingText.STOP_MESSAGE, text, onChange = { text = it })
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    onDismiss()
-                    onStop(text.text.ifBlank { null })
-                },
-            ) { Text(PlayingText.STOP) }
-        },
-        dismissButton = { TextButton(onClick = onDismiss, modifier = Modifier.takesFocus()) { Text("Cancel") } },
-    )
+    var text by rememberSaveable { mutableStateOf("") }
+    val stop = {
+        onDismiss()
+        onStop(text.ifBlank { null })
+    }
+    val question = "Playback stops for ${session.userName}. They can start it again."
+    if (!session.canControl) {
+        // Other players couldn't show a message.
+        QuestionDialog("Stop ${session.title}?", question, PlayingText.STOP, onDismiss, onConfirm = stop)
+        return
+    }
+    FormFrame(
+        title = "Stop ${session.title}?",
+        mainText = PlayingText.STOP,
+        onMain = stop,
+        onClose = onDismiss,
+        hasChanges = false,
+        isBusy = false,
+        isLow = true,
+    ) {
+        Text(question, Modifier.padding(bottom = Space.m), style = MaterialTheme.typography.bodyLarge)
+        FieldLabel(PlayingText.STOP_MESSAGE, Modifier.clearAndSetSemantics {})
+        MessageField(PlayingText.STOP_MESSAGE, text, onChange = { text = it }, onDone = stop)
+    }
 }
 
 @Composable
 private fun MessageField(
     label: String,
-    value: TextFieldValue,
-    onChange: (TextFieldValue) -> Unit,
-) = OutlineTextField(
-    textFieldValue = value,
-    onValueChange = { if (it.text.length <= MAX_SESSION_MESSAGE) onChange(it) },
-    leadingIcon = null,
-    label = label,
-    isError = false,
-    readOnly = false,
-    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
-    modifier = Modifier.fillMaxWidth(),
+    value: String,
+    onChange: (String) -> Unit,
+    onDone: () -> Unit,
+    error: String? = null,
+) = TextInput(
+    value = value,
+    onValueChange = onChange,
+    name = label,
+    end = FieldEnd(hasNext = false, onDone = onDone),
+    keyboard = FieldKind.TEXT.keyboard(ImeAction.Done),
+    error = error,
+    maxLength = MAX_SESSION_MESSAGE,
 )

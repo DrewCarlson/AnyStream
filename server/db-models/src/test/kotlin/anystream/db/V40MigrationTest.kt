@@ -57,8 +57,10 @@ class V40MigrationTest :
 
             val dao = PreparedVersionDao(db)
             dao.countByState() shouldBe emptyMap()
-            val settings = SettingsDao(db)
-            listOf("prepared.start_hour", "prepared.end_hour", "prepared.max_gb").map { settings.getInt(it, -1) } shouldBe
+            val settings = SettingsDao(db).findAll()
+            listOf("prepared.start_hour", "prepared.end_hour", "prepared.max_gb").map { key ->
+                settings.single { it.key == key }.value.toInt()
+            } shouldBe
                 listOf(0, 0, 100)
 
             dao.order(listOf(MediaLinkId("file")), VideoQuality(720, 3_000_000)) shouldBe 1

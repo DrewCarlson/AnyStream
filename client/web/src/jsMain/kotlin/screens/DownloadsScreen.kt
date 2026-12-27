@@ -52,6 +52,7 @@ import anystream.screens.admin.ActivityTab
 import anystream.screens.settings.sections.Loaded
 import anystream.screens.settings.sections.LoadingText
 import anystream.screens.settings.sections.rememberLoaded
+import anystream.screens.settings.settingsAddress
 import app.softwork.routingcompose.Router
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CancellationException
@@ -73,7 +74,7 @@ internal val DOWNLOADS_REFRESH_INTERVAL = 3.seconds
 /** Changes of the queue are told, only its progress has to be asked for. */
 private val HIDDEN_QUEUE_INTERVAL = 1.minutes
 
-internal const val DOWNLOAD_SETTINGS_PAGE = "/settings/downloads"
+internal val DOWNLOAD_SETTINGS_PAGE = settingsAddress("downloads")
 
 enum class DownloadsTab(
     val label: String,

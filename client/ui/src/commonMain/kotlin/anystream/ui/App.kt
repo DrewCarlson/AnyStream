@@ -85,10 +85,15 @@ import anystream.presentation.media.MediaScreenModel
 import anystream.presentation.music.produceAddToMusicPlaylist
 import anystream.presentation.pairing.PairingScannerScreenModel
 import anystream.presentation.player.VideoPlayerModel
+import anystream.presentation.settings.pages.SettingsModel
 import anystream.routing.Routes
 import anystream.ui.components.BottomNavigation
 import anystream.ui.components.LinkPromptDialog
+import anystream.ui.components.MenuPanes
+import anystream.ui.components.SettingsNavigation
 import anystream.ui.components.SideNavigation
+import anystream.ui.components.listOpenness
+import anystream.ui.components.settingsNavigationWidth
 import anystream.ui.components.sideNavigationWidth
 import anystream.ui.media.ThemeMusicEffect
 import anystream.ui.music.MUSIC_BAR_HEIGHT
@@ -116,6 +121,7 @@ import anystream.ui.util.RememberFocus
 import anystream.ui.util.TV_MARGIN
 import anystream.ui.util.TV_SIDE_MARGIN
 import anystream.ui.util.asImageProvider
+import anystream.ui.util.hasListBeside
 import anystream.ui.util.hasSideTabs
 import anystream.ui.util.isTelevision
 import anystream.ui.util.pausesWithKey
@@ -149,6 +155,7 @@ private data class ScreenPage(
     val model: AppUiModel,
     val padding: PaddingValues,
     val startWidth: Dp,
+    val isBesideList: Boolean,
     val endMargin: Dp,
     val musicHeight: Dp,
 )
@@ -180,7 +187,18 @@ fun App(
     val blurSource = hazeState.takeIf { !hasSideTabs || WindowInsets.statusBars.getTop(LocalDensity.current) > 0 }
     val hasSideNavigation = hasSideTabs && appUiModel.showTabs
     val hasBottomNavigation = appUiModel.showTabs && !hasSideTabs
-    val startWidth = if (hasSideNavigation) sideNavigationWidth(isTelevision) else 0.dp
+    val menu = appUiModel.menu
+    val isListBeside = hasListBeside(isTelevision)
+    LaunchedEffect(isListBeside, appUiModel.userId) { menu.onListBeside(isListBeside) }
+    val settings = appUiModel.settings
+    val isListOpen = hasSideNavigation && isListBeside && menu.isInSettings && settings != null
+    val menuWidth = sideNavigationWidth(isTelevision)
+    val listWidth = settingsNavigationWidth(isTelevision)
+    val startWidth = when {
+        !hasSideNavigation -> 0.dp
+        isListOpen -> listWidth
+        else -> menuWidth
+    }
     val user = (appModel.authState as? AuthState.Authed)?.user
     val music by appGraph.musicPlayer.state.collectAsState()
     ThemeMusicEffect(client, appUiModel.screen, hasMusic = music?.isRestored == false)
@@ -211,7 +229,7 @@ fun App(
                 isEnabled = !isWatching,
                 modifier = modifier.fillMaxSize().pausesWithKey(pauseMusic),
             ) {
-                HandleBack(appUiModel, onScrollToTop = { scrollToTopRequests.tryEmit(Unit) })
+                HandleBack(appUiModel, isListOpen, onScrollToTop = { scrollToTopRequests.tryEmit(Unit) })
                 val sheetMusic = shownMusic?.takeIf { hasMusicSheet }
                 // The player can still be open for a moment.
                 val behindPlayer = if (sheetMusic == null) Modifier else Modifier.behindPlayer(musicSheet)
@@ -222,12 +240,43 @@ fun App(
                     val libraries by client.library.libraries.collectAsState()
                     // On top of the screens, so that they keep their size when it opens and disappears.
                     Box(behindPlayer.zIndex(1f).width(0.dp).wrapContentWidth(Alignment.Start, unbounded = true)) {
-                        SideNavigation(
-                            selectedTab = appUiModel.selectedLibrary?.takeIf { isTelevision } ?: appUiModel.selectedTab,
-                            onTabClick = onTabClick,
-                            newEpisodesCount = appUiModel.newEpisodesCount,
-                            user = user,
-                            libraries = libraries,
+                        MenuPanes(
+                            isListOpen = isListOpen,
+                            menuWidth = menuWidth,
+                            listWidth = listWidth,
+                            menu = { isActive, settingsFocus ->
+                                SideNavigation(
+                                    selectedTab = appUiModel.selectedLibrary?.takeIf { isTelevision } ?: appUiModel.selectedTab,
+                                    onTabClick = onTabClick,
+                                    newEpisodesCount = appUiModel.newEpisodesCount,
+                                    user = user,
+                                    libraries = libraries,
+                                    menu = menu,
+                                    isListBeside = isListBeside,
+                                    isActive = isActive,
+                                    settingsFocus = settingsFocus,
+                                )
+                            },
+                            list = { isActive ->
+                                // The settings are already closed while it fades out.
+                                val shown = remember { ShownSettings(menu.settingsPage, menu.leaveTitle, settings) }
+                                if (isActive) {
+                                    shown.page = menu.settingsPage
+                                    shown.leaveTitle = menu.leaveTitle
+                                    shown.settings = settings
+                                }
+                                shown.settings?.let {
+                                    SettingsNavigation(
+                                        settings = it,
+                                        activePage = shown.page,
+                                        leaveTitle = shown.leaveTitle,
+                                        onOpen = appUiModel.navigate,
+                                        onLeave = menu.onLeaveSettings,
+                                        isActive = isActive,
+                                        signOut = menu.signOut,
+                                    )
+                                }
+                            },
                         )
                     }
                 }
@@ -257,9 +306,11 @@ fun App(
                     },
                     bottomBar = {
                         Column {
+                            val openness by listOpenness(isListOpen)
+                            val barStart = if (hasSideNavigation) menuWidth + (listWidth - menuWidth) * openness else 0.dp
                             val sides = Modifier
                                 .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
-                                .padding(start = startWidth)
+                                .padding(start = barStart)
                             val aboveSystemBar = sides.windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
                             // A TV is what is controlled.
                             if (!isTelevision && appUiModel.showTabs) {
@@ -268,17 +319,14 @@ fun App(
                                     together = client.together,
                                     devices = devices,
                                     onOpen = { showDevices(null) },
-                                    modifier = when {
-                                        hasBottomNavigation -> Modifier
-                                        shownMusic != null -> sides
-                                        else -> aboveSystemBar
-                                    },
+                                    modifier = if (hasBottomNavigation) Modifier else sides,
+                                    isLowest = !hasBottomNavigation && shownMusic == null,
                                 )
                             }
                             shownMusic?.let {
                                 val place = when {
                                     hasBottomNavigation -> Modifier
-                                    isTelevision -> Modifier.padding(start = startWidth, end = TV_SIDE_MARGIN, bottom = TV_MARGIN)
+                                    isTelevision -> Modifier.padding(start = barStart, end = TV_SIDE_MARGIN, bottom = TV_MARGIN)
                                     else -> aboveSystemBar
                                 }
                                 if (hasMusicSheet) {
@@ -317,6 +365,7 @@ fun App(
                                     selectedTab = appUiModel.selectedTab,
                                     onTabClick = onTabClick,
                                     newEpisodesCount = appUiModel.newEpisodesCount,
+                                    attentionCount = menu.attentionCount,
                                     user = user,
                                 )
                             }
@@ -337,12 +386,13 @@ fun App(
                                 if (isTelevision) TV_MARGIN else 0.dp,
                         ),
                         startWidth = startWidth,
+                        isBesideList = isListOpen,
                         endMargin = if (isTelevision && hasSideNavigation && !hasEndMargin) TV_SIDE_MARGIN - 16.dp else 0.dp,
                         musicHeight = if (shownMusic == null) 0.dp else bottomHeight,
                     )
                     key(appUiModel.userId) {
                         ScreenTransitions(
-                            screen = appUiModel.openScreen(),
+                            screen = appUiModel.openScreen(isBesideList = isListOpen),
                             page = page,
                             states = rememberScreenStates(appUiModel.openScreenKeys),
                             modifier = Modifier.fillMaxSize(),
@@ -356,6 +406,8 @@ fun App(
                                             padding = shown.padding,
                                             scrollToTopRequests = scrollToTopRequests,
                                             onShowDevices = showDevices.takeIf { isConnected },
+                                            user = user,
+                                            isBesideList = shown.isBesideList,
                                         )
                                     }
                                 }
@@ -372,6 +424,12 @@ fun App(
         }
     }
 }
+
+private class ShownSettings(
+    var page: String?,
+    var leaveTitle: String,
+    var settings: SettingsModel?,
+)
 
 @Composable
 private fun PhonePlayer(
@@ -429,8 +487,9 @@ private fun Modifier.placeScreen(page: ScreenPage): Modifier {
 
 /** Screens can use Back before this does, for what is open on them. */
 @Composable
-private fun HandleBack(
+internal fun HandleBack(
     appUiModel: AppUiModel,
+    isListOpen: Boolean,
     onScrollToTop: () -> Unit,
 ) {
     val keyFocus = LocalKeyFocus.current
@@ -438,13 +497,18 @@ private fun HandleBack(
     val screen = appUiModel.screen
     val codeScreen = (screen as? LoginScreenModel)?.takeIf { it.needsCode }
     val leadsToTabs = keyFocus.navigation != null && keyFocus.isTelevision &&
-        appUiModel.screenKeys.size == 1 && !keyFocus.isNavigationFocused
+        appUiModel.screenKeys.size == 1 && !keyFocus.isNavigationFocused && !isListOpen
+    // A finger doesn't need the list to have the focus, then the settings are closed at once.
+    val leadsToList = isListOpen && keyFocus.isShown && !appUiModel.menu.isBelowPage && !keyFocus.isNavigationFocused
+    val leavesList = isListOpen && keyFocus.isNavigationFocused && keyFocus.isShown
     BackHandler(
-        enabled = appUiModel.canGoBack || codeScreen != null || leadsToTabs,
+        enabled = appUiModel.canGoBack || codeScreen != null || leadsToTabs || leavesList || leadsToList,
         onBack = {
             val isCreatingAccount = screen is SignupScreenModel && screen.isInputLocked
             when {
                 codeScreen != null -> if (!codeScreen.isInputLocked) codeScreen.onCancelCode()
+                leavesList -> appUiModel.menu.onLeaveSettings()
+                leadsToList -> if (!keyFocus.focusNavigation()) appUiModel.goBack()
                 leadsToTabs -> scope.launch { keyFocus.goBack(onScrollToTop) }
                 !isCreatingAccount -> appUiModel.goBack()
             }

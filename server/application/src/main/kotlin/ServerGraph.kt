@@ -59,7 +59,6 @@ import anystream.service.acquisition.PublicReleaseFiles
 import anystream.service.acquisition.VaultSecretStore
 import anystream.service.backup.DatabaseBackups
 import anystream.service.discovery.ServerAnnouncer
-import anystream.service.dlna.DlnaSettings
 import anystream.service.dlna.SsdpServer
 import anystream.service.logs.LogRedactor
 import anystream.service.logs.ServerLogs
@@ -152,7 +151,7 @@ interface ServerGraph {
     val metadataDao: MetadataDao
     val userDao: UserDao
     val serverAnnouncer: ServerAnnouncer
-    val dlnaSettings: DlnaSettings
+    val settingsDao: SettingsDao
     val ssdpServer: SsdpServer
 
     @SingleIn(ServerScope::class)

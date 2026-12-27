@@ -34,7 +34,9 @@ import anystream.models.Person
 import anystream.models.PlaybackSessionId
 import anystream.models.ServerValidation
 import anystream.models.TagId
+import anystream.models.UserId
 import anystream.models.UserListId
+import anystream.models.UserPublic
 import anystream.models.api.ActivityKind
 import anystream.models.api.ActivitySnapshot
 import anystream.models.api.ActivityState
@@ -68,13 +70,17 @@ import anystream.models.api.NewEpisode
 import anystream.models.api.OpenBookResponse
 import anystream.models.api.Playlist
 import anystream.models.api.ProblemReport
+import anystream.models.api.Profile
 import anystream.models.api.ReadingProgress
 import anystream.models.api.SearchResponse
 import anystream.models.api.SessionGraph
-import anystream.models.api.SettingView
 import anystream.models.api.UpcomingEpisode
-import anystream.models.api.UserDevice
 import anystream.presentation.account.AccountScreenModel
+import anystream.presentation.account.TwoStepModel
+import anystream.presentation.account.TwoStepState
+import anystream.presentation.app.MainMenuModel
+import anystream.presentation.app.SettingsListScreenModel
+import anystream.presentation.app.SettingsPageScreenModel
 import anystream.presentation.audiobook.AudiobookLibraryScreenModel
 import anystream.presentation.audiobook.AudiobookScreenModel
 import anystream.presentation.auth.login.LoginScreenModel
@@ -88,6 +94,7 @@ import anystream.presentation.books.BookSeriesScreenModel
 import anystream.presentation.books.ReadingPosition
 import anystream.presentation.collection.CollectionScreenModel
 import anystream.presentation.collection.CollectionsScreenModel
+import anystream.presentation.downloads.SavedScreenModel
 import anystream.presentation.history.HistoryScreenModel
 import anystream.presentation.library.WatchlistScreenModel
 import anystream.presentation.media.TitleModel
@@ -102,24 +109,29 @@ import anystream.presentation.person.PersonTitleModel
 import anystream.presentation.playlist.PlaylistScreenModel
 import anystream.presentation.playlist.PlaylistsScreenModel
 import anystream.presentation.problem.ProblemReportsScreenModel
-import anystream.presentation.profile.ProfileScreenModel
+import anystream.presentation.profile.ProfilesScreenModel
 import anystream.presentation.search.BrowsedLibrary
 import anystream.presentation.search.SearchScreenModel
 import anystream.presentation.server.ActivityCardModel
+import anystream.presentation.server.ActivityModel
 import anystream.presentation.server.AttentionAction
 import anystream.presentation.server.AttentionGroup
+import anystream.presentation.server.AttentionItem
+import anystream.presentation.server.OverviewModel
+import anystream.presentation.server.OverviewRow
 import anystream.presentation.server.PlayingDetail
 import anystream.presentation.server.PlayingDetailsModel
 import anystream.presentation.server.PlayingGraph
 import anystream.presentation.server.PlayingModel
 import anystream.presentation.server.PlayingSession
+import anystream.presentation.server.ProblemsModel
 import anystream.presentation.server.RecentActivity
-import anystream.presentation.server.ServerInvite
-import anystream.presentation.server.ServerLibrary
-import anystream.presentation.server.ServerScreenModel
 import anystream.presentation.settings.HomeSettingsScreenModel
+import anystream.presentation.settings.pages.SettingPageModel
+import anystream.presentation.settings.things.FakeThings
 import anystream.presentation.welcome.WelcomeScreenModel
-import anystream.routing.ServerPage
+import anystream.routing.OverviewPage
+import anystream.routing.Routes
 import anystream.ui.audiobook.AudiobookLibraryScreen
 import anystream.ui.audiobook.AudiobookScreen
 import anystream.ui.books.BookAuthorScreen
@@ -130,6 +142,8 @@ import anystream.ui.books.BookSeriesScreen
 import anystream.ui.books.EpubReader
 import anystream.ui.collection.CollectionScreen
 import anystream.ui.collection.CollectionsScreen
+import anystream.ui.components.BottomNavigation
+import anystream.ui.components.SideNavigation
 import anystream.ui.home.HomeScreen
 import anystream.ui.login.LoginScreen
 import anystream.ui.login.SignupScreen
@@ -145,18 +159,29 @@ import anystream.ui.music.MusicPlaylistScreen
 import anystream.ui.person.PersonScreen
 import anystream.ui.playlist.PlaylistScreen
 import anystream.ui.playlist.PlaylistsScreen
-import anystream.ui.profile.AccountScreen
 import anystream.ui.profile.HistoryScreen
 import anystream.ui.profile.NewEpisodesScreen
 import anystream.ui.profile.ProblemReportsScreen
-import anystream.ui.profile.ProfileScreen
+import anystream.ui.profile.ProfilesScreen
+import anystream.ui.saved.SavedScreen
 import anystream.ui.search.SearchScreen
+import anystream.ui.server.OverviewPageScreen
+import anystream.ui.server.OverviewScreen
 import anystream.ui.server.PlayingDetailsScreen
-import anystream.ui.server.ServerScreen
-import anystream.ui.settings.HomeSettingsScreen
+import anystream.ui.settings.pages.SettingsListScreen
+import anystream.ui.settings.pages.SettingsPageScreen
+import anystream.ui.settings.pages.SettingsSlots
+import anystream.ui.settings.pages.page
+import anystream.ui.settings.pages.rowGroup
+import anystream.ui.settings.pages.screenGroup
+import anystream.ui.settings.pages.settings
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldContain
+import io.kotest.matchers.collections.shouldNotContain
+import io.kotest.matchers.nulls.shouldBeNull
+import io.kotest.matchers.shouldBe
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.datetime.LocalDate
 import kotlin.time.Duration
@@ -198,12 +223,19 @@ private val comic = Book(MetadataId("comic"), "Comic", "Author", "Series", "1", 
 
 private val comicFile = BookFile(MediaLinkId("file"), BookFormat.COMIC, "comic.cbz", sizeBytes = 1_000, length = 4)
 
+@Composable
+private fun SettingsPage(
+    page: SettingPageModel,
+    slots: SettingsSlots = SettingsSlots(),
+) = SettingsPageScreen(SettingsPageScreenModel(page.id), settings(listOf(page)), {}, onBackClick = {}, slots = slots)
+
 private val screens = mapOf<String, @Composable () -> Unit>(
     "home" to { HomeScreen(homeModel, {}, {}, {}, emptyFlow()) },
     "home with a featured title" to { HomeScreen(featuredHomeModel, {}, {}, {}, emptyFlow()) },
     "home screen settings" to {
         val rows = HomeRowType.entries.map { HomeRow(it.id, it.title) }
-        HomeSettingsScreen(HomeSettingsScreenModel.Loaded(rows, onReset = {}), {})
+        val page = page("home", "Home screen", screenGroup("home.rows", "Rows"))
+        SettingsPage(page, SettingsSlots(home = HomeSettingsScreenModel.Loaded(rows, onReset = {})))
     },
     "movie" to { MediaScreen(movieModel, {}, {}, {}, {}) },
     "season" to { MediaScreen(seasonModel, {}, {}, {}, {}) },
@@ -241,11 +273,20 @@ private val screens = mapOf<String, @Composable () -> Unit>(
         )
     },
     "signup" to { SignupScreen(SignupScreenModel(), {}) },
-    "profile" to { ProfileScreen(ProfileScreenModel(newEpisodesCount = 3)) },
-    "account" to {
-        val devices = listOf(UserDevice("1", "Phone", signedInAt = epoch, isCurrent = true), UserDevice("2", "TV", signedInAt = epoch))
-        AccountScreen(AccountScreenModel(devices), {})
+    "profiles" to {
+        val lea = Profile(UserPublic(UserId("lea"), "lea", "Lea"), hasPin = true)
+        ProfilesScreen(ProfilesScreenModel.Loaded(listOf(lea), lea.user.id, onManage = {}), {})
     },
+    "settings" to {
+        val settings = settingsModel("account" to "Account", "playback" to "Playback")
+        SettingsListScreen(settings, SettingsListScreenModel("Nothing is playing", "2 downloading, 43%"), menu, user = null, onOpen = {})
+    },
+    "account" to {
+        val page = page("account", "Account", screenGroup("account.sign-in", "Sign-in"))
+        SettingsPage(page, SettingsSlots(account = AccountScreenModel(twoStep = TwoStepModel(TwoStepState.Off))))
+    },
+    "settings of every kind" to { SettingsPage(page("downloads", "Downloads", rowGroup("general", *FakeThings.rows.toTypedArray()))) },
+    "saved" to { SavedScreen(SavedScreenModel(emptyList(), emptyList(), onSettingsClicked = {}), {}) },
     "history" to {
         val entry = HistoryEntry(id = 1, title = "Movie", metadataId = MetadataId("1"), startedAt = epoch, watched = 5.minutes)
         HistoryScreen(HistoryScreenModel(listOf(entry)), {}, {})
@@ -270,7 +311,9 @@ private val screens = mapOf<String, @Composable () -> Unit>(
             runtime = 90.minutes,
         )
         val activity = ActivityCardModel(ActivitySnapshot(revision = 1, attentionCount = 2), attentionReason = "Not matched")
-        ServerScreen(ServerScreenModel.Overview(PlayingModel(listOf(session)), ServerPage.entries, activity, openProblemCount = 2), {}, {})
+        val attention = listOf(AttentionItem(OverviewPage.FILES, 3, "3 files need attention"))
+        val pages = listOf(OverviewRow(OverviewPage.FILES, badge = 3), OverviewRow(OverviewPage.STORAGE, "4.2 TB free"))
+        OverviewScreen(OverviewModel(PlayingModel(listOf(session)), activity, pages, attention), {})
     },
     "playing details" to {
         val session = PlayingSession(
@@ -298,8 +341,8 @@ private val screens = mapOf<String, @Composable () -> Unit>(
     "server activity" to {
         val task = ActivityTask("previews", ActivityKind.PREVIEWS, ActivityState.RUNNING, done = 1, total = 5, startedAt = epoch)
         val group = AttentionGroup("a", "Show", listOf("2 files not matched"), AttentionAction.CHOOSE_TITLE, "Choose show")
-        ServerScreen(
-            ServerScreenModel.Activity(
+        OverviewPageScreen(
+            ActivityModel(
                 snapshot = ActivitySnapshot(revision = 1, tasks = listOf(task), attentionCount = 2, isPaused = true),
                 attention = listOf(group),
                 recent = listOf(RecentActivity(1, "Scanned Movies", "12 added", onShowFailures = {})),
@@ -309,22 +352,9 @@ private val screens = mapOf<String, @Composable () -> Unit>(
             {},
         )
     },
-    "server libraries" to {
-        ServerScreen(ServerScreenModel.Libraries(listOf(ServerLibrary(LibraryId("movies"), "Movies")), scans = emptyList()), {}, {})
-    },
     "server problems" to {
         val report = ProblemReport(id = 1, title = "Movie", createdAt = epoch)
-        ServerScreen(ServerScreenModel.Problems(listOf(report)), {}, {})
-    },
-    "server users" to {
-        val invite = ServerInvite("code", "https://test.local/signup?inviteCode=code", "Expires in 2 days")
-        ServerScreen(ServerScreenModel.Users(users = emptyList(), invites = listOf(invite)), {}, {})
-    },
-    "server settings" to {
-        val settings = listOf("bool" to "true", "int" to "10").map { (type, value) ->
-            SettingView("libraries.$type", value, type, "basic", "libraries", "A setting", "What it does", value, null, 0)
-        }
-        ServerScreen(ServerScreenModel.Settings(settings), {}, {})
+        OverviewPageScreen(ProblemsModel(listOf(report)), {}, {})
     },
     "playlists" to {
         PlaylistsScreen(PlaylistsScreenModel.Loaded(listOf(Playlist(UserListId("a"), "Weekend", 1)), {}), {}, {})
@@ -405,8 +435,50 @@ private val screens = mapOf<String, @Composable () -> Unit>(
     },
 )
 
+private val menu = MainMenuModel(
+    onServerClicked = {},
+    attentionCount = 2,
+    activity = ActivitySnapshot(
+        revision = 1,
+        tasks = listOf(ActivityTask("previews", ActivityKind.PREVIEWS, ActivityState.RUNNING, done = 1, total = 5, startedAt = epoch)),
+    ),
+    onDownloadsClicked = {},
+)
+
 class AccessibilityTest :
     FunSpec({
+        test("the badges of the menu say what they count") {
+            fun ScreenFixture.badge(name: String) = node(name).config.getOrNull(SemanticsProperties.StateDescription)
+
+            fun menu(
+                isListBeside: Boolean,
+                menu: MainMenuModel,
+            ) = ScreenFixture(
+                navigation = { SideNavigation(Routes.Home, it, newEpisodesCount = 3, menu = menu, isListBeside = isListBeside) },
+                screens = mapOf("screen" to {}),
+            )
+            menu(isListBeside = true, menu).use { screen ->
+                screen.badge("Library") shouldBe "New episodes: 3"
+                screen.badge("Server") shouldBe "Needs attention: 2"
+                screen.badge("Settings").shouldBeNull()
+                screen.names.any { it.startsWith("Activity: ") }.shouldBeTrue()
+                screen.names shouldContain "Downloads"
+            }
+            // There is only room for the tabs in low windows.
+            menu(isListBeside = false, menu).use { screen ->
+                screen.badge("Settings") shouldBe "Needs attention: 2"
+                screen.names shouldNotContain "Server"
+            }
+            menu(isListBeside = true, MainMenuModel()).use { screen ->
+                listOf("Server", "Downloads").forEach { screen.names shouldNotContain it }
+            }
+            ScreenFixture(hasTabs = false) { BottomNavigation(Routes.Home, {}, newEpisodesCount = 3, attentionCount = 2) }.use { screen ->
+                screen.badge("Library") shouldBe "New episodes: 3"
+                screen.badge("Settings") shouldBe "Needs attention: 2"
+                screen.badge("Home").shouldBeNull()
+            }
+        }
+
         screens.forEach { (name, content) ->
             listOf(390 to 844, 1194 to 834).forEach { (width, height) ->
                 test("$name has a heading, and names and large enough touch areas for its controls in $width x $height") {

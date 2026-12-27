@@ -51,6 +51,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import anystream.models.MediaKind
@@ -64,7 +65,6 @@ import anystream.presentation.library.LibraryList
 import anystream.presentation.library.LibraryListModel
 import anystream.presentation.library.LibraryScreenModel
 import anystream.presentation.library.LibraryTileModel
-import anystream.presentation.library.formatCount
 import anystream.presentation.music.MusicLibraryScreenModel
 import anystream.routing.Routes
 import anystream.ui.audiobook.AudiobookLibraryScreen
@@ -216,7 +216,7 @@ private fun AllLibraries(
                 contentPadding = gridPadding(),
             ) {
                 if (libraries.isNullOrEmpty()) {
-                    // The lists stay in reach, downloads play without the server.
+                    // The lists stay in reach, what is saved plays without the server.
                     item(key = "state", span = { GridItemSpan(maxLineSpan) }) {
                         when {
                             model.hasFailed -> RetryMessage("Couldn't load your libraries.", model.onRefresh, isFirst = true)
@@ -354,12 +354,14 @@ private fun Lists(
     Column(Modifier.widthIn(max = 720.dp).padding(top = Space.m), verticalArrangement = Arrangement.spacedBy(Space.xs)) {
         Text("Your lists", style = MaterialTheme.typography.titleLarge, modifier = Modifier.semantics { heading() })
         Column(Modifier.clip(Corners.medium).background(MaterialTheme.colorScheme.surfaceContainer)) {
-            lists.forEach { (list, count) ->
+            lists.forEach { model ->
                 NavigationRow(
-                    label = list.label,
-                    onClick = { onOpen(list.route) },
-                    icon = list.icon,
-                    value = count?.takeIf { it > 0 }?.let(::formatCount),
+                    label = model.list.label,
+                    onClick = { onOpen(model.list.route) },
+                    modifier = Modifier.semantics { model.spokenBadge?.let { stateDescription = it } },
+                    icon = model.list.icon,
+                    description = model.detail,
+                    badge = model.badge,
                 )
             }
         }

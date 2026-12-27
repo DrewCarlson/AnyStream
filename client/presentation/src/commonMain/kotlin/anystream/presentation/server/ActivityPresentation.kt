@@ -124,27 +124,18 @@ internal fun activity(
     client: AnyStreamClient,
     lastLoaded: LastLoaded,
     actions: ServerActions,
-): ServerScreenModel.Activity {
+): ActivityModel {
     val scope = rememberCoroutineScope()
     val content = remember(lastLoaded) {
         lastLoaded.content as? ActivityContent ?: ActivityContent(client).also { lastLoaded.content = it }
     }
     LaunchedEffect(content) { content.keepUpToDate() }
-    val groups = content.groups.value
-    val isProcessing = groups?.groups.orEmpty().any { it.processing > 0 }
-    LaunchedEffect(content, isProcessing) {
-        // Their number stays the same when it doesn't help.
-        while (isProcessing) {
-            delay(UPDATE_INTERVAL)
-            content.groups.load()
-        }
-    }
+    val files = attentionFiles(client, content, actions)
     val permissions by remember { client.user.permissions }.collectAsState(client.user.userPermissions())
     val canConfigure = Permission.check(Permission.ConfigureSystem, permissions.orEmpty())
     // The server refuses it to everybody else.
     LaunchedEffect(content, canConfigure) { if (canConfigure) content.keepHistoryUpToDate() }
     val history by content.history.state.collectAsState()
-    var matched by remember { mutableStateOf<ProblemGroupView?>(null) }
     var failed by remember { mutableStateOf<ActivityHistoryEntry?>(null) }
     val now = Clock.System.now()
     val withFailedFiles = history.items.withFailedFiles()
@@ -158,42 +149,109 @@ internal fun activity(
         null
     }
 
-    fun changeGroup(
-        failure: String,
-        request: suspend () -> String,
-    ) = actions.run(failure) { request().also { content.groups.load() } }
-
     fun pause(request: ActivityPauseRequest) = change("Couldn't change this. Try again.") { client.activity.setPause(request) }
 
-    return ServerScreenModel.Activity(
+    return ActivityModel(
         snapshot = content.snapshot.value,
         isServerOutdated = content.isServerOutdated,
         hasFailed = content.snapshot.hasFailed,
-        attention = groups?.groups?.mapNotNull { group ->
-            val id = group.id ?: return@mapNotNull null
-            group.toAttentionGroup(id).copy(
-                onChooseTitle = { matched = group },
-                onKeepMatch = {
-                    changeGroup("Couldn't keep the match. Try again.") {
-                        client.keepMatches(group)
-                        "Match kept"
-                    }
-                },
-                onTryAgain = {
-                    changeGroup("Couldn't try again. Try again later.") {
-                        "Processing ${count(client.tryAgain(group).toLong(), "file")} again"
-                    }
-                },
-            )
-        },
-        hasMoreAttention = groups?.nextOffset != null && content.shownGroups < MAX_GROUPS,
-        hasAttentionFailed = content.groups.hasFailed,
+        isForbidden = content.snapshot.isForbidden,
+        attention = files.attention,
+        hasMoreAttention = files.hasMore,
+        // Without the permission they are only left out.
+        hasAttentionFailed = files.hasFailed && !files.isForbidden,
         recent = history.items.map { entry ->
             entry.toRecentActivity(now).copy(onShowFailures = if (entry.id in withFailedFiles) ({ failed = entry }) else null)
         },
         hasMoreRecent = history.hasMore,
         hasRecentFailed = history.failed,
         canPause = canConfigure,
+        titleFinder = files.titleFinder,
+        failures = failed?.let { entry -> key(entry.id) { failures(client, entry, actions, onDismiss = { failed = null }) } },
+        feedback = actions.feedback,
+        onCancel = { task -> change("Couldn't cancel this. Try again.") { client.activity.cancelTask(task.id) } },
+        onTryNow = { task -> change("Couldn't try this now. Try again.") { client.activity.retryTask(task.id) } },
+        onPause = { length ->
+            val until = length.until(Clock.System.now(), TimeZoneContext.System.currentTimeZone())
+            pause(ActivityPauseRequest(isPaused = true, until))
+        },
+        onResume = { pause(ActivityPauseRequest(isPaused = false)) },
+        onShowMoreAttention = files.onShowMore,
+        onRetryAttention = files.onRetry,
+        onShowMoreRecent = {
+            if (!history.loading) scope.launch { content.history.run { if (history.items.isEmpty()) refresh() else loadMore() } }
+        },
+        onRetry = { scope.launch { content.snapshot.load() } },
+    )
+}
+
+/** The files that need attention on a page of their own. */
+@Composable
+internal fun files(
+    client: AnyStreamClient,
+    lastLoaded: LastLoaded,
+    actions: ServerActions,
+): FilesModel {
+    val scope = rememberCoroutineScope()
+    val content = remember(lastLoaded) {
+        lastLoaded.content as? ActivityContent ?: ActivityContent(client).also { lastLoaded.content = it }
+    }
+    LaunchedEffect(content) { content.keepUpToDate() }
+    val files = attentionFiles(client, content, actions)
+    // Nothing is loaded before it is known whether there are any.
+    val isUnknown = content.snapshot.value == null
+    return files.copy(
+        hasFailed = files.hasFailed || (isUnknown && content.snapshot.hasFailed),
+        isServerOutdated = content.isServerOutdated,
+        isForbidden = files.isForbidden || (isUnknown && content.snapshot.isForbidden),
+        onRetry = { if (isUnknown) scope.launch { content.snapshot.load() } else files.onRetry() },
+    )
+}
+
+@Composable
+private fun attentionFiles(
+    client: AnyStreamClient,
+    content: ActivityContent,
+    actions: ServerActions,
+): FilesModel {
+    val scope = rememberCoroutineScope()
+    val groups = content.groups.value
+    val isProcessing = groups?.groups.orEmpty().any { it.processing > 0 }
+    LaunchedEffect(content, isProcessing) {
+        // Their number stays the same when it doesn't help.
+        while (isProcessing) {
+            delay(UPDATE_INTERVAL)
+            content.groups.load()
+        }
+    }
+    var matched by remember { mutableStateOf<ProblemGroupView?>(null) }
+
+    fun change(
+        failure: String,
+        request: suspend () -> String,
+    ) = actions.run(failure) { request().also { content.groups.load() } }
+
+    return FilesModel(
+        attention = groups?.groups?.mapNotNull { group ->
+            val id = group.id ?: return@mapNotNull null
+            group.toAttentionGroup(id).copy(
+                onChooseTitle = { matched = group },
+                onKeepMatch = {
+                    change("Couldn't keep the match. Try again.") {
+                        client.keepMatches(group)
+                        "Match kept"
+                    }
+                },
+                onTryAgain = {
+                    change("Couldn't try again. Try again later.") {
+                        "Processing ${count(client.tryAgain(group).toLong(), "file")} again"
+                    }
+                },
+            )
+        },
+        hasMore = groups?.nextOffset != null && content.shownGroups < MAX_GROUPS,
+        hasFailed = content.groups.hasFailed,
+        isForbidden = content.groups.isForbidden,
         titleFinder = matched?.let { group ->
             key(group.id) {
                 titleFinder(
@@ -208,24 +266,12 @@ internal fun activity(
                 )
             }
         },
-        failures = failed?.let { entry -> key(entry.id) { failures(client, entry, actions, onDismiss = { failed = null }) } },
         feedback = actions.feedback,
-        onCancel = { task -> change("Couldn't cancel this. Try again.") { client.activity.cancelTask(task.id) } },
-        onTryNow = { task -> change("Couldn't try this now. Try again.") { client.activity.retryTask(task.id) } },
-        onPause = { length ->
-            val until = length.until(Clock.System.now(), TimeZoneContext.System.currentTimeZone())
-            pause(ActivityPauseRequest(isPaused = true, until))
-        },
-        onResume = { pause(ActivityPauseRequest(isPaused = false)) },
-        onShowMoreAttention = {
+        onShowMore = {
             content.shownGroups = (content.shownGroups + GROUPS_AT_ONCE).coerceAtMost(MAX_GROUPS)
             scope.launch { content.groups.load() }
         },
-        onRetryAttention = { scope.launch { content.groups.load() } },
-        onShowMoreRecent = {
-            if (!history.loading) scope.launch { content.history.run { if (history.items.isEmpty()) refresh() else loadMore() } }
-        },
-        onRetry = { scope.launch { content.snapshot.load() } },
+        onRetry = { scope.launch { content.groups.load() } },
     )
 }
 

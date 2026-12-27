@@ -195,15 +195,16 @@ folders:
 - **Lyrics** come from a file next to the track with the same name, `01 - Track Title.lrc` or `01 - Track Title.txt`, or from the
   track's tags. Synced lyrics are preferred. They're read when you open them, so new files don't require a scan. Timestamps
   in the `SYLT` frame of MP3 files aren't supported.
-- **Loudness** comes from the ReplayGain or R128 tags of a file. If there are none, the server analyzes the whole file once in the
-  background, one file at a time, and waits while it transcodes a stream. To stop it after the current file, turn off
-  **Analyze music loudness** in **Settings > Maintenance > All server settings**. Loudness that's already known is still used.
+- **Loudness** comes from the ReplayGain or R128 tags of a file. If there are none, the server analyzes the whole file
+  once in the background, one file at a time, and waits while it transcodes a stream. To stop it after the current file,
+  turn off **Analyze music loudness** in **Settings > Libraries**. Loudness that's already known is still used.
 
 #### Look Up Music Online
 
-Turn on **Look up details online** when you add or edit a music library to fill in missing covers, genres, and years
-of albums, and the photos and biographies of artists. They come from AnyStream's metadata service, which gets them from [MusicBrainz](https://musicbrainz.org), the
-[Cover Art Archive](https://coverartarchive.org), and [Wikidata](https://www.wikidata.org). Tags and images from your files
+Turn on **Look up music online** in **Settings > Metadata and subtitles** to fill in missing covers, genres, and years
+of albums, and the photos and biographies of artists. It's off by default and applies to all music libraries. The
+details come from AnyStream's metadata service, which gets them from [MusicBrainz](https://musicbrainz.org), the [Cover
+Art Archive](https://coverartarchive.org), and [Wikidata](https://www.wikidata.org). Tags and images from your files
 always take priority.
 
 - **Finding an album** works best if its files have a MusicBrainz release ID, which many tagging programs add. Otherwise, the
@@ -261,16 +262,16 @@ If a comic series restarted at number 1, include the year. Otherwise, both runs 
   differs, like `Title.epub` and `Title.pdf`.
 - **CBR** files are only read if they're actually ZIP archives with the wrong extension, which is common. All others are
   listed with the files that need attention. Convert them to CBZ.
-- **Other files**, like ZIP archives, are skipped. The folder in **Settings > Libraries** shows how many there are and of
-  which types, for every type of library.
+- **Other files**, like ZIP archives, are skipped. The page of the folder in **Settings > Overview > Files** in the web
+  client shows how many there are and of which types, for every type of library.
 - **Copy-protected books** from stores and PDF files with a password can't be read.
 - **Changed files** are read again by the next scan. Reading progress is kept if only the title or author changes.
 
 ### Look Up Books Online
 
-When you add the first folder to a book, audiobook, or music library, **Look up details online** is turned on unless you turn
-it off there. To change it later, edit the library. Books and audiobooks share this option. It fills in their missing details
-from [Open Library](https://openlibrary.org): the description, genres, year, and cover. Book pages then also show a
+Turn on **Look up books online** in **Settings > Metadata and subtitles** to fill in missing details of books and
+audiobooks. It's off by default and applies to all of these libraries. The details come from [Open
+Library](https://openlibrary.org) and include the description, genres, year, and cover. Book pages then also show a
 photo and biography of the authors. Details from your files always take priority, and comics aren't looked up.
 
 - **Finding a book** requires its ISBN, or an exact match of its title and author. EPUB files and some audiobooks contain an ISBN.
@@ -284,10 +285,9 @@ photo and biography of the authors. Details from your files always take priority
 Open Library receives a book's ISBN, title, and author. It doesn't receive anything about you or your server except its
 IP address.
 
-The option also uses AnyStream's metadata service, which combines Open Library with
-[Wikidata](https://www.wikidata.org) and [LibriVox](https://librivox.org) and receives the same details of your books. The server
-asks Open Library directly for books that the service doesn't know. To only ask Open Library, turn off **Use AnyStream's
-metadata service for books** in **Settings > Maintenance > All server settings**.
+If you also turn on **Use AnyStream's metadata service for books**, the server asks this service first. It combines Open Library
+with [Wikidata](https://www.wikidata.org) and [LibriVox](https://librivox.org) and receives the same details of your books. The
+server asks Open Library directly for books that the service doesn't know.
 
 ### Subtitle Files
 
@@ -299,13 +299,14 @@ Place subtitle files next to their video and give them the same name. Add a lang
 
 ## Adding Folders and Scanning
 
-Choose **Add a folder** for a library in **Settings > Libraries** in the web client. The library shows the progress of its first
-scan in place: first how many files were found, then how many were added. You can open it as soon as the first titles are
-ready. At the end you see how many files were added and how many need attention. Preview thumbnails and other extras follow in
-the background, and you can play everything in the meantime.
+Open a library in **Settings > Libraries** and choose **Add folder**. AnyStream then scans the folder. The list of
+libraries shows the progress, and **Settings > Overview > Activity** has the details. You can open the library as soon
+as the first titles are ready. Preview thumbnails and other extras follow in the background, and you can play everything
+in the meantime.
 
-**Scan** looks for changes in all folders of a library, and **Scan folder** in a single one. You can cancel a scan at
-any time and scan again later to add the remaining files. Refreshing the metadata of a title doesn't change the status of its
+**Scan now** in a library looks for changes in all of its folders. To scan a single folder, open it in **Settings > Overview >
+Files** in the web client and choose **Scan folder**. You can cancel a scan in **Activity** at any time and scan again later
+to add the remaining files. Refreshing the metadata of a title doesn't change the status of its
 library.
 
 Users with the permission to manage libraries can add folders, scan, and fix files that need attention. Only administrators
@@ -314,7 +315,7 @@ of the server can open the details of a scan or cancel the scan of a single fold
 ## Deleted, Moved, and Replaced Files
 
 AnyStream watches your library folders. It also scans them once a day to find changes it couldn't detect, for example on network
-drives. To scan more or less often, change **Scan interval** in **Settings > Maintenance > All server settings**.
+drives. To scan more or less often, change **Scan interval** in **Settings > Libraries**.
 
 - **Deleted files** are hidden immediately. If they come back, they reappear with their title and playback positions. Otherwise,
   their entries and positions are removed after 30 days, which you can change with **Keep missing files**. What you've
@@ -338,19 +339,20 @@ If a library folder is missing or empty, nothing is hidden, because its disk is 
 inside a library folder is disconnected, its files are hidden until it's connected again, and they aren't removed after 30 days.
 Windows servers can't detect this, so turn off the automatic removal there if you use disks like this.
 
-**Settings > Libraries** shows how many files are missing from each library. Select the number to list the files or remove them
-right away. Connect all disks first, because files on disks inside a library folder are removed too.
+**Settings > Overview > Files** in the web client shows how many files are missing from each library. Select the number
+to list the files or remove them right away. Connect all disks first, because files on disks inside a library folder are
+removed too.
 
 ## Storage
 
-**Settings > Libraries > Storage** in the web client and **Profile > Server > Storage** in the apps show what's using space. Both
-require the permission to manage libraries. You can see:
+**Settings > Overview > Storage** shows what's using space. It requires the permission to manage libraries. You can see:
 
 - The size of each library, and the free space on each disk. Sizes are from the last scan.
 - The largest movies and shows, titles with multiple versions, and titles that haven't been watched for 3 months to 2
   years. Titles added during that time aren't listed. Files with exactly the same size are marked as duplicates.
-- Files created by the server: optimized versions, transcoded downloads, and preview thumbnails. You can delete them here without
-  affecting your own files. To delete preview thumbnails, turn them off first, because the server would create them again.
+- Files created by the server: optimized versions, files transcoded for devices, and preview thumbnails. You can delete
+  them here without affecting your own files. To delete preview thumbnails, turn them off first, because the server
+  would create them again.
 
 Select titles or individual versions to remove them from the library. Their files stay on the disk, and the next scan
 adds them again, unless an administrator also chooses to delete the files. This can't be undone:
@@ -408,7 +410,7 @@ If a book, audiobook, album, or artist has the details of something else or none
 for the right one and choose it. Its details are loaded right away and are used from then on, also if looking up details online is
 turned off. **Find automatically** takes your choice back. What you edited yourself stays as it is.
 
-For movies and episodes, see the files under **Settings > Library** in the web client.
+For movies and episodes, open **Settings > Overview > Files** in the web client and choose **All files**.
 
 ### Episode Order
 
@@ -482,8 +484,8 @@ other tracks from your music libraries follow. Every mix is different.
 
 Only you can see what you listen to. Administrators can't see it, and music doesn't appear in your
 [history](6-streaming.md#history). It's stored in the database, though, and therefore in its
-[backups](7-maintenance.md#backups). To delete all of it, use **Clear listening history** in **Profile > Playback**, or
-**Listening history** in **Settings > Playback** in the web client.
+[backups](7-maintenance.md#backups). To delete all of it, open your [history](6-streaming.md#history) and choose
+**Clear listening history** in its menu.
 
 Music doesn't appear in "Continue watching" and has no watched state.
 
@@ -501,9 +503,9 @@ The player can skip back or forward by 30 seconds or a chapter, and plays at 0.5
 remembers the speed for each book. The sleep timer pauses after a set time or at the end of the chapter. Like music,
 audiobooks keep playing in the background. The lock screen and headphones skip 30 seconds instead of a whole file.
 
-You can [download](3-clients-and-mobile.md#downloads) audiobooks in the apps. You can't add them to playlists, and they
-don't appear in your history. How long you listen is recorded for your own [statistics](6-streaming.md#history), except
-offline. Administrators can't see it. Clearing your history deletes it.
+You can [save](3-clients-and-mobile.md#saving-for-offline) audiobooks on your phone or tablet. You can't add them to
+playlists, and they don't appear in your history. How long you listen is recorded for your own
+[statistics](6-streaming.md#history), except offline. Administrators can't see it. Clearing your history deletes it.
 
 #### Podcasts
 
@@ -565,8 +567,8 @@ AnyStream reads new and changed NFO files when it scans the folder. If you delet
 the provider again. Files larger than 1 MB are ignored, as is anything outside the elements that describe a title, such
 as a DTD.
 
-AnyStream can also write NFO files, so other apps can read its metadata. Turn on "Write NFO files" when you edit a
-library in the web client's settings. It's off by default. The files are written next to your media and updated when the
+AnyStream can also write NFO files, so other apps can read its metadata. Open the library in **Settings > Libraries**
+and turn on **Write NFO files**. It's off by default. The files are written next to your media and updated when the
 details change. AnyStream needs write access to the folders, which are often mounted read-only in Docker.
 
 - AnyStream never overwrites a file that another program wrote or that you changed. It reads the file instead, so to
@@ -611,8 +613,8 @@ The first two leave out titles you've started or watched. New titles can take up
 
 The home screen starts with what you watched last, books you're reading, everything added recently, your watchlist, and
 the titles you haven't seen. Recently added movies, shows, music, audiobooks, and books each have their own row. In
-**Settings > Home screen** in the web client or **Profile > Home screen** in the apps, you can show the other rows, and
-hide or reorder them. The server saves this for each user, so your home screen looks the same on all your devices.
+**Settings > Home screen**, you can show the other rows, and hide or reorder them. The server saves this for each user,
+so your home screen looks the same on all your devices.
 
 ### Your Own Rows
 
@@ -644,9 +646,10 @@ watched, or open its page with **Open season**.
 ## Watchlist
 
 Select "Add to watchlist" (the bookmark) on a movie's or show's page to save it for later. The home screen lists your
-watchlist with the newest additions first, and you can remove a title in its card's menu. **Library > Watchlist** in the
-apps lists it too, even if you hide the row on the home screen. Each user has their own watchlist, which works in the
-web client and the apps. Titles stay on it after you watch them, and when their files are missing or deleted.
+watchlist with the newest additions first, and you can remove a title in its card's menu. **Watchlist** in the web
+client's menu, or **Library > Watchlist** in the apps, lists it too, even if you hide the row on the home screen. Each
+user has their own watchlist, which works in the web client and the apps. Titles stay on it after you watch them, and
+when their files are missing or deleted.
 
 ## Playlists
 
@@ -700,11 +703,11 @@ Only you can see your ratings. Sort a library by "My rating" to find your favori
 
 "Follow new episodes" in a show's **More** menu lets you know about its new episodes. You automatically follow a show
 when you watch one of its episodes, mark one as watched, or import it as watched from another server. You can turn this
-off in the list of new episodes, and stop following any show on its page. You also follow the shows you watched before
-updating to this version.
+off with **Follow shows you watch** in **Settings > Playback**, and stop following any show on its page. You also follow
+the shows you watched before updating to this version.
 
-The list contains unwatched episodes from the last 30 days that you can play. Open it with the bell at the top of the
-web client or in **Profile > New episodes** in the apps. A number shows how many episodes have arrived since you last
+The list contains unwatched episodes from the last 30 days that you can play. Open it with **New episodes** in the web
+client's menu or **Library > New episodes** in the apps. A number shows how many episodes have arrived since you last
 checked. The Android app also checks the server about every four hours and shows a notification for each show if you
 allow it. No other service is involved. On TVs and iPhones, new episodes only appear in the app.
 
@@ -722,12 +725,13 @@ link" disable the old link.
 
 ## Files That Need Attention
 
-The server can't always tell what a file is, or whether it found the right title. Users with the permission to manage libraries
-can find these files under **Settings > Libraries > Needs attention** in the web client. **Review** next to a library shows only
-its files. They're listed by show, or by the folder directly below your library folder, with the most files first. You'll see
-the show they were matched with, how many files have which problem, and the seasons they're in. Select a problem at the top to see only the folders with it.
+The server can't always tell what a file is, or whether it found the right title. Users with the permission to manage
+libraries can find these files in **Settings > Overview > Files** under **Needs attention**. They're listed by show, or
+by the folder directly below your library folder, with the most files first. You'll see the show they were matched with,
+how many files have which problem, and the seasons they're in. Select a problem at the top to see only the folders with
+it.
 
-Open a folder to see its seasons and files. You can fix all files of the folder or a single season at once:
+In the web client, open a folder to see its seasons and files. You can fix all files of the folder or a single season at once:
 
 - **Choose show** or **Choose movie:** Search for the correct title. The episodes still come from the file names. If the show
   counts its seasons differently than your files, open the season and enter the season of the show. For example, season 3
@@ -738,7 +742,7 @@ Open a folder to see its seasons and files. You can fix all files of the folder 
 
 **Retry all** at the top looks up all files with a problem again, for example after an update of the server.
 
-The server tells you how many files change before you confirm, and shows the progress in the overview of your libraries.
+The server tells you how many files change before you confirm, and shows the progress in **Settings > Overview > Activity**.
 To choose an episode for a single file, open the file. **Show single files** lists all of them without folders, including
 files that aren't ready because their processing was canceled.
 
@@ -752,17 +756,17 @@ If something is wrong with a title, you can let the people who manage the librar
 **More** menu of every title's page, in the player, and below the error if a video doesn't play. Choose the type of
 problem and describe it. Each user can send 20 reports a day.
 
-Users with the permission to manage libraries see all reports under "Problem reports" in the web client's menu, along
-with the number of open reports. You can filter them by status and type. The server adds the user's name, the file path,
+Users with the permission to manage libraries see all reports in **Settings > Overview > Problem reports**, along with the
+number of open reports. You can filter them by status and type. The server adds the user's name, the file path,
 the position, the device, and, if the title was still playing, how it was played. Answer a report, and close it once the
 problem is solved.
 
-To see your own reports with their status and answers, open the menu with your name in the web client, or **Profile >
-Problem reports** in the apps. Reports are kept when their title or file is removed.
+To see your own reports with their status and answers, open **Settings > Help and about**. Reports are kept when their
+title or file is removed.
 
 ## Limiting Users
 
-Administrators can choose what a user has access to in **Settings > Users** in the web client, or when they create an
+Administrators can choose what a user has access to in **Settings > Users**, or when they create an
 invite: all or some of the libraries, and titles up to a certain age rating. The age is based on the title's rating in
 its country. Titles without a recognized rating are hidden from users with an age limit, unless you turn on **Show
 unrated titles**. Music, audiobooks, and books never have a rating, so this applies to all of them.

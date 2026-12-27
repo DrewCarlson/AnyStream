@@ -51,8 +51,11 @@ import io.ktor.server.auth.authenticate
 import io.ktor.server.request.*
 import io.ktor.server.response.*
 import io.ktor.server.routing.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import org.drewcarlson.ktor.permissions.withAnyPermission
 import org.drewcarlson.ktor.permissions.withPermission
+import java.io.File
 
 @SingleIn(ServerScope::class)
 @ContributesIntoSet(
@@ -218,6 +221,8 @@ class LibraryRoutes(
             return call.respond(AddLibraryFolderResponse.RequestError(e.stackTraceToString()))
         }
 
+        if (!isFolder(request.path)) return call.respond(UnprocessableEntity, "This folder doesn't exist on the server.")
+
         call.respond(coordinator.addLibraryRoot(libraryId, request.path, currentUserId()))
     }
 
@@ -229,6 +234,8 @@ class LibraryRoutes(
         call.respond(coordinator.rescanLibrary(libraryId, currentUserId()))
     }
 }
+
+private suspend fun isFolder(path: String): Boolean = withContext(Dispatchers.IO) { path.isNotBlank() && File(path).isDirectory }
 
 /** What a library lists, null for kinds without sorting and filters. */
 private val MediaKind.titleType: MediaType?

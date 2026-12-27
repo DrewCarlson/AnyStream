@@ -274,7 +274,7 @@ class Downloads(
         mediaLinkId: MediaLinkId,
         title: DownloadTitle,
     ) = runTask {
-        val content = awaitContent() ?: throw DownloadException("Sign in to download.")
+        val content = awaitContent() ?: throw DownloadException("Sign in to save titles to this device.")
         startDownload(content.userId, mediaLinkId, title, content.settings.quality)
     }
 
@@ -295,7 +295,7 @@ class Downloads(
         name: String,
         count: Int,
     ) = runTask {
-        val userId = awaitContent()?.userId ?: throw DownloadException("Sign in to download.")
+        val userId = awaitContent()?.userId ?: throw DownloadException("Sign in to save titles to this device.")
         val show = KeptShow(showId, name, count).takeIf { count > 0 }
         change(userId) { content ->
             val freed = if (show == null) content.records.values.filter { it.keptFor == showId } else emptyList()
@@ -317,7 +317,7 @@ class Downloads(
         try {
             keepEpisodes(userId, show)
         } catch (_: AnyStreamClientException) {
-            throw DownloadException("Episodes will download when the server is available again.")
+            throw DownloadException("Episodes will be saved when the server is available again.")
         }
     }
 
@@ -378,7 +378,7 @@ class Downloads(
 
     /** @throws DownloadException with a message for the user, the files that work are downloaded nevertheless. */
     suspend fun startAudio(download: AudioDownload) {
-        val userId = awaitContent()?.userId ?: throw DownloadException("Sign in to download.")
+        val userId = awaitContent()?.userId ?: throw DownloadException("Sign in to save titles to this device.")
         val book = download.book?.book
         startingAudio.update { it + download.key }
         change(userId) { content ->
@@ -495,7 +495,7 @@ class Downloads(
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                val error = PlaybackSessionException("Couldn't open the download.", e)
+                val error = PlaybackSessionException("Couldn't open the saved file.", e)
                 failure.value = error
                 initialState.completeExceptionally(error)
                 source.completeExceptionally(error)
@@ -634,8 +634,8 @@ class Downloads(
                     null -> "Check your connection and try again."
                     HttpStatusCode.UnprocessableEntity -> "This device can't play the file, and the server can't transcode it for you."
                     HttpStatusCode.NotFound -> "This file isn't on the server anymore."
-                    HttpStatusCode.TooManyRequests -> "Too many of your downloads are being transcoded. Try again later."
-                    else -> "The server couldn't start the download. Try again later."
+                    HttpStatusCode.TooManyRequests -> "The server is already transcoding too many files for your devices. Try again later."
+                    else -> "The server couldn't send the file. Try again later."
                 },
                 stopsOthers = e.response == null,
             )

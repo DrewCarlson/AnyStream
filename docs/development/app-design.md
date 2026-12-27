@@ -39,7 +39,7 @@ ChoiceChip(label, isSelected, onClick, modifier, icon, trailingIcon, description
 RemovableChip(label, onRemove)
 
 EmptyState(message, icon, modifier, actionLabel = "", onAction: (() -> Unit)? = null)
-ErrorState(message, onRetry: (() -> Unit)?, modifier, onDownloadsClick: (() -> Unit)? = null)
+ErrorState(message, onRetry: (() -> Unit)?, modifier, onDownloadsClick: (() -> Unit)? = null) // the button "Open Saved"
 StatusScreen(modifier, message, actionLabel, onRetry, onDownloadsClick) // a spinner without a message
 
 Skeleton(modifier) { ... } // contains the following
@@ -72,7 +72,7 @@ UpdatingBar(isUpdating, label)
 **Settings** in `anystream.ui.settings`
 
 ```kotlin
-SettingsScreen(title, onBackClick, modifier) { ... } // a page with groups
+SettingsScreen(title, onBackClick, modifier, actions) { ... } // a page with groups
 SettingsGroup(title: String?, modifier, description: String? = null) { ... } // contains the following
 ToggleRow(label, description: String?, isChecked, isEnabled, onCheckedChange, modifier, isFirst = false)
 ChoiceRow(label, description: String?, options: List<Pair<T, String>>, selected: T, isEnabled, onSelect, modifier, isFirst = false)
@@ -87,6 +87,28 @@ RetryMessage(text, onRetry, modifier, isFirst = false)
 
 A description is only for what the label doesn't tell. What several rows have in common is the title or description of the group.
 
+The settings themselves come from the server, see [Server Settings](server-settings.md), so a new one needs nothing
+here. In `anystream.ui.settings.pages`, `SettingsPageScreen` shows a page and `SettingRowItem(row)` one setting.
+`OpenRow(title, onClick)` opens something, and `WebRow(title, address)` is for what only the web client has. On a TV it
+shows a QR code. What the apps draw themselves is in `SettingsSlots.kt`.
+
+**Forms** in `anystream.ui.forms`
+
+```kotlin
+FormFrame(title, mainText, onMain, onClose, hasChanges, isBusy, modifier) { ... } // the frame of every form
+FormSheet(form, modifier) // the fields that are saved together
+StepsScreen(model, modifier) // a new user, webhook and so on, one step after the other
+ThingListItems(model, onOpen, modifier) // users, libraries, webhooks and so on
+ThingScreen(model, onBackClick, modifier) // the open one
+QuestionDialog(title, text, confirm, onDismiss, onConfirm, modifier, stay = "Cancel", isDangerous = true)
+FormButton(text, onClick, modifier, kind = ButtonKind.NORMAL, isBusy = false, isEnabled = true, icon)
+```
+
+- `TextInput`, `NumberInput`, `OptionList`, `CheckList`, `FolderInput`, `HoursInput`, `PinPad` and `SecretEntry` are the
+  fields. They work with a remote control, too.
+- `PhoneCode` shows a QR code on TVs, which opens the same page of the settings on a phone. Use it where text has to be entered.
+- `FormFrame` asks before it throws away what was typed, when `hasChanges` is set.
+
 **Home**
 
 `HomeScreenModel.Loaded.featured` is the card at the top for web and apps: the newest of what is continued (but no audiobook), otherwise
@@ -96,4 +118,4 @@ line below the title, `shortFacts` the one below a small card, and `play` is the
 - `HomeHero` shows it above the rows and scrolls with them. The height leaves the start of the first row in sight.
 - On TVs `TelevisionHero` tells about the card with the focus instead and has no buttons, as the card itself plays or opens the title.
   It stays in place while the rows below move, which are as high as one row.
-- The rows are chosen in `HomeSettingsScreen`, whose presenter works for the web client too.
+- The rows are chosen in `HomeRowItems`, a part of the settings, whose presenter works for the web client too.

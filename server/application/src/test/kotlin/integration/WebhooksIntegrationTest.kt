@@ -97,6 +97,18 @@ class WebhooksIntegrationTest :
                 changed.events shouldBe setOf(WebhookEvent.PLAYBACK_STARTED)
                 changed.isEnabled shouldBe false
 
+                client
+                    .put("$WEBHOOKS/$id") {
+                        withSession(admin)
+                        contentType(ContentType.Application.Json)
+                        setBody(WebhookBody("Lamps", ADDRESS, events = null))
+                    }.status shouldBe HttpStatusCode.OK
+                getWebhooks(admin).single().run {
+                    name shouldBe "Lamps"
+                    events shouldBe setOf(WebhookEvent.PLAYBACK_STARTED)
+                    isEnabled shouldBe true
+                }
+
                 client.delete("$WEBHOOKS/$id") { withSession(admin) }.status shouldBe HttpStatusCode.OK
                 client.delete("$WEBHOOKS/$id") { withSession(admin) }.status shouldBe HttpStatusCode.NotFound
                 client.post("$WEBHOOKS/$id/test") { withSession(admin) }.status shouldBe HttpStatusCode.NotFound
@@ -111,7 +123,8 @@ class WebhooksIntegrationTest :
                 val addresses = listOf("", "home.test", "//home.test", "ftp://home.test/", "file:///etc/passwd", "http://", "http:///path")
                 val invalid = addresses.map { WebhookBody("Home", it, events) } +
                     WebhookBody("", ADDRESS, events) +
-                    WebhookBody("Home", ADDRESS, emptySet())
+                    WebhookBody("Home", ADDRESS, emptySet()) +
+                    WebhookBody("Home", ADDRESS, events = null)
                 invalid.forEach { webhook ->
                     withClue(webhook) { postWebhook(admin, webhook).status shouldBe HttpStatusCode.UnprocessableEntity }
                 }

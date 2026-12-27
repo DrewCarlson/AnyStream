@@ -24,6 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import anystream.ui.forms.QuestionDialog
 import anystream.ui.util.arrowKeys
 import anystream.ui.util.takesFocus
 
@@ -39,20 +40,14 @@ internal fun DeleteDialog(
     onDismiss: () -> Unit,
     verb: String = "Delete",
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        modifier = Modifier.arrowKeys(),
-        title = { Text("$verb $name?") },
-        text = { Text(text) },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    onDismiss()
-                    onDelete()
-                },
-                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-            ) { Text(verb) }
+    QuestionDialog(
+        title = "$verb $name?",
+        text = text,
+        confirm = verb,
+        onDismiss = onDismiss,
+        onConfirm = {
+            onDismiss()
+            onDelete()
         },
-        dismissButton = { TextButton(onClick = onDismiss, modifier = Modifier.takesFocus()) { Text("Cancel") } },
     )
 }

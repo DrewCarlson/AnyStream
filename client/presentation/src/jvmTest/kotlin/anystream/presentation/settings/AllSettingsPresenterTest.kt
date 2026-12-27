@@ -1,0 +1,187 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.presentation.settings
+
+import androidx.compose.runtime.Composable
+import anystream.client.LeaveAction
+import anystream.client.SkipMode
+import anystream.client.json
+import anystream.models.Permission
+import anystream.models.TrackPreferences
+import anystream.models.api.NumberStyle
+import anystream.presentation.FakeServer
+import anystream.presentation.awaitModel
+import anystream.presentation.present
+import anystream.presentation.settings.pages.SettingGroupContent
+import anystream.presentation.settings.pages.SettingInput
+import anystream.presentation.settings.pages.SettingRow
+import anystream.presentation.settings.pages.SettingsModel
+import anystream.presentation.settings.pages.SettingsPlatform
+import anystream.presentation.settings.pages.SettingsPresenter
+import anystream.presentation.settings.pages.allPages
+import anystream.presentation.settings.pages.allValues
+import anystream.presentation.settings.things.FakeThings
+import anystream.presentation.settings.things.ThingKind
+import anystream.presentation.settings.things.ThingsModel
+import anystream.presentation.settings.things.ThingsPresenter
+import anystream.presentation.settings.things.ThingsProps
+import anystream.routing.OverviewPage
+import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.nulls.shouldBeNull
+import io.kotest.matchers.nulls.shouldNotBeNull
+import io.kotest.matchers.shouldBe
+import io.ktor.http.HttpStatusCode
+import io.ktor.http.content.TextContent
+import kotlinx.coroutines.flow.StateFlow
+import anystream.models.api.SettingValues as Values
+
+private const val TRACKS = "/api/track-preferences"
+
+class AllSettingsPresenterTest :
+    FunSpec({
+        fun server() =
+            FakeServer().apply {
+                bodies["/api/settings/pages"] = { json.encodeToString(allPages) }
+                bodies["/api/settings/values"] = { json.encodeToString(Values(allValues)) }
+            }
+
+        fun FakeServer.run(
+            platform: SettingsPlatform = SettingsPlatform(),
+            things: Map<ThingKind, ThingsPresenter> = emptyMap(),
+            permissions: Set<Permission> = emptySet(),
+            block: suspend StateFlow<Any>.() -> Unit,
+        ) {
+            val client = client()
+            session.writePermissions(permissions)
+            val presenter = AllSettingsPresenter(client, SettingsPresenter(client), things, platform = platform)
+            present({ presenter.model(AllSettingsProps(NumberStyle.English)) }) { it.block() }
+        }
+
+        fun SettingsModel.rows(): Map<String, SettingRow> =
+            sections
+                .flatMap { it.pages }
+                .flatMap { it.groups }
+                .flatMap { (it.content as? SettingGroupContent.Rows)?.rows.orEmpty() }
+                .associateBy { it.id }
+
+        suspend fun StateFlow<Any>.await(isExpected: (Map<String, SettingRow>) -> Boolean) =
+            awaitModel<SettingsModel> { isExpected(it.rows()) }.rows()
+
+        test("each client has the settings that it can use") {
+            server().run { await { "device.quality" in it }.keys.filter { it.startsWith("device.") }.size shouldBe 9 }
+            val television = SettingsPlatform(isTelevision = true, leaveActions = listOf(LeaveAction.PAUSE, LeaveAction.SOUND))
+            server().run(television) {
+                val rows = await { "device.quality" in it }
+                rows["device.leave"]?.text shouldBe "Pause"
+                rows["device.google-cast"].shouldBeNull()
+                rows["device.mobile-quality"].shouldBeNull()
+                rows["device.saved-quality"].shouldBeNull()
+            }
+            server().run(SettingsPlatform(isBrowser = true, asksForGoogleCast = true, hasMobileData = true, hasSystemCaptions = true)) {
+                val rows = await { "device.quality" in it }
+                rows["device.google-cast"].shouldNotBeNull()
+                rows["device.mobile-quality"].shouldNotBeNull()
+                rows["device.system-captions"].shouldNotBeNull()
+            }
+        }
+
+        test("a setting of the device is saved at once") {
+            server().run {
+                await { "device.skip" in it }.getValue("device.skip").onSave(SettingInput.Values(SkipMode.AUTOMATIC.name))
+                await { it["device.skip"]?.text == SkipMode.AUTOMATIC.label }
+            }
+        }
+
+        test("settings of the user are saved on the server and hidden where it has none") {
+            val server = server()
+            server.bodies[TRACKS] = {
+                val request = server.requests.last { it.url.encodedPath == TRACKS }
+                (request.body as? TextContent)?.text ?: json.encodeToString(TrackPreferences(audioLanguages = listOf("deu")))
+            }
+            server.missing += "/api/cinema"
+            server.bodies["/api/music/preferences"] = { "" }
+            server.statuses["/api/music/preferences"] = HttpStatusCode.ServiceUnavailable
+            server.run {
+                val rows = await { it["account.audio-language"]?.text == "German" && "account.cinema" !in it }
+                // Tried again until there is an answer.
+                rows["account.loudness"].shouldNotBeNull().control.shouldBeNull()
+                rows.getValue("account.sdh").onSave(SettingInput.Values("true"))
+                await { it["account.sdh"]?.text == "On" }["account.audio-language"]?.text shouldBe "German"
+            }
+        }
+
+        test("saving one language keeps what another device has changed") {
+            val server = server()
+            var saved = TrackPreferences(audioLanguages = listOf("deu"))
+            server.bodies[TRACKS] = {
+                (server.requests.last { it.url.encodedPath == TRACKS }.body as? TextContent)?.let { saved = json.decodeFromString(it.text) }
+                json.encodeToString(saved)
+            }
+            server.run {
+                val row = await { it["account.audio-language"]?.text == "German" }.getValue("account.audio-language")
+                saved = saved.copy(subtitleLanguages = listOf("fra"))
+                row.onSave(SettingInput.Values("eng"))
+                await { it["account.audio-language"]?.text == "English" }["account.subtitle-language"]?.text shouldBe "French"
+            }
+            saved shouldBe TrackPreferences(audioLanguages = listOf("eng"), subtitleLanguages = listOf("fra"))
+        }
+
+        test("pages below the overview are found by those who can open them") {
+            fun search(permissions: Set<Permission>): List<OverviewPage?> {
+                var found = emptyList<OverviewPage?>()
+                FakeServer().run(permissions = permissions) {
+                    awaitModel<SettingsModel> { !it.isLoadingPages }.search.onQuery("storage")
+                    val results = awaitModel<SettingsModel> { it.search.results != null }.search.results
+                    found = results.shouldNotBeNull().mapNotNull { it.entry }.map { it.overviewPage }
+                }
+                return found
+            }
+            search(setOf(Permission.Global)) shouldBe listOf(OverviewPage.STORAGE)
+            search(setOf(Permission.ConfigureSystem)) shouldBe emptyList()
+        }
+
+        test("things are searched, but only loaded for a search") {
+            var models = 0
+            val libraries = object : ThingsPresenter {
+                @Composable
+                override fun model(props: ThingsProps): ThingsModel {
+                    models += 1
+                    return FakeThings.list
+                }
+            }
+            server().run(things = mapOf(ThingKind.LIBRARY to libraries)) {
+                val model = awaitModel<SettingsModel> { it.isLoadingPages.not() }
+                models shouldBe 0
+                model.search.onQuery("lights")
+                val result = awaitModel<SettingsModel> { it.search.results?.isNotEmpty() == true }
+                    .search
+                    .results
+                    .shouldNotBeNull()
+                    .single()
+                result.title shouldBe "Lights"
+                result.entry?.thing shouldBe ThingKind.LIBRARY
+                result.entry?.id shouldBe "lights"
+                model.search.onQuery("nothing like this")
+                awaitModel<SettingsModel> { it.search.results?.isEmpty() == true }
+                    .search.results
+                    .shouldNotBeNull()
+                    .shouldBeEmpty()
+            }
+        }
+    })

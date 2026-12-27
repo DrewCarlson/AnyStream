@@ -19,12 +19,13 @@ package anystream.library.watcher
 
 import anystream.commands.LibraryCommand
 import anystream.db.LibraryDao
-import anystream.db.tables.references.SETTING
+import anystream.db.SettingsDao
 import anystream.di.ServerScope
 import anystream.disc.discType
 import anystream.library.LibraryCoordinator
 import anystream.models.Directory
 import anystream.models.DirectoryId
+import anystream.settings.ServerSettings
 import anystream.util.ignoreFailure
 import anystream.util.isHiddenFromLibrary
 import dev.zacsweers.metro.Inject
@@ -33,12 +34,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.DelicateCoroutinesApi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.future.await
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import org.jooq.DSLContext
@@ -83,8 +84,7 @@ import kotlin.time.TimeSource
  *    inside it are observed).
  *
  * Master switch. If the `libraries.watch_filesystem` setting is `false`,
- * [start] is a no-op. The watcher does *not* re-read this on the fly;
- * restart the watcher to pick up a change.
+ * [start] is a no-op. [applySettings] has to be called after a change.
  *
  * Auto-registration. Whenever a directory create event is seen, the new
  * directory tree is walked and each subdirectory is registered with the
@@ -118,6 +118,11 @@ class FileSystemWatcher(
         val fileKey: Any?,
     )
 
+    private val settings = SettingsDao(db)
+
+    /** Held while the watcher is started or stopped. */
+    private val lock = Mutex()
+
     /** Null while the watcher isn't running. */
     @Volatile
     private var debounceMs: Long? = null
@@ -127,19 +132,24 @@ class FileSystemWatcher(
      * library root directory. Repeated calls without [stop] in between are
      * additive: already-watched roots are not re-spawned.
      */
-    suspend fun start() {
-        if (!readWatchEnabled()) {
-            logger.info("FileSystemWatcher disabled via libraries.watch_filesystem=false")
-            return
+    suspend fun start() = applySettings()
+
+    /** Start or stop to watch the folders after a setting was changed. Folders that are watched stay so. */
+    suspend fun applySettings() =
+        lock.withLock {
+            if (settings.get(ServerSettings.WatchFiles)) {
+                // Set before the roots are read, so that one added meanwhile is watched by its scan.
+                debounceMs = settings.get(ServerSettings.WatcherDelay).inWholeMilliseconds
+                libraryDao.fetchLibraryRootDirectories().forEach(::watch)
+            } else {
+                logger.info("Folders aren't watched because it is turned off in the settings")
+                stopWatching()
+            }
         }
-        // Set before the roots are read, so that one added meanwhile is watched by its scan.
-        debounceMs = readDebounceMs()
-        libraryDao.fetchLibraryRootDirectories().forEach(::watch)
-    }
 
     /** Watch the library root [directory], unless it is watched already or the watcher isn't running. */
     fun watch(directory: Directory) {
-        val debounceMs = debounceMs ?: return
+        if (debounceMs == null) return
         val rootPath = runCatching { fs.getPath(directory.filePath) }.getOrNull() ?: return
         if (!rootPath.exists() || !rootPath.isDirectory()) {
             logger.warn("Skipping non-existent watch root '{}'", directory.filePath)
@@ -150,7 +160,7 @@ class FileSystemWatcher(
             val fileKey = runCatching { rootPath.readAttributes<BasicFileAttributes>().fileKey() }.getOrNull()
             if (watch != null && watch.job.isActive && watch.fileKey == fileKey) return@compute watch
             watch?.job?.cancel()
-            RootWatch(watchTreeInternal(directory, rootPath, scope, debounceMs), fileKey)
+            RootWatch(watchTreeInternal(directory, rootPath, scope) { debounceMs ?: 0 }, fileKey)
         }
     }
 
@@ -160,7 +170,9 @@ class FileSystemWatcher(
     }
 
     /** Cancel all running watcher jobs. */
-    suspend fun stop() {
+    suspend fun stop() = lock.withLock { stopWatching() }
+
+    private suspend fun stopWatching() {
         debounceMs = null
         stop(rootWatches.values.map { it.job })
         rootWatches.clear()
@@ -183,13 +195,13 @@ class FileSystemWatcher(
         root: Path,
         scope: CoroutineScope,
         debounceMs: Long,
-    ): Job = watchTreeInternal(directory = null, root = root, scope = scope, debounceMs = debounceMs)
+    ): Job = watchTreeInternal(directory = null, root = root, scope = scope) { debounceMs }
 
     private fun watchTreeInternal(
         directory: Directory?,
         root: Path,
         scope: CoroutineScope,
-        debounceMs: Long,
+        debounceMs: () -> Long,
     ): Job {
         val events = Channel<Path>(Channel.UNLIMITED)
         return scope.launch(Dispatchers.Default) {
@@ -373,7 +385,7 @@ class FileSystemWatcher(
         directory: Directory?,
         events: Channel<Path>,
         debounceMs: Long,
-    ) = runDebouncer(root, directory, events, debounceMs)
+    ) = runDebouncer(root, directory, events) { debounceMs }
 
     /**
      * Coalesce inbound paths into per-affected-directory rescan commands once
@@ -384,7 +396,7 @@ class FileSystemWatcher(
         root: Path,
         directory: Directory?,
         events: Channel<Path>,
-        debounceMs: Long,
+        debounceMs: () -> Long,
     ) {
         val pending = LinkedHashSet<Path>()
         var lastEventAt = TimeSource.Monotonic.markNow()
@@ -402,7 +414,7 @@ class FileSystemWatcher(
                 lastEventAt = TimeSource.Monotonic.markNow()
             }
 
-            val remaining = debounceMs - lastEventAt.elapsedNow().inWholeMilliseconds
+            val remaining = debounceMs() - lastEventAt.elapsedNow().inWholeMilliseconds
             if (remaining <= 0) {
                 emitRescans(pending, directory)
                 pending.clear()
@@ -480,33 +492,6 @@ class FileSystemWatcher(
         // Fall back to the root we were spawned for.
         return root?.id
     }
-
-    private suspend fun readWatchEnabled(): Boolean =
-        readSetting("libraries.watch_filesystem")
-            ?.equals("true", ignoreCase = true)
-            ?: true
-
-    private suspend fun readDebounceMs(): Long =
-        readSetting("watcher.debounce_ms")
-            ?.toLongOrNull()
-            ?: 2_000L
-
-    private suspend fun readSetting(key: String): String? =
-        try {
-            db
-                .select(SETTING.VALUE)
-                .from(SETTING)
-                .where(SETTING.KEY.eq(key))
-                .fetchAsync()
-                .await()
-                .firstOrNull()
-                ?.value1()
-                ?.trim()
-                ?.trim('"')
-        } catch (t: Throwable) {
-            logger.debug("Could not read setting {}: {}", key, t.toString())
-            null
-        }
 
     private companion object {
         /** Long enough for file systems that are polled for changes. */

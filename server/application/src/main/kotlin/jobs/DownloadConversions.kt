@@ -37,6 +37,7 @@ import anystream.service.stream.prepared.Conversion
 import anystream.service.stream.prepared.PreparedVersionEncoder
 import anystream.service.stream.prepared.PreparedVersionException
 import anystream.service.stream.prepared.PreparedVersionFiles
+import anystream.settings.ServerSettings
 import anystream.util.ignoreFailure
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -69,7 +70,6 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
 private const val BYTES_PER_GB = 1_000_000_000L
-private const val DEFAULT_MAX_GB = 50
 
 /** What is left on the disk for everything else. */
 private const val MIN_FREE_SPACE = 2 * BYTES_PER_GB
@@ -426,7 +426,8 @@ class DownloadConversions(
             files.fetchFreeSpace() >= neededBytes + MIN_FREE_SPACE
 
     /** Null without a limit. */
-    private suspend fun fetchMaxBytes(): Long? = settings.getInt("downloads.max_gb", DEFAULT_MAX_GB).takeIf { it > 0 }?.times(BYTES_PER_GB)
+    private suspend fun fetchMaxBytes(): Long? =
+        settings.get(ServerSettings.DownloadStorage).takeIf { it > 0 }?.let { (it * BYTES_PER_GB).toLong() }
 
     private fun Long.toGb(): Long = (this + BYTES_PER_GB - 1) / BYTES_PER_GB
 

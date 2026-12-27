@@ -30,6 +30,7 @@ import anystream.playerMediaLinkId
 import anystream.presentation.core.latest
 import anystream.presentation.library.countLabel
 import anystream.routing.Routes
+import anystream.screens.settings.settingsAddress
 import anystream.state.LibraryTitles
 import anystream.state.PlaybackEndEffect
 import anystream.state.Selection
@@ -396,7 +397,8 @@ internal fun LibraryEmpty(
             } else {
                 "New titles appear here once they're added to the server."
             },
-            action = EmptyAction("Add a folder", icon = "bi-plus-lg") { router.navigate("/settings/library") }.takeIf { canConfigure },
+            action = EmptyAction("Add a folder", icon = "bi-plus-lg") { router.navigate(settingsAddress("libraries")) }
+                .takeIf { canConfigure },
         )
     }
 }

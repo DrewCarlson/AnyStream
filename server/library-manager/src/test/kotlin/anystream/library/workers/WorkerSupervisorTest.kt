@@ -100,6 +100,29 @@ class WorkerSupervisorTest :
         // The analyzer only reads files that exist on the disk.
         val moviesRoot by bindForTest({ createTempDirectory("movies-") }, { it.deleteRecursively() })
 
+        test("each setting of the workers has an effect") {
+            val supervisor = WorkerSupervisor(mockk(), mockk(), emptySet(), db, mockk(), mockk())
+            supervisor.readPoolSizes() shouldBe mapOf(
+                Stage.DISCOVER to 1,
+                Stage.IDENTIFY to 4,
+                Stage.ANALYZE to 1,
+                Stage.ENRICH to 1,
+                Stage.REFRESH_METADATA to 2,
+                Stage.FETCH_IMAGE to 4,
+            )
+            listOf("discover", "identify", "analyze", "enrich", "images").forEachIndexed { index, name ->
+                db.execute("UPDATE setting SET value = ? WHERE key = ?", "${index + 5}", "workers.$name") shouldBe 1
+            }
+            supervisor.readPoolSizes() shouldBe mapOf(
+                Stage.DISCOVER to 5,
+                Stage.IDENTIFY to 6,
+                Stage.ANALYZE to 7,
+                Stage.ENRICH to 8,
+                Stage.REFRESH_METADATA to 2,
+                Stage.FETCH_IMAGE to 9,
+            )
+        }
+
         test("DISCOVER fans out through identify/analyze/enrich and emits Enriched")
             .config(timeout = Duration.parse("10s")) {
                 libraryDao.insertDefaultLibraries().shouldBeTrue()

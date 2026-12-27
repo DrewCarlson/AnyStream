@@ -28,6 +28,7 @@ import anystream.presentation.account.AccountScreenModel
 import anystream.presentation.account.AccountScreenPresenter
 import anystream.presentation.account.AccountScreenProps
 import anystream.presentation.account.details
+import anystream.presentation.account.title
 import anystream.presentation.auth.AuthSubProps
 import anystream.presentation.auth.login.LoginScreenModel
 import anystream.presentation.auth.login.LoginScreenPresenter
@@ -38,90 +39,30 @@ import io.kotest.matchers.shouldBe
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.content.TextContent
-import kotlinx.coroutines.CompletableDeferred
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Instant
 
-private const val DEVICES = "/api/users/session/list"
-private const val KEYS = "/api/api-keys"
 private const val USER = "/api/users/user"
 
 class AccountScreenPresenterTest :
     FunSpec({
         val now = Clock.System.now()
         val current = UserDevice("current", "Laptop", "Desktop", now, now, isCurrent = true)
-        val phone = UserDevice("phone", "Phone", "Android", now, now)
 
-        test("a lost device is signed out, also after a failure") {
+        test("a password is changed together with the current one") {
             val server = FakeServer()
-            val presenter = AccountScreenPresenter(server.client())
-            present({ presenter.model(AccountScreenProps) }) { models ->
-                val failed = models.awaitModel<AccountScreenModel> { it.hasFailedToLoad }
-                server.bodies[DEVICES] = { json.encodeToString(listOf(current, phone)) }
-                failed.onRetry()
-                val loaded = models.awaitModel<AccountScreenModel> { it.devices?.size == 2 && !it.hasFailedToLoad }
-
-                loaded.onSignOutDevice(phone)
-                val refused = models.awaitModel<AccountScreenModel> { it.hasFailedToSignOut }
-                refused.devices shouldBe listOf(current, phone)
-
-                val answer = CompletableDeferred<String>()
-                server.bodies["$DEVICES/phone"] = { answer.await() }
-                refused.onSignOutDevice(phone)
-                refused.onSignOutOthers()
-                server.bodies[DEVICES] = { json.encodeToString(listOf(current)) }
-                answer.complete("")
-                models.awaitModel<AccountScreenModel> { it.devices?.size == 1 }.hasFailedToSignOut shouldBe false
-            }
-            server.requests.count { it.method == HttpMethod.Post } shouldBe 0
-        }
-
-        test("a changed password signs out the other devices") {
-            val server = FakeServer()
-            server.bodies[DEVICES] = { json.encodeToString(listOf(current, phone)) }
             server.bodies[USER] = { "" }
             val presenter = AccountScreenPresenter(server.client())
             present({ presenter.model(AccountScreenProps) }) { models ->
-                val loaded = models.awaitModel<AccountScreenModel> { it.devices != null }
-                server.bodies[DEVICES] = { json.encodeToString(listOf(current)) }
-                loaded.onChangePassword("current", "new-password")
-                models.awaitModel<AccountScreenModel> { it.devices?.size == 1 }.passwordResult?.isChanged shouldBe true
+                models.awaitModel<AccountScreenModel>().onChangePassword("current", "new-password")
+                models.awaitModel<AccountScreenModel> { it.passwordResult?.isChanged == true && !it.isChangingPassword }
             }
             val body = server.requests.single { it.method == HttpMethod.Put }.body as TextContent
             json.decodeFromString<UpdateUserBody>(body.text) shouldBe UpdateUserBody("User", "new-password", "current")
-        }
-
-        test("a key is revoked, also after a failure") {
-            val key = ApiKeyInfo("key", "Script", createdAt = now)
-            val server = FakeServer()
-            server.bodies[DEVICES] = { json.encodeToString(listOf(current)) }
-            server.bodies[KEYS] = { json.encodeToString(listOf(key)) }
-            val presenter = AccountScreenPresenter(server.client())
-            present({ presenter.model(AccountScreenProps) }) { models ->
-                val loaded = models.awaitModel<AccountScreenModel> { it.apiKeys == listOf(key) }
-                loaded.onRevokeApiKey(key)
-                val refused = models.awaitModel<AccountScreenModel> { it.hasFailedToRevoke }
-                refused.hasFailedToSignOut shouldBe false
-
-                server.bodies["$KEYS/key"] = { "" }
-                server.bodies[KEYS] = { "[]" }
-                refused.onRevokeApiKey(key)
-                models.awaitModel<AccountScreenModel> { it.apiKeys?.isEmpty() == true }.hasFailedToRevoke shouldBe false
-            }
-        }
-
-        test("a server without keys only shows the devices") {
-            val server = FakeServer()
-            server.bodies[DEVICES] = { json.encodeToString(listOf(current)) }
-            val presenter = AccountScreenPresenter(server.client())
-            present({ presenter.model(AccountScreenProps) }) { models ->
-                val loaded = models.awaitModel<AccountScreenModel> { it.devices != null }
-                loaded.apiKeys shouldBe null
-                loaded.hasFailedToLoad shouldBe false
-            }
         }
 
         test("a key tells what it can do and until when") {
@@ -159,7 +100,10 @@ class AccountScreenPresenterTest :
             used(50.hours) shouldBe "Android · 2 days ago"
             current.details(now) shouldBe "Desktop · This device"
             // From before the server remembered devices.
-            UserDevice("id", signedInAt = now - 3.days).details(now) shouldBe "Signed in 3 days ago"
+            val signedInAt = Instant.parse("2024-03-05T12:00:00Z")
+            UserDevice("id", signedInAt = signedInAt).title shouldBe "Signed in 5 March 2024"
+            UserDevice("id", signedInAt = signedInAt).details(now) shouldBe "Not used recently"
+            UserDevice("id", signedInAt = signedInAt, lastSeenAt = now - 3.days).details(now) shouldBe "Last used 3 days ago"
         }
 
         test("a refused login tells what to do") {

@@ -691,14 +691,14 @@
         "response": "CinemaProgram"
       }
     },
-    "Downloads": {
+    "Saved on devices": {
       "POST /api/downloads/check": {
-        "summary": "Whether downloaded files are still allowed and up to date",
+        "summary": "Whether files saved on a device are still allowed and up to date",
         "body": "DownloadChecksRequest",
         "response": "List<DownloadCheck>"
       },
       "GET /api/downloads/shows/{showId}": {
-        "summary": "The next episodes of a show to download",
+        "summary": "The next episodes of a show to save on a device",
         "query": {
           "user": "string: The ID of the user",
           "count": "integer: How many episodes"
@@ -706,7 +706,7 @@
         "response": "NextDownloads"
       },
       "POST /api/downloads/{mediaLinkId}": {
-        "summary": "Details for downloading a file, or for having it transcoded first",
+        "summary": "Details for saving a file on a device, or for having it transcoded first",
         "body": "DownloadInfoRequest",
         "response": "DownloadInfo"
       },
@@ -718,11 +718,11 @@
         "response": "application/octet-stream"
       },
       "GET /api/downloads/{mediaLinkId}/extras": {
-        "summary": "Chapters, skippable parts, subtitles and seek pictures of a file that was downloaded before",
+        "summary": "Chapters, skippable parts, subtitles and seek pictures of a file that was saved before",
         "response": "DownloadExtras"
       },
       "PUT /api/downloads/{mediaLinkId}/tracks": {
-        "summary": "Remember the audio and subtitles that were chosen for a download",
+        "summary": "Remember the audio and subtitles that were chosen for a saved file",
         "body": "DownloadTracksRequest"
       },
       "GET /api/downloads/{mediaLinkId}/subtitles/{trackId}": {
@@ -730,11 +730,11 @@
         "response": "SubtitleCues"
       },
       "GET /api/downloads/{mediaLinkId}/orders/{orderId}": {
-        "summary": "The progress of transcoding a download",
+        "summary": "The progress of transcoding a file for a device",
         "response": "DownloadConversion"
       },
       "DELETE /api/downloads/{mediaLinkId}/orders/{orderId}": {
-        "summary": "Cancel or delete a transcoded download"
+        "summary": "Cancel or delete a file transcoded for a device"
       }
     },
     "Files and Metadata": {
@@ -930,7 +930,7 @@
         "response": "StorageRemovalResponse"
       },
       "DELETE /api/storage/downloads": {
-        "summary": "Delete transcoded downloads"
+        "summary": "Delete the files transcoded for devices"
       },
       "DELETE /api/storage/previews": {
         "summary": "Delete preview thumbnails"
@@ -1341,8 +1341,26 @@
       }
     },
     "Administration": {
+      "GET /api/settings/pages": {
+        "summary": "The settings that you can see, with their pages, texts, and limits",
+        "response": "SettingPages"
+      },
+      "GET /api/settings/values": {
+        "summary": "The values of the settings that you can see",
+        "response": "SettingValues"
+      },
+      "PUT /api/settings/values": {
+        "summary": "Change settings, either all of them or none",
+        "body": "SettingChanges",
+        "response": "SettingValues"
+      },
+      "POST /api/settings/actions/{id}": {
+        "summary": "Test the connection to a service, also with values that aren't saved",
+        "body": "SettingActionRequest",
+        "response": "SettingActionResult"
+      },
       "GET /api/settings": {
-        "summary": "The settings of the server",
+        "summary": "The settings of the server as they are stored, for older apps",
         "query": {
           "tier": "string: Limit to this tier"
         },
@@ -1602,7 +1620,7 @@
         "response": "CreateWebhookResponse"
       },
       "PUT /api/admin/webhooks/{id}": {
-        "summary": "Change a webhook",
+        "summary": "Change a webhook. Without events it keeps those that it has",
         "body": "WebhookBody"
       },
       "DELETE /api/admin/webhooks/{id}": {

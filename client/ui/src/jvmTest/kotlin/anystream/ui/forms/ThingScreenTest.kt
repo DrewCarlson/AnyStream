@@ -1,0 +1,186 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.ui.forms
+
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import anystream.presentation.settings.things.FakeThings
+import anystream.presentation.settings.things.ThingGroup
+import anystream.presentation.settings.things.ThingPage
+import anystream.presentation.settings.things.ThingQuestion
+import anystream.presentation.settings.things.ThingRow
+import anystream.presentation.settings.things.ThingState
+import anystream.presentation.settings.things.ThingsModel
+import anystream.ui.settings.SettingsGroup
+import anystream.ui.settings.pages.Changing
+import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.collections.shouldBeEmpty
+import io.kotest.matchers.collections.shouldContain
+import io.kotest.matchers.collections.shouldContainAll
+import io.kotest.matchers.collections.shouldNotContain
+import io.kotest.matchers.shouldBe
+import kotlin.time.Duration.Companion.seconds
+
+class ThingScreenTest :
+    FunSpec({
+        val events = mutableListOf<String>()
+
+        fun Device.page(
+            page: ThingPage? = FakeThings.page,
+            model: ThingsModel = FakeThings.list.copy(feedback = null),
+        ) = show { ThingScreen(model.copy(open = page), onBackClick = { events += "back" }) }
+
+        fun Device.list(model: ThingsModel = FakeThings.list) =
+            show { SettingsGroup("Webhooks") { ThingListItems(model, onOpen = { events += it }) } }
+
+        beforeTest { events.clear() }
+
+        Device.entries.forEach { device ->
+            test("a thing shows all its topics on a ${device.name.lowercase()}") {
+                device.page().use { screen ->
+                    screen.names shouldContainAll
+                        listOf("Lights", "The last message didn't arrive.", "On", "Address", "Permissions", "Advanced (1)")
+                    screen.names shouldNotContain "Name"
+                    screen.click("Advanced (1)")
+                    screen.names shouldContain "Name"
+                }
+            }
+        }
+
+        test("a remote control starts in the first row and reaches the last one") {
+            Device.TELEVISION.page().use { screen ->
+                screen.focused shouldBe "On"
+                screen.moveTo("Delete webhook", Key.DirectionDown)
+            }
+        }
+
+        test("a remote control doesn't start at what removes a folder") {
+            val folders = ThingGroup(
+                title = "Folders",
+                help = null,
+                rows = listOf(
+                    ThingRow.Entry("/media/movies", "folder", FakeThings.action("remove", "Remove", isDangerous = true)),
+                    ThingRow.Run(FakeThings.action("add", "Add folder")),
+                ),
+            )
+            Device.TELEVISION.page(FakeThings.page.copy(groups = listOf(folders))).use { it.focused shouldBe "Add folder" }
+        }
+
+        test("the focus moves to what takes the place of a deleted thing") {
+            // Each has its title as its name.
+            val items = FakeThings.items.filter { it.canOpen && it.state in listOf(ThingState.NORMAL, ThingState.OFF) }
+            val shown = Changing(items)
+            Device.TELEVISION.show { ThingListItems(FakeThings.list.copy(items = shown.value), onOpen = {}) }.use { screen ->
+                screen.moveTo("Phone", Key.DirectionDown)
+                shown.value = items - items[1]
+                screen.advance(1.seconds)
+                screen.focused shouldBe items[2].title
+            }
+        }
+
+        test("an empty list starts where something is added") {
+            val model = FakeThings.list.copy(items = emptyList(), banner = null)
+            Device.TELEVISION.show { ThingListItems(model, onOpen = {}, isFirst = true) }.use { it.focused shouldBe "Add webhook" }
+        }
+
+        test("a topic opens its form above the page") {
+            val form = FakeThings.form("Address", listOf(nameRow()), onDismiss = { events += "dismiss" })
+            Device.PHONE.page(FakeThings.page.copy(form = form)).use { screen ->
+                screen.names shouldContain "Save"
+                screen.click("Close")
+                screen.click("Discard")
+            }
+            events shouldBe listOf("dismiss")
+        }
+
+        test("a locked topic tells why and can't be opened") {
+            val row = ThingRow.Topic("role", "Permissions", "Watch", lockedBy = "The sign-in provider decides.") { events += "open" }
+            Device.PHONE.page(FakeThings.page.copy(groups = listOf(ThingGroup(null, null, listOf(row))))).use { screen ->
+                screen.names shouldContain "Permissions"
+                screen.click("Permissions")
+            }
+            events.shouldBeEmpty()
+        }
+
+        test("a question starts with what changes nothing") {
+            val question = ThingQuestion(
+                title = "Delete Lights?",
+                text = null,
+                confirm = "Delete",
+                onConfirm = { events += "delete" },
+                onDismiss = { events += "stay" },
+            )
+            Device.TELEVISION.page(FakeThings.page.copy(question = question)).use { screen ->
+                screen.focused shouldBe "Cancel"
+                screen.press(Key.DirectionRight)
+                screen.press(Key.DirectionCenter)
+            }
+            events shouldBe listOf("delete")
+        }
+
+        test("nothing is shown twice while it loads or after that failed") {
+            Device.PHONE.page(page = null, FakeThings.list.copy(items = null, feedback = null)).use { screen ->
+                screen.names shouldNotContain "Try again"
+            }
+            val failed = FakeThings.list.copy(items = null, hasFailed = true, feedback = null, onRetry = { events += "retry" })
+            Device.PHONE.page(page = null, failed).use { it.click("Try again") }
+            events shouldBe listOf("retry")
+        }
+
+        test("a TV looks for what was entered on a phone") {
+            val server = FormServer("http://192.168.1.10/settings/integrations") { FolderContent.Unreadable }
+            val model = FakeThings.list.copy(
+                feedback = null,
+                open = FakeThings.page.copy(form = FakeThings.form("Name", listOf(nameRow()))),
+                onRetry = { events += "retry" },
+            )
+            Device.TELEVISION
+                .show {
+                    CompositionLocalProvider(LocalFormServer provides server) { ThingScreen(model, null) }
+                }.use { screen ->
+                    events.shouldBeEmpty()
+                    screen.advance(31.seconds)
+                    events shouldBe listOf("retry")
+                }
+        }
+
+        test("a list opens its things and has their actions in a menu") {
+            Device.PHONE.list().use { screen ->
+                screen.names shouldContainAll listOf("Lights", "Phone", "Add webhook", "Look for new ones", "Cancel restore")
+                screen.click("Lights")
+                screen.node("Invite").config.getOrNull(SemanticsProperties.Role) shouldBe null
+                screen.click("More for Lights")
+                screen.names shouldContain "Send a test"
+            }
+            events shouldBe listOf("lights")
+        }
+
+        test("a list without things tells what they are for") {
+            Device.PHONE.list(FakeThings.list.copy(items = emptyList())).use { screen ->
+                screen.names shouldContainAll listOf("No webhooks", "Add webhook")
+            }
+            Device.PHONE.list(FakeThings.list.copy(isForbidden = true)).use { it.names shouldNotContain "Add webhook" }
+        }
+
+        test("a question from the menu of a list is asked there") {
+            val page = ThingPage(id = "question", title = "", text = null, icon = "", question = FakeThings.question)
+            Device.PHONE.list(FakeThings.list.copy(open = page)).use { it.names shouldContain "Delete Lights?" }
+        }
+    })

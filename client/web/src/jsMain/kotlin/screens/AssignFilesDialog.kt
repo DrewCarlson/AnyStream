@@ -32,13 +32,13 @@ import anystream.models.MetadataId
 import anystream.models.api.AcquisitionEpisode
 import anystream.models.api.AcquisitionFile
 import anystream.models.api.AcquisitionInfo
+import anystream.presentation.downloads.formatBytes
 import anystream.presentation.server.FileAssignments
 import anystream.presentation.server.acquisitionExplanation
 import anystream.presentation.server.label
 import anystream.presentation.server.problemText
 import anystream.screens.settings.sections.LoadingState
 import anystream.screens.settings.sections.SettingsButton
-import anystream.screens.settings.sections.formatBytes
 import anystream.screens.settings.sections.rememberLoaded
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch

@@ -42,11 +42,14 @@ import io.ktor.client.request.delete
 import io.ktor.client.request.get
 import io.ktor.client.request.parameter
 import io.ktor.client.request.post
+import io.ktor.client.request.prepareGet
 import io.ktor.client.request.put
 import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.ContentType
 import io.ktor.http.contentType
 import io.ktor.http.encodeURLPathPart
+import io.ktor.utils.io.readAvailable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -55,6 +58,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 
 private const val BACKUPS = "/api/admin/backups"
+private const val BACKUP_PART_BYTES = 64 * 1024
 private const val HARDWARE = "/api/admin/hardware"
 private const val PLUGINS = "/api/admin/plugins"
 private const val WEBHOOKS = "/api/admin/webhooks"
@@ -125,6 +129,21 @@ class AdminApiClient(
 
     /** Can take minutes for a large database, like [prepareRestore]. */
     suspend fun createBackup(): DatabaseBackup = core.http.post(BACKUPS).bodyOrThrow()
+
+    /** Gives [onPart] the file part by part, as it can be larger than the memory. */
+    suspend fun downloadBackup(
+        name: String,
+        onPart: suspend (ByteArray) -> Unit,
+    ) = core.http.prepareGet(backupPath(name)).execute { response ->
+        response.orThrow()
+        val channel = response.bodyAsChannel()
+        val buffer = ByteArray(BACKUP_PART_BYTES)
+        while (true) {
+            val count = channel.readAvailable(buffer)
+            if (count < 0) break
+            if (count > 0) onPart(buffer.copyOf(count))
+        }
+    }
 
     suspend fun deleteBackup(name: String) = core.http.delete(backupPath(name)).orThrow()
 

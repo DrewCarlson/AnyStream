@@ -20,6 +20,10 @@ package anystream.di
 import anystream.client.AnyStreamClient
 import anystream.presentation.app.AppPresenter
 import anystream.presentation.auth.OidcLauncher
+import anystream.presentation.settings.pages.SettingFormPresenter
+import anystream.presentation.settings.things.StepsPresenter
+import anystream.presentation.settings.things.ThingKind
+import anystream.presentation.settings.things.ThingsPresenter
 import anystream.routing.DeepLinks
 import anystream.ui.Pictures
 import anystream.ui.music.MusicPlayer
@@ -35,6 +39,11 @@ interface AppGraph {
     val appPresenter: AppPresenter
     val oidcLauncher: OidcLauncher
     val deepLinks: DeepLinks
+
+    /** For the lists and pages of the settings, by what they have. */
+    val things: Map<ThingKind, ThingsPresenter>
+    val formPresenter: SettingFormPresenter
+    val stepsPresenter: StepsPresenter
 
     /** Null on televisions and desktops. */
     val mobileData: MobileData?

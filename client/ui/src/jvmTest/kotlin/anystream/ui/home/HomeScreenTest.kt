@@ -18,7 +18,6 @@
 package anystream.ui.home
 
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
@@ -26,16 +25,12 @@ import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.unit.dp
 import anystream.models.MetadataId
 import anystream.models.api.Book
-import anystream.models.api.HomeRow
-import anystream.models.api.HomeRowType
 import anystream.models.api.MusicAlbum
 import anystream.presentation.home.HomeSection
-import anystream.presentation.settings.HomeSettingsScreenModel
 import anystream.ui.ScreenFixture
 import anystream.ui.card
 import anystream.ui.featuredHomeModel
 import anystream.ui.homeModel
-import anystream.ui.settings.HomeSettingsScreen
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.booleans.shouldBeTrue
@@ -113,20 +108,6 @@ class HomeScreenTest :
                     (count - floor(count) in 0.24f..0.76f).shouldBeTrue()
                     (width in 90.dp..150.dp).shouldBeTrue()
                 }
-            }
-        }
-
-        test("every kind of new titles is hidden on its own") {
-            var rows by mutableStateOf(HomeRowType.entries.map { HomeRow(it.id, it.title) })
-            ScreenFixture(isTelevision = false) {
-                HomeSettingsScreen(HomeSettingsScreenModel.Loaded(rows, onRowsChange = { rows = it }), onBackClick = {})
-            }.use { screen ->
-                fun isHidden(type: HomeRowType) = rows.single { it.id == type.id }.isHidden
-                screen.click(HomeRowType.RECENTLY_ADDED_MUSIC.title)
-                isHidden(HomeRowType.RECENTLY_ADDED_MUSIC) shouldBe true
-                isHidden(HomeRowType.RECENTLY_ADDED_MOVIES) shouldBe false
-                // What was only hidden by default is stored with the first change.
-                isHidden(HomeRowType.UNFINISHED_SHOWS) shouldBe true
             }
         }
     })

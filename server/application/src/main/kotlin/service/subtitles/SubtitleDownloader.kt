@@ -21,9 +21,9 @@ import anystream.db.DownloadedSubtitleDao
 import anystream.db.SettingsDao
 import anystream.di.ServerScope
 import anystream.models.MediaLink
-import anystream.models.normalizeLanguage
 import anystream.service.stream.StreamService
 import anystream.service.stream.subtitle.SubtitleStore
+import anystream.settings.ServerSettings
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.delay
@@ -54,12 +54,7 @@ class SubtitleDownloader(
 
     suspend fun isEnabled(): Boolean = findLanguages().isNotEmpty()
 
-    private suspend fun findLanguages(): List<String> =
-        settings
-            .getText("subtitles.auto_languages")
-            .split(',', ';', ' ')
-            .mapNotNull { normalizeLanguage(it.trim()) }
-            .distinct()
+    private suspend fun findLanguages(): List<String> = settings.get(ServerSettings.SubtitleLanguages)
 
     /**
      * Calls [onDownloaded] for each subtitle, as others can follow until it fails.

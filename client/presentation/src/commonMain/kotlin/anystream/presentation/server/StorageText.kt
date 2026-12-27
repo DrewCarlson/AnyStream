@@ -44,7 +44,15 @@ internal fun formatStorage(bytes: Long): String {
     return "${tenths / 10}.${tenths % 10} TB"
 }
 
-internal fun StorageOverview.toSummary(): StorageSummary {
+/** Without decimals that say nothing, like "41 GB". */
+internal fun formatSpace(bytes: Long): String = formatStorage(bytes).replace(".0 ", " ")
+
+/** Like "4.2 TB free", null when no disk can be read. */
+internal val StorageOverview.freeLabel: String?
+    get() = disks.mapNotNull { it.freeBytes }.ifEmpty { null }?.let { "${formatSpace(it.sum())} free" }
+
+/** @param findLink of the setting that belongs to the files. */
+internal fun StorageOverview.toSummary(findLink: (ServerFilesKind) -> SettingLink? = { null }): StorageSummary {
     val largest = libraries.maxOfOrNull { it.sizeBytes } ?: 0
     return StorageSummary(
         disks = disks.map { it.toRow(libraries) },
@@ -58,7 +66,7 @@ internal fun StorageOverview.toSummary(): StorageSummary {
         },
         serverFiles = listOf(
             preparedVersions.toRow(ServerFilesKind.PREPARED_VERSIONS, "Transcoded ahead of time for faster playback"),
-            downloads.toRow(ServerFilesKind.DOWNLOADS, "Transcoded for downloading to devices, kept for up to 7 days"),
+            downloads.toRow(ServerFilesKind.DOWNLOADS, "For files waiting to be saved on a device, kept for up to 7 days"),
             previews.toRow(
                 kind = ServerFilesKind.PREVIEWS,
                 description = if (arePreviewsEnabled) {
@@ -68,7 +76,7 @@ internal fun StorageOverview.toSummary(): StorageSummary {
                 },
                 canDelete = !arePreviewsEnabled,
             ),
-        ),
+        ).map { it.copy(link = findLink(it.kind)) },
     )
 }
 

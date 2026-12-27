@@ -35,6 +35,7 @@ import anystream.service.backup.DatabaseBackups
 import anystream.service.plugins.Plugins
 import anystream.service.podcast.Podcasts
 import anystream.service.subtitles.SubtitleDownloader
+import anystream.settings.ServerSettings
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CancellationException
@@ -57,9 +58,6 @@ import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
-
-private val DEFAULT_BACKUP_INTERVAL = 24.hours
-private const val DEFAULT_KEPT_BACKUPS = 7
 
 /** Changed settings and a changed clock are noticed after this time. */
 private val MAX_WAIT = 1.minutes
@@ -90,12 +88,12 @@ class ServerTasks(
             name = "Back up the database",
             description = "Backs up users, settings, metadata, and watch history. Deletes the oldest automatic backups.",
             findWait = { sinceLastStart ->
-                val interval = settings.getDuration("backups.interval", DEFAULT_BACKUP_INTERVAL)
+                val interval = settings.get(ServerSettings.BackupInterval)
                 val sinceLastBackup = backups.findLastScheduled()?.let { Clock.System.now() - it }
                 findBackupWait(interval, sinceLastBackup, sinceLastStart, start.elapsedNow())
             },
         ) {
-            backups.create(BackupReason.SCHEDULED, settings.getInt("backups.kept", DEFAULT_KEPT_BACKUPS))
+            backups.create(BackupReason.SCHEDULED, settings.get(ServerSettings.KeptBackups))
             isWorthTelling = true
         }
 
@@ -116,7 +114,7 @@ class ServerTasks(
         ScheduledTask(
             id = "subtitles",
             name = "Download subtitles",
-            description = "Finds missing subtitles for new videos in the languages chosen in Settings > Integrations.",
+            description = "Finds missing subtitles for new videos in the languages chosen in the settings.",
             findWait = { sinceLastStart ->
                 // Files of removed videos are always cleaned up.
                 val interval = if (subtitleDownloader.isEnabled()) 1.hours else 24.hours

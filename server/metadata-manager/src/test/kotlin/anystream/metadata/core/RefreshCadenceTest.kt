@@ -38,8 +38,6 @@ private class FakeSettings(
     private val releasedRecent: Duration = 7.days,
     private val releasedOld: Duration = 90.days,
     private val ended: Duration = 90.days,
-    private val imagesActive: Duration = 7.days,
-    private val imagesIdle: Duration = 90.days,
 ) : SettingsLookup {
     override suspend fun refreshAiringLeadWindow() = airingLead
 
@@ -56,10 +54,6 @@ private class FakeSettings(
     override suspend fun refreshReleasedOldCadence() = releasedOld
 
     override suspend fun refreshEndedCadence() = ended
-
-    override suspend fun imagesRefetchActiveCadence() = imagesActive
-
-    override suspend fun imagesRefetchIdleCadence() = imagesIdle
 }
 
 class RefreshCadenceTest :

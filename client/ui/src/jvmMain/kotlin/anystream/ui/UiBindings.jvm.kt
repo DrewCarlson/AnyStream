@@ -18,6 +18,7 @@
 package anystream.ui
 
 import anystream.client.AnyStreamClient
+import anystream.presentation.settings.pages.SettingsPlatform
 import anystream.ui.music.MusicPlayer
 import anystream.ui.util.MobileData
 import anystream.ui.video.CastDevices
@@ -48,4 +49,7 @@ object UiBindings {
 
     @Provides
     fun provideCastDevices(): CastDevices? = null
+
+    @Provides
+    fun provideSettingsPlatform(): SettingsPlatform = SettingsPlatform()
 }

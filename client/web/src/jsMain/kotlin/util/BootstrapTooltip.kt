@@ -35,7 +35,10 @@ fun <TElement : Element> AttrsScope<TElement>.tooltip(
     ref { element ->
         val options = json(
             // Asked every time, because the label can change.
-            "title" to { text ?: element.getAttribute("aria-label").orEmpty() },
+            "title" to {
+                // It would cover what the element has opened.
+                if (element.getAttribute("aria-expanded") == "true") "" else text ?: element.getAttribute("aria-label").orEmpty()
+            },
             "placement" to placement,
             // An open dialog covers everything outside of it.
             "container" to (element.closest("dialog") ?: document.body),

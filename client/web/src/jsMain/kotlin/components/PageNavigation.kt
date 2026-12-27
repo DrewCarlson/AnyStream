@@ -38,16 +38,20 @@ import org.w3c.dom.MutationObserverInit
 
 internal const val PAGE_CONTENT = "page-content"
 
-/** The pages of the settings have the same `h1`. */
-private const val SETTINGS_HEADING = ".as-settings-page:not(.is-overview) .as-settings-content h2"
-private const val KEEPS_FOCUS = "input, textarea, select, [role=dialog]"
+/** The settings menu stays next to the pages that are chosen in it, and leaving it leads to its entry in the main menu. */
+private const val KEEPS_FOCUS = "input, textarea, select, [role=dialog], .as-settings-menu, .as-menu-settings"
 private const val HEADING_CHECKS = 100
 
-private fun Element.pageHeading() = (querySelector(SETTINGS_HEADING) ?: querySelector("h1")) as? HTMLElement
+private fun Element.pageHeading() = querySelector("h1") as? HTMLElement
 
 private fun HTMLElement.moveFocusHere(preventScroll: Boolean) {
     tabIndex = -1
     asDynamic().focus(unsafeJso<dynamic> { this.preventScroll = preventScroll })
+}
+
+internal fun focusPage(preventScroll: Boolean = true) {
+    val content = document.getElementById(PAGE_CONTENT) as? HTMLElement
+    (content?.pageHeading() ?: content)?.moveFocusHere(preventScroll)
 }
 
 /** Shown when it gets the focus, for those who don't want to go through the menu with the keyboard on every page. */
@@ -57,13 +61,16 @@ internal fun SkipLink() {
         classes("as-skip-link")
         attr("type", "button")
         onClick {
-            val content = document.getElementById(PAGE_CONTENT) as? HTMLElement
-            (content?.pageHeading() ?: content)?.moveFocusHere(preventScroll = false)
+            focusPage(preventScroll = false)
         }
     }) { Text("Skip to content") }
 }
 
-/** Shows the heading of the page in the browser tab, and moves the focus to it when [path] changes. Belongs around all pages. */
+/**
+ * Shows the heading of the page in the browser tab, and moves the focus to it when [path] changes. Belongs around all pages.
+ *
+ * @param path the same as long as the page is, also while a dialog of it has an address
+ */
 @Composable
 internal fun <T : HTMLElement> ElementScope<T>.PageHeadingEffects(path: String) {
     DisposableEffect(Unit) {

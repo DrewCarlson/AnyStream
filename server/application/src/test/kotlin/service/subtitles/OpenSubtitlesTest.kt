@@ -18,6 +18,7 @@
 package anystream.service.subtitles
 
 import anystream.db.SettingsDao
+import anystream.settings.Setting
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.engine.spec.tempdir
@@ -63,7 +64,10 @@ class OpenSubtitlesTest :
             }
             val provider = OpenSubtitles(
                 http = HttpClient(engine),
-                settings = mockk<SettingsDao> { coEvery { getText(any()) } answers { values[arg<String>(0)].orEmpty() } },
+                settings = mockk<SettingsDao> {
+                    coEvery { get(any<Setting<String>>()) } answers
+                        { values[arg<Setting<String>>(0).key].orEmpty() }
+                },
             )
         }
 

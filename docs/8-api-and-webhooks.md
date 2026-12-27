@@ -6,12 +6,11 @@ Other programs can use your server with an API key. With webhooks, your server c
 
 An API key lets a script or home automation system use the server on your behalf, without your password.
 
-1. In the web client, open **Settings > Account** and click **Create a key** under **API keys**.
+1. Open **Settings > Account** and choose **Create API key**.
 2. Name the key after the program that will use it. Choose whether it's read-only and when it expires.
 3. Copy the key. You can't see it again, because the server only stores a hash of it.
 
-The list shows when each key was last used. **Revoke** disables a key immediately. The apps also show the list in
-**Profile > Account** once you have a key.
+The list shows when each key was last used. **Revoke API key** in its menu disables a key immediately.
 
 Send the key as a bearer token, or in the `as-api-key` header if a proxy in front of the server uses the bearer token itself.
 This request returns your home screen:
@@ -25,9 +24,10 @@ curl -H "Authorization: Bearer ask_0123…" https://media.example.com/api/home
   working if the user who manages the profile can no longer watch.
 - You can't create a key after switching to an [added account](3-clients-and-mobile.md#household-profiles) with its PIN.
 - A read-only key gets status 403 for any request that would change something, including starting a scan.
-- API keys can't create or revoke keys, manage users, invites, profiles, or devices, switch profiles, download for offline use,
-  change passwords or two-step login, connect Trakt, Last.fm, or ListenBrainz, approve a new device, import from another
-  server, change server settings, or manage backups, webhooks, and plugins. These actions require a signed-in device.
+- API keys can't create or revoke keys, manage users, invites, profiles, or devices, switch profiles, save titles for
+  offline use, change passwords or two-step login, connect Trakt, Last.fm, or ListenBrainz, approve a new device, import
+  from another server, change server settings, or manage backups, webhooks, and plugins. These actions require a
+  signed-in device.
 - API keys don't work with WebSockets, so they can't be used to play media or receive live notifications. Use webhooks for
   notifications. [Music apps](3-music-apps.md) are the exception. They can play and download music with a key.
 - [Reading apps](3-clients-and-mobile.md#reading-apps) use a key as the password for the book catalog.
@@ -40,7 +40,7 @@ curl -H "Authorization: Bearer ask_0123…" https://media.example.com/api/home
 ### All Requests
 
 The [API reference](10-api-reference.md) lists all requests. Your server describes its own version of the API at
-`/api/openapi.json`, which is also linked under the API keys in the settings.
+`/api/openapi.json`. The web client links to it in **Settings > Account**, below your API keys.
 
 ### Changing Multiple Titles
 
@@ -164,8 +164,8 @@ Any status from 200 to 299 within 10 seconds counts as a success. The server nev
 If delivery fails, the server tries again after 5 seconds and once more after 30 seconds. Later messages to the same address wait,
 so they arrive in order. Redirects aren't followed, so enter the final address.
 
-**Settings > Integrations** shows the last result, and **Test** sends a message right away. The server turns a webhook off after
-10 undelivered messages in a row. **Turn on** starts it again.
+**Settings > Integrations** shows the last result, and **Send a test** sends a message right away. The server turns a
+webhook off after 10 undelivered messages in a row. **Turn on** starts it again.
 
 Events that happen while the server is stopped aren't sent later. Messages that are still waiting when the server stops are lost.
 

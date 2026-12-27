@@ -29,8 +29,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import anystream.models.Library
 import anystream.models.MediaLinkId
-import anystream.presentation.account.AccountScreenModel
+import anystream.models.UserPublic
 import anystream.presentation.app.AppUiModel
+import anystream.presentation.app.SettingsListScreenModel
+import anystream.presentation.app.SettingsPageScreenModel
+import anystream.presentation.app.SettingsThingScreenModel
 import anystream.presentation.audiobook.AudiobookLibraryScreenModel
 import anystream.presentation.audiobook.AudiobookScreenModel
 import anystream.presentation.auth.login.LoginScreenModel
@@ -42,7 +45,8 @@ import anystream.presentation.books.BookScreenModel
 import anystream.presentation.books.BookSeriesScreenModel
 import anystream.presentation.collection.CollectionScreenModel
 import anystream.presentation.collection.CollectionsScreenModel
-import anystream.presentation.downloads.DownloadsScreenModel
+import anystream.presentation.downloads.SavedScreenModel
+import anystream.presentation.downloads.ServerDownloadsScreenModel
 import anystream.presentation.history.HistoryScreenModel
 import anystream.presentation.home.HomeScreenModel
 import anystream.presentation.library.LibrariesScreenModel
@@ -55,26 +59,21 @@ import anystream.presentation.music.MusicLibraryScreenModel
 import anystream.presentation.music.MusicPlaylistScreenModel
 import anystream.presentation.music.MusicPlaylistsScreenModel
 import anystream.presentation.music.MusicState
-import anystream.presentation.music.rememberListensRemoval
-import anystream.presentation.music.rememberMusicSettings
 import anystream.presentation.newepisodes.NewEpisodesScreenModel
 import anystream.presentation.pairing.PairingScannerScreenModel
 import anystream.presentation.person.PersonScreenModel
 import anystream.presentation.player.VideoPlayerModel
-import anystream.presentation.player.rememberCinemaSettings
 import anystream.presentation.playlist.PlaylistScreenModel
 import anystream.presentation.playlist.PlaylistsScreenModel
 import anystream.presentation.podcast.PodcastScreenModel
 import anystream.presentation.podcast.PodcastsScreenModel
 import anystream.presentation.problem.ProblemReportsScreenModel
-import anystream.presentation.profile.ProfileScreenModel
 import anystream.presentation.profile.ProfilesScreenModel
 import anystream.presentation.search.SearchScreenModel
+import anystream.presentation.server.OverviewModel
+import anystream.presentation.server.OverviewPageModel
 import anystream.presentation.server.PlayingDetailsModel
-import anystream.presentation.server.ServerScreenModel
-import anystream.presentation.settings.HomeSettingsScreenModel
-import anystream.presentation.settings.PlaybackSettingsScreenModel
-import anystream.presentation.settings.SubtitleSettingsScreenModel
+import anystream.presentation.settings.things.ThingKind
 import anystream.presentation.statistics.StatsPageModel
 import anystream.presentation.welcome.WelcomeScreenModel
 import anystream.routing.Routes
@@ -88,6 +87,9 @@ import anystream.ui.books.BookScreen
 import anystream.ui.books.BookSeriesScreen
 import anystream.ui.collection.CollectionScreen
 import anystream.ui.collection.CollectionsScreen
+import anystream.ui.forms.LocalFormServer
+import anystream.ui.forms.ThingScreen
+import anystream.ui.forms.rememberFormServer
 import anystream.ui.home.HomeScreen
 import anystream.ui.login.LoginScreen
 import anystream.ui.login.SignupScreen
@@ -105,40 +107,39 @@ import anystream.ui.playlist.PlaylistScreen
 import anystream.ui.playlist.PlaylistsScreen
 import anystream.ui.podcast.PodcastScreen
 import anystream.ui.podcast.PodcastsScreen
-import anystream.ui.profile.AccountScreen
 import anystream.ui.profile.DevicePairingScannerScreen
-import anystream.ui.profile.DownloadsScreen
 import anystream.ui.profile.HistoryScreen
 import anystream.ui.profile.NewEpisodesScreen
 import anystream.ui.profile.ProblemReportsScreen
-import anystream.ui.profile.ProfileScreen
 import anystream.ui.profile.ProfilesScreen
+import anystream.ui.saved.SavedScreen
 import anystream.ui.search.SearchScreen
+import anystream.ui.server.OverviewPageScreen
+import anystream.ui.server.OverviewScreen
 import anystream.ui.server.PlayingDetailsScreen
-import anystream.ui.server.ServerScreen
-import anystream.ui.settings.AutomaticQualityRow
-import anystream.ui.settings.HomeSettingsScreen
-import anystream.ui.settings.LeaveActionRow
-import anystream.ui.settings.MaxQualityRow
-import anystream.ui.settings.MobileQualityRow
-import anystream.ui.settings.PlaybackSettingsScreen
-import anystream.ui.settings.RefreshRateRow
-import anystream.ui.settings.SkipModeRow
-import anystream.ui.settings.StillWatchingRow
-import anystream.ui.settings.SubtitleSettingsScreen
-import anystream.ui.settings.ThemeMusicRow
+import anystream.ui.server.ServerDownloadsScreen
+import anystream.ui.settings.pages.SettingsListScreen
+import anystream.ui.settings.pages.SettingsPageScreen
+import anystream.ui.settings.pages.rememberBackupDownload
 import anystream.ui.statistics.StatsScreen
 import anystream.ui.util.LocalBottomSpace
 import anystream.ui.video.VideoPlayer
+import io.ktor.http.encodeURLPathPart
 import kotlinx.coroutines.flow.Flow
 
-/** The screen of a model, and where everything on it leads to. */
+/**
+ * The screen of a model, and where everything on it leads to.
+ *
+ * @param isBesideList whether the list of the settings is beside it, where the way back is.
+ */
 @Composable
 internal fun AppScreen(
     appUiModel: AppUiModel,
     padding: PaddingValues,
     scrollToTopRequests: Flow<Unit>,
     onShowDevices: ((MediaLinkId) -> Unit)?,
+    user: UserPublic? = null,
+    isBesideList: Boolean = false,
 ) {
     val musicPlayer = LocalAppGraph.current.musicPlayer
     // For screens that scroll behind the bars at the bottom.
@@ -175,7 +176,7 @@ internal fun AppScreen(
                     },
                     onAudiobookDetailsClick = { appUiModel.navigate(Routes.Audiobook(it)) },
                     onBookClick = { appUiModel.navigate(Routes.Book(it)) },
-                    onSettingsClick = { appUiModel.navigate(Routes.HomeSettings) },
+                    onSettingsClick = { appUiModel.navigate(Routes.SettingsPage("home")) },
                     onWatchlistClick = { appUiModel.navigate(Routes.Watchlist) },
                     scrollToTopRequests = scrollToTopRequests,
                 )
@@ -201,42 +202,12 @@ internal fun AppScreen(
             )
         }
 
-        is ProfileScreenModel -> {
-            ProfileScreen(
-                model = screenModel,
-                modifier = Modifier
-                    .padding(topPadding)
-                    .consumeWindowInsets(topPadding),
-            )
-        }
-
         is ProfilesScreenModel -> {
             ProfilesScreen(
                 model = screenModel,
                 modifier = Modifier
                     .padding(topPadding)
                     .consumeWindowInsets(topPadding),
-                onBackClick = appUiModel.goBack,
-            )
-        }
-
-        is AccountScreenModel -> {
-            AccountScreen(
-                model = screenModel,
-                modifier = Modifier
-                    .padding(topPadding)
-                    .consumeWindowInsets(topPadding),
-                onBackClick = appUiModel.goBack,
-            )
-        }
-
-        is DownloadsScreenModel -> {
-            DownloadsScreen(
-                model = screenModel,
-                modifier = Modifier
-                    .padding(topPadding)
-                    .consumeWindowInsets(topPadding),
-                onPlayAudio = musicPlayer::playDownload,
                 onBackClick = appUiModel.goBack,
             )
         }
@@ -260,7 +231,7 @@ internal fun AppScreen(
                 modifier = Modifier
                     .padding(topPadding)
                     .consumeWindowInsets(topPadding),
-                onBackClick = appUiModel.goBack,
+                onBackClick = appUiModel.goBack.takeUnless { isBesideList },
             )
         }
 
@@ -299,21 +270,76 @@ internal fun AppScreen(
             )
         }
 
-        is ServerScreenModel -> {
-            ServerScreen(
+        is SettingsListScreenModel -> {
+            appUiModel.settings?.let { settings ->
+                SettingsListScreen(
+                    settings = settings,
+                    model = screenModel,
+                    menu = appUiModel.menu,
+                    user = user,
+                    onOpen = appUiModel.navigate,
+                    modifier = Modifier
+                        .padding(topPadding)
+                        .consumeWindowInsets(topPadding),
+                )
+            }
+        }
+
+        is SettingsPageScreenModel -> {
+            appUiModel.settings?.let { settings ->
+                SettingsPageScreen(
+                    model = screenModel,
+                    settings = settings,
+                    onOpen = appUiModel.navigate,
+                    onBackClick = appUiModel.goBack.takeUnless { isBesideList },
+                    modifier = Modifier
+                        .padding(topPadding)
+                        .consumeWindowInsets(topPadding),
+                    place = appUiModel.settingsPlace,
+                )
+            }
+        }
+
+        is SettingsThingScreenModel -> {
+            val client = LocalAppGraph.current.client
+            val serverUrl by client.core.serverUrlFlow.collectAsState()
+            val address = "settings/${screenModel.page}/${screenModel.kind.path}/${screenModel.id.encodeURLPathPart()}"
+            val backups = if (screenModel.kind == ThingKind.BACKUP) rememberBackupDownload(client) else null
+            CompositionLocalProvider(LocalFormServer provides rememberFormServer(client, serverUrl, address)) {
+                ThingScreen(
+                    model = backups?.withFeedback(screenModel.things) ?: screenModel.things,
+                    modifier = Modifier
+                        .padding(topPadding)
+                        .consumeWindowInsets(topPadding),
+                    onBackClick = appUiModel.goBack,
+                    moreActions = { backups?.actionsOf(it).orEmpty() },
+                )
+            }
+        }
+
+        is OverviewModel -> {
+            OverviewScreen(
                 model = screenModel,
                 modifier = Modifier
                     .padding(topPadding)
                     .consumeWindowInsets(topPadding),
-                onMediaClick = { metadataId ->
-                    appUiModel.navigate(Routes.Details(metadataId))
-                },
+                onBackClick = appUiModel.goBack.takeUnless { isBesideList },
+            )
+        }
+
+        is SavedScreenModel -> {
+            SavedScreen(
+                model = screenModel,
+                modifier = Modifier
+                    .padding(topPadding)
+                    .consumeWindowInsets(topPadding),
+                onPlayAudio = musicPlayer::playDownload,
                 onBackClick = appUiModel.goBack,
             )
         }
 
-        is HomeSettingsScreenModel -> {
-            HomeSettingsScreen(
+        is ServerDownloadsScreenModel -> {
+            ServerDownloadsScreen(
                 model = screenModel,
                 modifier = Modifier
                     .padding(topPadding)
@@ -322,36 +348,13 @@ internal fun AppScreen(
             )
         }
 
-        is PlaybackSettingsScreenModel -> {
-            PlaybackSettingsScreen(
+        is OverviewPageModel -> {
+            OverviewPageScreen(
                 model = screenModel,
                 modifier = Modifier
                     .padding(topPadding)
                     .consumeWindowInsets(topPadding),
-                onBackClick = appUiModel.goBack,
-                musicSettings = rememberMusicSettings(LocalAppGraph.current.client.music),
-                listensRemoval = rememberListensRemoval(LocalAppGraph.current.client.musicListens),
-                cinemaSettings = rememberCinemaSettings(LocalAppGraph.current.client.cinema),
-                deviceSettings = {
-                    MaxQualityRow()
-                    MobileQualityRow()
-                    AutomaticQualityRow()
-                    SkipModeRow()
-                    StillWatchingRow()
-                    LeaveActionRow()
-                    RefreshRateRow()
-                    ThemeMusicRow()
-                },
-            )
-        }
-
-        is SubtitleSettingsScreenModel -> {
-            SubtitleSettingsScreen(
-                model = screenModel,
-                preferences = LocalAppGraph.current.client.playbackPreferences.subtitles,
-                modifier = Modifier
-                    .padding(topPadding)
-                    .consumeWindowInsets(topPadding),
+                onMediaClick = { appUiModel.navigate(Routes.Details(it)) },
                 onBackClick = appUiModel.goBack,
             )
         }

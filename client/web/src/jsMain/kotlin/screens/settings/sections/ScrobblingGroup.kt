@@ -29,7 +29,6 @@ import anystream.models.api.ScrobbleService
 import anystream.presentation.account.ScrobblingModel
 import anystream.presentation.account.details
 import anystream.presentation.account.warning
-import anystream.screens.settings.SettingsGroup
 import kotlinx.browser.window
 import org.jetbrains.compose.web.attributes.ATarget
 import org.jetbrains.compose.web.attributes.ButtonType
@@ -43,28 +42,24 @@ import org.jetbrains.compose.web.dom.*
 
 private const val TOKEN_PAGE = "https://listenbrainz.org/settings/"
 
-/** Lets the user connect accounts that get what they watch or listen to. */
 @Composable
-internal fun ScrobblingGroup(model: ScrobblingModel) {
-    if (model.connections.isEmpty()) return
-    SettingsGroup("Connected accounts", hint = "Share what you watch and listen to with these services.") {
-        Ul({
-            classes("list-unstyled", "mb-3")
-            attr("aria-label", "Connected accounts")
-        }) {
-            model.connections.forEach { connection ->
-                key(connection.service) { ConnectionRow(model, connection) }
-            }
+internal fun ScrobblingContent(model: ScrobblingModel) {
+    Ul({
+        classes("list-unstyled", "mb-3")
+        attr("aria-label", "Connected accounts")
+    }) {
+        model.connections.forEach { connection ->
+            key(connection.service) { ConnectionRow(model, connection) }
         }
-        model.error?.let { FormMessage(it, isError = true) }
-        val service = model.connecting
-        val login = model.login
-        when {
-            service == null -> Unit
-            service.needsToken -> TokenForm(model, service)
-            login != null -> PageLogin(model, service, login)
-            else -> LoadingText()
-        }
+    }
+    model.error?.let { FormMessage(it, isError = true) }
+    val service = model.connecting
+    val login = model.login
+    when {
+        service == null -> Unit
+        service.needsToken -> TokenForm(model, service)
+        login != null -> PageLogin(model, service, login)
+        else -> LoadingText()
     }
 }
 

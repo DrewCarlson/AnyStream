@@ -34,10 +34,10 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import anystream.ui.theme.Space
 import anystream.ui.util.LocalKeyFocus
-import anystream.ui.util.screenEndMargin
 import anystream.ui.util.screenMargin
 
 /** Between the edge of an icon button and its icon, which is what has to be at the margin. */
@@ -56,13 +56,15 @@ internal fun ScreenHeader(
     onBackClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
+    margin: Dp = screenMargin,
+    endMargin: Dp = screenMargin,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     val hasBackButton = onBackClick != null && !LocalKeyFocus.current.isTelevision
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(start = if (hasBackButton) 0.dp else screenMargin, end = screenEndMargin - ICON_INSET)
+            .padding(start = if (hasBackButton) 0.dp else margin, end = endMargin - ICON_INSET)
             .heightIn(min = 56.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

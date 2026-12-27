@@ -40,6 +40,7 @@ import anystream.models.api.ItemVerbState
 import anystream.models.api.ProblemGroupListView
 import anystream.models.api.ProblemGroupTitle
 import anystream.models.api.ProblemGroupView
+import anystream.screens.settings.fileProblemAddress
 import anystream.util.relativeTimeUntil
 import app.softwork.routingcompose.Router
 import org.jetbrains.compose.web.dom.Div
@@ -103,7 +104,7 @@ private val ProblemGroupView.id: String?
 
 /** A single file has everything on its own page. */
 private fun ProblemGroupView.address(from: String?): String =
-    mediaLinkId?.let { fileAddress(it, from) } ?: "/settings/library/problems/${directoryId?.value}"
+    mediaLinkId?.let { fileAddress(it, from) } ?: fileProblemAddress(directoryId?.value.orEmpty())
 
 @Composable
 private fun ProblemFolderRow(

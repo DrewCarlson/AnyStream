@@ -44,8 +44,8 @@ object PlayingText {
     const val TITLE = "Now playing"
     const val NOTHING = "Nothing is playing"
     const val FAILED = "Couldn't load what's playing."
-    const val ENDED = "Playback has ended"
-    const val BACK = "Back to overview"
+    const val ENDED = "This stream has ended"
+    const val BACK = OverviewText.TITLE
     const val PAUSE = "Pause"
     const val RESUME = "Resume"
     const val MESSAGE = "Send message"

@@ -39,6 +39,7 @@ import anystream.models.TrackPreferences
 import anystream.service.stream.prepared.PreparedVersionFiles
 import anystream.service.stream.subtitle.SubtitleStore
 import anystream.service.stream.viewing.ViewingTimes
+import anystream.settings.ServerSettings
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -49,6 +50,7 @@ import org.jooq.DSLContext
 import org.jooq.exception.DataAccessException
 import org.slf4j.LoggerFactory
 import java.nio.file.Path
+import kotlin.math.roundToInt
 import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Instant
@@ -222,12 +224,20 @@ class StreamServiceQueriesJooq(
         userId: UserId,
         isAtHome: Boolean,
     ): StreamLimits {
-        val remoteBitrate = if (isAtHome) null else settingsDao.getInt("streaming.remote_max_mbps", 0).takeIf { it > 0 }?.times(1_000_000)
+        val remoteBitrate = if (isAtHome) {
+            null
+        } else {
+            settingsDao
+                .get(ServerSettings.RemoteBandwidth)
+                .takeIf {
+                    it > 0
+                }?.let { (it * 1_000_000).roundToInt() }
+        }
         val accountId = userLimitsDao.fetchAccountId(userId)
         return StreamLimits(accountId, userLimitsDao.fetch(accountId), remoteBitrate, viewingTimes.find(userId)?.message)
     }
 
-    override suspend fun fetchMaxVideoEncodings(): Int = settingsDao.getInt("streaming.max_video_encodings", 0)
+    override suspend fun fetchMaxVideoEncodings(): Int = settingsDao.get(ServerSettings.MaxTranscodes)
 
     override suspend fun fetchPlaybackState(
         mediaLinkId: MediaLinkId,

@@ -40,7 +40,7 @@ import kotlinx.datetime.LocalDate
 enum class StatsTab(
     val label: String,
 ) {
-    OVERVIEW("Overview"),
+    OVERVIEW("Summary"),
 
     /** Only for the server, like [PLAYBACK] and [LIBRARY]. */
     PEOPLE("People"),

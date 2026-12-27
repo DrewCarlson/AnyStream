@@ -58,11 +58,11 @@ encrypted or incomplete.
 
 ## Quality
 
-Media plays in its original quality unless you choose a lower one in the player options. Your choice is a maximum. Smaller files
-still play unchanged, and nothing is upscaled. Each device remembers its own quality, so your phone can use less than your TV. You
-can also set it in **Settings > Playback** in the web client or **Profile > Playback** in the apps.
+Media plays in its original quality unless you choose a lower one in the player options. Your choice is a maximum.
+Smaller files still play unchanged, and nothing is upscaled. Each device remembers its own quality, so your phone can
+use less than your TV. You can also set it in **Settings > Playback**.
 
-Phones and tablets can use less data away from Wi-Fi. Choose **Maximum quality on mobile data** in **Profile >
+Phones and tablets can use less data away from Wi-Fi. Choose **Maximum quality on mobile data** in **Settings >
 Playback**, for example 720p at 3 Mbps. It also applies to hotspots and metered Wi-Fi networks, and matches your Wi-Fi
 quality until you change it. A quality you choose in the player is only remembered for the type of network you're on. If
 the network changes during playback, the current video keeps its quality, and the next one uses the other setting.
@@ -90,7 +90,7 @@ current quality. Automatic quality is off by default and is remembered on the de
 Music and audiobooks play unchanged if the device supports the file's format, such as MP3, FLAC, or AAC. Everything else is
 transcoded to AAC, for example WMA, or ALAC in most browsers.
 
-Choose how your music sounds on all your devices in **Settings > Playback** or **Profile > Playback**:
+Choose how your music sounds on all your devices in **Settings > Playback**:
 
 - **Normalize volume** plays every track or every album at a similar volume, or leaves the volume unchanged. If you choose albums,
   quiet tracks stay quieter than the rest of their album. Tracks are only made quieter, never louder, to avoid distortion, so very
@@ -117,9 +117,9 @@ start and end, which can cause a gap in any app. While two tracks are loaded, th
 ## Audio and Subtitles
 
 Choose a different audio track or subtitles in the player options. Your choice is remembered for the movie or the whole
-show, and the player tells you so. To choose your preferred languages for everything else, open **Playback** and
-**Subtitles** in the web client's settings or your profile in the apps. You can choose a preferred audio language and
-when to show subtitles: never, only for foreign parts, when the audio is in another language, or always.
+show, and the player tells you so. For everything else, choose your **Audio language** in **Settings > Playback**. In
+**Settings > Subtitles**, choose the subtitle language and when to show subtitles: never, only for foreign dialogue, when
+the audio is in another language, or always.
 
 AnyStream supports these subtitles:
 
@@ -128,8 +128,8 @@ AnyStream supports these subtitles:
   `Subs/English.srt`. SRT, ASS, SSA, and WebVTT files are supported.
 
 Choose the **size**, **color**, **background**, and **position** of text subtitles for each device in **Settings >
-Subtitles** in the web client or **Profile > Subtitles** in the apps. On Android, subtitles can also use the system
-caption settings, except for the position. You can't change how image subtitles look.
+Subtitles**. On Android, subtitles can also use the system caption settings, except for the position. You can't change
+how image subtitles look.
 
 If text subtitles are too early or too late, adjust **Subtitle timing** in the player options by up to a minute. The
 device remembers it for the file. The desktop app can also shift the audio. The players on Android, iOS, and in browsers
@@ -142,18 +142,19 @@ the data path.
 
 ### Find Subtitles Online
 
-With an [OpenSubtitles.com](https://www.opensubtitles.com/en/consumers) API key, you can find missing subtitles without leaving
-AnyStream. An administrator creates the key there and enters it in the web client in **Settings > Integrations**. The username and
-password are optional and allow more downloads per day.
+With an [OpenSubtitles.com](https://www.opensubtitles.com/en/consumers) API key, you can find missing subtitles without
+leaving AnyStream. Someone with the **Configure the server** permission creates the key there and enters it under
+**OpenSubtitles.com** in **Settings > Metadata and subtitles**. The username and password are optional and allow more
+downloads per day.
 
 Users who can manage libraries can then choose **Find subtitles…** in the player options or **Find subtitles** in the
 menu of a movie or episode. The best results are listed first: subtitles made for exactly this file, then those with the
 most similar release name. Downloaded subtitles appear immediately in the player and are available to everyone who can
 watch the file. You can remove them from the title's menu.
 
-To find subtitles for new files automatically, enter the languages in **Download subtitles automatically**, for example
-`en, de`. Every hour, the server looks for subtitles for videos added in the last 7 days that don't have any in these
-languages. Leave the field empty to turn this off. If you reach the daily limit, the server continues the next day.
+To find subtitles for new files automatically, choose the languages in **Download subtitles automatically** on the same
+page. Every hour, the server looks for subtitles for videos added in the last 7 days that don't have any in these
+languages. Without a language, this is off. If you reach the daily limit, the server continues the next day.
 
 OpenSubtitles.com receives the title or its IDs, the season and episode, the language, and a checksum of the file. Nothing is sent
 without a key. [Plugins](9-plugins.md) can also find subtitles and receive the same data. Downloaded subtitles are stored in the
@@ -250,8 +251,8 @@ step for all similar files.
 The Raspberry Pi 4 has an encoder that doesn't repeat its headers with FFmpeg, and newer models have no encoder. These boards
 transcode with the CPU, so use videos that your devices can play directly.
 
-**Settings > Transcoding > Hardware acceleration** shows what your hardware supports, how busy it is, and any problems.
-The dashboard shows which steps of each stream use the hardware.
+**Settings > Transcoding** shows what your hardware supports, how busy it is, and any problems. To see which steps of a
+stream use the hardware, open the stream in **Settings > Overview**.
 
 NVIDIA cards only convert HDR with `jellyfin-ffmpeg`. With other builds, the CPU does this after the GPU has scaled the
 video down.
@@ -278,9 +279,9 @@ Acceleration](installation/hardware.md) for other installations and troubleshoot
 environment variable `HARDWARE_ENCODING` to `false`, or `hardware_encoding` under `transcoding` in the config file. If
 both are set, the config file is used.
 
-Changes in **Settings > Transcoding > Hardware acceleration** apply to the next video without a restart:
+Changes in **Settings > Transcoding** apply to the next video without a restart. **Use hardware acceleration** turns
+hardware acceleration on or off. The other settings are under **Advanced**:
 
-- **Use hardware acceleration** turns hardware acceleration on or off.
 - **Preferred graphics card** selects one of several GPUs. By default, each video goes to the GPU with the fewest active
   transcodes. If a GPU is at its limit, the next video goes to another GPU or the CPU.
 - **Simultaneous transcodes per graphics card** limits how many videos each GPU transcodes at the same time. AnyStream
@@ -339,17 +340,17 @@ fails.
 ## Limit Transcodes
 
 Set **Simultaneous transcodes** in **Settings > Transcoding** to the number of videos your server can transcode at the
-same time. The default is 0, which means no limit. Streams that keep the original video don't count. If the limit is
+same time. The default is **No limit**. Streams that keep the original video don't count. If the limit is
 reached, new videos that need transcoding don't start, and the player says that the server is busy. Streams that are
 already playing continue.
 
 ## Limit Users
 
-Administrators can limit what users stream in the web client in **Settings > Users**:
+Administrators can limit what users stream in **Settings > Users**:
 
 - **Simultaneous videos**: Changing the quality or a track doesn't count as another video, but paused videos count. If a
   device loses its connection, it can take a minute until its video no longer counts.
-- **Bandwidth per video**: Set separate limits for home and away.
+- **Bandwidth per video**: Videos that need more are transcoded.
 - **Allow transcoding**: If this is off, videos are never transcoded and only play on devices that support them. Lower
   qualities and image subtitles aren't available. Audio is still transcoded if needed, because it uses few resources.
 
@@ -360,18 +361,18 @@ videos that are already playing.
 ### Away from Home
 
 Remote playback uses the upload bandwidth of your internet connection. Set **Remote bandwidth limit** in **Settings >
-Network and access** to the maximum Mbps for each video, or 0 for no limit. If a user also has a limit, the lower one
+Network** to the most that each video may use, in Mbps. If a user also has a limit, the lower one
 applies.
 
 Videos that need more, or whose bitrate is unknown, are transcoded. The player options show the limit instead of
 offering the original. Bitrates are averages, so a player loads faster at the start and during complex scenes.
 
-Private addresses count as home. If that isn't right for you, change **Home network** in **Settings > Network and access**:
+Private addresses count as home. If that isn't right for you, change **Home network** in **Settings > Network**:
 
 - If devices at home use the server's public address, add your home's public IP address. If they use IPv6, add your
   network prefix, like `2001:db8:12:3400::/56`.
 - Devices connected over Tailscale count as remote. To remove the limit for them, add `100.64.0.0/10`.
-- To apply the limit to everyone, leave the field empty.
+- To apply the limit to everyone, remove all entries.
 
 Behind a reverse proxy, the address comes from `X-Forwarded-For`, so [set up your
 proxy](installation/configure-server.md#reverse-proxy). The limit only works reliably if the proxy sends this header.
@@ -386,15 +387,15 @@ A slow server can transcode videos before you watch them. Playing an optimized v
 original. Users who can manage libraries can create them:
 
 - For a movie, season, show, or episode, choose **Create optimized versions** in the **More** menu of its page in any app.
-- For everything you haven't watched in a library, open **Settings > Transcoding** in the web client. Titles you add later
+- For everything you haven't watched in a library, open **Settings > Overview > Optimized versions**. Titles you add later
   aren't included.
 
-The server creates the versions one at a time in the background, and pauses while it transcodes a stream or a
-[download](#transcoded-downloads). In **Settings > Transcoding**, you can see the progress and cancel, delete, or retry
-versions. You can also choose the hours when the server works on them and how much space they can use. The default is
-100 GB. If the limit is reached or the disk is almost full, the server stops creating versions until you delete some.
-While background work is [paused](7-maintenance.md#pause-background-work), the server finishes the current version but
-doesn't start another one.
+The server creates the versions one at a time in the background, and pauses while it transcodes a stream or a [file for
+a device](#transcoding-for-saved-titles). In **Settings > Overview > Optimized versions**, you can see the progress and
+cancel, delete, or retry versions. In **Settings > Transcoding**, you can choose the hours when the server works on them
+and how much space they can use. The default is 100 GB. If the limit is reached or the disk is almost full, the server
+stops creating versions until you delete some. While background work is
+[paused](7-maintenance.md#pause-background-work), the server finishes the current version but doesn't start another one.
 
 The player uses an optimized version automatically if the original would have to be transcoded and the version works
 with the device, the chosen quality, and the user's limits. AnyStream always prefers the original if the device can play
@@ -411,19 +412,19 @@ version is created again. If you remove it from the library, its versions are de
 After a restart, the server starts the current video again. On Windows, a transcode that can't be paused is stopped and
 starts again later.
 
-## Transcoded Downloads
+## Transcoding for Saved Titles
 
-[Downloads](3-clients-and-mobile.md#downloads) are original files, unless the device can't play them or the user chose a
-lower quality. In that case, the server first transcodes the file to MP4 with H.264 video up to 1080p and AAC audio.
-Users who [aren't allowed to transcode video](#limit-users) only get originals, and a user's bitrate limit applies to
-the transcoded file. If there's an [optimized version](#optimized-versions) in the same quality, the server uses it
-instead. Music and audiobooks aren't transcoded, so you can't download files that the device can't play. You can't
-download DVDs and Blu-rays.
+Titles that are [saved on a device](3-clients-and-mobile.md#saving-for-offline) are original files, unless the device
+can't play them or the user chose a lower quality. In that case, the server first transcodes the file to MP4 with H.264
+video up to 1080p and AAC audio. Users who [aren't allowed to transcode video](#limit-users) only get originals, and a
+user's bitrate limit applies to the transcoded file. If there's an [optimized version](#optimized-versions) in the same
+quality, the server uses it instead. Music and audiobooks aren't transcoded, so you can't save files that the device
+can't play. You can't save DVDs and Blu-rays.
 
 The server transcodes one file at a time, and only while no stream is transcoding video. The files stay in the
-`downloads` folder of the [data path](installation/configure-server.md#config-file) until the device has downloaded
-them, or for 7 days if it doesn't. Together they use up to 50 GB, which you can change with **Storage for transcoded
-downloads** in **Settings > Transcoding**. At least 2 GB of the disk stays free. After a restart, the server starts the
+`downloads` folder of the [data path](installation/configure-server.md#config-file) until the device has saved
+them, or for 7 days if it doesn't. Together they use up to 50 GB, which you can change with **Space for transcoded
+files** in **Settings > Transcoding**. At least 2 GB of the disk stays free. After a restart, the server starts the
 current file again.
 
 ## Transcode Path
@@ -475,8 +476,7 @@ when you chose to watch the credits instead of starting the next title.
 If at least three episodes start automatically and you don't interact with the player for two hours, it asks **Are you
 still watching?** instead of starting another episode. Choose **Continue** or press play to keep watching. Every key
 press, touch, or mouse movement counts, as do media keys and actions from another device. In a small window or in the
-background, the video just pauses. You can turn this off for each device in **Settings > Playback** in the web client or
-**Profile > Playback** in the apps.
+background, the video just pauses. You can turn this off for each device in **Settings > Playback**.
 
 If a movie or episode has several [versions](2-library-management.md#versions-and-editions), every file has its own
 position. Another version of the same cut continues where you last stopped, so you can start in 4K and continue in
@@ -487,8 +487,8 @@ the title as watched.
 AnyStream doesn't save anything for [extras](2-library-management.md#extras) or for what [cinema
 mode](3-clients-and-mobile.md#cinema-mode) shows before a movie.
 
-If you watch a [download](3-clients-and-mobile.md#downloads) offline, your progress syncs when the device can reach the
-server again. The latest position is used, whichever device it comes from.
+If you watch a [saved title](3-clients-and-mobile.md#saving-for-offline) offline, your progress syncs when the device
+can reach the server again. The latest position is used, whichever device it comes from.
 
 ## History
 
@@ -496,16 +496,16 @@ AnyStream records what you've watched for at least 60 seconds, when you watched 
 parts don't count, and a video watched at double speed counts for half the time. If you continue within 30 minutes, or
 change the quality or a track, it's added to the same entry. After a longer break, it's another one.
 
-To see your history, remove entries, or clear all of it, open **Settings > History** in the web client or **Library >
+To see your history, remove entries, or clear all of it, open **History** in the web client's menu or **Library >
 History** in the apps. This doesn't change what's marked as watched or where playback continues. Entries stay when a
 movie or its file is removed from the library.
 
-**Statistics** cover everything you've watched since your first entry: how long, which movies, shows, and genres, when
-you watch the most, your longest day and streak, and on which devices. Choose any period and compare it with the one
-before. Select a part of a chart to see what it consists of, down to single entries. An entry counts for the day on
-which it was started, in your device's time zone. Only the times of day split it by hour. A video counts toward each of
-its genres. Entries you remove from your history also disappear from your statistics. Only you see music and audiobooks
-in them.
+**Statistics** on the same page cover everything you've watched since your first entry: how long, which movies, shows,
+and genres, when you watch the most, your longest day and streak, and on which devices. Choose any period and compare it
+with the one before. Select a part of a chart to see what it consists of, down to single entries. An entry counts for
+the day on which it was started, in your device's time zone. Only the times of day split it by hour. A video counts
+toward each of its genres. Entries you remove from your history also disappear from your statistics. Only you see music
+and audiobooks in them.
 
 - Each entry includes the device, whether it was outside your home network, and whether the video was played directly or
   transcoded. Entries from before this was recorded don't have these details.
@@ -513,7 +513,7 @@ in them.
   watched, with the length of the title. They have no device.
 
 **Administrators can see what you watch.** Users with the **Configure the server** permission can see what's playing in
-**Settings > Dashboard**. Only administrators can see in **Settings > Statistics** what each user watched, when, on which
+**Settings > Overview**. Only administrators can see in **Settings > Statistics** what each user watched, when, on which
 device, and how it was played. Entries you remove from your history also disappear from these statistics, but older
 [backups](7-maintenance.md#backups) still contain them. Other users never see your history.
 
@@ -541,7 +541,7 @@ The same images are used for chapters. The page of a movie lists them under **Sc
 them, and players list them under **Chapters** in their options. A file needs at least two chapters, and pages only show
 scenes once the thumbnails exist.
 
-To stop creating thumbnails, turn off **Preview thumbnails** in **Settings > Maintenance > All server settings**.
+To stop creating thumbnails, turn off **Preview thumbnails** in **Settings > Libraries**.
 Existing thumbnails are still used.
 
 ## Skipping Intros and Credits
@@ -575,8 +575,8 @@ when the intro music starts, the skip can cut off their words.
 
 Audio and video are analyzed in the background, newest first, after a file is added and matched. The server only reads
 the parts mentioned above, which takes a few seconds per file. This work runs next to creating preview thumbnails, which
-share the same limit of up to four files, and waits while the server transcodes a stream. Replaced files are analyzed again. To stop it after
-the current file, turn off **Detect intros and credits** in **Settings > Maintenance > All server settings**. Markers
+share the same limit of up to four files, and waits while the server transcodes a stream. Replaced files are analyzed
+again. To stop it after the current file, turn off **Detect intros and credits** in **Settings > Libraries**. Markers
 that were already found are still used.
 
 ## Speed and Sleep Timer
@@ -591,7 +591,7 @@ keeps running from one episode to the next, and ends when you close the player.
 ## Matching the Refresh Rate
 
 Movies usually have 24 frames per second, which most displays can't show evenly at 60 Hz. On Android and Android TV,
-**Profile > Playback > Match refresh rate** controls when the display switches to the video's frame rate:
+**Match refresh rate** in **Settings > Playback** controls when the display switches to the video's frame rate:
 
 - **Only when seamless** is the default. It requires Android 11 and a display that can switch without going black.
 - **Always** also switches if the screen goes black for a moment, as most TVs do. The video starts once the picture is back, and
@@ -613,7 +613,7 @@ The Android and iOS apps share audio with your other apps:
 - Headphone buttons control the player, as do the lock screen and Control Center on iOS. You can also skip to the next or previous
   episode there.
 
-Choose what happens to a video when you leave the app in **Profile > Playback > When leaving the app**:
+Choose what happens to a video when you leave the app with **When leaving the app** in **Settings > Playback**:
 
 - **Picture-in-picture** is the default on Android 8 and later and on iPhones. Closing the window or turning off the
   screen pauses the video. On iPhones, text subtitles aren't visible in the window during direct play.
@@ -635,13 +635,15 @@ direct stream from the same position. Without subtitles, the original file plays
 Dolby Vision profile 5, or if the server would have to transcode the video for them but can't, for example because it
 has reached its limit.
 
-If the TV has to show text subtitles for a [download](3-clients-and-mobile.md#downloads), playback continues as a stream
-from the server. Without a connection to the server, the download keeps playing, and its subtitles stay on the device.
+If the TV has to show text subtitles for a [saved title](3-clients-and-mobile.md#saving-for-offline), playback continues as a
+stream from the server. Without a connection to the server, the saved file keeps playing, and its subtitles stay on the device.
 
 The first time you play a file with embedded subtitles, the server has to read the whole file. Until it's done, the TV
 may pause for a few seconds after you seek or turn on subtitles.
 
 ## Active Sessions
 
-Users with the **Configure the server** permission can monitor active playback in real time in **Settings > Dashboard**.
-It shows who's watching, what they're watching, how it's played, and why the original file isn't played directly.
+Users with the **Configure the server** permission can monitor active playback in real time in **Settings > Overview**.
+**Now playing** has a card for each stream. It shows who's watching, what they're watching, how it's played, and why the
+original file isn't played directly. Open a card for technical details and graphs, and to pause or stop the stream or
+show a message on the device.

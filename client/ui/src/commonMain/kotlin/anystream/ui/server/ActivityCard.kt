@@ -60,6 +60,8 @@ import anystream.presentation.server.ActivityMenuText
 import anystream.presentation.server.ActivityText
 import anystream.presentation.server.finishedAgo
 import anystream.presentation.server.rememberNow
+import anystream.ui.settings.ICON_LINE
+import anystream.ui.settings.pages.settingRowHeight
 import anystream.ui.theme.Corners
 import anystream.ui.theme.Space
 import anystream.ui.util.focusShape
@@ -68,9 +70,8 @@ import anystream.ui.util.prefersReducedMotion
 import anystream.ui.util.rememberClockTime
 
 internal val WarningColor = Color(0xFFFFB347)
-private val DoneColor = Color(0xFF92D3B5)
-private val INDICATOR_SIZE = 20.dp
-private val MENU_ROW_HEIGHT = 52.dp
+internal val DoneColor = Color(0xFF92D3B5)
+private val INDICATOR_SIZE = 22.dp
 private val CARD_ROW_HEIGHT = 60.dp
 
 /** Of a ring that turns, or doesn't for those who want less motion. */
@@ -113,15 +114,29 @@ private fun ColumnScope.CardRows(model: ActivityCardModel) {
     model.tasks.forEach { task -> key(task.id) { TaskRow(task) } }
     model.moreLabel?.let { QuietText(it, Modifier.padding(start = Space.m + INDICATOR_SIZE + Space.m, bottom = Space.s)) }
     if (model.isQuiet) {
-        if (model.snapshot.isPaused) {
-            CardRow(ActivityText.PAUSED, detail = null, indicator = { StateIcon(ActivityIcon.WAITING) })
-        } else {
-            CardRow(ActivityText.IDLE, ActivityText.IDLE_DETAIL, indicator = { StateIcon(ActivityIcon.DONE) })
-        }
+        CardRow(
+            title = model.quietTitle,
+            detail = model.quietDetail,
+            indicator = {
+                when {
+                    model.snapshot.isPaused -> StateIcon(ActivityIcon.WAITING)
+
+                    // Something else is not all right.
+                    model.needsAttention -> Icon(
+                        imageVector = Icons.Rounded.CheckCircle,
+                        contentDescription = null,
+                        modifier = Modifier.size(INDICATOR_SIZE),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+
+                    else -> StateIcon(ActivityIcon.DONE)
+                }
+            },
+        )
     }
     val last = model.last ?: return
     val now = rememberNow()
-    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    HorizontalDivider(Modifier.padding(start = ICON_LINE), color = MaterialTheme.colorScheme.outlineVariant)
     Row(
         modifier = Modifier.fillMaxWidth().padding(horizontal = Space.m, vertical = Space.s),
         horizontalArrangement = Arrangement.spacedBy(Space.m),
@@ -204,7 +219,7 @@ internal fun ActivityMenuRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .clearAndSetSemantics { contentDescription = text.label }
-                .heightIn(min = MENU_ROW_HEIGHT)
+                .heightIn(min = settingRowHeight)
                 .padding(horizontal = Space.m, vertical = Space.xxs),
             horizontalArrangement = Arrangement.spacedBy(Space.m),
             verticalAlignment = Alignment.CenterVertically,
@@ -215,14 +230,14 @@ internal fun ActivityMenuRow(
             Column(Modifier.weight(1f)) {
                 Text(
                     text = text.title,
-                    style = MaterialTheme.typography.titleSmall,
+                    style = MaterialTheme.typography.bodyLarge,
                     maxLines = if (detail == null) 2 else 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 if (detail != null) {
                     Text(
                         text = detail,
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.bodyMedium,
                         color = if (detail == text.problems) WarningColor else secondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,

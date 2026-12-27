@@ -45,7 +45,9 @@ import anystream.models.api.ProblemGroupListView
 import anystream.models.api.ProblemGroupView
 import anystream.screens.admin.ProblemFolderPoster
 import anystream.screens.admin.describeProblems
-import anystream.screens.admin.fileAddress
+import anystream.screens.settings.fileAddress
+import anystream.screens.settings.fileProblemAddress
+import anystream.screens.settings.filesAddress
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
@@ -77,7 +79,7 @@ internal fun ActivityProblems(snapshot: ActivitySnapshot) {
     }
     val groups = page.items.flatMap { it.groups }
     ActivityGroup("Needs attention", trailing = {
-        CardLink("/settings/library/items", { classes("as-activity-more") }) {
+        CardLink(filesAddress(), { classes("as-activity-more") }) {
             Text(if (snapshot.attentionCount == 1) "Show file" else "Show all ${snapshot.attentionCount} files")
         }
     }) {
@@ -96,7 +98,7 @@ internal fun ActivityProblems(snapshot: ActivitySnapshot) {
 
 /** A single file has everything on its own page. */
 private val ProblemGroupView.address: String
-    get() = mediaLinkId?.let { fileAddress(it) } ?: "/settings/library/problems/${directoryId?.value}"
+    get() = mediaLinkId?.let { fileAddress(it.value) } ?: fileProblemAddress(directoryId?.value.orEmpty())
 
 /** What solves most of the problems, null when only trying again can help. */
 private fun ProblemGroupView.decision(): String? =

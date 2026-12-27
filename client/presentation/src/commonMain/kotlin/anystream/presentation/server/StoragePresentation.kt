@@ -169,7 +169,7 @@ internal fun storage(
     client: AnyStreamClient,
     lastLoaded: LastLoaded,
     actions: ServerActions,
-): ServerScreenModel.Storage {
+): StorageModel {
     val scope = rememberCoroutineScope()
     val content = remember(lastLoaded) {
         lastLoaded.content as? StorageContent ?: StorageContent(client).also { lastLoaded.content = it }
@@ -177,6 +177,7 @@ internal fun storage(
     val list = content.list
     val permissions by remember { client.user.permissions }.collectAsState(client.user.userPermissions())
     val libraries by client.library.libraries.collectAsState()
+    val settings = rememberLinkedSettings(client)
     var asked by remember { mutableStateOf<List<StorageFile>?>(null) }
     var refreshes by remember { mutableIntStateOf(0) }
     LaunchedEffect(content, refreshes) { content.overview.load() }
@@ -217,8 +218,9 @@ internal fun storage(
         }
     }
 
-    return ServerScreenModel.Storage(
-        summary = content.overview.value?.toSummary(),
+    return StorageModel(
+        summary = content.overview.value?.toSummary { settings.link(it.settingId, "Change setting") },
+        isForbidden = content.overview.isForbidden,
         hasFailed = content.overview.hasFailed,
         list = listModel(
             list = list,

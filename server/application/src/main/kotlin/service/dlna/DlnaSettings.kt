@@ -22,19 +22,15 @@ import anystream.db.TrackPreferencesDao
 import anystream.db.UserAccessDao
 import anystream.db.UserDao
 import anystream.db.UserLimitsDao
-import anystream.db.tables.references.SETTING
 import anystream.di.ServerScope
 import anystream.models.ContentAccess
 import anystream.models.Permission
 import anystream.models.UserId
 import anystream.models.UserStreamLimits
+import anystream.settings.ServerSettings
+import anystream.settings.Setting
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
-import kotlinx.coroutines.reactive.awaitFirstOrNull
-import org.jooq.DSLContext
-
-private const val ENABLED = "dlna.enabled"
-private const val USER = "dlna.user"
 
 /** The user whose library all TVs see. */
 class DlnaViewer(
@@ -49,59 +45,17 @@ class DlnaViewer(
 @SingleIn(ServerScope::class)
 @Inject
 class DlnaSettings(
-    private val db: DSLContext,
     private val settings: SettingsDao,
     private val userDao: UserDao,
     private val userAccessDao: UserAccessDao,
     private val userLimitsDao: UserLimitsDao,
     private val trackPreferencesDao: TrackPreferencesDao,
 ) {
-    /** Adds the settings to databases that don't have them yet, and updates their texts. */
-    suspend fun createSettings() {
-        createSetting(
-            key = ENABLED,
-            type = "bool",
-            title = "DLNA server",
-            description = "Lets TVs and other DLNA devices on your home network play from this server. " +
-                "They don't sign in, so everyone at home sees what the user below can see.",
-            default = "false",
-        )
-        createSetting(
-            key = USER,
-            type = "string",
-            title = "DLNA user",
-            description = "The username whose libraries, age limit, and streaming limits apply to DLNA devices.",
-            default = "",
-        )
-    }
-
-    private suspend fun createSetting(
-        key: String,
-        type: String,
-        title: String,
-        description: String,
-        default: String,
-    ) {
-        db
-            .insertInto(SETTING)
-            .set(SETTING.KEY, key)
-            .set(SETTING.VALUE, default)
-            .set(SETTING.TYPE, type)
-            .set(SETTING.TIER, "basic")
-            .set(SETTING.CATEGORY, "dlna")
-            .set(SETTING.TITLE, title)
-            .set(SETTING.DESCRIPTION, description)
-            .set(SETTING.DEFAULT_VALUE, default)
-            .set(SETTING.UPDATED_AT, System.currentTimeMillis())
-            .onConflict(SETTING.KEY)
-            .doUpdate()
-            .set(SETTING.TITLE, title)
-            .set(SETTING.DESCRIPTION, description)
-            .awaitFirstOrNull()
-    }
-
     /** Null while it is turned off, and when the chosen user can't watch anything anymore. */
-    suspend fun findViewer(): DlnaViewer? = if (settings.getBoolean(ENABLED, default = false)) findViewer(settings.getText(USER)) else null
+    suspend fun findViewer(): DlnaViewer? =
+        if (settings.get(ServerSettings.DlnaEnabled)) findViewer(settings.get(ServerSettings.DlnaUser)) else null
+
+    suspend fun canWatch(username: String): Boolean = findViewer(username) != null
 
     private suspend fun findViewer(username: String): DlnaViewer? {
         val user = userDao.fetchUserByUsername(username)?.takeIf { it.disabled != true && it.householdId == null } ?: return null
@@ -116,15 +70,19 @@ class DlnaSettings(
         )
     }
 
-    /** Why [key] can't have the [value], null when it can or is no setting of this. */
-    suspend fun findRejection(
-        key: String,
-        value: String,
+    /** For apps that change both one after the other. Null when it is fine or no [setting] of this. */
+    internal suspend fun findRejection(
+        setting: Setting<*>,
+        values: List<String>,
     ): String? {
-        val username = value.trim().trim('"')
+        val value = values.firstOrNull().orEmpty()
         return when {
-            key == USER && username.isNotEmpty() && findViewer(username) == null -> "'$username' doesn't exist or can't watch anything"
-            key == ENABLED && value == "true" && findViewer(settings.getText(USER)) == null -> "Choose a DLNA user first"
+            setting == ServerSettings.DlnaUser && value.isNotEmpty() && !canWatch(value) -> "'$value' doesn't exist or can't watch anything"
+
+            setting == ServerSettings.DlnaEnabled && value == "true" && !canWatch(
+                settings.get(ServerSettings.DlnaUser),
+            ) -> "Choose a DLNA user first"
+
             else -> null
         }
     }

@@ -202,6 +202,59 @@ class NotificationsRouteTest :
                 }
             }
         }
+        test("changed settings are only sent to those who ask for it and may configure the server") {
+            testApplication {
+                val bus = NotificationBus()
+                application {
+                    install(ServerWebSockets)
+                    install(WebsocketAuthorization) {
+                        extractUserSession { token ->
+                            val permission = if (token == "admin") Permission.ConfigureSystem else Permission.ManageCollection
+                            UserSession(UserId("user"), setOf(permission))
+                        }
+                    }
+                    routing {
+                        webSocket("/notifications") {
+                            serveNotifications(
+                                bus,
+                                { ContentAccess.All },
+                                hasSettings = call.parameters["settings"] == "1",
+                            ) { emptyList() }
+                        }
+                    }
+                }
+                val http = createClient { install(ClientWebSockets) }
+
+                suspend fun receiveNext(
+                    path: String,
+                    user: String,
+                ): List<Notification> {
+                    var received = emptyList<Notification>()
+                    http.webSocket(path) {
+                        send(user)
+
+                        suspend fun batch() =
+                            Json
+                                .decodeFromString(
+                                    NotificationBatch.serializer(),
+                                    (incoming.receive() as Frame.Text).readText(),
+                                ).notifications
+                        batch()
+                        bus.emit(Notification.SettingsChanged)
+                        bus.emit(Notification.ResyncRequired)
+                        received = batch()
+                        close()
+                    }
+                    return received
+                }
+                withTimeout(10_000) {
+                    receiveNext("/notifications?settings=1", "admin") shouldBe
+                        listOf(Notification.SettingsChanged, Notification.ResyncRequired)
+                    receiveNext("/notifications", "admin") shouldBe listOf(Notification.ResyncRequired)
+                    receiveNext("/notifications?settings=1", "manager") shouldBe listOf(Notification.ResyncRequired)
+                }
+            }
+        }
         test("the activity is only sent to connections that ask for it, with what the user may see") {
             testApplication {
                 val bus = NotificationBus()

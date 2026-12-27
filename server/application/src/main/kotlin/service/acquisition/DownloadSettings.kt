@@ -166,7 +166,7 @@ class DownloadSettings(
     /** Only once, so that a client which was changed or deleted in the settings doesn't come back with the next start. */
     private suspend fun takeOverConfiguration() {
         val configured = config.qbittorrent ?: return
-        if (serverSettings.getBoolean(CONFIGURATION_TAKEN_OVER_SETTING, false)) return
+        if (serverSettings.getText(CONFIGURATION_TAKEN_OVER_SETTING) == "true") return
         if (dao.findAll().none { it.type == DownloadClientType.QBITTORRENT }) {
             val settings = DownloadClientSettings(
                 type = DownloadClientType.QBITTORRENT,

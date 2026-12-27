@@ -17,8 +17,10 @@
  */
 package anystream.service.stream.encoding.hardware
 
+import anystream.settings.HARDWARE_CODECS
+
 /** What [HardwareOptions.decodedCodecs] can contain. */
-val DECODED_CODECS = setOf("h264", "hevc", "av1", "vp9", "mpeg2video", "vc1")
+val DECODED_CODECS = HARDWARE_CODECS.keys
 
 enum class LowPowerMode {
     /** Where nothing else works. */

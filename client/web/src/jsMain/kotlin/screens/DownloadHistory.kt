@@ -41,6 +41,7 @@ import anystream.models.MetadataId
 import anystream.models.RecycledFileId
 import anystream.models.api.AcquisitionEvent
 import anystream.models.api.RecycledFileInfo
+import anystream.presentation.downloads.formatBytes
 import anystream.presentation.server.acquisitionExplanation
 import anystream.presentation.server.details
 import anystream.presentation.server.fileOrRelease
@@ -48,7 +49,6 @@ import anystream.presentation.server.label
 import anystream.screens.settings.sections.Loaded
 import anystream.screens.settings.sections.LoadingText
 import anystream.screens.settings.sections.SettingsButton
-import anystream.screens.settings.sections.formatBytes
 import anystream.util.formatReleaseDate
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch

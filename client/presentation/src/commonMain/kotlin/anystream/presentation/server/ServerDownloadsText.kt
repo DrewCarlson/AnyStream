@@ -20,14 +20,12 @@ package anystream.presentation.server
 import anystream.client.api.ServerDownloadsException
 import anystream.models.DownloadClientType
 import anystream.models.DownloadProtocol
-import anystream.models.FileTransfer
 import anystream.models.api.ClientDownloadInfo
 import anystream.models.api.ClientDownloadState
 import anystream.models.api.ClientDownloadsProblem
 import anystream.models.api.DownloadClientCheck
 import anystream.models.api.DownloadClientWarning
 import anystream.models.api.DownloadClientWarningKind
-import anystream.models.api.LibraryFolderCheck
 import kotlin.math.roundToInt
 
 private const val BLOCKS_THE_SERVER = "After several failed attempts, qBittorrent blocks the server for a while."
@@ -422,15 +420,6 @@ fun DownloadClientWarning.text(
         }
     }
 }
-
-/** How files get from the downloads into this folder, or why they can't. */
-val LibraryFolderCheck.transferText: String
-    get() = when (transfer) {
-        FileTransfer.LINK -> "Files are linked and take up no extra space"
-        FileTransfer.COPY -> "Files are copied"
-        FileTransfer.MOVE -> "Files are moved"
-        null -> problem ?: "Not known until the first download"
-    }
 
 /** What keeps downloads out of the libraries, a line for each folder. */
 val DownloadClientCheck.folderProblems: List<String>

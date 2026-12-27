@@ -43,6 +43,7 @@ import anystream.models.api.ClientDownloadInfo
 import anystream.models.api.ClientDownloadState
 import anystream.models.api.ClientDownloadsProblem
 import anystream.models.api.ClientDownloadsResponse
+import anystream.presentation.downloads.formatBytes
 import anystream.presentation.server.AdviceReader
 import anystream.presentation.server.DownloadControl
 import anystream.presentation.server.ServerDownloadGroup
@@ -57,7 +58,6 @@ import anystream.screens.settings.SettingsGroup
 import anystream.screens.settings.sections.Loaded
 import anystream.screens.settings.sections.LoadingState
 import anystream.screens.settings.sections.LoadingText
-import anystream.screens.settings.sections.formatBytes
 import anystream.screens.settings.sections.rememberLoaded
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay

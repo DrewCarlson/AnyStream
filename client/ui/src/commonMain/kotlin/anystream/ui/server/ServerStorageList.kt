@@ -50,12 +50,12 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import anystream.models.LibraryId
 import anystream.models.MetadataId
-import anystream.presentation.server.ServerScreenModel
 import anystream.presentation.server.StorageItem
 import anystream.presentation.server.StorageListModel
+import anystream.presentation.server.StorageModel
 import anystream.presentation.server.StorageVersionRow
 import anystream.presentation.server.StorageView
-import anystream.routing.ServerPage
+import anystream.routing.OverviewPage
 import anystream.ui.components.ChoiceChip
 import anystream.ui.components.MenuAction
 import anystream.ui.components.MenuGroup
@@ -72,6 +72,7 @@ import anystream.ui.settings.SettingsMessage
 import anystream.ui.theme.Corners
 import anystream.ui.theme.Space
 import anystream.ui.util.BackHandler
+import anystream.ui.util.fadesAtEnds
 import anystream.ui.util.focusShape
 import anystream.ui.util.keepsFocus
 import anystream.ui.util.keepsFocusInside
@@ -85,7 +86,7 @@ private const val REMOVE = "Remove from library"
 /** What takes space, and how to get some back. */
 @Composable
 internal fun StorageList(
-    model: ServerScreenModel.Storage,
+    model: StorageModel,
     onMediaClick: (metadataId: MetadataId) -> Unit,
     onBackClick: () -> Unit,
 ) {
@@ -94,7 +95,7 @@ internal fun StorageList(
     BackHandler(enabled = selectedCount > 0, onBack = list.onClearSelection)
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(
-            title = ServerPage.STORAGE.title,
+            title = OverviewPage.STORAGE.title,
             onBackClick = onBackClick,
             modifier = Modifier.listWidth(),
             subtitle = if (selectedCount > 0) "$selectedCount selected" else null,
@@ -109,7 +110,11 @@ internal fun StorageList(
         val state = rememberLazyListState()
         LazyColumn(
             state = state,
-            modifier = Modifier.keepsFocusInside().fillMaxSize().scrollsToEnds(state),
+            modifier = Modifier
+                .keepsFocusInside()
+                .fillMaxSize()
+                .fadesAtEnds(state)
+                .scrollsToEnds(state),
             contentPadding = PaddingValues(bottom = Space.l + navigationBarHeight()),
         ) {
             item(key = "summary") { StorageSummaryRows(model, Modifier.listWidth()) }

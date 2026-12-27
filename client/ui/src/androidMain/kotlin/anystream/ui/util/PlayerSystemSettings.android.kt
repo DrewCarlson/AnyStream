@@ -17,6 +17,7 @@
  */
 package anystream.ui.util
 
+import android.content.Context
 import android.graphics.Typeface
 import android.hardware.display.DisplayManager
 import android.os.Build
@@ -97,15 +98,16 @@ internal fun captionLook(
 @Composable
 internal actual fun supportedRefreshRateModes(): List<RefreshRateMode> {
     val context = LocalContext.current
-    return remember(context) {
-        val modes = context
-            .getSystemService(DisplayManager::class.java)
-            .getDisplay(Display.DEFAULT_DISPLAY)
-            ?.supportedModes
-            .orEmpty()
-        val rates = modes.map { it.refreshRate }.distinct()
-        if (rates.size > 1) findRefreshRateModes(Build.VERSION.SDK_INT) else emptyList()
-    }
+    return remember(context) { context.findSupportedRefreshRateModes() }
+}
+
+internal fun Context.findSupportedRefreshRateModes(): List<RefreshRateMode> {
+    val modes = getSystemService(DisplayManager::class.java)
+        .getDisplay(Display.DEFAULT_DISPLAY)
+        ?.supportedModes
+        .orEmpty()
+    val rates = modes.map { it.refreshRate }.distinct()
+    return if (rates.size > 1) findRefreshRateModes(Build.VERSION.SDK_INT) else emptyList()
 }
 
 /** Older versions can't tell whether a switch is seamless. */

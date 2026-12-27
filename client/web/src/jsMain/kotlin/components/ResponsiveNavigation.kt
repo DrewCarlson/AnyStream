@@ -27,8 +27,18 @@ import org.w3c.dom.HTMLElement
 import org.w3c.dom.events.Event
 import org.w3c.dom.events.KeyboardEvent
 
+/** From this width on the menu is next to the pages, and the settings take its place. The styles have the same number. */
+internal const val WIDE_MENU = 992
+
+/** Below this width pages leave out what doesn't fit. */
+internal const val SMALL_WINDOW = 768
+
+private const val OPENING_TIME = 250L
+
 internal class MobileNavigationState {
-    var mobile by mutableStateOf(window.innerWidth < 768)
+    /** Whether the menu is a drawer. */
+    var mobile by mutableStateOf(window.innerWidth < WIDE_MENU)
+    var isSmall by mutableStateOf(window.innerWidth < SMALL_WINDOW)
     var open by mutableStateOf(false)
 }
 
@@ -47,7 +57,8 @@ fun ResponsiveNavigation(
     LaunchedEffect(path) { state.open = false }
     DisposableEffect(Unit) {
         val resize: (Event) -> Unit = {
-            state.mobile = window.innerWidth < 768
+            state.mobile = window.innerWidth < WIDE_MENU
+            state.isSmall = window.innerWidth < SMALL_WINDOW
             if (!state.mobile) state.open = false
         }
         window.addEventListener("resize", resize)
@@ -56,8 +67,10 @@ fun ResponsiveNavigation(
     val modal = state.mobile && state.open
     LaunchedEffect(modal) {
         if (modal) {
-            delay(220)
-            (document.getElementById("close-navigation") as? HTMLElement)?.focus()
+            // An element can't get it while it is invisible.
+            if (!prefersReducedMotion()) delay(OPENING_TIME)
+            val panel = document.getElementById("primary-navigation")
+            ((panel?.querySelector("[aria-current]") ?: document.getElementById("close-navigation")) as? HTMLElement)?.focus()
         }
     }
     DisposableEffect(modal) {
@@ -92,7 +105,9 @@ fun ResponsiveNavigation(
         document.addEventListener("keydown", keydown)
         onDispose {
             document.removeEventListener("keydown", keydown)
-            previousFocus?.takeIf { it.getClientRects().isNotEmpty() }?.focus()
+            // Some browsers don't focus a button that is pressed with the mouse.
+            val opener = previousFocus?.takeIf { it != document.body && it.getClientRects().isNotEmpty() }
+            (opener ?: document.querySelector(".as-topbar-menu") as? HTMLElement)?.focus()
         }
     }
     CompositionLocalProvider(LocalMobileNavigation provides state) {
@@ -108,8 +123,8 @@ fun ResponsiveNavigation(
                 id("primary-navigation")
                 classes("as-navigation-panel")
                 if (modal) classes("is-open")
-                attr("aria-label", "Main navigation")
                 if (state.mobile) {
+                    attr("aria-label", "Menu")
                     attr("role", "dialog")
                     if (modal) {
                         attr("aria-modal", "true")
@@ -124,7 +139,7 @@ fun ResponsiveNavigation(
                         id("close-navigation")
                         classes("as-iconbtn", "as-navigation-close")
                         attr("type", "button")
-                        attr("aria-label", "Close navigation")
+                        attr("aria-label", "Close menu")
                         onClick { state.open = false }
                     }) { I({ classes("bi", "bi-x-lg") }) }
                 }
@@ -135,6 +150,5 @@ fun ResponsiveNavigation(
                 if (modal) attr("inert", "")
             }) { content() }
         }
-        if (state.mobile && hasMenu) TabBar(state)
     }
 }

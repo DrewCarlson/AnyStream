@@ -18,23 +18,33 @@
 package anystream.screens.settings.library
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import anystream.LocalAnyStreamClient
+import anystream.components.IconButton
 import anystream.components.LocalToaster
 import anystream.components.ToastLevel
 import anystream.components.media.count
 import anystream.components.media.fileSize
+import anystream.components.settings.QuestionFrame
 import anystream.models.PreparedVersionState
 import anystream.models.api.StorageDisk
 import anystream.models.api.StorageFiles
 import anystream.models.api.StorageLibrary
 import anystream.models.api.StorageOverview
-import anystream.screens.settings.SettingsGroup
+import anystream.presentation.server.ServerFilesKind
+import anystream.screens.settings.LocalSettings
+import anystream.screens.settings.navigateTo
+import anystream.screens.settings.overview.PageGroup
 import anystream.screens.settings.sections.LoadingState
 import anystream.screens.settings.sections.SettingsButton
 import anystream.screens.settings.sections.SettingsRow
 import anystream.screens.settings.sections.rememberLoaded
-import kotlinx.browser.window
+import anystream.screens.settings.settingsAddress
+import app.softwork.routingcompose.Router
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.web.css.percent
@@ -52,12 +62,12 @@ internal fun StorageScreen() {
     val loaded = rememberLoaded { client.storage.overview() }
     LoadingState(loaded, "Couldn't load the storage details.")
     loaded.value?.let { overview ->
-        SettingsGroup("Disks") { DiskList(overview) }
-        SettingsGroup("Libraries", hint = "Sizes are from the last scan") { LibrarySizes(overview.libraries) }
+        PageGroup("Disks") { DiskList(overview) }
+        PageGroup("Libraries", hint = "Sizes are from the last scan") { LibrarySizes(overview.libraries) }
     }
     StorageTitleList(onRemoved = { scope.launch { loaded.load() } })
     loaded.value?.let { overview ->
-        SettingsGroup("Generated files", hint = "Deleting these doesn't affect your media files") {
+        PageGroup("Generated files", hint = "Deleting these doesn't affect your media files") {
             ServerFiles(overview) { loaded.load() }
         }
     }
@@ -131,15 +141,17 @@ private fun ServerFiles(
     val client = LocalAnyStreamClient.current
     val toaster = LocalToaster.current
     val scope = rememberCoroutineScope()
+    var asked by remember { mutableStateOf<ServerFilesKind?>(null) }
 
-    fun delete(
-        question: String,
-        request: suspend () -> Unit,
-    ) {
-        if (!window.confirm(question)) return
+    fun delete(kind: ServerFilesKind) {
+        asked = null
         scope.launch {
             try {
-                request()
+                when (kind) {
+                    ServerFilesKind.PREPARED_VERSIONS -> client.preparedVersions.deleteAll(PreparedVersionState.READY)
+                    ServerFilesKind.DOWNLOADS -> client.storage.deleteDownloads()
+                    ServerFilesKind.PREVIEWS -> client.storage.deletePreviews()
+                }
                 toaster.show("Deleting the files…", ToastLevel.Success)
             } catch (e: CancellationException) {
                 throw e
@@ -149,40 +161,61 @@ private fun ServerFiles(
             reload()
         }
     }
+    asked?.let { kind ->
+        QuestionFrame(
+            title = "Delete all ${kind.title.lowercase()}?",
+            text = kind.consequence,
+            confirm = "Delete",
+            onConfirm = { delete(kind) },
+            onDismiss = { asked = null },
+        )
+    }
     Ul({ classes("list-unstyled") }) {
-        ServerFilesRow("Optimized versions", "Transcoded ahead of time for faster playback", overview.preparedVersions) {
-            delete("Delete all optimized versions? The original files stay.") {
-                client.preparedVersions.deleteAll(PreparedVersionState.READY)
-            }
-        }
-        ServerFilesRow("Downloads", "Transcoded for downloading to devices, kept for up to 7 days", overview.downloads) {
-            delete("Delete all transcoded downloads? Devices still waiting for one will get it later.") { client.storage.deleteDownloads() }
-        }
         ServerFilesRow(
-            title = "Preview thumbnails",
+            kind = ServerFilesKind.PREPARED_VERSIONS,
+            description = "Transcoded ahead of time for faster playback",
+            files = overview.preparedVersions,
+            setting = "prepared.max_gb",
+        ) { asked = it }
+        ServerFilesRow(
+            kind = ServerFilesKind.DOWNLOADS,
+            description = "Kept until they are saved, for up to 7 days",
+            files = overview.downloads,
+            setting = "downloads.max_gb",
+        ) { asked = it }
+        ServerFilesRow(
+            kind = ServerFilesKind.PREVIEWS,
             description = if (overview.arePreviewsEnabled) {
-                "Shown while seeking. To delete them, turn them off in All server settings first."
+                "Shown while seeking. To delete them, turn them off first."
             } else {
                 "Turned off, so no new ones are created"
             },
             files = overview.previews,
+            setting = "previews.enabled",
             canDelete = !overview.arePreviewsEnabled,
-        ) {
-            delete("Delete the preview thumbnails for all videos?") { client.storage.deletePreviews() }
-        }
+        ) { asked = it }
     }
 }
 
+/** @param setting decides about them, for those who can change it. */
 @Composable
 private fun ServerFilesRow(
-    title: String,
+    kind: ServerFilesKind,
     description: String,
     files: StorageFiles,
+    setting: String,
     canDelete: Boolean = true,
-    onDelete: () -> Unit,
+    onDelete: (ServerFilesKind) -> Unit,
 ) {
+    val router = Router.current
     val size = if (files.files == 0) "None" else "${files.sizeBytes.fileSize()} · ${count(files.files, "file")}"
-    SettingsRow(title, listOf(size, description)) {
-        if (canDelete && files.files > 0) SettingsButton("Delete", "Delete all: $title", isDangerous = true, onClick = onDelete)
+    val place = LocalSettings.current?.findPlace(setting)
+    SettingsRow(kind.title, listOf(size, description)) {
+        if (canDelete && files.files > 0) SettingsButton("Delete", "Delete all: ${kind.title}", isDangerous = true) { onDelete(kind) }
+        if (place != null) {
+            IconButton("bi-sliders", "Change the setting: ${kind.title}") {
+                router.navigateTo(settingsAddress(place.pageId, setting))
+            }
+        }
     }
 }

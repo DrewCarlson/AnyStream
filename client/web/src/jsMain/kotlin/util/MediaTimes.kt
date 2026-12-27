@@ -17,8 +17,10 @@
  */
 package anystream.util
 
+import anystream.presentation.statistics.toClock
 import kotlin.js.Date
 import kotlin.js.dateLocaleOptions
+import kotlin.time.Clock
 import kotlin.time.Duration
 import kotlin.time.Instant
 
@@ -35,11 +37,4 @@ fun Instant.formatReleaseDate(): String =
     )
 
 /** The time of day after [duration], like "22:41". */
-fun clockTimeAfter(duration: Duration): String =
-    Date(Date.now() + duration.inWholeMilliseconds).toLocaleTimeString(
-        emptyArray<String>(),
-        dateLocaleOptions {
-            hour = "numeric"
-            minute = "2-digit"
-        },
-    )
+fun clockTimeAfter(duration: Duration): String = (Clock.System.now() + duration).toClock()

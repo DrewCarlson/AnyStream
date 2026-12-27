@@ -115,6 +115,7 @@ class NotificationsClient(
                 val request: HttpRequestBuilder.() -> Unit = {
                     parameter("activity", 1)
                     parameter("acquisitions", 1)
+                    parameter("settings", 1)
                 }
                 core.http.wss(path = "/api/ws/notifications", request = request) {
                     send(Frame.Text(token))

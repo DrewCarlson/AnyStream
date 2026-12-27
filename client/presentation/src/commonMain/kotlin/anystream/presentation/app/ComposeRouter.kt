@@ -19,9 +19,12 @@ package anystream.presentation.app
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
 import androidx.compose.runtime.setValue
 import anystream.routing.CommonRouter
 import anystream.routing.Routes
+
+private const val FIRST_SETTINGS_PAGE = "account"
 
 /**
  * What is open in all tabs.
@@ -32,6 +35,10 @@ import anystream.routing.Routes
 internal data class OpenScreens(
     val tab: Routes,
     val stacks: Map<Routes, List<Routes>>,
+    /** Where the user was before the settings, which take the place of the menu on wide windows. */
+    val tabBeforeSettings: Routes = Routes.Home,
+    /** The page of the settings that was open last. The list has one beside it that nobody opened. */
+    val lastSettingsPage: Routes.SettingsPage = Routes.SettingsPage(FIRST_SETTINGS_PAGE),
 ) {
     /** The screens of the selected tab, the last one is shown. */
     val stack: List<Routes> get() = stacks.getValue(tab)
@@ -40,6 +47,20 @@ internal data class OpenScreens(
 
     /** The library that is shown, or that led to what is shown. */
     val library: Routes.Library? get() = stack.filterIsInstance<Routes.Library>().lastOrNull()?.let { Routes.Library(it.libraryId) }
+
+    /** The pages of the settings at the end of [stack], without their list. Null when none of them is shown. */
+    val settingsPages: List<Routes>?
+        get() {
+            if (Routes.settingsPath(stack.last()) == null) return null
+            return stack.takeLastWhile { Routes.settingsPath(it) != null } - Routes.Settings
+        }
+
+    /** What is shown again when the settings are closed. */
+    val routeBeforeSettings: Routes
+        get() = when (tab) {
+            Routes.Settings -> stacks[tabBeforeSettings].orEmpty()
+            else -> stack
+        }.lastOrNull { Routes.settingsPath(it) == null } ?: tabBeforeSettings
 
     /** Identifies every page that is open, see [keyOf]. */
     fun keys(): Set<String> = stacks.flatMapTo(mutableSetOf<String>()) { (tab, routes) -> routes.map { keyOf(tab, it) } }
@@ -58,12 +79,17 @@ internal data class OpenScreens(
 internal class ComposeRouter(
     initialScreens: OpenScreens,
 ) : CommonRouter {
-    var screens by mutableStateOf(initialScreens)
+    // The same page can be asked to show another place, which makes no difference for equals.
+    var screens by mutableStateOf(initialScreens, referentialEqualityPolicy())
         private set
 
     private fun setStack(stack: List<Routes>) {
-        screens = screens.copy(stacks = screens.stacks + (screens.tab to stack))
+        screens = screens.copy(stacks = screens.stacks + (screens.tab to stack), lastSettingsPage = stack.settingsPage())
     }
+
+    /** Without the place that it was opened at. */
+    private fun List<Routes>.settingsPage(): Routes.SettingsPage =
+        lastOrNull { it is Routes.SettingsPage }?.let { Routes.SettingsPage((it as Routes.SettingsPage).page) } ?: screens.lastSettingsPage
 
     /** Never replaces the first page of a tab. */
     override fun replaceTop(route: Routes) {
@@ -73,7 +99,15 @@ internal class ComposeRouter(
 
     /** Returns to [route] when it is already open, so repeated taps and links between titles don't pile up. */
     override fun pushRoute(route: Routes) {
-        if (route in Routes.TABS) openTab(listOf(route)) else setStack(screens.stack.openOnTop(route))
+        val settings = Routes.settingsPath(route)
+        when {
+            Routes.isFirstPage(route) -> openTab(listOf(route))
+
+            // The list chooses one of its pages, they don't pile up.
+            settings != null -> setStack(settings.fold(screens.stackBelowSettings()) { stack, page -> stack.openOnTop(page) })
+
+            else -> setStack(screens.stack.openOnTop(route))
+        }
     }
 
     /** Closes everything else, also in the other tabs. */
@@ -103,13 +137,43 @@ internal class ComposeRouter(
         openTab(screens.stacks[tab].takeIf { tab != screens.tab } ?: listOf(tab))
     }
 
+    /** Opens [route] with the pages it belongs to in the tab of the settings. */
+    fun openSettings(route: Routes) {
+        openTab(listOf(Routes.Settings) + Routes.settingsPath(route).orEmpty())
+    }
+
+    /** Closes all pages of the settings at once and returns to where they were opened. */
+    fun leaveSettings() {
+        if (screens.tab == Routes.Settings) selectTab(screens.tabBeforeSettings)
+        // That tab can have one on top as well.
+        setStack(screens.stackBelowSettings())
+    }
+
+    /** Beside the list there is a page that nobody has opened. Once something is changed there, it isn't left by itself. */
+    fun keepShownPage(isListBeside: Boolean) {
+        if (isListBeside && screens.stack.last() == Routes.Settings) pushRoute(screens.lastSettingsPage)
+    }
+
+    private fun OpenScreens.stackBelowSettings(): List<Routes> =
+        if (tab == Routes.Settings) listOf(tab) else stack.dropLastWhile { Routes.settingsPath(it) != null }
+
     /** Shows [stack], which begins with its tab, instead of what was open in that tab. */
     fun openTab(stack: List<Routes>) {
         val others = screens.stacks
             .filterKeys { Routes.isTab(it) }
             // They would start again as soon as the user returns.
             .mapValues { (_, routes) -> routes.dropLastWhile { it is Routes.Player || it == Routes.PairingScanner } }
-        screens = OpenScreens(stack.first(), others + (stack.first() to stack))
+        val tab = stack.first()
+        screens = OpenScreens(
+            tab = tab,
+            stacks = others + (tab to stack),
+            tabBeforeSettings = when {
+                tab != Routes.Settings -> Routes.Home
+                screens.tab == Routes.Settings -> screens.tabBeforeSettings
+                else -> screens.tab.takeIf { Routes.isTab(it) } ?: Routes.Home
+            },
+            lastSettingsPage = stack.settingsPage(),
+        )
     }
 
     private fun List<Routes>.openOnTop(route: Routes): List<Routes> = takeWhile { it != route } + route

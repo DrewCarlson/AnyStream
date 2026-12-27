@@ -22,7 +22,6 @@ import anystream.commands.WorkerOutcome
 import anystream.db.BookDetails
 import anystream.db.BookDetailsDao
 import anystream.db.BookFileDao
-import anystream.db.LOOK_UP_BOOKS_SETTING
 import anystream.db.MetadataDao
 import anystream.db.SettingsDao
 import anystream.db.StoredBookAuthor
@@ -45,6 +44,7 @@ import anystream.models.api.BookMatch
 import anystream.music.MatchResult
 import anystream.music.MusicCoverReader
 import anystream.music.convert
+import anystream.settings.ServerSettings
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CancellationException
@@ -98,7 +98,7 @@ class BookDetailsUpdater(
     ): WorkerOutcome.Failure? {
         // It could not be answered when the user asked for it.
         val isWaiting = isRequested || dao.isLookupRequested(book.id)
-        if (!isWaiting && !settings.getBoolean(LOOK_UP_BOOKS_SETTING, default = false)) return null
+        if (!isWaiting && !settings.get(ServerSettings.LookUpBooks)) return null
         return locks.withLock(book.id.value) { tryLookUp(book.id, isWaiting) }
     }
 

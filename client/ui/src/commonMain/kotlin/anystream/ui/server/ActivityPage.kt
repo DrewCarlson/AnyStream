@@ -24,8 +24,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.FastForward
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -65,17 +67,19 @@ import anystream.models.api.ActivitySnapshot
 import anystream.models.api.ActivityState
 import anystream.models.api.ActivityTask
 import anystream.models.api.ActivityWaitingReason
+import anystream.presentation.server.ActivityModel
 import anystream.presentation.server.AttentionAction
 import anystream.presentation.server.AttentionGroup
 import anystream.presentation.server.RecentActivity
-import anystream.presentation.server.ServerScreenModel
 import anystream.presentation.server.pauseEndText
-import anystream.routing.ServerPage
+import anystream.routing.OverviewPage
 import anystream.ui.components.MenuAction
 import anystream.ui.components.MenuGroup
 import anystream.ui.components.OverflowMenu
+import anystream.ui.forms.RowButton
 import anystream.ui.manage.TitleFinderSheet
 import anystream.ui.settings.ActionRow
+import anystream.ui.settings.ICON_LINE
 import anystream.ui.settings.InfoRow
 import anystream.ui.settings.LoadingRows
 import anystream.ui.settings.ROW_HEIGHT
@@ -92,10 +96,16 @@ import anystream.ui.util.rememberClockTime
 import kotlin.time.Clock
 import kotlin.time.Instant
 
+/** A TV can't, choosing a title takes too much typing. */
+internal const val FIX_ELSEWHERE = "Open AnyStream in a browser or on your phone to fix them"
+
+/** Files that need attention don't hide what else is on the page. */
+private const val SHORT_LIST = 4
+
 /** What the server works on, what has to be decided and what it has done. */
 @Composable
 internal fun ActivityPage(
-    model: ServerScreenModel.Activity,
+    model: ActivityModel,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -105,7 +115,7 @@ internal fun ActivityPage(
     val snapshot = model.snapshot
     val isPaused = snapshot?.isPaused == true
     ServerSettings(
-        title = ServerPage.ACTIVITY.title,
+        title = OverviewPage.ACTIVITY.title,
         feedback = model.feedback,
         onBackClick = onBackClick,
         modifier = modifier,
@@ -121,6 +131,7 @@ internal fun ActivityPage(
         when {
             snapshot != null -> {
                 ActivityRows(model, snapshot, onTaskClick = { openedTask = it.id }, onReviewClick = { reviewedGroup = it.id })
+                model.schedules?.let { ScheduleRows(it, model.onSettingClicked) }
             }
 
             model.isServerOutdated -> {
@@ -174,7 +185,7 @@ private fun pauseAction(
 
 @Composable
 private fun ActivityRows(
-    model: ServerScreenModel.Activity,
+    model: ActivityModel,
     snapshot: ActivitySnapshot,
     onTaskClick: (ActivityTask) -> Unit,
     onReviewClick: (AttentionGroup) -> Unit,
@@ -183,7 +194,14 @@ private fun ActivityRows(
     val hasAttention = snapshot.attentionCount > 0
     if (snapshot.isPaused) PausedRow(snapshot.pausedUntil, onResume = model.onResume.takeIf { model.canPause })
     if (snapshot.tasks.isEmpty() && !hasAttention && !snapshot.isPaused) {
-        SettingsGroup(title = null) { SettingsMessage("Everything is up to date", Modifier.padding(vertical = Space.xs)) }
+        SettingsGroup(title = null) {
+            InfoRow(
+                title = "Everything is up to date",
+                details = emptyList(),
+                isFirst = true,
+                leading = { Icon(Icons.Rounded.CheckCircle, contentDescription = null, Modifier.size(22.dp), tint = DoneColor) },
+            )
+        }
     }
     TaskGroup("Running", running, onTaskClick, isFirst = true)
     TaskGroup("Waiting", waiting, onTaskClick, isFirst = running.isEmpty())
@@ -192,11 +210,20 @@ private fun ActivityRows(
             if (LocalKeyFocus.current.isTelevision) {
                 InfoRow(
                     title = attentionText(snapshot.attentionCount),
-                    details = listOf("Open AnyStream in a browser or on your phone to fix them"),
+                    details = listOf(FIX_ELSEWHERE),
                     isFirst = snapshot.tasks.isEmpty(),
                 )
             } else {
-                AttentionRows(model, onReviewClick, isFirst = snapshot.tasks.isEmpty())
+                AttentionRows(
+                    groups = model.attention,
+                    hasMore = model.hasMoreAttention,
+                    hasFailed = model.hasAttentionFailed,
+                    onShowMore = model.onShowMoreAttention,
+                    onRetry = model.onRetryAttention,
+                    onReviewClick = onReviewClick,
+                    isFirst = snapshot.tasks.isEmpty(),
+                    isShort = true,
+                )
             }
         }
     }
@@ -217,7 +244,7 @@ private fun PausedRow(
             title = "Background work is paused",
             details = listOf("Until $end"),
         ) {
-            if (onResume != null) TextButton(onClick = onResume) { Text("Resume") }
+            if (onResume != null) RowButton("Resume", onResume)
         }
     }
 }
@@ -230,7 +257,7 @@ private fun TaskGroup(
     isFirst: Boolean,
 ) {
     if (tasks.isEmpty()) return
-    SettingsGroup(title) {
+    SettingsGroup(title, lineStart = ICON_LINE) {
         tasks.forEachIndexed { index, task ->
             key(task.id) { TaskRow(task, onClick = { onClick(task) }, isFirst = isFirst && index == 0) }
         }
@@ -264,10 +291,10 @@ private fun TaskRow(
         horizontalArrangement = Arrangement.spacedBy(Space.m),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Icon(task.kind.icon, contentDescription = null, tint = secondary)
+        Icon(task.kind.icon, contentDescription = null, tint = secondary, modifier = Modifier.size(22.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(task.title, style = MaterialTheme.typography.titleMedium)
-            task.shownStatus()?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = secondary) }
+            Text(task.title, style = MaterialTheme.typography.bodyLarge)
+            task.shownStatus()?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = secondary) }
             TaskProgress(task, Modifier.padding(top = Space.xxs))
         }
         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = secondary)
@@ -313,32 +340,46 @@ private val ActivityKind?.icon: ImageVector
     }
 
 @Composable
-private fun AttentionRows(
-    model: ServerScreenModel.Activity,
+internal fun AttentionRows(
+    groups: List<AttentionGroup>?,
+    hasMore: Boolean,
+    hasFailed: Boolean,
+    onShowMore: () -> Unit,
+    onRetry: () -> Unit,
     onReviewClick: (AttentionGroup) -> Unit,
     isFirst: Boolean,
+    isShort: Boolean = false,
 ) {
-    val groups = model.attention
-    if (groups == null && !model.hasAttentionFailed) LoadingRows(count = 1)
-    groups.orEmpty().forEachIndexed { index, group ->
-        key(group.id) { AttentionRow(group, onReviewClick = { onReviewClick(group) }, isFirst = isFirst && index == 0) }
+    if (groups == null && !hasFailed) LoadingRows(count = 1)
+    val all = groups.orEmpty()
+    var isAllShown by rememberSaveable { mutableStateOf(!isShort) }
+    val shown = if (isAllShown || all.size <= SHORT_LIST + 1) all else all.take(SHORT_LIST)
+    shown.forEachIndexed { index, group ->
+        // The explanation is long and the same for many files.
+        val previous = shown.getOrNull(index - 1)?.details.orEmpty()
+        val details = group.details.filterIndexed { line, text -> line == 0 || text != previous.getOrNull(line) }
+        key(group.id) { AttentionRow(group, details, onReviewClick = { onReviewClick(group) }, isFirst = isFirst && index == 0) }
     }
-    if (model.hasAttentionFailed) {
-        RetryMessage("Couldn't load these files.", model.onRetryAttention, isFirst = isFirst && groups == null)
-    } else if (model.hasMoreAttention) {
-        ActionRow("Show more", model.onShowMoreAttention)
+    if (shown.size < all.size) {
+        ActionRow("Show all", { isAllShown = true })
+    } else if (hasFailed) {
+        RetryMessage("Couldn't load these files.", onRetry, isFirst = isFirst && groups == null)
+    } else if (hasMore) {
+        ActionRow("Show more", onShowMore)
     }
 }
 
 @Composable
 private fun AttentionRow(
     group: AttentionGroup,
+    details: List<String>,
     onReviewClick: () -> Unit,
     isFirst: Boolean,
 ) {
-    InfoRow(title = group.name, details = group.details, isFirst = isFirst) {
+    InfoRow(title = group.name, details = details, isFirst = isFirst) {
         val action = group.action ?: return@InfoRow
-        TextButton(
+        RowButton(
+            text = group.actionLabel,
             onClick = {
                 when (action) {
                     AttentionAction.CHOOSE_TITLE -> group.onChooseTitle()
@@ -346,14 +387,14 @@ private fun AttentionRow(
                     AttentionAction.TRY_AGAIN -> group.onTryAgain()
                 }
             },
-            modifier = Modifier.semantics { contentDescription = "${group.actionLabel}: ${group.name}" },
-        ) { Text(group.actionLabel) }
+            label = "${group.actionLabel}: ${group.name}",
+        )
     }
 }
 
 @Composable
 private fun RecentGroup(
-    model: ServerScreenModel.Activity,
+    model: ActivityModel,
     isFirst: Boolean,
 ) {
     SettingsGroup("Recent") {
@@ -378,10 +419,7 @@ private fun RecentRow(
         isFirst = isFirst,
     ) {
         activity.onShowFailures?.let { onShowFailures ->
-            TextButton(
-                onClick = onShowFailures,
-                modifier = Modifier.semantics { contentDescription = "Show files: ${activity.title}" },
-            ) { Text("Show files") }
+            RowButton("Show files", onShowFailures, label = "Show files: ${activity.title}")
         }
     }
 }

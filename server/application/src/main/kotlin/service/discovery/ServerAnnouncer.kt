@@ -20,6 +20,7 @@ package anystream.service.discovery
 import anystream.config.AnyStreamConfig
 import anystream.db.SettingsDao
 import anystream.models.ServerAnnouncement
+import anystream.settings.ServerSettings
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
@@ -110,8 +111,8 @@ class ServerAnnouncer(
 
     /** @return null when it is switched off. */
     private suspend fun describeServer(): AnnouncedServer? {
-        if (!settings.getBoolean("discovery.enabled", true)) return null
-        val name = ServerAnnouncement.cleanName(settings.getText("discovery.name"))
+        if (!settings.get(ServerSettings.AnnounceServer)) return null
+        val name = ServerAnnouncement.cleanName(settings.get(ServerSettings.ServerName))
         val properties = buildMap {
             put(ServerAnnouncement.ID, id)
             put(ServerAnnouncement.NAME, name)

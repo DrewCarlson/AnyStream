@@ -43,7 +43,7 @@ import anystream.presentation.awaitModel
 import anystream.presentation.episode
 import anystream.presentation.link
 import anystream.presentation.present
-import anystream.routing.ServerPage
+import anystream.routing.OverviewPage
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
@@ -97,8 +97,8 @@ class StoragePresentationTest :
         ) {
             val client = client()
             session.writePermissions(permissions.toSet())
-            val presenter = ServerScreenPresenter(client)
-            val props = ServerScreenProps(ServerPage.STORAGE)
+            val presenter = OverviewPagePresenter(client)
+            val props = OverviewPageProps(OverviewPage.STORAGE)
             present({ presenter.model(props) }, block)
         }
 
@@ -124,6 +124,12 @@ class StoragePresentationTest :
             summary.libraries shouldBe listOf(StorageLibraryRow(movies, "Movies", "2.0 TB · 1 file", share = 1f))
             summary.serverFiles.map { it.details.first() to it.canDelete } shouldBe
                 listOf("None" to false, "5.0 GB · 2 files" to true, "3 MB · 1 file" to false)
+            summary.serverFiles.all { it.link == null } shouldBe true
+            overview().freeLabel shouldBe "1 TB free"
+            overview()
+                .toSummary { SettingLink("Change setting", "storage", it.settingId) }
+                .serverFiles
+                .map { it.link?.id } shouldBe listOf("prepared.max_gb", "downloads.max_gb", "previews.enabled")
             overview(arePreviewsEnabled = false)
                 .toSummary()
                 .serverFiles
@@ -134,7 +140,7 @@ class StoragePresentationTest :
         test("a failure is retried, and more titles are loaded") {
             val server = FakeServer()
             server.presentStorage(Permission.ManageCollection) { models ->
-                val failed = models.awaitModel<ServerScreenModel.Storage> { it.hasFailed && it.list.hasFailed && !it.list.isLoading }
+                val failed = models.awaitModel<StorageModel> { it.hasFailed && it.list.hasFailed && !it.list.isLoading }
                 failed.summary.shouldBeNull()
                 failed.list.items.shouldBeNull()
                 server.bodies[OVERVIEW] = { json.encodeToString(overview()) }
@@ -147,7 +153,7 @@ class StoragePresentationTest :
                     json.encodeToString(StorageTitles(page, total = 4))
                 }
                 failed.list.onRetry()
-                val loaded = models.awaitModel<ServerScreenModel.Storage> {
+                val loaded = models.awaitModel<StorageModel> {
                     it.summary != null && it.list.items != null && !it.list.isLoading
                 }
                 loaded.list.hasMore shouldBe true
@@ -156,7 +162,7 @@ class StoragePresentationTest :
                     .first() shouldBe StorageItem.Title(MetadataId("a"), "Title a", "2 videos", "5.0 GB")
                 loaded.list.onLoadMore()
                 // The one that moved to the next page is only there once.
-                val all = models.awaitModel<ServerScreenModel.Storage> { !it.list.hasMore && !it.list.isLoading }
+                val all = models.awaitModel<StorageModel> { !it.list.hasMore && !it.list.isLoading }
                 all.list.items
                     .shouldNotBeNull()
                     .map { it.id.value } shouldBe listOf("a", "b", "c")
@@ -171,18 +177,18 @@ class StoragePresentationTest :
             val server = server()
             server.bodies[FILES] = { json.encodeToString(StorageFilesResponse(files)) }
             server.presentStorage(Permission.Global) { models ->
-                val loaded = models.awaitModel<ServerScreenModel.Storage> { it.list.items != null && !it.list.isLoading }
+                val loaded = models.awaitModel<StorageModel> { it.list.items != null && !it.list.isLoading }
                 loaded.list.onSelectAll()
-                val selected = models.awaitModel<ServerScreenModel.Storage> { it.list.selectedCount == 2 }
+                val selected = models.awaitModel<StorageModel> { it.list.selectedCount == 2 }
                 selected.list.onRemoveSelected()
-                val asked = models.awaitModel<ServerScreenModel.Storage> { it.removal != null && !it.isBusy }
+                val asked = models.awaitModel<StorageModel> { it.removal != null && !it.isBusy }
                 val removal = asked.removal.shouldNotBeNull()
                 removal.files shouldBe files
                 removal.size shouldBe "5.0 GB"
                 removal.canDeleteFiles shouldBe true
 
                 removal.onRemove(true)
-                val failed = models.awaitModel<ServerScreenModel.Storage> { it.feedback.message != null && !it.isBusy }
+                val failed = models.awaitModel<StorageModel> { it.feedback.message != null && !it.isBusy }
                 failed.feedback.message shouldBe "Couldn't delete 2 videos"
                 failed.removal.shouldBeNull()
                 failed.feedback.onShown()
@@ -191,7 +197,7 @@ class StoragePresentationTest :
                 server.bodies[TITLES] = { json.encodeToString(StorageTitles(listOf(title("b")), 1)) }
                 removal.onRemove(true)
                 val message = models
-                    .awaitModel<ServerScreenModel.Storage> {
+                    .awaitModel<StorageModel> {
                         it.feedback.message
                             .orEmpty()
                             .startsWith("Deleted")
@@ -199,7 +205,7 @@ class StoragePresentationTest :
                     .shouldNotBeNull()
                 message shouldStartWith "Deleted 1 video. Couldn't delete 1 video. The disk"
                 // What is still there stays selected.
-                models.awaitModel<ServerScreenModel.Storage> { it.list.selectedTitles == setOf(MetadataId("b")) }
+                models.awaitModel<StorageModel> { it.list.selectedTitles == setOf(MetadataId("b")) }
             }
             json.decodeFromString<StorageFilesBody>(server.sent(FILES).single()) shouldBe
                 StorageFilesBody(listOf(MetadataId("a"), MetadataId("b")))
@@ -210,16 +216,16 @@ class StoragePresentationTest :
             val server = server()
             server.bodies[FILES] = { json.encodeToString(StorageFilesResponse(emptyList())) }
             server.presentStorage(Permission.ManageCollection) { models ->
-                val loaded = models.awaitModel<ServerScreenModel.Storage> { it.list.items != null && !it.list.isLoading }
+                val loaded = models.awaitModel<StorageModel> { it.list.items != null && !it.list.isLoading }
                 loaded.list.onToggleTitle(MetadataId("a"))
                 loaded.list.onRemoveTitle(MetadataId("b"))
-                val gone = models.awaitModel<ServerScreenModel.Storage> { it.feedback.message != null && !it.isBusy }
+                val gone = models.awaitModel<StorageModel> { it.feedback.message != null && !it.isBusy }
                 gone.feedback.message shouldBe "These files are already gone"
                 gone.removal.shouldBeNull()
                 gone.feedback.onShown()
                 server.bodies[FILES] = { json.encodeToString(StorageFilesResponse(listOf(StorageFile(MediaLinkId("1"), "/b.mkv", 1)))) }
                 gone.list.onRemoveTitle(MetadataId("b"))
-                val asked = models.awaitModel<ServerScreenModel.Storage> { it.removal != null }
+                val asked = models.awaitModel<StorageModel> { it.removal != null }
                 asked.removal.shouldNotBeNull().canDeleteFiles shouldBe false
             }
             json.decodeFromString<StorageFilesBody>(server.sent(FILES).last()).titleIds shouldBe listOf(MetadataId("b"))
@@ -234,11 +240,11 @@ class StoragePresentationTest :
                 json.encodeToString(StorageRemovalResponse(25))
             }
             server.presentStorage(Permission.ManageCollection) { models ->
-                val loaded = models.awaitModel<ServerScreenModel.Storage> { it.list.items != null && !it.list.isLoading }
+                val loaded = models.awaitModel<StorageModel> { it.list.items != null && !it.list.isLoading }
                 loaded.list.onRemoveTitle(MetadataId("a"))
-                val asked = models.awaitModel<ServerScreenModel.Storage> { it.removal != null && !it.isBusy }
+                val asked = models.awaitModel<StorageModel> { it.removal != null && !it.isBusy }
                 asked.removal.shouldNotBeNull().onRemove(false)
-                val left = models.awaitModel<ServerScreenModel.Storage> { it.feedback.message != null }
+                val left = models.awaitModel<StorageModel> { it.feedback.message != null }
                 left.feedback.message shouldBe "Removed 50 videos. Couldn't remove 10 videos"
             }
             server.sent(REMOVE).flatMap { json.decodeFromString<StorageRemovalBody>(it).files } shouldBe files
@@ -259,10 +265,10 @@ class StoragePresentationTest :
             server.bodies[VERSIONS] = { json.encodeToString(StorageVersionsResponse(listOf(versions), 1)) }
             server.bodies[REMOVE] = { json.encodeToString(StorageRemovalResponse(1)) }
             server.presentStorage(Permission.ManageCollection) { models ->
-                val loaded = models.awaitModel<ServerScreenModel.Storage> { it.list.items != null }
+                val loaded = models.awaitModel<StorageModel> { it.list.items != null }
                 loaded.list.onToggleTitle(MetadataId("a"))
                 loaded.list.onFilterChanged(StorageFilter(StorageView.VERSIONS, movies))
-                val shown = models.awaitModel<ServerScreenModel.Storage> {
+                val shown = models.awaitModel<StorageModel> {
                     it.list.filter.view == StorageView.VERSIONS && it.list.items != null
                 }
                 shown.list.selectedCount shouldBe 0
@@ -273,10 +279,10 @@ class StoragePresentationTest :
                 item.files shouldBe links.map { StorageVersionRow(StorageFile(it), "7 MB", isDuplicate = true) }
 
                 shown.list.onRemoveFile(MediaLinkId("y"))
-                val removal = models.awaitModel<ServerScreenModel.Storage> { it.removal != null }.removal.shouldNotBeNull()
+                val removal = models.awaitModel<StorageModel> { it.removal != null }.removal.shouldNotBeNull()
                 removal.files shouldBe listOf(StorageFile(links[1]))
                 removal.onRemove(false)
-                models.awaitModel<ServerScreenModel.Storage> { it.feedback.message == "Removed 1 video" }
+                models.awaitModel<StorageModel> { it.feedback.message == "Removed 1 video" }
             }
             server.sent(FILES).size shouldBe 0
             json.decodeFromString<StorageRemovalBody>(server.sent(REMOVE).single()) shouldBe
@@ -291,9 +297,9 @@ class StoragePresentationTest :
             val old = StorageTitle(MetadataId("old"), "Old", 1_000_000_000, files = 1, lastWatchedAt = now - 800.days)
             val server = server(listOf(old, title("never")))
             server.presentStorage(Permission.ManageCollection) { models ->
-                val loaded = models.awaitModel<ServerScreenModel.Storage> { it.list.items != null }
+                val loaded = models.awaitModel<StorageModel> { it.list.items != null }
                 loaded.list.onFilterChanged(StorageFilter(StorageView.UNWATCHED, unwatchedDays = 90))
-                val shown = models.awaitModel<ServerScreenModel.Storage> {
+                val shown = models.awaitModel<StorageModel> {
                     it.list.filter.view == StorageView.UNWATCHED && it.list.items != null
                 }
                 val details = shown.list.items
@@ -308,14 +314,14 @@ class StoragePresentationTest :
         test("what the server made is deleted, and the sizes are loaded again") {
             val server = server()
             server.presentStorage(Permission.ManageCollection) { models ->
-                val loaded = models.awaitModel<ServerScreenModel.Storage> { it.summary != null }
+                val loaded = models.awaitModel<StorageModel> { it.summary != null }
                 loaded.onDeleteServerFiles(ServerFilesKind.PREPARED_VERSIONS)
-                val failed = models.awaitModel<ServerScreenModel.Storage> { it.feedback.message != null && !it.isBusy }
+                val failed = models.awaitModel<StorageModel> { it.feedback.message != null && !it.isBusy }
                 failed.feedback.message shouldBe "Couldn't delete the files. Try again."
                 failed.feedback.onShown()
                 server.bodies["/api/storage/downloads"] = { "" }
                 failed.onDeleteServerFiles(ServerFilesKind.DOWNLOADS)
-                models.awaitModel<ServerScreenModel.Storage> { it.feedback.message == "Deleting files" }
+                models.awaitModel<StorageModel> { it.feedback.message == "Deleting files" }
             }
             val deletions = server.requests.filter { it.method == HttpMethod.Delete }
             deletions.map { it.url.encodedPath } shouldBe listOf("/api/prepared-versions", "/api/storage/downloads")

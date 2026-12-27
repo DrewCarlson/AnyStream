@@ -57,6 +57,7 @@ import anystream.service.stream.StreamLimits
 import anystream.service.stream.StreamService
 import anystream.service.stream.StreamServiceQueries
 import anystream.service.stream.TranscodeSessionManager
+import anystream.settings.ServerSettings
 import anystream.util.HomeNetwork
 import anystream.util.TrustedProxies
 import io.kotest.assertions.nondeterministic.eventually
@@ -174,8 +175,8 @@ class DlnaRoutesTest :
 
             val settingsDao = SettingsDao(db)
             val settings =
-                DlnaSettings(db, settingsDao, UserDao(db), UserAccessDao(db), UserLimitsDao(db), TrackPreferencesDao(db))
-            settings.createSettings()
+                DlnaSettings(settingsDao, UserDao(db), UserAccessDao(db), UserLimitsDao(db), TrackPreferencesDao(db))
+            settingsDao.createSettings(ServerSettings.all)
             change("dlna.user", "tvuser")
             change("dlna.enabled", "true")
 

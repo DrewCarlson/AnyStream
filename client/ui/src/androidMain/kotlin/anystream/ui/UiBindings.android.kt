@@ -18,14 +18,18 @@
 package anystream.ui
 
 import android.content.Context
+import android.view.accessibility.CaptioningManager
 import anystream.client.AnyStreamClient
 import anystream.client.downloads.Downloads
+import anystream.presentation.settings.pages.SettingsPlatform
 import anystream.ui.downloads.MediaTransfers
 import anystream.ui.downloads.StoredDownloadFiles
 import anystream.ui.music.MusicPlayer
 import anystream.ui.util.ActivityProvider
 import anystream.ui.util.AndroidMobileData
 import anystream.ui.util.MobileData
+import anystream.ui.util.findSupportedLeaveActions
+import anystream.ui.util.findSupportedRefreshRateModes
 import anystream.ui.util.isTelevision
 import anystream.ui.video.CastDevices
 import anystream.ui.video.CastPlayerHandle
@@ -65,6 +69,19 @@ object UiBindings {
     @SingleIn(AppScope::class)
     @Provides
     fun provideMobileData(context: Context): MobileData? = if (context.packageManager.isTelevision) null else AndroidMobileData(context)
+
+    @SingleIn(AppScope::class)
+    @Provides
+    fun provideSettingsPlatform(context: Context): SettingsPlatform {
+        val isTelevision = context.packageManager.isTelevision
+        return SettingsPlatform(
+            isTelevision = isTelevision,
+            hasMobileData = !isTelevision,
+            leaveActions = context.findSupportedLeaveActions(),
+            refreshRateModes = context.findSupportedRefreshRateModes(),
+            hasSystemCaptions = context.getSystemService(CaptioningManager::class.java) != null,
+        )
+    }
 
     /** Televisions are what others cast to. */
     @SingleIn(AppScope::class)

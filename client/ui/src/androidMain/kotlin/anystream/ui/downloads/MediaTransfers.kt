@@ -32,6 +32,7 @@ import android.system.OsConstants
 import android.util.Log
 import androidx.annotation.OptIn
 import androidx.core.app.ActivityCompat
+import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import androidx.media3.common.MediaItem
@@ -49,7 +50,6 @@ import androidx.media3.exoplayer.offline.DefaultDownloadIndex
 import androidx.media3.exoplayer.offline.DefaultDownloaderFactory
 import androidx.media3.exoplayer.offline.Download
 import androidx.media3.exoplayer.offline.DownloadManager
-import androidx.media3.exoplayer.offline.DownloadNotificationHelper
 import androidx.media3.exoplayer.offline.DownloadRequest
 import androidx.media3.exoplayer.scheduler.Requirements
 import androidx.media3.exoplayer.source.MediaSource
@@ -131,7 +131,6 @@ class MediaTransfers(
     private val database = StandaloneDatabaseProvider(context)
     private val cache = SimpleCache(this.directory, NoOpCacheEvictor(), database)
     private val executor = Executors.newSingleThreadExecutor()
-    private val notifications = DownloadNotificationHelper(context, CHANNEL_ID)
     private val wakeLock = context
         .getSystemService(PowerManager::class.java)
         .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "anystream:downloads")
@@ -322,17 +321,26 @@ class MediaTransfers(
         notMetRequirements: Int = manager.notMetRequirements,
     ): Notification {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            val channel = NotificationChannel(CHANNEL_ID, "Downloads", NotificationManager.IMPORTANCE_LOW)
+            val channel = NotificationChannel(CHANNEL_ID, "Saving to this device", NotificationManager.IMPORTANCE_LOW)
             context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
         }
-        return notifications.buildProgressNotification(
-            context,
-            android.R.drawable.stat_sys_download,
-            findAppIntent(context),
-            null,
-            downloads,
-            notMetRequirements,
-        )
+        val running = downloads.filter { it.state == Download.STATE_DOWNLOADING }
+        val isRunning = running.isNotEmpty()
+        // It is below zero until the size is known.
+        val percent = running
+            .map(Download::getPercentDownloaded)
+            .filter { it >= 0 }
+            .average()
+            .takeUnless(Double::isNaN)
+        return NotificationCompat
+            .Builder(context, CHANNEL_ID)
+            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setContentTitle(if (isRunning) "Saving to this device" else findWaitingReason(notMetRequirements).notificationTitle)
+            .setContentIntent(findAppIntent(context))
+            .setProgress(if (isRunning) 100 else 0, percent?.toInt() ?: 0, isRunning && percent == null)
+            .setOngoing(true)
+            .setShowWhen(false)
+            .build()
     }
 
     /** Called for every request, as the session and the address can change while something is downloaded. */
@@ -418,6 +426,14 @@ internal fun findWaitingReason(notMetRequirements: Int): Waiting.Reason =
         notMetRequirements and Requirements.NETWORK_UNMETERED != 0 -> Waiting.Reason.WIFI
         notMetRequirements and Requirements.NETWORK != 0 -> Waiting.Reason.NETWORK
         else -> Waiting.Reason.QUEUE
+    }
+
+internal val Waiting.Reason.notificationTitle: String
+    get() = when (this) {
+        Waiting.Reason.QUEUE -> "Saving to this device"
+        Waiting.Reason.NETWORK -> "Waiting for a connection"
+        Waiting.Reason.WIFI -> "Waiting for Wi-Fi"
+        Waiting.Reason.SPACE -> "Waiting for free space"
     }
 
 internal fun Throwable.toReason(): Failed.Reason {

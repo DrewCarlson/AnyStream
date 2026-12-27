@@ -70,7 +70,7 @@ internal fun ProblemDialog(model: ProblemFormModel) {
         title = { Text(if (model.isSent) "Problem reported" else "Report a problem") },
         text = {
             if (model.isSent) {
-                Text("You'll find the answer in your profile under Problem reports.")
+                Text("You'll find the answer in Settings under Help and about.")
             } else {
                 ProblemFields(model)
             }

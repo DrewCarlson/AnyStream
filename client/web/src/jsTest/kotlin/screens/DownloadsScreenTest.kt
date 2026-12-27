@@ -388,8 +388,8 @@ class DownloadsScreenTest {
             val path = "$DOWNLOADS/QBITTORRENT/movie"
             answer(listOf(client(DownloadClientType.QBITTORRENT)), download("Movie", ClientDownloadState.PAUSED))
             val files = listOf(
-                ClientDownloadFile(0, "Movie.mkv", sizeBytes = 10, leftBytes = 5),
-                ClientDownloadFile(1, "Sample.mkv", sizeBytes = 10, leftBytes = 10, isWanted = false),
+                ClientDownloadFile(0, "Movie.mkv", sizeBytes = 2_000_000, leftBytes = 1_000_000),
+                ClientDownloadFile(1, "Sample.mkv", sizeBytes = 2_000_000, leftBytes = 2_000_000, isWanted = false),
             )
             server.bodies["$path/files"] = json.encodeToString(ClientDownloadFilesResponse(files))
             show()
@@ -401,7 +401,7 @@ class DownloadsScreenTest {
             choose("Show files")
             waitUntil { "Movie.mkv" in text() }
             assertEquals(
-                listOf("Movie.mkv10 B · 50%", "Sample.mkv10 B · Not downloaded"),
+                listOf("Movie.mkv2 MB · 50%", "Sample.mkv2 MB · Not downloaded"),
                 root.all("dialog li").map { it.textContent },
             )
             button("Close").click()

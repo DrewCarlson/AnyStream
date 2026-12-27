@@ -34,6 +34,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -43,6 +44,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.disabled
@@ -50,10 +52,13 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import anystream.ui.forms.PressSurface
+import anystream.ui.forms.detailColor
+import anystream.ui.forms.problemColor
 import anystream.ui.theme.Corners
 import anystream.ui.theme.Space
+import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.WindowSize
-import anystream.ui.util.focusShape
 import anystream.ui.util.takesFocus
 import anystream.ui.util.windowSize
 
@@ -120,7 +125,17 @@ internal fun ActionMenu(
             MenuContent(groups, onDismiss)
         }
     } else {
-        DropdownMenu(expanded = true, onDismissRequest = onDismiss, modifier = Modifier.widthIn(min = 220.dp)) {
+        DropdownMenu(
+            expanded = true,
+            onDismissRequest = onDismiss,
+            modifier = Modifier.widthIn(min = 220.dp),
+            // Lighter on TVs, where the shadow can't be seen from the sofa.
+            containerColor = if (LocalKeyFocus.current.isTelevision) {
+                MaterialTheme.colorScheme.surfaceContainerHighest
+            } else {
+                MenuDefaults.containerColor
+            },
+        ) {
             MenuContent(groups, onDismiss)
         }
     }
@@ -173,44 +188,44 @@ internal fun MenuRow(
     detail: String? = null,
     isEnabled: Boolean = true,
 ) {
-    val scheme = MaterialTheme.colorScheme
     val onPress = { if (isEnabled) onClick() }
     val pressable = if (isSelected == null) {
         Modifier.clickable(role = Role.Button, onClick = onPress)
     } else {
         Modifier.selectable(selected = isSelected, role = Role.RadioButton, onClick = onPress)
     }
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .focusShape(Corners.small)
-            .then(pressable)
-            .semantics { if (!isEnabled) disabled() }
-            .alpha(if (isEnabled) 1f else 0.5f)
-            .heightIn(min = 48.dp)
-            .padding(horizontal = Space.l, vertical = Space.xs),
-        horizontalArrangement = Arrangement.spacedBy(Space.m),
-        verticalAlignment = Alignment.CenterVertically,
+    PressSurface(
+        modifier = modifier.fillMaxWidth(),
+        pressModifier = pressable.semantics { if (!isEnabled) disabled() },
+        shape = Corners.small,
     ) {
-        if (icon != null) {
-            Icon(icon, contentDescription = null, tint = if (isDestructive) scheme.error else scheme.onSurfaceVariant)
-        }
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.bodyLarge,
-                color = if (isDestructive) scheme.error else scheme.onSurface,
-            )
-            if (detail != null) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .alpha(if (isEnabled) 1f else 0.5f)
+                .heightIn(min = 48.dp)
+                .padding(horizontal = Space.l, vertical = Space.xs),
+            horizontalArrangement = Arrangement.spacedBy(Space.m),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (icon != null) Icon(icon, contentDescription = null, tint = if (isDestructive) problemColor else detailColor)
+            Column(Modifier.weight(1f)) {
                 Text(
-                    text = detail,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = scheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
+                    text = label,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = if (isDestructive) problemColor else Color.Unspecified,
                 )
+                if (detail != null) {
+                    Text(
+                        text = detail,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = detailColor,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
+            if (isSelected == true) Icon(Icons.Rounded.Check, contentDescription = null)
         }
-        if (isSelected == true) Icon(Icons.Rounded.Check, contentDescription = null, tint = scheme.onSurface)
     }
 }

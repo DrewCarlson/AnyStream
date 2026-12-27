@@ -85,6 +85,7 @@ import anystream.ui.theme.colors
 import anystream.ui.util.BackHandler
 import anystream.ui.util.WindowSize
 import anystream.ui.util.bottomInset
+import anystream.ui.util.fadesAtEnds
 import anystream.ui.util.focusShape
 import anystream.ui.util.hasSideTabs
 import anystream.ui.util.keepsFocus
@@ -120,7 +121,7 @@ private val StatsPlace.view: String get() = "$page, ${filter.range}"
 @Composable
 internal fun StatsScreen(
     model: StatsPageModel,
-    onBackClick: () -> Unit,
+    onBackClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
     val isNarrow = windowSize == WindowSize.COMPACT
@@ -132,12 +133,12 @@ internal fun StatsScreen(
     Box(modifier.fillMaxSize()) {
         LazyColumn(
             state = state,
-            modifier = Modifier.fillMaxSize().scrollsToEnds(state),
+            modifier = Modifier.fillMaxSize().fadesAtEnds(state).scrollsToEnds(state),
             contentPadding = PaddingValues(bottom = Space.l + navigationBarHeight()),
             verticalArrangement = Arrangement.spacedBy(Space.s),
         ) {
             item(key = "header") {
-                StatsHeader(model, onBackClick = { if (model.canGoBack) model.onAction(StatsAction.Back) else onBackClick() })
+                StatsHeader(model, if (model.canGoBack) ({ model.onAction(StatsAction.Back) }) else onBackClick)
             }
             pageItems(model, layout)
         }
@@ -275,7 +276,7 @@ internal fun LazyListScope.nothingItem(model: StatsPageModel) =
 @Composable
 private fun StatsHeader(
     model: StatsPageModel,
-    onBackClick: () -> Unit,
+    onBackClick: (() -> Unit)?,
 ) {
     val reviewYear = model.place.reviewYear
     val person = model.person
@@ -289,11 +290,16 @@ private fun StatsHeader(
             },
             onBackClick = onBackClick,
             modifier = Modifier.pageWidth(hasMargins = false),
+            margin = Space.m,
+            endMargin = Space.m,
         ) {
-            when {
-                reviewYear != null -> ReviewYears(model, reviewYear)
-                model.isServer && model.place.titleId == null -> PersonChoice(model)
-                model.place.titleId == null -> ReviewButton(model)
+            // They have a visible edge, which has to be at the margin.
+            Box(Modifier.padding(end = Space.s)) {
+                when {
+                    reviewYear != null -> ReviewYears(model, reviewYear)
+                    model.isServer && model.place.titleId == null -> PersonChoice(model)
+                    model.place.titleId == null -> ReviewButton(model)
+                }
             }
         }
         Text(

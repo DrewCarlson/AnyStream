@@ -53,7 +53,6 @@ import anystream.models.api.StatsTitle
 import anystream.models.api.StatsTitleRow
 import anystream.models.api.StatsTitles
 import anystream.models.api.StatsUnit
-import anystream.screens.settings.sections.PlaybackStatisticsSection
 import anystream.waitUntil
 import app.softwork.routingcompose.Path
 import app.softwork.routingcompose.Router
@@ -173,11 +172,11 @@ class StatisticsPageTest {
         server.bodies["$path/plays"] = json.encodeToString(StatsPlays(listOf(play), total = StatsAmount(60.minutes, 1, 1)))
         if (isServer) server.session.writePermissions(setOf(Permission.Global))
         router = AddressRouter(address)
-        val navigation = MobileNavigationState().apply { mobile = isNarrow }
+        val navigation = MobileNavigationState().apply { isSmall = isNarrow }
         composition = renderComposable(root) {
             FakeApp(server.client, router) {
                 CompositionLocalProvider(LocalMobileNavigation provides navigation) {
-                    if (isServer) PlaybackStatisticsSection() else StatisticsPage(isServer = false)
+                    StatisticsPage(isServer)
                 }
             }
         }
@@ -237,7 +236,7 @@ class StatisticsPageTest {
             assertEquals("Phone", device.selectedOptions.item(0)?.textContent)
 
             // The other filters stay in the other tabs.
-            button("Overview").click()
+            button("Summary").click()
             waitUntil { columns().isNotEmpty() }
             assertEquals("/?device=Phone&genre=Drama", router.address.value)
             root.all("[aria-label='Remove Drama']").single().click()
@@ -270,7 +269,7 @@ class StatisticsPageTest {
             val genre = root.all("[data-key=genres-Drama]").single()
             genre.focus()
             genre.click()
-            waitUntil { root.all("[data-card=genres]").isEmpty() && document.activeElement?.tagName == "H2" }
+            waitUntil { root.all("[data-card=genres]").isEmpty() && document.activeElement?.tagName == "H1" }
             assertEquals("Statistics", document.activeElement?.textContent)
             router.goBack()
             waitUntil { document.activeElement?.getAttribute("data-key") == "genres-Drama" }
@@ -529,7 +528,7 @@ class StatisticsPageTest {
                 "Never",
             )
             root.all("[data-key=user-ann]").single().click()
-            waitUntil { root.all("h2").single().textContent == "Ann" }
+            waitUntil { root.all("h1").single().textContent == "Ann" }
             assertEquals("/?user=ann", router.address.value)
             assertTrue(root.all("[role=tab]").none { it.textContent == "People" || it.textContent == "Library" })
             // Nobody removes what others have played, and only the statistics of the server are asked.

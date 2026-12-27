@@ -34,7 +34,6 @@ import anystream.presentation.app.AppProps
 import anystream.presentation.app.AuthState
 import anystream.presentation.home.HomeScreenModel
 import anystream.presentation.profile.PinPrompt
-import anystream.presentation.profile.ProfileScreenModel
 import anystream.presentation.profile.ProfilesScreenModel
 import anystream.presentation.profile.ProfilesScreenPresenter
 import anystream.presentation.profile.ProfilesScreenProps
@@ -86,9 +85,7 @@ class ProfilesScreenPresenterTest :
                 fun AppModel.shows() = (appUiModel.screen as? HomeScreenModel.Loaded)?.recentlyAdded?.tvShows?.map { it.id.value }
                 val home = models.awaitModel<AppModel> { it.shows() == listOf("test-token") }.appUiModel
                 home.navigate(Routes.Details(MetadataId("title")))
-                home.navigate(Routes.Profile)
-                val profile = models.awaitModel<AppModel> { it.appUiModel.screen is ProfileScreenModel }
-                (profile.appUiModel.screen as ProfileScreenModel).onSwitchProfileClicked()
+                home.menu.onSwitchProfileClicked()
                 val profiles = models
                     .awaitModel<AppModel> { it.appUiModel.screen is ProfilesScreenModel.Loaded }
                     .appUiModel.screen as ProfilesScreenModel.Loaded
@@ -194,7 +191,7 @@ class ProfilesScreenPresenterTest :
             var switches = 0
             present({ presenter.model(ProfilesScreenProps(onSwitched = { switches += 1 })) }) { models ->
                 val loaded = models.awaitModel<ProfilesScreenModel.Loaded>()
-                loaded.canManage shouldBe true
+                loaded.onManage.shouldNotBeNull()
                 loaded.onSelect(owner)
                 switches shouldBe 1
                 loaded.onSelect(child)

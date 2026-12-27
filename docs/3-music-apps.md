@@ -6,7 +6,7 @@ playlists.
 
 ## Sign In
 
-1. In the web client, open **Settings > Account** and click **Create a key** under **API keys**. Name it after the app.
+1. Open **Settings > Account** and choose **Create API key**. Name it after the app.
    Don't make it read-only, so the app can report what you play and edit playlists.
 2. Add a Subsonic or OpenSubsonic server in the app. Use the address you open in the browser, without `/rest`.
 3. If the app has an API key field, enter the key there. Otherwise, enter your username, and the key **as the password**. Your

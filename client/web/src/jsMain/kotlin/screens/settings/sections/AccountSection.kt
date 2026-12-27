@@ -23,16 +23,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import anystream.LocalAnyStreamClient
-import anystream.components.ErrorBar
-import anystream.models.api.UserDevice
+import anystream.components.DialogFrame
+import anystream.components.settings.FooterButton
+import anystream.components.settings.SubmitButton
 import anystream.presentation.account.AccountScreenModel
-import anystream.presentation.account.AccountScreenPresenter
-import anystream.presentation.account.AccountScreenProps
 import anystream.presentation.account.details
-import anystream.presentation.account.title
-import anystream.screens.settings.SettingsGroup
-import anystream.screens.settings.SettingsSection
 import org.jetbrains.compose.web.attributes.AutoComplete
 import org.jetbrains.compose.web.attributes.ButtonType
 import org.jetbrains.compose.web.attributes.InputType
@@ -41,91 +36,47 @@ import org.jetbrains.compose.web.attributes.disabled
 import org.jetbrains.compose.web.attributes.onSubmit
 import org.jetbrains.compose.web.attributes.type
 import org.jetbrains.compose.web.dom.*
-import kotlin.time.Clock
 
-/** The devices, the password, the two-step login and the API keys of the user who is signed in. */
+/** Closes itself once the password is changed. */
 @Composable
-fun AccountSection() {
-    val client = LocalAnyStreamClient.current
-    val presenter = remember(client) { AccountScreenPresenter(client) }
-    val model = presenter.model(AccountScreenProps)
-    SettingsSection(
-        title = "Account",
-        subtitle = client.user.authedUser()?.let { "Signed in as ${it.displayName}" },
-    ) {
-        SettingsGroup("Signed-in devices") { DeviceList(model) }
-        if (model.hasPassword) SettingsGroup("Change password") { PasswordForm(model) }
-        TwoStepGroup(model.twoStep)
-        ScrobblingGroup(model.scrobbling)
-        // Older servers have none.
-        if (model.apiKeys != null) {
-            SettingsGroup("API keys", hint = "Let other apps use this server with your account.") { ApiKeyList(model) }
-        }
-    }
-}
-
-@Composable
-private fun DeviceList(model: AccountScreenModel) {
-    val devices = model.devices
-    if (devices == null && !model.hasFailedToLoad) LoadingText()
-    if (!devices.isNullOrEmpty()) {
-        Ul({ classes("list-unstyled", "mb-3") }) {
-            devices.forEach { DeviceRow(it, onSignOut = { model.onSignOutDevice(it) }) }
-        }
-    }
-    if (model.hasFailedToLoad) {
-        ErrorBar("Couldn't load your devices.", model.onRetry)
-    }
-    if (model.hasFailedToSignOut) FormMessage("Couldn't sign out the device. Try again.", isError = true)
-    if (devices.orEmpty().any { !it.isCurrent }) {
-        SettingsButton("Sign out all other devices", onClick = model.onSignOutOthers)
-    }
-}
-
-@Composable
-private fun DeviceRow(
-    device: UserDevice,
-    onSignOut: () -> Unit,
+internal fun PasswordDialog(
+    model: AccountScreenModel,
+    onClose: () -> Unit,
 ) {
-    SettingsRow(device.title, listOf(device.details(Clock.System.now()))) {
-        if (!device.isCurrent) SettingsButton("Sign out", "Sign out ${device.title}", onClick = onSignOut)
-    }
-}
-
-@Composable
-private fun PasswordForm(model: AccountScreenModel) {
     var currentPassword by remember { mutableStateOf("") }
     var newPassword by remember { mutableStateOf("") }
     var isVisible by remember { mutableStateOf(false) }
-    val result = model.passwordResult
-    LaunchedEffect(result) {
-        if (result?.isChanged == true) {
-            currentPassword = ""
-            newPassword = ""
-        }
-    }
-    Form(attrs = {
-        classes("as-settings-form")
-        onSubmit {
-            it.preventDefault()
-            if (currentPassword.isNotEmpty() && newPassword.isNotEmpty()) model.onChangePassword(currentPassword, newPassword)
-        }
-    }) {
-        PasswordField("Current password", currentPassword, AutoComplete.currentPassword, isVisible) { currentPassword = it }
-        PasswordField("New password", newPassword, AutoComplete.newPassword, isVisible) { newPassword = it }
-        Label(attrs = { classes("form-check", "mb-3") }) {
-            CheckboxInput(checked = isVisible) {
-                classes("form-check-input")
-                onChange { isVisible = it.value }
+    val earlier = remember { model.passwordResult }
+    val result = model.passwordResult.takeIf { it !== earlier }
+    LaunchedEffect(result) { if (result?.isChanged == true) onClose() }
+    val canSubmit = !model.isChangingPassword && currentPassword.isNotEmpty() && newPassword.isNotEmpty()
+    DialogFrame("Change password", onClose, attrs = { classes("as-form-dialog", "is-small") }) {
+        Form(attrs = {
+            classes("as-form")
+            onSubmit {
+                it.preventDefault()
+                if (canSubmit) model.onChangePassword(currentPassword, newPassword)
             }
-            Text("Show passwords")
+        }) {
+            Div({ classes("as-form-header") }) { H2 { Text("Change password") } }
+            Div({ classes("as-form-body") }) {
+                P { Text("This signs you out on all other devices.") }
+                PasswordField("Current password", currentPassword, AutoComplete.currentPassword, isVisible) { currentPassword = it }
+                PasswordField("New password", newPassword, AutoComplete.newPassword, isVisible) { newPassword = it }
+                Label(attrs = { classes("form-check", "mb-3") }) {
+                    CheckboxInput(checked = isVisible) {
+                        classes("form-check-input")
+                        onChange { isVisible = it.value }
+                    }
+                    Text("Show passwords")
+                }
+                if (result?.isChanged == false) FormMessage(result.message, isError = true)
+            }
+            Div({ classes("as-form-footer") }) {
+                FooterButton("Cancel", onClick = onClose)
+                SubmitButton("Change password", canSubmit)
+            }
         }
-        if (result != null) FormMessage(result.message, isError = !result.isChanged)
-        Button({
-            type(ButtonType.Submit)
-            classes("as-btn-primary")
-            if (model.isChangingPassword || currentPassword.isEmpty() || newPassword.isEmpty()) disabled()
-        }) { Text("Change password") }
     }
 }
 

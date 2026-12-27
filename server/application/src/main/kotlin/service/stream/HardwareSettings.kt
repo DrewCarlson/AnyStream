@@ -18,18 +18,18 @@
 package anystream.service.stream
 
 import anystream.db.SettingsDao
-import anystream.service.stream.encoding.hardware.DECODED_CODECS
 import anystream.service.stream.encoding.hardware.HardwareOptions
 import anystream.service.stream.encoding.hardware.LowPowerMode
+import anystream.settings.ServerSettings
 
 internal suspend fun SettingsDao.readHardwareOptions(): HardwareOptions {
-    val decoded = getText("hardware.decoded_codecs").trim('"').lowercase()
+    val lowPower = get(ServerSettings.LowPowerEncoding)
     return HardwareOptions(
-        isEnabled = getBoolean("hardware.enabled", default = true),
-        preferredDevice = getText("hardware.preferred_device"),
-        decodedCodecs = if (decoded == "all") DECODED_CODECS else decoded.split(',').map(String::trim).toSet(),
-        mapsTones = getBoolean("hardware.tone_mapping", default = true),
-        lowPower = LowPowerMode.entries.find { it.name.equals(getText("hardware.low_power"), ignoreCase = true) } ?: LowPowerMode.AUTO,
-        maxConversions = getInt("hardware.max_conversions", default = 0),
+        isEnabled = get(ServerSettings.UseHardware),
+        preferredDevice = get(ServerSettings.PreferredCard),
+        decodedCodecs = get(ServerSettings.HardwareDecoding),
+        mapsTones = get(ServerSettings.HardwareToneMapping),
+        lowPower = LowPowerMode.entries.find { it.name.equals(lowPower, ignoreCase = true) } ?: LowPowerMode.AUTO,
+        maxConversions = get(ServerSettings.TranscodesPerCard),
     )
 }

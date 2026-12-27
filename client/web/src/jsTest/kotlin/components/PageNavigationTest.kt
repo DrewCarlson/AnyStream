@@ -29,9 +29,9 @@ import anystream.waitUntil
 import kotlinx.browser.document
 import kotlinx.coroutines.test.runTest
 import org.jetbrains.compose.web.attributes.InputType
+import org.jetbrains.compose.web.dom.Button
 import org.jetbrains.compose.web.dom.Div
 import org.jetbrains.compose.web.dom.H1
-import org.jetbrains.compose.web.dom.H2
 import org.jetbrains.compose.web.dom.Input
 import org.jetbrains.compose.web.dom.Text
 import org.jetbrains.compose.web.renderComposable
@@ -112,16 +112,23 @@ class PageNavigationTest {
         }
 
     @Test
-    fun pagesOfTheSettingsAreToldApart() =
+    fun choosingAPageOfTheSettingsKeepsTheFocusInTheirMenu() =
         runTest {
-            title = null
-            render {
-                Div({ classes("as-settings-page") }) {
-                    H1 { Text("Settings") }
-                    Div({ classes("as-settings-content") }) { H2 { Text("Playback") } }
+            title = "Account"
+            path = "/settings/account"
+            composition = renderComposable(root) {
+                Div({ classes("as-settings-menu") }) { Button { Text("Playback") } }
+                Div({ id(PAGE_CONTENT) }) {
+                    PageHeadingEffects(path)
+                    title?.let { H1 { Text(it) } }
                 }
             }
+            root.all("button").single().focus()
+            title = "Playback"
+            path = "/settings/playback"
+            settle()
             assertEquals("Playback · AnyStream", document.title)
+            assertEquals<Any?>(root.all("button").single(), document.activeElement)
         }
 
     @Test

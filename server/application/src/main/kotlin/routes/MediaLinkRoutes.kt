@@ -75,6 +75,10 @@ class MediaLinkRoutes(
                         get { getMediaLink() }
                     }
                 }
+                // Settings of the server have folders too.
+                withAnyPermission(Permission.ManageCollection, Permission.ConfigureSystem) {
+                    get("/libraries/list-files") { getListFiles() }
+                }
                 withAnyPermission(Permission.ManageCollection) {
                     get { getMediaLinks() }
 
@@ -82,8 +86,6 @@ class MediaLinkRoutes(
                         get { getLibraryFolders() }
 
                         post("/unmapped") { getUnmappedFiles() }
-
-                        get("/list-files") { getListFiles() }
                     }
 
                     route("/{mediaLinkId}") {

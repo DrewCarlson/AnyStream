@@ -34,7 +34,6 @@ import anystream.presentation.awaitModel
 import anystream.presentation.present
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
-import io.ktor.http.HttpMethod
 import kotlinx.coroutines.CompletableDeferred
 
 private const val LISTENS = "/api/music/library/music/listens"
@@ -104,19 +103,5 @@ class MusicListensTest :
             server.requests
                 .last { it.url.encodedPath == MIX }
                 .url.parameters["from"] shouldBe "artist"
-        }
-
-        test("the listening history is cleared") {
-            val path = "/api/music/listens"
-            val server = musicServer()
-            val client = server.client()
-            present({ rememberListensRemoval(client.musicListens) }) { models ->
-                models.awaitModel<ListensRemoval>().onRemove()
-                models.awaitModel<ListensRemoval> { "Couldn't" in it.status }
-                server.bodies[path] = { "" }
-                models.awaitModel<ListensRemoval>().onRemove()
-                models.awaitModel<ListensRemoval> { it.status == "Listening history cleared" }
-            }
-            server.requests.count { it.url.encodedPath == path && it.method == HttpMethod.Delete } shouldBe 2
         }
     })

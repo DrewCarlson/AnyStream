@@ -46,7 +46,7 @@ class ScrobblingModelTest :
             server.bodies["$PATH/TRAKT/login"] = { json.encodeToString(login) }
             server.bodies["$PATH/TRAKT/login/1"] = { json.encodeToString(ScrobbleLoginResult(ScrobbleLoginState.WAITING)) }
             val client = server.client()
-            present({ scrobblingModel(client.scrobbling, 0) }) { models ->
+            present({ scrobblingModel(client.scrobbling) }) { models ->
                 models.awaitModel<ScrobblingModel> { it.connections == none }.onConnect(TRAKT)
                 models.awaitModel<ScrobblingModel> { it.login == login }.connecting shouldBe TRAKT
 
@@ -67,7 +67,7 @@ class ScrobblingModelTest :
                 server.bodies["$PATH/LISTENBRAINZ"] = { reason }
                 server.statuses["$PATH/LISTENBRAINZ"] = status
                 val client = server.client()
-                present({ scrobblingModel(client.scrobbling, 0) }) { models ->
+                present({ scrobblingModel(client.scrobbling) }) { models ->
                     models.awaitModel<ScrobblingModel> { it.connections == none }.onConnect(LISTENBRAINZ)
                     models.awaitModel<ScrobblingModel> { it.connecting == LISTENBRAINZ }.onEnterToken("wrong")
                     val failed = models.awaitModel<ScrobblingModel> { it.error != null && !it.isBusy }

@@ -67,12 +67,8 @@ val ScrobbleConnection.details: String
 val ScrobbleConnection.warning: String?
     get() = problem?.let { if (isRejected) "$it Reconnect to continue. Nothing will be lost." else "$it The server will try again later." }
 
-/** @param loads another number loads the connections again. */
 @Composable
-internal fun scrobblingModel(
-    client: ScrobblingApiClient,
-    loads: Int,
-): ScrobblingModel {
+internal fun scrobblingModel(client: ScrobblingApiClient): ScrobblingModel {
     val scope = rememberCoroutineScope()
     var connections by remember { mutableStateOf(emptyList<ScrobbleConnection>()) }
     var connecting by remember { mutableStateOf<ScrobbleService?>(null) }
@@ -118,7 +114,7 @@ internal fun scrobblingModel(
         }
     }
 
-    LaunchedEffect(loads) { load() }
+    LaunchedEffect(Unit) { load() }
 
     val current = login
     val service = connecting

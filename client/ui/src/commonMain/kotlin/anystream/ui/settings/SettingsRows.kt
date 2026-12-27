@@ -23,61 +23,62 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import anystream.models.api.SettingOption
 import anystream.ui.components.Skeleton
 import anystream.ui.components.SkeletonBox
+import anystream.ui.forms.FormFrame
+import anystream.ui.forms.OptionList
+import anystream.ui.forms.PressSurface
+import anystream.ui.forms.SwitchMark
+import anystream.ui.forms.detailColor
 import anystream.ui.theme.Corners
 import anystream.ui.theme.Motion
 import anystream.ui.theme.Space
 import anystream.ui.util.LocalKeyFocus
-import anystream.ui.util.arrowKeys
-import anystream.ui.util.focusShape
 import anystream.ui.util.keepsFocus
 import anystream.ui.util.prefersReducedMotion
-import anystream.ui.util.takesFocus
 
 @Composable
 internal fun SettingsHeading(
@@ -93,40 +94,90 @@ internal fun SettingsHeading(
     )
 }
 
+/** Where the text of rows with an icon starts. */
+internal val ICON_LINE = 54.dp
+
 /** Of every row with one line, longer ones grow. */
-internal val ROW_HEIGHT = 56.dp
+internal val ROW_HEIGHT = 60.dp
+private val TELEVISION_ROW_HEIGHT = 46.dp
 
 /**
  * Rows that belong together.
  *
  * @param title null when the rows explain themselves.
  * @param description what they have in common, so that the rows don't have to tell it again.
+ * @param lineStart where the text of the rows starts, with it the lines between them.
  */
 @Composable
 internal fun SettingsGroup(
     title: String?,
     modifier: Modifier = Modifier,
     description: String? = null,
-    content: @Composable ColumnScope.() -> Unit,
+    topSpace: Dp = Space.m,
+    lineStart: Dp = Space.m,
+    content: @Composable () -> Unit,
 ) {
-    Column(modifier.fillMaxWidth().padding(top = Space.m)) {
+    Column(modifier.fillMaxWidth().padding(top = topSpace)) {
         if (title != null) SettingsHeading(title)
         if (description != null) {
             Text(
                 text = description,
-                style = MaterialTheme.typography.bodySmall,
+                style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(horizontal = Space.m).padding(bottom = Space.xs),
             )
         }
-        Column(
+        LinedRows(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = Space.m)
                 .clip(Corners.medium)
                 .background(MaterialTheme.colorScheme.surfaceContainer),
+            lineStart = lineStart,
             content = content,
         )
+    }
+}
+
+/** Below each other with a line between two of them. What is empty has none. */
+@Composable
+private fun LinedRows(
+    lineStart: Dp,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    var lines by remember { mutableStateOf(emptyList<Int>()) }
+    val color = MaterialTheme.colorScheme.outlineVariant
+    Layout(
+        content = content,
+        modifier = modifier.drawBehind {
+            val width = 1.dp.toPx()
+            val start = lineStart.toPx()
+            val isLeftToRight = layoutDirection == LayoutDirection.Ltr
+            lines.forEach { y ->
+                drawLine(
+                    color = color,
+                    start = Offset(if (isLeftToRight) start else 0f, y - width / 2),
+                    end = Offset(if (isLeftToRight) size.width else size.width - start, y - width / 2),
+                    strokeWidth = width,
+                )
+            }
+        },
+    ) { measurables, constraints ->
+        val rows = measurables.map { it.measure(constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity)) }
+        val shown = rows.filter { it.height > 0 }
+        layout(rows.maxOfOrNull { it.width } ?: constraints.minWidth, shown.sumOf { it.height }) {
+            var y = 0
+            lines = shown.dropLast(1).map {
+                y += it.height
+                y
+            }
+            y = 0
+            rows.forEach {
+                it.placeRelative(0, y)
+                y += it.height
+            }
+        }
     }
 }
 
@@ -147,20 +198,16 @@ internal fun NavigationRow(
     badge: String? = null,
     isFirst: Boolean = false,
 ) {
-    SettingsRow(
-        label = label,
-        description = description,
-        isEnabled = true,
-        icon = icon,
-        modifier = modifier.keepsFocus(isFirst).focusShape(Corners.medium).clickable(role = Role.Button, onClick = onClick),
+    PressSurface(
+        modifier = modifier.keepsFocus(isFirst),
+        pressModifier = Modifier.clickable(role = Role.Button, onClick = onClick),
+        shape = Corners.medium,
     ) {
-        value?.let { RowValue(it) }
-        badge?.let { Badge(containerColor = MaterialTheme.colorScheme.primary, contentColor = Color.White) { Text(it) } }
-        Icon(
-            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        SettingsRow(label, description, isEnabled = true, icon = icon) {
+            value?.let { RowValue(it) }
+            badge?.let { Badge(containerColor = MaterialTheme.colorScheme.primary, contentColor = Color.White) { Text(it) } }
+            Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = detailColor)
+        }
     }
 }
 
@@ -172,13 +219,13 @@ internal fun ActionRow(
     modifier: Modifier = Modifier,
     icon: ImageVector? = null,
 ) {
-    SettingsRow(
-        label = label,
-        description = null,
-        isEnabled = true,
-        icon = icon,
-        modifier = modifier.keepsFocus().focusShape(Corners.medium).clickable(role = Role.Button, onClick = onClick),
-    ) {}
+    PressSurface(
+        modifier = modifier.keepsFocus(),
+        pressModifier = Modifier.clickable(role = Role.Button, onClick = onClick),
+        shape = Corners.medium,
+    ) {
+        SettingsRow(label, description = null, isEnabled = true, icon = icon) {}
+    }
 }
 
 /** Shows or hides what follows it, like a form that is rarely needed. */
@@ -191,24 +238,23 @@ internal fun ExpandableRow(
     value: String? = null,
     isFirst: Boolean = false,
 ) {
-    SettingsRow(
-        label = label,
-        description = null,
-        isEnabled = true,
-        modifier = modifier
-            .keepsFocus(isFirst)
-            .focusShape(Corners.medium)
+    PressSurface(
+        pressModifier = Modifier
             .clickable(role = Role.Button, onClick = onClick)
             .semantics { stateDescription = if (isExpanded) "Expanded" else "Collapsed" },
+        modifier = modifier.keepsFocus(isFirst),
+        shape = Corners.medium,
     ) {
-        value?.let { RowValue(it) }
-        val turn = animateFloatAsState(if (isExpanded) 180f else 0f, if (prefersReducedMotion()) snap() else Motion.enter())
-        Icon(
-            imageVector = Icons.Rounded.KeyboardArrowDown,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.graphicsLayer { rotationZ = turn.value },
-        )
+        SettingsRow(label, description = null, isEnabled = true) {
+            value?.let { RowValue(it) }
+            val turn = animateFloatAsState(if (isExpanded) 180f else 0f, if (prefersReducedMotion()) snap() else Motion.enter())
+            Icon(
+                imageVector = Icons.Rounded.KeyboardArrowDown,
+                contentDescription = null,
+                tint = detailColor,
+                modifier = Modifier.graphicsLayer { rotationZ = turn.value },
+            )
+        }
     }
 }
 
@@ -232,7 +278,7 @@ internal fun LoadingRows(count: Int) {
 }
 
 /**
- * Shows the name of [selected] and opens a dialog with all [options].
+ * Shows the name of [selected] and opens all [options].
  *
  * @param isEnabled a remote control can still select it otherwise, or the focus would jump away while a change is saved.
  */
@@ -249,55 +295,38 @@ internal fun <T> ChoiceRow(
 ) {
     var isChoosing by rememberSaveable { mutableStateOf(false) }
     val selectedIndex = options.indexOfFirst { (value, _) -> value == selected }
-    SettingsRow(
-        label = label,
-        description = description,
-        isEnabled = isEnabled,
-        modifier = modifier
-            .keepsFocus(isFirst)
-            .focusShape(Corners.medium)
+    PressSurface(
+        pressModifier = Modifier
             .clickable(
                 enabled = isEnabled || LocalKeyFocus.current.isShown,
                 onClickLabel = "Change",
                 role = Role.Button,
                 onClick = { if (isEnabled) isChoosing = true },
             ).semantics { if (!isEnabled) disabled() },
+        modifier = modifier.keepsFocus(isFirst),
+        shape = Corners.medium,
     ) {
-        RowValue(options.getOrNull(selectedIndex)?.second.orEmpty())
+        SettingsRow(label, description, isEnabled) { RowValue(options.getOrNull(selectedIndex)?.second.orEmpty()) }
     }
     if (isChoosing) {
-        AlertDialog(
-            onDismissRequest = { isChoosing = false },
-            modifier = Modifier.arrowKeys(),
-            title = { Text(label) },
-            text = {
-                LazyColumn(
-                    state = rememberLazyListState(initialFirstVisibleItemIndex = selectedIndex.coerceAtLeast(0)),
-                    modifier = Modifier.selectableGroup(),
-                ) {
-                    items(options) { (value, name) ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .takesFocus(value == selected)
-                                .focusShape(Corners.small)
-                                .selectable(selected = value == selected, role = Role.RadioButton) {
-                                    isChoosing = false
-                                    onSelect(value)
-                                }.heightIn(min = 48.dp),
-                            horizontalArrangement = Arrangement.spacedBy(Space.s),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            RadioButton(selected = value == selected, onClick = null)
-                            Text(name, style = MaterialTheme.typography.bodyLarge)
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { isChoosing = false }) { Text("Cancel") }
-            },
-        )
+        FormFrame(
+            title = label,
+            mainText = null,
+            onMain = {},
+            onClose = { isChoosing = false },
+            hasChanges = false,
+            isBusy = false,
+            isLow = true,
+        ) {
+            OptionList(
+                options = options.mapIndexed { index, (_, name) -> SettingOption("$index", name) },
+                selected = "$selectedIndex",
+                onChoose = {
+                    isChoosing = false
+                    onSelect(options[it.toInt()].first)
+                },
+            )
+        }
     }
 }
 
@@ -311,21 +340,18 @@ internal fun ToggleRow(
     modifier: Modifier = Modifier,
     isFirst: Boolean = false,
 ) {
-    SettingsRow(
-        label = label,
-        description = description,
-        isEnabled = isEnabled,
-        modifier = modifier
-            .keepsFocus(isFirst)
-            .focusShape(Corners.medium)
+    PressSurface(
+        pressModifier = Modifier
             .toggleable(
                 value = isChecked,
                 enabled = isEnabled || LocalKeyFocus.current.isShown,
                 role = Role.Switch,
                 onValueChange = { if (isEnabled) onCheckedChange(it) },
             ).semantics { if (!isEnabled) disabled() },
+        modifier = modifier.keepsFocus(isFirst),
+        shape = Corners.medium,
     ) {
-        Switch(checked = isChecked, onCheckedChange = null, enabled = isEnabled)
+        SettingsRow(label, description, isEnabled) { SwitchMark(isChecked) }
     }
 }
 
@@ -334,7 +360,7 @@ private fun RowValue(text: String) {
     Text(
         text = text,
         style = MaterialTheme.typography.bodyMedium,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        color = detailColor,
         textAlign = TextAlign.End,
         modifier = Modifier.widthIn(max = 160.dp),
     )
@@ -353,20 +379,20 @@ internal fun SettingsRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = ROW_HEIGHT)
-            .padding(horizontal = Space.m, vertical = Space.s)
+            .heightIn(min = if (LocalKeyFocus.current.isTelevision) TELEVISION_ROW_HEIGHT else ROW_HEIGHT)
+            .padding(horizontal = Space.m, vertical = 10.dp)
             .alpha(if (isEnabled) 1f else 0.5f),
         horizontalArrangement = Arrangement.spacedBy(Space.m),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (icon != null) Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (icon != null) Icon(icon, contentDescription = null, tint = detailColor, modifier = Modifier.size(22.dp))
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(label, style = MaterialTheme.typography.titleMedium)
+            Text(label, style = MaterialTheme.typography.bodyLarge)
             if (description != null) {
                 Text(
                     text = description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = detailColor,
                 )
             }
         }

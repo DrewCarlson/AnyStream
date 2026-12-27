@@ -31,6 +31,9 @@ import anystream.components.ToastLevel
 import anystream.components.Toaster
 import anystream.models.Permission
 import anystream.models.api.ActivitySnapshot
+import anystream.presentation.statistics.toClock
+import anystream.routing.OverviewPage
+import anystream.screens.settings.overviewAddress
 import kotlinx.browser.localStorage
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -43,7 +46,7 @@ import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
-internal const val ACTIVITY_PAGE = "/settings/activity"
+internal val ACTIVITY_PAGE = overviewAddress(OverviewPage.ACTIVITY)
 internal const val SEEN_PROBLEMS_KEY = "activity_seen"
 
 /** Those who see at least a part of the activity. */
@@ -123,14 +126,15 @@ internal fun Instant.toPlannedTime(): String = toShortText(hasDate = this - Cloc
 internal fun Instant.toFinishedTime(): String = toShortText(hasDate = Date(toEpochMilliseconds()).toDateString() != Date().toDateString())
 
 private fun Instant.toShortText(hasDate: Boolean): String =
-    Date(toEpochMilliseconds()).toLocaleString(
-        emptyArray<String>(),
-        dateLocaleOptions {
-            if (hasDate) {
+    if (hasDate) {
+        val date = Date(toEpochMilliseconds()).toLocaleDateString(
+            emptyArray<String>(),
+            dateLocaleOptions {
                 day = "numeric"
                 month = "short"
-            }
-            hour = "2-digit"
-            minute = "2-digit"
-        },
-    )
+            },
+        )
+        "$date, ${toClock()}"
+    } else {
+        toClock()
+    }

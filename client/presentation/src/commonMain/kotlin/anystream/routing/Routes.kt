@@ -24,8 +24,11 @@ import anystream.models.MetadataId
 import anystream.models.PlaybackSessionId
 import anystream.models.TagId
 import anystream.models.UserListId
+import anystream.presentation.settings.things.ThingKind
 import dev.drewhamilton.poko.Poko
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlin.time.Duration
 
 @Serializable
@@ -223,18 +226,8 @@ sealed class Routes {
     }
 
     @Serializable
-    data object Profile : Routes() {
-        override val path: String = "profile"
-    }
-
-    @Serializable
     data object Profiles : Routes() {
         override val path: String = "profiles"
-    }
-
-    @Serializable
-    data object Account : Routes() {
-        override val path: String = "settings/account"
     }
 
     @Serializable
@@ -248,11 +241,6 @@ sealed class Routes {
     }
 
     @Serializable
-    data object Downloads : Routes() {
-        override val path: String = "downloads"
-    }
-
-    @Serializable
     data object NewEpisodes : Routes() {
         override val path: String = "new-episodes"
     }
@@ -262,27 +250,51 @@ sealed class Routes {
         override val path: String = "problems"
     }
 
+    /** The list of all settings, and the first page of its tab. */
     @Serializable
-    data object PlaybackSettings : Routes() {
-        override val path: String = "settings/playback"
+    data object Settings : Routes() {
+        override val path: String = "settings"
     }
 
     @Serializable
-    data object HomeSettings : Routes() {
-        override val path: String = "settings/home"
-    }
-
-    @Serializable
-    data object SubtitleSettings : Routes() {
-        override val path: String = "settings/subtitles"
-    }
-
-    /** For administrators, null for the overview. */
-    @Serializable
-    data class Server(
-        val page: ServerPage? = null,
+    data class SettingsPage(
+        /** The id of a [anystream.models.api.SettingPage]. */
+        val page: String,
+        @Transient
+        val place: PlaceRequest = PlaceRequest(null),
     ) : Routes() {
-        override val path: String = "server" + page?.let { "/${it.name.lowercase()}" }.orEmpty()
+        override val path: String = "settings/$page"
+    }
+
+    /** The page of a thing, below the page of the settings with the list. */
+    @Serializable
+    data class SettingsThing(
+        val page: String,
+        val kind: ThingKind,
+        val id: String,
+    ) : Routes() {
+        override val path: String = "settings/$page/${kind.path}/$id"
+    }
+
+    /** Below the overview of the server. */
+    @Serializable
+    data class Overview(
+        val page: OverviewPage,
+    ) : Routes() {
+        override val path: String = "settings/overview/${page.path}"
+    }
+
+    /** What is saved on this device. */
+    @Serializable
+    data object Saved : Routes() {
+        override val path: String = "saved"
+    }
+
+    /** What the server downloads. Devices can still have stored a page with the usual name, which was for what they saved. */
+    @Serializable
+    @SerialName("server-downloads")
+    data object Downloads : Routes() {
+        override val path: String = "downloads"
     }
 
     /** For administrators, everything about one stream. */
@@ -290,18 +302,32 @@ sealed class Routes {
     data class PlayingDetails(
         val sessionId: PlaybackSessionId,
     ) : Routes() {
-        override val path: String = "server/playing/${sessionId.value}"
+        override val path: String = "settings/overview/playing/${sessionId.value}"
     }
 
     companion object {
+        private const val OVERVIEW = "overview"
+
         // Neither is made with this class, the routes don't exist before it.
         val LOGIN_STACK: List<Routes> by lazy { listOf(Welcome, Login) }
 
         /** The first page of each tab in the apps. */
-        val TABS: List<Routes> by lazy { listOf(Home, Libraries, Search, Profile) }
+        val TABS: List<Routes> by lazy { listOf(Home, Libraries, Search, Settings) }
+
+        internal fun isFirstPage(route: Routes): Boolean = route in TABS
 
         /** TVs also have a tab for each library. Elsewhere libraries open on top of one of the [TABS]. */
-        fun isTab(route: Routes): Boolean = route in TABS || (route is Library && route.genre == null)
+        fun isTab(route: Routes): Boolean = isFirstPage(route) || (route is Library && route.genre == null)
+
+        /** What is open above [Settings] when [route] is shown, it is the last one. Null for one that isn't part of them. */
+        fun settingsPath(route: Routes): List<Routes>? =
+            when (route) {
+                Settings -> emptyList()
+                is SettingsPage -> listOf(route)
+                is SettingsThing -> listOf(SettingsPage(route.page), route)
+                is Overview, is PlayingDetails -> listOf(SettingsPage(OVERVIEW), route)
+                else -> null
+            }
 
         fun isOnboardingRoute(route: Routes): Boolean {
             return when (route) {
@@ -310,7 +336,6 @@ sealed class Routes {
                 Welcome,
                 -> true
 
-                Account,
                 is Album,
                 is Artist,
                 is Audiobook,
@@ -324,15 +349,14 @@ sealed class Routes {
                 Downloads,
                 History,
                 Home,
-                HomeSettings,
                 Libraries,
                 is Library,
                 is MusicPlaylist,
                 MusicPlaylists,
                 NewEpisodes,
+                is Overview,
                 PairingScanner,
                 is Person,
-                PlaybackSettings,
                 is Player,
                 is PlayingDetails,
                 is Playlist,
@@ -340,12 +364,13 @@ sealed class Routes {
                 is Podcast,
                 Podcasts,
                 ProblemReports,
-                Profile,
                 Profiles,
                 is ReadBook,
+                Saved,
                 Search,
-                is Server,
-                SubtitleSettings,
+                Settings,
+                is SettingsPage,
+                is SettingsThing,
                 Stats,
                 Watchlist,
                 -> false

@@ -18,13 +18,16 @@
 package anystream.db
 
 import anystream.db.tables.references.SETTING
+import anystream.db.util.awaitInto
 import anystream.di.ServerScope
+import anystream.settings.Setting
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.reactive.awaitFirstOrNull
-import kotlinx.serialization.json.Json
 import org.jooq.DSLContext
-import kotlin.time.Duration
+import org.jooq.impl.DSL.greatest
+import org.jooq.impl.DSL.`val`
+import org.jooq.kotlin.coroutines.transactionCoroutine
 
 /** Which rules files were matched with. It is kept by the server and no setting to change. */
 const val MATCHING_VERSION_SETTING = "libraries.matching_version"
@@ -44,31 +47,66 @@ val INTERNAL_SETTINGS = setOf(MATCHING_VERSION_SETTING, PAUSED_UNTIL_SETTING, CO
 class SettingsDao(
     private val db: DSLContext,
 ) {
-    suspend fun getBoolean(
-        key: String,
-        default: Boolean,
-    ): Boolean = find(key) ?: default
+    /** The default when it is missing or can't be read. */
+    suspend fun <T : Any> get(setting: Setting<T>): T = read(setting.key)?.let(setting::read) ?: setting.default
 
-    suspend fun getInt(
-        key: String,
-        default: Int,
-    ): Int = find(key) ?: default
+    suspend fun getMatchingVersion(): Int = read(MATCHING_VERSION_SETTING)?.toIntOrNull() ?: 0
 
-    suspend fun getString(
-        key: String,
-        default: String,
-    ): String = find(key) ?: default
+    /** A value that the server keeps for itself. Empty when it is missing. */
+    suspend fun getText(key: String): String = read(key).orEmpty().trim()
 
-    /** What the user entered, with or without quotes. Empty when it is missing. */
-    suspend fun getText(key: String): String = (find<String>(key) ?: read(key)).orEmpty().trim()
+    /** Without those that the server keeps for itself. */
+    suspend fun findAll(): List<StoredSetting> =
+        db
+            .selectFrom(SETTING)
+            .where(SETTING.KEY.notIn(INTERNAL_SETTINGS))
+            .orderBy(SETTING.TIER, SETTING.CATEGORY, SETTING.KEY)
+            .awaitInto()
 
-    /** Reads values like `24h`, and `0`. */
-    suspend fun getDuration(
-        key: String,
-        default: Duration,
-    ): Duration {
-        val value = read(key)?.trim()?.trim('"') ?: return default
-        return if (value == "0") Duration.ZERO else Duration.parseOrNull(value) ?: default
+    /** Saves all [values] by their key or none. */
+    suspend fun save(values: Map<String, String>) {
+        if (values.isEmpty()) return
+        db.transactionCoroutine { configuration ->
+            val tx = configuration.dsl()
+            values.forEach { (key, value) ->
+                tx
+                    .update(SETTING)
+                    .set(SETTING.VALUE, value)
+                    // It has to be another time, as that is how clients notice the change.
+                    .set(SETTING.UPDATED_AT, greatest(SETTING.UPDATED_AT.plus(1), `val`(System.currentTimeMillis())))
+                    .where(SETTING.KEY.eq(key))
+                    .awaitFirstOrNull()
+            }
+        }
+    }
+
+    /** Adds the rows of settings that the database doesn't have yet, and updates what older apps show for the others. */
+    suspend fun createSettings(settings: List<Setting<*>>) {
+        val now = System.currentTimeMillis()
+        db.transactionCoroutine { configuration ->
+            val tx = configuration.dsl()
+            settings.forEach { setting ->
+                tx
+                    .insertInto(SETTING)
+                    .set(SETTING.KEY, setting.key)
+                    .set(SETTING.VALUE, setting.storedDefault)
+                    .set(SETTING.TYPE, setting.oldType)
+                    .set(SETTING.TIER, "basic")
+                    .set(SETTING.CATEGORY, setting.key.substringBefore('.'))
+                    .set(SETTING.TITLE, setting.field.title)
+                    .set(SETTING.DESCRIPTION, setting.oldDescription())
+                    .set(SETTING.DEFAULT_VALUE, setting.storedDefault)
+                    .set(SETTING.CONSTRAINTS, setting.oldConstraints())
+                    .set(SETTING.UPDATED_AT, now)
+                    .onConflict(SETTING.KEY)
+                    .doUpdate()
+                    .set(SETTING.TITLE, setting.field.title)
+                    .set(SETTING.DESCRIPTION, setting.oldDescription())
+                    .set(SETTING.DEFAULT_VALUE, setting.storedDefault)
+                    .set(SETTING.CONSTRAINTS, setting.oldConstraints())
+                    .awaitFirstOrNull()
+            }
+        }
     }
 
     suspend fun saveMatchingVersion(version: Int) =
@@ -133,9 +171,6 @@ class SettingsDao(
             .awaitFirstOrNull()
     }
 
-    private suspend inline fun <reified T> find(key: String): T? =
-        read(key)?.let { runCatching { Json.decodeFromString<T>(it) }.getOrNull() }
-
     private suspend fun read(key: String): String? =
         db
             .select(SETTING.VALUE)
@@ -144,3 +179,17 @@ class SettingsDao(
             .awaitFirstOrNull()
             ?.value1()
 }
+
+/** A row of the table, with everything that older apps get. */
+class StoredSetting(
+    val key: String,
+    val value: String,
+    val type: String,
+    val tier: String,
+    val category: String,
+    val title: String,
+    val description: String,
+    val defaultValue: String,
+    val constraints: String?,
+    val updatedAt: Long,
+)

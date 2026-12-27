@@ -78,7 +78,8 @@ standard username/password login.
   password. Set `link_by_username` to `true` to link such accounts on their first OIDC login instead. Only do this if
   users cannot choose their own username at the provider, otherwise they could take over someone else's account.
   Linked accounts use the permissions of their groups when they log in with the provider, and their stored permissions when
-  they log in with their password. If an administrator saves permissions in AnyStream, those are used for both.
+  they log in with their password. If an administrator saves permissions in AnyStream, those are used for both. To keep the
+  ones that are shown, choose **Always use these permissions** on the page of the user.
 
 AnyStream doesn't ask for a [two-step login](3-clients-and-mobile.md#two-step-login) code after a login with the provider. Use
 your provider's second factor instead. Linked accounts can use two-step login when they sign in with their password.
@@ -100,7 +101,7 @@ AnyStream, and you can require PKCE for the client in your provider.
 
 ## Troubleshooting
 
-If a login fails, the app shows the reason. The server log in **Settings > Maintenance** has more details.
+If a login fails, the app shows the reason. The server log in **Settings > Overview > Health and log** has more details.
 
 | Message | What to check |
 |---------|---------------|

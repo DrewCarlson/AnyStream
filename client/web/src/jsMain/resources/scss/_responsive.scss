@@ -35,8 +35,11 @@
   .as-item-trailing { grid-column: 1 / -1; }
 }
 
-@media (max-width: 767px) {
+@media (max-width: 991px) {
   #main-panel { height: 100dvh; }
+}
+
+@media (max-width: 767px) {
   .as-activity-tab, .as-items-verb-chip, .as-back-btn { min-height: 44px; }
   .as-folder-drill-header { gap: 6px; }
   .as-folder-drill-path { flex-basis: 100%; }
@@ -51,8 +54,6 @@
   .as-task-row > :nth-child(4)::before { content: "Attempts: "; opacity: .6; }
   .as-task-row > :nth-child(5)::before { content: "Duration: "; opacity: .6; }
   .as-task-error { white-space: normal; }
-  .as-folder-picker-split { grid-template-columns: minmax(0, 1fr); height: min(55dvh, 440px); }
-  .as-folder-picker-tree { max-height: 180px; border-right: 0; border-bottom: 1px solid var(--bs-border-color); }
   .as-auth-root { overflow-y: auto; display: block; padding: 88px 16px 24px; }
   .as-auth-card, .as-auth-card.single { width: 100%; min-height: 0; grid-template-columns: minmax(0, 1fr); margin: 0 auto; }
   .as-auth-form-column, .as-auth-pair-column { padding: 24px; }

@@ -88,8 +88,6 @@ import anystream.ui.util.LocalImageProvider
 import anystream.ui.util.WindowSize
 import anystream.ui.util.focusShape
 import anystream.ui.util.keepsFocus
-import anystream.ui.util.screenEndMargin
-import anystream.ui.util.screenMargin
 import anystream.ui.util.scrollsToEnds
 import anystream.ui.util.scrollsWithKeys
 import anystream.ui.util.windowSize
@@ -97,13 +95,12 @@ import anystream.ui.util.windowSize
 /** Keeps the charts from becoming too wide in large windows. Belongs inside of what scrolls, so the margins scroll too. */
 @Composable
 internal fun Modifier.pageWidth(hasMargins: Boolean = true): Modifier {
-    val start = screenMargin
-    val end = screenEndMargin
+    // The same as on the other pages beside the list of the settings.
     return fillMaxWidth()
         .wrapContentWidth()
-        .widthIn(max = 1160.dp + start + end)
+        .widthIn(max = 1160.dp + Space.m * 2)
         .fillMaxWidth()
-        .then(if (hasMargins) Modifier.padding(start = start, end = end) else Modifier)
+        .then(if (hasMargins) Modifier.padding(horizontal = Space.m) else Modifier)
 }
 
 /** Whether fewer and larger parts and labels are needed. */

@@ -19,8 +19,6 @@ package anystream.metadata.core
 
 import anystream.commands.CommandAcceptance
 import anystream.commands.LibraryCommand
-import anystream.db.LOOK_UP_BOOKS_SETTING
-import anystream.db.LOOK_UP_MUSIC_SETTING
 import anystream.db.SettingsDao
 import anystream.db.tables.references.JOB
 import anystream.db.tables.references.METADATA
@@ -32,6 +30,7 @@ import anystream.models.MetadataId
 import anystream.models.MetadataTarget
 import anystream.models.RefreshDepth
 import anystream.models.Stage
+import anystream.settings.ServerSettings
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.future.await
@@ -84,7 +83,7 @@ class RefreshScheduler(
         val settings = SettingsDao(db)
         val isNew = METADATA.NEXT_REFRESH_AT.isNull
         val isRequested = isDue.or(isNew).and(METADATA.ID.`in`(DSL.select(REQUESTED_LOOKUP.METADATA_ID).from(REQUESTED_LOOKUP)))
-        val looksUpBooks = settings.getBoolean(LOOK_UP_BOOKS_SETTING, default = false)
+        val looksUpBooks = settings.get(ServerSettings.LookUpBooks)
         val books = findLookups(
             conditions = listOfNotNull(isRequested, isDue.or(isNew).takeIf { looksUpBooks }),
             maxOpen = MAX_BOOKS,
@@ -93,7 +92,7 @@ class RefreshScheduler(
         )
         // The number of tracks is needed to find an album, so all of its files have to be read before.
         val isComplete = METADATA.CREATED_AT.le(Instant.fromEpochMilliseconds(nowEpochMillis) - MUSIC_DELAY)
-        val looksUpMusic = settings.getBoolean(LOOK_UP_MUSIC_SETTING, default = false)
+        val looksUpMusic = settings.get(ServerSettings.LookUpMusic)
         val isMusicDue = isDue.or(isNew.and(isComplete))
         val music = findLookups(
             conditions = listOfNotNull(

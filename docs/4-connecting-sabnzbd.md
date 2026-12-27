@@ -16,13 +16,14 @@ You need an account with a Usenet provider, which you set up in SABnzbd. AnyStre
 
 This requires the **Configure the server** permission.
 
-1. Open **Settings > Downloads** in the web client and click **Add a download client**.
+1. Open **Settings > Downloads** and choose **Add download client**.
 2. Choose **SABnzbd** and enter its address, such as `http://localhost:8080`. If you changed the URL base of SABnzbd, include it.
 3. Enter the API key.
-4. Click **Test**, then **Save**.
+4. Choose **Add download client**. AnyStream checks the connection first.
 
-Downloads you add in AnyStream get the category `anystream`, which AnyStream creates in SABnzbd if it's missing. You can choose
-another one under **Advanced**. The category also decides where SABnzbd saves the files.
+Downloads you add in AnyStream get the category `anystream`, which AnyStream creates in SABnzbd if it's missing. To
+choose another one, open the client in **Settings > Downloads** and change it under **Advanced**. The category also
+decides where SABnzbd saves the files.
 
 AnyStream stores the API key encrypted and never shows it again. If you restore a [backup](7-maintenance.md) on another server, enter
 the key again.
@@ -74,8 +75,8 @@ can:
 - Remove downloads. Their files stay on the server, unless you select **Also delete the files from disk**
 
 If you add a download for a movie or show, AnyStream names the files, moves them to your library, and removes the download from
-SABnzbd's history. See [Importing Downloads](4-importing-downloads.md). To keep the history, turn off **Remove finished downloads** under
-**Advanced** in the settings of the client.
+SABnzbd's history. See [Importing Downloads](4-importing-downloads.md). To keep the history, open the client in
+**Settings > Downloads** and turn off **Remove finished downloads**.
 
 SABnzbd doesn't delete the files of finished downloads, so AnyStream does it. This requires that AnyStream can find and write to the
 [download folder](#folders), and it only works for downloads that were added in AnyStream. Otherwise, the download isn't removed.

@@ -19,6 +19,7 @@ package anystream.service.stream
 
 import anystream.db.SettingsDao
 import anystream.models.MediaLinkId
+import anystream.settings.ServerSettings
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.engine.spec.tempdir
 import io.kotest.matchers.nulls.shouldNotBeNull
@@ -33,7 +34,10 @@ class PreRollVideosTest :
     FunSpec({
         fun videosIn(folder: String) =
             PreRollVideos(
-                mockk<SettingsDao> { coEvery { getText("cinema.pre_roll_folder") } returns folder },
+                mockk<SettingsDao> {
+                    coEvery { get(ServerSettings.PreRollFolder) } returns
+                        checkNotNull(ServerSettings.PreRollFolder.read(folder))
+                },
                 FileSystems.getDefault(),
             )
 

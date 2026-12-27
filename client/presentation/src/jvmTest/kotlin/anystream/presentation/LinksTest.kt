@@ -125,7 +125,7 @@ class LinksTest :
                 search.navigate(Routes.Player(MediaLinkId("other")))
                 models.awaitModel<AppUiModel> { it.screen is VideoPlayerModel }
                 links.open(AppShortcut.DOWNLOADS)
-                models.awaitModel<AppUiModel> { it.screenKeys == listOf("libraries/libraries", "libraries/downloads") }
+                models.awaitModel<AppUiModel> { it.screenKeys == listOf("libraries/libraries", "libraries/saved") }
             }
         }
 

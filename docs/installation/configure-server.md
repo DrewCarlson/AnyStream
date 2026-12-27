@@ -106,9 +106,9 @@ Before you start, make sure your files follow the guidelines in
 [File and Directory Naming](../2-library-management.md#file-and-directory-naming).
 
 1. Open **Settings > Libraries**.
-2. Click the folder icon ("Manage folders") of the library.
-3. Click **Add folder**.
-4. Select or enter the folder path and click **Add this folder**. With Docker, this is the path inside the container, such as
+2. Open the library.
+3. Choose **Add folder**.
+4. Select or enter the folder path and choose **Use this folder**. With Docker, this is the path inside the container, such as
    `/app/media/Movies`.
 
 AnyStream then scans your files and downloads their metadata. Titles appear on the home screen as they're added.
@@ -118,16 +118,16 @@ AnyStream then scans your files and downloads their metadata. Titles appear on t
 You can also set library folders in the config file, which is useful for Docker deployments where you know the paths in
 advance. See the `libraries` section in the example above.
 
-These folders are added when the server starts if their library doesn't contain them yet. If you remove one in the web client,
+These folders are added when the server starts if their library doesn't contain them yet. If you remove one in the settings,
 it's added again the next time the server starts, unless you also remove it from the file.
 
 ## Inviting Users
 
 Create a link that lets one person create an account with the permissions you choose:
 
-1. Open **Settings > Users** and click **Invite someone**.
-2. Select the new user's permissions, then click **Create invite**.
-3. Click **Copy link** and send the link to the person. It works once and expires after 7 days.
+1. Open **Settings > Users** and choose **Invite someone**.
+2. Choose the new user's permissions, libraries, and age limit, then choose **Create invite**.
+3. Copy or share the link. It works once and expires after 7 days.
 
 Invites created before expiration was added stay valid until they're used or deleted. The update deletes invites for new
 administrators if their creator is no longer an administrator, or was only one through the groups of an OIDC provider.
@@ -204,7 +204,7 @@ If your server can be reached from the internet, set `TRUSTED_PROXIES`, and use 
 The server announces itself with mDNS (DNS-SD with the service type `_anystream._tcp`), so the Android, Android TV, iOS,
 and desktop apps can [list it](../3-clients-and-mobile.md#finding-your-server) and you don't have to enter its address.
 
-In **Settings > Network and access** in the web client, you can change the **Server name** or turn off **Local network
+In **Settings > Network**, you can change the **Server name** or turn off **Local network
 discovery**. Changes take effect after a few seconds.
 
 Everyone on the network can read the announcement. It contains the server's name, port, and version, a random number that changes

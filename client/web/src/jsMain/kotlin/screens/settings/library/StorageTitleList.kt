@@ -49,7 +49,7 @@ import anystream.models.api.StorageTitle
 import anystream.models.api.StorageVersion
 import anystream.models.api.StorageVersions
 import anystream.screens.CancelButton
-import anystream.screens.settings.SettingsGroup
+import anystream.screens.settings.overview.PageGroup
 import anystream.screens.settings.sections.LoadingState
 import anystream.screens.settings.sections.SelectRow
 import anystream.screens.settings.sections.rememberLoaded
@@ -63,7 +63,7 @@ import org.jetbrains.compose.web.attributes.type
 import org.jetbrains.compose.web.dom.Button
 import org.jetbrains.compose.web.dom.CheckboxInput
 import org.jetbrains.compose.web.dom.Div
-import org.jetbrains.compose.web.dom.H4
+import org.jetbrains.compose.web.dom.H3
 import org.jetbrains.compose.web.dom.Label
 import org.jetbrains.compose.web.dom.Li
 import org.jetbrains.compose.web.dom.P
@@ -194,7 +194,7 @@ internal fun StorageTitleList(onRemoved: () -> Unit) {
     }
 
     asked?.let { files -> RemovalDialog(files, onRemove = { remove(files, it) }, onClose = { asked = null }) }
-    SettingsGroup("Movies and shows") {
+    PageGroup("Movies and shows") {
         Chips("List") {
             StorageView.entries.forEach { ChoiceChip(it.label, it == view) { show { view = it } } }
         }
@@ -216,7 +216,7 @@ internal fun StorageTitleList(onRemoved: () -> Unit) {
             ) { show { unwatchedDays = it } }
         }
         LoadingState(loaded, "Couldn't load the titles.")
-        val shown = loaded.value ?: return@SettingsGroup
+        val shown = loaded.value ?: return@PageGroup
         if (shown.total == 0) {
             P({ classes("as-setting-hint", "mt-3") }) {
                 Text(if (view == StorageView.VERSIONS) "No titles have multiple versions" else "No titles found")
@@ -269,7 +269,7 @@ private fun VersionsRow(
     selection: SelectionOf<MediaLinkId>,
 ) {
     Li({ classes("as-storage-versions") }) {
-        H4({ classes("as-setting-label") }) { CardLink("/media/${title.id.value}", {}) { Text(title.label) } }
+        H3({ classes("as-setting-label") }) { CardLink("/media/${title.id.value}", {}) { Text(title.label) } }
         Ul({
             classes("list-unstyled")
             attr("aria-label", "Files for ${title.label}")

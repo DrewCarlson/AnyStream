@@ -11,8 +11,8 @@ AnyStream doesn't search for downloads. You add a magnet link, a torrent file, o
 1. Connect [qBittorrent](4-connecting-qbittorrent.md) or [SABnzbd](4-connecting-sabnzbd.md).
 2. Make sure AnyStream can find the [folder of the downloads](4-connecting-qbittorrent.md#folders) and write to your library
    folders.
-3. Open **Settings > Downloads** in the web client. Under **File names**, click **Set up** for each library that downloads should be
-   added to, and choose how its files are named.
+3. Open **Settings > Downloads**. Under **File names**, open each library that downloads should be added to, and choose
+   how its files are named.
 
 Nothing is added to a library until its file names are set up. Downloads for it wait, and continue once you've saved the names.
 
@@ -58,7 +58,7 @@ there isn't enough space, or while someone plays the file that would be replaced
 
 ## File Names
 
-The template **Simple** gives names like these:
+**Simple** gives names like these:
 
 ```text
 Movies/
@@ -70,8 +70,8 @@ Shows/
       The Show - S01E01 - Pilot.mkv
 ```
 
-**With quality** also adds the resolution, and the edition of a movie. The quality, codecs, and release group have placeholders of their own. You can change every name. The preview shows what the result looks
-like.
+**With quality** also adds the resolution, and the edition of a movie. The quality, codecs, and release group have
+placeholders of their own. With **Custom**, you can change every name. The preview shows what the result looks like.
 
 Files that are already in your library aren't renamed, and new files of a title go to the folder that it already has.
 
@@ -102,8 +102,8 @@ one there to insert it.
 AnyStream refuses names that its own library couldn't recognize later. A movie needs its title and year. An episode needs its number or
 air date.
 
-Under **Advanced**, you can choose names for specials, daily shows, and anime, what replaces a colon in titles, and how files with
-several episodes are named.
+With **Custom**, you can also choose names for specials, daily shows, and anime. **Colons in titles** sets what replaces
+a colon, and **Files with several episodes** how those are named.
 
 ## Hard Links, Copies, and Moves
 
@@ -137,7 +137,7 @@ If downloads are on an SSD and your library is on a hard disk or a RAID, every i
 SSD, so seeding doesn't read from the disks of your library. If you don't want to seed, choose
 [**Don't seed**](4-connecting-qbittorrent.md#dont-seed), and the torrent leaves the SSD once your library has everything.
 
-**How files get into this library** in the settings shows which of these applies.
+To find out whether files have to be copied, open the client in **Settings > Downloads** and choose **Test connection**.
 
 Subtitles in the download are added next to the video if AnyStream can tell which video they belong to. Their name has the language
 if AnyStream recognizes it. If there are several in the same language, the others get a number, such as `.en-2`.

@@ -50,7 +50,7 @@ private const val SHOWN_PROBLEMS = 2
 private const val LOADED_GROUPS = 25
 
 /** Several changes in a row only ask the server once more. */
-private val LOAD_INTERVAL = 3.seconds
+internal val LOAD_INTERVAL = 3.seconds
 
 /** What the web client and the apps say about the activity. */
 object ActivityText {
@@ -59,6 +59,9 @@ object ActivityText {
     const val REVIEW = "Review"
     const val IDLE = "Up to date"
     const val IDLE_DETAIL = "Nothing to do right now"
+
+    /** While something else needs attention. */
+    const val NOTHING_RUNS = "Nothing is running"
     const val PAUSED = "Background work is paused"
     const val LAST = "Last finished"
 }
@@ -70,6 +73,10 @@ data class ActivityCardModel(
     val attentionReason: String? = null,
     /** Null when there is none, or the user can't see it. */
     val last: ActivityHistoryEntry? = null,
+    /** False where the files that need attention are shown next to it. */
+    val showsAttention: Boolean = true,
+    /** Whether anything on the page does, so that not all is well. */
+    val needsAttention: Boolean = false,
 ) {
     /** Those that wait are below the others. */
     private val sorted = snapshot.tasks.sortedBy { it.state == ActivityState.WAITING }
@@ -93,10 +100,20 @@ data class ActivityCardModel(
         }
 
     /** Null when nothing needs attention. */
-    val attention: String? get() = snapshot.attentionCount.takeIf { it > 0 }?.let(::attentionText)
+    val attention: String? get() = snapshot.attentionCount.takeIf { it > 0 && showsAttention }?.let(::attentionText)
 
     /** Whether nothing else is worth a row. */
     val isQuiet: Boolean get() = tasks.isEmpty() && attention == null
+
+    /** What it says when it [isQuiet]. */
+    val quietTitle: String
+        get() = when {
+            snapshot.isPaused -> ActivityText.PAUSED
+            needsAttention -> ActivityText.NOTHING_RUNS
+            else -> ActivityText.IDLE
+        }
+
+    val quietDetail: String? get() = ActivityText.IDLE_DETAIL.takeIf { quietTitle == ActivityText.IDLE }
 
     /** What was done last, like "Scanned Movies · 12 added". */
     val lastLabel: String? get() = last?.let { listOfNotNull(it.title, it.detail()).joinToString(" · ") }
@@ -107,11 +124,7 @@ data class ActivityCardModel(
             val status = if (task.state == ActivityState.RUNNING || task.state == null) "running" else task.statusText(formatTime)
             listOfNotNull(task.title, status).joinToString()
         }
-        val quiet = when {
-            !isQuiet -> null
-            snapshot.isPaused -> ActivityText.PAUSED
-            else -> ActivityText.IDLE
-        }
+        val quiet = quietTitle.takeIf { isQuiet }
         return (listOfNotNull(ActivityText.TITLE, attention) + shown + listOfNotNull(moreLabel, quiet)).joinToString(". ")
     }
 }
@@ -119,9 +132,16 @@ data class ActivityCardModel(
 /** Like "10 minutes ago". */
 fun ActivityHistoryEntry.finishedAgo(now: Instant): String = finishedAt.toTimeAgo(now)
 
-/** Null as long as the server doesn't tell what it does, which older ones never do. */
+/**
+ * Null as long as the server doesn't tell what it does, which older ones never do.
+ *
+ * @param showsAttention see [ActivityCardModel.showsAttention].
+ */
 @Composable
-fun activityCard(client: AnyStreamClient): ActivityCardModel? {
+fun activityCard(
+    client: AnyStreamClient,
+    showsAttention: Boolean = true,
+): ActivityCardModel? {
     val current by client.activityStatus.snapshot.collectAsState()
     var shown by remember(client) { mutableStateOf(current) }
     LaunchedEffect(client, current) {
@@ -146,7 +166,8 @@ fun activityCard(client: AnyStreamClient): ActivityCardModel? {
         }
     }
     var reason by remember(client) { mutableStateOf<String?>(null) }
-    LaunchedEffect(client, snapshot.attentionCount, snapshot.attentionAt) {
+    LaunchedEffect(client, showsAttention, snapshot.attentionCount, snapshot.attentionAt) {
+        if (!showsAttention) return@LaunchedEffect
         reason = if (snapshot.attentionCount == 0) {
             null
         } else {
@@ -155,7 +176,7 @@ fun activityCard(client: AnyStreamClient): ActivityCardModel? {
             load { client.activity.problemGroups(limit = LOADED_GROUPS).groups }?.let(::attentionReason) ?: reason
         }
     }
-    return remember(snapshot, reason, last) { ActivityCardModel(snapshot, reason, last) }
+    return remember(snapshot, reason, last, showsAttention) { ActivityCardModel(snapshot, reason, last, showsAttention) }
 }
 
 /** The card is complete without it, so it doesn't say when it fails. */

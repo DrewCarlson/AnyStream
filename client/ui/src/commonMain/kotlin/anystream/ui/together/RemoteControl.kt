@@ -73,6 +73,7 @@ import anystream.ui.theme.Corners
 import anystream.ui.theme.colors
 import anystream.ui.util.focusShape
 import anystream.ui.util.leavesUpAndDown
+import anystream.ui.util.systemBarHeight
 import anystream.ui.util.takesFocus
 import anystream.util.formatted
 import kotlinx.coroutines.delay
@@ -273,11 +274,14 @@ internal fun RemotePlayerBar(
     devices: TogetherClient.Devices,
     onOpen: () -> Unit,
     modifier: Modifier = Modifier,
+    isLowest: Boolean = false,
 ) {
     val device = devices.devices.filter { it.player != null }.maxByOrNull { it.player?.isPlaying == true } ?: return
     val player = device.player ?: return
     Surface(color = colors.surfaceContainer, contentColor = Color.White, modifier = modifier.fillMaxWidth()) {
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = 8.dp)) {
+        // Its color goes on behind the bar of the system.
+        val space = if (isLowest) systemBarHeight() else 0.dp
+        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(end = 8.dp, bottom = space)) {
             Row(
                 modifier = Modifier
                     .weight(1f)

@@ -36,12 +36,14 @@ import anystream.components.submit
 import anystream.models.DirectoryId
 import anystream.models.api.ItemVerbState
 import anystream.models.api.OperationSummaryView
+import anystream.routing.OverviewPage
+import anystream.screens.settings.filesAddress
 import anystream.screens.settings.sections.LoadingText
 import app.softwork.routingcompose.Router
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.web.dom.Button
 import org.jetbrains.compose.web.dom.Div
-import org.jetbrains.compose.web.dom.H2
+import org.jetbrains.compose.web.dom.H1
 import org.jetbrains.compose.web.dom.Span
 import org.jetbrains.compose.web.dom.Text
 
@@ -67,10 +69,10 @@ fun FolderDrillIn(
 
     Button({
         classes("as-back-btn")
-        onClick { router.navigate("/settings/library/folders") }
+        onClick { router.navigate(filesAddress()) }
     }) {
         BiIcon("bi-chevron-left")
-        Text("Libraries")
+        Text(OverviewPage.FILES.title)
     }
 
     if (lib == null || folder == null) {
@@ -91,7 +93,7 @@ fun FolderDrillIn(
     }
 
     Div({ classes("as-folder-drill-header") }) {
-        H2({ classes("as-screen-title") }) { Text(lib.libraryName) }
+        H1({ classes("as-screen-title") }) { Text(lib.libraryName) }
         Span({ classes("as-folder-drill-sep") }) { Text("·") }
         Span({ classes("as-folder-drill-path") }) { Text("Folder status") }
     }

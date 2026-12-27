@@ -41,7 +41,7 @@ import anystream.models.api.ProblemGroupView
 import anystream.presentation.FakeServer
 import anystream.presentation.awaitModel
 import anystream.presentation.present
-import anystream.routing.ServerPage
+import anystream.routing.OverviewPage
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.nulls.shouldBeNull
@@ -93,12 +93,12 @@ class ActivityPresentationTest :
         ) {
             val client = server.client()
             server.session.writePermissions(permissions.toSet())
-            val presenter = ServerScreenPresenter(client)
-            val props = ServerScreenProps(ServerPage.ACTIVITY)
+            val presenter = OverviewPagePresenter(client)
+            val props = OverviewPageProps(OverviewPage.ACTIVITY)
             present({ presenter.model(props) }, block)
         }
 
-        suspend fun StateFlow<Any>.awaitActivity(isReady: (ServerScreenModel.Activity) -> Boolean) = awaitModel(isReady)
+        suspend fun StateFlow<Any>.awaitActivity(isReady: (ActivityModel) -> Boolean) = awaitModel(isReady)
 
         fun FakeServer.sent(path: String): List<String> =
             requests.filter { it.method != HttpMethod.Get && it.url.encodedPath == path }.map { (it.body as? TextContent)?.text.orEmpty() }

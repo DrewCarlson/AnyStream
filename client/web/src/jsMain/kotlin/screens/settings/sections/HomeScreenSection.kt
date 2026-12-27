@@ -36,7 +36,6 @@ import anystream.presentation.home.withDefaults
 import anystream.presentation.settings.HomeSettingsScreenModel
 import anystream.presentation.settings.HomeSettingsScreenPresenter
 import anystream.presentation.settings.HomeSettingsScreenProps
-import anystream.screens.settings.SettingsSection
 import anystream.screens.settings.SettingsToggle
 import kotlinx.browser.document
 import org.jetbrains.compose.web.attributes.ButtonType
@@ -47,7 +46,7 @@ import org.w3c.dom.HTMLElement
 
 /** Which rows the home screen has, and in which order. Every change is applied at once. */
 @Composable
-fun HomeScreenSection() {
+internal fun HomeRowsContent() {
     val client = LocalAnyStreamClient.current
     val toaster = LocalToaster.current
     val presenter = remember(client) { HomeSettingsScreenPresenter(client) }
@@ -59,28 +58,26 @@ fun HomeScreenSection() {
         loaded.onMessageShown()
     }
 
-    SettingsSection("Home screen", "Choose which rows to show and in what order. Applies to all your devices.") {
-        when (model) {
-            HomeSettingsScreenModel.Loading -> {
-                Div({
-                    attr("role", "status")
-                    attr("aria-label", "Loading")
-                }) { TextSkeleton(lines = 6) }
-            }
+    when (model) {
+        HomeSettingsScreenModel.Loading -> {
+            Div({
+                attr("role", "status")
+                attr("aria-label", "Loading")
+            }) { TextSkeleton(lines = 6) }
+        }
 
-            is HomeSettingsScreenModel.LoadingFailed -> {
-                ErrorState(model.message.removeSuffix("."), body = null, onRetry = model.onRetry)
-            }
+        is HomeSettingsScreenModel.LoadingFailed -> {
+            ErrorState(model.message.removeSuffix("."), body = null, onRetry = model.onRetry)
+        }
 
-            is HomeSettingsScreenModel.Loaded -> {
-                HomeRows(model.rows, model.onRowsChange)
-                Button({
-                    classes("as-btn-secondary", "as-home-rows-reset")
-                    type(ButtonType.Button)
-                    if (model.onReset == null) disabled()
-                    onClick { model.onReset?.invoke() }
-                }) { Text("Restore defaults") }
-            }
+        is HomeSettingsScreenModel.Loaded -> {
+            HomeRows(model.rows, model.onRowsChange)
+            Button({
+                classes("as-btn-secondary", "as-home-rows-reset")
+                type(ButtonType.Button)
+                if (model.onReset == null) disabled()
+                onClick { model.onReset?.invoke() }
+            }) { Text("Restore defaults") }
         }
     }
 }

@@ -109,7 +109,7 @@ class ActivitySectionTest {
 
     private fun text() = root.textContent.orEmpty()
 
-    private fun headings() = root.all("h3").map { it.textContent.orEmpty() }
+    private fun headings() = root.all("h2").map { it.textContent.orEmpty() }
 
     private fun button(label: String) =
         document.body!!.all("button").firstOrNull { (it.getAttribute("aria-label") ?: it.textContent) == label }
@@ -195,9 +195,9 @@ class ActivitySectionTest {
             waitUntil { "Varnholm" in text() }
             assertEquals(listOf("Needs attention"), headings())
             val links = root.all("a").associate { it.textContent to it.getAttribute("href") }
-            assertEquals("/settings/library/items", links["Show all 31 files"])
-            assertEquals("/settings/library/problems/varnholm", links["Choose show"])
-            assertEquals("/settings/library/items/dredge", links["Review match"])
+            assertEquals("/settings/overview/files", links["Show all 31 files"])
+            assertEquals("/settings/overview/files/problems/varnholm", links["Choose show"])
+            assertEquals("/settings/overview/files/dredge", links["Review match"])
 
             assertNotNull(button("Try again: tv2")).click()
             waitUntil { "Processing 6 files again" in document.body!!.textContent.orEmpty() }

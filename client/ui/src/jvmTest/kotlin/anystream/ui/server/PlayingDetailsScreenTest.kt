@@ -83,12 +83,28 @@ class PlayingDetailsScreenTest :
                 screen.moveTo("Stop", Key.DirectionRight)
                 screen.press(Key.DirectionCenter)
                 screen.names shouldContain "Stop Show?"
-                screen.focused shouldBe "Cancel"
+                // Pressing twice doesn't stop it.
+                screen.focused shouldBe "Message (optional)"
                 done shouldBe listOf("resume")
-                screen.moveTo("Stop", Key.DirectionRight)
+                screen.moveTo("Stop", Key.DirectionDown)
                 screen.press(Key.DirectionCenter)
                 done shouldBe listOf("resume", "stop null")
             }
+        }
+
+        test("a message is sent from a TV without typing") {
+            val messages = mutableListOf<String>()
+            val model = PlayingDetailsModel(session = session, onSendMessage = { messages += it })
+            ScreenFixture { PlayingDetailsScreen(model) }.use { screen ->
+                screen.moveTo("Send message", Key.DirectionRight)
+                screen.press(Key.DirectionCenter)
+                screen.focused shouldBe "Dinner is ready"
+                screen.press(Key.DirectionCenter)
+                screen.focused shouldBe "Send"
+                messages.shouldBeEmpty()
+                screen.press(Key.DirectionCenter)
+            }
+            messages shouldBe listOf("Dinner is ready")
         }
 
         test("the arrows of a remote control choose a value of a graph and leave it up and down") {
@@ -144,8 +160,8 @@ class PlayingDetailsScreenTest :
                 screen.names shouldNotContain "Send message"
                 model = model.copy(hasEnded = true)
                 screen.advance(500.milliseconds)
-                screen.names shouldContain "Playback has ended\nShow for Lea"
-                screen.click("Back to overview")
+                screen.names shouldContain "This stream has ended\nShow for Lea"
+                screen.click("Server overview")
                 hasLeft shouldBe true
             }
         }

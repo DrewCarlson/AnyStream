@@ -20,14 +20,14 @@ Plugins are small programs that extend the server. They can:
 The server never downloads plugins, and you can't upload them in the web client. You need access to the server's files to add one:
 
 1. Copy the plugin's `.jar` file to the `plugins` folder in the data folder. With [Docker](installation/docker.md), this is
-   `/app/storage/plugins` in the container. The server creates the folder when it starts, and **Settings > Integrations** shows
-   its path.
-2. Open **Settings > Integrations** as an administrator and click **Check for plugins** under **Plugins**.
-3. Fill in the plugin's settings, if it has any.
-4. Click **Turn on** and confirm. The plugin doesn't run until you do this.
+   `/app/storage/plugins` in the container. The server creates the folder when it starts.
+2. Open **Settings > Integrations** as an administrator and choose **Look for new plugins** under **Plugins**. The path
+   of the folder is shown there, too.
+3. Open the plugin and fill in its settings, if it has any.
+4. Choose **Turn on** and confirm. The plugin doesn't run until you do this.
 
-The server asks plugins that find metadata about new files. For existing files without a title, use "Retry processing" on their
-page in the activity view, or choose a title with "Fix match".
+The server asks plugins that find metadata about new files. For existing files without a title, open them in
+**Settings > Overview > Files** in the web client and choose **Retry processing**, or choose a title yourself.
 
 The plugin keeps running after you restart the server. Make sure only you can write to the `plugins` folder. If a file has the ID
 of a plugin that's turned on, it replaces that plugin and runs without asking.
@@ -37,7 +37,7 @@ Only administrators can see and manage plugins. The "Configure the server" permi
 
 ## Update or Remove a Plugin
 
-- To update a plugin, replace its file and click **Check for plugins**. The new version starts with the same settings.
+- To update a plugin, replace its file and choose **Look for new plugins**. The new version starts with the same settings.
   Keep only one file for each plugin.
 - To pause a plugin, click **Turn off**. Its settings are kept.
 - To remove a plugin, turn it off and delete its file. Its own files are in the `plugins/data` folder, in a folder with its ID.

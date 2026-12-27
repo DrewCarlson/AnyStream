@@ -42,10 +42,10 @@ MediaShelf(title, items, key, url: String? = null) { item -> … }
 `PageHeader` brings its own margins and is the only `h1` of a page. A section with a `url` shows a chevron on hover and
 focus and leads to the full list. `goBack(router)` is what the back button does.
 
-Every page has a heading, if possible while it still loads. It is the title of the browser tab, unless something plays, and gets the
-focus when the page is opened, so that screen readers say where you are. In the settings it is the first `h2`. That is done
-once for all pages in `PageNavigation.kt`, where the "Skip to content" link is too. A field with `autoFocus()` keeps the focus.
-Media that plays sets `BrowserTitle.playing`, nothing else changes the title of the document.
+Every page has a heading, if possible while it still loads. It is the title of the browser tab, unless something plays,
+and gets the focus when the page is opened, so that screen readers say where you are. That is done once for all pages in
+`PageNavigation.kt`, where the "Skip to content" link is too. A field with `autoFocus()` keeps the focus. Media that
+plays sets `BrowserTitle.playing`, nothing else changes the title of the document.
 
 **Buttons and menus**
 
@@ -121,36 +121,60 @@ Fields are a label with `as-dialog-field` around a `form-control` or `form-selec
 `as-playlist-choice`. The buttons are in `as-dialog-actions` at the end, first "Cancel" or "Close", then the primary one.
 They stay in sight when the content scrolls.
 
+**Menu**
+
+`MenuPane` has the main menu and the menu of the settings, which slides in when the settings are open. From 992 px on
+(`WIDE_MENU`), the menu is beside the page. In narrower windows a button at the top opens the main menu, and the list of
+settings is a page. The web client has no bar at the bottom.
+
 **Settings**
 
+The pages, texts and limits come from the server, see [Server Settings](server-settings.md). `SettingsScreen` shows each
+of them with the same components from `anystream.components.settings`, so a new setting needs nothing here.
+
 ```kotlin
-SettingsSection(title: String, subtitle: String? = null, actions: (@Composable () -> Unit)? = null) { … }
+SettingsPageView(page, model, place) { slot -> … }     // a page, place is the setting to scroll to
+SettingRowView(row, isInForm = false, onOpen)          // one setting with its control
+FormDialog(title, form, onClose, actions)              // fields that are saved together
+ValueDialog(row, onClose)                              // one value that needs more room
+ThingList(model, onOpen)                               // users, libraries, webhooks …
+ThingDialog(model, onClose)                            // the open one, a new one and its questions
+FolderBrowser(state)                                   // a folder of the server
+```
+
+What only the web client can draw, like the rows of the home screen, is in `SettingsSlot(name)`. For these parts,
+`anystream.screens.settings` has:
+
+```kotlin
 SettingsGroup(title: String, hint: String? = null) { … }
-SettingsLink(label: String, url: String, hint: String? = null)
 SettingRow(label: String, hint: String? = null, isField: Boolean = true) { control() }
 SettingsToggleRow(label, description: String? = null, checked, isEnabled = true, onCheckedChange)
 SelectRow(label, description: String?, options, selected, isEnabled, onSelect)
 ```
 
 A group says once what its rows have in common ("On this device"). A row is the label of its control, so pressing the text
-works too. Set `isField = false` for buttons, links and more than one control.
+works too. Set `isField = false` for buttons, links and more than one control. `SettingsHeading(title, note, actions)` is the
+heading of a page, and `OverviewPageFrame(page, note, actions)` also has the way back to the overview.
 
-The pages are listed in `SETTINGS_GROUPS`, with the topics that the search finds. `rememberServerSettings` and
-`ServerSettingsGroup` show settings that the server stores by their keys, new ones also appear in "All server settings".
+Addresses are only made in `Addresses.kt`, for example with `settingsAddress(page, place)`, `thingAddress(kind, id)`,
+`overviewAddress(page)` and `filesAddress(query)`. When one changes, add the old one to `OldAddresses.kt`, which
+redirects it, and to `AddressesTest`.
 
 **Activity**
 
 ```kotlin
 ActivityMenuRow(snapshot: ActivitySnapshot, isExpanded: Boolean)
 ActivityPanel(snapshot: ActivitySnapshot) { givesFocusBack -> … }
+ActivityCard()
 ActivityTaskList(tasks: List<ActivityTask>, label: String)
 ```
 
-The row above "Settings" in the menu is the only place outside of the settings that shows what the server does. It has the
-same height whatever it says, and is only there while something runs or waits, or until the page was opened after new
-problems. `rememberActivitySnapshot()` has the current state, which the server keeps steady, so components only draw it.
+`ActivityCard` is part of the overview. The row at the bottom of the menu is the only place outside of the settings that
+shows what the server does. It has the same height whatever it says, and is only there while something runs or waits, or
+until the page was opened after new problems. `rememberActivitySnapshot()` has the current state, which the server keeps
+steady, so components only draw it.
 
-- Everything that starts or shows work of the server leads to `ACTIVITY_PAGE`, which is `/settings/activity`.
+- Everything that starts or shows work of the server leads to `ACTIVITY_PAGE`, which is `/settings/overview/activity`.
 - Numbers that change by themselves are never part of the name of a button or in a live region, as screen readers would
   read each change.
 

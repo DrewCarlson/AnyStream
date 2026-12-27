@@ -89,6 +89,7 @@ kotlin {
         }
 
         named("jvmTest") {
+            kotlin.srcDir("../presentation/src/fixtures/kotlin")
             dependencies {
                 implementation(libsCommon.ktor.client.contentNegotiation)
                 implementation(libsCommon.ktor.serialization)

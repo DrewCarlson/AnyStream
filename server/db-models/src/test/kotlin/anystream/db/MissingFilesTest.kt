@@ -22,6 +22,7 @@ import anystream.db.tables.references.MEDIA_LINK_EPISODE
 import anystream.models.ContentAccess
 import anystream.models.MediaKind
 import anystream.models.MetadataId
+import anystream.settings.ServerSettings
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
@@ -115,11 +116,11 @@ class MissingFilesTest :
 
             suspend fun read(value: String): String {
                 db.execute("UPDATE setting SET value = ? WHERE key = 'libraries.scan_interval'", value)
-                return settings.getDuration("libraries.scan_interval", kotlin.time.Duration.INFINITE).toString()
+                return settings.get(ServerSettings.ScanInterval).toString()
             }
             read("\"24h\"") shouldBe "1d"
             read("90m") shouldBe "1h 30m"
             read("0") shouldBe "0s"
-            read("\"often\"") shouldBe "Infinity"
+            read("\"often\"") shouldBe ServerSettings.ScanInterval.default.toString()
         }
     })

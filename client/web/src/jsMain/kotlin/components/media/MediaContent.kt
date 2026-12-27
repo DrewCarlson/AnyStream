@@ -27,6 +27,7 @@ import anystream.models.*
 import anystream.models.api.*
 import anystream.playerMediaLinkId
 import anystream.presentation.media.summary
+import anystream.screens.settings.fileAddress
 import anystream.util.formatReleaseDate
 import org.jetbrains.compose.web.attributes.ButtonType
 import org.jetbrains.compose.web.attributes.type
@@ -255,7 +256,7 @@ private fun MediaFiles(
                 val problem = problems[link.id].orEmpty().firstOrNull { it.code.needsAttention }
                 Div({ classes("as-media-file-details") }) {
                     if (problem != null) {
-                        LinkedText("/settings/library/items/${link.id}", attrs = { classes("as-folder-status-problem", "blocking") }) {
+                        LinkedText(fileAddress(link.id.value), attrs = { classes("as-folder-status-problem", "blocking") }) {
                             Text(problem.code.text().title)
                         }
                     }
@@ -285,7 +286,7 @@ private fun MediaFiles(
                             }
                         }
                         if (canManage) {
-                            LinkedText("/settings/library/items/${link.id}", attrs = { classes("as-btn-secondary") }) {
+                            LinkedText(fileAddress(link.id.value), attrs = { classes("as-btn-secondary") }) {
                                 Text("Manage file")
                             }
                         }

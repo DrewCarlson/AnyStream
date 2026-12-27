@@ -48,6 +48,9 @@ import anystream.models.api.ItemDetailView
 import anystream.models.api.ItemSummaryView
 import anystream.models.api.ItemVerbState
 import anystream.models.api.fileName
+import anystream.routing.OverviewPage
+import anystream.screens.settings.fileAddress
+import anystream.screens.settings.filesAddress
 import anystream.util.relativeTimeAgo
 import anystream.util.relativeTimeUntil
 import app.softwork.routingcompose.Router
@@ -57,7 +60,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.web.dom.Button
 import org.jetbrains.compose.web.dom.Div
-import org.jetbrains.compose.web.dom.H2
+import org.jetbrains.compose.web.dom.H1
 import org.jetbrains.compose.web.dom.H3
 import org.jetbrains.compose.web.dom.P
 import org.jetbrains.compose.web.dom.Span
@@ -102,7 +105,6 @@ fun ItemsTab() {
     }
     val active = VERB_CATEGORIES.first { it.key == filter }
 
-    H3({ classes("as-attention-title") }) { Text("Review library files") }
     P({ classes("as-items-verb-descr") }) { Text(problem?.text()?.explanation ?: active.descr) }
     libraries.firstOrNull { it.id == libraryId }?.let { library ->
         Div({ classes("as-activity-toolbar") }) {
@@ -157,11 +159,11 @@ internal fun GroupingButton(
 
 private val FOLDER_PAGE = Regex("(?:folders|problems)/[^/]+")
 
-/** @param from The page of a folder below the settings of the libraries, like `problems/id`, which the file leads back to. */
+/** @param from The page of a folder below the one of the files, like `problems/id`, which the file leads back to. */
 internal fun fileAddress(
     id: MediaLinkId,
     from: String? = null,
-): String = "/settings/library/items/${id.value}" + from?.let { "?from=$it" }.orEmpty()
+): String = fileAddress(id.value) + from?.let { "?from=$it" }.orEmpty()
 
 /** The page that was given to [fileAddress]. */
 internal fun folderPageOf(address: String): String? = Url(address).parameters["from"]?.takeIf(FOLDER_PAGE::matches)
@@ -307,10 +309,10 @@ fun ItemDrillIn(
 
     Button({
         classes("as-back-btn")
-        onClick { router.navigate("/settings/library/${from ?: "items"}") }
+        onClick { router.navigate(filesAddress() + from?.let { "/$it" }.orEmpty()) }
     }) {
         anystream.components.activity.BiIcon("bi-chevron-left")
-        Text(if (from == null) "Needs attention" else "Folder")
+        Text(if (from == null) OverviewPage.FILES.title else "Folder")
     }
 
     val view = page.items.firstOrNull()
@@ -345,7 +347,7 @@ fun ItemDrillIn(
                 Span { Text(item.libraryName.orEmpty()) }
                 ItemStatePill(item.verbState)
             }
-            H2({ classes("as-screen-title") }) {
+            H1({ classes("as-screen-title") }) {
                 Text(item.metadataTitle ?: item.fileName)
             }
             if (item.metadataTitle != null) {
@@ -363,7 +365,7 @@ fun ItemDrillIn(
                             toaster.submit(
                                 CommandAction.RetryProcessing,
                                 item.metadataTitle ?: item.fileName,
-                                ToastAction("View file status", "/settings/library/items/${item.mediaLinkId.value}"),
+                                ToastAction("View file status", fileAddress(item.mediaLinkId.value)),
                             ) { client.activity.retryProblem(problem.id) }
                         }
                     },

@@ -33,6 +33,7 @@ import anystream.components.ErrorBar
 import anystream.components.ErrorState
 import anystream.components.LocalMobileNavigation
 import anystream.components.LocalToaster
+import anystream.components.SMALL_WINDOW
 import anystream.components.ToastLevel
 import anystream.components.activity.BiIcon
 import anystream.models.MediaKind
@@ -49,7 +50,7 @@ import anystream.presentation.statistics.StatsText
 import anystream.presentation.statistics.label
 import anystream.presentation.statistics.reviewTitle
 import anystream.presentation.statistics.subtitle
-import anystream.screens.settings.sections.browserZoneId
+import anystream.util.browserZoneId
 import app.softwork.routingcompose.Router
 import io.ktor.http.formUrlEncode
 import io.ktor.http.parseQueryString
@@ -59,14 +60,13 @@ import org.jetbrains.compose.web.attributes.ButtonType
 import org.jetbrains.compose.web.attributes.type
 import org.jetbrains.compose.web.dom.Button
 import org.jetbrains.compose.web.dom.Div
-import org.jetbrains.compose.web.dom.H2
+import org.jetbrains.compose.web.dom.H1
 import org.jetbrains.compose.web.dom.P
 import org.jetbrains.compose.web.dom.Text
 import org.w3c.dom.Element
 import org.w3c.dom.HTMLElement
 import org.w3c.dom.asList
 
-private const val NARROW_WIDTH = 768
 private const val PANEL_ID = "stats-panel"
 
 /** The first card, with how much it was and when. */
@@ -83,7 +83,7 @@ internal fun StatisticsPage(isServer: Boolean) {
     val router = Router.current
     val toaster = LocalToaster.current
     val navigation = LocalMobileNavigation.current
-    val isNarrow = navigation?.mobile ?: remember { window.innerWidth < NARROW_WIDTH }
+    val isNarrow = navigation?.isSmall ?: remember { window.innerWidth < SMALL_WINDOW }
     val presenter = remember(client) { StatsPresenter(client) }
     val lastLoaded = remember { LastLoaded() }
     val address by router.getPath("/")
@@ -263,7 +263,7 @@ private fun StatisticsHeader(
     Div({ classes("as-settings-intro", "as-stats-header") }) {
         if (person != null) Avatar(person.displayName, 40, person.avatarColor)
         Div({ classes("as-setting-text") }) {
-            H2 { Text(if (reviewYear != null) reviewTitle(reviewYear) else person?.displayName ?: StatsText.STATISTICS) }
+            H1 { Text(if (reviewYear != null) reviewTitle(reviewYear) else person?.displayName ?: StatsText.STATISTICS) }
             P({ classes("as-setting-hint") }) {
                 Text(
                     when {
@@ -415,7 +415,7 @@ private class StatisticsFocus {
         } else {
             val shownCard = if (isOpenedBelow) TIME_CARD else pressedCard
             val card = if (isSamePage) page.find(CARD, shownCard)?.querySelector("h3") else null
-            (card ?: page.querySelector("h2"))?.takeFocus()
+            (card ?: page.querySelector("h1"))?.takeFocus()
         }
     }
 

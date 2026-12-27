@@ -32,6 +32,8 @@ kotlin {
             implementation(libsCommon.serialization.json)
         }
 
+        // The tests of the apps and the web client use them, too.
+        jvmTest { kotlin.srcDir("src/fixtures/kotlin") }
         jvmTest.dependencies {
             implementation(libsCommon.coroutines.test)
             implementation(libsCommon.ktor.client.mock)

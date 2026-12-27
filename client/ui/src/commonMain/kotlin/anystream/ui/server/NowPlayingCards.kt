@@ -94,7 +94,7 @@ import anystream.ui.util.prefersReducedMotion
 import anystream.ui.util.windowSize
 import kotlin.time.Duration
 
-private val MIN_CARD_WIDTH = 330.dp
+private val MIN_CARD_WIDTH = 270.dp
 private val CARD_HEIGHT = 124.dp
 private val POSTER_WIDTH = 67.dp
 private val POSTER_HEIGHT = 100.dp
@@ -279,7 +279,15 @@ private fun CardText(
             LineText(listOfNotNull(session.people, session.device).joinToString(" · "), Modifier.weight(1f, fill = false))
             if (session.isRemote == true) SmallIcon(Icons.Rounded.Language)
         }
-        PlayingBar(session, position, Modifier.padding(top = Space.xs))
+        // Beside the bar, the line below has room for the whole quality.
+        Row(
+            modifier = Modifier.padding(top = Space.xxs),
+            horizontalArrangement = Arrangement.spacedBy(Space.xs),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            PlayingBar(session, position, Modifier.weight(1f))
+            session.stateLabel(position)?.let { LineText(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        }
         Row(
             modifier = Modifier.padding(top = Space.xxs),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -288,7 +296,6 @@ private fun CardText(
             val method = session.methodLine
             if (method != null) SmallIcon(session.methodIcon, if (session.isConverted) TranscodingColor else null)
             LineText(method.orEmpty(), Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            session.stateLabel(position)?.let { LineText(it, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         }
     }
 }

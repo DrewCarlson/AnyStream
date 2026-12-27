@@ -17,45 +17,41 @@
  */
 package anystream.routes
 
-import anystream.db.INTERNAL_SETTINGS
-import anystream.db.tables.references.SETTING
+import anystream.data.UserSession
 import anystream.di.ServerScope
 import anystream.models.Permission
+import anystream.models.api.SettingActionRequest
+import anystream.models.api.SettingChanges
 import anystream.models.api.SettingUpdateRequest
-import anystream.models.api.SettingView
-import anystream.service.dlna.DlnaSettings
+import anystream.service.settings.OldSettings
+import anystream.service.settings.SettingsService
 import anystream.util.DEVICE_ONLY
-import anystream.util.parseNetwork
-import anystream.util.splitNetworks
+import anystream.util.respondTaggedJson
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import dev.zacsweers.metro.binding
+import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
+import io.ktor.http.HttpStatusCode
 import io.ktor.http.HttpStatusCode.Companion.BadRequest
+import io.ktor.http.HttpStatusCode.Companion.Conflict
+import io.ktor.http.HttpStatusCode.Companion.Forbidden
 import io.ktor.http.HttpStatusCode.Companion.NotFound
 import io.ktor.http.HttpStatusCode.Companion.UnprocessableEntity
 import io.ktor.server.auth.authenticate
+import io.ktor.server.auth.principal
+import io.ktor.server.plugins.BadRequestException
 import io.ktor.server.request.receive
+import io.ktor.server.response.header
 import io.ktor.server.response.respond
+import io.ktor.server.response.respondText
 import io.ktor.server.routing.*
-import kotlinx.coroutines.future.await
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.JsonArray
-import kotlinx.serialization.json.JsonObject
-import kotlinx.serialization.json.contentOrNull
-import kotlinx.serialization.json.jsonArray
-import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import org.drewcarlson.ktor.permissions.withPermission
-import org.jooq.DSLContext
-import org.jooq.Record
-import java.nio.file.FileSystem
-import kotlin.io.path.isDirectory
 
-/** Tells users that there is a value, which is never sent to them. */
-private const val HIDDEN_SECRET = "********"
-
-private val settingJson = Json { ignoreUnknownKeys = true }
+/** Leaves out what has its default, which is most of it. */
+private val compactJson = Json { encodeDefaults = false }
 
 @SingleIn(ServerScope::class)
 @ContributesIntoSet(
@@ -64,197 +60,80 @@ private val settingJson = Json { ignoreUnknownKeys = true }
 )
 @Inject
 class SettingsRoutes(
-    private val db: DSLContext,
-    private val dlnaSettings: DlnaSettings,
-    private val fs: FileSystem,
+    private val settings: SettingsService,
 ) : RoutingController {
     override fun init(parent: Route) {
         parent.route("/settings") {
+            // Everybody gets the pages, without what they can't see.
             authenticate {
+                get("/pages") { respondTaggedJson(compactJson.encodeToString(settings.getPages(findPermissions()))) }
+                get("/values") { respondCompact(settings.getValues(findPermissions())) }
                 withPermission(Permission.ConfigureSystem) {
-                    get { listSettings() }
-                    get("/{key}") { getSetting() }
+                    get { call.respond(settings.findOld(tier = call.parameters["tier"])) }
+                    get("/{key}") { getOldSetting() }
                 }
             }
             // Some decide who can watch without a login, which would outlive a revoked key.
             authenticate(DEVICE_ONLY) {
+                put("/values") {
+                    val changes = receiveBody<SettingChanges>() ?: return@put call.respond(BadRequest)
+                    respondResult(settings.save(findPermissions(), changes.changes))
+                }
+                post("/actions/{id}") {
+                    val action = call.parameters["id"] ?: return@post call.respond(NotFound)
+                    val request = receiveBody<SettingActionRequest>() ?: return@post call.respond(BadRequest)
+                    respondResult(settings.tryOut(findPermissions(), action, request))
+                }
                 withPermission(Permission.ConfigureSystem) {
                     route("/{key}") {
-                        put { updateSetting() }
-                        post("/reset") { resetSetting() }
+                        put {
+                            val request = receiveBody<SettingUpdateRequest>() ?: return@put call.respond(BadRequest)
+                            changeOldSetting { settings.updateOld(it, request.value) }
+                        }
+                        post("/reset") { changeOldSetting(settings::resetOld) }
                     }
                 }
             }
         }
     }
 
-    private suspend fun RoutingContext.listSettings() {
-        val tier = call.parameters["tier"]
-        val select = db
-            .select(
-                SETTING.KEY,
-                SETTING.VALUE,
-                SETTING.TYPE,
-                SETTING.TIER,
-                SETTING.CATEGORY,
-                SETTING.TITLE,
-                SETTING.DESCRIPTION,
-                SETTING.DEFAULT_VALUE,
-                SETTING.CONSTRAINTS,
-                SETTING.UPDATED_AT,
-            ).from(SETTING)
-            .where(SETTING.KEY.notIn(INTERNAL_SETTINGS))
-        val query = if (tier != null) select.and(SETTING.TIER.eq(tier)) else select
-        val rows = query
-            .orderBy(SETTING.TIER, SETTING.CATEGORY, SETTING.KEY)
-            .fetchAsync()
-            .await()
-        call.respond(rows.map(::recordToView))
-    }
+    private fun RoutingContext.findPermissions(): Set<Permission> = checkNotNull(call.principal<UserSession>()).permissions
 
-    private suspend fun RoutingContext.getSetting() {
-        val key = call.parameters["key"] ?: return call.respond(UnprocessableEntity)
-        val view = readSetting(key) ?: return call.respond(NotFound)
-        call.respond(view)
-    }
-
-    private suspend fun RoutingContext.updateSetting() {
-        val key = call.parameters["key"] ?: return call.respond(UnprocessableEntity)
-        val current = readSetting(key) ?: return call.respond(NotFound)
-        val request = call.receive<SettingUpdateRequest>()
-        // The user saved what the server shows instead of the secret.
-        if (current.value == HIDDEN_SECRET && request.value == HIDDEN_SECRET) return call.respond(current)
-        val rejection = validate(current, request.value, fs) ?: dlnaSettings.findRejection(key, request.value)
-        if (rejection != null) {
-            return call.respond(BadRequest, rejection)
-        }
-        val now = System.currentTimeMillis()
-        db
-            .update(SETTING)
-            .set(SETTING.VALUE, request.value)
-            .set(SETTING.UPDATED_AT, now)
-            .where(SETTING.KEY.eq(key))
-            .executeAsync()
-            .await()
-        call.respond(current.copy(value = request.value, updatedAt = now).hideSecret())
-    }
-
-    private suspend fun RoutingContext.resetSetting() {
-        val key = call.parameters["key"] ?: return call.respond(UnprocessableEntity)
-        val current = readSetting(key) ?: return call.respond(NotFound)
-        val now = System.currentTimeMillis()
-        db
-            .update(SETTING)
-            .set(SETTING.VALUE, current.defaultValue)
-            .set(SETTING.UPDATED_AT, now)
-            .where(SETTING.KEY.eq(key))
-            .executeAsync()
-            .await()
-        call.respond(current.copy(value = current.defaultValue, updatedAt = now))
-    }
-
-    private suspend fun readSetting(key: String): SettingView? {
-        return db
-            .select(
-                SETTING.KEY,
-                SETTING.VALUE,
-                SETTING.TYPE,
-                SETTING.TIER,
-                SETTING.CATEGORY,
-                SETTING.TITLE,
-                SETTING.DESCRIPTION,
-                SETTING.DEFAULT_VALUE,
-                SETTING.CONSTRAINTS,
-                SETTING.UPDATED_AT,
-            ).from(SETTING)
-            .where(SETTING.KEY.eq(key))
-            .fetchAsync()
-            .await()
-            .firstOrNull()
-            ?.let(::recordToView)
-    }
-}
-
-private fun recordToView(record: Record): SettingView =
-    SettingView(
-        key = record.get(SETTING.KEY) ?: "",
-        value = record.get(SETTING.VALUE) ?: "",
-        type = record.get(SETTING.TYPE) ?: "",
-        tier = record.get(SETTING.TIER) ?: "",
-        category = record.get(SETTING.CATEGORY) ?: "",
-        title = record.get(SETTING.TITLE) ?: "",
-        description = record.get(SETTING.DESCRIPTION) ?: "",
-        defaultValue = record.get(SETTING.DEFAULT_VALUE) ?: "",
-        constraints = record.get(SETTING.CONSTRAINTS),
-        updatedAt = record.get(SETTING.UPDATED_AT) ?: 0L,
-    ).hideSecret()
-
-private fun SettingView.hideSecret(): SettingView {
-    val isSecret = parseConstraints(constraints)?.get("secret")?.jsonPrimitive?.contentOrNull == "true"
-    return if (isSecret && value.isNotEmpty()) copy(value = HIDDEN_SECRET) else this
-}
-
-/**
- * Returns a human-readable rejection reason when [value] is invalid for
- * [setting], or `null` when the value is acceptable. Validation is intentionally
- * minimal: type checks plus enum membership.
- */
-private fun validate(
-    setting: SettingView,
-    value: String,
-    fs: FileSystem,
-): String? {
-    when (setting.type) {
-        "bool" -> {
-            if (value != "true" && value != "false") {
-                return "Enter 'true' or 'false'"
-            }
+    /** Null when it isn't valid. The message of the exception, which would be logged, has the text and maybe a secret. */
+    private suspend inline fun <reified T : Any> RoutingContext.receiveBody(): T? =
+        try {
+            call.receive<T>()
+        } catch (_: BadRequestException) {
+            null
         }
 
-        "int" -> {
-            val n = value.toIntOrNull() ?: return "Enter a whole number"
-            val constraints = parseConstraints(setting.constraints)
-            val min = constraints
-                ?.get("min")
-                ?.jsonPrimitive
-                ?.contentOrNull
-                ?.toIntOrNull()
-            val max = constraints
-                ?.get("max")
-                ?.jsonPrimitive
-                ?.contentOrNull
-                ?.toIntOrNull()
-            if (min != null && n < min) return "Enter $min or more"
-            if (max != null && n > max) return "Enter $max or less"
-        }
-
-        "enum" -> {
-            val constraints = parseConstraints(setting.constraints)
-                ?: return "enum constraints missing"
-            val members: JsonArray = constraints["members"]?.jsonArray
-                ?: constraints["values"]?.jsonArray
-                ?: return "enum constraints missing 'members'"
-            val allowed = members.mapNotNull { it.jsonPrimitive.contentOrNull }
-            if (value !in allowed) {
-                return "Choose one of: ${allowed.joinToString()}"
-            }
-        }
-
-        "string" -> {
-            val format = parseConstraints(setting.constraints)?.get("format")?.jsonPrimitive?.contentOrNull
-            val invalid = if (format == "networks") splitNetworks(value).firstOrNull { parseNetwork(it) == null } else null
-            if (invalid != null) return "'$invalid' isn't a valid address or network. Use a format like 10.0.0.2 or 10.0.0.0/8."
-            val folder = value.trim().trim('"')
-            if (format == "folder" && folder.isNotEmpty() && runCatching { fs.getPath(folder).isDirectory() }.getOrDefault(false).not()) {
-                return "The server can't find this folder. Check the path."
-            }
-        }
-        // duration, json: accept as-is for now.
+    private suspend inline fun <reified T> RoutingContext.respondCompact(
+        value: T,
+        status: HttpStatusCode = HttpStatusCode.OK,
+    ) {
+        call.response.header(HttpHeaders.CacheControl, "private, no-store")
+        call.respondText(compactJson.encodeToString(value), ContentType.Application.Json, status)
     }
-    return null
-}
 
-private fun parseConstraints(raw: String?): JsonObject? {
-    if (raw.isNullOrBlank()) return null
-    return runCatching { settingJson.parseToJsonElement(raw).jsonObject }.getOrNull()
+    private suspend fun RoutingContext.respondResult(result: SettingsService.Result) =
+        when (result) {
+            is SettingsService.Result.Saved -> respondCompact(result.values)
+            is SettingsService.Result.Tried -> respondCompact(result.result)
+            is SettingsService.Result.Rejected -> respondCompact(result.rejection, UnprocessableEntity)
+            is SettingsService.Result.Changed -> respondCompact(result.rejection, Conflict)
+            SettingsService.Result.Forbidden -> call.respond(Forbidden)
+            SettingsService.Result.Unknown -> call.respond(NotFound)
+        }
+
+    private suspend fun RoutingContext.getOldSetting() {
+        val setting = call.parameters["key"]?.let { settings.findOldByKey(it) } ?: return call.respond(NotFound)
+        call.respond(setting)
+    }
+
+    private suspend fun RoutingContext.changeOldSetting(change: suspend (String) -> OldSettings.Result?) =
+        when (val result = call.parameters["key"]?.let { change(it) }) {
+            null -> call.respond(NotFound)
+            is OldSettings.Result.Rejected -> call.respond(BadRequest, result.text)
+            is OldSettings.Result.Saved -> call.respond(result.setting)
+        }
 }

@@ -41,7 +41,8 @@ import kotlin.time.Duration.Companion.milliseconds
 private fun screen(
     vararg keys: String,
     tab: Routes = Routes.Home,
-) = OpenScreen(keys.last(), keys.toList(), tab)
+    isBesideList: Boolean = false,
+) = OpenScreen(keys.last(), keys.toList(), tab, isBesideList = isBesideList)
 
 @Composable
 private fun Buttons(
@@ -65,6 +66,16 @@ class ScreenTransitionsTest :
             ScreenChange.of(screen("home", "show"), screen("search", tab = Routes.Search)) shouldBe ScreenChange.SWITCH
             ScreenChange.of(screen("home"), screen("home", "player")) shouldBe ScreenChange.START_PLAYER
             ScreenChange.of(screen("home", "player"), screen("home")) shouldBe ScreenChange.END_PLAYER
+        }
+
+        test("beside the list of the settings its pages only fade, and what is below them opens and closes") {
+            fun page(vararg keys: String) = screen(*keys, tab = Routes.Settings, isBesideList = true)
+            ScreenChange.of(page("account"), page("playback")) shouldBe ScreenChange.FADE
+            ScreenChange.of(page("integrations", "webhook"), page("playback")) shouldBe ScreenChange.FADE
+            ScreenChange.of(page("integrations"), page("integrations", "webhook")) shouldBe ScreenChange.OPEN
+            ScreenChange.of(page("integrations", "webhook"), page("integrations")) shouldBe ScreenChange.CLOSE
+            ScreenChange.of(screen("home"), page("account")) shouldBe ScreenChange.SWITCH
+            ScreenChange.of(page("account"), screen("home")) shouldBe ScreenChange.SWITCH
         }
 
         test("a screen that leaves is still drawn but doesn't get the keys anymore") {

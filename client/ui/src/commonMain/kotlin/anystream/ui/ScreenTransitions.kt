@@ -72,6 +72,8 @@ internal class OpenScreen(
     val tab: Routes,
     /** Videos and web pages can't be drawn into the layer that is recorded for blurring. */
     val isRecordable: Boolean = true,
+    /** Whether the list of the settings is beside it. */
+    val isBesideList: Boolean = false,
 ) {
     val isPlayer: Boolean get() = key == PLAYER_KEY
 
@@ -81,12 +83,13 @@ internal class OpenScreen(
 }
 
 /** The next episode is a new screen, but has to continue in the same player. */
-internal fun AppUiModel.openScreen(): OpenScreen =
+internal fun AppUiModel.openScreen(isBesideList: Boolean = false): OpenScreen =
     OpenScreen(
         key = if (screen is VideoPlayerModel) PLAYER_KEY else screenKeys.last(),
         keys = screenKeys,
         tab = selectedTab,
         isRecordable = screen !is VideoPlayerModel && screen !is BookReaderScreenModel,
+        isBesideList = isBesideList,
     )
 
 internal enum class ScreenChange {
@@ -95,6 +98,9 @@ internal enum class ScreenChange {
 
     /** Neither is above the other, like tabs. */
     SWITCH,
+
+    /** Another page of the list beside it, which stays where it is. */
+    FADE,
     START_PLAYER,
     END_PLAYER,
     ;
@@ -110,6 +116,7 @@ internal enum class ScreenChange {
                 from.tab != to.tab -> SWITCH
                 from.key in to.keys -> OPEN
                 to.key in from.keys -> CLOSE
+                from.isBesideList && to.isBesideList -> FADE
                 else -> SWITCH
             }
     }
@@ -140,6 +147,10 @@ private fun ScreenChange.toTransform(distance: Int): ContentTransform {
                 initialContentExit = exit,
                 sizeTransform = null,
             )
+        }
+
+        ScreenChange.FADE -> {
+            ContentTransform(fadeIn(enter(Motion.STANDARD - SCREEN_DELAY)), exit, sizeTransform = null)
         }
 
         // Not every system can draw a video that is partly transparent, so only the other screen changes.
@@ -211,7 +222,7 @@ private class Last<T>(
     var page: T,
 )
 
-private fun Modifier.ignoresTouches(): Modifier =
+internal fun Modifier.ignoresTouches(): Modifier =
     pointerInput(Unit) {
         awaitPointerEventScope {
             while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }

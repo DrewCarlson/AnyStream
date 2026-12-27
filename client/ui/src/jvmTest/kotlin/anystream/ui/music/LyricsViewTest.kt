@@ -17,20 +17,15 @@
  */
 package anystream.ui.music
 
-import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
-import anystream.models.LoudnessMode
 import anystream.models.Lyrics
 import anystream.models.LyricsLine
-import anystream.models.MusicPreferences
 import anystream.presentation.music.LyricsState
-import anystream.presentation.music.MusicSettings
 import anystream.ui.ScreenFixture
-import anystream.ui.settings.MusicSettingsGroup
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldContainExactly
@@ -92,18 +87,5 @@ class LyricsViewTest :
             ScreenFixture(isTelevision = false, hasTabs = false) {
                 LyricsView(LyricsState.Loaded(Lyrics()), progress = { ZERO }, onSeek = {})
             }.use { it.names shouldContain "This track has no lyrics." }
-        }
-
-        test("the settings change one choice at a time") {
-            val changes = mutableListOf<MusicPreferences>()
-            ScreenFixture(isTelevision = false, hasTabs = false) {
-                Column { MusicSettingsGroup(MusicSettings(MusicPreferences(), false, false, changes::add)) }
-            }.use { screen ->
-                screen.click("Crossfade")
-                screen.click("4 seconds")
-                screen.click("Normalize volume")
-                screen.click("By album")
-            }
-            changes shouldContainExactly listOf(MusicPreferences(crossfade = 4.seconds), MusicPreferences(LoudnessMode.ALBUM))
         }
     })

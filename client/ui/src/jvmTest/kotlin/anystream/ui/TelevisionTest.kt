@@ -37,10 +37,6 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
-import anystream.client.downloads.DownloadItem
-import anystream.client.downloads.DownloadRecord
-import anystream.client.downloads.DownloadStatus
-import anystream.client.downloads.DownloadTitle
 import anystream.models.BonusFile
 import anystream.models.ExtraType
 import anystream.models.Genre
@@ -48,33 +44,26 @@ import anystream.models.LibraryQuery
 import anystream.models.LibrarySort
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
-import anystream.models.PlaybackMethod
-import anystream.models.PlaybackSource
 import anystream.models.ProblemType
 import anystream.models.ServerValidation
 import anystream.models.TagId
 import anystream.models.UserListId
 import anystream.models.UserMediaState
 import anystream.models.api.CreateSessionResponse
-import anystream.models.api.DownloadInfo
 import anystream.models.api.HistoryEntry
-import anystream.models.api.HomeRow
 import anystream.models.api.NewEpisode
 import anystream.models.api.Playlist
 import anystream.models.api.ProblemReport
 import anystream.models.api.SearchResponse
 import anystream.models.api.UpcomingEpisode
-import anystream.models.api.UserDevice
 import anystream.presentation.account.AccountScreenModel
-import anystream.presentation.account.PasswordResult
-import anystream.presentation.account.TwoStepModel
-import anystream.presentation.account.TwoStepState
+import anystream.presentation.app.SettingsPageScreenModel
 import anystream.presentation.auth.login.LoginScreenModel
 import anystream.presentation.auth.login.message
 import anystream.presentation.auth.signup.SignupScreenModel
 import anystream.presentation.downloads.DownloadActionModel
-import anystream.presentation.downloads.DownloadsScreenModel
 import anystream.presentation.downloads.KeepEpisodesModel
+import anystream.presentation.downloads.SavedScreenModel
 import anystream.presentation.history.HistoryScreenModel
 import anystream.presentation.home.HomeScreenModel
 import anystream.presentation.library.label
@@ -94,7 +83,6 @@ import anystream.presentation.problem.ProblemReportsScreenModel
 import anystream.presentation.profile.ProfilesScreenModel
 import anystream.presentation.search.BrowsedLibrary
 import anystream.presentation.search.SearchScreenModel
-import anystream.presentation.settings.HomeSettingsScreenModel
 import anystream.routing.Routes
 import anystream.ui.components.RoundIconButton
 import anystream.ui.home.HomeScreen
@@ -104,14 +92,17 @@ import anystream.ui.media.LibraryScreen
 import anystream.ui.media.MediaScreen
 import anystream.ui.playlist.PlaylistScreen
 import anystream.ui.playlist.PlaylistsScreen
-import anystream.ui.profile.AccountScreen
-import anystream.ui.profile.DownloadsScreen
 import anystream.ui.profile.HistoryScreen
 import anystream.ui.profile.NewEpisodesScreen
 import anystream.ui.profile.ProblemReportsScreen
 import anystream.ui.profile.ProfilesScreen
+import anystream.ui.saved.SavedScreen
 import anystream.ui.search.SearchScreen
-import anystream.ui.settings.HomeSettingsScreen
+import anystream.ui.settings.pages.SettingsPageScreen
+import anystream.ui.settings.pages.SettingsSlots
+import anystream.ui.settings.pages.page
+import anystream.ui.settings.pages.screenGroup
+import anystream.ui.settings.pages.settings
 import anystream.ui.util.scrollsVertically
 import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.assertions.withClue
@@ -225,70 +216,6 @@ class TelevisionTest :
             }
         }
 
-        test("the rows of home are hidden, moved and reset with the remote") {
-            val usualRows = listOf("A", "B", "C").map { HomeRow(it, "Row $it") }
-            var rows by mutableStateOf(usualRows)
-            ScreenFixture {
-                HomeSettingsScreen(
-                    HomeSettingsScreenModel.Loaded(
-                        rows = rows,
-                        onRowsChange = { rows = it },
-                        onReset = { rows = usualRows }.takeIf { rows != usualRows },
-                    ),
-                    onBackClick = {},
-                )
-            }.use { screen ->
-                screen.focused shouldBe "Row A"
-                screen.press(Key.DirectionCenter)
-                rows.map { it.isHidden } shouldBe listOf(true, false, false)
-
-                screen.press(Key.DirectionDown)
-                screen.focused shouldBe "Row B"
-                screen.press(Key.DirectionRight)
-                screen.focused shouldBe "Move Row B up"
-                // The second time it is the first one already.
-                repeat(2) {
-                    screen.press(Key.DirectionCenter)
-                    rows.map { it.id } shouldBe listOf("B", "A", "C")
-                    screen.focused shouldBe "Move Row B up"
-                }
-
-                screen.press(Key.DirectionUp)
-                screen.focused shouldBe "Restore defaults"
-                // It keeps the focus when there is nothing left to reset.
-                repeat(2) {
-                    screen.press(Key.DirectionCenter)
-                    rows shouldBe usualRows
-                    screen.focused shouldBe "Restore defaults"
-                }
-            }
-        }
-
-        test("only rows that were added can be removed") {
-            var rows by mutableStateOf(listOf(HomeRow("popular", "Popular"), HomeRow("playlist:1", "Rainy days")))
-            ScreenFixture(isTelevision = false) {
-                HomeSettingsScreen(HomeSettingsScreenModel.Loaded(rows, onRowsChange = { rows = it }), onBackClick = {})
-            }.use { screen ->
-                screen.names shouldNotContain "Remove Popular"
-                screen.click("Remove Rainy days")
-                rows.map { it.title } shouldBe listOf("Popular")
-            }
-        }
-
-        test("a row that moves out of sight is followed") {
-            var rows by mutableStateOf((1..12).map { HomeRow("$it", "Row $it") })
-            ScreenFixture {
-                HomeSettingsScreen(HomeSettingsScreenModel.Loaded(rows, onRowsChange = { rows = it }), onBackClick = {})
-            }.use { screen ->
-                screen.press(Key.DirectionRight, times = 2)
-                screen.focused shouldBe "Move Row 1 down"
-                screen.press(Key.DirectionCenter, times = 11)
-                rows.last().id shouldBe "1"
-                screen.focused shouldBe "Move Row 1 down"
-                screen.boundsOf("Move Row 1 down").run { (height > 0 && bottom <= 540).shouldBeTrue() }
-            }
-        }
-
         test("the tabs are next to the screen") {
             val libraries = homeModel.sections.mapNotNull { it.library }
             ScreenFixture(libraries = libraries) { HomeScreen(homeModel, {}, {}, {}, emptyFlow()) }.use { screen ->
@@ -296,11 +223,11 @@ class TelevisionTest :
                 screen.press(Key.DirectionDown)
                 screen.press(Key.DirectionLeft, times = 4)
                 screen.focused shouldBe "Home"
-                listOf("Search", "Movies", "Shows", "Library", "Profile").forEach {
+                listOf("Search", "Library", "Movies", "Shows", "Settings").forEach {
                     screen.press(Key.DirectionDown)
                     screen.focused shouldBe it
                 }
-                screen.press(Key.DirectionUp, times = 2)
+                screen.press(Key.DirectionUp)
                 screen.press(Key.DirectionCenter)
                 screen.tabs shouldBe listOf(Routes.Library(libraries.last().id))
                 screen.focused shouldStartWith "Film 1"
@@ -626,9 +553,13 @@ class TelevisionTest :
                 "search" to { SearchScreen(SearchScreenModel(), {}, {}, {}, emptyFlow()) },
                 "login" to { LoginScreen(loginModel, {}) },
                 "signup" to { SignupScreen(SignupScreenModel(), {}) },
-                "account" to { AccountScreen(AccountScreenModel(), {}) },
+                "account" to {
+                    val account = settings(listOf(page("account", "Account", screenGroup("account.sign-in", "Sign-in"))))
+                    val slots = SettingsSlots(account = AccountScreenModel())
+                    SettingsPageScreen(SettingsPageScreenModel("account"), account, {}, onBackClick = {}, slots = slots)
+                },
                 "profiles" to { ProfilesScreen(ProfilesScreenModel.Loaded(emptyList(), null), {}) },
-                "downloads" to { DownloadsScreen(DownloadsScreenModel(emptyList()), {}) },
+                "saved" to { SavedScreen(SavedScreenModel(emptyList(), emptyList()), {}) },
                 "history" to { HistoryScreen(HistoryScreenModel(emptyList()), {}, {}) },
                 "playlists" to { PlaylistsScreen(PlaylistsScreenModel.Loaded(emptyList(), {}), {}, {}) },
                 "playlist" to { PlaylistScreen(PlaylistScreenModel.NotFound, { _, _ -> }, {}, {}) },
@@ -982,105 +913,6 @@ class TelevisionTest :
             }
         }
 
-        test("the account screen starts at the password, shows why it is refused and leads to the devices") {
-            val devices = (1..3).map { number ->
-                UserDevice(id = "$number", name = "Device $number", signedInAt = Instant.fromEpochSeconds(0), isCurrent = number == 1)
-            }
-            var signedOut: UserDevice? = null
-            var model by mutableStateOf(AccountScreenModel())
-            ScreenFixture { AccountScreen(model, {}) }.use { screen ->
-                model = AccountScreenModel(
-                    devices = devices,
-                    onSignOutDevice = { signedOut = it },
-                    onChangePassword = { _, _ -> model = model.copy(isChangingPassword = true) },
-                )
-                screen.advance(1.seconds)
-                screen.focused shouldBe "Change password"
-                screen.names shouldNotContain "Current password"
-                screen.press(Key.DirectionCenter)
-
-                listOf("Current password", "New password").forEach { field ->
-                    screen.press(Key.DirectionDown)
-                    screen.focused shouldBe field
-                    screen.press(Key.DirectionCenter)
-                    screen.focusedNode!!.config[SemanticsActions.SetText].action!!(AnnotatedString("password"))
-                    screen.advance(100.milliseconds)
-                }
-                screen.press(Key.DirectionDown, times = 2)
-                screen.focused shouldBe "Save password"
-                screen.press(Key.DirectionCenter)
-                model.isChangingPassword shouldBe true
-                model = model.copy(isChangingPassword = false, passwordResult = PasswordResult("It is wrong."))
-                screen.advance(1.seconds)
-                screen.focused shouldBe "Show passwords"
-                screen.boundsOf("It is wrong.").run { (height > 0 && bottom <= 540).shouldBeTrue() }
-
-                screen.press(Key.DirectionDown, times = 2)
-                screen.focused shouldBe "Device 1"
-                screen.press(Key.DirectionDown)
-                screen.focused shouldBe "Device 2"
-                screen.press(Key.DirectionRight)
-                screen.focused shouldBe "Sign out Device 2"
-                screen.press(Key.DirectionCenter)
-                signedOut shouldBe devices[1]
-                screen.press(Key.DirectionLeft)
-                screen.press(Key.DirectionDown, times = 2)
-                screen.focused shouldBe "Sign out all other devices"
-            }
-        }
-
-        test("a changed password closes its form and leaves the focus above it") {
-            var model by mutableStateOf(AccountScreenModel(devices = emptyList()))
-            ScreenFixture { AccountScreen(model, {}) }.use { screen ->
-                screen.press(Key.DirectionCenter)
-                screen.press(Key.DirectionDown)
-                screen.focused shouldBe "Current password"
-                model = model.copy(passwordResult = PasswordResult("Your password was changed.", isChanged = true))
-                screen.advance(1.seconds)
-                screen.focused shouldBe "Change password"
-                screen.names shouldNotContain "Current password"
-                screen.names shouldContain "Your password was changed."
-            }
-        }
-
-        test("two-step login is set up with the remote") {
-            var password: String? = null
-            var isSaved = false
-            var twoStep by mutableStateOf(TwoStepModel(TwoStepState.Off, onStartSetup = { password = it }, onClose = { isSaved = true }))
-            val device = UserDevice(id = "1", name = "TV", signedInAt = Instant.fromEpochSeconds(0), isCurrent = true)
-            ScreenFixture { AccountScreen(AccountScreenModel(listOf(device), hasPassword = false, twoStep = twoStep), {}) }
-                .use { screen ->
-                    screen.focused shouldBe "TV"
-                    screen.press(Key.DirectionUp)
-                    screen.focused shouldBe "Two-step login"
-                    screen.press(Key.DirectionCenter)
-                    screen.press(Key.DirectionDown)
-                    screen.focused shouldBe "Your password"
-                    screen.press(Key.DirectionCenter)
-                    screen.focusedNode!!.config[SemanticsActions.SetText].action!!(AnnotatedString("password"))
-                    screen.advance(100.milliseconds)
-                    screen.press(Key.DirectionDown)
-                    screen.focused shouldBe "Set up"
-                    screen.press(Key.DirectionCenter)
-                    password shouldBe "password"
-
-                    twoStep = twoStep.copy(state = TwoStepState.Confirming("ABCDEFGH", "otpauth://totp"))
-                    screen.advance(1.seconds)
-                    screen.names shouldContain "QR code for your authenticator app"
-                    screen.names shouldContain "ABCD EFGH"
-                    screen.press(Key.DirectionDown)
-                    screen.focused shouldBe "Code from the app"
-
-                    twoStep = twoStep.copy(state = TwoStepState.RecoveryCodes(listOf("AAAA-BBBB", "CCCC-DDDD")))
-                    screen.advance(1.seconds)
-                    screen.names shouldContain "AAAA-BBBB\nCCCC-DDDD"
-                    screen.press(Key.DirectionDown)
-                    screen.focused shouldBe "I've saved them"
-                    screen.press(Key.DirectionCenter)
-                    isSaved shouldBe true
-                }
-        }
-
         test("history entries are removed one after the other, and all of them only after a question") {
             val entries = (1..20).map { number ->
                 HistoryEntry(
@@ -1128,60 +960,13 @@ class TelevisionTest :
                 screen.focused shouldBe "Remove Movie 19 from your history"
 
                 screen.press(Key.DirectionUp, times = 18)
+                screen.moveTo("More", Key.DirectionUp)
+                screen.press(Key.DirectionCenter)
                 screen.focused shouldBe "Clear history"
                 screen.press(Key.DirectionCenter)
                 screen.press(Key.DirectionCenter)
                 isCleared shouldBe false
-                screen.names shouldContain "Clear history"
-            }
-        }
-
-        test("downloads are played and removed with the arrows") {
-            fun item(
-                number: Int,
-                status: DownloadStatus = DownloadStatus.Complete,
-            ): DownloadItem {
-                val source = PlaybackSource("/file", "video/mp4", PlaybackMethod.DIRECT)
-                val record = DownloadRecord(
-                    mediaLinkId = MediaLinkId("$number"),
-                    title = DownloadTitle(MetadataId("$number"), "Movie $number"),
-                    info = DownloadInfo("1", 1_000_000_000, 100.minutes, source),
-                    createdAt = Instant.fromEpochSeconds(0),
-                )
-                return DownloadItem(record, status, progress = .5f, position = null)
-            }
-            var played: MediaLinkId? = null
-            var retried: DownloadItem? = null
-            var model by mutableStateOf(DownloadsScreenModel())
-            model = DownloadsScreenModel(
-                items = listOf(item(1), item(2, DownloadStatus.Failed(DownloadStatus.Failed.Reason.OTHER)), item(3), item(4)),
-                onPlay = { played = it },
-                onRetry = { retried = it },
-                onRemove = { item -> model = model.copy(items = model.items.orEmpty() - item) },
-            )
-            ScreenFixture(isTelevision = false) { DownloadsScreen(model, {}) }.use { screen ->
-                screen.press(Key.DirectionDown)
-                screen.focused shouldStartWith "Movie 1"
-                screen.press(Key.Enter)
-                played shouldBe MediaLinkId("1")
-                screen.press(Key.DirectionRight)
-                screen.press(Key.DirectionDown)
-                screen.focused shouldBe "Delete download of Movie 2"
-                screen.press(Key.DirectionLeft)
-                screen.focused shouldStartWith "Movie 2"
-                screen.press(Key.Enter)
-                retried?.mediaLinkId shouldBe MediaLinkId("2")
-
-                screen.press(Key.DirectionRight)
-                screen.press(Key.DirectionDown)
-                screen.focused shouldBe "Delete download of Movie 3"
-                screen.press(Key.Enter)
-                screen.focused shouldBe "Cancel"
-                screen.press(Key.DirectionRight)
-                screen.focused shouldBe "Delete"
-                screen.press(Key.Enter)
-                model.items?.map { it.mediaLinkId.value } shouldBe listOf("1", "2", "4")
-                screen.focused shouldBe "Delete download of Movie 4"
+                screen.focused shouldBe "More"
             }
         }
 

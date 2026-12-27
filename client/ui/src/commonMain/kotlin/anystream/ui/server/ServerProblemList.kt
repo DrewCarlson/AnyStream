@@ -51,8 +51,8 @@ import anystream.models.api.MAX_PROBLEM_TEXT_LENGTH
 import anystream.models.api.ProblemReport
 import anystream.presentation.problem.heading
 import anystream.presentation.problem.summary
-import anystream.presentation.server.ServerScreenModel
-import anystream.routing.ServerPage
+import anystream.presentation.server.ProblemsModel
+import anystream.routing.OverviewPage
 import anystream.ui.components.ChoiceChip
 import anystream.ui.components.EmptyState
 import anystream.ui.components.ErrorState
@@ -64,6 +64,7 @@ import anystream.ui.settings.SettingsMessage
 import anystream.ui.theme.Corners
 import anystream.ui.theme.Space
 import anystream.ui.util.arrowKeys
+import anystream.ui.util.fadesAtEnds
 import anystream.ui.util.focusShape
 import anystream.ui.util.keepsFocus
 import anystream.ui.util.listWidth
@@ -76,14 +77,14 @@ import anystream.util.formatted
 /** What the users have reported. */
 @Composable
 internal fun ProblemList(
-    model: ServerScreenModel.Problems,
+    model: ProblemsModel,
     onMediaClick: (metadataId: MetadataId) -> Unit,
     onBackClick: () -> Unit,
 ) {
     var openedId by remember { mutableStateOf<Int?>(null) }
     val reports = model.reports
     Column(Modifier.fillMaxSize()) {
-        ScreenHeader(title = ServerPage.PROBLEMS.title, onBackClick = onBackClick, modifier = Modifier.listWidth())
+        ScreenHeader(title = OverviewPage.PROBLEMS.title, onBackClick = onBackClick, modifier = Modifier.listWidth())
         Row(Modifier.listWidth().padding(horizontal = Space.m), horizontalArrangement = Arrangement.spacedBy(Space.xs)) {
             ChoiceChip("Open", !model.showsClosed, { model.onShowsClosedChanged(false) }, Modifier.keepsFocus(isFirst = true))
             ChoiceChip("Closed", model.showsClosed, { model.onShowsClosedChanged(true) }, Modifier.keepsFocus())
@@ -113,14 +114,14 @@ internal fun ProblemList(
 
 @Composable
 private fun ReportRows(
-    model: ServerScreenModel.Problems,
+    model: ProblemsModel,
     reports: List<ProblemReport>,
     onClick: (ProblemReport) -> Unit,
 ) {
     val state = rememberLazyListState()
     LazyColumn(
         state = state,
-        modifier = Modifier.fillMaxSize().scrollsToEnds(state),
+        modifier = Modifier.fillMaxSize().fadesAtEnds(state).scrollsToEnds(state),
         contentPadding = PaddingValues(top = Space.xs, bottom = Space.xs + navigationBarHeight()),
     ) {
         items(reports, key = { it.id }, contentType = { "report" }) { report -> ReportRow(report, onClick = { onClick(report) }) }

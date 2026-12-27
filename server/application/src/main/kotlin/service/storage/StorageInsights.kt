@@ -43,6 +43,7 @@ import anystream.models.api.StorageTitles
 import anystream.models.api.StorageVersion
 import anystream.models.api.StorageVersions
 import anystream.models.api.StorageVersionsResponse
+import anystream.settings.ServerSettings
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.Named
 import dev.zacsweers.metro.SingleIn
@@ -88,7 +89,7 @@ class StorageInsights(
                 files = preparedDao.countByState()[PreparedVersionState.READY] ?: 0,
             ),
             previews = StorageFiles(previews.sum(), previews.size),
-            arePreviewsEnabled = settings.getBoolean("previews.enabled", default = true),
+            arePreviewsEnabled = settings.get(ServerSettings.CreatePreviews),
         )
     }
 

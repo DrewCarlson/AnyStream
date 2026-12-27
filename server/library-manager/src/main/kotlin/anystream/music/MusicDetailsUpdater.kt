@@ -18,7 +18,6 @@
 package anystream.music
 
 import anystream.commands.WorkerOutcome
-import anystream.db.LOOK_UP_MUSIC_SETTING
 import anystream.db.MusicDetails
 import anystream.db.MusicDetailsDao
 import anystream.db.MusicFileDao
@@ -40,6 +39,7 @@ import anystream.models.MediaType
 import anystream.models.Metadata
 import anystream.models.MetadataId
 import anystream.models.api.MusicMatch
+import anystream.settings.ServerSettings
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CancellationException
@@ -102,7 +102,7 @@ class MusicDetailsUpdater(
     ): WorkerOutcome.Failure? {
         // It could not be answered when the user asked for it.
         val isWaiting = isRequested || dao.isLookupRequested(title.id)
-        if (!isWaiting && !settings.getBoolean(LOOK_UP_MUSIC_SETTING, default = false)) return null
+        if (!isWaiting && !settings.get(ServerSettings.LookUpMusic)) return null
         return locks.withLock(title.id.value) { lookUp(title.id, isWaiting) }
     }
 

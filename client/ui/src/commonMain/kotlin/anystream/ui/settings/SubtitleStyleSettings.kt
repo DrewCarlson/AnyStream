@@ -24,110 +24,52 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.NonRestartableComposable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
-import anystream.client.SubtitleBackground
-import anystream.client.SubtitleColor
-import anystream.client.SubtitlePosition
 import anystream.client.SubtitlePreferences
-import anystream.client.SubtitleSize
-import anystream.client.SubtitleStyle
 import anystream.models.SubtitleCue
 import anystream.ui.theme.Corners
 import anystream.ui.theme.Space
+import anystream.ui.util.LocalKeyFocus
 import anystream.ui.util.systemSubtitleLook
 import anystream.ui.video.SubtitleLook
 import anystream.ui.video.Subtitles
 import anystream.ui.video.toLook
 import kotlin.time.Duration.Companion.ZERO
 
-private val sizes = SubtitleSize.entries.map { it to it.label }
-private val colors = SubtitleColor.entries.map { it to it.label }
-private val backgrounds = SubtitleBackground.entries.map { it to it.label }
-private val positions = SubtitlePosition.entries.map { it to it.label }
-
 private val exampleCues = listOf(SubtitleCue(ZERO, ZERO, "This is how <i>subtitles</i> look"))
 
 /** Bright and dark, as both are hard to read on. */
 private val examplePicture = Brush.verticalGradient(listOf(Color(0xFF9CC4E4), Color(0xFFE9D8B4), Color(0xFF3B4A3A)))
 
-/** @param systemLook what the captioning settings of the system want, null when it has none. */
+/** How subtitles look with the present [preferences]. Drawn again with the rows below it, as the preferences don't tell about changes. */
+@NonRestartableComposable
 @Composable
-internal fun SubtitleStyleSettings(
+internal fun SubtitlePreview(
     preferences: SubtitlePreferences,
     systemLook: SubtitleLook? = systemSubtitleLook(),
 ) {
-    var style by remember { mutableStateOf(preferences.style) }
-    var usesSystemStyle by remember { mutableStateOf(preferences.usesSystemStyle) }
-    val change = { changed: SubtitleStyle ->
-        preferences.style = changed
-        style = changed
-    }
-    val usedSystemLook = systemLook?.takeIf { usesSystemStyle }
-    val look = style.toLook().run { usedSystemLook?.copy(margin = margin) ?: this }
+    val style = preferences.style.toLook()
+    val usedLook = systemLook?.takeIf { preferences.usesSystemStyle }
+    SubtitlePreview(usedLook?.copy(margin = style.margin) ?: style)
+}
 
-    val isEnabled = usedSystemLook == null
-
-    SettingsGroup("Style", description = "On this device. Image-based subtitles from Blu-rays and DVDs can't be changed.") {
-        Box(
-            Modifier
-                .padding(Space.m)
-                .widthIn(max = 360.dp)
-                .fillMaxWidth()
-                .aspectRatio(16f / 9)
-                .clip(Corners.small)
-                .background(examplePicture),
-        ) { Subtitles(cues = exampleCues, bottomInset = 0.dp, look = look) }
-        if (systemLook != null) {
-            ToggleRow(
-                label = "Use system caption settings",
-                description = "Uses the size, colors and font from your device settings",
-                isChecked = usesSystemStyle,
-                isEnabled = true,
-                onCheckedChange = {
-                    preferences.usesSystemStyle = it
-                    usesSystemStyle = it
-                },
-            )
-        }
-        ChoiceRow(
-            label = "Size",
-            description = null,
-            options = sizes,
-            selected = style.size,
-            isEnabled = isEnabled,
-            onSelect = { change(style.copy(size = it)) },
-        )
-        ChoiceRow(
-            label = "Color",
-            description = null,
-            options = colors,
-            selected = style.color,
-            isEnabled = isEnabled,
-            onSelect = { change(style.copy(color = it)) },
-        )
-        ChoiceRow(
-            label = "Background",
-            description = null,
-            options = backgrounds,
-            selected = style.background,
-            isEnabled = isEnabled,
-            onSelect = { change(style.copy(background = it)) },
-        )
-        ChoiceRow(
-            label = "Position",
-            description = null,
-            options = positions,
-            selected = style.position,
-            isEnabled = true,
-            onSelect = { change(style.copy(position = it)) },
-        )
-    }
+@Composable
+private fun SubtitlePreview(look: SubtitleLook) {
+    Box(
+        Modifier
+            .padding(Space.m)
+            // On a TV it stays in sight together with everything that changes it.
+            .widthIn(max = if (LocalKeyFocus.current.isTelevision) 220.dp else 360.dp)
+            .fillMaxWidth()
+            .aspectRatio(16f / 9)
+            .clip(Corners.small)
+            .background(examplePicture),
+    ) { Subtitles(cues = exampleCues, bottomInset = 0.dp, look = look) }
 }

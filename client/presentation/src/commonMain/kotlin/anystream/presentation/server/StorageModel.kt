@@ -52,16 +52,20 @@ enum class ServerFilesKind(
     val title: String,
     /** What happens when all of them are deleted. */
     val consequence: String,
+    /** The one that decides about them. */
+    internal val settingId: String,
 ) {
-    PREPARED_VERSIONS("Optimized versions", "Your original files stay."),
-    DOWNLOADS("Downloads", "Devices still waiting for a download get it later."),
-    PREVIEWS("Preview thumbnails", "They're created again when you turn them back on."),
+    PREPARED_VERSIONS("Optimized versions", "Your original files stay.", "prepared.max_gb"),
+    DOWNLOADS("Transcoded files for devices", "Devices that still need them get them later.", "downloads.max_gb"),
+    PREVIEWS("Preview thumbnails", "They're created again when you turn them back on.", "previews.enabled"),
 }
 
 data class ServerFilesRow(
     val kind: ServerFilesKind,
     val details: List<String>,
     val canDelete: Boolean,
+    /** Null where it can't be changed. */
+    val link: SettingLink? = null,
 )
 
 enum class StorageView(
@@ -144,3 +148,18 @@ data class StorageRemoval(
     val onRemove: (deleteFiles: Boolean) -> Unit = {},
     val onDismiss: () -> Unit = {},
 )
+
+/** Everything that is null isn't loaded yet. */
+data class StorageModel(
+    val summary: StorageSummary? = null,
+    val hasFailed: Boolean = false,
+    val list: StorageListModel = StorageListModel(),
+    /** What the user has to confirm, or null. */
+    val removal: StorageRemoval? = null,
+    val isBusy: Boolean = false,
+    val feedback: ServerFeedback = ServerFeedback(),
+    override val isForbidden: Boolean = false,
+    val onSettingClicked: (SettingLink) -> Unit = {},
+    val onDeleteServerFiles: (ServerFilesKind) -> Unit = {},
+    val onRetry: () -> Unit = {},
+) : OverviewPageModel

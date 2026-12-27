@@ -27,6 +27,7 @@ import anystream.models.MediaLink
 import anystream.models.MediaLinkId
 import anystream.models.MediaLinkType
 import anystream.models.MetadataId
+import anystream.settings.ServerSettings
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.Dispatchers.IO
@@ -84,7 +85,7 @@ class PreRollVideos(
     }
 
     private suspend fun findFiles(): List<Path> {
-        val folder = settingsDao.getText("cinema.pre_roll_folder").trim('"').ifBlank { return emptyList() }
+        val folder = settingsDao.get(ServerSettings.PreRollFolder).ifBlank { return emptyList() }
         return withContext(IO) {
             try {
                 fs

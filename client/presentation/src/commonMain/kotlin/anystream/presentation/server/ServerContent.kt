@@ -26,8 +26,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
+import anystream.client.AnyStreamClientException
 import anystream.models.api.Notification
 import anystream.presentation.core.LastLoaded
+import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.NonCancellable
@@ -54,21 +56,41 @@ internal class ServerContent<T : Any>(
     var hasFailed by mutableStateOf(false)
         private set
 
+    /** Whether the server refuses it to this user, which also [hasFailed]. */
+    var isForbidden by mutableStateOf(false)
+        private set
+
     suspend fun load() =
         mutex.withLock {
             try {
                 replace(fetch())
             } catch (e: CancellationException) {
                 throw e
-            } catch (_: Throwable) {
+            } catch (e: Throwable) {
                 hasFailed = true
+                isForbidden = e.isForbidden
             }
         }
 
     fun replace(newValue: T) {
         value = newValue
         hasFailed = false
+        isForbidden = false
     }
+}
+
+internal val Throwable.isForbidden: Boolean
+    get() = (this as? AnyStreamClientException)?.response?.status == HttpStatusCode.Forbidden
+
+/** For a part of a page, which isn't there without its permission. Loads it once, and what was loaded before stays meanwhile. */
+@Composable
+internal fun <T : Any> LastLoaded.rememberPart(
+    name: String,
+    fetch: suspend () -> T,
+): T? {
+    val content = at(name).rememberServerContent(fetch)
+    LaunchedEffect(content) { content.load() }
+    return content.value.takeUnless { content.isForbidden }
 }
 
 @Composable

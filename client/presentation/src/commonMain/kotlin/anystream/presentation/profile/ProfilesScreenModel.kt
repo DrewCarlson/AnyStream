@@ -19,7 +19,6 @@ package anystream.presentation.profile
 
 import anystream.client.api.SwitchProfileResult
 import anystream.models.UserId
-import anystream.models.api.MANAGED_PROFILES_MAX
 import anystream.models.api.Profile
 import anystream.presentation.account.tooManyAttemptsMessage
 import anystream.presentation.core.ScreenModel
@@ -41,35 +40,12 @@ sealed interface ProfilesScreenModel : ScreenModel {
         val pinPrompt: PinPrompt? = null,
         val message: String? = null,
         val onSelect: (Profile) -> Unit = {},
-        val onReload: () -> Unit = {},
         val onMessageShown: () -> Unit = {},
-        /** Of the managed profile that was chosen with [onShowViewingTime]. */
-        val viewingTime: ViewingTimeModel? = null,
-        /** Null for users who manage no profiles. */
-        val onShowViewingTime: ((Profile) -> Unit)? = null,
         /** While the user has to choose a PIN for themself, before they add or switch to somebody. */
         val ownPin: PinPrompt? = null,
-        /** The profile that is added or changed. */
-        val editor: ProfileEditorModel? = null,
-        /** The account of somebody else that is added. */
-        val addAccount: AddAccountModel? = null,
-        /** Only for those with [canEdit]. */
-        val onEdit: (Profile) -> Unit = {},
-        /** A new profile, only for users with [canAdd] like [onAddAccount]. */
-        val onAdd: () -> Unit = {},
-        val onAddAccount: () -> Unit = {},
-    ) : ProfilesScreenModel {
-        private val current = profiles.find { it.user.id == currentUserId }
-
-        /** Managed profiles and added accounts can't change others. */
-        val canManage: Boolean = current != null && !current.user.isManaged && current.addedTo == null
-        val canAdd: Boolean = canManage && profiles.size <= MANAGED_PROFILES_MAX
-
-        /** Accounts that were added only change themselves, but can be removed. */
-        fun canEdit(profile: Profile): Boolean = canManage || (profile.addedTo != null && profile.user.id == currentUserId)
-
-        fun pinReason(profile: Profile): String? = pinReason(profile, profiles.size)
-    }
+        /** Leads to where they are added and changed, null for managed profiles, which can't do that. */
+        val onManage: (() -> Unit)? = null,
+    ) : ProfilesScreenModel
 }
 
 /** Why the user can't remove the PIN of their own [profile], null when they can or when it is managed. */

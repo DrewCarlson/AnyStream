@@ -26,6 +26,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import anystream.LocalAnyStreamClient
 import anystream.models.api.ServerLogEntry
+import anystream.presentation.statistics.toClock
+import anystream.util.saveFile
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import org.jetbrains.compose.web.css.*
@@ -33,7 +35,9 @@ import org.jetbrains.compose.web.dom.*
 import org.w3c.dom.HTMLElement
 import org.w3c.files.Blob
 import org.w3c.files.BlobPropertyBag
+import kotlin.js.Date
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
 
 private val POLL_INTERVAL = 5.seconds
 private const val MAX_ENTRIES = 2_000
@@ -121,3 +125,8 @@ private fun LogRow(entry: ServerLogEntry) {
 }
 
 private fun ServerLogEntry.toText(): String = listOfNotNull("$timestamp $level $logger - $message", stackTrace).joinToString("\n")
+
+private fun Instant.toLocalText(): String {
+    val date = Date(toEpochMilliseconds())
+    return "${date.toLocaleDateString()}, ${toClock()}:${date.getSeconds().toString().padStart(2, '0')}"
+}

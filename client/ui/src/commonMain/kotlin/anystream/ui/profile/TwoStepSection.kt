@@ -20,136 +20,217 @@ package anystream.ui.profile
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Password
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.autofill.ContentType
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import anystream.presentation.account.TwoStepModel
 import anystream.presentation.account.TwoStepState
-import anystream.ui.components.PrimaryButton
 import anystream.ui.components.QrCodeImage
-import anystream.ui.login.OutlineTextField
-import anystream.ui.settings.ExpandableRow
+import anystream.ui.forms.ClosingQuestion
+import anystream.ui.forms.FieldEnd
+import anystream.ui.forms.FieldLabel
+import anystream.ui.forms.FormAction
+import anystream.ui.forms.FormFields
+import anystream.ui.forms.FormFrame
+import anystream.ui.forms.FormProblem
+import anystream.ui.forms.TextInput
 import anystream.ui.settings.RetryMessage
-import anystream.ui.settings.SettingsMessage
+import anystream.ui.settings.pages.OpenRow
+import anystream.ui.settings.pages.REQUIRED
+import anystream.ui.settings.pages.rememberReturningFocus
+import anystream.ui.settings.pages.secretRow
+import anystream.ui.settings.pages.smallForm
 import anystream.ui.theme.Corners
 import anystream.ui.theme.Space
 import anystream.ui.util.LocalKeyFocus
-import anystream.ui.util.keepsFocus
-import anystream.ui.util.scrollsWithKeys
-import anystream.ui.util.takesFocus
 
 private const val CODE_GROUP = 4
 private const val LABEL = "Two-step login"
+private const val CODE_LABEL = "Code from the app"
 
-/** Lets the user ask for a code of an authenticator app after their password. */
+/** Two-step login in the settings, everything about it is in one sheet. */
 @Composable
-internal fun ColumnScope.TwoStepRows(model: TwoStepModel) {
-    var isOpen by remember(model.state) { mutableStateOf(false) }
-    when (val state = model.state) {
-        null -> {}
+internal fun TwoStepRow(
+    model: TwoStepModel,
+    modifier: Modifier = Modifier,
+    isFirst: Boolean = false,
+) {
+    val state = model.state ?: return
+    if (state == TwoStepState.FailedToLoad) return RetryMessage("Couldn't load two-step login.", model.onRetry, isFirst = isFirst)
+    var isOpen by rememberSaveable { mutableStateOf(false) }
+    // Turning it off has nothing more to show.
+    var wasOn by remember { mutableStateOf(state is TwoStepState.On) }
+    LaunchedEffect(state) {
+        if (wasOn && state == TwoStepState.Off) isOpen = false
+        wasOn = state is TwoStepState.On
+    }
+    val isStarted = state is TwoStepState.Confirming || state is TwoStepState.RecoveryCodes
+    val focus = rememberReturningFocus(isOpen || isStarted)
+    OpenRow(
+        title = LABEL,
+        onClick = { isOpen = true },
+        value = if (state is TwoStepState.On || state is TwoStepState.RecoveryCodes) "On" else "Off",
+        isFirst = isFirst,
+        modifier = modifier.focusRequester(focus),
+    )
+    if (!isOpen && !isStarted) return
+    TwoStepSheet(model, state) {
+        isOpen = false
+        // It also forgets what went wrong.
+        if (isStarted || model.error != null) model.onClose()
+    }
+}
 
-        TwoStepState.FailedToLoad -> {
-            RetryMessage("Couldn't load two-step login.", model.onRetry)
-        }
+@Composable
+private fun TwoStepSheet(
+    model: TwoStepModel,
+    state: TwoStepState,
+    onClose: () -> Unit,
+) {
+    when (state) {
+        TwoStepState.FailedToLoad -> {}
 
         TwoStepState.Off -> {
-            ExpandableRow(LABEL, isOpen, onClick = { isOpen = !isOpen }, value = "Off")
-            if (isOpen) {
-                SettingsMessage("When you sign in with your password, you'll also enter a code from an authenticator app on your phone.")
-                PasswordAction(model, "Set up", model.onStartSetup)
-            }
-        }
-
-        is TwoStepState.Confirming -> {
-            StepTitle()
-            Setup(model, state)
-        }
-
-        is TwoStepState.RecoveryCodes -> {
-            StepTitle()
-            RecoveryCodes(model, state)
+            TwoStepPassword(model, null, "Set up", model.onStartSetup, onClose)
         }
 
         is TwoStepState.On -> {
-            ExpandableRow(LABEL, isOpen, onClick = { isOpen = !isOpen }, value = "On")
-            if (isOpen) {
-                SettingsMessage("Recovery codes left: ${state.recoveryCodesLeft}")
-                PasswordAction(model, "New recovery codes", model.onReplaceRecoveryCodes, "Turn off", model.onDisable)
-            }
+            TwoStepPassword(model, state, "New recovery codes", model.onReplaceRecoveryCodes, onClose)
+        }
+
+        is TwoStepState.Confirming -> {
+            TwoStepCode(model, state, onClose)
+        }
+
+        is TwoStepState.RecoveryCodes -> {
+            TwoStepCodes(state, onClose)
         }
     }
 }
 
+/** @param on null while it is off. */
 @Composable
-private fun StepTitle() {
-    Text(LABEL, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(start = Space.m, top = Space.m, end = Space.m))
-}
-
-/** What needs the password, with a less prominent [otherText] that needs it as well. */
-@Composable
-private fun ColumnScope.PasswordAction(
+private fun TwoStepPassword(
     model: TwoStepModel,
-    text: String,
-    onClick: (String) -> Unit,
-    otherText: String? = null,
-    onOtherClick: (String) -> Unit = {},
+    on: TwoStepState.On?,
+    mainText: String,
+    onMain: (String) -> Unit,
+    onClose: () -> Unit,
 ) {
-    var password by remember { mutableStateOf(TextFieldValue()) }
-    val canSubmit = password.text.isNotEmpty()
-    Column(modifier = Modifier.padding(horizontal = Space.m, vertical = Space.xs)) {
-        PasswordField("Your password", password, ContentType.Password, isVisible = false, isLocked = model.isBusy, onDone = {
-            // With two actions the user chooses one of the buttons.
-            if (canSubmit && otherText == null) onClick(password.text)
-        }) { password = it }
+    // Never in the saved state.
+    var password by remember { mutableStateOf("") }
+    var hasTried by remember { mutableStateOf(false) }
+    var errorCount by remember { mutableIntStateOf(0) }
+
+    fun run(action: (String) -> Unit) {
+        hasTried = true
+        if (password.isEmpty()) errorCount += 1 else action(password)
     }
-    ActionButton(model, text, canSubmit) { onClick(password.text) }
-    if (otherText != null) {
-        TextButton(
-            onClick = { onOtherClick(password.text) },
-            enabled = canSubmit,
-            modifier = Modifier.padding(horizontal = Space.xxs).padding(bottom = Space.xs).keepsFocus(),
-        ) { Text(otherText) }
-    }
+
+    val form = smallForm(
+        id = "two-step",
+        title = LABEL,
+        help = if (on == null) {
+            "When you sign in with your password, you'll also enter a code from an authenticator app on your phone."
+        } else {
+            "Recovery codes left: ${on.recoveryCodesLeft}"
+        },
+        rows = listOf(
+            secretRow("password", "Your password", password, REQUIRED.takeIf { hasTried && password.isEmpty() }) { password = it },
+        ),
+        mainText = mainText,
+        onMain = { run(onMain) },
+        onClose = onClose,
+        isBusy = model.isBusy,
+        error = model.error,
+        errorCount = errorCount,
+    )
+    FormFrame(
+        title = LABEL,
+        mainText = mainText,
+        onMain = form.onSave,
+        onClose = onClose,
+        // A password alone is no work that could be lost.
+        hasChanges = false,
+        isBusy = model.isBusy,
+        second = if (on == null) null else FormAction("Turn off") { run(model.onDisable) },
+    ) { FormFields(form, hasLabel = true) }
 }
 
 @Composable
-private fun ColumnScope.Setup(
+private fun TwoStepCode(
     model: TwoStepModel,
     state: TwoStepState.Confirming,
+    onClose: () -> Unit,
 ) {
-    var code by remember { mutableStateOf(TextFieldValue()) }
-    val canSubmit = code.text.isNotBlank()
-    val submit = { if (canSubmit) model.onConfirmSetup(code.text) }
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .takesFocus()
-            .scrollsWithKeys()
-            .padding(horizontal = Space.m, vertical = Space.xs),
-        verticalArrangement = Arrangement.spacedBy(Space.s),
-    ) {
+    var code by remember { mutableStateOf("") }
+    val submit = { if (code.isNotBlank()) model.onConfirmSetup(code) }
+    FormFrame(LABEL, "Turn on", submit, onClose, hasChanges = true, isBusy = model.isBusy) {
+        SetupKey(state, Modifier.fillMaxWidth())
+        FieldLabel(CODE_LABEL, Modifier.padding(top = Space.l))
+        TextInput(
+            value = code,
+            onValueChange = { code = it },
+            name = CODE_LABEL,
+            end = FieldEnd(hasNext = false, onDone = submit),
+            keyboard = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+        )
+        model.error?.let { FormProblem(it, Modifier.padding(top = Space.m)) }
+    }
+}
+
+@Composable
+private fun TwoStepCodes(
+    state: TwoStepState.RecoveryCodes,
+    onClose: () -> Unit,
+) = FormFrame(
+    title = "Recovery codes",
+    mainText = "I've saved them",
+    onMain = onClose,
+    onClose = onClose,
+    hasChanges = true,
+    isBusy = false,
+    question = ClosingQuestion(
+        title = "Have you saved the codes?",
+        text = "They won't be shown again.",
+        stay = "Go back",
+        leave = "I've saved them",
+    ),
+) { CodeList(state, Modifier.fillMaxWidth()) }
+
+@Composable
+internal fun CopyableText(text: String) {
+    val content = @Composable { Text(text, style = MaterialTheme.typography.bodyLarge, fontFamily = FontFamily.Monospace) }
+    // Nothing can be selected with a remote control, which would only stop here.
+    if (LocalKeyFocus.current.isTelevision) content() else SelectionContainer { content() }
+}
+
+/** What the authenticator app needs. */
+@Composable
+private fun SetupKey(
+    state: TwoStepState.Confirming,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(Space.s)) {
         Text("Scan this with your authenticator app, or enter the key there.", style = MaterialTheme.typography.bodyMedium)
         QrCodeImage(
             content = state.uri,
@@ -161,38 +242,14 @@ private fun ColumnScope.Setup(
         )
         CopyableText(state.secret.chunked(CODE_GROUP).joinToString(" "))
     }
-    Column(modifier = Modifier.padding(horizontal = Space.m, vertical = Space.xs)) {
-        OutlineTextField(
-            textFieldValue = code,
-            onValueChange = { code = it },
-            leadingIcon = Icons.Rounded.Password,
-            label = "Code from the app",
-            isError = false,
-            readOnly = model.isBusy,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { submit() }),
-        )
-    }
-    ActionButton(model, "Turn on", canSubmit, submit)
-    TextButton(
-        onClick = model.onClose,
-        modifier = Modifier.padding(horizontal = Space.xxs).padding(bottom = Space.xs).keepsFocus(),
-    ) { Text("Cancel") }
 }
 
 @Composable
-private fun ColumnScope.RecoveryCodes(
-    model: TwoStepModel,
+private fun CodeList(
     state: TwoStepState.RecoveryCodes,
+    modifier: Modifier = Modifier,
 ) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .takesFocus()
-            .scrollsWithKeys()
-            .padding(horizontal = Space.m, vertical = Space.xs),
-        verticalArrangement = Arrangement.spacedBy(Space.s),
-    ) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(Space.s)) {
         Text(
             text = "Two-step login is on. Save these recovery codes now because you won't see them again. " +
                 "Each one lets you sign in once without your phone.",
@@ -200,29 +257,4 @@ private fun ColumnScope.RecoveryCodes(
         )
         CopyableText(state.codes.joinToString("\n"))
     }
-    ActionButton(model, "I've saved them", isEnabled = true, model.onClose)
-}
-
-@Composable
-private fun ActionButton(
-    model: TwoStepModel,
-    text: String,
-    isEnabled: Boolean,
-    onClick: () -> Unit,
-) {
-    model.error?.let { SettingsMessage(it, isError = true) }
-    PrimaryButton(
-        text = text,
-        onClick = onClick,
-        enabled = isEnabled,
-        isLoading = model.isBusy,
-        modifier = Modifier.fillMaxWidth().padding(Space.m).keepsFocus(),
-    )
-}
-
-@Composable
-internal fun CopyableText(text: String) {
-    val content = @Composable { Text(text, style = MaterialTheme.typography.bodyLarge, fontFamily = FontFamily.Monospace) }
-    // Nothing can be selected with a remote control, which would only stop here.
-    if (LocalKeyFocus.current.isTelevision) content() else SelectionContainer { content() }
 }

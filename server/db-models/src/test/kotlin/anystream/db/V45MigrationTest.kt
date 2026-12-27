@@ -57,7 +57,7 @@ class V45MigrationTest :
 
             val dao = DownloadConversionDao(db)
             dao.findNext(0) shouldBe null
-            SettingsDao(db).getInt("downloads.max_gb", -1) shouldBe 50
+            SettingsDao(db).findAll().single { it.key == "downloads.max_gb" }.value shouldBe "50"
 
             val user = TestLibrary(db).addUser("user")
             dao.insert(user, "order", MediaLinkId("file"), "1-1", VideoQuality(720, 3_000_000))

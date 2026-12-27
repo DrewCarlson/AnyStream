@@ -17,13 +17,13 @@
  */
 package anystream.metadata.providers.wire
 
-import anystream.db.ASK_WIRE_FOR_BOOKS_SETTING
 import anystream.db.SettingsDao
 import anystream.metadata.providers.openlibrary.OpenLibrary
 import anystream.metadata.providers.openlibrary.OpenLibraryAuthor
 import anystream.metadata.providers.openlibrary.OpenLibraryBook
 import anystream.metadata.providers.openlibrary.OpenLibraryCover
 import anystream.metadata.providers.openlibrary.OpenLibraryMatch
+import anystream.settings.ServerSettings
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
@@ -119,7 +119,7 @@ class BookCatalogTest :
             answers["/book/author/OL7A"] = AUTHOR
             answers["/book/search"] = search(score = 0.95)
             clearMocks(openLibrary, settings)
-            coEvery { settings.getBoolean(ASK_WIRE_FOR_BOOKS_SETTING, any()) } returns true
+            coEvery { settings.get(ServerSettings.UseMetadataServiceForBooks) } returns true
             coEvery { openLibrary.findBook(any(), any(), any()) } returns other
             coEvery { openLibrary.getBook(any()) } returns other
             coEvery { openLibrary.getAuthor(any()) } returns null
@@ -186,7 +186,7 @@ class BookCatalogTest :
         }
 
         test("only Open Library is asked until the other one is turned on") {
-            coEvery { settings.getBoolean(ASK_WIRE_FOR_BOOKS_SETTING, any()) } returns false
+            coEvery { settings.get(ServerSettings.UseMetadataServiceForBooks) } returns false
             catalog.findBook("The Sand Planet", "Ann Writer", "9780441013593") shouldBe other
             catalog.getBook("OL100W") shouldBe other
             createCatalog().getAuthor("OL7A") shouldBe null

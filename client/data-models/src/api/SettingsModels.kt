@@ -19,10 +19,7 @@ package anystream.models.api
 
 import kotlinx.serialization.Serializable
 
-/**
- * Wire form of a row from the V2 `setting` table. Mirrors every column so the
- * UI can render a generated form (title / description / type / constraints).
- */
+/** How apps before [SettingPages] get a setting, with the value as it is stored. All fields have to stay. */
 @Serializable
 data class SettingView(
     val key: String,

@@ -36,6 +36,7 @@ import anystream.presentation.home.withDefaults
 import anystream.presentation.media.MediaCardAction
 import anystream.presentation.media.MediaCardModel
 import anystream.routing.Routes
+import anystream.screens.settings.settingsAddress
 import anystream.startOver
 import anystream.state.PlaybackEndEffect
 import anystream.state.WatchStates
@@ -134,7 +135,7 @@ private fun AllRowsHidden() {
         icon = "bi-eye-slash",
         title = "Nothing to show here",
         body = "All rows with content are hidden.",
-        action = EmptyAction("Choose rows") { router.navigate("/settings/home") },
+        action = EmptyAction("Choose rows") { router.navigate(settingsAddress("home")) },
     )
 }
 
@@ -357,7 +358,7 @@ private fun HomeEmpty() {
             "Ask your server administrator to add a library."
         },
         action = if (canConfigure) {
-            EmptyAction("Add a library", icon = "bi-plus-lg") { router.navigate("/settings/library") }
+            EmptyAction("Add a library", icon = "bi-plus-lg") { router.navigate(settingsAddress("libraries")) }
         } else {
             null
         },

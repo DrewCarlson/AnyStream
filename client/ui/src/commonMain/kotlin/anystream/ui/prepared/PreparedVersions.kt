@@ -48,6 +48,7 @@ import anystream.presentation.prepared.PreparedVersionsModel
 import anystream.ui.components.BottomSheet
 import anystream.ui.components.MenuRow
 import anystream.ui.components.SheetTitle
+import anystream.ui.forms.QuestionDialog
 import anystream.ui.media.SecondaryTextColor
 import anystream.ui.theme.Space
 import anystream.ui.util.arrowKeys
@@ -155,19 +156,14 @@ private fun DeleteDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        modifier = Modifier.arrowKeys(),
-        title = { Text("Delete this version?") },
-        text = { Text("${version.name}, ${version.quality}. The original file stays and is transcoded during playback when needed.") },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    onDismiss()
-                    onConfirm()
-                },
-            ) { Text("Delete") }
+    QuestionDialog(
+        title = "Delete this version?",
+        text = "${version.name}, ${version.quality}. The original file stays and is transcoded during playback when needed.",
+        confirm = "Delete",
+        onDismiss = onDismiss,
+        onConfirm = {
+            onDismiss()
+            onConfirm()
         },
-        dismissButton = { TextButton(onClick = onDismiss, modifier = Modifier.takesFocus()) { Text("Cancel") } },
     )
 }

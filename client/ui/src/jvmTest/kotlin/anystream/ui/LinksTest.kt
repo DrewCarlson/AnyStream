@@ -75,9 +75,9 @@ class LinksTest :
             }
         }
 
-        test("signing out for another server tells that downloads are deleted, and that it takes a moment") {
+        test("signing out for another server tells that saved titles are removed, and that it takes a moment") {
             dialog("https://home.example", isSigningOut = true).use { screen ->
-                screen.names.any { "deletes your downloads" in it }.shouldBeTrue()
+                screen.names.any { "saved on this device" in it }.shouldBeTrue()
                 screen.names shouldContain "Signing out…"
                 screen.press(Key.DirectionCenter)
                 pressed.shouldBeEmpty()

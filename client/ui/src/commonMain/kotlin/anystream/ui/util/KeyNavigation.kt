@@ -59,12 +59,16 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusTarget
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
@@ -81,6 +85,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.unit.dp
 import anystream.ui.theme.Corners
+import anystream.ui.theme.colors
 import anystream.ui.video.moveFocus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -112,6 +117,12 @@ internal class KeyFocus(
 
     var isNavigationFocused: Boolean by mutableStateOf(false)
 
+    /** What had the focus in the list of the settings while it takes the place of the tabs. */
+    var list: ScreenFocus? by mutableStateOf(null)
+
+    /** While the menu and the list of the settings change places, the focus waits for the next one. */
+    var isNavigationChanging: Boolean by mutableStateOf(false)
+
     /** What scrolls around the focus, the last one is the innermost. The page behind a dialog keeps its focus. */
     val scrolling = mutableListOf<ScrollEnds>()
 
@@ -132,8 +143,11 @@ internal class KeyFocus(
             val first = withTimeoutOrNull(LONGEST_SCROLL) { snapshotFlow { screen.first }.filterNotNull().first() }
             if (first?.requestFocus(FocusDirection.Enter) == true) return
         }
-        navigation?.requestFocus()
+        focusNavigation()
     }
+
+    /** @return whether the menu, or the list of the settings in its place, has the focus now. */
+    fun focusNavigation(): Boolean = list?.restore() == true || navigation?.requestFocus(FocusDirection.Enter) == true
 }
 
 private val LONGEST_SCROLL = 500.milliseconds
@@ -187,6 +201,12 @@ internal class ScreenFocus(
         if (isOpen) lastRow = id
     }
 
+    /** Starts at [first] again. */
+    fun forget() {
+        last = null
+        lastRow = null
+    }
+
     /**
      * What had the focus can be gone, then its row is the closest.
      *
@@ -203,6 +223,13 @@ internal class ScreenFocus(
 }
 
 private val LocalScreenFocus = compositionLocalOf<ScreenFocus?> { null }
+
+/** Everything inside remembers its focus in [list] instead of the open screen. */
+@Composable
+internal fun ListFocus(
+    list: ScreenFocus,
+    content: @Composable () -> Unit,
+) = CompositionLocalProvider(LocalScreenFocus provides list, content)
 
 /**
  * Has to be inside of what keeps the state of a screen.
@@ -274,14 +301,15 @@ internal fun KeyNavigation(
     val focusManager = LocalFocusManager.current
     val root = remember { FocusRequester() }
     var isUnfocused by remember { mutableStateOf(true) }
-    LaunchedEffect(isEnabled, isUnfocused, keyFocus.isShown, keyFocus.screen, keyFocus.screen?.first) {
-        if (!isEnabled) return@LaunchedEffect
+    LaunchedEffect(isEnabled, isUnfocused, keyFocus.isShown, keyFocus.screen, keyFocus.screen?.first, keyFocus.isNavigationChanging) {
+        if (!isEnabled || keyFocus.isNavigationChanging) return@LaunchedEffect
 
         // The next key would still go there.
         fun isLeaving() = keyFocus.focusedScreen.let { it != null && it !== keyFocus.screen }
         if (!isUnfocused && !isLeaving()) return@LaunchedEffect
         // Lists add their elements while they are measured.
         withFrameNanos {}
+        if (keyFocus.isNavigationChanging) return@LaunchedEffect
         if (keyFocus.isShown && keyFocus.screen?.restore() == true) return@LaunchedEffect
         if (isLeaving()) focusManager.clearFocus()
         if (isUnfocused) root.requestFocus()
@@ -597,6 +625,32 @@ internal fun Modifier.endsRow(isLast: Boolean): Modifier =
 /** A column that scrolls and [scrollsToEnds]. */
 @Composable
 internal fun Modifier.scrollsVertically(state: ScrollState = rememberScrollState()): Modifier = scrollsToEnds(state).verticalScroll(state)
+
+private val FADE_HEIGHT = 20.dp
+
+/** On a TV, what scrolls ends softly below a title and doesn't look cut off. Has to be in front of what scrolls. */
+@Composable
+internal fun Modifier.fadesAtEnds(
+    state: ScrollableState,
+    background: Color = colors.background,
+): Modifier {
+    if (!LocalKeyFocus.current.isTelevision) return this
+    return drawWithContent {
+        drawContent()
+        val height = FADE_HEIGHT.toPx()
+        val clear = background.copy(alpha = 0f)
+        if (state.canScrollBackward) {
+            drawRect(Brush.verticalGradient(listOf(background, clear), startY = 0f, endY = height), size = Size(size.width, height))
+        }
+        if (state.canScrollForward) {
+            drawRect(
+                brush = Brush.verticalGradient(listOf(clear, background), startY = size.height - height, endY = size.height),
+                topLeft = Offset(0f, size.height - height),
+                size = Size(size.width, height),
+            )
+        }
+    }
+}
 
 private val RING_WIDTH = 2.dp
 

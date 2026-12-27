@@ -127,6 +127,7 @@ class AnyStreamClient(
     val problems = ProblemsApiClient(core = core)
     val metadataRefresh = MetadataRefreshApiClient(core = core)
     val settings = SettingsApiClient(core = core)
+    val settingsPreferences = SettingsPreferences(dataStore = dataStore)
     val scrobbling = ScrobblingApiClient(core = core)
     val activity = ActivityApiClient(core = core)
     val statistics = StatisticsApiClient(core = core)

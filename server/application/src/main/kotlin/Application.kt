@@ -29,6 +29,7 @@ import anystream.modules.installStatusPages
 import anystream.routes.installWebClientRoutes
 import anystream.service.stats.TrafficMeter
 import anystream.service.stream.encoding.hardware.HardwareCheck
+import anystream.settings.ServerSettings
 import anystream.util.SqlSessionStorage
 import anystream.util.WebsocketAuthorization
 import anystream.util.headerOrQuery
@@ -230,7 +231,7 @@ fun Application.module(serverGraph: ServerGraph) {
         serverGraph.streamService.completeInterrupted()
         // Age limits must not hide what an older version didn't know the age of.
         serverGraph.metadataDao.updateMinimumAges()
-        serverGraph.dlnaSettings.createSettings()
+        serverGraph.settingsDao.createSettings(ServerSettings.all)
         if (serverGraph.userDao.countUsers() == 0) {
             log.warn("Nobody has signed up yet. The first person who does becomes the administrator, so create your account now.")
         }

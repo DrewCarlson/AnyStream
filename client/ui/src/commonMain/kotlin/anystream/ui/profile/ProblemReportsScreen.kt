@@ -50,6 +50,7 @@ import anystream.ui.settings.RetryMessage
 import anystream.ui.settings.SettingsMessage
 import anystream.ui.theme.Corners
 import anystream.ui.theme.Space
+import anystream.ui.util.fadesAtEnds
 import anystream.ui.util.focusShape
 import anystream.ui.util.keepsFocus
 import anystream.ui.util.listWidth
@@ -67,7 +68,7 @@ internal fun ProblemReportsScreen(
     val reports = model.reports
     val failure = model.failure
     Column(modifier.fillMaxSize()) {
-        ScreenHeader(title = "Problem reports", onBackClick = onBackClick, modifier = Modifier.listWidth())
+        ScreenHeader(title = "Your problem reports", onBackClick = onBackClick, modifier = Modifier.listWidth())
         when {
             reports == null && failure != null -> ErrorState(failure, model.onRetry)
             reports == null -> StatusScreen()
@@ -86,7 +87,7 @@ private fun ReportList(
     val state = rememberLazyListState()
     LazyColumn(
         state = state,
-        modifier = Modifier.fillMaxSize().scrollsToEnds(state),
+        modifier = Modifier.fillMaxSize().fadesAtEnds(state).scrollsToEnds(state),
         contentPadding = PaddingValues(bottom = Space.l + navigationBarHeight()),
     ) {
         items(reports, key = { it.id }, contentType = { "report" }) { report ->

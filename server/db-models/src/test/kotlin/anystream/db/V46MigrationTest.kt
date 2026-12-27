@@ -23,6 +23,7 @@ import anystream.models.LoudnessMode
 import anystream.models.MediaLinkId
 import anystream.models.MusicPreferences
 import anystream.models.TrackLoudness
+import anystream.settings.ServerSettings
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.shouldBe
 import org.flywaydb.core.Flyway
@@ -59,7 +60,7 @@ class V46MigrationTest :
 
             flyway("latest").migrate()
 
-            SettingsDao(db).getBoolean("loudness.enabled", default = false) shouldBe true
+            SettingsDao(db).get(ServerSettings.MeasureLoudness) shouldBe true
             LoudnessDao(db).save(MediaLinkId("file"), "1-1", analyzerVersion = 1, TrackLoudness(-3.0))
             db.fetchCount(MUSIC_LOUDNESS) shouldBe 1
             db.execute("DELETE FROM media_link WHERE id = 'file'")

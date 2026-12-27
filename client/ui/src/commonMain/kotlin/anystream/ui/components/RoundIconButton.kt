@@ -82,7 +82,8 @@ internal fun RoundIconButton(
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .focusHighlight(isFirst, scale = 1.1f)
+                    // Without a background it is part of a row, whose edge would cut it off.
+                    .focusHighlight(isFirst, scale = if (isFilled) 1.1f else 1f)
                     .size(48.dp)
                     .focusShape(Corners.full)
                     .background(if (isFilled) MaterialTheme.colorScheme.surfaceContainerHighest else Color.Transparent)

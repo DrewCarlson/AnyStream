@@ -32,6 +32,8 @@ import io.kotest.matchers.shouldBe
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
+import kotlin.time.Duration.Companion.milliseconds
 
 private const val STATUS = "/api/two-step"
 private const val SETUP = "/api/two-step/setup"
@@ -148,7 +150,6 @@ class TwoStepPresenterTest :
             val unavailable = json.encodeToString(TwoStepStatus(isAvailable = false, isEnabled = false))
             listOf("<html></html>" to "text/html", unavailable to "application/json").forEach { (body, contentType) ->
                 val server = FakeServer()
-                server.bodies["/api/users/session/list"] = { "[]" }
                 val status = CompletableDeferred<Unit>()
                 server.bodies[STATUS] = {
                     status.complete(Unit)
@@ -158,7 +159,8 @@ class TwoStepPresenterTest :
                 val presenter = AccountScreenPresenter(server.client())
                 present({ presenter.model(AccountScreenProps) }) { models ->
                     status.await()
-                    models.awaitModel<AccountScreenModel> { it.devices != null }.twoStep.state shouldBe null
+                    delay(500.milliseconds)
+                    (models.value as AccountScreenModel).twoStep.state shouldBe null
                 }
             }
         }

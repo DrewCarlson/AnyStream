@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.Podcasts
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -80,12 +81,13 @@ internal class LibraryLink(
 
 internal val LibraryList.icon: ImageVector
     get() = when (this) {
+        LibraryList.NEW_EPISODES -> Icons.Rounded.Notifications
         LibraryList.WATCHLIST -> Icons.Rounded.Bookmark
         LibraryList.PLAYLISTS -> Icons.AutoMirrored.Rounded.PlaylistPlay
         LibraryList.MUSIC_PLAYLISTS -> Icons.AutoMirrored.Rounded.QueueMusic
         LibraryList.PODCASTS -> Icons.Rounded.Podcasts
-        LibraryList.DOWNLOADS -> Icons.Rounded.Download
         LibraryList.HISTORY -> Icons.Rounded.History
+        LibraryList.SAVED -> Icons.Rounded.Download
     }
 
 /**

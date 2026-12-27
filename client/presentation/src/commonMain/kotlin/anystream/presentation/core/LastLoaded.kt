@@ -23,6 +23,11 @@ import anystream.presentation.library.LibrarySession
 class LastLoaded {
     internal var content: Any? = null
 
+    private val parts = mutableMapOf<String, LastLoaded>()
+
     /** Of a library that was opened with a genre. What the user chooses there is only for this page. */
     internal var librarySession: LibrarySession? = null
+
+    /** Of a part of the page that loads on its own. */
+    fun at(part: String): LastLoaded = parts.getOrPut(part, ::LastLoaded)
 }

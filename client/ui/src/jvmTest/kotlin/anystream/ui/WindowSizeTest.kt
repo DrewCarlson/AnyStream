@@ -29,33 +29,28 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import anystream.models.MetadataId
 import anystream.models.ServerValidation
-import anystream.models.TrackPreferences
-import anystream.models.UserId
-import anystream.models.UserPublic
 import anystream.models.api.CreateSessionResponse
 import anystream.models.api.HistoryEntry
 import anystream.models.api.HomeRow
-import anystream.models.api.UserDevice
-import anystream.presentation.account.AccountScreenModel
+import anystream.presentation.app.SettingsPageScreenModel
 import anystream.presentation.auth.login.LoginScreenModel
 import anystream.presentation.auth.login.message
 import anystream.presentation.history.HistoryScreenModel
 import anystream.presentation.media.RatingModel
 import anystream.presentation.pairing.NearbyDevice
 import anystream.presentation.pairing.PairingScannerScreenModel
-import anystream.presentation.profile.ProfileScreenModel
 import anystream.presentation.settings.HomeSettingsScreenModel
-import anystream.presentation.settings.PlaybackSettingsScreenModel
 import anystream.ui.home.HomeScreen
 import anystream.ui.login.LoginScreen
 import anystream.ui.media.LibraryScreen
 import anystream.ui.media.MediaScreen
-import anystream.ui.profile.AccountScreen
 import anystream.ui.profile.DevicePairingScannerScreen
 import anystream.ui.profile.HistoryScreen
-import anystream.ui.profile.ProfileScreen
-import anystream.ui.settings.HomeSettingsScreen
-import anystream.ui.settings.PlaybackSettingsScreen
+import anystream.ui.settings.pages.SettingsPageScreen
+import anystream.ui.settings.pages.SettingsSlots
+import anystream.ui.settings.pages.page
+import anystream.ui.settings.pages.screenGroup
+import anystream.ui.settings.pages.settings
 import anystream.ui.util.WindowSize
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.FunSpec
@@ -92,11 +87,7 @@ private val detailedModel = movieModel.copy(
 
 private val epoch = Instant.fromEpochSeconds(0)
 
-private val preferences = PlaybackSettingsScreenModel.Loaded(TrackPreferences(), isSaving = false, hasFailedToSave = false, {})
-
 private val homeRows = (1..12).map { HomeRow("$it", "Row $it") }
-
-private val devices = (1..12).map { UserDevice("$it", "Phone $it", signedInAt = epoch) }
 
 private val entries = (1..12).map { number ->
     HistoryEntry(id = number, title = "Movie $number", metadataId = MetadataId("$number"), startedAt = epoch, watched = 5.minutes)
@@ -118,6 +109,21 @@ class WindowSizeTest :
                 "desktop" to (DpSize(1600.dp, 1200.dp) to WindowSize.LARGE),
             ).forEach { (device, expected) ->
                 withClue(device) { WindowSize.of(expected.first) shouldBe expected.second }
+            }
+        }
+
+        test("the list of the settings is beside its pages where there is room for both") {
+            mapOf(
+                DpSize(599.dp, 960.dp) to false,
+                DpSize(600.dp, 960.dp) to true,
+                DpSize(600.dp, 599.dp) to false,
+                DpSize(600.dp, 600.dp) to true,
+                // A phone in landscape.
+                DpSize(914.dp, 411.dp) to false,
+                DpSize(744.dp, 1133.dp) to true,
+                DpSize(1600.dp, 1200.dp) to true,
+            ).forEach { (window, expected) ->
+                withClue(window) { WindowSize.hasListBeside(window) shouldBe expected }
             }
         }
 
@@ -163,11 +169,14 @@ class WindowSizeTest :
         }
 
         mapOf<String, Pair<String, @Composable () -> Unit>>(
-            "profile" to ("Switch profile" to { ProfileScreen(ProfileScreenModel()) }),
-            "account" to ("Change password" to { AccountScreen(AccountScreenModel(devices), {}) }),
             "history" to ("Movie 2" to { HistoryScreen(HistoryScreenModel(entries), {}, {}) }),
-            "home settings" to ("Row 1" to { HomeSettingsScreen(HomeSettingsScreenModel.Loaded(homeRows), {}) }),
-            "playback settings" to ("Audio" to { PlaybackSettingsScreen(preferences, {}) }),
+            "home settings" to (
+                "Row 1" to {
+                    val home = settings(listOf(page("home", "Home screen", screenGroup("home.rows", "Rows"))))
+                    val slots = SettingsSlots(home = HomeSettingsScreenModel.Loaded(homeRows))
+                    SettingsPageScreen(SettingsPageScreenModel("home"), home, {}, onBackClick = null, slots = slots)
+                }
+            ),
         ).forEach { (name, screen) ->
             val (text, content) = screen
             test("the margins of the $name scroll too in large windows") {
@@ -180,13 +189,9 @@ class WindowSizeTest :
         }
 
         test("lists are in the middle of large windows") {
-            val name = "User"
-
-            fun startOfName(width: Int) =
-                window(width, 844) {
-                    ProfileScreen(ProfileScreenModel(UserPublic(UserId("id"), name, name)))
-                }.use { it.boundsOf(name).left }
-            startOfName(1600) - startOfName(390) shouldBe 72f + (1528 - 720) / 2
+            fun startOfEntry(width: Int) =
+                window(width, 844) { HistoryScreen(HistoryScreenModel(entries), {}, {}) }.use { it.boundsOf("Movie 2").left }
+            startOfEntry(1600) - startOfEntry(390) shouldBe 72f + (1528 - 720) / 2
         }
 
         test("only a mouse shows the play button on a poster") {

@@ -39,6 +39,7 @@ import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -55,6 +56,8 @@ internal const val COLLECTIONS_PATH = "/api/collections"
 internal const val PLAYLISTS_PATH = "/api/playlists"
 internal const val MUSIC_PLAYLISTS_PATH = "/api/music/playlists"
 internal const val HOME_PATH = "/api/home"
+internal const val SETTING_PAGES_PATH = "/api/settings/pages"
+internal const val SETTING_VALUES_PATH = "/api/settings/values"
 
 /** What was stored for which owner. */
 private const val INDEX_KEY = "CACHED_REQUESTS"
@@ -183,6 +186,8 @@ class RequestCache internal constructor(
 
                     is Notification.PlaylistChanged -> invalidate(PLAYLISTS_PATH, MUSIC_PLAYLISTS_PATH)
 
+                    is Notification.SettingsChanged -> invalidate(SETTING_VALUES_PATH)
+
                     else -> Unit
                 }
             }
@@ -237,6 +242,14 @@ class RequestCache internal constructor(
     }
 }
 
+/** What is known of an answer, and how the last try to ask for it ended. */
+internal class CachedState<T>(
+    val value: T?,
+    /** The server was asked. Before that [value] can be old. */
+    val isCurrent: Boolean,
+    val error: Throwable?,
+)
+
 /** One request of the [RequestCache] for whoever is signed in. */
 class CachedRequest<T : Any> internal constructor(
     private val cache: RequestCache,
@@ -278,21 +291,30 @@ class CachedRequest<T : Any> internal constructor(
     /** Runs [load] at first and each time the answer is outdated. */
     internal suspend fun onOutdated(load: suspend () -> Unit) = combine(cache.owners, version, ::Pair).collectLatest { load() }
 
-    /** [value] and its changes. Asks the server when needed as long as it is collected, and keeps the last answer when that fails. */
-    val updates: Flow<T?> = channelFlow {
+    /** Asks the server when needed as long as it is collected, and keeps the last answer when that fails. */
+    internal val states: Flow<CachedState<T>> = channelFlow {
+        val outcome = MutableStateFlow<Result<Unit>?>(null)
         launch {
             onOutdated {
-                try {
+                // The one before was for somebody else.
+                if (value == null) outcome.value = null
+                outcome.value = try {
                     get()
+                    Result.success(Unit)
                 } catch (e: CancellationException) {
                     throw e
-                } catch (_: Throwable) {
-                    // The last answer is still shown.
+                } catch (e: Throwable) {
+                    Result.failure(e)
                 }
             }
         }
-        values.collect { send(it) }
+        combine(values, outcome) { value, last ->
+            CachedState(value, isCurrent = value != null && last?.isSuccess == true, error = last?.exceptionOrNull())
+        }.collect { send(it) }
     }
+
+    /** [value] and its changes, see [states]. */
+    val updates: Flow<T?> = states.map { it.value }.distinctUntilChanged()
 
     /** The last answer if it is new enough, or a new one. */
     suspend fun get(): T {
@@ -314,6 +336,24 @@ class CachedRequest<T : Any> internal constructor(
 
     /** The next [get] asks the server, and so do all who collect [updates]. */
     fun invalidate() = version.update { it + 1 }
+
+    /** Adds what the server answered to a change. Answers that were asked for before it are dropped. */
+    internal suspend fun change(
+        owner: CacheOwner,
+        transform: (T) -> T,
+    ) {
+        while (true) {
+            val last = current()
+            if (last.owner != owner || last.value == null) return invalidate()
+            val value = transform(last.value)
+            // Newer than every request that is still running, not only than the last answer.
+            val next = Answer(owner, value, loadedAt = last.loadedAt, version = version.value + 1, isStored = true)
+            if (!answer.compareAndSet(last, next)) continue
+            version.update { it + 1 }
+            store(owner, value)
+            return
+        }
+    }
 
     /** Starts with a [value] that was stored elsewhere. */
     internal fun seed(value: T) {

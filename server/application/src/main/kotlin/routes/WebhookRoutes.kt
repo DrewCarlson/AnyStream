@@ -61,9 +61,9 @@ class WebhookRoutes(
             withPermission(Permission.ConfigureSystem) {
                 route("/admin/webhooks") {
                     get { call.respond(webhooks.findAll()) }
-                    post { receiveWebhook()?.let { call.respond(webhooks.create(it)) } }
+                    post { receiveWebhook(isNew = true)?.let { call.respond(webhooks.create(it)) } }
                     route("/{id}") {
-                        put { receiveWebhook()?.let { call.respond(if (webhooks.update(id(), it)) OK else NotFound) } }
+                        put { receiveWebhook(isNew = false)?.let { call.respond(if (webhooks.update(id(), it)) OK else NotFound) } }
                         delete { call.respond(if (webhooks.delete(id())) OK else NotFound) }
                         post("/test") { webhooks.test(id())?.let { call.respond(it) } ?: call.respond(NotFound) }
                     }
@@ -75,7 +75,7 @@ class WebhookRoutes(
     private fun RoutingContext.id() = call.parameters.getOrFail("id")
 
     /** Answers itself and returns null when something is wrong with it. */
-    private suspend fun RoutingContext.receiveWebhook(): WebhookBody? {
+    private suspend fun RoutingContext.receiveWebhook(isNew: Boolean): WebhookBody? {
         val body = runCatching { call.receive<WebhookBody>() }.getOrNull()
         val name = body?.name.orEmpty().trim()
         val url = body?.url.orEmpty().trim()
@@ -92,7 +92,7 @@ class WebhookRoutes(
                 "The address must start with http:// or https://"
             }
 
-            body.events.isEmpty() -> {
+            body.events?.isEmpty() ?: isNew -> {
                 "Choose at least one event"
             }
 

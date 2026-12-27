@@ -33,6 +33,7 @@ import anystream.service.stream.fileVersion
 import anystream.service.stream.prepared.PreparedVersionEncoder
 import anystream.service.stream.prepared.PreparedVersionException
 import anystream.service.stream.prepared.PreparedVersionFiles
+import anystream.settings.ServerSettings
 import anystream.util.ignoreFailure
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -64,7 +65,6 @@ import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
 private const val BYTES_PER_GB = 1_000_000_000L
-private const val DEFAULT_MAX_GB = 100
 
 /** What is left on the disk for everything else. */
 private const val MIN_FREE_SPACE = 2 * BYTES_PER_GB
@@ -184,7 +184,8 @@ class PreparedVersionScheduler(
         }
 
     /** Null without a limit. */
-    suspend fun fetchMaxBytes(): Long? = settings.getInt("prepared.max_gb", DEFAULT_MAX_GB).takeIf { it > 0 }?.times(BYTES_PER_GB)
+    suspend fun fetchMaxBytes(): Long? =
+        settings.get(ServerSettings.OptimizedStorage).takeIf { it > 0 }?.let { (it * BYTES_PER_GB).toLong() }
 
     suspend fun run() {
         coroutineScope {
@@ -322,8 +323,8 @@ class PreparedVersionScheduler(
 
     /** Why nothing may be converted now. */
     private suspend fun findObstacle(): Obstacle? {
-        val start = settings.getInt("prepared.start_hour", 0)
-        val end = settings.getInt("prepared.end_hour", 0)
+        val start = settings.get(ServerSettings.OptimizeFromHour)
+        val end = settings.get(ServerSettings.OptimizeUntilHour)
         return when {
             work.isProcessorNeeded -> {
                 Obstacle("Waiting for a stream to finish transcoding.", ActivityWaitingReason.TRANSCODING)

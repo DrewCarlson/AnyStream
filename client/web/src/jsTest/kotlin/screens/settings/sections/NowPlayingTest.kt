@@ -131,7 +131,7 @@ class NowPlayingTest {
                 card.getAttribute("aria-label"),
             )
             card.click()
-            assertEquals(listOf("/settings/dashboard/playing/session"), router.opened)
+            assertEquals(listOf("/settings/overview/playing/session"), router.opened)
         }
     }
 

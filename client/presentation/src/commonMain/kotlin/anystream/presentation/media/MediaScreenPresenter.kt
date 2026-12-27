@@ -54,6 +54,7 @@ import anystream.presentation.core.LastLoaded
 import anystream.presentation.core.Presenter
 import anystream.presentation.downloads.DownloadActionModel
 import anystream.presentation.downloads.KeepEpisodesModel
+import anystream.presentation.downloads.SAVE_LABEL
 import anystream.presentation.downloads.actionLabel
 import anystream.presentation.downloads.launchDownloadTask
 import anystream.presentation.manage.produceManagement
@@ -377,14 +378,14 @@ class MediaScreenPresenter(
             )
         }
         return DownloadActionModel(
-            label = if (isStarting) "Starting download" else "Download",
+            label = if (isStarting) "Saving" else SAVE_LABEL,
             isStarted = isStarting,
             isComplete = false,
             onClick = {
                 if (!isStarting) {
                     isStarting = true
                     scope
-                        .launchDownloadTask({ onFeedback(CommandFeedback("Couldn't download", it, FeedbackLevel.Error)) }) {
+                        .launchDownloadTask({ onFeedback(CommandFeedback("Couldn't save to this device", it, FeedbackLevel.Error)) }) {
                             downloads.start(mediaLinkId, title)
                         }.invokeOnCompletion { isStarting = false }
                 }
@@ -429,7 +430,7 @@ class MediaScreenPresenter(
         return KeepEpisodesModel(
             count = shows.find { it.id == show.id }?.count ?: 0,
             onSelect = { count ->
-                scope.launchDownloadTask({ onFeedback(CommandFeedback("Couldn't download", it, FeedbackLevel.Error)) }) {
+                scope.launchDownloadTask({ onFeedback(CommandFeedback("Couldn't save to this device", it, FeedbackLevel.Error)) }) {
                     downloads.keepEpisodes(show.id, show.name, count)
                 }
             },

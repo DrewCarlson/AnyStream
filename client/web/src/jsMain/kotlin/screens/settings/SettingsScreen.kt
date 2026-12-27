@@ -19,280 +19,237 @@ package anystream.screens.settings
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import anystream.LocalAnyStreamClient
-import anystream.components.CardLink
 import anystream.components.EmptyState
-import anystream.components.PageHeader
-import anystream.components.activity.BiIcon
-import anystream.models.Permission
-import anystream.models.PlaybackSessionId
-import anystream.screens.admin.ActivityRoutes
-import anystream.screens.settings.sections.AccountSection
-import anystream.screens.settings.sections.ActivitySection
-import anystream.screens.settings.sections.AllServerSettingsSection
-import anystream.screens.settings.sections.ConversionSection
-import anystream.screens.settings.sections.DashboardSection
-import anystream.screens.settings.sections.DownloadsSection
-import anystream.screens.settings.sections.HardwareSection
-import anystream.screens.settings.sections.HistorySection
-import anystream.screens.settings.sections.HomeScreenSection
-import anystream.screens.settings.sections.ImportSection
-import anystream.screens.settings.sections.IntegrationsSection
-import anystream.screens.settings.sections.MaintenanceSection
-import anystream.screens.settings.sections.NetworkSection
-import anystream.screens.settings.sections.PersonalStatsSection
-import anystream.screens.settings.sections.PlaybackSection
-import anystream.screens.settings.sections.PlaybackStatisticsSection
-import anystream.screens.settings.sections.PlayingDetails
-import anystream.screens.settings.sections.ProfilesSection
-import anystream.screens.settings.sections.SubtitlesSection
-import app.softwork.routingcompose.RouteBuilder
+import anystream.components.ErrorBar
+import anystream.components.LocalMobileNavigation
+import anystream.components.TextSkeleton
+import anystream.components.settings.SettingsPageView
+import anystream.components.settings.ThingDialog
+import anystream.components.settings.ThingList
+import anystream.presentation.core.LastLoaded
+import anystream.presentation.settings.pages.SettingGroupContent
+import anystream.presentation.settings.pages.SettingPageModel
+import anystream.presentation.settings.pages.SettingsModel
+import anystream.presentation.settings.things.ThingAction
+import anystream.presentation.settings.things.ThingKind
+import anystream.presentation.settings.things.ThingsModel
+import anystream.presentation.settings.things.ThingsPresenter
+import anystream.presentation.settings.things.ThingsProps
+import anystream.screens.settings.overview.BackLink
+import anystream.screens.settings.overview.OverviewPages
+import anystream.screens.statistics.StatisticsPage
+import anystream.util.browserZoneId
+import app.softwork.routingcompose.Router
 import kotlinx.browser.document
-import org.jetbrains.compose.web.attributes.InputType
-import org.jetbrains.compose.web.attributes.placeholder
+import kotlinx.browser.window
 import org.jetbrains.compose.web.dom.Div
-import org.jetbrains.compose.web.dom.Input
-import org.jetbrains.compose.web.dom.Li
-import org.jetbrains.compose.web.dom.Nav
-import org.jetbrains.compose.web.dom.P
-import org.jetbrains.compose.web.dom.Span
-import org.jetbrains.compose.web.dom.Text
-import org.jetbrains.compose.web.dom.Ul
 
-private const val FIRST_SECTION = "account"
+private const val STATISTICS_PAGE = "statistics"
+private const val FIRST_PAGE = "account"
 
-/** Addresses from before the sections were arranged by who they are for. */
-private val MOVED_SECTIONS = mapOf(
-    "advanced" to "/settings/maintenance",
-    "prepared" to "/settings/conversion",
-)
+/** Only those who may see them get them from the server, so these are told apart from pages that don't exist. */
+private val SERVER_PAGES = ThingKind.entries.map { it.page }.toSet() - setOf("account", "profiles") +
+    setOf(OVERVIEW_PAGE, STATISTICS_PAGE, "metadata", "transcoding", "network")
 
-/** Pages without an entry of their own, and the section that leads to them. */
-private val PARENT_SECTIONS = mapOf(
-    "dashboard" to "server",
-    "import" to "integrations",
-    "system" to "maintenance",
-)
-
-/** All sections. Only small windows show them without a section next to it. */
+/** The page of the settings at the present address. The list of all pages is next to it, or a page of its own in narrow windows. */
 @Composable
-fun SettingsOverview() {
-    SettingsPage(activeKey = FIRST_SECTION, isOverview = true) { AccountSection() }
-}
-
-@Composable
-fun RouteBuilder.SettingsScreen(section: String) {
-    val movedTo = MOVED_SECTIONS[section]
-    if (movedTo != null) {
-        noMatch { redirect(movedTo) }
-        return
-    }
-    val client = LocalAnyStreamClient.current
-    val permissions by remember { client.user.permissions }.collectAsState(client.user.userPermissions())
-    val entryKey = PARENT_SECTIONS[section] ?: section
-    val entry = SETTINGS_GROUPS.firstNotNullOfOrNull { group -> group.sections.find { it.key == entryKey } }
-    SettingsPage(activeKey = entryKey, isOverview = false) {
-        when {
-            entry == null -> {
-                EmptyState("bi-gear", "Page not found", "Choose another page from the settings.")
-            }
-
-            !entry.isVisibleTo(permissions.orEmpty()) -> {
-                EmptyState("bi-lock", "You can't change these settings", "Ask a server administrator for permission.")
-            }
-
-            else -> {
-                SettingsContent(section)
-            }
+fun SettingsScreen(things: Map<ThingKind, ThingsPresenter>) {
+    val model = LocalSettings.current ?: return
+    val path by Router.current.getPath("/")
+    val isNarrow = LocalMobileNavigation.current?.mobile == true
+    val parts = pathParts(path).drop(1)
+    val pageId = parts.firstOrNull()
+    // What was loaded of each kind is there at once when its page is opened again.
+    val lastLoaded = remember { mutableMapOf<ThingKind, LastLoaded>() }
+    when {
+        pageId != null -> SettingsFrame(path, isWide = pageId == OVERVIEW_PAGE) {
+            // The pages below others have a way back of their own.
+            if (isNarrow && (parts.size == 1 || openThing(path) != null)) BackLink(SETTINGS_ADDRESS, "Settings")
+            key(pageId) { OpenPage(model, pageId, path, things) { kind -> lastLoaded.getOrPut(kind) { LastLoaded() } } }
         }
+
+        isNarrow -> SettingsMenu(model, activePage = null, onLeave = {})
+
+        else -> OpenLastPage(model)
     }
 }
 
 @Composable
-private fun RouteBuilder.SettingsContent(section: String) {
-    when (section) {
-        "account" -> {
-            AccountSection()
-        }
-
-        "profiles" -> {
-            ProfilesSection()
-        }
-
-        "home" -> {
-            HomeScreenSection()
-        }
-
-        "playback" -> {
-            PlaybackSection()
-        }
-
-        "subtitles" -> {
-            SubtitlesSection()
-        }
-
-        "history" -> {
-            route("stats") { PersonalStatsSection() }
-            noMatch { HistorySection() }
-        }
-
-        "server", "dashboard" -> {
-            route("playing") {
-                string { id -> PlayingDetails(PlaybackSessionId(id)) }
-                noMatch { redirect("/settings/server") }
-            }
-            noMatch { DashboardSection() }
-        }
-
-        "activity" -> {
-            ActivitySection()
-        }
-
-        "library" -> {
-            ActivityRoutes()
-        }
-
-        "users" -> {
-            LocalAnyStreamClient.current.user
-                .authedUser()
-                ?.let { UserManagerScreen(it.id) }
-        }
-
-        "statistics" -> {
-            PlaybackStatisticsSection()
-        }
-
-        "downloads" -> {
-            DownloadsSection()
-        }
-
-        "conversion" -> {
-            route("hardware") { HardwareSection() }
-            noMatch { ConversionSection() }
-        }
-
-        "network" -> {
-            NetworkSection()
-        }
-
-        "integrations" -> {
-            IntegrationsSection()
-        }
-
-        "import" -> {
-            ImportSection()
-        }
-
-        "maintenance" -> {
-            MaintenanceSection()
-        }
-
-        "system" -> {
-            AllServerSettingsSection()
-        }
-    }
-}
-
-@Composable
-private fun SettingsPage(
-    activeKey: String,
-    isOverview: Boolean,
+private fun SettingsFrame(
+    path: String,
+    isWide: Boolean,
     content: @Composable () -> Unit,
 ) {
-    val client = LocalAnyStreamClient.current
-    val permissions by remember { client.user.permissions }.collectAsState(client.user.userPermissions())
-    LaunchedEffect(activeKey, isOverview) { document.querySelector(".as-settings-page")?.scrollTop = 0.0 }
-    Div({
-        classes("as-settings-page")
-        if (isOverview) classes("is-overview")
-    }) {
-        PageHeader("Settings")
-        CardLink("/settings", { classes("as-settings-back") }) {
-            BiIcon("bi-chevron-left")
-            Text("Settings")
-        }
-        Div({ classes("as-settings-layout") }) {
-            SettingsNav(activeKey, permissions.orEmpty())
-            Div({ classes("as-settings-content") }) { content() }
+    val page = pageKey(path)
+    LaunchedEffect(page) { document.querySelector(".as-settings-page")?.scrollTop = 0.0 }
+    Div({ classes("as-settings-page") }) {
+        Div({ classes("as-settings-body") }) {
+            Div({
+                classes("as-settings-content")
+                if (isWide) classes("is-wide")
+            }) { content() }
         }
     }
 }
 
+/** Wide windows always show a page next to the list. */
 @Composable
-private fun SettingsNav(
-    activeKey: String,
-    permissions: Set<Permission>,
-) {
-    var query by remember { mutableStateOf("") }
-    val search = query.trim()
-    val groups = SETTINGS_GROUPS.map { group ->
-        group.label to group.sections.filter {
-            it.isVisibleTo(permissions) && (it.label.contains(search, ignoreCase = true) || it.matchingTopics(search).isNotEmpty())
-        }
-    }
-    Nav({
-        classes("as-settings-nav")
-        attr("aria-label", "Settings")
-    }) {
-        Input(InputType.Search) {
-            classes("form-control", "as-settings-search")
-            attr("aria-label", "Search settings")
-            placeholder("Search settings")
-            value(query)
-            onInput { query = it.value }
-        }
-        groups.forEach { (label, sections) ->
-            if (sections.isEmpty()) return@forEach
-            Div({
-                classes("as-settings-nav-title")
-                attr("aria-hidden", "true")
-            }) { Text(label) }
-            Ul({
-                classes("list-unstyled")
-                attr("aria-label", label)
-            }) {
-                sections.forEach { section ->
-                    Li {
-                        SettingsNavLink(
-                            section = section,
-                            isActive = section.key == activeKey,
-                            found = if (search.isEmpty()) emptyList() else section.matchingTopics(search),
-                        )
-                    }
-                }
+private fun OpenLastPage(model: SettingsModel) {
+    val router = Router.current
+    val page = LastPlace.page
+    val isKnown = model.findPage(page) != null
+    LaunchedEffect(isKnown, model.isLoadingPages) {
+        when {
+            isKnown -> {
+                router.navigateTo(settingsAddress(page), replace = true)
+            }
+
+            !model.isLoadingPages -> {
+                LastPlace.forgetPage()
+                router.navigateTo(settingsAddress(FIRST_PAGE), replace = true)
             }
         }
-        // Always there, as screen readers only announce changes of its text.
-        P({
-            classes("as-setting-hint")
-            attr("role", "status")
-        }) { if (groups.all { it.second.isEmpty() }) Text("Nothing found") }
     }
 }
 
 @Composable
-private fun SettingsNavLink(
-    section: SettingsSectionDef,
-    isActive: Boolean,
-    found: List<String>,
+private fun OpenPage(
+    model: SettingsModel,
+    id: String,
+    path: String,
+    things: Map<ThingKind, ThingsPresenter>,
+    lastLoadedOf: (ThingKind) -> LastLoaded,
 ) {
-    CardLink(section.url, {
-        classes("as-settings-nav-item")
-        if (isActive) {
-            classes("active")
-            attr("aria-current", "page")
+    val router = Router.current
+    val page = model.findPage(id)
+    var wasThere by remember { mutableStateOf(false) }
+    LaunchedEffect(page != null) {
+        if (page != null) {
+            wasThere = true
+            LastPlace.page = id
+        } else if (wasThere) {
+            // The user may not see it any more.
+            LastPlace.forgetPage()
+            router.navigateTo(SETTINGS_ADDRESS, replace = true)
         }
-    }) {
-        BiIcon(section.icon)
-        Div({ classes("as-settings-nav-label") }) {
-            Text(section.label)
-            if (found.isNotEmpty()) Span({ classes("as-setting-hint") }) { Text(found.joinToString()) }
-        }
-        BiIcon("bi-chevron-right", listOf("as-settings-nav-chevron"))
     }
+    val parts = pathParts(path).drop(2)
+    val opened = openThing(path)
+    when {
+        page == null -> MissingPage(model, id)
+        id == OVERVIEW_PAGE -> OverviewPages(parts)
+        parts.isNotEmpty() && opened == null -> PageMissing()
+        id == STATISTICS_PAGE -> StatisticsPage(isServer = true)
+        else -> DescribedPage(model, page, opened, things, lastLoadedOf)
+    }
+}
+
+@Composable
+private fun MissingPage(
+    model: SettingsModel,
+    id: String,
+) {
+    val problem = model.problem
+    when {
+        model.isLoadingPages -> Div({
+            attr("role", "status")
+            attr("aria-label", "Loading")
+        }) { TextSkeleton(lines = 6) }
+
+        id !in SERVER_PAGES -> PageMissing()
+
+        problem != null -> ErrorBar(problem, model.onRetry)
+
+        else -> PageRefused()
+    }
+}
+
+@Composable
+internal fun PageMissing() {
+    EmptyState("bi-gear", "Page not found", "Choose another page from the settings.")
+}
+
+@Composable
+internal fun PageRefused() {
+    EmptyState("bi-lock", "You can't change these settings", "Ask a server administrator for permission.")
+}
+
+/** For those who write something with a key. */
+private val apiDescription = ThingAction("api-description", "API description", icon = "file-earmark-text", help = "OpenAPI, as JSON") {
+    window.open("/api/openapi.json", "_blank", "noopener")
+}
+
+/** A page of settings, with the [opened] thing of one of its lists. */
+@Composable
+private fun DescribedPage(
+    model: SettingsModel,
+    page: SettingPageModel,
+    opened: Pair<ThingKind, String>?,
+    things: Map<ThingKind, ThingsPresenter>,
+    lastLoadedOf: (ThingKind) -> LastLoaded,
+) {
+    val router = Router.current
+    val changes = LocalUnsavedChanges.current
+    val address = settingsAddress(page.id)
+    val kinds = (page.groups + page.advanced).mapNotNull { group ->
+        (group.content as? SettingGroupContent.Screen)?.let { ThingKind.ofScreen(it.name) }
+    }
+
+    fun close() {
+        // It was saved or deleted, or the user has decided about it.
+        changes.release()
+        router.navigateTo(address, replace = true)
+    }
+    val lists = mutableMapOf<ThingKind, ThingsModel>()
+    kinds.forEach { kind ->
+        val presenter = things[kind] ?: return@forEach
+        key(kind) {
+            lists[kind] = presenter.model(
+                ThingsProps(
+                    isOneForm = true,
+                    openId = opened?.takeIf { it.first == kind }?.second,
+                    onOpen = { id -> router.navigateTo(thingAddress(kind, id)) },
+                    onClose = ::close,
+                    lastLoaded = lastLoadedOf(kind),
+                    timeZone = remember { browserZoneId() },
+                ),
+            )
+        }
+    }
+    val place = SettingsPlace.current
+    SettingsPageView(
+        page = page,
+        model = model,
+        place = place.id,
+        placeCount = place.count,
+        above = { group -> if (group.id == SUBTITLE_STYLE) CurrentSubtitleStyle() },
+    ) { name ->
+        val kind = ThingKind.ofScreen(name)
+        if (kind == null) {
+            SettingsSlot(name, model.serverVersion)
+        } else {
+            lists[kind]?.let { list ->
+                val backupActions = if (kind == ThingKind.BACKUP) rememberBackupDownload() else null
+                ThingList(
+                    model = if (kind == ThingKind.API_KEY) list.copy(actions = list.actions + apiDescription) else list,
+                    onOpen = { id -> router.navigateTo(thingAddress(kind, id)) },
+                    moreActions = { backupActions?.invoke(it).orEmpty() },
+                )
+            }
+        }
+    }
+    lists.forEach { (kind, list) ->
+        key(kind) {
+            val hasChanges = list.open?.form?.hasChanges == true || list.steps?.isUnsaved == true
+            HoldUnsavedChanges(hasChanges, thingAddress(kind, opened?.second.orEmpty()), onDiscard = {})
+            ThingDialog(list, onClose = ::close)
+        }
+    }
+    val form = model.form
+    HoldUnsavedChanges(form?.hasChanges == true, address, onDiscard = { form?.onDismiss?.invoke() })
 }

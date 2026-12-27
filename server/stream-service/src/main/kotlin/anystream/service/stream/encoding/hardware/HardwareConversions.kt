@@ -142,6 +142,20 @@ class HardwareConversions(
             }
         }
 
+    /** False when the configuration of the server turns it off, whatever the settings say. */
+    val isAllowed: Boolean get() = detector.isHardwareEnabled
+
+    /** The names of the devices that work by their id. Null while the server doesn't know them yet. */
+    val workingDevices: Map<String, String>?
+        get() = if (!detector.hasDetected) {
+            null
+        } else {
+            detector.detectedDevices.filter { it.isWorking }.associate {
+                it.device.id to
+                    it.device.name
+            }
+        }
+
     /**
      * Choose how [job] is converted.
      *

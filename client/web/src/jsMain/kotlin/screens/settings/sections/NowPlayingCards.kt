@@ -30,7 +30,7 @@ import anystream.components.CardLink
 import anystream.components.ErrorBar
 import anystream.components.activity.BiIcon
 import anystream.components.activity.CardGroup
-import anystream.models.PlaybackSessionId
+import anystream.presentation.server.PlayingModel
 import anystream.presentation.server.PlayingSession
 import anystream.presentation.server.PlayingText
 import anystream.presentation.server.methodLine
@@ -43,6 +43,7 @@ import anystream.presentation.server.rememberPosition
 import anystream.presentation.server.spokenText
 import anystream.presentation.server.stateLabel
 import anystream.presentation.server.toCards
+import anystream.screens.settings.playingAddress
 import org.jetbrains.compose.web.attributes.ButtonType
 import org.jetbrains.compose.web.attributes.type
 import org.jetbrains.compose.web.css.percent
@@ -58,12 +59,9 @@ import kotlin.time.Duration
 
 private const val SHOWN_CARDS = 6
 
-internal fun playingUrl(id: PlaybackSessionId): String = "/settings/dashboard/playing/${id.value}"
-
 /** What everyone plays right now, for administrators. */
 @Composable
-internal fun NowPlaying() {
-    val model = nowPlaying(LocalAnyStreamClient.current)
+internal fun NowPlaying(model: PlayingModel = nowPlaying(LocalAnyStreamClient.current)) {
     val sessions = model.sessions
     CardGroup(PlayingText.TITLE, sessions?.let(::playingSummary)) {
         when {
@@ -105,7 +103,7 @@ private fun PlayingCards(sessions: List<PlayingSession>) {
 @Composable
 private fun PlayingCard(session: PlayingSession) {
     val position = rememberPosition(session)
-    CardLink(playingUrl(session.id), {
+    CardLink(playingAddress(session.id.value), {
         classes("as-playing-card")
         attr("aria-label", session.spokenText(position))
     }) {

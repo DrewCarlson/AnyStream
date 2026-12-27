@@ -98,7 +98,12 @@ class HealthCheck(
     @Serializable(HealthStatusSerializer::class)
     val status: HealthStatus?,
     val message: String,
-)
+) {
+    companion object {
+        /** The name of the check for settings that wait for a restart. */
+        const val RESTART = "Restart"
+    }
+}
 
 @Poko
 @Serializable

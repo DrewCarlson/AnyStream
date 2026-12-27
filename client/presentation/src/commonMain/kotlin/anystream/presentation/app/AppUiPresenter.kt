@@ -25,10 +25,9 @@ import anystream.models.LibraryId
 import anystream.models.LibraryQuery
 import anystream.models.MediaKind
 import anystream.models.MetadataId
+import anystream.models.Permission
 import anystream.models.TagId
 import anystream.models.UserId
-import anystream.presentation.account.AccountScreenPresenter
-import anystream.presentation.account.AccountScreenProps
 import anystream.presentation.audiobook.AudiobookGroupKey
 import anystream.presentation.audiobook.AudiobookLibraryScreenPresenter
 import anystream.presentation.audiobook.AudiobookLibraryScreenProps
@@ -58,8 +57,10 @@ import anystream.presentation.collection.CollectionsScreenProps
 import anystream.presentation.core.LastLoaded
 import anystream.presentation.core.Presenter
 import anystream.presentation.core.ScreenModel
-import anystream.presentation.downloads.DownloadsScreenPresenter
-import anystream.presentation.downloads.DownloadsScreenProps
+import anystream.presentation.downloads.SavedScreenPresenter
+import anystream.presentation.downloads.SavedScreenProps
+import anystream.presentation.downloads.ServerDownloadsPresenter
+import anystream.presentation.downloads.ServerDownloadsProps
 import anystream.presentation.history.HistoryScreenPresenter
 import anystream.presentation.history.HistoryScreenProps
 import anystream.presentation.home.HomeScreenPresenter
@@ -102,30 +103,32 @@ import anystream.presentation.podcast.PodcastsScreenPresenter
 import anystream.presentation.podcast.PodcastsScreenProps
 import anystream.presentation.problem.ProblemReportsScreenPresenter
 import anystream.presentation.problem.ProblemReportsScreenProps
-import anystream.presentation.profile.ProfileScreenPresenter
-import anystream.presentation.profile.ProfileScreenProps
 import anystream.presentation.profile.ProfilesScreenPresenter
 import anystream.presentation.profile.ProfilesScreenProps
 import anystream.presentation.search.SearchScreenPresenter
 import anystream.presentation.search.SearchScreenProps
 import anystream.presentation.search.SearchSession
+import anystream.presentation.server.OverviewPagePresenter
+import anystream.presentation.server.OverviewPageProps
+import anystream.presentation.server.OverviewPresenter
+import anystream.presentation.server.OverviewProps
 import anystream.presentation.server.PlayingDetailsPresenter
 import anystream.presentation.server.PlayingDetailsProps
-import anystream.presentation.server.ServerScreenPresenter
-import anystream.presentation.server.ServerScreenProps
-import anystream.presentation.settings.HomeSettingsScreenPresenter
-import anystream.presentation.settings.HomeSettingsScreenProps
-import anystream.presentation.settings.PlaybackSettingsScreenPresenter
-import anystream.presentation.settings.PlaybackSettingsScreenProps
-import anystream.presentation.settings.SubtitleSettingsScreenModel
+import anystream.presentation.settings.AllSettingsPresenter
+import anystream.presentation.settings.AllSettingsProps
+import anystream.presentation.settings.things.NEW_THING
+import anystream.presentation.settings.things.ThingKind
+import anystream.presentation.settings.things.ThingsPresenter
+import anystream.presentation.settings.things.ThingsProps
 import anystream.presentation.statistics.StatsPresenter
 import anystream.presentation.statistics.StatsProps
 import anystream.presentation.welcome.WelcomeScreenPresenter
 import anystream.presentation.welcome.WelcomeScreenProps
 import anystream.routing.CommonRouter
 import anystream.routing.DeepLinks
+import anystream.routing.OverviewPage
+import anystream.routing.PlaceRequest
 import anystream.routing.Routes
-import anystream.routing.ServerPage
 import anystream.routing.toServerAddress
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
@@ -148,6 +151,22 @@ private const val MAX_KEPT_PAGES = 10
 private fun LastLoaded.genreSession(genre: TagId): LibrarySession =
     librarySession ?: LibrarySession(LibraryQuery(genre = genre)).also { librarySession = it }
 
+/** A new one each time, as every request is only shown once. */
+private fun remoteLimit() = Routes.SettingsPage("network", PlaceRequest("streaming.remote_max_mbps"))
+
+/** Beside their list the settings always have a page. */
+private fun OpenScreens.stackBesideList(): List<Routes> =
+    if (tab != Routes.Settings || settingsPages == null) stack else settingsPages.orEmpty().ifEmpty { listOf(lastSettingsPage) }
+
+/** The page that the list marks for this route, which can be below it. */
+private fun Routes.settingsPage(screens: OpenScreens): String =
+    Routes
+        .settingsPath(this)
+        ?.filterIsInstance<Routes.SettingsPage>()
+        ?.firstOrNull()
+        ?.page
+        ?: screens.lastSettingsPage.page
+
 /** Everything of the user that stays while other screens are open. */
 private class Sessions(
     client: AnyStreamClient,
@@ -161,15 +180,29 @@ private class Sessions(
     val books = BookLibrarySessions(client.librarySelections, userId)
 }
 
+/** Tells each [PlaceRequest] once. They are all equal, so only the object counts. */
+@Stable
+private class SettingsPlaces {
+    private var request: PlaceRequest? = null
+    private var place: SettingsPlace? = null
+    private var shown by mutableStateOf<PlaceRequest?>(null, referentialEqualityPolicy())
+
+    fun find(latest: PlaceRequest?): SettingsPlace? {
+        if (latest !== request) {
+            request = latest
+            place = latest?.id?.let { id -> SettingsPlace(id) { shown = latest } }
+        }
+        return place.takeUnless { shown === latest }
+    }
+}
+
 @SingleIn(AppScope::class)
 @Inject
 class AppUiPresenter(
     private val client: AnyStreamClient,
     private val deepLinks: DeepLinks,
-    private val accountScreenPresenter: AccountScreenPresenter,
     private val collectionScreenPresenter: CollectionScreenPresenter,
     private val collectionsScreenPresenter: CollectionsScreenPresenter,
-    private val downloadsScreenPresenter: DownloadsScreenPresenter,
     private val albumScreenPresenter: AlbumScreenPresenter,
     private val artistScreenPresenter: ArtistScreenPresenter,
     private val audiobookScreenPresenter: AudiobookScreenPresenter,
@@ -181,7 +214,6 @@ class AppUiPresenter(
     private val bookSeriesScreenPresenter: BookSeriesScreenPresenter,
     private val historyScreenPresenter: HistoryScreenPresenter,
     private val homeScreenPresenter: HomeScreenPresenter,
-    private val homeSettingsScreenPresenter: HomeSettingsScreenPresenter,
     private val librariesScreenPresenter: LibrariesScreenPresenter,
     private val libraryScreenPresenter: LibraryScreenPresenter,
     private val authScreenPresenter: AuthScreenPresenter,
@@ -192,21 +224,24 @@ class AppUiPresenter(
     private val newEpisodesScreenPresenter: NewEpisodesScreenPresenter,
     private val pairingScannerScreenPresenter: PairingScannerScreenPresenter,
     private val personScreenPresenter: PersonScreenPresenter,
-    private val playbackSettingsScreenPresenter: PlaybackSettingsScreenPresenter,
     private val playingDetailsPresenter: PlayingDetailsPresenter,
     private val playlistScreenPresenter: PlaylistScreenPresenter,
     private val playlistsScreenPresenter: PlaylistsScreenPresenter,
     private val problemReportsScreenPresenter: ProblemReportsScreenPresenter,
     private val podcastScreenPresenter: PodcastScreenPresenter,
     private val podcastsScreenPresenter: PodcastsScreenPresenter,
-    private val profileScreenPresenter: ProfileScreenPresenter,
     private val profilesScreenPresenter: ProfilesScreenPresenter,
     private val searchScreenPresenter: SearchScreenPresenter,
-    private val serverScreenPresenter: ServerScreenPresenter,
     private val statsPresenter: StatsPresenter,
     private val watchlistScreenPresenter: WatchlistScreenPresenter,
     private val welcomeScreenPresenter: WelcomeScreenPresenter,
     private val signOut: SignOut,
+    private val allSettingsPresenter: AllSettingsPresenter,
+    private val savedScreenPresenter: SavedScreenPresenter,
+    private val serverDownloadsPresenter: ServerDownloadsPresenter,
+    private val overviewPresenter: OverviewPresenter,
+    private val overviewPagePresenter: OverviewPagePresenter,
+    private val things: Map<ThingKind, ThingsPresenter>,
     private val downloads: Downloads? = null,
 ) : Presenter<AppUiProps, AppUiModel> {
     @Composable
@@ -223,9 +258,13 @@ class AppUiPresenter(
 
         val router = props.externalRouter ?: internalRouter
         val screens = props.externalRoute?.let { OpenScreens.of(listOf(it)) } ?: internalRouter.screens
-        val currentRoute = screens.stack.last()
-        val screenKeys = remember(screens) { screens.stack.map { OpenScreens.keyOf(screens.tab, it) } }
-        val openScreenKeys = remember(screens) { screens.keys() }
+        // Only the apps know it, after they have measured the window.
+        var isListBeside by remember { mutableStateOf(false) }
+        // Not remembered, as the same page with another place is equal.
+        val shownStack = if (isListBeside) screens.stackBesideList() else screens.stack
+        val currentRoute = shownStack.last()
+        val screenKeys = remember(screens.tab, shownStack) { shownStack.map { OpenScreens.keyOf(screens.tab, it) } }
+        val openScreenKeys = remember(screens, screenKeys) { screens.keys() + screenKeys }
         val screenKey = screenKeys.last()
 
         // Track authentication state — redirect to Login if session lost
@@ -278,6 +317,32 @@ class AppUiPresenter(
                 router = router,
                 sessions = sessions,
                 lastLoaded = lastLoaded.getOrPut(screenKey, ::LastLoaded),
+                onKeepPage = { internalRouter.keepShownPage(isListBeside) },
+            )
+        }
+
+        // Its search and what is typed stay while the pages of it change.
+        val hasSettings = userId != null && screens.stack.any { Routes.settingsPath(it) != null }
+        val settings = if (hasSettings) allSettingsPresenter.model(AllSettingsProps()) else null
+        val settingsPlaces = remember { SettingsPlaces() }
+        // What is typed on the page that nobody has opened must still be there when the window gets narrow.
+        val hasForm = settings?.form != null
+        LaunchedEffect(hasForm) { if (hasForm) internalRouter.keepShownPage(isListBeside) }
+
+        val libraries by client.library.libraries.collectAsState()
+        val settingsPages = screens.settingsPages
+        val isBelowPage = isListBeside && settingsPages != null && settingsPages.size > 1
+        val leavesSettings = isListBeside && settingsPages != null && !isBelowPage
+        val menu = if (userId == null || props.externalRoute != null) {
+            MainMenuModel(onListBeside = { isListBeside = it })
+        } else {
+            key(userId) { mainMenu(client, signOut, downloads, router::pushRoute, internalRouter::openSettings) }.copy(
+                selected = MenuEntry.DOWNLOADS.takeIf { currentRoute == Routes.Downloads },
+                settingsPage = if (settingsPages == null) null else currentRoute.settingsPage(screens),
+                leaveTitle = screens.leaveTitle { tab -> libraries.find { it.id == tab.libraryId }?.name },
+                onLeaveSettings = internalRouter::leaveSettings,
+                isBelowPage = isBelowPage,
+                onListBeside = { isListBeside = it },
             )
         }
 
@@ -344,10 +409,13 @@ class AppUiPresenter(
             onSelectTab = internalRouter::selectTab,
             navigate = router::pushRoute,
             replace = router::replaceTop,
-            goBack = router::popCurrentRoute,
-            canGoBack = screens.canGoBack,
+            goBack = { if (leavesSettings) internalRouter.leaveSettings() else router.popCurrentRoute() },
+            canGoBack = leavesSettings || screens.canGoBack,
             linkPrompt = linkPrompt,
             newEpisodesCount = newEpisodesCount,
+            settings = settings,
+            menu = menu,
+            settingsPlace = settingsPlaces.find((currentRoute as? Routes.SettingsPage)?.place),
             saveScreens = { SavedScreens.of(userId, screens)?.encode() },
         )
     }
@@ -413,6 +481,7 @@ class AppUiPresenter(
         router: CommonRouter,
         sessions: Sessions,
         lastLoaded: LastLoaded,
+        onKeepPage: () -> Unit,
     ): ScreenModel {
         val changes = sessions.changes
         return when (route) {
@@ -421,7 +490,7 @@ class AppUiPresenter(
                     HomeScreenProps(
                         changes = changes,
                         lastLoaded = lastLoaded,
-                        onDownloadsClicked = { router.pushRoute(Routes.Downloads) },
+                        onDownloadsClicked = { router.pushRoute(Routes.Saved) },
                     ),
                 )
             }
@@ -451,14 +520,14 @@ class AppUiPresenter(
                         lastLoaded = lastLoaded,
                         onPlay = { router.pushRoute(Routes.Player(it)) },
                         onPlayFrom = { file, listId -> router.pushRoute(Routes.Player(file, listId)) },
-                        onDownloadsClicked = { router.pushRoute(Routes.Downloads) },
+                        onDownloadsClicked = { router.pushRoute(Routes.Saved) },
                     ),
                 )
             }
 
             is Routes.Album -> {
                 albumScreenPresenter.model(
-                    MusicDetailsProps(route.albumId, lastLoaded, onDownloadsClicked = { router.pushRoute(Routes.Downloads) }),
+                    MusicDetailsProps(route.albumId, lastLoaded, onDownloadsClicked = { router.pushRoute(Routes.Saved) }),
                 )
             }
 
@@ -468,7 +537,7 @@ class AppUiPresenter(
 
             is Routes.Audiobook -> {
                 audiobookScreenPresenter.model(
-                    AudiobookScreenProps(route.bookId, lastLoaded, onDownloadsClicked = { router.pushRoute(Routes.Downloads) }),
+                    AudiobookScreenProps(route.bookId, lastLoaded, onDownloadsClicked = { router.pushRoute(Routes.Saved) }),
                 )
             }
 
@@ -562,7 +631,7 @@ class AppUiPresenter(
                         playlistId = route.playlistId,
                         lastLoaded = lastLoaded,
                         onDeleted = { router.closeDeleted(route, list = Routes.MusicPlaylists) },
-                        onDownloadsClicked = { router.pushRoute(Routes.Downloads) },
+                        onDownloadsClicked = { router.pushRoute(Routes.Saved) },
                     ),
                 )
             }
@@ -599,14 +668,6 @@ class AppUiPresenter(
                 )
             }
 
-            Routes.Account -> {
-                accountScreenPresenter.model(AccountScreenProps)
-            }
-
-            Routes.Downloads -> {
-                downloadsScreenPresenter.model(DownloadsScreenProps(onPlay = { router.pushRoute(Routes.Player(it)) }))
-            }
-
             Routes.History -> {
                 historyScreenPresenter.model(HistoryScreenProps(lastLoaded, onStatsClicked = { router.pushRoute(Routes.Stats) }))
             }
@@ -623,36 +684,6 @@ class AppUiPresenter(
                 problemReportsScreenPresenter.model(ProblemReportsScreenProps(lastLoaded))
             }
 
-            Routes.HomeSettings -> {
-                homeSettingsScreenPresenter.model(HomeSettingsScreenProps)
-            }
-
-            Routes.PlaybackSettings -> {
-                playbackSettingsScreenPresenter.model(PlaybackSettingsScreenProps)
-            }
-
-            Routes.SubtitleSettings -> {
-                SubtitleSettingsScreenModel(playbackSettingsScreenPresenter.model(PlaybackSettingsScreenProps))
-            }
-
-            Routes.Profile -> {
-                val permissions by remember { client.user.permissions }.collectAsState(client.user.userPermissions())
-                val hasServer = ServerPage.allowed(permissions.orEmpty()).isNotEmpty()
-                profileScreenPresenter.model(
-                    ProfileScreenProps(
-                        onSwitchProfileClicked = { router.pushRoute(Routes.Profiles) },
-                        onAccountClicked = { router.pushRoute(Routes.Account) },
-                        onNewEpisodesClicked = { router.pushRoute(Routes.NewEpisodes) },
-                        onProblemReportsClicked = { router.pushRoute(Routes.ProblemReports) },
-                        onHomeSettingsClicked = { router.pushRoute(Routes.HomeSettings) },
-                        onPlaybackSettingsClicked = { router.pushRoute(Routes.PlaybackSettings) },
-                        onSubtitleSettingsClicked = { router.pushRoute(Routes.SubtitleSettings) },
-                        onPairDeviceClicked = { router.pushRoute(Routes.PairingScanner) },
-                        onServerClicked = if (hasServer) ({ router.pushRoute(Routes.Server()) }) else null,
-                    ),
-                )
-            }
-
             Routes.Profiles -> {
                 profilesScreenPresenter.model(
                     ProfilesScreenProps(
@@ -660,6 +691,7 @@ class AppUiPresenter(
                             deepLinks.clear()
                             router.replaceStack(listOf(Routes.Home))
                         },
+                        onManageClicked = { router.pushRoute(Routes.SettingsPage("profiles")) },
                     ),
                 )
             }
@@ -681,24 +713,58 @@ class AppUiPresenter(
                         lastLoaded = lastLoaded,
                         onBack = { router.popCurrentRoute() },
                         onPlayingClicked = { router.pushRoute(Routes.PlayingDetails(it)) },
-                        onRemoteLimitClicked = { router.pushRoute(Routes.Server(ServerPage.SETTINGS)) },
+                        onRemoteLimitClicked = { router.pushRoute(remoteLimit()) },
                     ),
                 )
             }
 
-            is Routes.Server -> {
-                if (route.page == ServerPage.STATISTICS) {
-                    statsModel(isServer = true, router, lastLoaded)
-                } else {
-                    serverScreenPresenter.model(
-                        ServerScreenProps(
-                            page = route.page,
+            Routes.Settings -> {
+                settingsList(client, lastLoaded)
+            }
+
+            is Routes.SettingsPage -> {
+                settingsPageModel(route, router, lastLoaded, onKeepPage)
+            }
+
+            is Routes.SettingsThing -> {
+                things[route.kind]?.let { presenter ->
+                    val model = presenter.model(
+                        ThingsProps(
+                            isOneForm = false,
+                            openId = route.id,
+                            onOpen = { router.pushRoute(route.copy(id = it)) },
+                            onClose = { router.closeDeleted(route, list = Routes.SettingsPage(route.page)) },
                             lastLoaded = lastLoaded,
-                            onPageClicked = { router.pushRoute(Routes.Server(it)) },
-                            onPlayingClicked = { router.pushRoute(Routes.PlayingDetails(it)) },
                         ),
                     )
-                }
+                    SettingsThingScreenModel(route.page, route.kind, route.id, model)
+                } ?: SettingsPageScreenModel(route.page)
+            }
+
+            Routes.Saved -> {
+                savedScreenPresenter.model(
+                    SavedScreenProps(
+                        onPlay = { router.pushRoute(Routes.Player(it)) },
+                        onSettingsClicked = { router.pushRoute(Routes.SettingsPage("device-downloads")) },
+                    ),
+                )
+            }
+
+            is Routes.Overview -> {
+                overviewPagePresenter.model(
+                    OverviewPageProps(
+                        page = route.page,
+                        lastLoaded = lastLoaded,
+                        onSettingClicked = { router.pushRoute(Routes.SettingsPage(it.page, PlaceRequest(it.id))) },
+                        onForbidden = { router.closeDeleted(route, list = Routes.Settings) },
+                    ),
+                )
+            }
+
+            Routes.Downloads -> {
+                serverDownloadsPresenter.model(
+                    ServerDownloadsProps(lastLoaded, onSettingsClicked = { router.pushRoute(Routes.SettingsPage("downloads")) }),
+                )
             }
 
             Routes.Welcome -> {
@@ -709,6 +775,53 @@ class AppUiPresenter(
                 )
             }
         }
+    }
+
+    @Composable
+    private fun settingsPageModel(
+        route: Routes.SettingsPage,
+        router: CommonRouter,
+        lastLoaded: LastLoaded,
+        onKeepPage: () -> Unit,
+    ): ScreenModel {
+        val permissions by remember { client.user.permissions }.collectAsState(client.user.userPermissions())
+        val allowed = permissions.orEmpty()
+        // Without the permission the page says so, as every other one.
+        if (route.page == STATISTICS_PAGE && Permission.check(Permission.Global, allowed)) {
+            return statsModel(isServer = true, router, lastLoaded)
+        }
+        if (route.page == OVERVIEW_PAGE && OverviewPage.allowed(allowed).isNotEmpty()) {
+            return overviewPresenter.model(
+                OverviewProps(
+                    lastLoaded = lastLoaded,
+                    onPageClicked = { router.pushRoute(Routes.Overview(it)) },
+                    onPlayingClicked = { router.pushRoute(Routes.PlayingDetails(it)) },
+                ),
+            )
+        }
+        var added by remember { mutableStateOf<ThingKind?>(null) }
+        val models = things.filterKeys { it.page == route.page }.mapValues { (kind, presenter) ->
+            key(kind) {
+                presenter.model(
+                    ThingsProps(
+                        isOneForm = false,
+                        openId = NEW_THING.takeIf { added == kind },
+                        onOpen = { id ->
+                            if (id == NEW_THING) {
+                                onKeepPage()
+                                added = kind
+                            } else {
+                                added = null
+                                router.pushRoute(Routes.SettingsThing(route.page, kind, id))
+                            }
+                        },
+                        onClose = { added = null },
+                        lastLoaded = lastLoaded.at(kind.path),
+                    ),
+                )
+            }
+        }
+        return SettingsPageScreenModel(route.page, models)
     }
 
     @Composable

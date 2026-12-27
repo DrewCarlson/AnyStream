@@ -73,7 +73,7 @@ class ReturnAddressTest {
         WebRouter(FakeRouter("/playlists/list")).replaceStack(Routes.LOGIN_STACK)
         // After deleting a playlist.
         val router = FakeRouter("/playlists/other")
-        WebRouter(router).replaceStack(listOf(Routes.Home, Routes.Profile, Routes.Playlists))
+        WebRouter(router).replaceStack(listOf(Routes.Home, Routes.Settings, Routes.Playlists))
         assertEquals(listOf("/playlists"), router.opened)
         assertEquals("/playlists/list", addressAfterLogin())
     }

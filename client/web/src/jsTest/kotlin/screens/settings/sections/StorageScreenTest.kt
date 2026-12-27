@@ -146,7 +146,7 @@ class StorageScreenTest {
             assertContains(text(), "Can't read this disk")
             assertContains(text(), "7 MB · 2 files")
             val deletions = root.all("button").mapNotNull { it.getAttribute("aria-label") }.filter { it.startsWith("Delete all") }
-            assertEquals(listOf("Delete all: Downloads"), deletions)
+            assertEquals(listOf("Delete all: Transcoded files for devices"), deletions)
         }
 
     @Test

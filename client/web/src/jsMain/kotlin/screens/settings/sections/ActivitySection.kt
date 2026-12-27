@@ -41,7 +41,8 @@ import anystream.models.Permission
 import anystream.models.api.ActivityPauseRequest
 import anystream.models.api.ActivitySnapshot
 import anystream.models.api.ActivityState
-import anystream.screens.settings.SettingsSection
+import anystream.routing.OverviewPage
+import anystream.screens.settings.overview.OverviewPageFrame
 import io.ktor.client.call.NoTransformationFoundException
 import io.ktor.http.HttpStatusCode
 import kotlinx.coroutines.CancellationException
@@ -51,7 +52,7 @@ import org.jetbrains.compose.web.attributes.disabled
 import org.jetbrains.compose.web.attributes.type
 import org.jetbrains.compose.web.dom.Button
 import org.jetbrains.compose.web.dom.Div
-import org.jetbrains.compose.web.dom.H3
+import org.jetbrains.compose.web.dom.H2
 import org.jetbrains.compose.web.dom.P
 import org.jetbrains.compose.web.dom.Section
 import org.jetbrains.compose.web.dom.Text
@@ -65,9 +66,13 @@ import kotlin.time.Instant
 
 private const val MORNING = 8
 
-/** Everything the server does and did, and what somebody has to decide. */
+/**
+ * Everything the server does and did, and what somebody has to decide.
+ *
+ * @param end after all of it, also when it can't be loaded.
+ */
 @Composable
-fun ActivitySection() {
+fun ActivitySection(end: @Composable () -> Unit = {}) {
     val client = LocalAnyStreamClient.current
     val permissions by remember { client.user.permissions }.collectAsState(client.user.userPermissions())
     val canConfigure = Permission.check(Permission.ConfigureSystem, permissions.orEmpty())
@@ -75,12 +80,11 @@ fun ActivitySection() {
     val snapshot = rememberActivitySnapshot() ?: page.loaded
     LaunchedEffect(snapshot?.attentionAt) { snapshot?.let(SeenProblems::markSeen) }
 
-    val actions: (@Composable () -> Unit)? = if (snapshot != null && canConfigure) {
-        { PauseButton(snapshot.isPaused) }
-    } else {
-        null
-    }
-    SettingsSection("Activity", snapshot?.pauseText(), actions) {
+    OverviewPageFrame(
+        page = OverviewPage.ACTIVITY,
+        note = snapshot?.pauseText(),
+        actions = { if (snapshot != null && canConfigure) PauseButton(snapshot.isPaused) },
+    ) {
         when {
             snapshot != null -> {
                 ActivityOverview(snapshot, canConfigure)
@@ -98,6 +102,7 @@ fun ActivitySection() {
                 LoadingText()
             }
         }
+        end()
     }
 }
 
@@ -175,7 +180,7 @@ internal fun ActivityGroup(
         attr("aria-labelledby", titleId)
     }) {
         Div({ classes("as-activity-group-header") }) {
-            H3({ id(titleId) }) { Text(title) }
+            H2({ id(titleId) }) { Text(title) }
             trailing()
         }
         content()

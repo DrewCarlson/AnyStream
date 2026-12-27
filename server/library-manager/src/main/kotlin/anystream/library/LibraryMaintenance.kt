@@ -32,6 +32,7 @@ import anystream.models.RunCause
 import anystream.models.api.MissingFile
 import anystream.models.api.MissingFilesResponse
 import anystream.models.api.RemoveMissingFilesResponse
+import anystream.settings.ServerSettings
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.Dispatchers
@@ -40,10 +41,8 @@ import org.slf4j.LoggerFactory
 import java.nio.file.FileSystem
 import java.nio.file.Path
 import kotlin.time.Duration.Companion.days
-import kotlin.time.Duration.Companion.hours
 
 private const val MAX_LISTED_FILES = 200
-private const val DEFAULT_KEPT_DAYS = 30
 
 /** Scans the library folders regularly, and removes the entries of files that are missing for a long time. */
 @SingleIn(ServerScope::class)
@@ -69,7 +68,7 @@ class LibraryMaintenance(
     ) {
         mediaLinkDao.restoreReadyStates()
         val missing = mediaLinkDao.findMissing()
-        val keptDays = settings.getInt("libraries.trash_days", DEFAULT_KEPT_DAYS)
+        val keptDays = settings.get(ServerSettings.MissingFileDays)
         if (keptDays > 0) {
             // Without a time the file was never seen since disconnected disks are recognized.
             val expired = missing.filter { it.modifiedAt != null && it.missingSince!! <= now - keptDays.days.inWholeMilliseconds }
@@ -77,7 +76,7 @@ class LibraryMaintenance(
             if (removed > 0) logger.info("Removed {} files that were missing for {} days", removed, keptDays)
         }
 
-        val interval = settings.getDuration("libraries.scan_interval", 24.hours)
+        val interval = settings.get(ServerSettings.ScanInterval)
         for (root in libraryDao.fetchLibraryRootDirectories()) {
             // Renamed files are only recognized by a stored version, so don't wait for it after an update.
             val isVersionMissing = root.id !in scannedAt && mediaLinkDao.hasUnknownVersion(root.filePath)
@@ -108,7 +107,7 @@ class LibraryMaintenance(
                 MissingFile(link.id, link.filePath.orEmpty(), link.missingSince!!, titles[link.rootMetadataId ?: link.metadataId]?.title)
             },
             total = missing.size,
-            keptDays = settings.getInt("libraries.trash_days", DEFAULT_KEPT_DAYS),
+            keptDays = settings.get(ServerSettings.MissingFileDays),
         )
     }
 

@@ -18,22 +18,33 @@
 package anystream.ui.settings
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import anystream.ui.theme.Space
 import anystream.ui.util.scrollsWithKeys
 
-/** Something to read, with at most one [action]. */
+/** Between the text and the ring around it. */
+private val FOCUS_SPACE = 8.dp
+
+/**
+ * Something to read.
+ *
+ * @param share how much of something it is, as a bar. The [details] tell it as well.
+ * @param action at the end, with space around its text or icon.
+ */
 @Composable
 internal fun InfoRow(
     title: String,
@@ -41,32 +52,48 @@ internal fun InfoRow(
     modifier: Modifier = Modifier,
     problem: String? = null,
     isFirst: Boolean = false,
-    leading: @Composable () -> Unit = {},
-    action: @Composable () -> Unit = {},
+    leading: (@Composable () -> Unit)? = null,
+    share: Float? = null,
+    action: (@Composable () -> Unit)? = null,
 ) {
     Row(
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = ROW_HEIGHT)
-            .padding(start = Space.m, end = Space.xxs),
-        horizontalArrangement = Arrangement.spacedBy(Space.s),
+            .padding(start = Space.m - FOCUS_SPACE, end = if (action == null) Space.m - FOCUS_SPACE else Space.xxs),
+        horizontalArrangement = Arrangement.spacedBy(if (action == null) Space.m - FOCUS_SPACE else Space.xs - FOCUS_SPACE),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        leading()
+        if (leading != null) Box(Modifier.padding(start = FOCUS_SPACE)) { leading() }
         Column(
             modifier = Modifier
                 .weight(1f)
                 .scrollsWithKeys(isFirst)
                 .semantics(mergeDescendants = true) {}
-                .padding(vertical = Space.s),
+                .padding(horizontal = FOCUS_SPACE, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            Text(title, style = MaterialTheme.typography.titleMedium)
+            Text(title, style = MaterialTheme.typography.bodyLarge)
             details.forEach {
-                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            problem?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error) }
+            share?.let { ShareBar(it, isProblem = problem != null) }
+            problem?.let { Text(it, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error) }
         }
-        action()
+        action?.invoke()
     }
+}
+
+@Composable
+private fun ShareBar(
+    share: Float,
+    isProblem: Boolean,
+) = MaterialTheme.colorScheme.run {
+    LinearProgressIndicator(
+        progress = { share },
+        color = if (isProblem) error else onSurfaceVariant,
+        trackColor = surfaceContainerHighest,
+        drawStopIndicator = {},
+        modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp).clearAndSetSemantics {},
+    )
 }

@@ -30,6 +30,7 @@ import anystream.models.api.ActivityWaitingReason
 import anystream.service.stream.fileVersion
 import anystream.service.stream.music.LoudnessException
 import anystream.service.stream.music.LoudnessMeter
+import anystream.settings.ServerSettings
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CancellationException
@@ -62,7 +63,7 @@ class LoudnessScheduler(
         name = "find out how loud tracks are",
         idOf = LoudnessCandidate::id,
         findAll = { dao.findCandidates(ANALYZER_VERSION).takeIf { it.isNotEmpty() && meter.isAvailable() }.orEmpty() },
-        isEnabled = { settings.getBoolean("loudness.enabled", default = true) },
+        isEnabled = { settings.get(ServerSettings.MeasureLoudness) },
         isPending = ::isPending,
         findObstacle = { ActivityWaitingReason.PAUSED.takeIf { work.isPaused() } },
     )

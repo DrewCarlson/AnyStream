@@ -38,6 +38,7 @@ import anystream.service.stream.preview.PreviewException
 import anystream.service.stream.preview.PreviewGenerator
 import anystream.service.stream.preview.PreviewInterruptedException
 import anystream.service.stream.scannedVersion
+import anystream.settings.ServerSettings
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CancellationException
@@ -75,7 +76,7 @@ class PreviewScheduler(
         name = "create pictures for seeking",
         idOf = MediaLink::id,
         findAll = { if (generator.isAvailable()) mediaLinkDao.findAnalyzedVideos() else emptyList() },
-        isEnabled = { settings.getBoolean("previews.enabled", default = true) },
+        isEnabled = { settings.get(ServerSettings.CreatePreviews) },
         isPending = ::isPending,
         findObstacle = {
             when {

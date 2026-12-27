@@ -18,6 +18,7 @@
 package anystream.library.jobs
 
 import anystream.commands.JobId
+import anystream.db.SettingsDao
 import anystream.db.hasProblem
 import anystream.db.isBroken
 import anystream.db.isPresent
@@ -35,7 +36,6 @@ import anystream.db.tables.references.MEDIA_LINK_CHANGE
 import anystream.db.tables.references.MEDIA_LINK_EPISODE
 import anystream.db.tables.references.MEDIA_LINK_PROBLEM
 import anystream.db.tables.references.METADATA
-import anystream.db.tables.references.SETTING
 import anystream.db.util.awaitFirstOrNullInto
 import anystream.db.util.awaitInto
 import anystream.db.util.fetchCountAsync
@@ -53,6 +53,7 @@ import anystream.models.ProblemCode
 import anystream.models.RunCause
 import anystream.models.Stage
 import anystream.models.UserId
+import anystream.settings.ServerSettings
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -113,6 +114,7 @@ class SqliteJobDao(
     constructor(db: DSLContext) : this(db, anystream.db.LibraryDao(db), anystream.db.MediaLinkDao(db))
 
     private val runReader = LibraryRunStore(db)
+    private val settings = SettingsDao(db)
     private val compaction = Mutex()
 
     private val changes = MutableSharedFlow<ActivityTouched>(
@@ -1496,42 +1498,8 @@ class SqliteJobDao(
     }
 
     private suspend fun computeBackoffMs(attempt: Int): Long {
-        val schedule = readBackoffSchedule()
-        if (schedule.isEmpty()) return DEFAULT_BACKOFF_MS[attempt.coerceAtMost(DEFAULT_BACKOFF_MS.lastIndex)]
-        val idx = attempt.coerceIn(0, schedule.lastIndex)
-        return schedule[idx]
-    }
-
-    private suspend fun readBackoffSchedule(): List<Long> {
-        val raw = try {
-            db
-                .select(SETTING.VALUE)
-                .from(SETTING)
-                .where(SETTING.KEY.eq("jobs.retry_backoff"))
-                .fetchAsync()
-                .await()
-                .firstOrNull()
-                ?.value1()
-        } catch (_: Throwable) {
-            null
-        } ?: return emptyList()
-        // Stored as a quoted JSON string: "30s,2m,10m,1h"
-        val cleaned = raw.trim().trim('"')
-        if (cleaned.isBlank()) return emptyList()
-        return cleaned.split(',').mapNotNull { parseDurationMs(it.trim()) }
-    }
-
-    private fun parseDurationMs(value: String): Long? {
-        if (value.isBlank()) return null
-        val unit = value.last()
-        val numeric = value.dropLast(1).toLongOrNull() ?: return null
-        return when (unit) {
-            's' -> numeric * 1_000L
-            'm' -> numeric * 60_000L
-            'h' -> numeric * 3_600_000L
-            'd' -> numeric * 86_400_000L
-            else -> null
-        }
+        val delays = settings.get(ServerSettings.RetryDelays)
+        return delays[attempt.coerceIn(0, delays.lastIndex)].inWholeMilliseconds
     }
 
     private fun jobRecord(
@@ -1663,15 +1631,6 @@ class SqliteJobDao(
             OperationKind.REFETCH_IMAGES to listOf(Stage.FETCH_IMAGE),
             OperationKind.IDENTIFY to listOf(Stage.IDENTIFY),
             OperationKind.OTHER to listOf(Stage.ANALYZE, Stage.ENRICH),
-        )
-
-        // Fallback per Step 4 spec: [30s, 2m, 10m, 1h, 1h]
-        private val DEFAULT_BACKOFF_MS = longArrayOf(
-            30_000L,
-            120_000L,
-            600_000L,
-            3_600_000L,
-            3_600_000L,
         )
     }
 }

@@ -25,15 +25,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
-import anystream.client.api.MusicListensApiClient
 import anystream.models.LibraryId
 import anystream.models.MetadataId
 import anystream.models.api.MusicListensResponse
 import anystream.models.api.MusicTrack
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /** What the user has listened to in a library, kept so that returning to it doesn't move anything. */
 @Stable
@@ -92,32 +89,4 @@ internal fun produceMusicMix(client: AnyStreamClient): MusicMixModel {
         message = message,
         onMessageShown = { message = null },
     )
-}
-
-/** Lets the user forget what they have listened to. */
-data class ListensRemoval(
-    val status: String = "Resets your recently played and most played music",
-    val onRemove: () -> Unit = {},
-)
-
-@Composable
-fun rememberListensRemoval(listens: MusicListensApiClient): ListensRemoval {
-    val scope = rememberCoroutineScope()
-    var status by remember { mutableStateOf<String?>(null) }
-    val removal = ListensRemoval(
-        onRemove = {
-            scope.launch {
-                status = try {
-                    // Leaving the screen must not keep what the user wanted to hide.
-                    withContext(NonCancellable) { listens.deleteListens() }
-                    "Listening history cleared"
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Throwable) {
-                    "Couldn't clear your listening history. Try again."
-                }
-            }
-        },
-    )
-    return status?.let { removal.copy(status = it) } ?: removal
 }

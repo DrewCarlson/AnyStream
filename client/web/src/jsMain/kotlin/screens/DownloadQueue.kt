@@ -47,6 +47,7 @@ import anystream.models.api.AcquisitionEvent
 import anystream.models.api.AcquisitionFile
 import anystream.models.api.AcquisitionInfo
 import anystream.models.api.AcquisitionsResponse
+import anystream.presentation.downloads.formatBytes
 import anystream.presentation.server.AcquisitionGroup
 import anystream.presentation.server.AdviceReader
 import anystream.presentation.server.DownloadControl
@@ -69,7 +70,6 @@ import anystream.presentation.server.title
 import anystream.screens.settings.SettingsGroup
 import anystream.screens.settings.sections.LoadingState
 import anystream.screens.settings.sections.SettingsButton
-import anystream.screens.settings.sections.formatBytes
 import anystream.screens.settings.sections.rememberLoaded
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch

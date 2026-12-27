@@ -18,7 +18,6 @@
 package anystream.metadata.providers.wire
 
 import anystream.db.BookDetailsDao
-import anystream.db.LOOK_UP_BOOKS_SETTING
 import anystream.db.SettingsDao
 import anystream.di.ServerScope
 import anystream.metadata.core.Artwork
@@ -28,6 +27,7 @@ import anystream.metadata.providers.openlibrary.coverUrl
 import anystream.models.ImageType
 import anystream.models.MediaType
 import anystream.models.Metadata
+import anystream.settings.ServerSettings
 import dev.zacsweers.metro.ContributesIntoSet
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -44,7 +44,7 @@ class BookArtwork(
 ) : ArtworkSource {
     override suspend fun find(title: Metadata): List<Artwork> {
         if (title.mediaType != MediaType.BOOK && title.mediaType != MediaType.AUDIOBOOK) return emptyList()
-        if (!settings.getBoolean(LOOK_UP_BOOKS_SETTING, default = false)) return emptyList()
+        if (!settings.get(ServerSettings.LookUpBooks)) return emptyList()
         val workId = dao.find(title.id)?.workId ?: return emptyList()
         return catalog.findCovers(workId).map { (id, language) ->
             val image = ProviderImageSource(coverUrl(id), ImageType.POSTER, thumbnailUrl = coverUrl(id, 'M'), language = language)

@@ -26,14 +26,20 @@ import anystream.models.PlaybackSessionId
 import anystream.models.TagId
 import anystream.models.UserId
 import anystream.models.UserListId
+import anystream.presentation.settings.things.ThingKind
+import anystream.routing.OverviewPage
+import anystream.routing.PlaceRequest
 import anystream.routing.Routes
-import anystream.routing.ServerPage
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.collections.shouldContainExactlyInAnyOrder
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.string.shouldNotContain
+import io.kotest.matchers.types.shouldBeSameInstanceAs
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.descriptors.elementNames
 import kotlin.time.Duration.Companion.minutes
 
@@ -44,7 +50,6 @@ private val player = Routes.Player(MediaLinkId("file"), UserListId("list"), star
 private val user = UserId("user")
 
 private val allRoutes: List<Routes> = listOf(
-    Routes.Account,
     Routes.Album(MetadataId("album")),
     Routes.Artist(MetadataId("artist")),
     Routes.Audiobook(MetadataId("book")),
@@ -55,19 +60,17 @@ private val allRoutes: List<Routes> = listOf(
     Routes.Collection(CollectionId("collection")),
     Routes.Collections(library),
     show,
-    Routes.Downloads,
     Routes.History,
     Routes.Home,
-    Routes.HomeSettings,
     Routes.Libraries,
     Routes.Library(library),
     Routes.Login,
     Routes.MusicPlaylist(UserListId("list")),
     Routes.MusicPlaylists,
     Routes.NewEpisodes,
+    Routes.Overview(OverviewPage.FILES),
     Routes.PairingScanner,
     Routes.Person(TagId("person")),
-    Routes.PlaybackSettings,
     player,
     Routes.PlayingDetails(PlaybackSessionId("session")),
     Routes.Playlist(UserListId("list")),
@@ -75,14 +78,16 @@ private val allRoutes: List<Routes> = listOf(
     Routes.Podcast(MetadataId("podcast")),
     Routes.Podcasts,
     Routes.ProblemReports,
-    Routes.Profile,
     Routes.Profiles,
     Routes.ReadBook(MetadataId("book"), MediaLinkId("file")),
+    Routes.Saved,
     Routes.Search,
-    Routes.Server(ServerPage.LIBRARIES),
+    Routes.Downloads,
+    Routes.Settings,
+    Routes.SettingsPage("libraries"),
+    Routes.SettingsThing("integrations", ThingKind.WEBHOOK, "lights"),
     Routes.SignUp,
     Routes.Stats,
-    Routes.SubtitleSettings,
     Routes.Watchlist,
     Routes.Welcome,
 )
@@ -159,9 +164,105 @@ class ComposeRouterTest :
             val router = router()
             router.pushRoute(show)
             router.pushRoute(player)
-            router.openTab(listOf(Routes.Libraries, Routes.Downloads))
-            router.screens.stack shouldContainExactly listOf(Routes.Libraries, Routes.Downloads)
+            router.openTab(listOf(Routes.Libraries, Routes.Saved))
+            router.screens.stack shouldContainExactly listOf(Routes.Libraries, Routes.Saved)
             router.screens.stacks[Routes.Home] shouldBe listOf(Routes.Home, show)
+        }
+
+        test("pages of the settings replace each other in their tab, with the pages between them") {
+            val router = router(Routes.Settings)
+            val webhook = Routes.SettingsThing("integrations", ThingKind.WEBHOOK, "lights")
+            val stream = Routes.PlayingDetails(PlaybackSessionId("session"))
+            listOf(
+                Routes.SettingsPage("libraries") to listOf(Routes.SettingsPage("libraries")),
+                webhook to listOf(Routes.SettingsPage("integrations"), webhook),
+                Routes.Overview(OverviewPage.FILES) to listOf(Routes.SettingsPage("overview"), Routes.Overview(OverviewPage.FILES)),
+                stream to listOf(Routes.SettingsPage("overview"), stream),
+            ).forEach { (route, above) ->
+                router.pushRoute(route)
+                router.screens.stack shouldContainExactly listOf(Routes.Settings) + above
+            }
+            router.popCurrentRoute() shouldBe true
+            router.screens.stack.last() shouldBe Routes.SettingsPage("overview")
+            router.pushRoute(show)
+            router.screens.stack.last() shouldBe show
+            router.pushRoute(Routes.Settings)
+            router.screens.stack shouldContainExactly listOf(Routes.Settings)
+        }
+
+        test("leaving the settings returns to where they were opened, however many pages are open") {
+            val router = router()
+            router.selectTab(Routes.Search)
+            router.pushRoute(show)
+            router.selectTab(Routes.Settings)
+            router.pushRoute(Routes.SettingsThing("integrations", ThingKind.WEBHOOK, "lights"))
+            router.screens.routeBeforeSettings shouldBe show
+            router.leaveSettings()
+            router.screens.tab shouldBe Routes.Search
+            router.screens.stack shouldContainExactly listOf(Routes.Search, show)
+            // They open again where the user left them.
+            router.selectTab(Routes.Settings)
+            router.screens.settingsPages
+                .shouldNotBeNull()
+                .last() shouldBe
+                Routes.SettingsThing("integrations", ThingKind.WEBHOOK, "lights")
+        }
+
+        test("a page of the settings that another tab leads to is closed there") {
+            val router = router()
+            router.pushRoute(show)
+            router.pushRoute(Routes.SettingsPage("home"))
+            router.pushRoute(Routes.SettingsPage("playback"))
+            router.screens.stack shouldContainExactly listOf(Routes.Home, show, Routes.SettingsPage("playback"))
+            router.screens.settingsPages shouldBe listOf(Routes.SettingsPage("playback"))
+            router.screens.routeBeforeSettings shouldBe show
+            router.leaveSettings()
+            router.screens.stack shouldContainExactly listOf(Routes.Home, show)
+            router.screens.settingsPages.shouldBeNull()
+        }
+
+        test("the server opens in the settings, and back leads to where the user was") {
+            val router = router(Routes.Libraries)
+            router.openSettings(Routes.Overview(OverviewPage.ACTIVITY))
+            router.screens.stack shouldContainExactly
+                listOf(Routes.Settings, Routes.SettingsPage("overview"), Routes.Overview(OverviewPage.ACTIVITY))
+            router.leaveSettings()
+            router.screens.tab shouldBe Routes.Libraries
+        }
+
+        test("the page that is shown beside the list is the last one, and is only opened once it is used") {
+            val router = router(Routes.Settings)
+            router.screens.lastSettingsPage shouldBe Routes.SettingsPage("account")
+            router.pushRoute(Routes.SettingsPage("playback", PlaceRequest("device.skip")))
+            router.popCurrentRoute() shouldBe true
+            router.screens.lastSettingsPage.place.id
+                .shouldBeNull()
+            router.keepShownPage(isListBeside = false)
+            router.screens.stack shouldContainExactly listOf(Routes.Settings)
+            router.keepShownPage(isListBeside = true)
+            router.screens.stack shouldContainExactly listOf(Routes.Settings, Routes.SettingsPage("playback"))
+        }
+
+        test("a page of the settings is open once, also with another place") {
+            listOf(Routes.Settings, Routes.Home).forEach { tab ->
+                val router = router(tab)
+                val places = listOf(PlaceRequest(null), PlaceRequest("a"), PlaceRequest("b"), PlaceRequest("b"))
+                places.forEach { place ->
+                    router.pushRoute(Routes.SettingsPage("libraries", place))
+                    router.screens.stack shouldContainExactly listOf(tab, Routes.SettingsPage("libraries"))
+                    (router.screens.stack.last() as Routes.SettingsPage).place shouldBeSameInstanceAs place
+                }
+            }
+        }
+
+        test("the place in the settings isn't saved, and the old downloads don't become those of the server") {
+            val page = Routes.SettingsPage("libraries", PlaceRequest("secret-place"))
+            val text = json.encodeToString<Routes>(page)
+            text shouldNotContain "secret-place"
+            (json.decodeFromString<Routes>(text) as Routes.SettingsPage).place.id.shouldBeNull()
+            json.encodeToString<Routes>(Routes.Downloads) shouldBe """{"type":"server-downloads"}"""
+            // What older versions have stored for the list of what is on the device.
+            shouldThrow<SerializationException> { json.decodeFromString<Routes>("""{"type":"anystream.routing.Routes.Downloads"}""") }
         }
 
         test("a deleted page is closed in every tab") {
@@ -211,6 +312,8 @@ class ComposeRouterTest :
                 """{"userId":"user","stacks":[[]]}""",
                 """{"userId":"user","stacks":[[${json.encodeToString<Routes>(show)}]]}""",
                 """{"userId":"user","stacks":[[{"type":"anystream.routing.Routes.Gone"}]]}""",
+                // It was a tab before the settings.
+                """{"userId":"user","stacks":[[{"type":"anystream.routing.Routes.Profile"}],[$home]]}""",
             ).forEach { SavedScreens.decode(it).shouldBeNull() }
         }
 
@@ -220,7 +323,7 @@ class ComposeRouterTest :
                 .descriptor
                 .getElementDescriptor(1)
                 .elementNames
-                .map { it.substringAfterLast('.') }
+                .map { if (it == "server-downloads") "Downloads" else it.substringAfterLast('.') }
             allRoutes.map { it::class.simpleName } shouldContainExactlyInAnyOrder names
             allRoutes.forEach { route ->
                 json.decodeFromString<Routes>(json.encodeToString(route)) shouldBe route

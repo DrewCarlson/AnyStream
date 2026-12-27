@@ -103,10 +103,6 @@ private class FakeSettings : SettingsLookup {
     override suspend fun refreshReleasedOldCadence() = 90.days
 
     override suspend fun refreshEndedCadence() = 90.days
-
-    override suspend fun imagesRefetchActiveCadence() = 7.days
-
-    override suspend fun imagesRefetchIdleCadence() = 90.days
 }
 
 private class StubProvider(

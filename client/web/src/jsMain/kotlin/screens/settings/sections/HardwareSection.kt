@@ -18,7 +18,6 @@
 package anystream.screens.settings.sections
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -29,16 +28,12 @@ import anystream.LocalAnyStreamClient
 import anystream.components.LocalToaster
 import anystream.components.ToastLevel
 import anystream.models.HardwareStep
-import anystream.models.Permission
 import anystream.models.api.HardwareDeviceStatus
 import anystream.models.api.HardwareFailure
 import anystream.models.api.HardwareStatus
 import anystream.presentation.server.hardwareStepsLabel
 import anystream.presentation.server.videoCodecLabel
-import anystream.screens.settings.SettingsGroup
-import anystream.screens.settings.SettingsSection
 import anystream.screens.settings.SettingsSubheading
-import anystream.screens.settings.SettingsToggleRow
 import anystream.util.relativeTimeAgo
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -65,13 +60,6 @@ import kotlin.time.Duration.Companion.seconds
 
 private val REFRESH_INTERVAL = 5.seconds
 private const val ENABLED = "hardware.enabled"
-private const val PREFERRED_DEVICE = "hardware.preferred_device"
-private const val MAX_CONVERSIONS = "hardware.max_conversions"
-private const val TONE_MAPPING = "hardware.tone_mapping"
-private const val DECODED_CODECS = "hardware.decoded_codecs"
-private const val LOW_POWER = "hardware.low_power"
-private val SETTINGS = listOf(ENABLED, PREFERRED_DEVICE, MAX_CONVERSIONS, TONE_MAPPING, DECODED_CODECS, LOW_POWER)
-private const val ALL_CODECS = "all"
 
 /** By the name that ffmpeg has for them, the most common first. */
 private val CODEC_DESCRIPTIONS = mapOf(
@@ -83,72 +71,51 @@ private val CODEC_DESCRIPTIONS = mapOf(
     "vc1" to "Some older Blu-ray discs",
 )
 
-/** The hardware that transcodes videos, for those who configure the server. */
+/** The graphics cards, what they can do and what they couldn't. The settings for them are next to it. */
 @Composable
-fun HardwareSection() {
+internal fun HardwareCards() {
     val client = LocalAnyStreamClient.current
     val toaster = LocalToaster.current
     val scope = rememberCoroutineScope()
-    val permissions by remember { client.user.permissions }.collectAsState(client.user.userPermissions())
-    SettingsSection(
-        title = "Hardware acceleration",
-        subtitle = "Your graphics card transcodes videos much faster than the CPU.",
-    ) {
-        if (!Permission.check(Permission.ConfigureSystem, permissions.orEmpty())) {
-            P { Text("You need permission to configure the server.") }
-            return@SettingsSection
-        }
-        val status = rememberLoaded(REFRESH_INTERVAL) { client.admin.getHardware() }
-        val settings = rememberLoaded {
-            SETTINGS.associateWith {
-                client.settings
-                    .get(it)
-                    .value
-                    .trim('"')
-            }
-        }
-        var isChanging by remember { mutableStateOf(false) }
+    val status = rememberLoaded(REFRESH_INTERVAL) { client.admin.getHardware() }
+    val isTurnedOn = rememberLoaded(REFRESH_INTERVAL) { client.settings.get(ENABLED).value != "false" }
+    var isBusy by remember { mutableStateOf(false) }
 
-        fun change(
-            failure: String,
-            request: suspend () -> Unit,
-        ) {
-            if (isChanging) return
-            isChanging = true
-            scope.launch {
-                try {
-                    request()
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Throwable) {
-                    toaster.show(failure, ToastLevel.Error)
-                } finally {
-                    isChanging = false
-                }
-                status.load()
-                settings.load()
+    LoadingState(status, "Couldn't load your hardware.")
+    val hardware = status.value ?: return
+    Devices(hardware, isTurnedOn.value != false, isBusy) {
+        if (isBusy) return@Devices
+        isBusy = true
+        scope.launch {
+            try {
+                client.admin.detectHardware()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                toaster.show("Couldn't check your hardware. Try again.", ToastLevel.Error)
+            } finally {
+                isBusy = false
             }
+            status.load()
         }
-
-        LoadingState(status, "Couldn't load your hardware.")
-        status.value?.let { hardware ->
-            hardware.summary(isTurnedOn = settings.value?.get(ENABLED) != "false")?.let { P({ attr("role", "status") }) { Text(it) } }
-            hardware.devices.forEach { device -> key(device.id) { DeviceCard(device) } }
-            SettingsButton(
-                text = if (hardware.isDetecting) "Checking…" else "Check again",
-                isEnabled = hardware.isEnabled && !hardware.isDetecting && !isChanging,
-            ) { change("Couldn't check your hardware. Try again.") { client.admin.detectHardware() } }
-        }
-        SettingsGroup("Settings") {
-            LoadingState(settings, "Couldn't load your settings.")
-            settings.value?.let { values ->
-                HardwareSettings(values, status.value?.devices.orEmpty(), isEnabled = !isChanging) { key, value ->
-                    change("Couldn't save the setting. Try again.") { client.settings.update(key, value) }
-                }
-            }
-        }
-        status.value?.takeIf { it.failures.isNotEmpty() }?.let { FailureList(it) }
     }
+    if (hardware.failures.isNotEmpty()) FailureList(hardware)
+}
+
+@Composable
+private fun Devices(
+    hardware: HardwareStatus,
+    isTurnedOn: Boolean,
+    isBusy: Boolean,
+    onCheckAgain: () -> Unit,
+) {
+    hardware.summary(isTurnedOn)?.let { P({ attr("role", "status") }) { Text(it) } }
+    hardware.devices.forEach { device -> key(device.id) { DeviceCard(device) } }
+    SettingsButton(
+        text = if (hardware.isDetecting) "Checking…" else "Check again",
+        isEnabled = hardware.isEnabled && !hardware.isDetecting && !isBusy,
+        onClick = onCheckAgain,
+    )
 }
 
 /** Null when the devices tell everything. */
@@ -290,85 +257,6 @@ private fun HardwareDeviceStatus.conversionsLabel(): String {
         else -> "Transcoding $running videos$limit"
     }
 }
-
-@Composable
-private fun HardwareSettings(
-    values: Map<String, String>,
-    devices: List<HardwareDeviceStatus>,
-    isEnabled: Boolean,
-    onChange: (key: String, value: String) -> Unit,
-) {
-    val isOn = values[ENABLED] != "false"
-    SettingsToggleRow(
-        label = "Use hardware acceleration",
-        description = "Changes apply the next time you play a video",
-        checked = isOn,
-        isEnabled = isEnabled,
-    ) { onChange(ENABLED, "$it") }
-    if (!isOn) return
-    val working = devices.filter { it.isWorking }
-    if (working.size > 1) {
-        val preferred = values.getValue(PREFERRED_DEVICE)
-        SelectRow(
-            label = "Preferred graphics card",
-            description = "Other cards help when it's busy",
-            options = withCurrent(listOf("" to "Least busy") + working.map { it.id to it.name }, preferred),
-            selected = preferred,
-            isEnabled = isEnabled,
-        ) { onChange(PREFERRED_DEVICE, it) }
-    }
-    val limit = values.getValue(MAX_CONVERSIONS)
-    SelectRow(
-        label = "Simultaneous transcodes per graphics card",
-        description = "The CPU transcodes any extra videos",
-        options = withCurrent(listOf("0" to "No limit") + listOf(1, 2, 3, 4, 6, 8, 12).map { "$it" to "$it" }, limit),
-        selected = limit,
-        isEnabled = isEnabled,
-    ) { onChange(MAX_CONVERSIONS, it) }
-    SettingsToggleRow(
-        label = "Hardware tone mapping",
-        description = "Converts HDR to SDR faster than the CPU. Turn this off if colors look wrong.",
-        checked = values[TONE_MAPPING] != "false",
-        isEnabled = isEnabled,
-    ) { onChange(TONE_MAPPING, "$it") }
-    if (working.any { device -> device.encoders.any { it.endsWith("_qsv") || it.endsWith("_vaapi") } }) {
-        SelectRow(
-            label = "Intel low-power encoding",
-            description = "Some models only support this mode",
-            options = listOf("auto" to "When needed", "on" to "Always", "off" to "Never"),
-            selected = values.getValue(LOW_POWER),
-            isEnabled = isEnabled,
-        ) { onChange(LOW_POWER, it) }
-    }
-    val decoded = working.flatMap { device -> device.decoders.map { it.substringBefore(' ') } }
-    val decodable = CODEC_DESCRIPTIONS.keys.filter { it in decoded }
-    if (decodable.isEmpty()) return
-    SettingsSubheading("Hardware decoding")
-    P({ classes("as-setting-hint") }) { Text("Turn off a codec that causes errors or a distorted picture.") }
-    val chosen = parseCodecs(values.getValue(DECODED_CODECS))
-    decodable.forEach { codec ->
-        SettingsToggleRow(
-            label = videoCodecLabel(codec),
-            description = CODEC_DESCRIPTIONS.getValue(codec),
-            checked = codec in chosen,
-            isEnabled = isEnabled,
-        ) { isChosen -> onChange(DECODED_CODECS, formatCodecs(if (isChosen) chosen + codec else chosen - codec)) }
-    }
-}
-
-internal fun parseCodecs(value: String): Set<String> =
-    if (value.equals(ALL_CODECS, ignoreCase = true)) {
-        CODEC_DESCRIPTIONS.keys
-    } else {
-        value
-            .lowercase()
-            .split(',')
-            .map(String::trim)
-            .toSet()
-    }
-
-internal fun formatCodecs(codecs: Set<String>): String =
-    CODEC_DESCRIPTIONS.keys.filter { it in codecs }.let { if (it.size == CODEC_DESCRIPTIONS.size) ALL_CODECS else it.joinToString(",") }
 
 @Composable
 private fun FailureList(status: HardwareStatus) {

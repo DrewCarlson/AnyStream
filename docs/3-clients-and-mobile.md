@@ -71,7 +71,7 @@ without a login for a day, so don't share it.
 Book and comic apps that support OPDS catalogs, such as KOReader, Moon+ Reader, Panels, and Chunky, can browse, search,
 and download from your book libraries:
 
-1. In the web client, open **Settings > Account** and create an [API key](8-api-and-webhooks.md#api-keys) for the app.
+1. Open **Settings > Account** and create an [API key](8-api-and-webhooks.md#api-keys) for the app.
    It can be read-only.
 2. Add a catalog in the app. Its address is your server's address followed by `/opds`, for example
    `https://media.example.com/opds`.
@@ -97,14 +97,14 @@ streams, or login, so it doesn't work offline.
 
 ## Your Account
 
-Open **Settings > Account** in the web client, or **Profile > Account** in the apps, to:
+Open **Settings > Account** to:
 
 - See the devices you're signed in on and when they were last used. An open app or browser tab counts as used. You can
   sign out a lost device, or all other devices at once. Playback stops on these devices, and they have to sign in again.
 - Change your password, which signs out all other devices.
 - Turn on [two-step login](#two-step-login).
 - Connect [Trakt, Last.fm, or ListenBrainz](#connected-accounts).
-- Create [API keys](8-api-and-webhooks.md#api-keys) for other programs (web client only), and revoke them.
+- Create [API keys](8-api-and-webhooks.md#api-keys) for other programs, and revoke them.
 
 Devices that signed in before the server kept track of them get their name the next time you use them.
 
@@ -112,7 +112,7 @@ Devices that signed in before the server kept track of them get their name the n
 
 With two-step login, someone who knows your password still can't sign in without your phone:
 
-1. Choose **Set up** under **Two-step login** in your account, and enter your password.
+1. Open **Two-step login** in **Settings > Account**, enter your password, and choose **Set up two-step login**.
 2. Scan the QR code with your authenticator app, or enter the key there.
 3. Enter the code shown in the app. From now on, you need a code each time you sign in with your password.
 4. Save the ten recovery codes. If you don't have your phone, you can use each of them once instead of a code. They're only
@@ -145,7 +145,7 @@ The server can send what you watch and listen to on any of your devices to your 
 - [Trakt](https://trakt.tv) for movies and episodes
 - [Last.fm](https://www.last.fm) and [ListenBrainz](https://listenbrainz.org) for music
 
-Open **Settings > Account** in the web client, or **Profile > Account** in the apps, and choose **Connect**. For
+Open **Settings > Account** and choose **Connect** next to the service. For
 ListenBrainz, enter the token from your ListenBrainz settings. For the others, open the page that's shown and allow the
 connection. Trakt also asks for the code.
 
@@ -166,9 +166,18 @@ Last.fm and Trakt are only available after an administrator enters their keys in
 
 These keys and your accounts' credentials are never shown again, not even to administrators.
 
-## Managing the Server in the Apps
+## Managing the Server
 
-**Profile > Server** in the apps has the tools administrators need on the go. You only see the parts you have permission for:
+**Settings** has the same pages in the web client and the apps. Below your own settings, the **Server** section has
+those that apply to everyone. You only see the parts you have permission for. Only the [import from another
+server](8-moving-from-plex-and-jellyfin.md) requires the web client.
+
+Use the search at the top to find a page, a setting, or for example a user or a library. While you use it, you can also list
+only the settings that were changed. Rarely needed settings are under **Advanced** at the end of a page.
+
+**Settings > Overview** shows what the server is doing. **Server** in the menu of the web client opens it too, as it
+does in the menu on tablets, TVs, and in the desktop app. On phones, it's at the top of the settings. At the top of the
+page, you see what needs your attention, such as failed checks or new problem reports.
 
 - **Now playing** shows who's playing what, and whether it's being transcoded. Choose a stream for its technical details and
   graphs of the last 10 minutes. You can pause and continue it, show a message on the device, or stop it, but the user
@@ -177,38 +186,34 @@ These keys and your accounts' credentials are never shown again, not even to adm
 - **Activity** shows what the server is working on, what's waiting and why, and what it finished in the last 30 days.
   Choose a task to see its current files, cancel it, or try it again right away. You can pause background work from the
   menu for an hour, until tomorrow, or until you resume it. Scans continue while it's paused. Files that need attention
-  are listed by show or folder: choose or keep a match, or try them again. On a TV you only see how many there are.
+  are listed by show or folder: choose or keep a match, or try them again. While the server is working, the menu shows it too.
   Users who only manage libraries see scans, metadata, and these files, but not finished work, and can't pause anything.
-- **Transcoding** shows active transcodes and the status of your hardware.
-- **Libraries** shows the status of each library, lets you start a scan, and shows the results of recent ones.
+  **Scheduled tasks** on the same page run automatically. Choose **Run now** to start one yourself.
+- **Files** lists the [files that need attention](2-library-management.md#files-that-need-attention). In the web client,
+  it also has all other files and folders of your libraries. On a TV, you can only see what needs attention.
 - **Storage** shows [what's using space](2-library-management.md#storage), and lets you remove titles, versions, and
   files created by the server.
+- **Optimized versions** lists the [versions the server has created](6-streaming.md#optimized-versions).
 - **Problem reports** lists problems that users have reported. You can answer and close them.
-- **Scheduled tasks** lists tasks that run automatically. Choose **Run now** to start one yourself.
-- **Users** lists all users and lets you create invites. Choose an age limit and libraries for the new user, then share
-  the link or code.
-- **Settings** has all server settings and a search.
+- **Health and log** shows [whether everything works](7-maintenance.md#health), and the log.
 
-Everything else, like permissions, is in the web client.
+The other pages of the section have the settings themselves, for example **Libraries**, **Transcoding**, **Users**, and
+**Backups and import**.
 
 ## Household Profiles
 
 People who share one device, like a family with a TV, can each have a profile with their own history,
-positions, watchlist, playlists, ratings, and limits. Everyone in the household can switch
-between them:
-
-- in the apps with **Profile > Switch profile**
-- in the web client with **Switch profile** in the user menu, or in **Settings > Profiles**
+positions, watchlist, playlists, ratings, and limits. To switch between them, open **Settings** and choose **Switch** next
+to your name. Everyone in the household can do this.
 
 After switching, the app opens the home screen of the new profile. In the web client, all browser tabs switch too.
 
 **Managing profiles**
 
-Choose **Add profile** in **Settings > Profiles** in the web client,
-or with **Profile > Switch profile > Edit profiles** in the apps:
+Choose **Add profile** in **Settings > Profiles**, and then who it's for:
 
-- **New profile** creates one without a password, which you manage.
-- **Add existing account** adds someone who has their own account, see below.
+- **Someone without an account** creates a profile without a password, which you manage.
+- **Someone with an account** adds a person who has their own account, see below.
 
 If you don't have a PIN yet, you choose one for yourself first. You need it to switch back to your profile, so you can
 change it but not remove it while there are other profiles. There can be up to ten besides your own.
@@ -224,7 +229,7 @@ You can change the profiles you manage at any time:
 
 **Adding existing accounts**
 
-People with their own account can be part of your household too. Choose **Add profile > Add existing account**, and let
+People with their own account can be part of your household too. Choose **Add profile > Someone with an account**, and let
 the other person enter their username and password, and their code if they use two-step login. Nobody can be added without
 them, not even by an administrator.
 
@@ -236,21 +241,22 @@ them, not even by an administrator.
   server, create API keys or a calendar link, or connect Trakt, Last.fm, or ListenBrainz, sign in with its password.
 - On devices where the other person signs in, they only see their own profile.
 - An account can only be in one household, and can't have profiles of its own.
-- To end it, edit the account in your profiles and choose **Remove from household**. The other person can choose **Leave
-  household** in their own profile. The account isn't deleted. Only devices of the household that are using it are signed out.
+- To end it, open the account in **Settings > Profiles** and choose **Remove from this household**. The other person can
+  choose **Leave this household** in the same place. The account isn't deleted. Only devices of the household that are
+  using it are signed out.
 - Accounts that only sign in with an identity provider can't be added, because they have no password here.
 
 **Viewing time**
 
-Choose **Viewing time** next to a managed profile in **Settings > Profiles** in the web client, or while
-editing the profile in the apps. For each day of the week, choose how much the profile can watch and between which hours.
-Days start at midnight in the time zone shown there, which is that of the device where you first saved the limits.
+Open a managed profile in **Settings > Profiles** and choose **Viewing time**. For each day of the week, choose how much
+the profile can watch and between which hours. Days start at midnight in the time zone shown there, which is that of the
+device where you first saved the limits.
 
 - Movies, episodes, and extras count while they're playing on any device. Pauses don't count. If two devices play at the
   same time, the time is only counted once. Music and audiobooks are always allowed.
 - The player shows a message when 5 minutes are left, and again for the last minute. Then it stops and saves the position.
 - You can add 15 or 30 minutes for today at any time, even after the time is up or outside the allowed hours.
-- Downloads play without the server, so it can't stop them. Their time is counted once the device is connected again.
+- Saved titles play without the server, so it can't stop them. Their time is counted once the device is connected again.
 
 Managed profiles can only watch. They can't change other profiles or the server.
 
@@ -342,42 +348,43 @@ blocked.
 - Add the **Continue watching** widget to your home screen to continue a movie or episode with one tap. Make it taller
   to see up to five titles. It updates when you leave the app and about every two hours. It belongs to the signed-in
   user, and is cleared when you sign out or switch profiles.
-- Press and hold the app icon for **Continue watching**, which plays what you watched last, **Search**, and **Downloads**.
+- Press and hold the app icon for **Continue watching**, which plays what you watched last, **Search**, and **Saved**.
 
 TVs don't have these, but show the same titles in [their launcher](#continue-watching-from-the-launcher).
 
-### Downloads
+### Saving for Offline
 
-On phones and tablets, you can download movies, episodes, music, and audiobooks to play them offline. Open a title and
-choose **Download** on its page. The button then shows the progress and leads to **Library > Downloads**, where you can
-play and delete your downloads. If the server can't be reached, **Open downloads** on the home screen takes you there too.
+On phones and tablets, you can save movies, episodes, music, and audiobooks on the device to play them offline. Open a title and
+choose **Save to this device** on its page. The button then shows the progress and leads to **Library > Saved**, where you can
+play and remove what you saved. If the server can't be reached, **Open Saved** on the home screen takes you there too.
 
 - You get the original file with all of its audio tracks and text subtitles. Image subtitles require the server, as do
-  [DVDs and Blu-rays](2-library-management.md#dvds-and-blu-rays), which can't be downloaded.
-- To save space, choose a lower **Quality** in **Library > Downloads**. The server then [transcodes the file
-  first](6-streaming.md#transcoded-downloads), as it does for files your device can't play. This can take as long as the
-  video itself. The download starts when the file is ready, or the next time you open the app.
-- **Keep episodes on this device** in a show's **More** menu always keeps the next 1, 3, 5, or 10 episodes downloaded.
-  Episodes you've watched are deleted and replaced by the next ones. Episodes you download yourself are kept. Android
+  [DVDs and Blu-rays](2-library-management.md#dvds-and-blu-rays), which can't be saved.
+- To save space, choose a lower **Quality** in **Settings > Saved on this device**. The server then [transcodes the file
+  first](6-streaming.md#transcoding-for-saved-titles), as it does for files your device can't play. This can take as long as the
+  video itself. The transfer starts when the file is ready, or the next time you open the app.
+- **Keep episodes on this device** in a show's **More** menu always keeps the next 1, 3, 5, or 10 episodes on the device.
+  Episodes you've watched are removed and replaced by the next ones. Episodes you save yourself are kept. Android
   checks for new episodes about every 6 hours. On iPhones and iPads, this happens when you open the app. You can change
-  this in **Library > Downloads**.
-- Download albums, music playlists, and audiobooks as a whole with **Download** on their page. A file that's part of several
-  downloads is only stored once. If you change a playlist, its download updates the next time you open the app. Files
-  your device can't play aren't downloaded, because audio isn't transcoded for downloads.
+  this in **Settings > Saved on this device**.
+- Save albums, music playlists, and audiobooks as a whole on their page. A file that's part of several of them is only stored
+  once. If you change a playlist, the device updates it the next time you open the app. Files your device can't play aren't
+  saved, because audio isn't transcoded for this.
 - Audiobooks continue where you stopped on any device. When you're offline, the player saves your position and sends it
-  later. It uses the last speed known to the server. Music you play from a download isn't included in your statistics.
-- Downloads wait for Wi-Fi unless you turn on **Download over mobile data**. They run one at a time in the background,
-  and resume where they stopped. The system can stop them if you close the app from the list of recent apps. They
-  continue when you open it again.
-- At least 500 MB of storage stays free. A download that doesn't fit doesn't start.
+  later. It uses the last speed known to the server. Saved music that you play isn't included in your statistics.
+- Titles wait for Wi-Fi unless you turn on **Save over mobile data** in **Settings > Saved on this device**. They're
+  saved one at a time in the background, and resume where they stopped. The system can stop this if you close the app
+  from the list of recent apps. It continues when you open the app again.
+- At least 500 MB of storage stays free. A title that doesn't fit isn't saved.
 - What you watch offline syncs when the server can be reached again, including your position, watched state, and history. If you
   continued on another device in the meantime, the newer position is kept.
-- Downloads belong to the signed-in user. Other users of the device can't see them. Signing out deletes them, even if
+- What you save belongs to the signed-in user. Other users of the device can't see it. Signing out deletes it, even if
   you sign out to follow a link to another server.
-- The app checks its downloads with the server whenever you open it. It deletes titles you no longer have access to, and
-  tells you if the server has a newer file. Downloads of titles that were removed from the server are kept.
+- The app checks the saved titles with the server whenever you open it. It deletes those you no longer have access to, and
+  tells you if the server has a newer file. Titles that were removed from the server are kept.
 
-TVs and the desktop app don't support downloads.
+You can't save titles on TVs and in the desktop app. What the *server* downloads is something else, see
+[Importing Downloads](4-importing-downloads.md).
 
 ### Device Pairing
 
@@ -385,7 +392,7 @@ Pairing lets you sign in on devices where typing is inconvenient, such as a TV:
 
 1. Open the AnyStream app on the device you want to pair. A QR code appears next to the form. On phones and in small
    windows, choose **Sign in with a QR code** first.
-2. On a phone where you're already signed in, open **Profile**, choose **Pair a device**, and scan the code.
+2. On a phone where you're already signed in, open **Settings > Account**, choose **Pair a device**, and scan the code.
 3. Your phone asks whether to sign in the device. Choose **Sign in**.
 4. The new device gets the server's address from your phone, and signs in with the permissions of your phone.
 
@@ -435,21 +442,20 @@ double-click or use the button at the bottom right for full screen.
 
 If the server [knows where they are](6-streaming.md#skipping-intros-and-credits), a button lets you skip the intro,
 recap, or credits. On a TV, it's selected when it appears, so you only need to press **OK**. Later it's
-above the seek bar whenever the controls are visible. In **Profile > Playback**,
+above the seek bar whenever the controls are visible. In **Settings > Playback**,
 you can choose to skip intros and recaps automatically, or turn the button off. While a screen reader is on, the
 controls stay visible.
 
 ### Quality on Mobile Data
 
 To use less data away from Wi-Fi and still get the original at home, set **Maximum quality on mobile data** in
-**Profile > Playback** on a phone or tablet. See [Quality](6-streaming.md#quality).
+**Settings > Playback** on a phone or tablet. See [Quality](6-streaming.md#quality).
 
 ## Theme Music
 
 Movie and show pages can quietly play their music if the library [has some](2-library-management.md#theme-music). Turn
-it on for each device in **Settings > Playback** in the web client or **Profile > Playback** in the apps. The music
-plays once and continues while you browse the seasons and episodes of the same show. It stops when you leave, play
-something, or switch to another app or tab.
+it on for each device in **Settings > Playback**. The music plays once and continues while you browse the seasons and
+episodes of the same show. It stops when you leave, play something, or switch to another app or tab.
 
 It doesn't play while you're listening to music in AnyStream or another app, or on a muted iPhone. It also isn't loaded
 when your device is saving data: **Data Saver** on Android, **Low Data Mode** on iOS, or the data-saving setting of your
@@ -458,17 +464,16 @@ browser. Browsers only allow sound after you've clicked something.
 ## Cinema Mode
 
 Start movies like in a theater, with up to three trailers for other movies in your library. Turn it on in **Settings >
-Playback** in the web client or **Profile > Playback** in the apps. It applies to all your devices, but not to other
-users.
+Playback**. It applies to all your devices, but not to other users.
 
 - The trailers are [files next to your movies](2-library-management.md#extras). They're chosen at random from movies you
   have access to and haven't started or watched. Before a movie with an age rating, you won't see trailers with a higher
   one.
 - **Skip** goes to the next trailer, and **Skip all** goes to the movie. Trailers don't appear in your history.
-- Trailers don't play before episodes, downloads, or movies you're resuming, or when you're watching together.
+- Trailers don't play before episodes, saved titles, or movies you're resuming, or when you're watching together.
 
 Administrators can also play a video of their own right before the movie. Put one or more videos in a folder the server
-can read, and enter the folder as **Pre-roll folder** in **Settings > Maintenance > All server settings**. One of them
+can read, and choose it as **Pre-roll folder** in **Settings > Libraries**. One of them
 is chosen at random. Use a folder outside your libraries. Only users with cinema mode turned on see these videos.
 
 ## Controlling Other Devices
@@ -515,13 +520,13 @@ next to other apps. Its tabs, posters, and columns adapt to the window size.
 ## DLNA
 
 Older TVs, receivers, and players that support DLNA can browse and play your movies and shows without an AnyStream app.
-This is off by default. In **Settings > Integrations**, enter a username for **DLNA user** first, then turn on **DLNA
-server**. Within a few seconds, the server appears as **AnyStream** in the TV's list of sources or media servers.
+This is off by default. For **DLNA server** in **Settings > Network**, choose the user whose libraries and limits apply.
+Within a few seconds, the server appears as **AnyStream** in the TV's list of sources or media servers.
 
 - **There's no login.** Everyone on your home network can see and play what the chosen user can. Create a separate user with an
   [age limit and libraries](2-library-management.md#limiting-users) that suit the whole family. The user's
   [streaming limits](6-streaming.md#limit-users) apply too, and each TV counts as one stream.
-- Only devices in the **Home network** in **Settings > Network and access** get access, and they can't change anything.
+- Only devices in the **Home network** in **Settings > Network** get access, and they can't change anything.
   Leave DLNA off if the server's port is open to the internet and visitors appear with a private address, which can
   happen [in Docker or behind a proxy](6-streaming.md#away-from-home).
 - TVs can choose between the original file and a version that's transcoded to H.264 up to 1080p. AnyStream doesn't know what a TV

@@ -28,11 +28,15 @@ import anystream.models.UserPublic
 import anystream.models.api.Profile
 import anystream.presentation.profile.PinPrompt
 import anystream.presentation.profile.ProfilesScreenModel
+import anystream.ui.forms.Device
+import anystream.ui.forms.show
 import anystream.ui.profile.ProfilesScreen
 import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.shouldNotBe
+import io.kotest.matchers.string.shouldEndWith
 import kotlin.time.Duration.Companion.milliseconds
 
 class ProfilesScreenTest :
@@ -59,27 +63,42 @@ class ProfilesScreenTest :
         }
 
         test("a wrong PIN is emptied and read aloud") {
-            val entered = mutableListOf<String>()
-            var prompt by mutableStateOf(PinPrompt(profiles.last(), onConfirm = { entered += it }))
-            ScreenFixture {
-                ProfilesScreen(ProfilesScreenModel.Loaded(profiles, UserId("Owner"), pinPrompt = prompt), {})
-            }.use { screen ->
-                screen.names shouldContain "PIN for Tom"
-                // The keyboard of a TV opens then.
-                screen.press(Key.DirectionCenter)
-                screen.enterText("12x4")
-                screen.click("Switch")
-                screen.enterText("1234")
-                screen.click("Switch")
-                entered shouldBe listOf("1234")
+            Device.entries.forEach { device ->
+                val entered = mutableListOf<String>()
+                var prompt by mutableStateOf(PinPrompt(profiles.last(), onConfirm = { entered += it }))
+                device
+                    .show {
+                        ProfilesScreen(ProfilesScreenModel.Loaded(profiles, UserId("Owner"), pinPrompt = prompt), {})
+                    }.use { screen ->
+                        val hasPad = device == Device.TELEVISION
 
-                prompt = PinPrompt(profiles.last(), error = "Incorrect PIN.", onConfirm = { entered += it })
-                screen.advance(100.milliseconds)
-                screen.fields
-                    .single()
-                    .config[SemanticsProperties.EditableText]
-                    .text shouldBe ""
-                screen.node("Incorrect PIN.").config.getOrNull(SemanticsProperties.LiveRegion) shouldNotBe null
+                        fun isEmpty() =
+                            if (hasPad) {
+                                "PIN, 0 digits" in screen.names
+                            } else {
+                                screen.fields
+                                    .single()
+                                    .config[SemanticsProperties.EditableText]
+                                    .text
+                                    .isEmpty()
+                            }
+
+                        fun enter(pin: String) = if (hasPad) pin.forEach { screen.click(it.toString()) } else screen.enterText(pin)
+                        screen.names shouldContain "PIN for Tom"
+                        enter("12")
+                        screen.click("Switch")
+                        entered.shouldBeEmpty()
+                        screen.names shouldContain "Enter 4 to 8 digits"
+                        enter("1234")
+                        isEmpty() shouldBe false
+                        screen.click("Switch")
+
+                        prompt = PinPrompt(profiles.last(), error = "Incorrect PIN.", onConfirm = { entered += it })
+                        screen.advance(100.milliseconds)
+                        isEmpty() shouldBe true
+                        screen.node("Incorrect PIN.").config.getOrNull(SemanticsProperties.LiveRegion) shouldNotBe null
+                        entered.single() shouldEndWith "1234"
+                    }
             }
         }
     })

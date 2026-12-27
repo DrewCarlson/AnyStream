@@ -17,6 +17,7 @@
  */
 package anystream.ui
 
+import anystream.client.api.SettingsConnection
 import anystream.models.Episode
 import anystream.models.Library
 import anystream.models.LibraryFilters
@@ -46,6 +47,11 @@ import anystream.presentation.media.PlayModel
 import anystream.presentation.media.TitleListModel
 import anystream.presentation.media.TitleModel
 import anystream.presentation.media.toDetails
+import anystream.presentation.settings.pages.SettingPageModel
+import anystream.presentation.settings.pages.SettingResult
+import anystream.presentation.settings.pages.SettingSearchModel
+import anystream.presentation.settings.pages.SettingSectionModel
+import anystream.presentation.settings.pages.SettingsModel
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
@@ -151,4 +157,29 @@ internal val libraryModel = LibraryScreenModel.Loaded(
     cards = (1..60).map { card("Film $it") },
     total = 60,
     filters = LibraryFilters(decades = listOf(1990, 2000)),
+)
+
+/** The list of the settings, with nothing on its pages. */
+internal fun settingsModel(
+    vararg pages: Pair<String, String>,
+    results: List<SettingResult>? = null,
+) = SettingsModel(
+    sections = listOf(
+        SettingSectionModel(
+            id = "personal",
+            title = null,
+            note = null,
+            pages = pages.map { (id, title) ->
+                SettingPageModel(id, title, help = null, icon = null, groups = emptyList(), advanced = emptyList())
+            },
+        ),
+    ),
+    connection = SettingsConnection.READY,
+    problem = null,
+    search = SettingSearchModel(query = "", onQuery = {}, isChangedOnly = false, onChangedOnly = {}, results = results),
+    isAdvancedShown = false,
+    onShowAdvanced = {},
+    form = null,
+    feedback = null,
+    onRetry = {},
 )

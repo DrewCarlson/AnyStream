@@ -53,3 +53,6 @@ fun friendlyDuration(seconds: Long): String {
         else -> "${m}m ${s}s"
     }
 }
+
+/** The time zone of the system has no name in browsers. */
+internal fun browserZoneId(): String = js("Intl.DateTimeFormat().resolvedOptions().timeZone").unsafeCast<String?>() ?: "UTC"

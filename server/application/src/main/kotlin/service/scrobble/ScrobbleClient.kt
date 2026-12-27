@@ -45,6 +45,8 @@ class ScrobbleException(
     val reason: Reason,
     /** How long the service wants to be left alone. */
     val retryAfter: Duration? = null,
+    /** The service doesn't accept the keys of the server. */
+    val isKeyRejected: Boolean = false,
 ) : Exception(message) {
     enum class Reason {
         /** It can work later. */
@@ -151,6 +153,7 @@ internal fun keyRejected(service: ScrobbleService) =
     ScrobbleException(
         "${service.label} rejected the keys in the server settings. Ask an administrator to check them.",
         ScrobbleException.Reason.UNAVAILABLE,
+        isKeyRejected = true,
     )
 
 internal val answerJson = Json {

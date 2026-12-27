@@ -68,6 +68,9 @@ internal enum class WindowSize(
                 window.width < 1080.dp -> EXPANDED
                 else -> LARGE
             }
+
+        /** Whether the list of the settings fits beside its pages. */
+        fun hasListBeside(window: DpSize): Boolean = window.width >= SIDE_TABS_WIDTH && window.height >= SHORT_HEIGHT
     }
 }
 
@@ -80,6 +83,14 @@ internal val windowSize: WindowSize
 /** Whether the tabs are at the side, because a bar at the bottom would take too much of the height. */
 internal val hasSideTabs: Boolean
     @Composable get() = fromWindow { it.width >= SIDE_TABS_WIDTH }
+
+/** Always on a TV, which is seen as a whole. */
+@Composable
+internal fun hasListBeside(isTelevision: Boolean): Boolean = isTelevision || fromWindow(WindowSize::hasListBeside)
+
+/** Whether the list beside a page has to leave more of the width to it. */
+internal val isNarrowWindow: Boolean
+    @Composable get() = fromWindow { it.width < 840.dp }
 
 /** Whether text fits beside a large picture, which needs more than what the tabs leave of the smallest tablets. */
 internal val hasWideDetails: Boolean

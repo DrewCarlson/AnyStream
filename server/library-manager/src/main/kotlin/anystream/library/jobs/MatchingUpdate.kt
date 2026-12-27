@@ -18,7 +18,6 @@
 package anystream.library.jobs
 
 import anystream.db.LibraryDao
-import anystream.db.MATCHING_VERSION_SETTING
 import anystream.db.SettingsDao
 import anystream.db.isPresent
 import anystream.db.tables.references.MEDIA_LINK
@@ -57,7 +56,7 @@ internal class MatchingUpdate(
 
     /** Only does something for the first time with a [version]. */
     suspend fun recheckOnce(now: Long = System.currentTimeMillis()) {
-        if (settings.getInt(MATCHING_VERSION_SETTING, default = 0) >= version) return
+        if (settings.getMatchingVersion() >= version) return
         val rows = findFiles(now)
         rows.groupBy { it.directoryId }.values.forEach { jobDao.enqueueRun(it, ExistingWork.START, now) }
         settings.saveMatchingVersion(version)

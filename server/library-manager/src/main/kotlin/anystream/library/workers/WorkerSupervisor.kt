@@ -18,7 +18,7 @@
 package anystream.library.workers
 
 import anystream.books.BookTagsUpdate
-import anystream.db.tables.references.SETTING
+import anystream.db.SettingsDao
 import anystream.di.ServerScope
 import anystream.library.jobs.ClaimedJob
 import anystream.library.jobs.JobDao
@@ -26,12 +26,12 @@ import anystream.library.jobs.JobQueue
 import anystream.library.jobs.MatchingUpdate
 import anystream.library.jobs.ProviderRetries
 import anystream.models.Stage
+import anystream.settings.ServerSettings
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.future.await
 import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -45,10 +45,7 @@ import kotlin.time.Duration.Companion.seconds
  * Owns the worker pools. [start] launches one [WorkerLoop] per stage per
  * configured pool size; [stop] cancels them.
  *
- * Plan §2.1 / §2.10: pool sizes come from the `setting` table
- * (`workers.<stage>` keys). Defaults match the V2 migration seeds.
- *
- * Does not subscribe to setting changes; restart to pick up new sizes.
+ * The sizes are settings of the server, which are only read by [start].
  */
 @SingleIn(ServerScope::class)
 @Inject
@@ -61,6 +58,7 @@ class WorkerSupervisor(
     private val bookTags: BookTagsUpdate,
 ) {
     private val logger = LoggerFactory.getLogger(this::class.java)
+    private val settings = SettingsDao(db)
     private val lock = Mutex()
     private val launched = mutableListOf<Job>()
 
@@ -82,7 +80,7 @@ class WorkerSupervisor(
             }
             jobDao.reconcileRuns(System.currentTimeMillis())
             val poolSizes = readPoolSizes()
-            val scanInflightCap = readSettingInt("jobs.scan_inflight_cap", DEFAULT_SCAN_INFLIGHT_CAP)
+            val scanInflightCap = settings.get(ServerSettings.TasksPerScan)
             Stage.entries.forEach { stage ->
                 val pool = poolSizes[stage] ?: 0
                 if (pool <= 0) return@forEach
@@ -114,47 +112,20 @@ class WorkerSupervisor(
             launched.clear()
         }
 
-    private suspend fun readPoolSizes(): Map<Stage, Int> {
-        // Defaults match the V2 migration seeds. Changes here must stay in
-        // lockstep with the `workers.<stage>` rows so the config UI shows
-        // the same numbers a fresh install starts with.
-        val defaults = mapOf(
-            Stage.DISCOVER to 1,
-            Stage.IDENTIFY to 4,
-            Stage.ANALYZE to 1,
-            Stage.ENRICH to 1,
-            Stage.REFRESH_METADATA to 2,
-            Stage.FETCH_IMAGE to 4,
+    internal suspend fun readPoolSizes(): Map<Stage, Int> =
+        mapOf(
+            Stage.DISCOVER to settings.get(ServerSettings.DiscoverWorkers),
+            Stage.IDENTIFY to settings.get(ServerSettings.IdentifyWorkers),
+            Stage.ANALYZE to settings.get(ServerSettings.AnalyzeWorkers),
+            Stage.ENRICH to settings.get(ServerSettings.EnrichWorkers),
+            Stage.REFRESH_METADATA to REFRESH_WORKERS,
+            Stage.FETCH_IMAGE to settings.get(ServerSettings.ImageWorkers),
         )
-        return defaults.mapValues { (stage, default) ->
-            readSettingInt("workers.${stage.name.lowercase()}", default)
-        }
-    }
 
     private companion object {
-        /** Mirrors the `jobs.scan_inflight_cap` row seeded by V2. */
-        const val DEFAULT_SCAN_INFLIGHT_CAP = 16
+        const val REFRESH_WORKERS = 2
         val STOP_TIMEOUT = 5.seconds
     }
-
-    private suspend fun readSettingInt(
-        key: String,
-        default: Int,
-    ): Int =
-        try {
-            val raw = db
-                .select(SETTING.VALUE)
-                .from(SETTING)
-                .where(SETTING.KEY.eq(key))
-                .fetchAsync()
-                .await()
-                .firstOrNull()
-                ?.value1()
-            raw?.trim()?.trim('"')?.toIntOrNull() ?: default
-        } catch (_: Throwable) {
-            logger.debug("Could not read setting {}, using default {}", key, default)
-            default
-        }
 }
 
 /**

@@ -42,6 +42,9 @@ data class HistoryScreenModel(
     val onRetry: () -> Unit = {},
     val onDelete: (HistoryEntry) -> Unit = {},
     val onDeleteAll: () -> Unit = {},
+    /** Forgets the music that was played, which isn't in [entries]. Null without any library with music. */
+    val onClearListens: (() -> Unit)? = null,
+    val areListensCleared: Boolean = false,
     val onStatsClicked: () -> Unit = {},
 ) : ScreenModel
 

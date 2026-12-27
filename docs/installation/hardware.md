@@ -5,8 +5,8 @@ and tests the hardware automatically, so there's nothing to turn on. This page c
 and what to do if it doesn't work. For what each type of hardware supports, see [Streaming and
 Transcoding](../6-streaming.md#hardware-support).
 
-Administrators can see the detected hardware, and the reason for anything that doesn't work, in **Settings >
-Transcoding > Hardware acceleration**. After you change a driver, device, or permission, click **Check again** there. If
+Users who can configure the server see the detected hardware, and the reason for anything that doesn't work, in **Settings >
+Transcoding**. After you change a driver, device, or permission, choose **Check again** there. If
 you add the user to a group, restart the server.
 
 ## Linux
@@ -148,5 +148,5 @@ ffmpeg -vaapi_device /dev/dri/renderD128 -f lavfi -i testsrc2=s=1920x1080 -t 5 -
 | `OpenEncodeSessionEx failed` | Too many videos at once for the driver of a GeForce card. Newer drivers allow more |
 | `Failed setup for format` | The card can't decode this file, so AnyStream decodes it with the CPU |
 
-If videos play but look wrong, turn off **Hardware tone mapping** or the video's format in **Settings > Transcoding >
-Hardware acceleration**. Please report it with the output of the test above.
+If videos play but look wrong, turn off **Hardware tone mapping** or the video's format under **Advanced** in
+**Settings > Transcoding**. Please report it with the output of the test above.

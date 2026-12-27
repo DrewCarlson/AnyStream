@@ -23,6 +23,7 @@ import anystream.json
 import anystream.models.api.OnlineSubtitle
 import anystream.models.languageTag
 import anystream.models.normalizeLanguage
+import anystream.settings.ServerSettings
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -70,6 +71,9 @@ private val TIMEOUT = 20.seconds
 /** They are valid for a day. */
 private val LOGIN_LIFETIME = 12.hours
 
+private val LOGIN_FAILURES = setOf(HttpStatusCode.Unauthorized, HttpStatusCode.BadRequest)
+private val KEY_FAILURES = setOf(HttpStatusCode.Unauthorized, HttpStatusCode.Forbidden)
+
 /** What the provider distinguishes for one of our languages. */
 private val VARIANTS = mapOf("por" to "pt-br,pt-pt", "zho" to "zh-ca,zh-cn,zh-tw", "nob" to "no", "nno" to "no")
 
@@ -97,11 +101,11 @@ class OpenSubtitles(
     private var login: Login? = null
 
     override suspend fun findProblem(): String? =
-        "To find subtitles, an administrator needs to add an OpenSubtitles.com API key in Settings > Integrations.".takeIf {
+        "Finding subtitles needs an OpenSubtitles.com API key, which can be added in Settings > Metadata and subtitles.".takeIf {
             findKey().isEmpty()
         }
 
-    private suspend fun findKey() = settings.getText("subtitles.opensubtitles_key")
+    private suspend fun findKey() = settings.get(ServerSettings.OpenSubtitlesKey)
 
     override suspend fun search(query: SubtitleQuery): List<OnlineSubtitle> {
         val isEpisode = query.season != null && query.episode != null
@@ -166,27 +170,18 @@ class OpenSubtitles(
 
     /** @param rejected must not be used again. Null without an account, which allows some downloads as well. */
     private suspend fun findToken(rejected: String?): String? {
-        val user = settings.getText("subtitles.opensubtitles_user")
-        val password = settings.getText("subtitles.opensubtitles_password")
+        val user = settings.get(ServerSettings.OpenSubtitlesUser)
+        val password = settings.get(ServerSettings.OpenSubtitlesPassword)
         if (user.isEmpty() || password.isEmpty()) return null
         return loginLock.withLock {
             val current = login?.takeIf {
                 it.user == user && it.password == password && it.token != rejected && it.time.elapsedNow() < LOGIN_LIFETIME
             }
             if (current != null) return current.token
-            val response = send("login", expects = setOf(HttpStatusCode.Unauthorized, HttpStatusCode.BadRequest)) {
-                method = HttpMethod.Post
-                contentType(ContentType.Application.Json)
-                setBody(
-                    buildJsonObject {
-                        put("username", user)
-                        put("password", password)
-                    }.toString(),
-                )
-            }
+            val response = send("login", expects = LOGIN_FAILURES) { setLogin(user, password) }
             if (!response.status.isSuccess()) {
                 throw SubtitleProviderException(
-                    "OpenSubtitles rejected the username or password in Settings > Integrations.",
+                    "OpenSubtitles rejected the username or password in Settings > Metadata and subtitles.",
                     isLimit = true,
                 )
             }
@@ -197,6 +192,43 @@ class OpenSubtitles(
         }
     }
 
+    private fun HttpRequestBuilder.setLogin(
+        user: String,
+        password: String,
+    ) {
+        method = HttpMethod.Post
+        contentType(ContentType.Application.Json)
+        setBody(
+            buildJsonObject {
+                put("username", user)
+                put("password", password)
+            }.toString(),
+        )
+    }
+
+    /**
+     * Why these can't be used, null when they can.
+     *
+     * @param user empty without an account, like [password].
+     */
+    suspend fun findProblem(
+        key: String,
+        user: String,
+        password: String,
+    ): String? =
+        try {
+            val hasAccount = user.isNotEmpty()
+            val response = request(if (hasAccount) "login" else "infos/formats", key) { if (hasAccount) setLogin(user, password) }
+            when {
+                response.status.isSuccess() -> null
+                hasAccount && response.status in LOGIN_FAILURES -> "OpenSubtitles rejected the username or password."
+                response.status in KEY_FAILURES -> "OpenSubtitles rejected the API key."
+                else -> response.toException().message
+            }
+        } catch (e: SubtitleProviderException) {
+            e.message
+        }
+
     /** @param expects failures that the caller handles. */
     private suspend fun send(
         path: String,
@@ -204,8 +236,17 @@ class OpenSubtitles(
         configure: HttpRequestBuilder.() -> Unit,
     ): HttpResponse {
         findProblem()?.let { throw SubtitleProviderException(it, isLimit = true) }
-        val key = findKey()
-        val response = connect {
+        val response = request(path, findKey(), configure)
+        if (!response.status.isSuccess() && response.status !in expects) throw response.toException()
+        return response
+    }
+
+    private suspend fun request(
+        path: String,
+        key: String,
+        configure: HttpRequestBuilder.() -> Unit,
+    ): HttpResponse =
+        connect {
             http.request {
                 url("$API/$path")
                 header("Api-Key", key)
@@ -214,9 +255,6 @@ class OpenSubtitles(
                 configure()
             }
         }
-        if (!response.status.isSuccess() && response.status !in expects) throw response.toException()
-        return response
-    }
 
     private suspend fun <T> connect(block: suspend () -> T): T =
         try {
@@ -235,7 +273,7 @@ class OpenSubtitles(
         val failure = runCatching { json.decodeFromString<Failure>(bodyAsText()) }.getOrNull()
         return when (status.value) {
             401, 403 -> {
-                SubtitleProviderException("OpenSubtitles rejected the API key in Settings > Integrations.", isLimit = true)
+                SubtitleProviderException("OpenSubtitles rejected the API key in Settings > Metadata and subtitles.", isLimit = true)
             }
 
             406 -> {

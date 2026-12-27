@@ -22,6 +22,7 @@ import anystream.db.ScrobbleTitle
 import anystream.db.SettingsDao
 import anystream.di.ServerScope
 import anystream.models.api.ScrobbleService.TRAKT
+import anystream.settings.ServerSettings
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import io.ktor.client.request.HttpRequestBuilder
@@ -60,20 +61,32 @@ class Trakt(
     private val http: ScrobbleHttp,
     private val settings: SettingsDao,
 ) : PageLoginClient {
-    private suspend fun findId() = settings.getText("scrobbling.trakt_id")
+    private suspend fun findId() = settings.get(ServerSettings.TraktId)
 
-    private suspend fun findSecret() = settings.getText("scrobbling.trakt_secret")
+    private suspend fun findSecret() = settings.get(ServerSettings.TraktSecret)
 
     override suspend fun isAvailable(): Boolean = findId().isNotEmpty() && findSecret().isNotEmpty()
 
     override suspend fun startLogin(): PageLoginClient.Page {
-        val id = findId()
+        val code = requestCode(findId())
+        return PageLoginClient.Page(code.url, code.userCode, code.deviceCode, code.interval.seconds)
+    }
+
+    private suspend fun requestCode(id: String): TraktDeviceCode {
         val answer = post("oauth/device/code", buildJsonObject { put("client_id", id) })
         if (answer.status.value in setOf(401, 403)) throw keyRejected(TRAKT)
         if (!answer.status.isSuccess()) throw unavailable(TRAKT)
-        val code = answer.decode<TraktDeviceCode>(TRAKT)
-        return PageLoginClient.Page(code.url, code.userCode, code.deviceCode, code.interval.seconds)
+        return answer.decode<TraktDeviceCode>(TRAKT)
     }
+
+    /** Why this client [id] can't be used, null when it can. */
+    suspend fun findProblem(id: String): String? =
+        try {
+            requestCode(id)
+            null
+        } catch (e: ScrobbleException) {
+            if (e.isKeyRejected) "Trakt rejected the client ID." else "Couldn't reach Trakt. Try again later."
+        }
 
     override suspend fun finishLogin(secret: String): ConnectedAccount? {
         val id = findId()

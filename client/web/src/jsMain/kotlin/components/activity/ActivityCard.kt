@@ -47,7 +47,7 @@ internal val ActivityIcon.icon: String
         ActivityIcon.ATTENTION -> "bi-exclamation-circle"
     }
 
-/** A group of the dashboard with a short [summary] next to its title. */
+/** A group of the overview with a short [summary] next to its title. */
 @Composable
 internal fun CardGroup(
     title: String,
@@ -72,7 +72,11 @@ internal fun CardGroup(
 /** What the server does, in short. Each row leads to the page with everything. */
 @Composable
 internal fun ActivityCard() {
-    val card = activityCard(LocalAnyStreamClient.current) ?: return
+    activityCard(LocalAnyStreamClient.current)?.let { ActivityCard(it) }
+}
+
+@Composable
+internal fun ActivityCard(card: ActivityCardModel) {
     CardGroup(
         title = ActivityText.TITLE,
         summary = card.summary,
@@ -100,11 +104,8 @@ private fun CardRows(card: ActivityCardModel) {
         CardLink(ACTIVITY_PAGE, { classes("as-activity-card-row", "is-more") }) { Text(more) }
     }
     if (card.isQuiet) {
-        if (card.snapshot.isPaused) {
-            CardRow(ActivityIcon.WAITING, ActivityText.PAUSED)
-        } else {
-            CardRow(ActivityIcon.DONE, ActivityText.IDLE, ActivityText.IDLE_DETAIL)
-        }
+        val icon = if (card.snapshot.isPaused) ActivityIcon.WAITING else ActivityIcon.DONE
+        CardRow(icon, card.quietTitle, card.quietDetail)
     }
     val last = card.last ?: return
     val now = rememberNow()

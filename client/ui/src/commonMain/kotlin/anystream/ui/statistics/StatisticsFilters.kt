@@ -406,7 +406,7 @@ private fun ColumnScope.FilterRows(
     TextButton(onClick = onDone, modifier = Modifier.padding(horizontal = Space.s).heightIn(min = 48.dp)) { Text("Done") }
 }
 
-/** A sheet on phones and a dialog elsewhere. */
+/** A sheet on phones, at the right on TVs and a dialog elsewhere. */
 @Suppress("ktlint:compose:content-slot-reused")
 @Composable
 private fun Panel(
@@ -414,7 +414,7 @@ private fun Panel(
     onDismiss: () -> Unit,
     content: @Composable ColumnScope.() -> Unit,
 ) {
-    if (windowSize == WindowSize.COMPACT) {
+    if (windowSize == WindowSize.COMPACT || LocalKeyFocus.current.isTelevision) {
         BottomSheet(onDismiss, header = { SheetTitle(title) }) { content() }
         return
     }

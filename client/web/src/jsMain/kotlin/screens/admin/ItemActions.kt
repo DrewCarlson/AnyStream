@@ -31,6 +31,7 @@ import anystream.models.api.ItemMatchCandidate
 import anystream.models.api.ItemSummaryView
 import anystream.models.api.ItemVerbState
 import anystream.models.api.fileName
+import anystream.screens.settings.fileAddress
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.web.attributes.*
@@ -105,7 +106,7 @@ fun ItemActions(
                         toaster.submit(
                             CommandAction.RetryProcessing,
                             item.metadataTitle ?: item.fileName,
-                            ToastAction("View file status", "/settings/library/items/${item.mediaLinkId.value}"),
+                            ToastAction("View file status", fileAddress(item.mediaLinkId.value)),
                         ) { client.activity.retryItem(item.mediaLinkId) }
                         onChanged()
                     }
@@ -200,7 +201,7 @@ fun ItemActions(
                             if (toaster.submit(
                                     CommandAction.Match,
                                     candidate.title,
-                                    ToastAction("View file status", "/settings/library/items/${item.mediaLinkId.value}"),
+                                    ToastAction("View file status", fileAddress(item.mediaLinkId.value)),
                                 ) { client.activity.matchItem(item.mediaLinkId, remote) }
                             ) {
                                 onMatchingChange(false)

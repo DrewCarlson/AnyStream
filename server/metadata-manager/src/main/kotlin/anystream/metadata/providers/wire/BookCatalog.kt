@@ -17,7 +17,6 @@
  */
 package anystream.metadata.providers.wire
 
-import anystream.db.ASK_WIRE_FOR_BOOKS_SETTING
 import anystream.db.SettingsDao
 import anystream.di.ServerScope
 import anystream.metadata.providers.openlibrary.OpenLibrary
@@ -25,6 +24,7 @@ import anystream.metadata.providers.openlibrary.OpenLibraryAuthor
 import anystream.metadata.providers.openlibrary.OpenLibraryBook
 import anystream.metadata.providers.openlibrary.OpenLibraryCover
 import anystream.metadata.providers.openlibrary.OpenLibraryMatch
+import anystream.settings.ServerSettings
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.currentCoroutineContext
@@ -171,7 +171,7 @@ class BookCatalog(
         onFailure: (Exception) -> Unit = {},
         question: suspend () -> T?,
     ): T? {
-        if (!settings.getBoolean(ASK_WIRE_FOR_BOOKS_SETTING, default = false)) return null
+        if (!settings.get(ServerSettings.UseMetadataServiceForBooks)) return null
         return try {
             question()
         } catch (e: Exception) {

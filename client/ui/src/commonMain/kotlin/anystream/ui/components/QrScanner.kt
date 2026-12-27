@@ -28,10 +28,13 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.NoPhotography
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
@@ -55,6 +58,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
 import anystream.ui.theme.Corners
 import anystream.ui.theme.Space
+import anystream.ui.util.rememberAppSettings
 import kotlinx.coroutines.delay
 import kotlin.math.min
 import kotlin.time.Duration.Companion.milliseconds
@@ -66,12 +70,16 @@ private const val ZOOM_TIME = 300
 @Composable
 internal expect fun isQrScannerSupported(): Boolean
 
-/** @param isEnabled false while something else covers it. */
+/**
+ * @param isEnabled false while something else covers it.
+ * @param hint over the picture of the camera.
+ */
 @Composable
 fun QrScanner(
     onScan: (String) -> Unit,
     modifier: Modifier = Modifier,
     isEnabled: Boolean = true,
+    hint: @Composable BoxScope.() -> Unit = {},
 ) {
     var problem by remember { mutableStateOf<String?>(null) }
     var camera by remember { mutableStateOf<QrCamera?>(null) }
@@ -116,9 +124,18 @@ fun QrScanner(
         val message = problem
         if (message == null) {
             QrCodeScannerOverlay()
-            if (isEnabled) QrScannerControls(zoom, onFocus = { camera?.focus(it) })
+            if (isEnabled) {
+                QrScannerControls(zoom, onFocus = { camera?.focus(it) })
+                hint()
+            }
         } else {
-            StatusScreen(message = message, modifier = Modifier.background(MaterialTheme.colorScheme.background))
+            EmptyState(
+                message = message,
+                icon = Icons.Rounded.NoPhotography,
+                modifier = Modifier.background(MaterialTheme.colorScheme.background),
+                actionLabel = "Open system settings",
+                onAction = rememberAppSettings().takeIf { message == CAMERA_DENIED },
+            )
         }
     }
 }

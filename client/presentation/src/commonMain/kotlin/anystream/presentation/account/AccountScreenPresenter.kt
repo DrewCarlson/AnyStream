@@ -18,17 +18,13 @@
 package anystream.presentation.account
 
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
 import anystream.client.AnyStreamClientException
-import anystream.models.api.ApiKeyInfo
-import anystream.models.api.UserDevice
 import anystream.presentation.core.Presenter
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
@@ -52,76 +48,15 @@ class AccountScreenPresenter(
     override fun model(props: AccountScreenProps): AccountScreenModel {
         val scope = rememberCoroutineScope()
         val hasPassword = remember { client.user.authedUser()?.isManaged != true }
-        var loads by remember { mutableIntStateOf(0) }
-        var devices by remember { mutableStateOf<List<UserDevice>?>(null) }
-        var hasFailedToLoad by remember { mutableStateOf(false) }
-        var isRemoving by remember { mutableStateOf(false) }
-        var hasFailedToSignOut by remember { mutableStateOf(false) }
-        var apiKeys by remember { mutableStateOf<List<ApiKeyInfo>?>(null) }
-        var hasFailedToRevoke by remember { mutableStateOf(false) }
         var isChangingPassword by remember { mutableStateOf(false) }
         var passwordResult by remember { mutableStateOf<PasswordResult?>(null) }
 
-        LaunchedEffect(loads) {
-            hasFailedToLoad = false
-            launch {
-                try {
-                    apiKeys = client.user.getApiKeys()
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Throwable) {
-                    // Older servers have none.
-                }
-            }
-            try {
-                devices = client.user.getDevices()
-            } catch (e: CancellationException) {
-                throw e
-            } catch (_: Throwable) {
-                hasFailedToLoad = true
-            }
-        }
-
-        fun remove(
-            onFailure: () -> Unit,
-            request: suspend () -> Unit,
-        ) {
-            if (isRemoving) return
-            isRemoving = true
-            hasFailedToSignOut = false
-            hasFailedToRevoke = false
-            scope.launch {
-                try {
-                    // Leaving the screen must not keep a lost device or key working.
-                    withContext(NonCancellable) { request() }
-                    loads += 1
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Throwable) {
-                    onFailure()
-                } finally {
-                    isRemoving = false
-                }
-            }
-        }
-
-        fun signOut(request: suspend () -> Unit) = remove(onFailure = { hasFailedToSignOut = true }, request)
-
         return AccountScreenModel(
-            devices = devices,
-            hasFailedToLoad = hasFailedToLoad,
-            hasFailedToSignOut = hasFailedToSignOut,
             hasPassword = hasPassword,
-            apiKeys = apiKeys,
-            hasFailedToRevoke = hasFailedToRevoke,
             isChangingPassword = isChangingPassword,
             passwordResult = passwordResult,
             twoStep = twoStepModel(client.twoStep),
-            scrobbling = scrobblingModel(client.scrobbling, loads),
-            onRetry = { loads += 1 },
-            onSignOutDevice = { device -> signOut { client.user.signOutDevice(device.id) } },
-            onSignOutOthers = { signOut { client.user.signOutOtherDevices() } },
-            onRevokeApiKey = { key -> remove(onFailure = { hasFailedToRevoke = true }) { client.user.deleteApiKey(key.id) } },
+            scrobbling = scrobblingModel(client.scrobbling),
             onChangePassword = { currentPassword, newPassword ->
                 if (!isChangingPassword) {
                     isChangingPassword = true
@@ -129,8 +64,6 @@ class AccountScreenPresenter(
                     scope.launch {
                         try {
                             passwordResult = withContext(NonCancellable) { changePassword(currentPassword, newPassword) }
-                            // It signs out all other devices.
-                            if (passwordResult?.isChanged == true) loads += 1
                         } finally {
                             isChangingPassword = false
                         }

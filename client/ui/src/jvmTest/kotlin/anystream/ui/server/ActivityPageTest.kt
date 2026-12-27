@@ -26,10 +26,10 @@ import anystream.models.api.ActivitySnapshot
 import anystream.models.api.ActivityState
 import anystream.models.api.ActivityTask
 import anystream.models.api.ActivityWaitingReason
+import anystream.presentation.server.ActivityModel
 import anystream.presentation.server.AttentionAction
 import anystream.presentation.server.AttentionGroup
 import anystream.presentation.server.PauseLength
-import anystream.presentation.server.ServerScreenModel
 import anystream.ui.ScreenFixture
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldContain
@@ -61,7 +61,7 @@ class ActivityPageTest :
         test("a task is opened and cancelled with the remote control") {
             val done = mutableListOf<String>()
             var model by mutableStateOf(
-                ServerScreenModel.Activity(
+                ActivityModel(
                     snapshot = ActivitySnapshot(1, listOf(scan, previews, metadata), attentionCount = 31),
                     canPause = true,
                     onCancel = { done += "cancel ${it.id}" },
@@ -69,11 +69,11 @@ class ActivityPageTest :
                     onPause = { done += "pause $it" },
                 ),
             )
-            ScreenFixture { ServerScreen(model, {}, {}) }.use { screen ->
+            ScreenFixture { OverviewPageScreen(model, {}, {}) }.use { screen ->
                 screen.names shouldContain "31 files need attention"
                 screen.moveTo("Scanning Movies", Key.DirectionDown)
                 screen.press(Key.DirectionCenter)
-                screen.focused shouldBe "Cancel"
+                screen.focused shouldBe "Cancel task"
                 screen.press(Key.DirectionCenter)
                 done shouldBe listOf("cancel scan")
 
@@ -115,8 +115,8 @@ class ActivityPageTest :
                 onChooseTitle = { done += "choose" },
                 onKeepMatch = { done += "keep" },
             )
-            var model by mutableStateOf(ServerScreenModel.Activity(ActivitySnapshot(1, attentionCount = 1), attention = listOf(group)))
-            ScreenFixture(isTelevision = false, hasTabs = false) { ServerScreen(model, {}, {}) }.use { screen ->
+            var model by mutableStateOf(ActivityModel(ActivitySnapshot(1, attentionCount = 1), attention = listOf(group)))
+            ScreenFixture(isTelevision = false, hasTabs = false) { OverviewPageScreen(model, {}, {}) }.use { screen ->
                 screen.names shouldNotContain "More"
                 screen.click("Review match: Dune")
                 screen.names shouldContain "Matched with Dune (2021)"
@@ -137,9 +137,9 @@ class ActivityPageTest :
         }
 
         test("nothing to do and an older server are told") {
-            fun namesOf(model: ServerScreenModel.Activity) = ScreenFixture { ServerScreen(model, {}, {}) }.use { it.names }
-            namesOf(ServerScreenModel.Activity(ActivitySnapshot(1))) shouldContain "Everything is up to date"
-            namesOf(ServerScreenModel.Activity(isServerOutdated = true, hasFailed = true)) shouldContain
+            fun namesOf(model: ActivityModel) = ScreenFixture { OverviewPageScreen(model, {}, {}) }.use { it.names }
+            namesOf(ActivityModel(ActivitySnapshot(1))) shouldContain "Everything is up to date"
+            namesOf(ActivityModel(isServerOutdated = true, hasFailed = true)) shouldContain
                 "Update your server to see what it's working on."
         }
     })

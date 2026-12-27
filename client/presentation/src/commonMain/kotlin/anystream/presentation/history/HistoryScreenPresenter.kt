@@ -29,6 +29,7 @@ import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
 import anystream.client.util.CursorPage
 import anystream.client.util.CursorPager
+import anystream.models.MediaKind
 import anystream.models.api.HistoryEntry
 import anystream.presentation.core.LastLoaded
 import anystream.presentation.core.Presenter
@@ -72,6 +73,8 @@ class HistoryScreenPresenter(
         var refreshes by remember { mutableIntStateOf(0) }
         var isUpToDate by remember { mutableStateOf(false) }
         var hasFailedToDelete by remember { mutableStateOf(false) }
+        var areListensCleared by remember { mutableStateOf(false) }
+        val libraries by client.library.libraries.collectAsState()
 
         LaunchedEffect(refreshes) {
             pager.refresh()
@@ -89,6 +92,7 @@ class HistoryScreenPresenter(
             request: suspend () -> Unit,
         ) {
             hasFailedToDelete = false
+            areListensCleared = false
             scope.launch {
                 try {
                     // Leaving the screen must not keep what the user wanted to hide.
@@ -120,6 +124,13 @@ class HistoryScreenPresenter(
                     pager.clear()
                 }
             },
+            onClearListens = {
+                delete {
+                    client.musicListens.deleteListens()
+                    areListensCleared = true
+                }
+            }.takeIf { libraries.any { it.mediaKind == MediaKind.MUSIC } },
+            areListensCleared = areListensCleared,
             onStatsClicked = props.onStatsClicked,
         )
     }
