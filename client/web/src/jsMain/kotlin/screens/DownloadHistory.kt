@@ -87,6 +87,7 @@ internal fun DownloadHistory(newest: Int?) {
             SettingsButton("Show files", "Show files in the recycle bin") { isBinOpen = true }
         }
     }
+    BlockedReleases()
     AcquisitionEventList(metadataId = null, newest to restores) { restores++ }
     if (isBinOpen) RecycleBinDialog(files, onRestored = { restores++ }, onClose = { isBinOpen = false })
 }

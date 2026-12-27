@@ -4,7 +4,8 @@ When you add a download for a movie or show, AnyStream follows it in [qBittorren
 [SABnzbd](4-connecting-sabnzbd.md), names the finished files, and adds them to your library. You don't have to move or rename
 anything.
 
-AnyStream doesn't search for downloads. You add a magnet link, a torrent file, or an NZB file yourself.
+AnyStream can [search sites for releases](4-searching-for-releases.md), or you add a magnet link, a torrent file, or an NZB file
+yourself. Nothing is downloaded until you choose it.
 
 ## Set It Up
 
@@ -20,8 +21,8 @@ Nothing is added to a library until its file names are set up. Downloads for it 
 
 This requires the **Manage downloads** permission.
 
-- On the page of a movie or show, choose **Add download**. If there's nothing to play yet, it's the main button. Otherwise, it's in
-  the **More** menu.
+- On the page of a movie or show, choose **Add download** in the **More** menu. If there's nothing to play yet and no
+  [search site](4-searching-for-releases.md#set-it-up) is turned on, it's the main button.
 - On the **Downloads** page, click **Add download** and search for the title. It doesn't have to be in your library.
 
 If the archives of an NZB file need a password, enter it below the file. AnyStream also finds it in the name of the file.
@@ -36,6 +37,9 @@ your library** in its menu. AnyStream never pauses, changes, or removes such a d
 
 The page of the title shows how far the download is, for everyone who can see the title. The **Queue** on the **Downloads** page has all
 downloads for titles that you have access to. **History** shows what was added, replaced, and what failed.
+
+When a release from a search doesn't work, AnyStream [tries the next one](4-searching-for-releases.md#when-a-release-fails). **Failed** in
+the queue lists what didn't work, with the reason and what comes next.
 
 **Needs attention** lists downloads that can't continue without you, with the reason and what you can do:
 
@@ -194,7 +198,7 @@ decide when to remove it:
 - Its files aren't in your library anymore, or don't have the right size. A newer download that replaced them is fine.
 - AnyStream can't tell, for example because a disk is disconnected. It looks again later.
 
-If another torrent uses the same files, only the torrent is removed and the files stay.
+If another torrent uses the same files, or if AnyStream can't tell, only the torrent is removed and the files stay.
 
 A download that failed because of its release, such as a broken video or the wrong language, is removed with its files. It stays if
 something of it was already added to your library, if your library may use its files, if some of its files were there before the

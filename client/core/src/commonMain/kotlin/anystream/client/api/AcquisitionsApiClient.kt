@@ -25,6 +25,7 @@ import anystream.models.LibraryId
 import anystream.models.MediaKind
 import anystream.models.MetadataId
 import anystream.models.ProviderProblem
+import anystream.models.QualityProfileId
 import anystream.models.RecycledFileId
 import anystream.models.ReleaseSearchId
 import anystream.models.api.AcquisitionDetails
@@ -48,6 +49,7 @@ import anystream.models.api.FileNamePreviewBody
 import anystream.models.api.FileNamePreviewResponse
 import anystream.models.api.LibraryImportSettings
 import anystream.models.api.LibraryImportsResponse
+import anystream.models.api.MediaLookupResponse
 import anystream.models.api.Notification
 import anystream.models.api.QualityProfileInfo
 import anystream.models.api.QualityProfilesResponse
@@ -273,6 +275,11 @@ class AcquisitionsApiClient(
             .body<QualityProfilesResponse>()
             .profiles
 
+    /** New versions of titles get it, unless another one is chosen. */
+    suspend fun setDefaultQualityProfile(id: QualityProfileId) {
+        core.http.put("/api/quality-profiles/$id/default").checked()
+    }
+
     /** Searches the metadata provider, also for titles that the server doesn't have. */
     suspend fun lookUp(
         query: String,
@@ -285,6 +292,16 @@ class AcquisitionsApiClient(
             }.checked()
             .body<WantedLookupResponse>()
             .results
+
+    /**
+     * The page of a title that the server may not have, for a [WantedLookupResult.remoteId]. Its ids are those of the provider then,
+     * and its pictures are in the extras.
+     */
+    suspend fun getTitlePage(remoteId: String): MediaLookupResponse =
+        core.http
+            .get("$WANTED/lookup/${remoteId.encodeURLPathPart()}")
+            .checked()
+            .body()
 
     /** Null when the title isn't wanted. */
     suspend fun getWanted(metadataId: MetadataId): WantedTitleInfo? {

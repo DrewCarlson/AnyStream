@@ -249,11 +249,17 @@ private fun SearchResults(
     val userStates = remember(response) { response.userStates + response.books.bookStates() + response.audiobooks.audiobookStates() }
     val states = rememberWatchStates(userStates, load = state, onChanged = onRefresh)
     val menu = rememberContextMenuState()
+    val titles = collectMatches(response)
+    val newTitles = if (canAddTitles()) rememberNewTitles(state.query, remember(response) { titles.map { it.id }.toSet() }) else null
     if (!response.hasResult()) {
-        EmptyState("bi-search", "No results for \"${state.query}\"", "Check the spelling or try another title.")
+        if (newTitles == null || (newTitles.titles?.isEmpty() == true)) {
+            EmptyState("bi-search", "No results for \"${state.query}\"", "Check the spelling or try another title.")
+        } else {
+            P({ classes("as-search-none") }) { Text("Nothing in your library matches \"${state.query}\".") }
+        }
+        newTitles?.let { NewTitles(it) }
         return
     }
-    val titles = collectMatches(response)
     // A single title would only be there twice.
     if (titles.size > 1) titles.bestMatch(state.query)?.let { TopResultCard(it) }
     listOf("Movies" to true, "Shows" to false).forEach { (title, isMovie) ->
@@ -305,6 +311,7 @@ private fun SearchResults(
             response.people.forEach { person -> key(person.id) { PersonCard(person) } }
         }
     }
+    newTitles?.let { NewTitles(it) }
     menu.Render()
 }
 

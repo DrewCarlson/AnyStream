@@ -40,6 +40,7 @@ import anystream.presentation.media.MediaScreenModel
 import anystream.presentation.media.PlayModel
 import anystream.presentation.media.STANDARD_EDITION
 import anystream.presentation.model.MenuOptionIcon
+import anystream.presentation.server.goesOn
 import anystream.presentation.server.text
 import anystream.screens.PLAYLIST_ICON
 import anystream.screens.settings.fileAddress
@@ -127,15 +128,15 @@ internal fun MediaHero(
                             Text(if (linked == null) play.label else "Play from ${linked.formatted()}")
                         }
                     }
-                    val onAddDownload = downloads.onAdd?.takeIf { play == null && acquisition?.text() == null }
-                    if (onAddDownload != null) {
+                    val download = downloads.main?.takeIf { play == null && (acquisition?.text() == null || !acquisition.goesOn) }
+                    if (download != null) {
                         Button({
                             classes("as-media-play")
                             type(ButtonType.Button)
-                            onClick { onAddDownload() }
+                            onClick { download.onClick() }
                         }) {
-                            MediaIcon("download")
-                            Text("Add download")
+                            MediaIcon(download.icon)
+                            Text(download.label)
                         }
                     }
                     model.isInWatchlist?.let { isInWatchlist ->
@@ -162,7 +163,7 @@ internal fun MediaHero(
                             tooltip("Watch the trailer on YouTube")
                         }) { MediaIcon("film") }
                     }
-                    MoreMenu(details, model, play, linked != null, downloads.menuItems(isAddShown = onAddDownload != null))
+                    MoreMenu(details, model, play, linked != null, downloads.menuItems(shown = download))
                 }
                 val files = details.response.mediaLinks.filter { it.canPlay() }
                 if (isVideo && play != null && files.size > 1) VersionSelect(details, files, play.mediaLinkId, onSelectFile)
@@ -365,7 +366,7 @@ private fun GenreLink(
 }
 
 @Composable
-private fun MediaRatings(
+internal fun MediaRatings(
     details: MediaDetails,
     personalRating: Int?,
 ) {

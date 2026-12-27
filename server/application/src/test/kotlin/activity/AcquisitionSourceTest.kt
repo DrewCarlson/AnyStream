@@ -84,7 +84,9 @@ class AcquisitionSourceTest :
                 copy(sizeBytes = 300, leftBytes = 275, createdAt = createdAt - 5.minutes)
             }
             add("unknown size", AcquisitionState.CHECKING)
+            add("checked again", AcquisitionState.CHECKING) { copy(isSuperseded = true) }
             add("paused", AcquisitionState.DOWNLOADING) { copy(clientState = ClientDownloadState.PAUSED) }
+            add("without sources", AcquisitionState.DOWNLOADING) { copy(isSuperseded = true, sizeBytes = 100, leftBytes = 60) }
             add("importing", AcquisitionState.IMPORTING)
             add("seeding", AcquisitionState.SEEDING)
             add("waiting for a person", AcquisitionState.NEEDS_ATTENTION)
@@ -92,8 +94,9 @@ class AcquisitionSourceTest :
             val (downloads, imports) = createSource().tasks.first()
             downloads.kind shouldBe ActivityKind.DOWNLOAD
             downloads.state shouldBe ActivityState.RUNNING
-            downloads.total shouldBe 3
-            downloads.current shouldContainExactlyInAnyOrder listOf("movie of first", "movie of second", "movie of unknown size")
+            downloads.total shouldBe 4
+            downloads.current shouldContainExactlyInAnyOrder
+                listOf("movie of first", "movie of second", "movie of unknown size", "movie of checked again")
             downloads.shownProgress shouldBe 0.25f
             downloads.startedAt shouldBe oldest.createdAt
             imports.kind shouldBe ActivityKind.IMPORT

@@ -125,7 +125,8 @@ internal class DownloadTargetState(
     private var wanted by mutableStateOf(title?.wanted)
 
     /** Whether the server couldn't tell the library itself. */
-    private var needsLibrary by mutableStateOf(false)
+    var needsLibrary by mutableStateOf(false)
+        private set
 
     /** Whether what had the focus is replaced by something else. */
     var movesFocus = false
@@ -138,6 +139,10 @@ internal class DownloadTargetState(
     private val isLibraryKnown: Boolean get() = title?.run { hasFiles || isPart } == true || versions.isNotEmpty()
     val choosesLibrary: Boolean get() = choices.size > 1 && (needsLibrary || !isLibraryKnown)
     val choosesVersion: Boolean get() = versions.size > 1
+    val versionOptions: List<Pair<WantedVersionId?, String>>
+        get() = versions.map { version ->
+            version.id to (version.label ?: choices.find { it.id == version.libraryId }?.name ?: "Without a name")
+        }
 
     /** Where it goes, null when only the server knows. */
     val library: DownloadLibrary?
@@ -294,7 +299,9 @@ internal fun DownloadTargetFields(
     }
     if (state.isMissingLibraries) ErrorBar("Couldn't load your libraries.") { scope.launch { state.loadLibraries(client) } }
     val showId = title.metadataId
-    if (title.kind == MediaKind.TV && showId != null && !title.isPart) EpisodeFields(showId, state, isEnabled)
+    if (title.kind == MediaKind.TV && showId != null && !title.isPart) {
+        EpisodeFields(showId, state, "All episodes in the download", "All episodes in the download", isEnabled)
+    }
     if (state.choosesLibrary) {
         DialogSelect(
             label = "Library",
@@ -306,9 +313,7 @@ internal fun DownloadTargetFields(
     if (state.choosesVersion) {
         DialogSelect(
             label = "Version",
-            options = state.versions.map { version ->
-                version.id to (version.label ?: state.choices.find { it.id == version.libraryId }?.name ?: "Without a name")
-            },
+            options = state.versionOptions,
             selected = state.versionId ?: state.versions.first().id,
             isEnabled = isEnabled,
         ) { state.versionId = it }
@@ -338,10 +343,12 @@ internal fun DownloadTargetFields(
 
 /** Which part of a show it is. All of it when nothing is chosen, since the files say which episodes they are. */
 @Composable
-private fun EpisodeFields(
+internal fun EpisodeFields(
     showId: MetadataId,
     state: DownloadTargetState,
-    isEnabled: Boolean,
+    allSeasons: String,
+    allEpisodes: String,
+    isEnabled: Boolean = true,
 ) {
     val client = LocalAnyStreamClient.current
     var seasons by remember(showId) { mutableStateOf<List<TvSeason>>(emptyList()) }
@@ -369,7 +376,7 @@ private fun EpisodeFields(
     if (seasons.isEmpty()) return
     DialogSelect(
         label = "Season",
-        options = listOf<Pair<MetadataId?, String>>(null to "All episodes in the download") + seasons.map { it.id to it.name },
+        options = listOf<Pair<MetadataId?, String>>(null to allSeasons) + seasons.map { it.id to it.name },
         selected = seasonId,
         isEnabled = isEnabled,
     ) {
@@ -379,7 +386,7 @@ private fun EpisodeFields(
     if (seasonId != null && episodes.isNotEmpty()) {
         DialogSelect(
             label = "Episode",
-            options = listOf<Pair<MetadataId?, String>>(null to "All episodes in the download") +
+            options = listOf<Pair<MetadataId?, String>>(null to allEpisodes) +
                 episodes.map { it.id to "${it.number}. ${it.name}" },
             selected = state.episodeId,
             isEnabled = isEnabled,
@@ -493,6 +500,13 @@ private fun DownloadTitlePoster(title: DownloadTitle) {
                     addEventListener("error") { isMissing = true }
                 }
             }
+        }
+
+        id == null -> {
+            Span({
+                classes("as-download-poster")
+                attr("aria-hidden", "true")
+            }) { Span({ classes("as-poster-fallback") }) { BiIcon("bi-film") } }
         }
 
         else -> {

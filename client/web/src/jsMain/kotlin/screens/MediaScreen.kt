@@ -31,6 +31,7 @@ import anystream.models.*
 import anystream.models.api.*
 import anystream.presentation.media.MediaScreenModel
 import anystream.presentation.media.toPlayModel
+import anystream.presentation.server.goesOn
 import anystream.presentation.server.text
 import anystream.state.PlaybackEndEffect
 import anystream.state.rememberWatchStates
@@ -138,8 +139,8 @@ private fun MediaDetailsPage(
     }
     var selectedFile by remember { mutableStateOf<MediaLinkId?>(null) }
     val play = response.toPlayModel(selectedFile, states.changed)
-    val isDownloading = response.acquisition != null || season?.acquisitions?.isNotEmpty() == true
-    val downloads = rememberTitleDownloads(details, isDownloading) { reloads++ }
+    val isDownloading = response.acquisition?.goesOn == true || season?.acquisitions?.values?.any { it.goesOn } == true
+    val downloads = rememberTitleDownloads(details, isDownloading, selectedSeason) { reloads++ }
     val hasEpisodes = response is TvShowResponse || season != null
     model.playlistPicker?.let { PlaylistPicker(it) }
     model.collectionPicker?.let { CollectionPicker(it) }

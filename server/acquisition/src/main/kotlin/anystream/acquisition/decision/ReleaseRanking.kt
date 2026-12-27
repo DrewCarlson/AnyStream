@@ -59,7 +59,8 @@ class ReleaseRanking(
                 it.candidate.name
                     ?.revision
                     ?.version ?: 0
-            }.thenBy { it.languageMatch() }
+            }.thenByDescending { it.hasLanguage() }
+            .thenByDescending { it.statesLanguage() }
             .thenByDescending { it.points }
             .thenBy { profile.preferredProtocol != null && it.candidate.protocol != profile.preferredProtocol }
             .thenByDescending { it.countWantedItems() }
@@ -98,9 +99,11 @@ class ReleaseRanking(
             }
         }
 
-    private fun ReleaseDecision.languageMatch(): LanguageMatch =
-        candidate.name?.languages?.match(profile.audioLanguage, wanted.originalLanguage, candidate.provider.multiLanguages)
-            ?: LanguageMatch.OTHER
+    private fun ReleaseDecision.hasLanguage(): Boolean =
+        candidate.name?.languages?.has(profile.audioLanguage, wanted.originalLanguage, candidate.provider.multiLanguages) == true
+
+    private fun ReleaseDecision.statesLanguage(): Boolean =
+        candidate.name?.languages?.states(profile.audioLanguage, wanted.originalLanguage, candidate.provider.multiLanguages) == true
 
     private fun ReleaseDecision.countWantedItems(): Int = (items - skippedItems).size
 

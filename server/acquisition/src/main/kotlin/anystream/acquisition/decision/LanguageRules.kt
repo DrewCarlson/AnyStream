@@ -19,35 +19,46 @@ package anystream.acquisition.decision
 
 import anystream.acquisition.release.ReleaseLanguages
 
-enum class LanguageMatch {
-    /** The name says that it has the wanted language. */
-    STATED,
+private const val ENGLISH = "eng"
 
-    /** The name says nothing, so it's most likely the original language. */
-    ASSUMED,
-
-    /** Has another language, or not surely the wanted one. */
-    OTHER,
-}
-
-/** Compares with the [wanted] language. The tracks of the finished file decide in the end. */
-fun ReleaseLanguages.match(
+/**
+ * Whether it has the [wanted] language as far as its name tells. A name that says nothing stands for the original language, like
+ * one that says so. The tracks of the finished file decide in the end.
+ */
+fun ReleaseLanguages.has(
     wanted: AudioLanguage,
     originalLanguage: String?,
     /** What a release has that only says that there are several, set for each provider. */
     multiLanguages: Set<String>,
-): LanguageMatch {
-    val code = when (wanted) {
-        AudioLanguage.Any -> return LanguageMatch.STATED
-        AudioLanguage.Original -> originalLanguage
-        is AudioLanguage.Chosen -> wanted.code
-    }
+): Boolean {
+    if (wanted == AudioLanguage.Any) return true
+    val code = wanted.toCode(originalLanguage)
     val isOriginal = wanted == AudioLanguage.Original || code == originalLanguage
     return when {
-        code != null && code in audio -> LanguageMatch.STATED
-        hasOriginal && isOriginal -> LanguageMatch.STATED
-        hasSeveral && (isOriginal || code in multiLanguages) -> LanguageMatch.STATED
-        !isStated && isOriginal -> LanguageMatch.ASSUMED
-        else -> LanguageMatch.OTHER
+        code != null && code in audio -> true
+        isOriginal && (hasOriginal || hasSeveral || !isStated) -> true
+        else -> hasSeveral && code in multiLanguages
     }
 }
+
+/**
+ * Whether the name itself tells that it has the [wanted] language. Always true for English and when the language isn't known: names
+ * of other titles often only leave it out because the sound is English.
+ */
+fun ReleaseLanguages.states(
+    wanted: AudioLanguage,
+    originalLanguage: String?,
+    multiLanguages: Set<String>,
+): Boolean {
+    val code = wanted.toCode(originalLanguage)
+    if (code == null || code == ENGLISH) return true
+    return code in audio || (hasOriginal && code == originalLanguage) || (hasSeveral && code in multiLanguages)
+}
+
+/** Null when every language is fine, or when it isn't known. */
+private fun AudioLanguage.toCode(originalLanguage: String?): String? =
+    when (this) {
+        AudioLanguage.Any -> null
+        AudioLanguage.Original -> originalLanguage
+        is AudioLanguage.Chosen -> code
+    }

@@ -28,6 +28,7 @@ import anystream.models.DownloadClientType
 import anystream.models.LibraryId
 import anystream.models.MediaKind
 import anystream.models.Permission
+import anystream.models.ReleaseProviderId
 import anystream.models.api.AcquisitionHistoryResponse
 import anystream.models.api.AcquisitionsResponse
 import anystream.models.api.AddClientDownloadBody
@@ -44,6 +45,9 @@ import anystream.models.api.DownloadClientsResponse
 import anystream.models.api.DownloadLibrariesResponse
 import anystream.models.api.DownloadLibrary
 import anystream.models.api.MAX_DOWNLOAD_FILE_BYTES
+import anystream.models.api.ReleaseProviderInfo
+import anystream.models.api.ReleaseProviderSettings
+import anystream.models.api.ReleaseProvidersResponse
 import anystream.settle
 import anystream.waitUntil
 import kotlinx.browser.document
@@ -147,34 +151,55 @@ class DownloadsScreenTest {
         }
 
     @Test
-    fun withoutAClientTheStepsAreShownToThoseWhoCanDoThem() =
+    fun whatIsMissingIsShownToThoseWhoCanDoIt() =
         runTest {
             answer(emptyList())
+            server.bodies["/api/download-clients"] = json.encodeToString(DownloadClientsResponse())
+            server.bodies["/api/release-providers"] = json.encodeToString(ReleaseProvidersResponse(listOf(site(isEnabled = false))))
             server.session.writePermissions(setOf(Permission.ManageTorrents, Permission.ConfigureSystem))
-            show()
-            waitUntil { "Set up downloads" in text() }
-            assertEquals(4, root.all(".as-empty-state li").size)
-            assertEquals(0, root.all(".as-empty-state li.is-done").size)
-            root.all("a").single { it.textContent == "Add a download client" }.click()
-            assertEquals(listOf("/settings/downloads"), router.opened)
+            showQueue()
+            waitUntil { steps().size == 3 }
+            assertEquals(3, steps().size)
+            assertTrue(steps().none { it.classList.contains("is-done") })
+            settle()
+            assertFalse("Nothing is downloading" in text())
+            steps()[1].click()
+            assertEquals(listOf("/settings/downloads#downloads.sites"), router.opened)
         }
 
     @Test
-    fun aClientThatIsOffMarksTheFirstSteps() =
+    fun finishedStepsHaveACheckMark() =
         runTest {
-            answer(emptyList())
-            val settings = DownloadClientSettings(DownloadClientType.QBITTORRENT, "Home", isEnabled = false, url = "http://client.test")
+            answer(listOf(client(DownloadClientType.QBITTORRENT)))
+            val settings = DownloadClientSettings(DownloadClientType.QBITTORRENT, "Home", url = "http://client.test")
             server.bodies["/api/download-clients"] =
                 json.encodeToString(DownloadClientsResponse(listOf(DownloadClientInfo(DownloadClientId("home"), settings))))
-            val library = DownloadLibrary(LibraryId("movies"), "Movies", MediaKind.MOVIE, isSetUp = true)
-            server.bodies["/api/acquisitions/libraries"] = json.encodeToString(DownloadLibrariesResponse(listOf(library)))
+            server.bodies["/api/release-providers"] = json.encodeToString(ReleaseProvidersResponse(listOf(site(isEnabled = true))))
+            server.bodies["/api/acquisitions/libraries"] = libraries(isSetUp = false)
             server.session.writePermissions(setOf(Permission.ManageTorrents, Permission.ConfigureSystem))
-            show()
-            waitUntil { "Turn it on" in text() && root.all(".as-empty-state li.is-done").size == 3 }
-            assertEquals(listOf(true, true, false, true), root.all(".as-empty-state li").map { it.classList.contains("is-done") })
-            root.all("a").single { it.textContent == "Open download settings" }.click()
-            assertEquals(listOf("/settings/downloads"), router.opened)
+            showQueue()
+            waitUntil { steps().size == 3 }
+            assertEquals(listOf(true, true, false), steps().map { it.classList.contains("is-done") })
+
+            composition?.dispose()
+            server.bodies["/api/acquisitions/libraries"] = libraries(isSetUp = true)
+            showQueue()
+            waitUntil { "Nothing is downloading" in text() }
+            settle()
+            assertFalse("Set up downloads" in text())
         }
+
+    private fun steps() = root.all(".as-download-setup a")
+
+    private fun showQueue() {
+        composition = renderComposable(root) { FakeApp(server.client, router) { DownloadsScreen(DownloadsTab.QUEUE) } }
+    }
+
+    private fun site(isEnabled: Boolean) =
+        ReleaseProviderInfo(ReleaseProviderId("a"), "A", protocol = null, settings = ReleaseProviderSettings(isEnabled))
+
+    private fun libraries(isSetUp: Boolean) =
+        json.encodeToString(DownloadLibrariesResponse(listOf(DownloadLibrary(LibraryId("movies"), "Movies", MediaKind.MOVIE, isSetUp))))
 
     @Test
     fun othersAreSentToAnAdministrator() =

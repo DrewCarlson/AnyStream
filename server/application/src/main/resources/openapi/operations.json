@@ -1818,6 +1818,9 @@
         "summary": "The qualities that can be chosen for the downloads of a movie or show",
         "response": "QualityProfilesResponse"
       },
+      "PUT /api/quality-profiles/{id}/default": {
+        "summary": "Use a quality for all titles that are added without choosing one"
+      },
       "GET /api/library-imports": {
         "summary": "How imported files are named in each library",
         "response": "LibraryImportsResponse"

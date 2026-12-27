@@ -242,6 +242,10 @@ fun ClientDownloadsProblem?.title(client: String = "the download client"): Strin
             "Another torrent uses the same files. You can still remove this download and keep the files."
         }
 
+        ClientDownloadsProblem.FILES_MAYBE_SHARED -> {
+            FILES_MAYBE_SHARED
+        }
+
         ClientDownloadsProblem.FILES_NOT_DELETED -> {
             "The server couldn't delete the files, so the download was kept"
         }
@@ -424,3 +428,7 @@ fun DownloadClientWarning.text(
 /** What keeps downloads out of the libraries, a line for each folder. */
 val DownloadClientCheck.folderProblems: List<String>
     get() = libraryFolders.filter { it.transfer == null }.mapNotNull { folder -> folder.problem?.let { "${folder.path}: $it" } }
+
+internal const val FILES_MAYBE_SHARED =
+    "Another torrent may use the same files, and the server can't check that. Remove this download and keep the files, " +
+        "then delete them yourself if nothing else needs them."

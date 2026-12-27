@@ -38,11 +38,13 @@ import anystream.components.LocalToaster
 import anystream.components.PageHeader
 import anystream.components.ToastLevel
 import anystream.components.Toaster
-import anystream.components.activity.BiIcon
 import anystream.models.AcquisitionState
 import anystream.models.Permission
 import anystream.models.api.AcquisitionInfo
 import anystream.models.api.ClientStatus
+import anystream.presentation.releases.DownloadSetupPresenter
+import anystream.presentation.releases.DownloadSetupProps
+import anystream.presentation.releases.ManualSearchSession
 import anystream.presentation.server.AdviceReader
 import anystream.presentation.server.advice
 import anystream.presentation.server.needsChange
@@ -60,11 +62,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.web.dom.Div
-import org.jetbrains.compose.web.dom.H2
-import org.jetbrains.compose.web.dom.Li
 import org.jetbrains.compose.web.dom.Nav
-import org.jetbrains.compose.web.dom.Ol
-import org.jetbrains.compose.web.dom.Span
 import org.jetbrains.compose.web.dom.Text
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
@@ -81,6 +79,7 @@ enum class DownloadsTab(
     val path: String,
 ) {
     QUEUE("Queue", "/downloads"),
+    SEARCH("Search", "/downloads/search"),
     HISTORY("History", "/downloads/history"),
     ALL("All downloads", "/downloads/all"),
     ;
@@ -98,6 +97,11 @@ fun DownloadsScreen(tab: DownloadsTab = DownloadsTab.QUEUE) {
     val router = Router.current
     val scope = rememberCoroutineScope()
     val permissions by remember { client.user.permissions }.collectAsState(client.user.userPermissions())
+    if (permissions?.let { Permission.check(Permission.ManageTorrents, it) } == false) {
+        PageHeader("Downloads")
+        EmptyState("bi-lock", "You can't see downloads", "Ask a server administrator for access.")
+        return
+    }
     val canConfigure = Permission.check(Permission.ConfigureSystem, permissions.orEmpty())
     val reader = if (canConfigure) AdviceReader.ADMINISTRATOR else AdviceReader.USER
     val queue = remember(client) { Loaded { client.acquisitions.getQueue() } }
@@ -110,19 +114,19 @@ fun DownloadsScreen(tab: DownloadsTab = DownloadsTab.QUEUE) {
             delay(if (isWatched) DOWNLOADS_REFRESH_INTERVAL else HIDDEN_QUEUE_INTERVAL)
         }
     }
+    // What fails or is removed leaves the queue for the history, or is in neither. In this order it doesn't show up in between.
+    val reload: suspend () -> Unit = {
+        history.load()
+        queue.load()
+    }
     LaunchedEffect(queue, history) {
         history.load()
         // The first one only says that it listens.
         client.acquisitions.changes.drop(1).collect {
-            queue.load()
-            history.load()
+            reload()
         }
     }
     var isAdding by remember { mutableStateOf(false) }
-    val reload: suspend () -> Unit = {
-        queue.load()
-        history.load()
-    }
     val refresh: () -> Unit = { scope.launch { reload() } }
 
     val loaded = queue.value
@@ -131,9 +135,14 @@ fun DownloadsScreen(tab: DownloadsTab = DownloadsTab.QUEUE) {
     var seesAll by remember(client) { mutableStateOf<Boolean?>(null) }
     LaunchedEffect(client, hasWorkingClient) { if (hasWorkingClient) seesAll = client.seesAllDownloads() }
     val hasClients = clients.isNotEmpty()
+    val search = remember(client) { ManualSearchSession() }
+    val setup = remember(client) { DownloadSetupPresenter(client) }.model(DownloadSetupProps(isEnabled = canConfigure))
+    val hasSites = rememberLoaded { client.acquisitions.getSearchableProviders() }.value.isNullOrEmpty().not()
     val tabs = DownloadsTab.entries.filter {
         when (it) {
             DownloadsTab.QUEUE -> true
+
+            DownloadsTab.SEARCH -> hasClients && if (tab == it) seesAll != false else seesAll == true && hasSites
 
             DownloadsTab.HISTORY -> tab == it || history.value?.isNotEmpty() == true || (history.value == null && history.hasFailed)
 
@@ -157,7 +166,11 @@ fun DownloadsScreen(tab: DownloadsTab = DownloadsTab.QUEUE) {
                 return@Div
             }
             if (!hasClients && loaded.acquisitions.isEmpty() && tab != DownloadsTab.HISTORY) {
-                SetupSteps(canConfigure)
+                if (canConfigure) {
+                    DownloadSetup(setup)
+                } else {
+                    EmptyState("bi-download", "Downloads aren't set up yet", "Ask a server administrator to connect a download client.")
+                }
                 return@Div
             }
             if (tabs.size > 1) {
@@ -173,10 +186,13 @@ fun DownloadsScreen(tab: DownloadsTab = DownloadsTab.QUEUE) {
                     }
                 }
             }
+            if (tab == DownloadsTab.QUEUE && setup.isIncomplete) DownloadSetup(setup)
             when (tab) {
                 DownloadsTab.QUEUE -> {
                     DownloadQueue(
                         response = loaded,
+                        hasSites = hasSites,
+                        isSetUp = !setup.isIncomplete,
                         events = history.value.orEmpty(),
                         hasFailed = queue.hasFailed,
                         canConfigure = canConfigure,
@@ -185,20 +201,33 @@ fun DownloadsScreen(tab: DownloadsTab = DownloadsTab.QUEUE) {
                     )
                 }
 
+                DownloadsTab.SEARCH -> {
+                    if (seesAll == false) {
+                        EmptyState(
+                            icon = "bi-lock",
+                            title = "You can't use this search",
+                            body = "Its results can be for titles that you don't have access to. " +
+                                "To find releases for a movie or show, open its page.",
+                        )
+                    } else {
+                        ManualSearch(search, canConfigure) { added ->
+                            toaster.showAdded(added)
+                            refresh()
+                        }
+                    }
+                }
+
                 DownloadsTab.HISTORY -> {
                     DownloadHistory(history.value?.firstOrNull()?.id)
                 }
 
                 DownloadsTab.ALL -> {
                     if (seesAll == false) {
-                        EmptyState(
-                            icon = "bi-lock",
-                            title = "You can't see all downloads",
-                            body = "They can be for libraries that you don't have access to.",
-                        )
+                        AllDownloadsForbidden()
                     } else {
                         val titled = loaded.acquisitions
-                            .filter { it.metadataId != null }
+                            // Files of a failed one can still be imported by a person.
+                            .filter { it.metadataId != null && it.state?.isFinal != true }
                             .map { it.id }
                             .toSet()
                         AllDownloads(titled, canConfigure, reader) {
@@ -222,6 +251,11 @@ fun DownloadsScreen(tab: DownloadsTab = DownloadsTab.QUEUE) {
             onClose = { isAdding = false },
         )
     }
+}
+
+@Composable
+private fun AllDownloadsForbidden() {
+    EmptyState("bi-lock", "You can't see all downloads", "They can be for libraries that you don't have access to.")
 }
 
 /** @param acquisition null for a download without a title. */
@@ -268,54 +302,5 @@ internal fun ClientFailures(
 internal fun DownloadSettingsLink() {
     Div({ classes("as-download-settings-link") }) {
         CardLink(DOWNLOAD_SETTINGS_PAGE, { classes("as-btn-secondary") }) { Text("Download settings") }
-    }
-}
-
-/** Takes the place of the downloads until there is a client. */
-@Composable
-private fun SetupSteps(canConfigure: Boolean) {
-    if (!canConfigure) {
-        EmptyState("bi-download", "Downloads aren't set up yet", "Ask a server administrator to connect a download client.")
-        return
-    }
-    val client = LocalAnyStreamClient.current
-    // The page only gets those that are on. Without an answer, nothing is known and nothing is marked.
-    val clients = rememberLoaded { client.serverDownloads.getClients() }
-    val libraries = rememberLoaded { client.acquisitions.getLibraries() }
-    val hasClient = clients.value?.isNotEmpty() == true
-    val hasFileNames = libraries.value?.any { it.isSetUp } == true
-    Div({ classes("as-empty-state") }) {
-        BiIcon("bi-download")
-        H2 { Text("Set up downloads") }
-        Ol({ classes("as-download-steps") }) {
-            SetupStep("Install a download client: qBittorrent for torrents, SABnzbd for Usenet, or both.", isDone = hasClient)
-            SetupStep("Add it in the settings with its address and login.", isDone = hasClient)
-            SetupStep(
-                if (hasClient) {
-                    "Turn it on, and test it to check that this server finds the downloaded files."
-                } else {
-                    "Test it there to check that this server finds the downloaded files."
-                },
-                isDone = false,
-            )
-            SetupStep("Choose how files are named, so downloads are added to your libraries.", isDone = hasFileNames)
-        }
-        CardLink(DOWNLOAD_SETTINGS_PAGE, { classes("as-btn-primary") }) {
-            Text(if (hasClient) "Open download settings" else "Add a download client")
-        }
-    }
-}
-
-@Composable
-private fun SetupStep(
-    text: String,
-    isDone: Boolean,
-) {
-    Li({ if (isDone) classes("is-done") }) {
-        Text(text)
-        if (isDone) {
-            BiIcon("bi-check-circle-fill")
-            Span({ classes("visually-hidden") }) { Text("Done") }
-        }
     }
 }

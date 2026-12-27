@@ -32,6 +32,7 @@ import anystream.models.LibraryId
 import anystream.models.MediaKind
 import anystream.models.MetadataId
 import anystream.models.Movie
+import anystream.models.OtherReleaseState
 import anystream.models.Permission
 import anystream.models.TvShow
 import anystream.models.WantedVersionId
@@ -236,6 +237,46 @@ class MediaDownloadTest {
             open(TitleAcquisition(AcquisitionState.NEEDS_ATTENTION, acquisitionId = AcquisitionId("a")), Permission.ManageTorrents)
             assertEquals("/downloads", root.all(".as-media-availability a").single().getAttribute("href"))
             assertFalse(root.all(".as-media-play").any { it.textContent == "Add download" })
+        }
+
+    @Test
+    fun aFailedDownloadIsNotShownAsOneThatLoads() =
+        runTest {
+            val state = AcquisitionState.FAILED
+            open(TitleAcquisition(state, progress = 0.4f, otherRelease = OtherReleaseState.SEARCHING), Permission.ManageTorrents)
+            assertContains(text(), "Looking for another release")
+            assertTrue(root.all(".as-download-progress").isEmpty())
+            assertTrue(root.all(".as-media-play").isEmpty())
+        }
+
+    @Test
+    fun aTorrentThatOnlyStaysForItsSiteIsNotShownAsOneThatLoads() =
+        runTest {
+            val stalled = TitleAcquisition(
+                state = AcquisitionState.DOWNLOADING,
+                progress = 0.4f,
+                acquisitionId = AcquisitionId("a"),
+                isSuperseded = true,
+            )
+            open(stalled, Permission.ManageTorrents)
+            assertContains(text(), "No sources")
+            assertFalse("Downloading" in text())
+            assertTrue(root.all(".as-download-progress").isEmpty())
+            assertEquals(listOf<String?>("Add download"), root.all(".as-media-play").map { it.textContent })
+        }
+
+    @Test
+    fun anotherReleaseIsChosenWhenTheServerFindsNone() =
+        runTest {
+            val failed = TitleAcquisition(
+                state = AcquisitionState.FAILED,
+                acquisitionId = AcquisitionId("a"),
+                otherRelease = OtherReleaseState.NOT_FOUND,
+            )
+            open(failed, Permission.ManageTorrents)
+            assertContains(text(), "No other release found")
+            // Without sites a link can still be added.
+            assertEquals(listOf<String?>("Add download"), root.all(".as-media-play").map { it.textContent })
         }
 
     @Test

@@ -100,6 +100,7 @@ internal val AcquisitionProblem.status: HttpStatusCode
         AcquisitionProblem.FILE_EXISTS,
         AcquisitionProblem.FILE_IN_USE,
         AcquisitionProblem.FILES_SHARED,
+        AcquisitionProblem.FILES_MAYBE_SHARED,
         AcquisitionProblem.LIBRARY_DISCONNECTED,
         AcquisitionProblem.NOT_WRITABLE,
         AcquisitionProblem.IMPORT_RUNNING,

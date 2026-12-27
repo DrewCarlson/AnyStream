@@ -20,6 +20,7 @@ package anystream.activity
 import anystream.acquisition.AcquisitionChange
 import anystream.acquisition.AcquisitionStates
 import anystream.acquisition.importing.CopyActivity
+import anystream.acquisition.tracking.isOnlyKept
 import anystream.db.AcquisitionDao
 import anystream.di.ServerScope
 import anystream.models.AcquisitionRow
@@ -123,9 +124,9 @@ class AcquisitionSource(
     private suspend fun findTasks(): List<ActivityTask> {
         val rows = dao.findEntries(ContentAccess.All, LOADING + AcquisitionState.IMPORTING).map { it.acquisition }
         val (imports, downloads) = rows.partition { it.state == AcquisitionState.IMPORTING }
-        // Nothing happens to it until somebody resumes it.
+        // Nothing happens to it until somebody resumes it or it has sources again.
         val active = downloads.filter {
-            it.clientState != ClientDownloadState.PAUSED && it.waitingReason != AcquisitionWaitingReason.CLIENT_PAUSED
+            it.clientState != ClientDownloadState.PAUSED && it.waitingReason != AcquisitionWaitingReason.CLIENT_PAUSED && !it.isOnlyKept
         }
         return listOfNotNull(
             active.toTask(DOWNLOAD_TASK, ActivityKind.DOWNLOAD)?.copy(shownProgress = active.findProgress()),

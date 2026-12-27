@@ -124,6 +124,15 @@ class AcquisitionStates(
         changed?.let { changeFlow.tryEmit(AcquisitionChange(it, it.state)) }
     }
 
+    /** Whether it has no sources and only stays for its site. */
+    suspend fun setSuperseded(
+        acquisition: AcquisitionRow,
+        isSuperseded: Boolean,
+    ) {
+        if (acquisition.isSuperseded == isSuperseded) return
+        dao.update(acquisition.id) { it.copy(isSuperseded = isSuperseded) }?.let { changeFlow.tryEmit(AcquisitionChange(it, it.state)) }
+    }
+
     /** @param reason null when it goes on. */
     suspend fun setWaiting(
         acquisition: AcquisitionRow,

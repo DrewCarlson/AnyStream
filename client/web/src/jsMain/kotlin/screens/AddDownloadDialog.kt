@@ -18,6 +18,7 @@
 package anystream.screens
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -31,6 +32,8 @@ import anystream.components.IconButton
 import anystream.components.activity.BiIcon
 import anystream.components.activity.Disclosure
 import anystream.components.media.readBytes
+import anystream.components.settings.focusInPlace
+import anystream.components.settings.hasLostFocus
 import anystream.models.api.AcquisitionInfo
 import anystream.models.api.AcquisitionProblem
 import anystream.models.api.AddAcquisitionBody
@@ -55,6 +58,7 @@ import org.jetbrains.compose.web.dom.Label
 import org.jetbrains.compose.web.dom.P
 import org.jetbrains.compose.web.dom.Text
 import org.jetbrains.compose.web.dom.TextInput
+import org.w3c.dom.HTMLElement
 import org.w3c.dom.HTMLInputElement
 import org.w3c.files.File
 import kotlin.io.encoding.Base64
@@ -244,9 +248,12 @@ internal fun ImportDownloadDialog(
     }
 }
 
-/** @param content gets whether it can be changed at the moment, and what to call when it was. */
+/**
+ * @param explain why it didn't work.
+ * @param content gets whether it can be changed at the moment, and what to call when it was.
+ */
 @Composable
-private fun DownloadDialog(
+internal fun DownloadDialog(
     heading: String,
     confirmLabel: String,
     target: DownloadTargetState,
@@ -254,6 +261,7 @@ private fun DownloadDialog(
     onConfirm: suspend () -> Unit,
     onDone: () -> Unit,
     onClose: () -> Unit,
+    explain: (Throwable) -> String = { if (it is AcquisitionsException) it.acquisitionExplanation() else it.downloadsExplanation() },
     content: @Composable (isEnabled: Boolean, onChange: () -> Unit) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -274,7 +282,7 @@ private fun DownloadDialog(
             } catch (e: Throwable) {
                 target.onFailure(e)
                 error = when {
-                    e !is AcquisitionsException -> e.downloadsExplanation()
+                    e !is AcquisitionsException -> explain(e)
 
                     // The field for it is there now, with a usual choice.
                     e.problem == AcquisitionProblem.LIBRARY_REQUIRED && target.choosesLibrary -> "Choose the library for this title."
@@ -282,7 +290,7 @@ private fun DownloadDialog(
                     // Told with the title.
                     target.isMissingLibraries || target.hasNoLibrary -> null
 
-                    else -> e.acquisitionExplanation()
+                    else -> explain(e)
                 }
             } finally {
                 isWorking = false
@@ -290,6 +298,11 @@ private fun DownloadDialog(
         }
     }
 
+    var button by remember { mutableStateOf<HTMLElement?>(null) }
+    LaunchedEffect(isWorking) {
+        // It was off meanwhile, so it couldn't keep the focus.
+        if (!isWorking && error != null && hasLostFocus) button?.focusInPlace()
+    }
     Dialog(heading, onClose) {
         Form(attrs = {
             addEventListener("submit") {
@@ -305,6 +318,10 @@ private fun DownloadDialog(
                     classes("as-btn-primary")
                     type(ButtonType.Submit)
                     if (!isPossible) disabled()
+                    ref {
+                        button = it
+                        onDispose { button = null }
+                    }
                 }) { Text(if (isWorking) "Working…" else confirmLabel) }
             }
         }

@@ -1,0 +1,260 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.presentation.releases
+
+import anystream.models.DownloadProtocol
+import anystream.models.MetadataId
+import anystream.models.ProviderProblem
+import anystream.models.Refusal
+import anystream.models.RefusalReason
+import anystream.models.api.AcquisitionError
+import anystream.models.api.AcquisitionInfo
+import anystream.models.api.AcquisitionProblem
+import anystream.models.api.AcquisitionTarget
+import anystream.models.api.DownloadReleaseBody
+import anystream.models.api.SearchReleasesBody
+import anystream.models.api.SearchedProviderState
+import anystream.presentation.FakeServer
+import anystream.presentation.awaitModel
+import anystream.presentation.present
+import anystream.presentation.settings.things.answer
+import anystream.presentation.settings.things.count
+import anystream.presentation.settings.things.sent
+import io.kotest.core.spec.style.FunSpec
+import io.kotest.matchers.collections.shouldContainExactly
+import io.kotest.matchers.nulls.shouldBeNull
+import io.kotest.matchers.nulls.shouldNotBeNull
+import io.kotest.matchers.shouldBe
+import io.ktor.http.HttpMethod
+import io.ktor.http.HttpStatusCode
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.days
+
+private val movie = AcquisitionTarget(MetadataId("m"))
+
+class ReleaseListPresenterTest :
+    FunSpec({
+        fun FakeServer.show(
+            target: AcquisitionTarget? = movie,
+            onAdded: (AcquisitionInfo) -> Unit = {},
+            block: suspend (StateFlow<Any>) -> Unit,
+        ) {
+            val presenter = ReleaseListPresenter(client())
+            val props = ReleaseListProps(target, onAdded)
+            present({ presenter.model(props) }, block)
+        }
+
+        test("the best release that suits is first, other titles are last") {
+            val server = FakeServer()
+            server.answer(
+                SEARCHES,
+                search(
+                    release("other", Refusal(RefusalReason.OTHER_TITLE, "Else")),
+                    release("small", Refusal(RefusalReason.TOO_SMALL)),
+                    release("best"),
+                    release("second"),
+                ),
+            )
+            server.show { models ->
+                val list = models.awaitModel<ReleaseListModel> { it.best != null }
+                list.best?.id shouldBe "best"
+                list.others.map { it.id } shouldContainExactly listOf("second")
+                list.unsuitable.map { it.id } shouldContainExactly listOf("small", "other")
+                list.empty.shouldBeNull()
+                list.status.text shouldBe "1 site searched"
+            }
+            server.sent<SearchReleasesBody>(HttpMethod.Post, SEARCHES).single().target shouldBe movie
+        }
+
+        test("the wanted season comes before others that aren't suitable either") {
+            val server = FakeServer()
+            server.answer(
+                SEARCHES,
+                search(
+                    release("movie", Refusal(RefusalReason.OTHER_YEAR, "1998")),
+                    release("s1", Refusal(RefusalReason.TOO_LARGE), Refusal(RefusalReason.OTHER_EPISODE)),
+                    release("s2", Refusal(RefusalReason.TOO_LARGE)),
+                ),
+            )
+            server.show { models ->
+                val list = models.awaitModel<ReleaseListModel> { it.unsuitable.isNotEmpty() }
+                list.unsuitable.map { it.id } shouldContainExactly listOf("s2", "s1", "movie")
+            }
+        }
+
+        test("a search that is only starting doesn't count its sites") {
+            val server = FakeServer()
+            val starting = search(isRunning = true, sites = emptyList())
+            server.answer(SEARCHES, starting)
+            server.answer("$SEARCHES/s", starting)
+            server.show { models ->
+                val list = models.awaitModel<ReleaseListModel> { it.status.isSearching }
+                list.status.text.shouldBeNull()
+                delay(100)
+                models
+                    .awaitModel<ReleaseListModel>()
+                    .status.text
+                    .shouldBeNull()
+            }
+        }
+
+        test("results are there before the slow sites have answered") {
+            val server = FakeServer()
+            val slow = site("b", SearchedProviderState.RUNNING)
+            server.answer(SEARCHES, search(isRunning = true, sites = listOf(site("a", SearchedProviderState.RUNNING), slow)))
+            server.answer("$SEARCHES/s", search(release("1"), isRunning = true, sites = listOf(site("a"), slow)))
+            server.show { models ->
+                val first = models.awaitModel<ReleaseListModel> { it.best != null }
+                first.status.isSearching shouldBe true
+                first.status.text shouldBe "1 of 2 sites finished · Waiting for B"
+                val failed = site("b", SearchedProviderState.FAILED, ProviderProblem.TOO_SLOW)
+                server.answer("$SEARCHES/s", search(release("1"), sites = listOf(site("a"), failed)))
+                val last = models.awaitModel<ReleaseListModel> { !it.status.isSearching }
+                last.status.text shouldBe "1 of 2 sites searched"
+                last.status.failures shouldContainExactly listOf("B: The site took too long to answer")
+            }
+        }
+
+        test("a search that nobody waits for anymore is stopped") {
+            val server = FakeServer()
+            val running = search(isRunning = true, sites = listOf(site("a", SearchedProviderState.RUNNING)))
+            server.answer(SEARCHES, running)
+            server.answer("$SEARCHES/s", running)
+            server.show { models -> models.awaitModel<ReleaseListModel> { it.status.text != null } }
+            server.count(HttpMethod.Delete, "$SEARCHES/s") shouldBe 1
+        }
+
+        test("each kind of nothing says what it is") {
+            suspend fun StateFlow<Any>.empty() = awaitModel<ReleaseListModel> { it.empty != null }.empty.shouldNotBeNull()
+            val server = FakeServer()
+            server.answer(SEARCHES, search())
+            server.show { it.empty().title shouldBe "No releases found" }
+            server.answer(SEARCHES, search(sites = emptyList()))
+            server.show { it.empty().needsSites shouldBe true }
+            server.answer(SEARCHES, search(sites = listOf(site("a", SearchedProviderState.FAILED, ProviderProblem.BLOCKED))))
+            server.show { it.empty().title shouldBe "None of the sites could be searched" }
+        }
+
+        test("a search that failed can be repeated") {
+            val server = FakeServer()
+            server.show { models ->
+                val failed = models.awaitModel<ReleaseListModel> { it.empty != null }
+                failed.empty?.isFailure shouldBe true
+                server.answer(SEARCHES, search(release("1")))
+                failed.onSearchAgain()
+                models.awaitModel<ReleaseListModel> { it.best != null }
+            }
+        }
+
+        test("the library is asked for when the server needs it") {
+            val server = FakeServer()
+            server.answer(SEARCHES, AcquisitionError(AcquisitionProblem.LIBRARY_REQUIRED))
+            server.statuses[SEARCHES] = HttpStatusCode.Conflict
+            server.show { models -> models.awaitModel<ReleaseListModel> { it.needsLibrary } }
+        }
+
+        test("nothing is searched before it's known for what") {
+            val server = FakeServer()
+            server.show(target = null) { models -> models.awaitModel<ReleaseListModel>().status.isSearching shouldBe false }
+            server.count(HttpMethod.Post, SEARCHES) shouldBe 0
+        }
+
+        test("a download only ignores reasons when a person chose that") {
+            val server = FakeServer()
+            val added = mutableListOf<AcquisitionInfo>()
+            server.answer(SEARCHES, search(release("good"), release("small", Refusal(RefusalReason.TOO_SMALL), needsToKeepOthers = true)))
+            server.answer("$SEARCHES/s/download", startedDownload)
+            server.show(onAdded = { added += it }) { models ->
+                val list = models.awaitModel<ReleaseListModel> { it.best != null }
+                list.onDownload(checkNotNull(list.best), null)
+                models.awaitModel<ReleaseListModel> { it.best?.isAdded == true }
+                val small = list.unsuitable.single()
+                small.action shouldBe ReleaseAction.DOWNLOAD_ANYWAY
+                list.onDownload(small, null)
+                models.awaitModel<ReleaseListModel> { it.unsuitable.single().isAdded }
+            }
+            added.size shouldBe 2
+            val (first, second) = server.sent<DownloadReleaseBody>(HttpMethod.Post, "$SEARCHES/s/download")
+            first shouldBe DownloadReleaseBody("good")
+            second.ignoresRefusals shouldBe true
+            second.target?.keepsOthers shouldBe true
+        }
+
+        test("a site that doesn't give the release is named as the reason") {
+            val server = FakeServer()
+            server.answer(SEARCHES, search(release("1")))
+            server.answer("$SEARCHES/s/download", AcquisitionError(AcquisitionProblem.RELEASE_NOT_LOADED, null, ProviderProblem.NOT_FOUND))
+            server.statuses["$SEARCHES/s/download"] = HttpStatusCode.BadGateway
+            server.show { models ->
+                val list = models.awaitModel<ReleaseListModel> { it.best != null }
+                list.onDownload(checkNotNull(list.best), null)
+                val failed = models.awaitModel<ReleaseListModel> { it.error != null }
+                failed.error shouldBe "The site doesn't have the release anymore. Try another release."
+                failed.best?.isAdded shouldBe false
+            }
+        }
+
+        test("nobody can download a dangerous release, and that reason is first") {
+            val model = release(
+                "1",
+                Refusal(RefusalReason.TOO_SMALL),
+                Refusal(RefusalReason.DANGEROUS_FILE),
+                canDownload = false,
+            ).toModel()
+            model.action.shouldBeNull()
+            model.reasons.first() shouldBe "It contains a program or script"
+        }
+
+        test("releases of a show say which part they have") {
+            fun part(name: String) = release("1", title = name).toModel().part
+            part("Paper.Kingdom.S01.1080p.WEB-DL.H264-NTB") shouldBe "Season 1"
+            part("Paper Kingdom S02E03 720p") shouldBe "S2 E3"
+            part("Paper.Kingdom.s02e03e04.720p") shouldBe "S2 E3–4"
+            part("Paper.Kingdom.S01E01-E03.1080p") shouldBe "S1 E1–3"
+            part("Paper.Kingdom.S01-S03.1080p") shouldBe "Seasons 1–3"
+            part("Paper.Kingdom.S01-1080p") shouldBe "Season 1"
+            part("Paper.Kingdom.S00.1080p") shouldBe "Specials"
+            part("Varnholm.2020.1080p.WEB-DL-GRPS01").shouldBeNull()
+            part("Varnholm.2020.DTS5.1").shouldBeNull()
+        }
+
+        test("several files are replaced by a season") {
+            fun note(vararg items: String) = release("1", replacesFiles = true, items = items.toList()).toModel().note
+            note("e1") shouldBe "It replaces your present file, which stays in the recycle bin for 7 days."
+            note("e1", "e2") shouldBe "It replaces your present files, which stay in the recycle bin for 7 days."
+        }
+
+        test("a language is named before the others that a release has") {
+            fun details(vararg codes: String) = release("1", languages = codes.toList()).toModel().details[2]
+            details("MULTI") shouldBe "Several languages"
+            details("deu", "MULTI") shouldBe "German and others"
+        }
+
+        test("torrents show seeders and Usenet shows the age") {
+            val now = Clock.System.now()
+
+            fun usenet(days: Int) =
+                release("1", protocol = DownloadProtocol.USENET, seeders = null, publishedAt = now - days.days).toModel(now = now).details
+            release("1", publishedAt = now).toModel(now = now).details shouldContainExactly listOf("4.0 GB", "12 seeders", "A")
+            usenet(3) shouldContainExactly listOf("4.0 GB", "3 days ago", "A")
+            usenet(90)[1] shouldBe "3 months ago"
+            usenet(800)[1] shouldBe "2 years ago"
+        }
+    })

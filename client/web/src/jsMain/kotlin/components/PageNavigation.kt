@@ -38,8 +38,11 @@ import org.w3c.dom.MutationObserverInit
 
 internal const val PAGE_CONTENT = "page-content"
 
-/** The settings menu stays next to the pages that are chosen in it, and leaving it leads to its entry in the main menu. */
-private const val KEEPS_FOCUS = "input, textarea, select, [role=dialog], .as-settings-menu, .as-menu-settings"
+/**
+ * The settings menu stays next to the pages that are chosen in it, and leaving it leads to its entry in the main menu.
+ * A page of the settings focuses the setting that a link leads to.
+ */
+private const val KEEPS_FOCUS = "input, textarea, select, [role=dialog], .as-settings-menu, .as-settings-view, .as-menu-settings"
 private const val HEADING_CHECKS = 100
 
 private fun Element.pageHeading() = querySelector("h1") as? HTMLElement

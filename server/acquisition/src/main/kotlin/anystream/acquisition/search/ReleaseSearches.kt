@@ -26,6 +26,7 @@ import anystream.acquisition.provider.ReleaseProviders
 import anystream.acquisition.tracking.AcquisitionQueue
 import anystream.acquisition.tracking.AcquisitionTargets
 import anystream.acquisition.tracking.Requester
+import anystream.acquisition.tracking.noClient
 import anystream.db.MetadataDao
 import anystream.db.ReleaseSearchDao
 import anystream.db.WantedTitleDao
@@ -241,6 +242,7 @@ class ReleaseSearches(
     ): AcquisitionInfo {
         val release = judges.load(target = null, requester.access).judge(result.locations)
         if (release.refusals.any { it.reason == RefusalReason.DANGEROUS_FILE }) throw refused()
+        release.checkClient()
         return load(release) { location, opened ->
             val chosen = release.choose(location, opened.site, AcquisitionStart.UNLINKED, body.seeds, ignoresBlocking = true)
             queue.addRelease(opened.source, chosen, target = null, requester)
@@ -270,6 +272,7 @@ class ReleaseSearches(
         fun canDownload(release: SearchedRelease) = release.isAccepted || (body.ignoresRefusals && release.finalRefusals.isEmpty())
 
         val (first, release) = decide()
+        release.checkClient()
         if (!canDownload(release)) throw refused()
         return load(release) { location, opened ->
             judges.decide(checkNotNull(first.subject).found.title.id) {
@@ -371,6 +374,11 @@ class ReleaseSearches(
             }
         }
         throw AcquisitionException(AcquisitionProblem.RELEASE_NOT_LOADED, problem ?: ProviderProblem.NOT_FOUND)
+    }
+
+    /** Before anything is loaded, which can count for a limit of the site. */
+    private fun SearchedRelease.checkClient() {
+        if (refusals.any { it.reason == RefusalReason.NO_CLIENT }) throw noClient()
     }
 
     private fun refused() = AcquisitionException(AcquisitionProblem.RELEASE_REFUSED)

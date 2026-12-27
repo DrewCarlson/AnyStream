@@ -129,8 +129,10 @@ class NextRelease(
             val calls = Channel<Unit>(Channel.CONFLATED)
             launch(start = CoroutineStart.UNDISPATCHED) {
                 states.changes.collect { change ->
-                    val state = change.acquisition.state
-                    if (change.acquisition.searchId != null && (state.isFinal || state == AcquisitionState.SEEDING)) calls.trySend(Unit)
+                    val acquisition = change.acquisition
+                    val state = acquisition.state
+                    val isOver = state.isFinal || state == AcquisitionState.SEEDING || acquisition.isSuperseded
+                    if (acquisition.searchId != null && isOver) calls.trySend(Unit)
                 }
             }
             while (true) {
@@ -317,14 +319,14 @@ class NextRelease(
         )
         val target = stored.copy(itemIds = needed).toTarget()
         return try {
-            queue.addRelease(opened.source, chosen, target, Requester(stored.userId, ContentAccess.All))
+            queue.addRelease(opened.source, chosen, target, Requester(userId = null, ContentAccess.All))
             Outcome.DONE
         } catch (e: AcquisitionException) {
             when (e.problem) {
                 AcquisitionProblem.RELEASE_REFUSED, AcquisitionProblem.RELEASE_NOT_LOADED -> Outcome.GIVE_UP
 
-                // Maybe as the next one of this download, which the next round finds out.
-                AcquisitionProblem.ALREADY_DOWNLOADING -> Outcome.DONE
+                // For another title or without one, unless this download has a next one by now.
+                AcquisitionProblem.ALREADY_DOWNLOADING -> if (dao.isWithoutNext(failed.id)) Outcome.GIVE_UP else Outcome.NOT_NEEDED
 
                 else -> throw e
             }

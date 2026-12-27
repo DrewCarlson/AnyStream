@@ -30,8 +30,10 @@ import anystream.client.AnyStreamClient
 import anystream.components.CardLink
 import anystream.components.ContextMenuItem
 import anystream.components.LocalToaster
-import anystream.models.AcquisitionState
+import anystream.components.focusPage
+import anystream.components.settings.hasLostFocus
 import anystream.models.MediaKind
+import anystream.models.MetadataId
 import anystream.models.Permission
 import anystream.models.api.EpisodeResponse
 import anystream.models.api.MediaLookupResponse
@@ -39,10 +41,18 @@ import anystream.models.api.MovieResponse
 import anystream.models.api.SeasonResponse
 import anystream.models.api.TitleAcquisition
 import anystream.models.api.TvShowResponse
+import anystream.models.api.WantedTitleInfo
+import anystream.presentation.releases.VersionForm
+import anystream.presentation.server.goesOn
+import anystream.presentation.server.shownProgress
 import anystream.presentation.server.text
 import anystream.screens.AddDownloadDialog
 import anystream.screens.DownloadHistoryDialog
 import anystream.screens.DownloadTitle
+import anystream.screens.ReleasesDialog
+import anystream.screens.ReleasesStart
+import anystream.screens.VersionDialog
+import anystream.screens.VersionsDialog
 import anystream.screens.showAdded
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -67,24 +77,53 @@ internal val MediaLookupResponse.acquisition: TitleAcquisition?
 
 /** What users who manage downloads can do for a title. */
 internal class TitleDownloads(
+    /** Null when no site can be searched for it. */
+    val onShowReleases: (() -> Unit)?,
     /** Null when there is no download client, or no library for it. */
     val onAdd: (() -> Unit)?,
     /** Null as long as nothing was downloaded for it. */
     val onShowHistory: (() -> Unit)?,
+    /** Null as long as nobody has decided what is wanted of the title. */
+    val onChangeQuality: (() -> Unit)? = null,
+    val onAddVersion: (() -> Unit)? = null,
+    /** In place of the two above once there are several. */
+    val onShowVersions: (() -> Unit)? = null,
 ) {
-    /** @param isAddShown whether the page has a button for it. */
-    fun menuItems(isAddShown: Boolean): List<ContextMenuItem> =
+    /** What to do when there is no file yet. */
+    val main: TitleDownloadAction?
+        get() = when {
+            onShowReleases != null -> TitleDownloadAction("Show releases", "search", onShowReleases)
+            onAdd != null -> TitleDownloadAction("Add download", "download", onAdd)
+            else -> null
+        }
+
+    /** @param shown what the page has a button for. */
+    fun menuItems(shown: TitleDownloadAction?): List<ContextMenuItem> =
         listOfNotNull(
-            onAdd?.takeIf { !isAddShown }?.let { ContextMenuItem.action("Add download", icon = "bi-download", onClick = it) },
+            onShowReleases?.takeIf { it != shown?.onClick }?.let {
+                ContextMenuItem.action("Show releases", icon = "bi-search", onClick = it)
+            },
+            onAdd?.takeIf { it != shown?.onClick }?.let { ContextMenuItem.action("Add download", icon = "bi-download", onClick = it) },
             onShowHistory?.let { ContextMenuItem.action("Download history", icon = "bi-clock-history", onClick = it) },
+            onChangeQuality?.let { ContextMenuItem.action("Change quality", icon = "bi-badge-hd", onClick = it) },
+            onAddVersion?.let { ContextMenuItem.action("Add another version", icon = "bi-plus-square", onClick = it) },
+            onShowVersions?.let { ContextMenuItem.action("Wanted versions", icon = "bi-collection", onClick = it) },
         )
 }
+
+internal class TitleDownloadAction(
+    val label: String,
+    val icon: String,
+    val onClick: () -> Unit,
+)
 
 /** Shows the dialogs of the returned actions, and calls [onChanged] when the state of a download is different. */
 @Composable
 internal fun rememberTitleDownloads(
     details: MediaDetails,
     isActive: Boolean,
+    /** Whose releases are shown first on the page of a show. */
+    seasonId: MetadataId?,
     onChanged: () -> Unit,
 ): TitleDownloads {
     val client = LocalAnyStreamClient.current
@@ -111,7 +150,25 @@ internal fun rememberTitleDownloads(
             currentOnChanged()
         }
     }
-    LaunchedEffect(id, canDownload) { canAdd = canDownload && client.canDownload(kind) }
+    var hasSites by remember(id) { mutableStateOf(false) }
+    var wanted by remember(id) { mutableStateOf<WantedTitleInfo?>(null) }
+    LaunchedEffect(id, canDownload) {
+        val isPossible = canDownload && client.canDownload(kind)
+        // Together, or the button would get another name after a moment.
+        hasSites = isPossible && client.hasSites()
+        canAdd = isPossible
+    }
+    LaunchedEffect(id, canDownload, changes) {
+        // The parts of a show have what the show has.
+        if (!canDownload || id != details.rootId) return@LaunchedEffect
+        try {
+            wanted = client.acquisitions.getWanted(id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            // Then it can't be changed here.
+        }
+    }
     LaunchedEffect(id, canDownload, changes) {
         if (!canDownload) return@LaunchedEffect
         try {
@@ -125,6 +182,14 @@ internal fun rememberTitleDownloads(
             // Then there is no entry for it.
         }
     }
+    // The button for it goes away once something is downloaded.
+    var movesFocus by remember(id) { mutableStateOf(false) }
+    val isDownloading = details.response.acquisition?.goesOn == true
+    LaunchedEffect(movesFocus, isDownloading) {
+        if (!movesFocus || !isDownloading) return@LaunchedEffect
+        movesFocus = false
+        if (hasLostFocus) focusPage()
+    }
     var isAdding by remember(id) { mutableStateOf(false) }
     var isHistoryShown by remember(id) { mutableStateOf(false) }
     if (isAdding) {
@@ -133,6 +198,7 @@ internal fun rememberTitleDownloads(
             canConfigure = Permission.check(Permission.ConfigureSystem, permissions.orEmpty()),
             onAdded = { added ->
                 isAdding = false
+                movesFocus = true
                 toaster.showAdded(added)
                 currentOnChanged()
             },
@@ -140,11 +206,62 @@ internal fun rememberTitleDownloads(
         )
     }
     if (isHistoryShown) DownloadHistoryDialog(details.title, id) { isHistoryShown = false }
+    var isChoosing by remember(id) { mutableStateOf(false) }
+    if (isChoosing) {
+        ReleasesDialog(
+            title = remember(id) { details.toDownloadTitle() },
+            start = remember(id) { ReleasesStart(seasonId.takeIf { details.response is TvShowResponse }) },
+            canConfigure = Permission.check(Permission.ConfigureSystem, permissions.orEmpty()),
+            onAdded = { added ->
+                isChoosing = false
+                movesFocus = true
+                toaster.showAdded(added)
+                currentOnChanged()
+            },
+            onClose = { isChoosing = false },
+        )
+    }
+    var form by remember(id) { mutableStateOf<VersionForm?>(null) }
+    form?.let { shown ->
+        VersionDialog(
+            heading = if (shown is VersionForm.Change) "Change quality" else "Add another version",
+            confirmLabel = if (shown is VersionForm.Change) "Save" else "Add",
+            form = shown,
+            onSaved = {
+                form = null
+                wanted = it
+                toaster.show(if (shown is VersionForm.Change) "Saved" else "Version added")
+            },
+            onClose = { form = null },
+        )
+    }
+    var areVersionsShown by remember(id) { mutableStateOf(false) }
+    val known = wanted?.takeIf { it.versions.isNotEmpty() }
+    if (areVersionsShown && known != null) {
+        VersionsDialog(details.title, kind, known, onChanged = { wanted = it }, onClose = { areVersionsShown = false })
+    }
+    val single = known?.versions?.singleOrNull()
+    val onAdd = remember(id) { { isAdding = true } }
+    val onShowReleases = remember(id) { { isChoosing = true } }
     return TitleDownloads(
-        onAdd = { isAdding = true }.takeIf { canAdd },
+        onShowReleases = onShowReleases.takeIf { hasSites },
+        onAdd = onAdd.takeIf { canAdd },
         onShowHistory = { isHistoryShown = true }.takeIf { hasHistory },
+        onChangeQuality = single?.let { version -> { form = VersionForm.Change(kind, known, version) } },
+        onAddVersion = single?.let { { form = VersionForm.NewVersion(kind, known) } },
+        onShowVersions = { areVersionsShown = true }.takeIf { known != null && single == null },
     )
 }
+
+/** Older servers can't search. */
+private suspend fun AnyStreamClient.hasSites(): Boolean =
+    try {
+        acquisitions.getSearchableProviders().isNotEmpty()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (_: Throwable) {
+        false
+    }
 
 private suspend fun AnyStreamClient.canDownload(kind: MediaKind): Boolean =
     try {
@@ -188,7 +305,7 @@ internal fun AvailabilityLine(
             // Only those who manage downloads get its id, others can't open that page.
             if (acquisition.acquisitionId == null) Text(text) else CardLink("/downloads", { classes("as-download-link") }) { Text(text) }
         }
-        val progress = acquisition.progress.takeIf { acquisition.state != AcquisitionState.NEEDS_ATTENTION }
+        val progress = acquisition.shownProgress
         if (progress != null) {
             Div({
                 classes("as-download-progress")

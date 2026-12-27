@@ -461,10 +461,10 @@ internal class FakeContents(
         reason: AcquisitionReason,
     ): AcquisitionKeptReason? = keptReason
 
-    override suspend fun isUsedByOthers(
+    override suspend fun findOtherUse(
         clientId: DownloadClientId,
         key: String,
-    ): Boolean = false
+    ): OtherUse = OtherUse.NONE
 
     override suspend fun find(
         acquisition: AcquisitionRow,

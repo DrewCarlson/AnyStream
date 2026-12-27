@@ -88,6 +88,7 @@ import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.collections.shouldBeEmpty
 import io.kotest.matchers.collections.shouldContain
 import io.kotest.matchers.collections.shouldHaveSize
+import io.kotest.matchers.collections.shouldNotBeEmpty
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
@@ -685,6 +686,35 @@ class ReleasesIntegrationTest :
                 ask(HttpMethod.Post, "releases/searches") shouldBe HttpStatusCode.Forbidden
                 ask(HttpMethod.Post, "releases/searches/id/download") shouldBe HttpStatusCode.Forbidden
                 ask(HttpMethod.Delete, "releases/searches/id") shouldBe HttpStatusCode.Forbidden
+            }
+        }
+
+        test("the quality for new titles is chosen by administrators, and always one") {
+            integrationTest {
+                val admin = signupAdmin()
+                val manager = signup("manager", createInvite(admin, ContentAccess.All, Permission.ManageTorrents))
+
+                suspend fun find() = get<QualityProfilesResponse>(manager, "quality-profiles").profiles
+                val other = find().first { !it.isDefault }
+                find().forEach { profile -> withClue(profile.name) { profile.qualities.flatten().shouldNotBeEmpty() } }
+                send(manager, HttpMethod.Put, "quality-profiles/${other.id}/default").status shouldBe HttpStatusCode.Forbidden
+                send(admin, HttpMethod.Put, "quality-profiles/unknown/default").status shouldBe HttpStatusCode.NotFound
+                send(admin, HttpMethod.Put, "quality-profiles/${other.id}/default").status shouldBe HttpStatusCode.NoContent
+                find().filter { it.isDefault }.map { it.id } shouldBe listOf(other.id)
+                find().first { it.id == other.id }.qualities shouldBe other.qualities
+            }
+        }
+
+        test("results tell which languages their names have") {
+            val sites = FakeSites()
+            val german = "Memento.2000.German.DL.1080p.BluRay.x264-GROUP"
+            sites.torrents = listOf(torrent(1, BEST), torrent(2, german))
+            integrationTest(LIBRARIES, httpHandler = sites.handler) {
+                val admin = signupAdmin()
+                saveSite(admin).status shouldBe HttpStatusCode.OK
+                val found = search(admin, SearchReleasesBody(text = "memento"))
+                found.find(BEST).languages.shouldBeEmpty()
+                found.find(german).languages shouldBe listOf("deu", FoundRelease.MANY_LANGUAGES)
             }
         }
 

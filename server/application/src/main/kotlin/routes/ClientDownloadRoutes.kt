@@ -147,7 +147,10 @@ class ClientDownloadRoutes(
 
             ClientDownloadsProblem.FILE_TOO_LARGE -> PayloadTooLarge
 
-            ClientDownloadsProblem.ALREADY_ADDED, ClientDownloadsProblem.FILES_SHARED -> Conflict
+            ClientDownloadsProblem.ALREADY_ADDED,
+            ClientDownloadsProblem.FILES_SHARED,
+            ClientDownloadsProblem.FILES_MAYBE_SHARED,
+            -> Conflict
 
             ClientDownloadsProblem.NOT_FOUND -> NotFound
         }

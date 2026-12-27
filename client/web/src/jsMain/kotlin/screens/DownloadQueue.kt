@@ -18,6 +18,7 @@
 package anystream.screens
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateListOf
@@ -36,17 +37,23 @@ import anystream.components.IconButton
 import anystream.components.LocalToaster
 import anystream.components.OverflowMenu
 import anystream.components.ToastLevel
+import anystream.components.focusPage
 import anystream.components.media.MediaDetails
 import anystream.components.media.toDownloadTitle
+import anystream.components.settings.hasLostFocus
 import anystream.models.AcquisitionFileKind
 import anystream.models.AcquisitionId
+import anystream.models.AcquisitionKeptReason
 import anystream.models.AcquisitionReason
+import anystream.models.AcquisitionState
 import anystream.models.MetadataId
+import anystream.models.OtherReleaseState
 import anystream.models.api.AcquisitionAction
 import anystream.models.api.AcquisitionEvent
 import anystream.models.api.AcquisitionFile
 import anystream.models.api.AcquisitionInfo
 import anystream.models.api.AcquisitionsResponse
+import anystream.models.api.TvShowResponse
 import anystream.presentation.downloads.formatBytes
 import anystream.presentation.server.AcquisitionGroup
 import anystream.presentation.server.AdviceReader
@@ -58,10 +65,15 @@ import anystream.presentation.server.adviceFor
 import anystream.presentation.server.control
 import anystream.presentation.server.details
 import anystream.presentation.server.displayTitle
+import anystream.presentation.server.failureText
 import anystream.presentation.server.group
+import anystream.presentation.server.hasKeptFiles
 import anystream.presentation.server.isAcceptable
+import anystream.presentation.server.keptFilesText
+import anystream.presentation.server.keptSizeText
 import anystream.presentation.server.label
 import anystream.presentation.server.openFailures
+import anystream.presentation.server.outcomeText
 import anystream.presentation.server.percentDone
 import anystream.presentation.server.problemText
 import anystream.presentation.server.stateLabel
@@ -72,6 +84,7 @@ import anystream.screens.settings.sections.LoadingState
 import anystream.screens.settings.sections.SettingsButton
 import anystream.screens.settings.sections.rememberLoaded
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.web.attributes.ButtonType
 import org.jetbrains.compose.web.attributes.type
@@ -87,12 +100,20 @@ import org.jetbrains.compose.web.dom.P
 import org.jetbrains.compose.web.dom.Text
 import org.jetbrains.compose.web.dom.Ul
 import kotlin.time.Clock
+import kotlin.time.Duration.Companion.seconds
 
-/** What isn't finished yet, with problems first. */
+/** Later, it has nothing to do with what was pressed. */
+private val FOCUS_WAIT = 10.seconds
+
+/** What isn't finished yet, and what has failed. Problems come first. */
 @Composable
 internal fun DownloadQueue(
     response: AcquisitionsResponse,
     events: List<AcquisitionEvent>,
+    /** Whether releases can be searched. */
+    hasSites: Boolean,
+    /** False while the page shows what is missing. */
+    isSetUp: Boolean,
     hasFailed: Boolean,
     canConfigure: Boolean,
     reader: AdviceReader,
@@ -106,14 +127,29 @@ internal fun DownloadQueue(
     // Until the queue shows what came out of it.
     val changing = remember { mutableStateListOf<AcquisitionId>() }
     var toAdd by remember { mutableStateOf<DownloadTitle?>(null) }
+    var toSearch by remember { mutableStateOf<Pair<DownloadTitle, ReleasesStart>?>(null) }
+    var toReplace by remember { mutableStateOf<AcquisitionInfo?>(null) }
     var isOpening by remember { mutableStateOf(false) }
     var withFiles by remember { mutableStateOf<AcquisitionInfo?>(null) }
     var withDetails by remember { mutableStateOf<AcquisitionInfo?>(null) }
     var toRemove by remember { mutableStateOf<AcquisitionInfo?>(null) }
 
+    // The button that was pressed can be gone with its row.
+    var movesFocus by remember { mutableStateOf(false) }
+    LaunchedEffect(movesFocus, response, events) {
+        if (!movesFocus || !hasLostFocus) return@LaunchedEffect
+        movesFocus = false
+        focusPage()
+    }
+    LaunchedEffect(movesFocus) {
+        delay(FOCUS_WAIT)
+        movesFocus = false
+    }
+
     fun change(
         failure: String,
         acquisition: AcquisitionInfo,
+        onDone: () -> Unit = {},
         request: suspend () -> Unit,
     ) {
         if (acquisition.id in changing) return
@@ -121,6 +157,7 @@ internal fun DownloadQueue(
         scope.launch {
             try {
                 request()
+                onDone()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -136,12 +173,15 @@ internal fun DownloadQueue(
         }
     }
 
-    fun addAgain(id: MetadataId) {
+    fun open(
+        id: MetadataId,
+        show: (MediaDetails) -> Unit,
+    ) {
         if (isOpening) return
         isOpening = true
         scope.launch {
             try {
-                toAdd = MediaDetails(client.library.lookupMedia(id)).toDownloadTitle()
+                show(MediaDetails(client.library.lookupMedia(id)))
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
@@ -177,89 +217,53 @@ internal fun DownloadQueue(
         }
     }
 
-    val clients = response.clients
-    val acquisitions = response.acquisitions
-    val failures = remember(events) { events.openFailures(Clock.System.now()) }
-    val onlyClient = clients.singleOrNull()
-    if (acquisitions.isEmpty() && failures.isEmpty() && onlyClient?.isWorking == false) {
-        ErrorState(onlyClient.problem.title(onlyClient.name), onlyClient.problem?.advice(onlyClient.type, reader), retry)
-        if (canConfigure) DownloadSettingsLink()
-        return
-    }
-    if (hasFailed) ErrorBar("Couldn't update your downloads.", retry)
-    ClientFailures(clients, reader, canConfigure, retry)
-    if (acquisitions.none { it.action == AcquisitionAction.SET_UP_IMPORT }) FileNamesHint(canConfigure)
-    if (acquisitions.isEmpty() && failures.isEmpty()) {
-        // Without an answer, nobody knows.
-        if (clients.isEmpty() || clients.any { it.isWorking }) {
-            EmptyState(
-                icon = "bi-download",
-                title = "Nothing is downloading",
-                body = "Downloads for a movie or show are added to your library automatically.",
-            )
-        }
-        return
-    }
-    val groups = acquisitions.groupBy { it.group }
-    AcquisitionGroup.entries.forEach { group ->
-        val shown = groups[group] ?: return@forEach
-        key(group) {
-            SettingsGroup(group.label) {
-                Ul({ classes("list-unstyled") }) {
-                    shown.forEach { acquisition ->
-                        key(acquisition.id.value) {
-                            AcquisitionRow(
-                                acquisition = acquisition,
-                                clientName = acquisition.clientName.takeIf { clients.size > 1 },
-                                canConfigure = canConfigure,
-                                reader = reader,
-                                isChanging = acquisition.id in changing,
-                                onSolve = { solve(acquisition) },
-                                onPause = {
-                                    change("Couldn't pause the download", acquisition) { client.acquisitions.pause(acquisition.id) }
-                                },
-                                onResume = {
-                                    change("Couldn't resume the download", acquisition) { client.acquisitions.resume(acquisition.id) }
-                                },
-                                onShowDetails = { withDetails = acquisition },
-                                onRemove = { toRemove = acquisition },
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-    if (failures.isNotEmpty()) {
-        SettingsGroup("Failed in the last day") {
-            Ul({ classes("list-unstyled") }) {
-                failures.forEach { event ->
-                    key(event.id) {
-                        AcquisitionEventRow(event) {
-                            val id = event.metadataId
-                            val name = event.title ?: event.releaseTitle.orEmpty()
-                            if (id != null && clients.isNotEmpty()) {
-                                Div({ classes("as-download-action") }) {
-                                    SettingsButton("Add download", "Add download for $name", isEnabled = !isOpening) { addAgain(id) }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-
+    // Before the list, which can be left early while one of them is open.
     toAdd?.let { title ->
         AddDownloadDialog(
             title = title,
             canConfigure = canConfigure,
             onAdded = { added ->
                 toAdd = null
+                movesFocus = true
                 toaster.showAdded(added)
                 retry()
             },
             onClose = { toAdd = null },
+        )
+    }
+    toSearch?.let { (title, start) ->
+        ReleasesDialog(
+            title = title,
+            start = start,
+            canConfigure = canConfigure,
+            onAdded = { added ->
+                toSearch = null
+                movesFocus = true
+                toaster.showAdded(added)
+                retry()
+            },
+            onClose = { toSearch = null },
+        )
+    }
+    toReplace?.let { acquisition ->
+        TryAnotherDialog(
+            acquisition = acquisition,
+            onConfirm = {
+                toReplace = null
+                change(
+                    failure = "Couldn't remove the download",
+                    acquisition = acquisition,
+                    onDone = {
+                        acquisition.metadataId?.let { id ->
+                            open(id) {
+                                toSearch =
+                                    it.toDownloadTitle() to it.toStart(acquisition.part)
+                            }
+                        }
+                    },
+                ) { client.acquisitions.remove(acquisition.id, withFiles = true, block = true) }
+            },
+            onClose = { toReplace = null },
         )
     }
     withFiles?.let { acquisition ->
@@ -283,21 +287,154 @@ internal fun DownloadQueue(
             onClose = { withDetails = null },
         )
     }
-    toRemove?.let { acquisition ->
+    toRemove?.let { chosen ->
+        // The search for another release can end meanwhile.
+        val acquisition = response.acquisitions.find { it.id == chosen.id } ?: chosen
         RemoveAcquisitionDialog(
             acquisition = acquisition,
-            onRemove = { withFilesToo ->
+            onRemove = { withFilesToo, isBlocked ->
                 toRemove = null
-                change("Couldn't remove the download", acquisition) { client.acquisitions.remove(acquisition.id, withFilesToo) }
+                movesFocus = true
+                change("Couldn't remove the download", acquisition) { client.acquisitions.remove(acquisition.id, withFilesToo, isBlocked) }
             },
             onClose = { toRemove = null },
         )
     }
+    val clients = response.clients
+    val acquisitions = response.acquisitions
+    val failures = remember(events, acquisitions) { events.openFailures(Clock.System.now(), acquisitions.map { it.id }.toSet()) }
+    val onlyClient = clients.singleOrNull()
+    if (acquisitions.isEmpty() && failures.isEmpty() && onlyClient?.isWorking == false) {
+        ErrorState(onlyClient.problem.title(onlyClient.name), onlyClient.problem?.advice(onlyClient.type, reader), retry)
+        if (canConfigure) DownloadSettingsLink()
+        return
+    }
+    if (hasFailed) ErrorBar("Couldn't update your downloads.", retry)
+    ClientFailures(clients, reader, canConfigure, retry)
+    // Others see it in what is still to set up.
+    if (!canConfigure && acquisitions.none { it.action == AcquisitionAction.SET_UP_IMPORT }) FileNamesHint()
+    if (acquisitions.isEmpty() && failures.isEmpty()) {
+        // Without an answer, nobody knows.
+        if (isSetUp && (clients.isEmpty() || clients.any { it.isWorking })) {
+            EmptyState(
+                icon = "bi-download",
+                title = "Nothing is downloading",
+                body = "Downloads for a movie or show are added to your library automatically.",
+            )
+        }
+        return
+    }
+    val groups = acquisitions.groupBy { it.group }
+    val chooseLabel = if (hasSites) "Show releases" else "Add download"
+
+    fun choose(
+        id: MetadataId,
+        part: ShowPart?,
+    ) = open(id) {
+        val title = it.toDownloadTitle()
+        if (hasSites) toSearch = title to it.toStart(part) else toAdd = title
+    }
+    AcquisitionGroup.entries.forEach { group ->
+        val shown = groups[group].orEmpty()
+        val failed = if (group == AcquisitionGroup.FAILED) failures else emptyList()
+        if (shown.isEmpty() && failed.isEmpty()) return@forEach
+        key(group) {
+            val hint = "When a release fails, the next suitable one of the same search is downloaded instead."
+            SettingsGroup(group.label, hint.takeIf { group == AcquisitionGroup.FAILED && hasSites }) {
+                Ul({ classes("list-unstyled") }) {
+                    shown.forEach { acquisition ->
+                        key(acquisition.id.value) {
+                            val isReplaced = acquisitions.haveReplaced(acquisition.id)
+                            AcquisitionRow(
+                                acquisition = acquisition,
+                                clientName = acquisition.clientName.takeIf { clients.size > 1 },
+                                canConfigure = canConfigure,
+                                reader = reader,
+                                isChanging = acquisition.id in changing,
+                                onSolve = { solve(acquisition) },
+                                onPause = {
+                                    change("Couldn't pause the download", acquisition) { client.acquisitions.pause(acquisition.id) }
+                                },
+                                onResume = {
+                                    change("Couldn't resume the download", acquisition) { client.acquisitions.resume(acquisition.id) }
+                                },
+                                onShowDetails = { withDetails = acquisition },
+                                onRemove = { toRemove = acquisition },
+                                onTryAnother = { toReplace = acquisition }.takeIf { hasSites && acquisition.canBeReplaced },
+                                hasSites = hasSites,
+                                chooseLabel = chooseLabel,
+                                onChoose = acquisition.metadataId
+                                    ?.takeIf { clients.isNotEmpty() && group == AcquisitionGroup.FAILED && !isReplaced }
+                                    ?.let { id -> { choose(id, acquisition.part) } },
+                                isReplaced = isReplaced,
+                                failure = failureBefore(acquisition, acquisitions, events).takeIf { group != AcquisitionGroup.FAILED },
+                            )
+                        }
+                    }
+                    failed.forEach { event ->
+                        key(event.id) {
+                            AcquisitionEventRow(event) {
+                                val id = event.metadataId
+                                val name = event.title ?: event.releaseTitle.orEmpty()
+                                if (id != null && clients.isNotEmpty()) {
+                                    Div({ classes("as-download-action") }) {
+                                        SettingsButton(chooseLabel, "$chooseLabel for $name", isEnabled = !isOpening) {
+                                            choose(id, event.season?.let { ShowPart(it) })
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Another release can only be searched for a title, and what somebody else added stays. */
+private val AcquisitionInfo.canBeReplaced: Boolean
+    get() = metadataId != null && !isBorrowed && (group == AcquisitionGroup.PROBLEM || group == AcquisitionGroup.ACTIVE) &&
+        state != AcquisitionState.IMPORTING
+
+/** Whether one that works has taken its place, also after others that didn't. */
+private fun List<AcquisitionInfo>.haveReplaced(id: AcquisitionId): Boolean =
+    any { it.previousId == id && (it.group != AcquisitionGroup.FAILED || haveReplaced(it.id)) }
+
+/** A season, or one of its episodes. */
+private class ShowPart(
+    val season: Int,
+    val episodeId: MetadataId? = null,
+)
+
+/** Null for a movie, and for episodes of several seasons. */
+private val AcquisitionInfo.part: ShowPart?
+    get() {
+        val season = episodes.map { it.season }.distinct().singleOrNull() ?: return null
+        return ShowPart(season, episodes.singleOrNull()?.metadataId)
+    }
+
+private fun MediaDetails.toStart(part: ShowPart?): ReleasesStart {
+    val season = (response as? TvShowResponse)?.seasons?.find { it.seasonNumber == part?.season }
+    return ReleasesStart(season?.id, part?.episodeId)
+}
+
+/** Why it's there, when it was chosen by the server after another one. */
+private fun failureBefore(
+    acquisition: AcquisitionInfo,
+    acquisitions: List<AcquisitionInfo>,
+    events: List<AcquisitionEvent>,
+): String? {
+    val id = acquisition.previousId ?: return null
+    val previous = acquisitions.find { it.id == id }
+    if (previous?.isSuperseded == true) return "Instead of a release without sources"
+    val reason = previous?.reason ?: events.find { it.acquisitionId == id && it.reason != null }?.reason
+    return listOfNotNull("Instead of a release that failed", reason?.text()).joinToString(": ")
 }
 
 /** Until then all downloads stop before the last step, so it's told before the first one. */
 @Composable
-private fun FileNamesHint(canConfigure: Boolean) {
+private fun FileNamesHint() {
     val client = LocalAnyStreamClient.current
     val libraries = rememberLoaded { client.acquisitions.getLibraries() }.value.orEmpty()
     if (libraries.isEmpty() || libraries.any { it.isSetUp }) return
@@ -306,18 +443,11 @@ private fun FileNamesHint(canConfigure: Boolean) {
         attr("role", "note")
     }) {
         Div({ classes("as-setting-text") }) {
-            Div({ classes("as-setting-label") }) { Text("Choose how files are named") }
+            Div({ classes("as-setting-label") }) { Text("File names aren't set up yet") }
             Div({ classes("as-setting-hint") }) {
-                Text(
-                    if (canConfigure) {
-                        "Downloads are only added to a library when its file names are set up."
-                    } else {
-                        "Downloads are only added to a library when its file names are set up. Ask a server administrator to do that."
-                    },
-                )
+                Text("Downloads are only added to a library when its file names are set up. Ask a server administrator to do that.")
             }
         }
-        if (canConfigure) CardLink(DOWNLOAD_SETTINGS_PAGE, { classes("as-btn-primary") }) { Text("Set up file names") }
     }
 }
 
@@ -333,10 +463,20 @@ private fun AcquisitionRow(
     onResume: () -> Unit,
     onShowDetails: () -> Unit,
     onRemove: () -> Unit,
+    onTryAnother: (() -> Unit)?,
+    hasSites: Boolean,
+    chooseLabel: String,
+    /** Null unless it has failed and nothing is there instead. */
+    onChoose: (() -> Unit)?,
+    /** Whether another release is already in the queue instead of it. */
+    isReplaced: Boolean,
+    /** What happened to the release before this one. */
+    failure: String?,
 ) {
     val name = acquisition.displayTitle
     val hasTitle = acquisition.title != null
     val progress = acquisition.percentDone
+    val hasFailed = acquisition.group == AcquisitionGroup.FAILED
     Li({ classes("as-setting-row", "as-download", "is-title") }) {
         DownloadPoster(acquisition.metadataId, name)
         Div({ classes("as-setting-text") }) {
@@ -347,9 +487,13 @@ private fun AcquisitionRow(
                 Div({ classes("as-setting-problem") }) { Text(problem) }
                 acquisition.adviceFor(reader)?.let { Div({ classes("as-setting-hint") }) { Text(it) } }
             }
+            if (hasFailed) Div({ classes("as-setting-hint", "is-main") }) { Text(acquisition.outcomeText) }
             val details = acquisition.details(clientName, ::formatBytes)
             if (details.isNotEmpty()) Div({ classes("as-setting-hint") }) { Text(details.joinToString(" · ")) }
+            if (hasFailed) acquisition.keptFilesText(::formatBytes)?.let { Div({ classes("as-setting-hint") }) { Text(it) } }
             if (hasTitle) Div({ classes("as-download-release") }) { Text(acquisition.releaseTitle) }
+            if (hasFailed && isReplaced) Div({ classes("as-setting-hint") }) { Text("Another release is used instead") }
+            failure?.let { Div({ classes("as-setting-hint") }) { Text(it) } }
             if (progress != null) {
                 Div({
                     classes("as-download-progress")
@@ -357,7 +501,22 @@ private fun AcquisitionRow(
                 }) { Div({ style { width(progress.percent) } }) }
             }
         }
-        ActionButton(acquisition, canConfigure, isEnabled = !isChanging, onSolve)
+        val isStuck = acquisition.otherRelease == OtherReleaseState.NOT_FOUND
+        when {
+            !hasFailed -> {
+                ActionButton(acquisition, canConfigure, isEnabled = !isChanging, onSolve)
+            }
+
+            isStuck && onChoose != null -> {
+                Div(
+                    { classes("as-download-action") },
+                ) { SettingsButton(chooseLabel, "$chooseLabel for $name", !isChanging, onClick = onChoose) }
+            }
+
+            acquisition.otherRelease == null && acquisition.keptReason != null && !acquisition.isSuperseded -> {
+                Div({ classes("as-download-action") }) { SettingsButton("Remove", "Remove $name", !isChanging, onClick = onRemove) }
+            }
+        }
         val details = ContextMenuItem.action("Details", icon = "bi-info-circle", onClick = onShowDetails)
         val remove = ContextMenuItem.action("Remove", icon = "bi-trash", danger = true, onClick = onRemove)
         Div({ classes("as-setting-actions") }) {
@@ -378,7 +537,15 @@ private fun AcquisitionRow(
 
                 null -> Unit
             }
-            OverflowMenu(listOf(listOf(details), listOf(remove)), label = "More options for $name", tooltip = "More options")
+            val tryAnother = onTryAnother?.let { ContextMenuItem.action("Try another release", icon = "bi-arrow-repeat", onClick = it) }
+            val choose = onChoose?.takeUnless { isStuck }?.let {
+                ContextMenuItem.action(chooseLabel, icon = if (hasSites) "bi-search" else "bi-download", onClick = it)
+            }
+            OverflowMenu(
+                listOf(listOfNotNull(details, tryAnother, choose), listOf(remove)),
+                label = "More options for $name",
+                tooltip = "More options",
+            )
         }
     }
 }
@@ -417,33 +584,59 @@ private fun AcquisitionTitle(acquisition: AcquisitionInfo) {
 @Composable
 private fun RemoveAcquisitionDialog(
     acquisition: AcquisitionInfo,
-    onRemove: (withFiles: Boolean) -> Unit,
+    onRemove: (withFiles: Boolean, isBlocked: Boolean) -> Unit,
     onClose: () -> Unit,
 ) {
-    var withFiles by remember { mutableStateOf(false) }
+    val hasFailed = acquisition.group == AcquisitionGroup.FAILED
+    // The files of a bad release are of no use. Others can have something that the library doesn't have.
+    var withFiles by remember {
+        mutableStateOf(acquisition.state == AcquisitionState.FAILED && acquisition.keptReason == AcquisitionKeptReason.PRIVATE_TRACKER)
+    }
+    var isBlocked by remember { mutableStateOf(false) }
+    val client = acquisition.clientName ?: "the download client"
     Dialog("Remove download?", onClose) {
         P({ classes("text-break") }) { Text(acquisition.displayTitle) }
+        if (acquisition.otherRelease == OtherReleaseState.SEARCHING) {
+            P({ classes("as-setting-hint") }) { Text("The server also stops looking for another release.") }
+        }
         if (acquisition.isBorrowed) {
             P({ classes("as-setting-hint") }) {
-                val client = acquisition.clientName ?: "the download client"
                 Text("It was in $client before, so it stays there and is only removed from this list.")
             }
+        } else if (hasFailed && !acquisition.hasKeptFiles) {
+            P({ classes("as-setting-hint") }) { Text("None of its files stay in $client.") }
         } else {
             Label(null, { classes("as-dialog-check") }) {
                 CheckboxInput(checked = withFiles) {
                     classes("form-check-input")
                     onChange { withFiles = it.value }
                 }
-                Text("Also delete the downloaded files")
+                val size = if (hasFailed) acquisition.keptSizeText(::formatBytes)?.let { " ($it)" }.orEmpty() else ""
+                Text("Also delete the downloaded files$size")
             }
             P({ classes("as-setting-hint", "mt-2") }) {
                 Text(
                     if (withFiles) {
                         "They will be permanently deleted from the download folder. Files in your library stay."
+                    } else if (hasFailed) {
+                        "The download is only removed from $client. Its files stay in the download folder and take up space."
                     } else {
                         "Files that were already downloaded stay on the server."
                     },
                 )
+            }
+            if (hasFailed && acquisition.isPrivate == true) {
+                P({ classes("as-setting-hint") }) { Text("Seeding ends either way, which a private tracker may count against you.") }
+            }
+        }
+        // A bad release is already blocked.
+        if (acquisition.metadataId != null && acquisition.state != AcquisitionState.FAILED) {
+            Label(null, { classes("as-dialog-check") }) {
+                CheckboxInput(checked = isBlocked) {
+                    classes("form-check-input")
+                    onChange { isBlocked = it.value }
+                }
+                Text("Don't use this release again")
             }
         }
         Div({ classes("as-dialog-actions") }) {
@@ -451,8 +644,31 @@ private fun RemoveAcquisitionDialog(
             Button({
                 if (withFiles) classes("as-btn-secondary", "text-danger") else classes("as-btn-primary")
                 type(ButtonType.Button)
-                onClick { onRemove(withFiles) }
+                // The client can still be about to delete them, which goes on then.
+                onClick { onRemove(withFiles || (hasFailed && !acquisition.hasKeptFiles), isBlocked) }
             }) { Text(if (withFiles) "Delete files" else "Remove") }
+        }
+    }
+}
+
+@Composable
+private fun TryAnotherDialog(
+    acquisition: AcquisitionInfo,
+    onConfirm: () -> Unit,
+    onClose: () -> Unit,
+) {
+    Dialog("Try another release?", onClose) {
+        P({ classes("text-break") }) { Text(acquisition.displayTitle) }
+        P({ classes("as-setting-hint") }) {
+            Text("The download is removed with its files, and this release isn't used again. Then you can choose another one.")
+        }
+        Div({ classes("as-dialog-actions") }) {
+            CancelButton(onClose)
+            Button({
+                classes("as-btn-primary")
+                type(ButtonType.Button)
+                onClick { onConfirm() }
+            }) { Text("Remove and choose") }
         }
     }
 }
@@ -470,6 +686,10 @@ private fun AcquisitionDetailsDialog(
         val current = loaded.value?.acquisition ?: acquisition
         P({ classes("as-setting-hint") }) {
             Text(listOfNotNull(current.stateLabel, current.libraryName, current.providerName).joinToString(" · "))
+        }
+        if (current.group == AcquisitionGroup.FAILED) {
+            P({ classes("as-setting-hint") }) { Text(current.failureText) }
+            current.keptFilesText(::formatBytes)?.let { P({ classes("as-setting-hint") }) { Text(it) } }
         }
         if (current.title != null) P({ classes("as-download-release") }) { Text(current.releaseTitle) }
         LoadingState(loaded, "Couldn't load the details.")

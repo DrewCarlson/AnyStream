@@ -39,6 +39,7 @@ import anystream.models.DownloadClientType
 import anystream.models.MetadataId
 import anystream.models.OtherReleaseState
 import anystream.models.ReleaseSearchId
+import anystream.models.UserId
 import anystream.models.api.SearchReleasesBody
 import io.kotest.assertions.nondeterministic.eventually
 import io.kotest.core.spec.style.FunSpec
@@ -103,6 +104,17 @@ class NextReleaseTest :
                 // Only one takes its place.
                 repeat(2) { next.run() }
                 tracking.dao.findEntries(ContentAccess.All).size shouldBe 1
+            }
+        }
+
+        test("the next release isn't by the person who chose the first one") {
+            SearchFixture(db).run {
+                val first = start()
+                val person = UserId("person")
+                db.execute("UPDATE release_search SET user_id = ?", person.value)
+                fail(first)
+                next.run()
+                findNext(first).shouldNotBeNull().userId.shouldBeNull()
             }
         }
 
@@ -264,6 +276,16 @@ class NextReleaseTest :
                 val site = FakeSite("site")
                 val first = start(count = 3, site = site)
                 site.load = { if (it.infoHash == hash(2)) DownloadSource.ofMagnetLink("https://site.test") else magnet(it.infoHash!!) }
+                fail(first)
+                next.run()
+                findNext(first)?.infoHash shouldBe hash(3)
+            }
+        }
+
+        test("a release that is loading already without the title doesn't stop the search for one") {
+            SearchFixture(db).run {
+                val first = start()
+                tracking.queue.add(magnet(hash(2)), null, target = null, tracking.everybody)
                 fail(first)
                 next.run()
                 findNext(first)?.infoHash shouldBe hash(3)

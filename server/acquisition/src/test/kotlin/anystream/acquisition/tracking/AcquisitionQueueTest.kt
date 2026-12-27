@@ -512,6 +512,25 @@ class AcquisitionQueueTest :
             }
         }
 
+        test("a title is told that a torrent only stays for its site") {
+            setUp().run {
+                addMovie()
+                val id = add(targetOf("movie"))
+                val movie = MetadataId("movie")
+
+                suspend fun isSuperseded() = queue.findForTitles(listOf(movie), ContentAccess.All, canManage = true)[movie]?.isSuperseded
+                isSuperseded() shouldBe false
+                states.move(id, AcquisitionState.SENDING, AcquisitionState.DOWNLOADING) { it.copy(isSuperseded = true) }
+                isSuperseded() shouldBe true
+                // The mark stays, but a problem is more important, and so is that its files are checked again.
+                for (state in listOf(AcquisitionState.NEEDS_ATTENTION, AcquisitionState.CHECKING)) {
+                    states.move(id, row(id).state, state)
+                    row(id).isSuperseded shouldBe true
+                    isSuperseded() shouldBe false
+                }
+            }
+        }
+
         test("the source is only kept until the client has it") {
             setUp().run {
                 addMovie()

@@ -60,6 +60,8 @@ private val ICONS = mapOf(
     "plugin" to "puzzle",
     "client" to "cloud-download",
     "download" to "cloud-download",
+    "site" to "globe2",
+    "quality" to "badge-hd",
     "names" to "file-earmark-text",
     "file" to "file-earmark-text",
     "backup" to "archive",

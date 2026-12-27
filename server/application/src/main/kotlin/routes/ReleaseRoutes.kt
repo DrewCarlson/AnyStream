@@ -17,18 +17,17 @@
  */
 package anystream.routes
 
+import anystream.acquisition.release.ReleaseParser
 import anystream.acquisition.search.ReleaseSearches
 import anystream.acquisition.tracking.Requester
-import anystream.db.QualityProfileDao
 import anystream.db.UserAccessDao
 import anystream.di.ServerScope
 import anystream.models.Permission
-import anystream.models.QualityProfileRow
 import anystream.models.ReleaseSearchId
 import anystream.models.api.DownloadReleaseBody
-import anystream.models.api.QualityProfileInfo
-import anystream.models.api.QualityProfilesResponse
+import anystream.models.api.FoundRelease
 import anystream.models.api.RELEASE_SEARCH_LENGTH_MAX
+import anystream.models.api.ReleaseSearchInfo
 import anystream.models.api.SearchReleasesBody
 import anystream.models.api.SearchableProvidersResponse
 import anystream.util.contentAccess
@@ -58,7 +57,6 @@ import org.drewcarlson.ktor.permissions.withPermission
 @Inject
 class ReleaseRoutes(
     private val searches: ReleaseSearches,
-    private val profileDao: QualityProfileDao,
     private val userAccessDao: UserAccessDao,
 ) : RoutingController {
     override fun init(parent: Route) {
@@ -68,7 +66,7 @@ class ReleaseRoutes(
                     get("/providers") { call.respond(SearchableProvidersResponse(searches.findProviders())) }
                     post("/searches") { startSearch() }
                     route("/searches/{id}") {
-                        get { answerAcquisition { searches.find(id(), requester()) } }
+                        get { answerAcquisition { searches.find(id(), requester()).withLanguages() } }
                         delete {
                             answerAcquisition {
                                 searches.cancel(id(), requester())
@@ -80,9 +78,6 @@ class ReleaseRoutes(
                             answerAcquisition { searches.download(id(), body, requester()) }
                         }
                     }
-                }
-                get("/quality-profiles") {
-                    call.respond(QualityProfilesResponse(profileDao.findAll().map(QualityProfileRow::toInfo)))
                 }
             }
         }
@@ -103,4 +98,21 @@ class ReleaseRoutes(
     }
 }
 
-private fun QualityProfileRow.toInfo() = QualityProfileInfo(id, name, isDefault)
+private val names = ReleaseParser()
+
+private fun ReleaseSearchInfo.withLanguages() =
+    ReleaseSearchInfo(
+        id = id,
+        target = target,
+        text = text,
+        isRunning = isRunning,
+        startedAt = startedAt,
+        expiresAt = expiresAt,
+        providers = providers,
+        releases = releases.map { it.withLanguages(findLanguages(it.title)) },
+    )
+
+private fun findLanguages(title: String): List<String> {
+    val languages = names.parse(title)?.languages ?: return emptyList()
+    return languages.audio.sorted() + listOfNotNull(FoundRelease.MANY_LANGUAGES.takeIf { languages.hasSeveral })
+}

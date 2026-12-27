@@ -118,6 +118,8 @@ class FoundRelease(
     val grabs: Int? = null,
     /** Like `1080p WEB-DL`, null when the name doesn't have it. */
     val quality: String? = null,
+    /** What the name says about the sound, as ISO 639-2/T codes. [MANY_LANGUAGES] when it has several without naming all. */
+    val languages: List<String> = emptyList(),
     /** Those of the quality profile. Null in a search without a title, like everything below. */
     val points: Int? = null,
     /** The movie or the episodes that it has, as far as that's certain. */
@@ -134,6 +136,33 @@ class FoundRelease(
     val replacesFiles: Boolean = false,
 ) {
     val isAccepted: Boolean get() = refusals.isEmpty()
+
+    fun withLanguages(languages: List<String>): FoundRelease =
+        FoundRelease(
+            id = id,
+            title = title,
+            protocol = protocol,
+            locations = locations,
+            category = category,
+            sizeBytes = sizeBytes,
+            publishedAt = publishedAt,
+            seeders = seeders,
+            leechers = leechers,
+            grabs = grabs,
+            quality = quality,
+            languages = languages,
+            points = points,
+            items = items,
+            episodeChoices = episodeChoices,
+            refusals = refusals,
+            canDownload = canDownload,
+            needsToKeepOthers = needsToKeepOthers,
+            replacesFiles = replacesFiles,
+        )
+
+    companion object {
+        const val MANY_LANGUAGES = "MULTI"
+    }
 }
 
 /** The state of a search, its results come in one after the other. */

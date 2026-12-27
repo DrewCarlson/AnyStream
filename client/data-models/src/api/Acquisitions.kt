@@ -435,6 +435,9 @@ enum class AcquisitionProblem {
     /** Another torrent needs the files that should be deleted. */
     FILES_SHARED,
 
+    /** The server can't see whether another torrent needs them. */
+    FILES_MAYBE_SHARED,
+
     /** The metadata provider doesn't answer. */
     PROVIDER_UNREACHABLE,
 
@@ -481,4 +484,6 @@ class TitleAcquisition(
     /** Set when this one can't be used and there is no other yet. */
     @Serializable(OtherReleaseStateSerializer::class)
     val otherRelease: OtherReleaseState? = null,
+    /** Whether it has no sources and is only kept for its site. */
+    val isSuperseded: Boolean = false,
 )

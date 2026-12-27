@@ -65,4 +65,7 @@ data class MediaExtras(
     /** Null for movies and when it isn't known. */
     val showStatus: ShowStatus? = null,
     val network: String? = null,
+    /** The complete addresses at the metadata provider, only for titles that the server doesn't have. */
+    val posterUrl: String? = null,
+    val backdropUrl: String? = null,
 )

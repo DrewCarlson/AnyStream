@@ -46,6 +46,8 @@ enum class ThingKind(
     WEBHOOK("webhook", page = "integrations", screen = "webhooks"),
     PLUGIN("plugin", page = "integrations", screen = "plugins"),
     DOWNLOAD_CLIENT("client", page = "downloads", screen = "downloads.clients"),
+    SEARCH_SITE("site", page = "downloads", screen = "downloads.sites"),
+    QUALITY("quality", page = "downloads", screen = "downloads.quality"),
     FILE_NAMES("names", page = "downloads", screen = "downloads.names"),
     BACKUP("backup", page = "backups", screen = "backups"),
     ;

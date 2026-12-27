@@ -1,0 +1,642 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.screens
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Composition
+import anystream.FakeApp
+import anystream.FakeRouter
+import anystream.FakeServer
+import anystream.all
+import anystream.client.json
+import anystream.models.AcquisitionEventKind
+import anystream.models.AcquisitionId
+import anystream.models.AcquisitionReason
+import anystream.models.AcquisitionState
+import anystream.models.DownloadClientId
+import anystream.models.DownloadClientType
+import anystream.models.DownloadProtocol
+import anystream.models.LibraryId
+import anystream.models.MediaKind
+import anystream.models.MetadataId
+import anystream.models.Movie
+import anystream.models.Permission
+import anystream.models.ProviderProblem
+import anystream.models.QualityProfileId
+import anystream.models.Refusal
+import anystream.models.RefusalReason
+import anystream.models.ReleaseProviderId
+import anystream.models.ReleaseSearchId
+import anystream.models.UserId
+import anystream.models.WantedVersionId
+import anystream.models.api.AcquisitionError
+import anystream.models.api.AcquisitionEvent
+import anystream.models.api.AcquisitionHistoryResponse
+import anystream.models.api.AcquisitionInfo
+import anystream.models.api.AcquisitionProblem
+import anystream.models.api.AcquisitionTarget
+import anystream.models.api.AcquisitionsResponse
+import anystream.models.api.AddWantedBody
+import anystream.models.api.BlockedRelease
+import anystream.models.api.BlockedReleasesResponse
+import anystream.models.api.ClientDownloadsResponse
+import anystream.models.api.ClientStatus
+import anystream.models.api.DownloadLibrariesResponse
+import anystream.models.api.DownloadLibrary
+import anystream.models.api.DownloadReleaseBody
+import anystream.models.api.FoundRelease
+import anystream.models.api.MediaLookupResponse
+import anystream.models.api.MovieResponse
+import anystream.models.api.QualityProfileInfo
+import anystream.models.api.QualityProfilesResponse
+import anystream.models.api.ReleaseLocation
+import anystream.models.api.ReleaseSearchInfo
+import anystream.models.api.SearchReleasesBody
+import anystream.models.api.SearchResponse
+import anystream.models.api.SearchableProvider
+import anystream.models.api.SearchableProvidersResponse
+import anystream.models.api.SearchedProvider
+import anystream.models.api.SearchedProviderState
+import anystream.models.api.WantedLookupResponse
+import anystream.models.api.WantedLookupResult
+import anystream.models.api.WantedTitleInfo
+import anystream.models.api.WantedVersion
+import anystream.presentation.media.MediaScreenPresenter
+import anystream.presentation.media.MediaScreenProps
+import anystream.presentation.media.WatchedChanges
+import anystream.settle
+import anystream.util.RecentSearches
+import anystream.waitUntil
+import kotlinx.browser.document
+import kotlinx.browser.window
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
+import org.jetbrains.compose.web.renderComposable
+import org.w3c.dom.EventInit
+import org.w3c.dom.HTMLElement
+import org.w3c.dom.events.Event
+import org.w3c.dom.events.MouseEvent
+import org.w3c.dom.events.MouseEventInit
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertContains
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Instant
+
+private const val QUEUE = "/api/acquisitions"
+private const val SEARCHES = "/api/releases/searches"
+private const val LOOKUP = "/api/wanted/lookup"
+
+/** Searching releases, and adding titles that aren't in a library. */
+class ReleasesTest {
+    private val root = document.createElement("div").also { document.body!!.appendChild(it) }
+    private val address = window.location.href
+    private val server = FakeServer()
+    private val router = FakeRouter()
+    private val epoch = Instant.fromEpochSeconds(0)
+    private val movie = movie("movie")
+    private var composition: Composition? = null
+
+    @AfterTest
+    fun cleanUp() {
+        composition?.dispose()
+        root.remove()
+        RecentSearches(UserId("user")).clear()
+        window.history.replaceState(null, "", address)
+    }
+
+    private fun movie(id: String) =
+        Movie(
+            id = MetadataId(id),
+            title = "Varnholm",
+            overview = "",
+            tmdbId = 1,
+            imdbId = null,
+            runtime = 100.minutes,
+            releaseDate = null,
+            createdAt = epoch,
+            contentRating = null,
+        )
+
+    private fun acquisition(id: String) =
+        AcquisitionInfo(
+            id = AcquisitionId(id),
+            protocol = DownloadProtocol.TORRENT,
+            metadataId = movie.id,
+            title = movie.title,
+            state = AcquisitionState.DOWNLOADING,
+            releaseTitle = "Varnholm.2020-$id",
+            createdAt = epoch,
+        )
+
+    private fun answer(
+        permissions: Set<Permission> = setOf(Permission.ManageTorrents),
+        acquisitions: List<AcquisitionInfo> = emptyList(),
+        events: List<AcquisitionEvent> = emptyList(),
+        sites: List<String> = listOf("a", "b"),
+    ) {
+        val client =
+            ClientStatus(DownloadClientId("home"), "Home", DownloadClientType.QBITTORRENT, DownloadProtocol.TORRENT, isWorking = true)
+        val library = DownloadLibrary(LibraryId("movies"), "Movies", MediaKind.MOVIE, isSetUp = true)
+        val providers = sites.map { SearchableProvider(ReleaseProviderId(it), "Site $it", DownloadProtocol.TORRENT) }
+        val profiles = listOf(
+            QualityProfileInfo(QualityProfileId("hd"), "1080p", isDefault = true),
+            QualityProfileInfo(QualityProfileId("uhd"), "2160p"),
+        )
+        server.bodies[QUEUE] = json.encodeToString(AcquisitionsResponse(acquisitions, listOf(client)))
+        server.bodies["$QUEUE/libraries"] = json.encodeToString(DownloadLibrariesResponse(listOf(library)))
+        server.bodies["$QUEUE/history"] = json.encodeToString(AcquisitionHistoryResponse(events))
+        server.bodies["/api/client-downloads"] = json.encodeToString(ClientDownloadsResponse(listOf(client)))
+        server.bodies["/api/releases/providers"] = json.encodeToString(SearchableProvidersResponse(providers))
+        server.bodies["/api/quality-profiles"] = json.encodeToString(QualityProfilesResponse(profiles))
+        server.bodies["/api/media/movie"] = json.encodeToString<MediaLookupResponse>(MovieResponse(movie))
+        server.session.writePermissions(permissions)
+    }
+
+    private fun release(
+        id: String,
+        vararg reasons: RefusalReason,
+        canDownload: Boolean = true,
+    ) = FoundRelease(
+        id = id,
+        title = "Varnholm.2020.1080p-$id",
+        protocol = DownloadProtocol.TORRENT,
+        locations = listOf(ReleaseLocation(ReleaseProviderId("a"), "Site a")),
+        sizeBytes = 4_000_000_000,
+        seeders = 12,
+        quality = "1080p $id",
+        refusals = reasons.map { Refusal(it) },
+        canDownload = canDownload,
+    )
+
+    private fun search(
+        vararg releases: FoundRelease,
+        a: SearchedProviderState = SearchedProviderState.DONE,
+        b: SearchedProviderState = SearchedProviderState.DONE,
+        problem: ProviderProblem? = null,
+    ) = json.encodeToString(
+        ReleaseSearchInfo(
+            id = ReleaseSearchId("s"),
+            target = AcquisitionTarget(movie.id),
+            isRunning = SearchedProviderState.RUNNING in listOf(a, b),
+            startedAt = Clock.System.now(),
+            expiresAt = Clock.System.now() + 1.hours,
+            providers = listOf(
+                SearchedProvider(ReleaseProviderId("a"), "Site a", a),
+                SearchedProvider(ReleaseProviderId("b"), "Site b", b, problem = problem),
+            ),
+            releases = releases.toList(),
+        ),
+    )
+
+    private fun show(content: @Composable () -> Unit) {
+        composition = renderComposable(root) { FakeApp(server.client, router) { content() } }
+    }
+
+    private suspend fun openTitle() {
+        val presenter = MediaScreenPresenter(server.client)
+        val props = MediaScreenProps(movie.id, WatchedChanges(server.client, MainScope()))
+        show { MediaScreen(presenter.model(props)) }
+        waitUntil { root.all(".as-media-play").isNotEmpty() }
+    }
+
+    /** On the page of a movie without files. */
+    private suspend fun openReleases() {
+        openTitle()
+        root.all(".as-media-play").single { it.textContent == "Show releases" }.click()
+        waitUntil { root.all("dialog").isNotEmpty() }
+    }
+
+    private fun text() = root.textContent.orEmpty()
+
+    private fun buttons(name: String) =
+        root.all("button").filter { it.textContent?.trim() == name || it.getAttribute("aria-label") == name }
+
+    private fun button(name: String) = buttons(name).single()
+
+    private suspend fun enter(
+        field: HTMLElement,
+        value: String,
+    ) {
+        field.asDynamic().value = value
+        field.dispatchEvent(Event("input", EventInit(bubbles = true)))
+        settle(50)
+    }
+
+    private suspend fun choose(entry: String) {
+        waitUntil { root.all("[role=menuitem]").isNotEmpty() }
+        root.all("[role=menuitem]").single { it.textContent?.trim() == entry }.click()
+    }
+
+    @Test
+    fun resultsAreUsableWhileASlowSiteIsSearched() =
+        runTest {
+            answer()
+            server.results[SEARCHES] = search(a = SearchedProviderState.RUNNING, b = SearchedProviderState.RUNNING)
+            server.bodies["$SEARCHES/s"] = search(release("best"), b = SearchedProviderState.RUNNING)
+            openReleases()
+            waitUntil { "Searching 2 sites" in text() }
+            assertContains(text(), "Searching 2 sites")
+            waitUntil { root.all(".as-release.is-primary").isNotEmpty() }
+            assertContains(text(), "1 of 2 sites finished · Waiting for Site b")
+            assertTrue(buttons("Search again").isEmpty())
+
+            server.bodies["$SEARCHES/s"] = search(release("best"), b = SearchedProviderState.FAILED, problem = ProviderProblem.TOO_SLOW)
+            waitUntil { "Site b: The site took too long to answer" in text() }
+            assertContains(text(), "1 of 2 sites searched")
+            assertEquals(1, buttons("Search again").size)
+
+            server.results["$SEARCHES/s/download"] = json.encodeToString(acquisition("new"))
+            root.all(".as-release.is-primary .as-btn-primary").single().click()
+            waitUntil { root.all("dialog").isEmpty() }
+            val body = json.decodeFromString<DownloadReleaseBody>(server.changes.last { "releaseId" in it })
+            assertEquals(DownloadReleaseBody("best"), body)
+        }
+
+    @Test
+    fun aClosedDialogStopsTheSearch() =
+        runTest {
+            answer()
+            val running = search(a = SearchedProviderState.RUNNING)
+            server.results[SEARCHES] = running
+            server.bodies["$SEARCHES/s"] = running
+            openReleases()
+            waitUntil { "sites finished" in text() }
+            button("Close").click()
+            waitUntil { "DELETE $SEARCHES/s" in server.requests }
+            assertContains(server.requests, "DELETE $SEARCHES/s")
+        }
+
+    @Test
+    fun onlyAPersonDownloadsWhatIsNotSuitable() =
+        runTest {
+            answer()
+            server.results[SEARCHES] = search(
+                release("small", RefusalReason.TOO_SMALL, RefusalReason.TOO_FEW_SEEDERS),
+                release("virus", RefusalReason.TOO_SMALL, RefusalReason.DANGEROUS_FILE, canDownload = false),
+            )
+            openReleases()
+            waitUntil { "Not suitable (2)" in text() }
+            assertContains(text(), "No suitable releases")
+            // Only the first reason, and no quick way to download it.
+            assertFalse("It has too few seeders" in text())
+            assertTrue(root.all(".as-release .as-iconbtn, .as-release .as-btn-primary").isEmpty())
+
+            root.all(".as-release-main")[1].click()
+            waitUntil { root.all("dialog").size == 2 }
+            assertContains(text(), "Varnholm.2020.1080p-virus")
+            assertTrue(buttons("Download anyway").isEmpty())
+            root
+                .all("dialog")
+                .last()
+                .all("button")
+                .single { it.textContent == "Close" }
+                .click()
+            waitUntil { root.all("dialog").size == 1 }
+
+            root.all(".as-release-main")[0].click()
+            waitUntil { "It has too few seeders" in text() }
+            server.failures["POST $SEARCHES/s/download"] =
+                json.encodeToString(AcquisitionError(AcquisitionProblem.RELEASE_NOT_LOADED, providerProblem = ProviderProblem.NOT_FOUND))
+            button("Download anyway").click()
+            waitUntil { "Try another release." in text() }
+            assertContains(text(), "The site doesn't have the release anymore. Try another release.")
+            assertTrue(json.decodeFromString<DownloadReleaseBody>(server.changes.last()).ignoresRefusals)
+        }
+
+    @Test
+    fun withoutSitesALinkIsStillAdded() =
+        runTest {
+            answer(sites = emptyList())
+            openTitle()
+            settle()
+            assertEquals(listOf<String?>("Add download"), root.all(".as-media-play").map { it.textContent })
+        }
+
+    @Test
+    fun nothingAboutVersionsIsShownForOne() =
+        runTest {
+            answer()
+            val first = WantedVersion(WantedVersionId("v"), LibraryId("movies"))
+            server.bodies["/api/wanted/movie"] = json.encodeToString(WantedTitleInfo(movie.id, versions = listOf(first)))
+            openTitle()
+            settle()
+            assertFalse("ersion" in text())
+            root.all(".as-media-actions [aria-haspopup=menu]").single().click()
+            choose("Add another version")
+            waitUntil { root.all("dialog select").isNotEmpty() }
+            server.results["/api/wanted/movie"] = json.encodeToString(WantedTitleInfo(movie.id, versions = listOf(first, first)))
+            button("Add").click()
+            waitUntil { root.all("dialog").isEmpty() }
+            assertContains(server.changes.last(), "\"label\":\"2160p\"")
+        }
+
+    private fun openSearch(permissions: Set<Permission>) {
+        answer(permissions)
+        server.bodies["/api/search"] = json.encodeToString(SearchResponse())
+        window.history.replaceState(null, "", "/search?q=harbour")
+        show { SearchScreen() }
+    }
+
+    @Test
+    fun titlesThatAreMissingLeadToTheirPage() =
+        runTest {
+            val result = WantedLookupResult("wire:movie:77", MediaKind.MOVIE, "Harbour of Salt", year = 2024)
+            server.bodies[LOOKUP] = json.encodeToString(WantedLookupResponse(listOf(result)))
+            openSearch(setOf(Permission.ManageTorrents))
+            waitUntil { "Harbour of Salt" in text() }
+            assertContains(text(), "Not in your library")
+            assertContains(text(), "Movie · 2024")
+            root.all("a.as-poster-link").single().click()
+            assertEquals(listOf(newTitleAddress("wire:movie:77")), router.opened)
+        }
+
+    @Test
+    fun aBrokenMetadataProviderIsTold() =
+        runTest {
+            server.failures["GET $LOOKUP"] = json.encodeToString(AcquisitionError(AcquisitionProblem.PROVIDER_UNREACHABLE))
+            openSearch(setOf(Permission.ManageTorrents))
+            waitUntil { "Not in your library" in text() && buttons("Try again").isNotEmpty() }
+            assertContains(text(), "The metadata provider isn't responding")
+        }
+
+    @Test
+    fun othersDoNotSeeWhatIsMissing() =
+        runTest {
+            openSearch(setOf(Permission.ViewCollection))
+            waitUntil { "No results" in text() }
+            settle()
+            assertFalse("Not in your library" in text())
+            assertTrue(server.requests.none { LOOKUP in it })
+
+            composition?.dispose()
+            show { NewTitleScreen("wire:movie:77") }
+            waitUntil { "You can't add titles" in text() }
+            assertTrue(server.requests.none { LOOKUP in it })
+        }
+
+    @Test
+    fun aTitleIsAddedToTheLibrary() =
+        runTest {
+            answer()
+            server.bodies["$LOOKUP/wire%3Amovie%3A77"] = json.encodeToString<MediaLookupResponse>(MovieResponse(movie("wire:movie:77")))
+            server.bodies["$LOOKUP/wire:movie:77"] = server.bodies.getValue("$LOOKUP/wire%3Amovie%3A77")
+            server.results["/api/wanted"] = json.encodeToString(WantedTitleInfo(MetadataId("added")))
+            show { NewTitleScreen("wire:movie:77") }
+            waitUntil { buttons("Add to library").isNotEmpty() }
+            button("Add to library").click()
+            waitUntil { root.all("dialog select").isNotEmpty() }
+            // There is only one library.
+            assertEquals(1, root.all("dialog select").size)
+            root.all("dialog button").single { it.textContent == "Add to library" }.click()
+            waitUntil { router.opened.isNotEmpty() }
+            assertEquals(listOf("/media/added"), router.opened)
+            assertEquals("wire:movie:77", json.decodeFromString<AddWantedBody>(server.changes.single()).remoteId)
+        }
+
+    @Test
+    fun aSearchByHandIsDownloadedWithoutATitle() =
+        runTest {
+            answer()
+            server.results[SEARCHES] =
+                search(release("one"), release("two"), b = SearchedProviderState.FAILED, problem = ProviderProblem.BLOCKED)
+            show { DownloadsScreen(DownloadsTab.SEARCH) }
+            waitUntil { root.all("form[role=search] input[type=search]").isNotEmpty() }
+            enter(root.all("form[role=search] input[type=search]").single(), "varnholm")
+            root.all("button").single { it.textContent == "Site b" }.click()
+            settle(50)
+            root.all("form[role=search] button[type=submit]").single().click()
+            waitUntil { root.all(".as-release").size == 2 }
+            val body = json.decodeFromString<SearchReleasesBody>(server.changes.first())
+            assertEquals("varnholm", body.text)
+            assertEquals(setOf(ReleaseProviderId("a")), body.providerIds)
+            assertContains(text(), "Site b: The site refuses requests from this server")
+
+            enter(root.all("[aria-label='Filter results']").single(), "two")
+            waitUntil { root.all(".as-release").size == 1 }
+            assertContains(text(), "1 of 2 results")
+            server.results["$SEARCHES/s/download"] = json.encodeToString(acquisition("new"))
+            button("Download Varnholm.2020.1080p-two").click()
+            waitUntil { root.all("dialog").isNotEmpty() }
+            val confirm = root.all("dialog button").single { it.textContent == "Download" }
+            confirm.focus()
+            server.failures["POST $SEARCHES/s/download"] =
+                json.encodeToString(AcquisitionError(AcquisitionProblem.RELEASE_NOT_LOADED, providerProblem = ProviderProblem.NOT_FOUND))
+            confirm.click()
+            waitUntil { "Try another release." in text() }
+            settle(50)
+            assertEquals<Any?>(confirm, document.activeElement)
+            server.failures.clear()
+            confirm.click()
+            waitUntil { root.all("dialog").isEmpty() }
+            settle(50)
+            // The button for it is gone, but the row isn't.
+            assertEquals<Any?>(root.all(".as-release-main").single(), document.activeElement)
+            val download = json.decodeFromString<DownloadReleaseBody>(server.changes.last { "releaseId" in it })
+            assertEquals("two", download.releaseId)
+            assertNull(download.target)
+        }
+
+    private fun shownReleases() =
+        root
+            .all(".as-release-list")
+            .first()
+            .all(".as-release")
+            .map { it.getAttribute("data-release") }
+
+    @Test
+    fun aBetterReleaseDoesNotGetUnderThePointer() =
+        runTest {
+            answer()
+            server.results[SEARCHES] = search(release("b"), release("c"), b = SearchedProviderState.RUNNING)
+            server.bodies["$SEARCHES/s"] = server.results.getValue(SEARCHES)
+            openReleases()
+            waitUntil { shownReleases().size == 2 }
+            val list = root.all(".as-release-list").first()
+            var isMoving = true
+            val moving = MainScope().launch {
+                while (isMoving) {
+                    list.dispatchEvent(MouseEvent("mousemove", MouseEventInit(bubbles = true)))
+                    delay(50)
+                }
+            }
+            server.bodies["$SEARCHES/s"] = search(release("a"), release("b"), release("c"))
+            waitUntil { shownReleases().size == 3 }
+            assertEquals(listOf<String?>("b", "c", "a"), shownReleases())
+            assertEquals("b", root.all(".as-release.is-primary").single().getAttribute("data-release"))
+
+            isMoving = false
+            moving.join()
+            waitUntil { shownReleases().first() == "a" }
+            assertEquals(listOf<String?>("a", "b", "c"), shownReleases())
+        }
+
+    @Test
+    fun theFocusStaysOnItsRelease() =
+        runTest {
+            answer()
+            server.results[SEARCHES] = search(release("b"), release("c"), b = SearchedProviderState.RUNNING)
+            server.bodies["$SEARCHES/s"] = server.results.getValue(SEARCHES)
+            openReleases()
+            waitUntil { shownReleases().size == 2 }
+            root.all(".as-release.is-primary .as-btn-primary").single().focus()
+            server.bodies["$SEARCHES/s"] = search(release("a"), release("b"), release("c"))
+            waitUntil { shownReleases().firstOrNull() == "a" }
+            settle(50)
+            assertEquals("Download Varnholm.2020.1080p-b", document.activeElement?.getAttribute("aria-label"))
+        }
+
+    @Test
+    fun whatWasJustTypedIsSearched() =
+        runTest {
+            answer()
+            server.results[SEARCHES] = search(release("one"))
+            show { DownloadsScreen(DownloadsTab.SEARCH) }
+            waitUntil { root.all("form[role=search] input[type=search]").isNotEmpty() }
+            val field = root.all("form[role=search] input[type=search]").single()
+            val button = root.all("form[role=search] button[type=submit]").single()
+            button.click()
+            settle(50)
+            assertEquals<Any?>(field, document.activeElement)
+            assertTrue(server.changes.isEmpty())
+
+            // Without time to draw the page in between.
+            field.asDynamic().value = "varnholm"
+            field.dispatchEvent(Event("input", EventInit(bubbles = true)))
+            button.click()
+            waitUntil { root.all(".as-release").size == 1 }
+            assertEquals("varnholm", json.decodeFromString<SearchReleasesBody>(server.changes.first()).text)
+        }
+
+    @Test
+    fun othersDoNotSeeTheDownloads() =
+        runTest {
+            answer(permissions = setOf(Permission.ViewCollection))
+            show { DownloadsScreen(DownloadsTab.QUEUE) }
+            waitUntil { "You can't see downloads" in text() }
+            settle()
+            assertTrue(server.requests.none { QUEUE in it || "releases" in it })
+        }
+
+    @Test
+    fun theSearchIsOnlyATabWhenThereIsASite() =
+        runTest {
+            fun tabs() = root.all(".as-activity-tab").map { it.firstChild?.textContent }
+            answer()
+            show { DownloadsScreen(DownloadsTab.QUEUE) }
+            waitUntil { tabs().size == 3 }
+            assertEquals(listOf<String?>("Queue", "Search", "All downloads"), tabs())
+
+            composition?.dispose()
+            answer(sites = emptyList())
+            show { DownloadsScreen(DownloadsTab.QUEUE) }
+            waitUntil { tabs().size == 2 }
+            settle()
+            assertEquals(listOf<String?>("Queue", "All downloads"), tabs())
+        }
+
+    @Test
+    fun withoutSitesTheSearchSaysWhatToDo() =
+        runTest {
+            answer(sites = emptyList())
+            show { DownloadsScreen(DownloadsTab.SEARCH) }
+            waitUntil { "No sites are turned on" in text() }
+            assertContains(text(), "Ask a server administrator to turn on a site.")
+            assertTrue(root.all("a").none { it.textContent == "Choose sites" })
+        }
+
+    @Test
+    fun anotherReleaseIsChosenInsteadOfADownload() =
+        runTest {
+            answer(acquisitions = listOf(acquisition("a")))
+            server.results[SEARCHES] = search(release("best"))
+            show { DownloadsScreen(DownloadsTab.QUEUE) }
+            waitUntil { buttons("More options for Varnholm").isNotEmpty() }
+            settle()
+            button("More options for Varnholm").click()
+            choose("Try another release")
+            waitUntil { buttons("Remove and choose").isNotEmpty() }
+            // The last download is gone with it, so the queue is empty.
+            server.beforeChange = { server.bodies[QUEUE] = server.bodies.getValue(QUEUE).replace(Regex("\"acquisitions\":\\[.*?\\],"), "") }
+            button("Remove and choose").click()
+            waitUntil { root.all(".as-release.is-primary").isNotEmpty() }
+            assertContains(server.requests, "DELETE $QUEUE/a")
+            assertContains(text(), "Releases for Varnholm")
+        }
+
+    @Test
+    fun theServerSaysWhyItChoseTheNextRelease() =
+        runTest {
+            val failure = AcquisitionEvent(
+                id = 1,
+                happenedAt = Clock.System.now(),
+                kind = AcquisitionEventKind.FAILED,
+                acquisitionId = AcquisitionId("before"),
+                metadataId = movie.id,
+                title = movie.title,
+                reason = AcquisitionReason.INCOMPLETE,
+            )
+            val next = AcquisitionInfo(
+                id = AcquisitionId("next"),
+                protocol = DownloadProtocol.TORRENT,
+                metadataId = movie.id,
+                title = movie.title,
+                state = AcquisitionState.DOWNLOADING,
+                releaseTitle = "Varnholm.2020-next",
+                previousId = AcquisitionId("before"),
+                createdAt = epoch,
+            )
+            answer(acquisitions = listOf(next), events = listOf(failure))
+            show { DownloadsScreen(DownloadsTab.QUEUE) }
+            waitUntil { "Instead of a release that failed: Parts" in text() }
+            assertContains(text(), "Instead of a release that failed: Parts of the download are missing")
+        }
+
+    @Test
+    fun aBlockedReleaseIsAllowedAgain() =
+        runTest {
+            answer()
+            val blocked = BlockedRelease(
+                id = 7,
+                releaseTitle = "Varnholm.2020-bad",
+                protocol = DownloadProtocol.TORRENT,
+                metadataId = movie.id,
+                title = movie.title,
+                reason = AcquisitionReason.INCOMPLETE,
+                blockedAt = epoch,
+            )
+            server.bodies["/api/blocked-releases"] = json.encodeToString(BlockedReleasesResponse(listOf(blocked)))
+            show { DownloadsScreen(DownloadsTab.HISTORY) }
+            waitUntil { buttons("Show blocked releases").isNotEmpty() }
+            button("Show blocked releases").click()
+            waitUntil { buttons("Allow Varnholm.2020-bad").isNotEmpty() }
+            button("Allow Varnholm.2020-bad").click()
+            waitUntil { "No releases are blocked." in text() }
+            assertContains(server.requests, "DELETE /api/blocked-releases/7")
+        }
+}

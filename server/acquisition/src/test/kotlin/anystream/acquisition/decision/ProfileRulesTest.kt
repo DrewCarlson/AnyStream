@@ -72,38 +72,39 @@ class ProfileRulesTest :
         }
 
         context("languages") {
-            fun match(
+            fun has(
                 languages: ReleaseLanguages,
                 wanted: AudioLanguage,
                 original: String? = "eng",
                 multi: Set<String> = emptySet(),
-            ) = languages.match(wanted, original, multi)
+            ) = languages.has(wanted, original, multi)
             val nothing = ReleaseLanguages()
             val german = ReleaseLanguages(setOf("deu"))
             val several = ReleaseLanguages(hasSeveral = true)
 
             test("the original one") {
-                match(english, AudioLanguage.Original) shouldBe LanguageMatch.STATED
-                match(german, AudioLanguage.Original) shouldBe LanguageMatch.OTHER
-                match(nothing, AudioLanguage.Original) shouldBe LanguageMatch.ASSUMED
-                match(several, AudioLanguage.Original) shouldBe LanguageMatch.STATED
-                match(german.copy(hasOriginal = true), AudioLanguage.Original) shouldBe LanguageMatch.STATED
-                match(german, AudioLanguage.Original, original = null) shouldBe LanguageMatch.OTHER
-                match(nothing, AudioLanguage.Original, original = null) shouldBe LanguageMatch.ASSUMED
+                has(english, AudioLanguage.Original) shouldBe true
+                has(german, AudioLanguage.Original) shouldBe false
+                has(nothing, AudioLanguage.Original) shouldBe true
+                has(several, AudioLanguage.Original) shouldBe true
+                has(german.copy(hasOriginal = true), AudioLanguage.Original) shouldBe true
+                has(german, AudioLanguage.Original, original = null) shouldBe false
+                has(nothing, AudioLanguage.Original, original = null) shouldBe true
             }
 
             test("a chosen one") {
                 val wanted = AudioLanguage.Chosen("deu")
-                match(german, wanted) shouldBe LanguageMatch.STATED
-                match(english, wanted) shouldBe LanguageMatch.OTHER
-                match(nothing, wanted) shouldBe LanguageMatch.OTHER
-                match(nothing, wanted, original = "deu") shouldBe LanguageMatch.ASSUMED
-                match(several, wanted) shouldBe LanguageMatch.OTHER
-                match(several, wanted, multi = setOf("deu")) shouldBe LanguageMatch.STATED
+                has(german, wanted) shouldBe true
+                has(english, wanted) shouldBe false
+                has(nothing, wanted) shouldBe false
+                has(nothing, wanted, original = null) shouldBe false
+                has(nothing, wanted, original = "deu") shouldBe true
+                has(several, wanted) shouldBe false
+                has(several, wanted, multi = setOf("deu")) shouldBe true
             }
 
             test("any") {
-                match(german, AudioLanguage.Any) shouldBe LanguageMatch.STATED
+                has(german, AudioLanguage.Any) shouldBe true
             }
         }
 

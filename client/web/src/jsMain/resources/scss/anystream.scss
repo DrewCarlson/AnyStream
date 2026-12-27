@@ -620,6 +620,7 @@ video {
     color: white;
     border-bottom-color: $primary;
   }
+  &:focus-visible { outline: 2px solid var(--as-color-focus); outline-offset: -2px; border-radius: var(--as-radius-small); }
 }
 
 .as-activity-tab-count {

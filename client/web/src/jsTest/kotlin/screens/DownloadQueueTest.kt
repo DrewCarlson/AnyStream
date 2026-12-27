@@ -26,6 +26,8 @@ import anystream.client.json
 import anystream.models.AcquisitionEventKind
 import anystream.models.AcquisitionFileKind
 import anystream.models.AcquisitionId
+import anystream.models.AcquisitionItemState
+import anystream.models.AcquisitionKeptReason
 import anystream.models.AcquisitionReason
 import anystream.models.AcquisitionState
 import anystream.models.DownloadClientId
@@ -34,8 +36,12 @@ import anystream.models.LibraryId
 import anystream.models.MediaKind
 import anystream.models.MetadataId
 import anystream.models.Movie
+import anystream.models.OtherReleaseState
 import anystream.models.Permission
 import anystream.models.RecycledFileId
+import anystream.models.ReleaseProviderId
+import anystream.models.TvSeason
+import anystream.models.TvShow
 import anystream.models.api.AcquisitionAction
 import anystream.models.api.AcquisitionEpisode
 import anystream.models.api.AcquisitionError
@@ -60,6 +66,9 @@ import anystream.models.api.MediaLookupResponse
 import anystream.models.api.MovieResponse
 import anystream.models.api.RecycledFilesResponse
 import anystream.models.api.SearchResponse
+import anystream.models.api.SearchableProvider
+import anystream.models.api.SearchableProvidersResponse
+import anystream.models.api.TvShowResponse
 import anystream.models.api.WantedLookupResponse
 import anystream.models.api.WantedLookupResult
 import anystream.models.api.WantedTitleInfo
@@ -67,6 +76,7 @@ import anystream.settle
 import anystream.waitUntil
 import kotlinx.browser.document
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
@@ -115,6 +125,11 @@ class DownloadQueueTest {
         reason: AcquisitionReason? = null,
         action: AcquisitionAction? = null,
         blockedReason: AcquisitionReason? = null,
+        otherRelease: OtherReleaseState? = null,
+        keptReason: AcquisitionKeptReason? = null,
+        isSuperseded: Boolean = false,
+        previousId: AcquisitionId? = null,
+        sizeBytes: Long = 100,
     ) = AcquisitionInfo(
         id = AcquisitionId(id),
         protocol = null,
@@ -127,10 +142,15 @@ class DownloadQueueTest {
         reason = reason,
         action = action,
         blockedReason = blockedReason,
+        otherRelease = otherRelease,
+        keptReason = keptReason,
+        isSuperseded = isSuperseded,
+        previousId = previousId,
+        isPrivate = true.takeIf { keptReason == AcquisitionKeptReason.PRIVATE_TRACKER },
         releaseTitle = "Release.$id.1080p-GRP",
         clientName = "Home",
-        sizeBytes = 100,
-        leftBytes = 50,
+        sizeBytes = sizeBytes,
+        leftBytes = sizeBytes / 2,
         canPause = true,
         createdAt = Instant.fromEpochSeconds(0),
     )
@@ -276,8 +296,8 @@ class DownloadQueueTest {
     fun missingFileNamesAreToldBeforeTheFirstDownload() =
         runTest {
             open(libraries = listOf(library("movies", MediaKind.MOVIE, isSetUp = false)))
-            waitUntil { "Choose how files are named" in text() }
-            assertContains(text(), "Choose how files are named")
+            waitUntil { "File names aren't set up yet" in text() }
+            assertContains(text(), "File names aren't set up yet")
             assertContains(text(), "Nothing is downloading")
         }
 
@@ -318,7 +338,7 @@ class DownloadQueueTest {
             )
             open(events = listOf(failure))
             waitUntil { "Varnholm" in text() }
-            assertContains(text(), "Failed in the last day")
+            assertEquals(listOf<String?>("Failed"), root.all("h3").map { it.textContent })
             assertContains(text(), "Download failed · Parts of the download are missing")
 
             val movie = Movie(
@@ -343,6 +363,238 @@ class DownloadQueueTest {
                     .orEmpty(),
                 "Add download for Varnholm",
             )
+        }
+
+    private fun failed(
+        id: String,
+        otherRelease: OtherReleaseState? = null,
+        keptReason: AcquisitionKeptReason? = null,
+    ) = acquisition(
+        id = id,
+        state = AcquisitionState.FAILED,
+        reason = AcquisitionReason.SAMPLE,
+        otherRelease = otherRelease,
+        keptReason = keptReason,
+        sizeBytes = 4_000_000_000,
+    )
+
+    private fun hasSites() {
+        val site = SearchableProvider(ReleaseProviderId("site"), "Site", protocol = null)
+        server.bodies["/api/releases/providers"] = json.encodeToString(SearchableProvidersResponse(listOf(site)))
+    }
+
+    @Test
+    fun failedDownloadsSayWhatComesNext() =
+        runTest {
+            hasSites()
+            val event = AcquisitionEvent(
+                id = 1,
+                happenedAt = Clock.System.now(),
+                kind = AcquisitionEventKind.FAILED,
+                acquisitionId = AcquisitionId("a"),
+                title = "Title a",
+            )
+            open(
+                failed("a", OtherReleaseState.SEARCHING),
+                failed("b", OtherReleaseState.NOT_FOUND),
+                failed("c", keptReason = AcquisitionKeptReason.PRIVATE_TRACKER),
+                acquisition("d", AcquisitionState.DOWNLOADING, isSuperseded = true, otherRelease = OtherReleaseState.SEARCHING),
+                events = listOf(event),
+            )
+            waitUntil { buttons("Show releases for Title b").isNotEmpty() }
+            assertEquals(listOf<String?>("Failed"), root.all("h3").map { it.textContent })
+            val rows = root.all(".as-download").map { it.textContent.orEmpty() }
+            assertEquals(4, rows.size)
+            assertContains(rows[0], "Looking for another release")
+            assertContains(rows[0], "The video is only a sample")
+            assertContains(rows[1], "No other release found")
+            assertContains(rows[2], "Its files (2.0 GB) stay in Home because it's from a private tracker")
+            assertContains(rows[3], "Looking for another release")
+            assertContains(rows[3], "No sources were found")
+            assertTrue(root.all(".as-download-progress").isEmpty())
+            assertTrue(buttons("Pause Title d").isEmpty())
+            // Only those that a person has to do something about have a button.
+            assertEquals(
+                listOf<String?>("Show releases for Title b", "Remove Title c"),
+                root.all(".as-download-action button").map { it.getAttribute("aria-label") },
+            )
+            assertTrue(root.all(".as-activity-tab-count").isEmpty())
+        }
+
+    @Test
+    fun aReleaseIsOnlyUsedInsteadWhileItWorks() =
+        runTest {
+            fun next(state: AcquisitionState) = acquisition("b", state, previousId = AcquisitionId("a"))
+            val first = failed("a", keptReason = AcquisitionKeptReason.PRIVATE_TRACKER)
+            open(next(AcquisitionState.DOWNLOADING), first)
+            waitUntil { root.all(".as-download").size == 2 }
+            assertEquals(listOf<String?>("Failed", "Downloading"), root.all("h3").map { it.textContent })
+            assertContains(text(), "Another release is used instead")
+            assertContains(text(), "Instead of a release that failed: The video is only a sample")
+
+            composition?.dispose()
+            open(next(AcquisitionState.FAILED), first)
+            waitUntil { root.all(".as-download").size == 2 && root.all("h3").size == 1 }
+            assertFalse("is used instead" in text())
+
+            composition?.dispose()
+            open(acquisition("c", AcquisitionState.DOWNLOADING, previousId = AcquisitionId("b")), next(AcquisitionState.FAILED), first)
+            waitUntil { root.all(".as-download").size == 3 }
+            root.all(".as-download").take(2).forEach { assertContains(it.textContent.orEmpty(), "Another release is used instead") }
+            // Only the one that is used tells what was before it.
+            assertEquals(
+                listOf(2),
+                root.all(".as-download").indices.filter {
+                    "Instead of" in
+                        root.all(".as-download")[it].textContent.orEmpty()
+                },
+            )
+        }
+
+    @Test
+    fun anotherReleaseCanAlwaysBeChosenWhileThereIsNone() =
+        runTest {
+            hasSites()
+            // The server doesn't look for one instead of a download that a person added with a link.
+            open(
+                acquisition("a", AcquisitionState.DOWNLOADING, isSuperseded = true),
+                failed("b", keptReason = AcquisitionKeptReason.PRIVATE_TRACKER),
+                acquisition("c", AcquisitionState.DOWNLOADING, previousId = AcquisitionId("b")),
+            )
+            waitUntil { root.all(".as-download").size == 3 }
+            settle()
+
+            suspend fun entries(name: String): List<String?> {
+                button("More options for $name").click()
+                waitUntil { root.all("[role=menuitem]").isNotEmpty() }
+                val entries = root.all("[role=menuitem]").map { it.textContent?.trim() }
+                button("More options for $name").click()
+                waitUntil { root.all("[role=menuitem]").isEmpty() }
+                return entries
+            }
+            assertEquals(listOf<String?>("Details", "Show releases", "Remove"), entries("Title a"))
+            assertEquals(listOf<String?>("Details", "Remove"), entries("Title b"))
+        }
+
+    @Test
+    fun releasesAreShownForTheSeasonThatFailed() =
+        runTest {
+            hasSites()
+            val show =
+                TvShow(MetadataId("title-a"), "Title a", tmdbId = 1, overview = "", firstAirDate = null, createdAt = Clock.System.now())
+            val seasons = (1..2).map { TvSeason(MetadataId("season-$it"), "Season $it", "", it, airDate = null, tmdbId = null) }
+            server.bodies["/api/media/title-a"] = json.encodeToString<MediaLookupResponse>(TvShowResponse(show, seasons))
+            val episodes = (1..2).map { AcquisitionEpisode(MetadataId("e$it"), 2, it, null, AcquisitionItemState.WANTED) }
+            open(
+                acquisition("a", AcquisitionState.FAILED, episodes = episodes, otherRelease = OtherReleaseState.NOT_FOUND),
+                libraries = listOf(library("shows", MediaKind.TV)),
+            )
+            waitUntil { buttons("Show releases for Title a").isNotEmpty() }
+            button("Show releases for Title a").click()
+            waitUntil { server.changes.any { "season-2" in it } }
+            assertTrue(server.changes.any { "season-2" in it }, server.changes.toString())
+        }
+
+    @Test
+    fun aRemovedDownloadIsNotShownAgainFromTheHistory() =
+        runTest {
+            val id = AcquisitionId("a")
+
+            fun event(
+                number: Int,
+                kind: AcquisitionEventKind,
+            ) = AcquisitionEvent(number, Clock.System.now(), kind, acquisitionId = id, title = "Title a")
+            val failure = event(1, AcquisitionEventKind.FAILED)
+            open(failed("a", OtherReleaseState.NOT_FOUND), events = listOf(failure))
+            waitUntil { root.all(".as-download").size == 1 && "$QUEUE/history" in server.requests.joinToString() }
+            choose("Title a", "Remove")
+            val clients = json.decodeFromString<AcquisitionsResponse>(server.bodies.getValue(QUEUE)).clients
+            server.beforeChange = {
+                val events = listOf(event(2, AcquisitionEventKind.REMOVED), failure)
+                server.bodies["$QUEUE/history"] = json.encodeToString(AcquisitionHistoryResponse(events))
+                server.bodies[QUEUE] = json.encodeToString(AcquisitionsResponse(clients = clients))
+            }
+            var wasShown: Boolean? = null
+            server.beforeAnswer = { path ->
+                if (path == "$QUEUE/history") {
+                    // Long enough to be seen.
+                    delay(100)
+                    wasShown = "Download failed" in text()
+                }
+            }
+            root.all("dialog button").single { it.textContent == "Remove" }.click()
+            waitUntil { root.all(".as-download").isEmpty() && wasShown != null }
+            assertEquals(false, wasShown)
+            assertFalse("Title a" in text())
+        }
+
+    @Test
+    fun theFilesOfAFailedDownloadCanBeImported() =
+        runTest {
+            open(failed("own", keptReason = AcquisitionKeptReason.PRIVATE_TRACKER), tab = DownloadsTab.ALL, ownId = AcquisitionId("own"))
+            waitUntil { buttons("More options for By hand").isNotEmpty() }
+            choose("By hand", "Import into your library")
+            assertEquals(1, root.all("dialog").size)
+        }
+
+    @Test
+    fun theFilesOfABadReleaseAreRemovedWithIt() =
+        runTest {
+            open(failed("a", keptReason = AcquisitionKeptReason.PRIVATE_TRACKER))
+            waitUntil { buttons("Remove Title a").isNotEmpty() }
+            button("Remove Title a").click()
+            waitUntil { root.all("dialog").isNotEmpty() }
+            val box = root.all("dialog input[type=checkbox]").single()
+            assertTrue(box.asDynamic().checked as Boolean)
+            assertContains(text(), "Also delete the downloaded files (2.0 GB)")
+            assertFalse("stops looking" in text())
+            box.click()
+            waitUntil { "only removed from Home" in text() }
+            box.click()
+            waitUntil { buttons("Delete files").isNotEmpty() }
+            button("Delete files").click()
+            waitUntil { "DELETE $QUEUE/a" in server.requests }
+            assertEquals("withFiles=true&block=false", server.queries.last())
+        }
+
+    @Test
+    fun whatIsOnlyPartlyInTheLibraryIsNotDeletedByDefault() =
+        runTest {
+            open(failed("a", keptReason = AcquisitionKeptReason.PARTLY_IMPORTED))
+            waitUntil { buttons("Remove Title a").isNotEmpty() }
+            button("Remove Title a").click()
+            waitUntil { root.all("dialog input[type=checkbox]").isNotEmpty() }
+            assertFalse(
+                root
+                    .all("dialog input[type=checkbox]")
+                    .single()
+                    .asDynamic()
+                    .checked as Boolean,
+            )
+        }
+
+    @Test
+    fun removingEndsTheSearchForAnotherRelease() =
+        runTest {
+            open(failed("a", OtherReleaseState.SEARCHING))
+            waitUntil { root.all(".as-download").isNotEmpty() }
+            choose("Title a", "Remove")
+            assertContains(text(), "The server also stops looking for another release.")
+            assertContains(text(), "None of its files stay in Home.")
+            assertTrue(root.all("dialog input").isEmpty())
+            root.all("dialog button").single { it.textContent == "Remove" }.click()
+            waitUntil { "DELETE $QUEUE/a" in server.requests }
+            assertEquals("withFiles=true&block=false", server.queries.last())
+        }
+
+    @Test
+    fun usersWithLimitsAreToldWhereTheyCanSearch() =
+        runTest {
+            server.forbidden = setOf("/api/client-downloads")
+            open(tab = DownloadsTab.SEARCH)
+            waitUntil { "You can't use this search" in text() }
+            assertContains(text(), "open its page")
+            assertFalse("all downloads" in text())
         }
 
     @Test
@@ -677,15 +929,10 @@ class DownloadQueueTest {
             open(acquisition("a", AcquisitionState.DOWNLOADING))
             waitUntil { root.all(".as-download").isNotEmpty() }
             choose("Title a", "Remove")
-            assertFalse(
-                (
-                    root
-                        .all("dialog input[type=checkbox]")
-                        .single()
-                        .asDynamic()
-                        .checked
-                ) as Boolean,
-            )
+            val boxes = root.all("dialog input[type=checkbox]")
+            // The files, and whether the release is blocked.
+            assertEquals(2, boxes.size)
+            assertTrue(boxes.none { it.asDynamic().checked as Boolean })
             root.all("dialog button").single { it.textContent == "Remove" }.click()
             waitUntil { "DELETE $QUEUE/a" in server.requests }
             assertContains(server.requests, "DELETE $QUEUE/a")

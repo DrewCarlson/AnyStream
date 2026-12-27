@@ -26,6 +26,7 @@ import anystream.acquisition.download.DownloadClientException
 import anystream.acquisition.download.DownloadClientProblem
 import anystream.acquisition.download.DownloadClients
 import anystream.acquisition.download.withoutTags
+import anystream.acquisition.tracking.UNFINISHED_ENDING
 import anystream.acquisition.tracking.findReasonToKeep
 import anystream.di.ServerScope
 import anystream.models.AcquisitionKeptReason
@@ -78,6 +79,15 @@ sealed interface DownloadContent {
     ) : DownloadContent
 }
 
+/** Whether another torrent uses the same files, which can only be deleted when it surely doesn't. */
+enum class OtherUse {
+    NONE,
+
+    /** There is one with files of the same names and sizes, but the server can't see whether they are the same ones. */
+    POSSIBLE,
+    CERTAIN,
+}
+
 /** Finds the files of downloads. Nothing is changed in the clients. */
 interface DownloadContents {
     /** The files as far as the client knows them, also before they are complete. Fails with a [DownloadClientException]. */
@@ -95,15 +105,15 @@ interface DownloadContents {
     ): AcquisitionKeptReason?
 
     /**
-     * Whether a client has another torrent with one of the files of this one, like the same release from a second site. In doubt it
-     * has. Fails with a [DownloadClientException] when a client that is turned on can't be asked.
+     * Whether a client has another torrent with one of the files of this one, like the same release from a second site. Fails
+     * with a [DownloadClientException] when a client that is turned on can't be asked.
      *
      * @param key the id of the torrent in its client.
      */
-    suspend fun isUsedByOthers(
+    suspend fun findOtherUse(
         clientId: DownloadClientId,
         key: String,
-    ): Boolean
+    ): OtherUse
 
     /**
      * Whether a client seeds this file itself, and not only a hard link of it. Fails with a [DownloadClientException] when one
@@ -231,23 +241,30 @@ class ClientDownloadContents(
         return acquisition.findReasonToKeep(client.settings, reason, acquisition.isPrivate, hasLoaded = true)
     }
 
-    override suspend fun isUsedByOthers(
+    override suspend fun findOtherUse(
         clientId: DownloadClientId,
         key: String,
-    ): Boolean {
-        val client = clients.find(clientId) ?: return true
+    ): OtherUse {
+        val client = clients.find(clientId) ?: return OtherUse.POSSIBLE
         val own = client.ask { list(onlyOwn = false) }.find { it.id == key }
             ?: throw DownloadClientException(DownloadClientProblem.NOT_FOUND, "The client doesn't have the download")
         // The list of files of a magnet link comes later, and before that nothing is written.
-        val files = client.findPaths(own).ifEmpty { return own.sizeBytes > 0 }
-        val smallest = files.minOf { it.sizeBytes }
-        return findSeedingClients(client).any { other ->
-            other
+        val files = client.findPaths(own)
+        if (files.isEmpty() && own.sizeBytes == 0L) return OtherUse.NONE
+        val smallest = files.minOfOrNull { it.sizeBytes } ?: 1
+        var use = OtherUse.NONE
+        for (other in findSeedingClients(client)) {
+            val downloads = other
                 .askIfPossible { list(onlyOwn = false) }
                 .orEmpty()
                 .filter { (other !== client || it.id != key) && it.sizeBytes >= smallest }
-                .any { download -> other.findPaths(download).any { file -> files.any { it.canBe(file, other === client) } } }
+            if (files.isEmpty() && downloads.isNotEmpty()) return OtherUse.POSSIBLE
+            for (file in downloads.flatMap { other.findPaths(it) }) {
+                use = maxOf(use, files.maxOf { it.compare(file, other === client) })
+                if (use == OtherUse.CERTAIN) return use
+            }
         }
+        return use
     }
 
     /** Those that are turned off can still run and have files. */
@@ -267,31 +284,51 @@ class ClientDownloadContents(
 
     private class DownloadedFile(
         val path: String,
+        val clientFolder: String,
         val serverPath: Path?,
         val sizeBytes: Long,
     ) {
         val name: String get() = path.fileName
     }
 
-    private suspend fun DownloadedFile.canBe(
+    private suspend fun DownloadedFile.compare(
         other: DownloadedFile,
         isSameClient: Boolean,
-    ): Boolean {
-        if (isSameClient && path == other.path) return true
-        if (serverPath != null && serverPath == other.serverPath) return true
-        if (!name.equals(other.name, ignoreCase = true) || sizeBytes != other.sizeBytes) return false
-        if (serverPath == null || other.serverPath == null || !serverPath.isPresent() || !other.serverPath.isPresent()) return true
+    ): OtherUse {
+        if (isSameClient && path == other.path) return OtherUse.CERTAIN
+        if (serverPath != null && serverPath == other.serverPath) return OtherUse.CERTAIN
+        if (!isSameSpelling(name, other.name) || sizeBytes != other.sizeBytes) return OtherUse.NONE
+        val present = serverPath?.findPresent()
+        val otherPresent = other.serverPath?.findPresent()
+        if (present == null || otherPresent == null) {
+            // Two paths to one file are both there or both missing. That one is there shows that the server sees the right folder.
+            // Not for two spellings, which can be one file for the client only.
+            val isElsewhere = isSameClient && clientFolder == other.clientFolder && !isSameSpelling(path, other.path) &&
+                ((present != null && other.serverPath.isSurelyMissing()) || (otherPresent != null && serverPath.isSurelyMissing()))
+            return if (isElsewhere) OtherUse.NONE else OtherUse.POSSIBLE
+        }
         return try {
-            operations.isSameEntry(serverPath, other.serverPath)
+            if (operations.isSameEntry(present, otherPresent)) OtherUse.CERTAIN else OtherUse.NONE
         } catch (_: IOException) {
-            true
+            OtherUse.POSSIBLE
         }
     }
+
+    /** qBittorrent can add an ending to files that aren't complete. */
+    private suspend fun Path.findPresent(): Path? = listOf(this, withUnfinishedEnding()).firstOrNull { it.isPresent() }
+
+    /** False when it can't be told. Looks for the ending first, as it can lose that in between. */
+    private suspend fun Path?.isSurelyMissing(): Boolean {
+        val names = this?.let { listOf(it.withUnfinishedEnding(), it) } ?: return false
+        return runInterruptible(Dispatchers.IO) { names.all { Files.notExists(it, NOFOLLOW_LINKS) } }
+    }
+
+    private fun Path.withUnfinishedEnding(): Path = resolveSibling("$name$UNFINISHED_ENDING")
 
     private suspend fun ConnectedDownloadClient.findPaths(download: ClientDownload): List<DownloadedFile> {
         val folder = download.folder ?: return emptyList()
         return askIfPossible { findFiles(download.id) }.orEmpty().map {
-            DownloadedFile("${folder.trimEnd('/', '\\')}/${it.path}", paths.toServer(folder, it.path), it.sizeBytes)
+            DownloadedFile("${folder.trimEnd('/', '\\')}/${it.path}", folder, paths.toServer(folder, it.path), it.sizeBytes)
         }
     }
 

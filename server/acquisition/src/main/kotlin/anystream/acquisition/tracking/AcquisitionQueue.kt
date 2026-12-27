@@ -28,6 +28,7 @@ import anystream.acquisition.download.DownloadClients
 import anystream.acquisition.download.toModel
 import anystream.acquisition.importing.DownloadContents
 import anystream.acquisition.importing.Importer
+import anystream.acquisition.importing.OtherUse
 import anystream.acquisition.provider.DownloadSource
 import anystream.acquisition.provider.ReleaseProtocol
 import anystream.acquisition.release.ReleaseParser
@@ -159,7 +160,7 @@ class AcquisitionQueue(
             .filter { it.acquisition.id !in replaced }
             .sortedWith(
                 compareBy(
-                    { it.acquisition.isSuperseded },
+                    { it.acquisition.isOnlyKept },
                     { TITLE_STATES.indexOf(it.acquisition.state) },
                     { it.acquisition.leftBytes ?: Long.MAX_VALUE },
                 ),
@@ -191,6 +192,7 @@ class AcquisitionQueue(
             isComplete = completedAt != null,
             reason = reason.takeIf { canManage },
             otherRelease = otherRelease,
+            isSuperseded = isOnlyKept,
         )
     }
 
@@ -534,7 +536,13 @@ class AcquisitionQueue(
         isBlocked: Boolean,
         requester: Requester,
     ) {
-        if (withFiles && findRow(id, requester.access).isUsedByOthers()) throw AcquisitionException(AcquisitionProblem.FILES_SHARED)
+        if (withFiles) {
+            when (findRow(id, requester.access).findOtherUse()) {
+                OtherUse.NONE -> Unit
+                OtherUse.POSSIBLE -> throw AcquisitionException(AcquisitionProblem.FILES_MAYBE_SHARED)
+                OtherUse.CERTAIN -> throw AcquisitionException(AcquisitionProblem.FILES_SHARED)
+            }
+        }
         repeat(MAX_TRIES) {
             var acquisition = findRow(id, requester.access)
             // An import that needs a person can have a file in between as well.
@@ -552,12 +560,12 @@ class AcquisitionQueue(
     }
 
     /** Without an answer the files are only deleted once that is known, see [DownloadSteps]. */
-    private suspend fun AcquisitionRow.isUsedByOthers(): Boolean {
-        if (isBorrowed || protocol != DownloadProtocol.TORRENT) return false
+    private suspend fun AcquisitionRow.findOtherUse(): OtherUse {
+        if (isBorrowed || protocol != DownloadProtocol.TORRENT) return OtherUse.NONE
         return try {
-            contents.isUsedByOthers(clientId ?: return false, clientKey ?: return false)
+            contents.findOtherUse(clientId ?: return OtherUse.NONE, clientKey ?: return OtherUse.NONE)
         } catch (_: DownloadClientException) {
-            false
+            OtherUse.NONE
         }
     }
 
@@ -597,6 +605,6 @@ class AcquisitionQueue(
 
     private suspend fun findConnection(acquisition: AcquisitionRow): ConnectedDownloadClient =
         acquisition.clientId?.let { clients.find(it) } ?: throw noClient()
-
-    private fun noClient() = DownloadClientException(DownloadClientProblem.NOT_CONFIGURED, "The server has no client for this download")
 }
+
+internal fun noClient() = DownloadClientException(DownloadClientProblem.NOT_CONFIGURED, "The server has no client for this download")

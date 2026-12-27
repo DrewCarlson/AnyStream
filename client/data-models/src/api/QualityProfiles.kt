@@ -29,6 +29,8 @@ class QualityProfileInfo(
     val name: String,
     /** Whether new versions get it. */
     val isDefault: Boolean = false,
+    /** What is accepted, the best first. Those in one list are equally good. Like `1080p WEB-DL`, empty for older servers. */
+    val qualities: List<List<String>> = emptyList(),
 )
 
 @Poko

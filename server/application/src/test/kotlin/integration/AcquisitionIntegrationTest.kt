@@ -83,6 +83,7 @@ import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.kotest.matchers.string.shouldMatch
 import io.kotest.matchers.string.shouldNotContain
+import io.kotest.matchers.string.shouldStartWith
 import io.ktor.client.call.body
 import io.ktor.client.engine.mock.respondError
 import io.ktor.client.request.header
@@ -299,6 +300,9 @@ class AcquisitionIntegrationTest :
                 val results = get<WantedLookupResponse>(admin, "wanted/lookup?query=Memento&kind=MOVIE").results
                 val found = results.first { it.remoteId == MEMENTO }
                 found.metadataId.shouldBeNull()
+                // The server doesn't have its pictures yet.
+                val extras = (get<MediaLookupResponse>(admin, "wanted/lookup/$MEMENTO") as MovieResponse).extras
+                extras?.posterUrl.orEmpty() shouldStartWith "https://"
                 val movie = addMemento(admin)
                 val library = findLibrary(admin, MediaKind.MOVIE)
                 // Only what has files is in the library.

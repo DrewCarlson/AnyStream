@@ -117,7 +117,10 @@ private fun ItemView(
     onOpen: (id: String) -> Unit,
 ) {
     val menu = actions.toMenu()
-    Li({ classes("as-thing") }) {
+    Li({
+        classes("as-thing")
+        if (item.state == ThingState.OFF) classes("is-off")
+    }) {
         if (item.canOpen) {
             Button({
                 classes("as-thing-main")

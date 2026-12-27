@@ -55,6 +55,7 @@ import java.nio.file.Files
 import kotlin.io.path.createDirectories
 import kotlin.io.path.createParentDirectories
 import kotlin.io.path.createSymbolicLinkPointingTo
+import kotlin.io.path.deleteExisting
 import kotlin.io.path.writeText
 
 private object PlainSecrets : SecretStore {
@@ -70,6 +71,7 @@ private class SilentClient(
     var download: ClientDownload? = null
     var files = emptyList<ClientFile>()
     var others = emptyList<ClientDownload>()
+    var filesOfOthers: List<ClientFile>? = null
     var problem: DownloadClientProblem? = null
     override val id = "client"
     override val name = "Client"
@@ -88,7 +90,7 @@ private class SilentClient(
         return listOfNotNull(download?.takeIf { it.id in ids })
     }
 
-    override suspend fun findFiles(id: String): List<ClientFile> = files
+    override suspend fun findFiles(id: String): List<ClientFile> = filesOfOthers?.takeIf { id != download?.id } ?: files
 
     override suspend fun check(): DownloadClientStatus = error("Not asked")
 
@@ -311,21 +313,92 @@ class ClientDownloadContentsTest :
             client.files = listOf(ClientFile(0, "Movie/movie.mkv", 5))
             val id = DownloadClientId("client")
 
-            suspend fun isUsedBy(folder: String): Boolean {
+            suspend fun useOf(folder: String): OtherUse {
                 client.others = listOf(
                     ClientDownload("other", "Movie", ClientDownloadState.SEEDING).also {
                         it.folder = folder
                         it.sizeBytes = 5
                     },
                 )
-                return contents.isUsedByOthers(id, "key")
+                return contents.findOtherUse(id, "key")
             }
-            contents.isUsedByOthers(id, "key") shouldBe false
-            isUsedBy("/downloads") shouldBe true
-            isUsedBy("/downloads/linked") shouldBe true
-            isUsedBy("/downloads/other") shouldBe false
+            contents.findOtherUse(id, "key") shouldBe OtherUse.NONE
+            useOf("/downloads") shouldBe OtherUse.CERTAIN
+            useOf("/downloads/linked") shouldBe OtherUse.CERTAIN
+            useOf("/downloads/other") shouldBe OtherUse.NONE
             // The server doesn't see it.
-            isUsedBy("/elsewhere") shouldBe true
-            shouldThrow<DownloadClientException> { contents.isUsedByOthers(id, "gone") }.problem shouldBe DownloadClientProblem.NOT_FOUND
+            useOf("/elsewhere") shouldBe OtherUse.POSSIBLE
+            shouldThrow<DownloadClientException> { contents.findOtherUse(id, "gone") }.problem shouldBe DownloadClientProblem.NOT_FOUND
+        }
+
+        test("a file of the same name and size in another folder is only another one when the server can see that") {
+            val client = SilentClient(DownloadClientType.QBITTORRENT)
+            val contents = create(client)
+            val folder = fs.getPath("/data")
+            client.download = complete("/downloads").also { it.sizeBytes = 5 }
+            client.files = listOf(ClientFile(0, "First/movie.mkv", 5))
+            client.filesOfOthers = listOf(ClientFile(0, "Second/movie.mkv", 5))
+            client.others = listOf(
+                ClientDownload("other", "Second", ClientDownloadState.DOWNLOADING).also {
+                    it.folder = "/downloads"
+                    it.sizeBytes = 5
+                },
+            )
+
+            suspend fun use(): OtherUse = contents.findOtherUse(DownloadClientId("client"), "key")
+            // Nothing is written yet, or the server looks into a wrong folder.
+            use() shouldBe OtherUse.POSSIBLE
+            val own = folder.resolve("First/movie.mkv.!qB").createParentDirectories().also { it.writeText("mo") }
+            use() shouldBe OtherUse.NONE
+            folder.resolve("Second/movie.mkv.!qB").createParentDirectories().writeText("mo")
+            use() shouldBe OtherUse.NONE
+            own.deleteExisting()
+            use() shouldBe OtherUse.NONE
+            own.parent.deleteExisting()
+            own.parent.createSymbolicLinkPointingTo(folder.resolve("Second"))
+            use() shouldBe OtherUse.CERTAIN
+            // Its list of files isn't there yet, so any other one could have them.
+            client.files = emptyList()
+            use() shouldBe OtherUse.POSSIBLE
+            val others = client.others
+            client.others = emptyList()
+            use() shouldBe OtherUse.NONE
+            client.others = others
+            client.files = listOf(ClientFile(0, "First/movie.mkv", 5))
+            // One that is there says nothing about a folder that the server doesn't see.
+            client.others.single().folder = "/elsewhere"
+            use() shouldBe OtherUse.POSSIBLE
+        }
+
+        test("two spellings of a path can be one file for the client, although the server only sees one of them") {
+            val client = SilentClient(DownloadClientType.QBITTORRENT)
+            val contents = create(client)
+            client.download = complete("/downloads").also { it.sizeBytes = 5 }
+            client.others = listOf(
+                ClientDownload("other", "Movie", ClientDownloadState.SEEDING).also {
+                    it.folder = "/downloads"
+                    it.sizeBytes = 5
+                },
+            )
+
+            suspend fun use(
+                own: String,
+                other: String,
+            ): OtherUse {
+                client.files = listOf(ClientFile(0, own, 5))
+                client.filesOfOthers = listOf(ClientFile(0, other, 5))
+                return contents.findOtherUse(DownloadClientId("client"), "key")
+            }
+            val present = "Caf\u00e9.2020/caf\u00e9.mkv"
+            fs
+                .getPath("/data")
+                .resolve(present)
+                .createParentDirectories()
+                .writeText("movie")
+            for (missing in listOf("caf\u00e9.2020/caf\u00e9.mkv", "Cafe\u0301.2020/caf\u00e9.mkv", "Caf\u00e9.2020/cafe\u0301.mkv")) {
+                use(present, missing) shouldBe OtherUse.POSSIBLE
+                use(missing, present) shouldBe OtherUse.POSSIBLE
+            }
+            use(present, "Second/caf\u00e9.mkv") shouldBe OtherUse.NONE
         }
     })

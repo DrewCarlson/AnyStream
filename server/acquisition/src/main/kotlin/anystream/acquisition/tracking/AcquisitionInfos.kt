@@ -116,7 +116,7 @@ class AcquisitionInfos(
                 clientId = acquisition.clientId,
                 clientName = client?.name,
                 sizeBytes = if (hasLiveSize) download.sizeBytes else acquisition.sizeBytes,
-                leftBytes = if (hasLiveSize) download.leftBytes else acquisition.leftBytes,
+                leftBytes = if (hasLiveSize) download.leftBytes else acquisition.leftBytes.takeIf { acquisition.isLeftKnown },
                 bytesPerSecond = download?.bytesPerSecond ?: 0,
                 uploadBytesPerSecond = download?.uploadBytesPerSecond ?: 0,
                 secondsLeft = download?.secondsLeft,
@@ -188,6 +188,13 @@ class AcquisitionInfos(
                 AcquisitionEpisode(episode.id, episode.parentIndex ?: 0, episode.index ?: 0, episode.title, item.state)
             }.sortedWith(compareBy({ it.season }, { it.number }))
 }
+
+/** Whether it only stays for its site. The mark remains when a person has to look at it or its files are checked, which matters more. */
+val AcquisitionRow.isOnlyKept: Boolean get() = isSuperseded && state == AcquisitionState.DOWNLOADING
+
+/** Nobody follows a failed one, so it can have loaded more since when it wasn't stopped. */
+private val AcquisitionRow.isLeftKnown: Boolean
+    get() = state != AcquisitionState.FAILED || isStopped || completedAt != null || leftBytes == 0L
 
 /** Whether it can be paused, or resumed when it's paused. */
 fun AcquisitionRow.canPause(clientState: ClientDownloadState?): Boolean {

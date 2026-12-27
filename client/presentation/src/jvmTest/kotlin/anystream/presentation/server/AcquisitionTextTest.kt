@@ -30,6 +30,7 @@ import anystream.models.CopyStep
 import anystream.models.DownloadProtocol
 import anystream.models.ImportStep
 import anystream.models.MetadataId
+import anystream.models.OtherReleaseState
 import anystream.models.api.AcquisitionAction
 import anystream.models.api.AcquisitionEpisode
 import anystream.models.api.AcquisitionEvent
@@ -80,6 +81,9 @@ class AcquisitionTextTest :
             isPrivate: Boolean? = null,
             copyStep: CopyStep? = null,
             copyProgress: Float? = null,
+            otherRelease: OtherReleaseState? = null,
+            isSuperseded: Boolean = false,
+            completedAt: Instant? = null,
         ) = AcquisitionInfo(
             id = AcquisitionId("id"),
             protocol = DownloadProtocol.TORRENT,
@@ -110,6 +114,9 @@ class AcquisitionTextTest :
             isPrivate = isPrivate,
             copyStep = copyStep,
             copyProgress = copyProgress,
+            otherRelease = otherRelease,
+            isSuperseded = isSuperseded,
+            completedAt = completedAt,
             createdAt = Instant.fromEpochSeconds(0),
         )
 
@@ -169,18 +176,74 @@ class AcquisitionTextTest :
                 "Ratio 2 · Stays until you remove it · Seeds because it's from a private tracker · 1080p WEB-DL · 1000 B"
         }
 
-        test("a refused torrent only says something about its client when it stays there") {
-            fun failed(
-                reason: AcquisitionKeptReason?,
-                isPrivate: Boolean? = false,
-            ) = acquisition(AcquisitionState.FAILED, seeds = false, keptReason = reason, isPrivate = isPrivate).line()
-            failed(null) shouldBe "Failed · 1080p WEB-DL · 1000 B"
-            failed(AcquisitionKeptReason.PRIVATE_TRACKER, isPrivate = true) shouldBe
-                "Failed · Stays in Home because it's from a private tracker · 1080p WEB-DL · 1000 B"
-            failed(AcquisitionKeptReason.FILES_WERE_THERE) shouldBe
-                "Failed · Some of its files may have been there before, so it stays until you remove it · 1080p WEB-DL · 1000 B"
-            failed(AcquisitionKeptReason.USED_BY_LIBRARY) shouldBe
-                "Failed · Your library may use its files, so it stays until you remove it · 1080p WEB-DL · 1000 B"
+        test("a failed download says what comes next, and its reason after that") {
+            fun failed(other: OtherReleaseState?) =
+                acquisition(
+                    state = AcquisitionState.FAILED,
+                    clientState = ClientDownloadState.DOWNLOADING,
+                    reason = AcquisitionReason.SAMPLE,
+                    leftBytes = 250,
+                    bytesPerSecond = 50,
+                    otherRelease = other,
+                )
+            failed(OtherReleaseState.SEARCHING).run {
+                group shouldBe AcquisitionGroup.FAILED
+                outcomeText shouldBe "Looking for another release"
+                line() shouldBe "The video is only a sample"
+                percentDone.shouldBeNull()
+                control.shouldBeNull()
+                // They were deleted.
+                keptFilesText { "$it B" }.shouldBeNull()
+            }
+            failed(OtherReleaseState.NOT_FOUND).outcomeText shouldBe "No other release found"
+            failed(null).outcomeText shouldBe "The video is only a sample"
+            failed(null).line() shouldBe ""
+        }
+
+        test("files of a failed download that stay say how large they are and why") {
+            fun kept(
+                reason: AcquisitionKeptReason,
+                isPrivate: Boolean? = null,
+                isComplete: Boolean = true,
+                leftBytes: Long? = null,
+            ) = acquisition(
+                state = AcquisitionState.FAILED,
+                reason = AcquisitionReason.SAMPLE,
+                leftBytes = leftBytes,
+                keptReason = reason,
+                isPrivate = isPrivate,
+                completedAt = Instant.fromEpochSeconds(1).takeIf { isComplete },
+            ).keptFilesText { "$it B" }
+            kept(AcquisitionKeptReason.PRIVATE_TRACKER, isPrivate = true) shouldBe
+                "Its files (1000 B) stay in Home because it's from a private tracker"
+            kept(AcquisitionKeptReason.PRIVATE_TRACKER) shouldBe
+                "Its files (1000 B) stay in Home because its tracker may be private"
+            // It was refused before everything was there.
+            kept(AcquisitionKeptReason.PRIVATE_TRACKER, isPrivate = true, isComplete = false) shouldBe
+                "Its files (up to 1000 B) stay in Home because it's from a private tracker"
+            // The server stopped it then.
+            kept(AcquisitionKeptReason.PRIVATE_TRACKER, isPrivate = true, isComplete = false, leftBytes = 820) shouldBe
+                "Its files (180 B) stay in Home because it's from a private tracker"
+            kept(AcquisitionKeptReason.USED_BY_LIBRARY) shouldBe "Its files (1000 B) stay in Home because your library may use them"
+            kept(AcquisitionKeptReason.FILES_WERE_THERE) shouldBe "Its files (1000 B) stay in Home because some may have been there before"
+            AcquisitionKeptReason.entries.forEach { kept(it).shouldNotBeNull() shouldContain "1000 B" }
+        }
+
+        test("a download without sources isn't shown as loading, but only until it has some again") {
+            fun stalled(isSuperseded: Boolean) =
+                acquisition(AcquisitionState.DOWNLOADING, ClientDownloadState.STALLED, leftBytes = 250, isSuperseded = isSuperseded)
+            stalled(isSuperseded = true).run {
+                group shouldBe AcquisitionGroup.FAILED
+                percentDone.shouldBeNull()
+                control.shouldBeNull()
+                outcomeText shouldBe "No sources were found"
+                // The rest was never loaded.
+                keptSizeText { "$it B" } shouldBe "750 B"
+            }
+            stalled(isSuperseded = false).run {
+                group shouldBe AcquisitionGroup.ACTIVE
+                percentDone shouldBe 75.0
+            }
         }
 
         test("copying and comparing are shown with their progress") {
@@ -327,6 +390,22 @@ class AcquisitionTextTest :
             openAfter(null).shouldBeEmpty()
         }
 
+        test("failures that the queue has or that somebody removed aren't open") {
+            val now = Instant.fromEpochSeconds(1_000_000)
+
+            fun event(
+                id: Int,
+                kind: AcquisitionEventKind,
+                acquisition: String,
+            ) = AcquisitionEvent(id, now, kind, acquisitionId = AcquisitionId(acquisition), metadataId = MetadataId("title-$acquisition"))
+            listOf(
+                event(4, AcquisitionEventKind.REMOVED, "removed"),
+                event(3, AcquisitionEventKind.FAILED, "open"),
+                event(2, AcquisitionEventKind.FAILED, "queued"),
+                event(1, AcquisitionEventKind.FAILED, "removed"),
+            ).openFailures(now, queued = setOf(AcquisitionId("queued"))).map { it.id } shouldContainExactly listOf(3)
+        }
+
         test("trying again is named after what it does") {
             fun problem(reason: AcquisitionReason) =
                 acquisition(AcquisitionState.NEEDS_ATTENTION, reason = reason, action = AcquisitionAction.TRY_AGAIN)
@@ -375,6 +454,43 @@ class AcquisitionTextTest :
             ).text() shouldBe "The download needs attention · The download client was deleted in the settings"
             TitleAcquisition(AcquisitionState.SEEDING).text().shouldBeNull()
             TitleAcquisition(AcquisitionState.FAILED).text().shouldBeNull()
+        }
+
+        test("a title page tells whether another release comes") {
+            fun title(
+                other: OtherReleaseState,
+                state: AcquisitionState = AcquisitionState.FAILED,
+                id: AcquisitionId? = null,
+            ) = TitleAcquisition(state, progress = 0.4f, acquisitionId = id, otherRelease = other)
+            listOf(AcquisitionState.FAILED, AcquisitionState.DOWNLOADING).forEach { state ->
+                val searching = title(OtherReleaseState.SEARCHING, state)
+                searching.text() shouldBe "Looking for another release"
+                searching.goesOn shouldBe true
+                searching.shownProgress.shouldBeNull()
+            }
+            // Others can't choose one.
+            title(OtherReleaseState.NOT_FOUND).text().shouldBeNull()
+            title(OtherReleaseState.NOT_FOUND, id = AcquisitionId("a")).run {
+                text() shouldBe "No other release found"
+                goesOn shouldBe false
+            }
+        }
+
+        test("a title page doesn't show a torrent as loading that only stays for its site") {
+            fun title(
+                id: AcquisitionId? = AcquisitionId("a"),
+                other: OtherReleaseState? = null,
+            ) = TitleAcquisition(AcquisitionState.DOWNLOADING, 0.4f, acquisitionId = id, otherRelease = other, isSuperseded = true)
+            title().run {
+                text() shouldBe "No sources"
+                goesOn shouldBe false
+                shownProgress.shouldBeNull()
+            }
+            title(id = null).text().shouldBeNull()
+            title(other = OtherReleaseState.SEARCHING).run {
+                text() shouldBe "Looking for another release"
+                goesOn shouldBe true
+            }
         }
 
         test("viewers aren't told to do something about a problem") {

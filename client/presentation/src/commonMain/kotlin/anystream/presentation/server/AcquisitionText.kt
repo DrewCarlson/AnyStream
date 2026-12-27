@@ -21,6 +21,7 @@ import anystream.client.api.AcquisitionsException
 import anystream.client.util.seasonsLabel
 import anystream.models.AcquisitionEventKind
 import anystream.models.AcquisitionFileKind
+import anystream.models.AcquisitionId
 import anystream.models.AcquisitionItemState
 import anystream.models.AcquisitionKeptReason
 import anystream.models.AcquisitionReason
@@ -29,6 +30,7 @@ import anystream.models.AcquisitionWaitingReason
 import anystream.models.CopyStep
 import anystream.models.ImportStep
 import anystream.models.MetadataId
+import anystream.models.OtherReleaseState
 import anystream.models.api.AcquisitionAction
 import anystream.models.api.AcquisitionEpisode
 import anystream.models.api.AcquisitionEvent
@@ -53,6 +55,7 @@ enum class AcquisitionGroup(
     val label: String,
 ) {
     PROBLEM("Needs attention"),
+    FAILED("Failed"),
     ACTIVE("Downloading"),
     SEEDING("Seeding"),
     NOT_SEEDING("Not seeding"),
@@ -63,6 +66,11 @@ val AcquisitionInfo.group: AcquisitionGroup
     get() = when (state) {
         AcquisitionState.NEEDS_ATTENTION -> AcquisitionGroup.PROBLEM
 
+        AcquisitionState.FAILED -> AcquisitionGroup.FAILED
+
+        // It only stays for its site.
+        AcquisitionState.DOWNLOADING if isSuperseded -> AcquisitionGroup.FAILED
+
         AcquisitionState.SENDING,
         AcquisitionState.CHECKING,
         AcquisitionState.DOWNLOADING,
@@ -72,7 +80,7 @@ val AcquisitionInfo.group: AcquisitionGroup
 
         AcquisitionState.SEEDING -> if (seeds) AcquisitionGroup.SEEDING else AcquisitionGroup.NOT_SEEDING
 
-        AcquisitionState.FINISHED, AcquisitionState.FAILED, AcquisitionState.CANCELLED -> AcquisitionGroup.COMPLETE
+        AcquisitionState.FINISHED, AcquisitionState.CANCELLED -> AcquisitionGroup.COMPLETE
     }
 
 /** The movie or show. The name of the release when there is none. */
@@ -83,6 +91,8 @@ val AcquisitionInfo.stateLabel: String
         AcquisitionState.SENDING -> "Adding"
 
         AcquisitionState.CHECKING -> "Checking files"
+
+        AcquisitionState.DOWNLOADING if isSuperseded -> otherRelease?.label ?: "No sources"
 
         AcquisitionState.DOWNLOADING -> when (clientState) {
             // It's loaded, but the server hasn't gone on yet.
@@ -105,7 +115,7 @@ val AcquisitionInfo.stateLabel: String
 
         AcquisitionState.FINISHED -> "Finished"
 
-        AcquisitionState.FAILED -> "Failed"
+        AcquisitionState.FAILED -> otherRelease?.label ?: "Failed"
 
         AcquisitionState.CANCELLED -> "Canceled"
 
@@ -115,6 +125,7 @@ val AcquisitionInfo.stateLabel: String
 /** From 0 to 100, of the download or of its copy. Null before anything is there, and once the data is complete. */
 val AcquisitionInfo.percentDone: Double?
     get() {
+        if (group == AcquisitionGroup.FAILED) return null
         val part = when (state) {
             AcquisitionState.DOWNLOADING -> progress
             AcquisitionState.IMPORTING -> copyProgress
@@ -126,7 +137,7 @@ val AcquisitionInfo.percentDone: Double?
 /** What can be done with it at the moment. */
 val AcquisitionInfo.control: DownloadControl?
     get() {
-        if (!canPause || state != AcquisitionState.DOWNLOADING) return null
+        if (!canPause || state != AcquisitionState.DOWNLOADING || group == AcquisitionGroup.FAILED) return null
         return when (clientState) {
             ClientDownloadState.PAUSED -> DownloadControl.RESUME
 
@@ -149,6 +160,10 @@ fun AcquisitionInfo.details(
     clientName: String?,
     formatBytes: (Long) -> String,
 ): List<String> {
+    if (group == AcquisitionGroup.FAILED) {
+        val reason = failureText.takeIf { otherRelease != null }
+        return listOfNotNull(reason, versionLabel, clientName.takeUnless { hasKeptFiles })
+    }
     val waitingText = waitingText
     val isDownloading = state == AcquisitionState.DOWNLOADING && bytesPerSecond > 0
     val isSeeding = state == AcquisitionState.SEEDING
@@ -160,13 +175,70 @@ fun AcquisitionInfo.details(
         if (isDownloading) "${formatBytes(bytesPerSecond)}/s" else null,
         if (isDownloading) secondsLeft?.let(::formatTimeLeft) else null,
         if (isSeeding && seeds) seedingText else null,
-        keptText.takeIf { isSeeding || (state == AcquisitionState.FAILED && keptReason != null) },
+        keptText.takeIf { isSeeding },
         if (isSeeding && uploadBytesPerSecond > 0) "Uploading at ${formatBytes(uploadBytesPerSecond)}/s" else null,
         quality,
         sizeBytes?.takeIf { it > 0 }?.let(formatBytes),
         versionLabel,
         clientName?.takeUnless { waiting in WAITING_FOR_CLIENT && waitingText != null },
     )
+}
+
+val OtherReleaseState.label: String
+    get() = when (this) {
+        OtherReleaseState.SEARCHING -> "Looking for another release"
+        OtherReleaseState.NOT_FOUND -> "No other release found"
+    }
+
+/** What comes next for a download of [AcquisitionGroup.FAILED], or why it failed when nothing does. */
+val AcquisitionInfo.outcomeText: String get() = otherRelease?.label ?: failureText
+
+/** Why a download of [AcquisitionGroup.FAILED] can't be used. */
+val AcquisitionInfo.failureText: String
+    get() {
+        val reason = reason ?: AcquisitionReason.STALLED.takeIf { isSuperseded }
+        val text = reason?.text(clientName, libraryName, isMovie = metadataId?.let { episodes.isEmpty() }) ?: "Something went wrong"
+        return listOfNotNull(text, reasonDetail).joinToString(" · ")
+    }
+
+/** Whether a download of [AcquisitionGroup.FAILED] still has files in its client. The others are deleted there. */
+val AcquisitionInfo.hasKeptFiles: Boolean get() = isBorrowed || keptReason != null || state != AcquisitionState.FAILED
+
+/** What the files of a download of [AcquisitionGroup.FAILED] take up. Null when it isn't known, or nothing. */
+fun AcquisitionInfo.keptSizeText(formatBytes: (Long) -> String): String? {
+    if (!hasKeptFiles) return null
+    val size = sizeBytes?.takeIf { it > 0 } ?: return null
+    if (completedAt != null) return formatBytes(size)
+    // Nobody looks at a failed one anymore, and it can go on in the client when it wasn't stopped.
+    val left = leftBytes ?: return "up to ${formatBytes(size)}"
+    return (size - left).takeIf { it > 0 }?.let(formatBytes)
+}
+
+/** Why the files of a download of [AcquisitionGroup.FAILED] still take up space. */
+fun AcquisitionInfo.keptFilesText(formatBytes: (Long) -> String): String? {
+    if (!hasKeptFiles) return null
+    val why = when (keptReason) {
+        AcquisitionKeptReason.PARTLY_IMPORTED -> "because not everything was added to your library"
+
+        AcquisitionKeptReason.LIBRARY_FILE_MISSING -> "because the file in your library is missing or has changed"
+
+        AcquisitionKeptReason.REMOVAL_TURNED_OFF -> "until you remove them"
+
+        AcquisitionKeptReason.USED_BY_LIBRARY -> "because your library may use them"
+
+        AcquisitionKeptReason.FILES_WERE_THERE -> "because some may have been there before"
+
+        AcquisitionKeptReason.ADDED_BY_PERSON -> "because you downloaded them before you chose the title"
+
+        AcquisitionKeptReason.PRIVATE_TRACKER, null -> when {
+            isBorrowed -> "because they were there before"
+            isPrivate == true -> "because it's from a private tracker"
+            isPrivate == false -> "because its site requires seeding"
+            else -> "because its tracker may be private"
+        }
+    }
+    val files = listOfNotNull("Its files", keptSizeText(formatBytes)?.let { "($it)" }).joinToString(" ")
+    return "$files stay in ${clientName ?: OTHER_CLIENT} $why"
 }
 
 /** Their text has the name of the client. */
@@ -189,15 +261,14 @@ val AcquisitionInfo.seedingText: String?
         ).joinToString(" · ").ifEmpty { null }
     }
 
-/** Why it's still in the client although it failed or isn't supposed to be seeded. */
+/** Why it's still in the client although it isn't supposed to be seeded. */
 val AcquisitionInfo.keptText: String?
     get() = when (keptReason) {
         AcquisitionKeptReason.PRIVATE_TRACKER -> {
-            val start = if (state == AcquisitionState.FAILED) "Stays in ${clientName ?: OTHER_CLIENT}" else "Seeds"
             when (isPrivate) {
-                true -> "$start because it's from a private tracker"
-                false -> "$start because its site requires seeding"
-                null -> "$start because its tracker may be private"
+                true -> "Seeds because it's from a private tracker"
+                false -> "Seeds because its site requires seeding"
+                null -> "Seeds because its tracker may be private"
             }
         }
 
@@ -586,16 +657,21 @@ fun AcquisitionEvent.details(): List<String> {
 }
 
 /**
- * Those of the last day that nobody has reacted to by downloading the same again. The queue doesn't have them anymore,
- * so they would go unnoticed otherwise.
+ * Those of the last day that nobody has reacted to by removing them or downloading the same again. Without those that the
+ * queue still has, they would go unnoticed otherwise.
  *
  * @receiver the history, the newest first.
  */
-fun List<AcquisitionEvent>.openFailures(now: Instant): List<AcquisitionEvent> {
+fun List<AcquisitionEvent>.openFailures(
+    now: Instant,
+    queued: Set<AcquisitionId> = emptySet(),
+): List<AcquisitionEvent> {
     val started = mutableListOf<AcquisitionEvent>()
+    val removed = queued.toMutableSet()
     return takeWhile { now - it.happenedAt < 1.days }.filter { event ->
         if (event.kind == AcquisitionEventKind.STARTED) started += event
-        event.kind == AcquisitionEventKind.FAILED && started.none { it.isInsteadOf(event) }
+        if (event.kind == AcquisitionEventKind.REMOVED) event.acquisitionId?.let(removed::add)
+        event.kind == AcquisitionEventKind.FAILED && event.acquisitionId !in removed && started.none { it.isInsteadOf(event) }
     }
 }
 
@@ -640,8 +716,12 @@ val AcquisitionFile.problemText: String?
  *
  * @param canPlay whether the title has a file already.
  */
-fun TitleAcquisition.text(canPlay: Boolean = false): String? =
-    when (state) {
+fun TitleAcquisition.text(canPlay: Boolean = false): String? {
+    // Only those who manage downloads can choose one.
+    otherRelease?.let { return it.label.takeIf { _ -> it == OtherReleaseState.SEARCHING || acquisitionId != null } }
+    // It only stays for its site.
+    if (isSuperseded) return "No sources".takeIf { acquisitionId != null }
+    return when (state) {
         AcquisitionState.SENDING, AcquisitionState.CHECKING, AcquisitionState.DOWNLOADING, null -> {
             listOfNotNull(
                 "Downloading",
@@ -673,6 +753,15 @@ fun TitleAcquisition.text(canPlay: Boolean = false): String? =
             null
         }
     }
+}
+
+/** Whether something comes for the title without a person. */
+val TitleAcquisition.goesOn: Boolean
+    get() = otherRelease == OtherReleaseState.SEARCHING || (otherRelease == null && !isSuperseded)
+
+/** From 0 to 1, null when nothing is loading. */
+val TitleAcquisition.shownProgress: Float?
+    get() = progress.takeIf { otherRelease == null && !isSuperseded && state != AcquisitionState.NEEDS_ATTENTION && state?.isFinal != true }
 
 /** Null is a problem that only newer servers know. */
 val AcquisitionProblem?.text: String
@@ -693,6 +782,7 @@ val AcquisitionProblem?.text: String
         AcquisitionProblem.IMPORT_RUNNING -> "Files of this title are being imported. Try again later."
         AcquisitionProblem.FILE_IN_USE -> "The file is being played. Try again later."
         AcquisitionProblem.FILES_SHARED -> "Another torrent uses the same files. You can still remove this download and keep the files."
+        AcquisitionProblem.FILES_MAYBE_SHARED -> FILES_MAYBE_SHARED
         AcquisitionProblem.PROVIDER_UNREACHABLE -> "The metadata provider isn't responding. Try again later."
         AcquisitionProblem.SEARCH_NOT_FOUND -> "The results of this search are no longer available. Search again."
         AcquisitionProblem.RELEASE_REFUSED -> "This release can't be downloaded."

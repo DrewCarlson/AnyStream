@@ -27,6 +27,7 @@ import anystream.models.AcquisitionId
 import anystream.models.AcquisitionKeptReason
 import anystream.models.AcquisitionReason
 import anystream.models.AcquisitionRemoval
+import anystream.models.AcquisitionStart
 import anystream.models.AcquisitionState
 import anystream.models.DownloadClientRow
 import anystream.models.DownloadClientType
@@ -39,7 +40,9 @@ import io.kotest.matchers.ints.shouldBeGreaterThan
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import java.io.IOException
 import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.minutes
 
 /** Torrents that are stopped after the download, and removed once the library has everything. */
 class UnseededTorrentTest :
@@ -460,6 +463,94 @@ class UnseededTorrentTest :
                         }
                     }
                 }
+            }
+        }
+
+        /** Like a client that goes on loading once it knows the files. */
+        suspend fun TrackerFixture.loadProgram(isPrivate: Boolean?): AcquisitionId {
+            addMovie()
+            val id = add(targetOf("movie"))
+            poll()
+            torrent().isPrivate = isPrivate
+            torrent().findMetadata(MOVIE, FakeTorrentFile("$MOVIE/movie.mkv.exe", 2_000 * MB))
+            torrent().load(0.25)
+            return id
+        }
+
+        for (isPrivate in listOf(true, null)) {
+            test("a refused torrent that stays is stopped once, isPrivate $isPrivate") {
+                setUp().run {
+                    val id = loadProgram(isPrivate)
+                    poll()
+                    row(id).reason shouldBe AcquisitionReason.DANGEROUS_FILE
+                    torrent().state shouldBe "stoppedDL"
+                    changes("stop") shouldHaveSize 1
+                    info(id).run {
+                        sizeBytes shouldBe 2_000 * MB
+                        leftBytes shouldBe 1_500 * MB
+                    }
+                    shouldStay(id, AcquisitionKeptReason.PRIVATE_TRACKER)
+
+                    // A person starts it again.
+                    torrent().state = "downloading"
+                    shouldStay(id, AcquisitionKeptReason.PRIVATE_TRACKER)
+                    changes("stop") shouldHaveSize 1
+                    torrent().state shouldBe "downloading"
+                }
+            }
+        }
+
+        test("a refused torrent only fails once it's stopped") {
+            setUp().run {
+                val id = loadProgram(isPrivate = true)
+                torrents.beforeAnswer = { if (it == "torrents/stop") throw IOException("Connection refused") }
+                poll()
+                row(id).state.isFinal shouldBe false
+                torrents.beforeAnswer = {}
+                pollFor(10.minutes)
+                torrent().state shouldBe "stoppedDL"
+                shouldStay(id, AcquisitionKeptReason.PRIVATE_TRACKER)
+            }
+        }
+
+        test("a refused private torrent that is complete goes on seeding") {
+            setUp().run {
+                val id = loadProgram(isPrivate = true)
+                torrent().load(1.0)
+                poll()
+                shouldStay(id, AcquisitionKeptReason.PRIVATE_TRACKER)
+                changes("stop").shouldBeEmpty()
+                torrent().state shouldBe "uploading"
+                info(id).leftBytes shouldBe 0
+            }
+        }
+
+        test("a refused torrent that has to stay after all is stopped too") {
+            setUp().run {
+                val id = startMovie(isPrivate = false)
+                torrent().load(0.25)
+                torrent().state = "stalledDL"
+                torrents.refused += "torrents/delete"
+                poll()
+                pollFor(1.hours)
+                row(id).clientRemoval shouldBe AcquisitionRemoval.WITH_REFUSED_FILES
+                changes("stop").shouldBeEmpty()
+                torrent().isPrivate = true
+                torrents.refused.clear()
+                shouldStay(id, AcquisitionKeptReason.PRIVATE_TRACKER)
+                changes("stop") shouldHaveSize 1
+                info(id).leftBytes shouldBe 1_500 * MB
+            }
+        }
+
+        test("a refused torrent that a person downloaded without a title goes on") {
+            setUp().run {
+                val id = loadProgram(isPrivate = true)
+                dao.update(id) { it.copy(startedBy = AcquisitionStart.ASSIGNED) }
+                poll()
+                row(id).state shouldBe AcquisitionState.FAILED
+                changes("stop").shouldBeEmpty()
+                info(id).leftBytes.shouldBeNull()
             }
         }
 

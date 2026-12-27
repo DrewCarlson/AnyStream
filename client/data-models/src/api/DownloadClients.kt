@@ -143,6 +143,9 @@ enum class ClientDownloadsProblem {
     /** Another torrent needs the files that should be deleted. */
     FILES_SHARED,
 
+    /** The server can't see whether another torrent needs them. */
+    FILES_MAYBE_SHARED,
+
     /** The client can't do it at all. */
     NOT_SUPPORTED,
 }

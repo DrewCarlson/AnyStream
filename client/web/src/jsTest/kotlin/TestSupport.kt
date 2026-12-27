@@ -106,6 +106,9 @@ internal class FakeServer {
     /** What changes return by path. */
     val results = mutableMapOf<String, String>()
     val requests = mutableListOf<String>()
+
+    /** The queries of all changes. */
+    val queries = mutableListOf<String>()
     var refused = emptySet<String>()
 
     /** Paths that an older server doesn't know. */
@@ -170,6 +173,7 @@ internal class FakeServer {
                 val onNotifications = onNotifications
                 if (onNotifications != null && path == "/api/ws/notifications") return@MockEngine connect(onNotifications)
                 if (request.method != HttpMethod.Get) {
+                    queries += request.url.encodedQuery
                     changes += request.body.toByteArray().decodeToString()
                     beforeChange()
                 }

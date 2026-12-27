@@ -19,6 +19,8 @@ package anystream.acquisition.search
 
 import anystream.acquisition.AcquisitionException
 import anystream.acquisition.decision.SeedingTarget
+import anystream.acquisition.download.DownloadClientException
+import anystream.acquisition.download.DownloadClientProblem
 import anystream.acquisition.importing.ImportTitle
 import anystream.acquisition.provider.DownloadSource
 import anystream.acquisition.provider.ReleaseProtocol
@@ -317,8 +319,16 @@ class ReleaseSearchesTest :
         test("nothing stays when the client is missing or it's downloading already") {
             SearchFixture(db).run {
                 addMovie()
-                sites.add(FakeSite("site")).has(match(MOVIE, 1))
+                val site = sites.add(FakeSite("site")).has(match(MOVIE, 1))
                 val before = findAll(movie)
+                val unlinked = findAll(SearchReleasesBody(text = "Quiet River"))
+                for (found in listOf(before, unlinked)) {
+                    val body = DownloadReleaseBody(hash(1), ignoresRefusals = true)
+                    shouldThrow<DownloadClientException> { searches.download(found.id, body, tracking.everybody) }.problem shouldBe
+                        DownloadClientProblem.NOT_CONFIGURED
+                }
+                // Loading it can count for a limit of the site.
+                site.opened.shouldBeEmpty()
                 before.releases.single().run {
                     refusals.single().reason shouldBe RefusalReason.NO_CLIENT
                     canDownload.shouldBeFalse()

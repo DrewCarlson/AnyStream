@@ -29,12 +29,15 @@ import anystream.di.ServerScope
 import anystream.library.LibraryCoordinator
 import anystream.metadata.core.CoreMetadataService
 import anystream.metadata.core.MetadataMutation
+import anystream.metadata.core.api.ProviderImageSource
 import anystream.metadata.core.api.ProviderMatch
 import anystream.metadata.core.api.ProviderQuery
+import anystream.metadata.core.api.ProviderRating
 import anystream.metadata.core.api.ProviderRecord
 import anystream.models.ContentAccess
 import anystream.models.ImageType
 import anystream.models.LibraryId
+import anystream.models.MediaExtras
 import anystream.models.MediaKind
 import anystream.models.MediaType
 import anystream.models.Metadata
@@ -42,6 +45,7 @@ import anystream.models.MetadataId
 import anystream.models.MetadataTarget
 import anystream.models.Movie
 import anystream.models.QualityProfileId
+import anystream.models.Rating
 import anystream.models.RemoteId
 import anystream.models.TvSeason
 import anystream.models.TvShow
@@ -419,6 +423,7 @@ private fun ProviderRecord.toResponse(now: Instant): MediaLookupResponse? =
                     contentRating = certification,
                     remoteId = remoteId.canonical,
                 ),
+                extras = toExtras(originalTitle, ratings, trailerId, images),
             )
         }
 
@@ -446,6 +451,7 @@ private fun ProviderRecord.toResponse(now: Instant): MediaLookupResponse? =
                         remoteId = season.remoteId.canonical,
                     )
                 },
+                extras = toExtras(originalTitle, ratings, trailerId, images),
             )
         }
 
@@ -453,3 +459,19 @@ private fun ProviderRecord.toResponse(now: Instant): MediaLookupResponse? =
             null
         }
     }
+
+private fun toExtras(
+    originalTitle: String?,
+    ratings: List<ProviderRating>,
+    trailerId: String?,
+    images: List<ProviderImageSource>,
+): MediaExtras {
+    fun findUrl(type: ImageType) = images.firstOrNull { it.imageType == type }?.remoteUrl
+    return MediaExtras(
+        originalTitle = originalTitle,
+        ratings = ratings.map { Rating(it.source, it.value, it.votes) },
+        trailerId = trailerId,
+        posterUrl = findUrl(ImageType.POSTER),
+        backdropUrl = findUrl(ImageType.BACKDROP),
+    )
+}

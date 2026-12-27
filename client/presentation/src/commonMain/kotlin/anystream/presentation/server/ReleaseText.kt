@@ -21,6 +21,8 @@ import anystream.models.DownloadProtocol
 import anystream.models.ProviderProblem
 import anystream.models.Refusal
 import anystream.models.RefusalReason
+import anystream.models.SearchCategory
+import anystream.models.api.QualityProfileInfo
 import anystream.models.languageName
 import anystream.presentation.downloads.formatBytes
 
@@ -142,7 +144,7 @@ val Refusal.text: String
         }
 
         RefusalReason.FILE_NOT_BOUND -> {
-            "Your file wasn't downloaded by this server"
+            "Files that you added yourself aren't replaced"
         }
 
         RefusalReason.FILE_HAS_OTHER_EDITION -> {
@@ -253,3 +255,51 @@ private fun Refusal.sizes(limit: String): String {
 private fun String?.toSize(): String? = this?.toLongOrNull()?.let(::formatBytes)
 
 private fun String?.inBrackets(): String = if (isNullOrBlank()) "" else " ($this)"
+
+val SearchCategory.label: String
+    get() = when (this) {
+        SearchCategory.MOVIES -> "Movies"
+        SearchCategory.SHOWS -> "Shows"
+        SearchCategory.ANIME -> "Anime"
+        SearchCategory.MUSIC -> "Music"
+        SearchCategory.BOOKS -> "Books"
+        SearchCategory.AUDIOBOOKS -> "Audiobooks"
+        SearchCategory.GAMES -> "Games"
+        SearchCategory.SOFTWARE -> "Software"
+        SearchCategory.ADULT -> "Adult"
+        SearchCategory.OTHER -> "Other"
+    }
+
+/** Like "Movies, shows". Null without any that is known. */
+internal fun siteCategoriesText(categories: List<String>): String? {
+    val known = SearchCategory.entries.filter { it.name in categories }.ifEmpty { return null }
+    if (known.size > MANY_CATEGORIES) return "All categories"
+    return known.joinToString { it.label.lowercase() }.replaceFirstChar(Char::titlecaseChar)
+}
+
+private const val MANY_CATEGORIES = 5
+
+/** Like "1080p, else 720p". Null for older servers. */
+val QualityProfileInfo.qualitiesText: String?
+    get() {
+        val resolutions = qualities
+            .flatten()
+            .map { quality -> quality.substringBefore(' ').takeIf { it.endsWith('p') } ?: "lower" }
+            .distinct()
+        return when (resolutions.size) {
+            0 -> null
+            1 -> "Only ${resolutions.single()}"
+            2 -> resolutions.joinToString(", otherwise ")
+            else -> "Up to ${resolutions.first()}"
+        }
+    }
+
+/** What the name of a release says about its sound. Empty when it says nothing, which is usually the original language. */
+fun languagesText(codes: List<String>): String {
+    val named = codes.filter { it != MANY_LANGUAGES }.map(::languageName)
+    return when {
+        MANY_LANGUAGES !in codes -> named.joinToString()
+        named.isEmpty() -> "Several languages"
+        else -> "${named.joinToString()} and others"
+    }
+}

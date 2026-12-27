@@ -251,9 +251,7 @@ private fun checkLanguages(
         val language = profile.audioLanguage
         // Dubbed, but in which language? The names of most dubs say it, so that nothing else can be assumed.
         val isUnknown = ReleasePart.LANGUAGES in name.unclear && !name.languages.isStated && language != AudioLanguage.Any
-        if (isUnknown ||
-            name.languages.match(language, wanted.originalLanguage, candidate.provider.multiLanguages) == LanguageMatch.OTHER
-        ) {
+        if (isUnknown || !name.languages.has(language, wanted.originalLanguage, candidate.provider.multiLanguages)) {
             val expected = if (language is AudioLanguage.Chosen) language.code else wanted.originalLanguage
             add(Refusal(RefusalReason.OTHER_LANGUAGE, name.languages.toText(), expected))
         }

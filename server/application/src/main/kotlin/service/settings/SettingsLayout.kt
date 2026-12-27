@@ -169,9 +169,11 @@ internal object SettingsLayout {
             page(
                 "downloads",
                 "Downloads",
-                help = "Clients, seeding, file names",
-                words = listOf("torrents", "usenet"),
+                help = "Clients, sites, quality, file names",
+                words = listOf("torrents", "usenet", "seeding", "indexers", "releases"),
                 screen("downloads.clients", "Download clients", permissions = configure),
+                screen("downloads.sites", "Search sites", permissions = configure),
+                screen("downloads.quality", "Quality", permissions = configure),
                 screen("downloads.names", "File names", permissions = configure),
             ),
             page(

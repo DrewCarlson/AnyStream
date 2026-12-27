@@ -109,8 +109,48 @@ class ReleaseRankingTest :
             decision(base.withRevision(Revision(1, real = 1))) shouldWinAgainst decision(base.withRevision(Revision(3)))
         }
 
-        test("4. a stated language") {
-            decision(base.copy(name = movieName.copy(languages = english))) shouldWinAgainst decision(points = 500)
+        test("4. the wanted language") {
+            val german = base.copy(name = movieName.copy(languages = ReleaseLanguages(setOf("deu"))))
+            decision(base) shouldWinAgainst decision(german, points = 500)
+        }
+
+        test("a name that says nothing about languages is as good as one with several") {
+            val several = base.copy(name = movieName.copy(languages = ReleaseLanguages(hasSeveral = true)), seeders = 22)
+            for (language in listOf("eng", null)) {
+                val order = ReleaseRanking(profile, wantedMovie.copy(originalLanguage = language), now)
+                order.compare(decision(base.copy(seeders = 84)), decision(several)).sign shouldBe -1
+            }
+        }
+
+        test("a stated language comes before an assumed one when the title isn't English") {
+            fun release(
+                languages: ReleaseLanguages,
+                multiLanguages: Set<String> = emptySet(),
+            ) = decision(
+                base.copy(
+                    name = movieName.copy(languages = languages),
+                    seeders = 60,
+                    provider = ProviderRules(multiLanguages = multiLanguages),
+                ),
+            )
+            val nothing = decision(base.copy(seeders = 260))
+            for (language in listOf("fra", "jpn")) {
+                for (wantedLanguage in listOf(AudioLanguage.Original, AudioLanguage.Chosen(language))) {
+                    val order = ReleaseRanking(
+                        profile.copy(audioLanguage = wantedLanguage),
+                        wantedMovie.copy(originalLanguage = language),
+                        now,
+                    )
+                    order.compare(release(ReleaseLanguages(setOf(language))), nothing).sign shouldBe -1
+                    order.compare(release(ReleaseLanguages(hasOriginal = true)), nothing).sign shouldBe -1
+                    order.compare(release(ReleaseLanguages(hasSeveral = true), setOf(language)), nothing).sign shouldBe -1
+                    // It only says that there are several, so the seeders decide.
+                    order.compare(nothing, release(ReleaseLanguages(hasSeveral = true))).sign shouldBe -1
+                    // The language is worth more than points, but a wrong one is worse than none.
+                    order.compare(release(ReleaseLanguages(setOf(language))), nothing.copy(points = 500)).sign shouldBe -1
+                    order.compare(nothing, release(ReleaseLanguages(setOf("deu")))).sign shouldBe -1
+                }
+            }
         }
 
         test("5. the points") {

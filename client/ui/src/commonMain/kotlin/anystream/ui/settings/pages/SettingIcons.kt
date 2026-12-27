@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Extension
 import androidx.compose.material.icons.rounded.Group
+import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Lan
@@ -36,6 +37,7 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.SwitchAccount
+import androidx.compose.material.icons.rounded.TravelExplore
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material.icons.rounded.Webhook
@@ -76,6 +78,8 @@ private val ThingKind.image: ImageVector
         ThingKind.WEBHOOK -> Icons.Rounded.Webhook
         ThingKind.PLUGIN -> Icons.Rounded.Extension
         ThingKind.DOWNLOAD_CLIENT -> Icons.Rounded.CloudDownload
+        ThingKind.SEARCH_SITE -> Icons.Rounded.TravelExplore
+        ThingKind.QUALITY -> Icons.Rounded.HighQuality
         ThingKind.FILE_NAMES -> Icons.Rounded.Description
         ThingKind.BACKUP -> Icons.Rounded.Backup
     }

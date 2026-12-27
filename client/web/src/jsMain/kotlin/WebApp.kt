@@ -105,6 +105,7 @@ import app.softwork.routingcompose.RouteBuilder
 import app.softwork.routingcompose.Router
 import app.softwork.routingcompose.route
 import io.ktor.http.Url
+import io.ktor.http.decodeURLPart
 import kotlinx.browser.document
 import kotlinx.browser.window
 import kotlinx.coroutines.flow.*
@@ -374,6 +375,13 @@ private fun RouteBuilder.AppContent(appGraph: JsAppGraph) {
                 isWebExclusiveRoute = true
                 SearchScreen()
             }
+        }
+        route("title") {
+            string { id ->
+                isWebExclusiveRoute = true
+                NewTitleScreen(id.decodeURLPart())
+            }
+            noMatch { redirect("/search") }
         }
         route("settings") {
             // Always the same page, so that it stays while its dialogs are opened and closed.

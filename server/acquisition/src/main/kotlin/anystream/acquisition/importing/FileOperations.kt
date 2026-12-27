@@ -277,10 +277,11 @@ private class FileReader(
 internal fun hasSameName(
     first: Path,
     second: Path,
-): Boolean =
-    first.fileName
-        .toString()
-        .normalized()
-        .equals(second.fileName.toString().normalized(), ignoreCase = true)
+): Boolean = isSameSpelling(first.fileName.toString(), second.fileName.toString())
+
+internal fun isSameSpelling(
+    first: String,
+    second: String,
+): Boolean = first.normalized().equals(second.normalized(), ignoreCase = true)
 
 private fun String.normalized(): String = Normalizer.normalize(this, Normalizer.Form.NFC)

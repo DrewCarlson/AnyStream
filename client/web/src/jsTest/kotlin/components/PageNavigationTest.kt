@@ -132,6 +132,18 @@ class PageNavigationTest {
         }
 
     @Test
+    fun aSettingThatALinkLeadsToKeepsTheFocus() =
+        runTest {
+            render { Div({ classes("as-settings-view") }) { Button { Text("Search sites") } } }
+            title = "Downloads"
+            path = "/settings/downloads"
+            val setting = root.all(".as-settings-view button").single()
+            setting.focus()
+            settle()
+            assertEquals<Any?>(setting, document.activeElement)
+        }
+
+    @Test
     fun theMenuCanBeSkipped() =
         runTest {
             render()

@@ -23,6 +23,7 @@ import anystream.acquisition.download.DownloadClientException
 import anystream.acquisition.download.DownloadClients
 import anystream.acquisition.download.toModel
 import anystream.acquisition.importing.DownloadContents
+import anystream.acquisition.importing.OtherUse
 import anystream.acquisition.provider.DownloadSource
 import anystream.acquisition.tracking.AcquisitionQueue
 import anystream.acquisition.tracking.Requester
@@ -166,8 +167,12 @@ class ClientDownloads(
     ) = askAbout(clientId, id) {
         val own = findOwn(clientId, id)
         if (own == null) {
-            if (withFiles && abilities.seeds && contents.isUsedByOthers(clientId, id)) {
-                throw ClientDownloadsException(ClientDownloadsProblem.FILES_SHARED)
+            if (withFiles && abilities.seeds) {
+                when (contents.findOtherUse(clientId, id)) {
+                    OtherUse.NONE -> Unit
+                    OtherUse.POSSIBLE -> throw ClientDownloadsException(ClientDownloadsProblem.FILES_MAYBE_SHARED)
+                    OtherUse.CERTAIN -> throw ClientDownloadsException(ClientDownloadsProblem.FILES_SHARED)
+                }
             }
             remove(id, withFiles)
         } else {
@@ -210,6 +215,7 @@ class ClientDownloads(
                 AcquisitionProblem.DOWNLOAD_NOT_FOUND -> ClientDownloadsProblem.NOT_FOUND
                 AcquisitionProblem.ALREADY_DOWNLOADING -> ClientDownloadsProblem.ALREADY_ADDED
                 AcquisitionProblem.FILES_SHARED -> ClientDownloadsProblem.FILES_SHARED
+                AcquisitionProblem.FILES_MAYBE_SHARED -> ClientDownloadsProblem.FILES_MAYBE_SHARED
                 else -> ClientDownloadsProblem.REFUSED
             }
             throw ClientDownloadsException(problem, e)

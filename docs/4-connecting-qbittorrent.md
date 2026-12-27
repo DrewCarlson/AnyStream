@@ -90,7 +90,7 @@ that these files are there with the right size. Otherwise, it stays in qBittorre
 - When its file isn't in your library anymore
 - When **Remove finished downloads** is off
 
-If another torrent in qBittorrent uses the same files, the torrent is removed and the files stay.
+If another torrent in qBittorrent uses the same files, or if AnyStream can't tell, the torrent is removed and the files stay.
 
 **Also for private trackers** is off. Most of them require seeding, so this can cost you your account there. While it's off, torrents
 of private trackers seed as usual and stay until you remove them. The same goes for torrents as long as qBittorrent doesn't tell whether
@@ -116,6 +116,9 @@ downloaded files**, and the next release is tried if there is one. It stays unti
 - When **Remove finished downloads** is off
 
 A torrent that is refused before anything of it was downloaded is removed without deleting files, as none of them are from it.
+
+If a refused torrent stays before it's complete, AnyStream stops it once, so that it doesn't download the rest. You can start it again in
+qBittorrent. A complete one keeps seeding. A torrent that you downloaded without a title at first isn't stopped.
 
 The queue shows why it stays. If AnyStream asks you what to do, nothing is removed until you decide.
 
