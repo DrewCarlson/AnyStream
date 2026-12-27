@@ -21,6 +21,8 @@ import anystream.config.AnyStreamConfig
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.engine.spec.tempdir
 import io.kotest.matchers.collections.shouldNotBeEmpty
+import io.kotest.matchers.nulls.shouldBeNull
+import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import io.ktor.client.request.get
@@ -33,6 +35,7 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.server.application.install
 import io.ktor.server.plugins.compression.Compression
+import io.ktor.server.plugins.conditionalheaders.ConditionalHeaders
 import io.ktor.server.testing.testApplication
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
@@ -101,6 +104,22 @@ class WebClientRoutesTest :
                 serviceWorker.contentType()?.contentSubtype shouldBe "javascript"
                 // The build puts its files there, see vite.config.js.
                 listOf("const VERSION = ''", "const FILES = []").forEach { serviceWorker.bodyAsText() shouldContain it }
+            }
+        }
+
+        test("browsers get the page of a new version although the files in the jar have the same date") {
+            testApplication {
+                application {
+                    install(ConditionalHeaders)
+                    installWebClientRoutes(AnyStreamConfig(web = AnyStreamConfig.WebConfig(path = null)))
+                }
+                val later = "Fri, 31 Dec 2100 00:00:00 GMT"
+                val page = client.get("/downloads")
+                page.headers[HttpHeaders.LastModified].shouldBeNull()
+                client.get("/downloads") { header(HttpHeaders.IfModifiedSince, later) }.status shouldBe HttpStatusCode.OK
+                client.get("/downloads") { header(HttpHeaders.IfNoneMatch, "\"other\"") }.status shouldBe HttpStatusCode.OK
+                val known = page.headers[HttpHeaders.ETag].shouldNotBeNull()
+                client.get("/downloads") { header(HttpHeaders.IfNoneMatch, known) }.status shouldBe HttpStatusCode.NotModified
             }
         }
 
