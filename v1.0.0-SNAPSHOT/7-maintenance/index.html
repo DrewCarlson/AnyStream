@@ -593,6 +593,45 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Scheduled Tasks">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#pause-background-work" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Pause Background Work
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#files-that-fail" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Files That Fail
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#unused-files" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Unused Files
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1445,6 +1484,45 @@
     </span>
   </a>
   
+    <nav class="md-nav" aria-label="Scheduled Tasks">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#pause-background-work" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Pause Background Work
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#files-that-fail" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Files That Fail
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#unused-files" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Unused Files
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
 </li>
       
         <li class="md-nav__item">
@@ -1487,6 +1565,7 @@
 <p><strong>Settings &gt; Maintenance</strong> shows the health of the server, its backups, scheduled tasks, and log, and links to all server
 settings. It requires the "Configure the server" permission, and only administrators can manage backups.
 <a href="../8-api-and-webhooks/#webhooks">Webhooks</a> and <a href="../9-plugins/">plugins</a> are in <strong>Settings &gt; Integrations</strong>.</p>
+<p>To see what the server is working on, open <strong>Settings &gt; Activity</strong>.</p>
 <h2 id="backups">Backups</h2>
 <p>The server backs up its database once a day while it's running and keeps the last 7 backups. You can change both settings,
 and create a backup at any time with <strong>Back up now</strong>. Manual backups are kept until you delete them.</p>
@@ -1608,6 +1687,16 @@ The <a href="../installation/docker/#health">Docker image</a> uses this address.
 </tbody>
 </table>
 <p><a href="../9-plugins/">Plugins</a> can add more tasks. After a failed backup, the server tries again after an hour.</p>
+<p><strong>Scan libraries</strong> and <strong>Refresh metadata</strong> are shown as running while the server scans any library or refreshes metadata.</p>
+<h3 id="pause-background-work">Pause Background Work</h3>
+<p>You can pause the work that nobody is waiting for, until a certain time or until you resume it. The pause also continues
+after a restart. It covers preview thumbnails, detecting intros and credits, analyzing loudness, and
+<a href="../6-streaming/#optimized-versions">optimized versions</a>. The server finishes the files it's working on first. It still
+creates preview thumbnails you ask for, transcodes <a href="../6-streaming/#transcoded-downloads">downloads</a>, and scans libraries.</p>
+<h3 id="files-that-fail">Files That Fail</h3>
+<p>The server remembers for which files it couldn't create preview thumbnails, detect intros and credits, or analyze the
+loudness, and why. It doesn't try most of them again until they change, but you can have it try all of them once more.</p>
+<h3 id="unused-files">Unused Files</h3>
 <p><strong>Delete unused files</strong> removes artwork, preview thumbnails, and extracted subtitles of titles that are no longer in the
 database, and MOBI books that were converted for reading but not opened for 30 days. It never touches your media files. If it finds an unusually large number of unused files, it leaves them alone until you
 start the task yourself.</p>

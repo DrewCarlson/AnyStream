@@ -2425,6 +2425,14 @@
 <td>Choose the work of a book or audiobook, or null to find it automatically.<br>Send: <code>ChooseBookMatchBody</code></td>
 </tr>
 <tr>
+<td><code>GET /api/media/{metadataId}/music-matches</code></td>
+<td>Search for the release that an album or artist could be.<br>Response: <code>MusicMatchesResponse</code><br>Parameters:<br><code>title</code> (string): The title of the album or name of the artist to search for<br><code>artist</code> (string): The artist of the album to search for</td>
+</tr>
+<tr>
+<td><code>PUT /api/media/{metadataId}/music-matches</code></td>
+<td>Choose what an album or artist is, or null to find it automatically.<br>Send: <code>ChooseMusicMatchBody</code></td>
+</tr>
+<tr>
 <td><code>GET /api/media/{metadataId}/episode-order</code></td>
 <td>The available episode orders of a show, and the current one.<br>Response: <code>EpisodeOrdersResponse</code></td>
 </tr>
@@ -2559,8 +2567,36 @@
 </thead>
 <tbody>
 <tr>
+<td><code>GET /api/activity/now</code></td>
+<td>Everything the server is working on, one entry for each kind of work.<br>Response: <code>ActivitySnapshot</code></td>
+</tr>
+<tr>
+<td><code>POST /api/activity/tasks/{taskId}/cancel</code></td>
+<td>Cancel a task.</td>
+</tr>
+<tr>
+<td><code>POST /api/activity/tasks/{taskId}/retry</code></td>
+<td>Try a waiting task again right away.</td>
+</tr>
+<tr>
+<td><code>PUT /api/activity/pause</code></td>
+<td>Pause or resume background work.<br>Send: <code>ActivityPauseRequest</code></td>
+</tr>
+<tr>
+<td><code>GET /api/activity/history</code></td>
+<td>Finished work, latest first.<br>Response: <code>ActivityHistoryPage</code><br>Parameters:<br><code>before</code> (integer): Limit to entries before this ID</td>
+</tr>
+<tr>
+<td><code>GET /api/activity/failures/{kind}</code></td>
+<td>Files for which previews, markers or the loudness couldn't be created.<br>Response: <code>List&lt;ActivityFailure&gt;</code></td>
+</tr>
+<tr>
+<td><code>POST /api/activity/failures/{kind}/retry</code></td>
+<td>Try these files again.</td>
+</tr>
+<tr>
 <td><code>GET /api/activity/active</code></td>
-<td>What the server is working on.<br>Response: <code>ActiveActivityView</code></td>
+<td>Scans and other jobs that are running.<br>Response: <code>ActiveActivityView</code></td>
 </tr>
 <tr>
 <td><code>GET /api/activity/folders</code></td>

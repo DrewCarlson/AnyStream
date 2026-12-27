@@ -653,6 +653,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#adding-folders-and-scanning" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Adding Folders and Scanning
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#deleted-moved-and-replaced-files" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -696,6 +707,17 @@
   
     <nav class="md-nav" aria-label="Editing Titles">
       <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#fixing-matches" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Fixing Matches
+      
+    </span>
+  </a>
+  
+</li>
         
           <li class="md-nav__item">
   <a href="#episode-order" class="md-nav__link">
@@ -1997,6 +2019,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#adding-folders-and-scanning" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Adding Folders and Scanning
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#deleted-moved-and-replaced-files" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2040,6 +2073,17 @@
   
     <nav class="md-nav" aria-label="Editing Titles">
       <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#fixing-matches" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Fixing Matches
+      
+    </span>
+  </a>
+  
+</li>
         
           <li class="md-nav__item">
   <a href="#episode-order" class="md-nav__link">
@@ -2577,14 +2621,17 @@ folders:</p>
 </ul>
 <h4 id="look-up-music-online">Look Up Music Online</h4>
 <p>Turn on <strong>Look up details online</strong> when you add or edit a music library to fill in missing covers, genres, and years
-of albums. They come from AnyStream's metadata service, which gets them from <a href="https://musicbrainz.org">MusicBrainz</a>, the
+of albums, and the photos and biographies of artists. They come from AnyStream's metadata service, which gets them from <a href="https://musicbrainz.org">MusicBrainz</a>, the
 <a href="https://coverartarchive.org">Cover Art Archive</a>, and <a href="https://www.wikidata.org">Wikidata</a>. Tags and images from your files
 always take priority.</p>
 <ul>
 <li><strong>Finding an album</strong> works best if its files have a MusicBrainz release ID, which many tagging programs add. Otherwise, the
-  title and artist have to match.</li>
-<li><strong>It takes time.</strong> The server looks up five albums per minute. It asks again after six months, or after a month if nothing was
-  found.</li>
+  title and artist have to match. If nothing or something else was found, choose the right album or artist with
+  <a href="#fixing-matches">Fix match</a>.</li>
+<li><strong>It takes time.</strong> The server looks up five albums per minute, and then their artists. It asks again after six months, or after
+  a month if nothing was found. <strong>Refresh metadata</strong> in the menu of an album or artist looks it up right away.</li>
+<li><strong>If the metadata service is busy</strong>, the server keeps trying until it gets an answer. Titles without a picture or genres are
+  checked again the next day.</li>
 </ul>
 <p>The metadata service receives an album's title, artist, year, number of tracks, and MusicBrainz release ID.</p>
 <h3 id="audiobooks">Audiobooks</h3>
@@ -2641,11 +2688,11 @@ from <a href="https://openlibrary.org">Open Library</a>: the description, genres
 photo and biography of the authors. Details from your files always take priority, and comics aren't looked up.</p>
 <ul>
 <li><strong>Finding a book</strong> requires its ISBN, or an exact match of its title and author. EPUB files and some audiobooks contain an ISBN.
-  Books without an ISBN and an author are skipped. If a title or author is wrong, correct it in the file.</li>
+  Books without an ISBN and an author are skipped. If nothing or something else was found, choose the right book with
+  <a href="#fixing-matches">Fix match</a>.</li>
 <li><strong>It takes time.</strong> The server looks up five books per minute, starting with new ones. It asks again after six months,
   after a month if nothing was found, and when the title or author changes.</li>
-<li><strong>Refresh details</strong> in a book's menu looks it up right away. It's available in the web client for users who can manage
-  libraries.</li>
+<li><strong>Refresh metadata</strong> in a book's menu looks it up right away, for users who can manage libraries.</li>
 <li><strong>If you turn it off</strong>, the server stops looking up books and keeps the details it already found.</li>
 </ul>
 <p>Open Library receives a book's ISBN, title, and author. It doesn't receive anything about you or your server except its
@@ -2660,6 +2707,16 @@ metadata service for books</strong> in <strong>Settings &gt; Maintenance &gt; Al
   /../Movies/Primer (2004)/Primer (2004).en.srt
   /../Movies/Primer (2004)/Primer (2004).es.srt
 </code></pre></div>
+<h2 id="adding-folders-and-scanning">Adding Folders and Scanning</h2>
+<p>Choose <strong>Add a folder</strong> for a library in <strong>Settings &gt; Libraries</strong> in the web client. The library shows the progress of its first
+scan in place: first how many files were found, then how many were added. You can open it as soon as the first titles are
+ready. At the end you see how many files were added and how many need attention. Preview thumbnails and other extras follow in
+the background, and you can play everything in the meantime.</p>
+<p><strong>Scan</strong> looks for changes in all folders of a library, and <strong>Scan folder</strong> in a single one. You can cancel a scan at
+any time and scan again later to add the remaining files. Refreshing the metadata of a title doesn't change the status of its
+library.</p>
+<p>Users with the permission to manage libraries can add folders, scan, and fix files that need attention. Only administrators
+of the server can open the details of a scan or cancel the scan of a single folder.</p>
 <h2 id="deleted-moved-and-replaced-files">Deleted, Moved, and Replaced Files</h2>
 <p>AnyStream watches your library folders. It also scans them once a day to find changes it couldn't detect, for example on network
 drives. To scan more or less often, change <strong>Scan interval</strong> in <strong>Settings &gt; Maintenance &gt; All server settings</strong>.</p>
@@ -2718,20 +2775,28 @@ of the address, so you can bookmark or share a filtered library. An address like
 <p>Search finds titles by their name or original name, episodes, people, and collections. A person's page lists everything
 they've worked on. Search only finds titles with a file on the server.</p>
 <h2 id="editing-titles">Editing Titles</h2>
-<p>Users who can manage libraries can edit the details of movies, shows, seasons, and episodes in the web client. Open the title and
-select <strong>More &gt; Edit details</strong>. Your changes are kept when the metadata is updated, and all other details still get the latest
+<p>Users who can manage libraries can edit the details of movies, shows, seasons, episodes, books, audiobooks, artists, albums, and
+tracks. Open the title and select <strong>Edit details</strong> in its menu. Your changes are kept when the metadata is updated, and all other details still get the latest
 values from the metadata provider. "Undo edit" restores a single detail from the provider. If you clear a field, it stays empty.</p>
 <ul>
 <li><strong>Sort title</strong> is the name used for sorting, for example <code>Alien 2</code> for "Aliens".</li>
 <li><strong>Age rating</strong> also determines who can see the title. See <a href="#limiting-users">Limiting Users</a>.</li>
 <li>If you rename the files, AnyStream still recognizes them by the original title.</li>
+<li>If you change the <strong>Artist</strong> of an album, it moves to that artist, and new files of the album follow it. The tracks can have
+  other artists.</li>
 </ul>
-<p><strong>More &gt; Change artwork</strong> lets you choose another poster or background from the metadata provider or next to the title's
-files, or upload your own image. Albums, artists, audiobooks, and books have it in their menu (⋮). For them, you can choose
+<p>Your files aren't changed.</p>
+<p><strong>Change artwork</strong> in the same menu lets you choose another poster or background from the metadata provider or next to the title's
+files. In the web client, you can also upload your own image. For albums, artists, audiobooks, and books, you can choose
 from the covers of all editions if the server looks up music or <a href="#look-up-books-online">books</a> online. Images can be JPEG, PNG, or WebP files up to 20 MB, 12,000 pixels per side, and 40 megapixels. "Automatic"
 restores the image the title would have without your choice. The web client shows changes immediately. The apps can take
-longer, until you restart them after 10 minutes. While you choose an image, your browser loads the options that aren't
+longer, until you restart them after 10 minutes. While you choose an image, your browser or app loads the options that aren't
 on the server yet directly from the metadata provider.</p>
+<h3 id="fixing-matches">Fixing Matches</h3>
+<p>If a book, audiobook, album, or artist has the details of something else or none at all, select <strong>Fix match</strong> in its menu. Search
+for the right one and choose it. Its details are loaded right away and are used from then on, also if looking up details online is
+turned off. <strong>Find automatically</strong> takes your choice back. What you edited yourself stays as it is.</p>
+<p>For movies and episodes, see the files under <strong>Settings &gt; Library</strong> in the web client.</p>
 <h3 id="episode-order">Episode Order</h3>
 <p>Many shows are available in several orders: by air date, as on the DVDs, by story arc, or with one absolute number per episode.
 AnyStream uses the default order of the metadata provider, and compares it with the names of your files. If they don't fit, it
@@ -2970,10 +3035,10 @@ to it in the calendar app on your phone or computer. The app must be able to rea
 checks for changes. Anyone with the link can see your upcoming episodes, but nothing else. "Replace link" and "Remove
 link" disable the old link.</p>
 <h2 id="files-that-need-attention">Files That Need Attention</h2>
-<p>The server can't always tell what a file is, or whether it found the right title. Administrators can find these files under
-<strong>Settings &gt; Libraries &gt; Needs attention</strong> in the web client. They're listed by show, or by the folder directly below your
-library folder, with the most files first. You'll see the show they were matched with, how many files have which problem,
-and the seasons they're in. Select a problem at the top to see only the folders with it.</p>
+<p>The server can't always tell what a file is, or whether it found the right title. Users with the permission to manage libraries
+can find these files under <strong>Settings &gt; Libraries &gt; Needs attention</strong> in the web client. <strong>Review</strong> next to a library shows only
+its files. They're listed by show, or by the folder directly below your library folder, with the most files first. You'll see
+the show they were matched with, how many files have which problem, and the seasons they're in. Select a problem at the top to see only the folders with it.</p>
 <p>Open a folder to see its seasons and files. You can fix all files of the folder or a single season at once:</p>
 <ul>
 <li><strong>Choose show</strong> or <strong>Choose movie:</strong> Search for the correct title. The episodes still come from the file names. If the show

@@ -1303,10 +1303,12 @@ what is missing when <code>music.look_up_details</code> is on, which it isn't by
 <li>An album is looked up by the release id in its tags, otherwise by a search that only counts when the service is certain.</li>
 <li><code>RefreshScheduler</code> submits albums as <code>MetadataTarget.Book</code>, where only the id matters. It keeps at most five lookups open, with
   a lower priority than everything else, so new movies and shows don't wait for them.</li>
-<li>An answer that isn't ready yet is asked for again after ten minutes or more. Nothing waits for it.</li>
-<li>A picture for an artist is only looked up when somebody opens its artwork. The chosen one is shown with its credit.</li>
-<li>Artists can be looked up too, but nothing calls it yet. The apps have no place for the text. Once they have, artists have to wait for their albums, because an artist
-  is found by them and not only by a name.</li>
+<li>An answer that isn't ready yet is asked for again after ten minutes or more. Nothing waits for it. When a user asked for it,
+  <code>requested_lookup</code> remembers that, so it also happens while the setting is off.</li>
+<li>The service answers with what it has when one of its sources is busy, and doesn't say so. What has no picture, genres
+  or text is therefore asked for again after a day. Without a picture or genres it's then asked for every month.</li>
+<li>Artists wait until all albums that are due were looked up, because an artist is found by them and not only by a name. The
+  picture of one is shown with its credit.</li>
 </ul>
 
 
