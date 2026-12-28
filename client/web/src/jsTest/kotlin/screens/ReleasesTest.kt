@@ -496,8 +496,9 @@ class ReleasesTest {
     private fun shownReleases() =
         root
             .all(".as-release-list")
-            .first()
-            .all(".as-release")
+            .firstOrNull()
+            ?.all(".as-release")
+            .orEmpty()
             .map { it.getAttribute("data-release") }
 
     @Test
@@ -523,7 +524,7 @@ class ReleasesTest {
 
             isMoving = false
             moving.join()
-            waitUntil { shownReleases().first() == "a" }
+            waitUntil { shownReleases().firstOrNull() == "a" }
             assertEquals(listOf<String?>("a", "b", "c"), shownReleases())
         }
 

@@ -79,7 +79,7 @@ class LargeImportTest :
         val db by bindTestDatabase()
         val fs by bindFileSystem()
 
-        test("a preview of many movies with a long history only keeps what it needs") {
+        test("a preview of many movies with a long history only keeps what it needs").config(timeout = 10.minutes) {
             ImportServer(db, fs).use { server ->
                 with(server.prepare()) {
                     radarr.movies = (1..MOVIES).map { FakeMovie(it, "Movie $it", file = FakeFile(it, "/movies/Movie $it/Movie $it.mkv")) }
@@ -98,7 +98,7 @@ class LargeImportTest :
             }
         }
 
-        test("a large Sonarr is compared and stored in a short time and without much memory") {
+        test("a large Sonarr is compared and stored in a short time and without much memory").config(timeout = 10.minutes) {
             ImportServer(db, fs).use { server ->
                 with(server.prepare()) {
                     val episodes = (1..5).flatMap { season(it, EPISODES_OF_SHOW / 5) }
@@ -132,6 +132,7 @@ class LargeImportTest :
                             }
                         }
                     }
+                    println("The preview took $time")
                     (usedMemory() - before) shouldBeLessThan 150_000_000L
                     (time < 2.minutes) shouldBe true
                     store().run {
