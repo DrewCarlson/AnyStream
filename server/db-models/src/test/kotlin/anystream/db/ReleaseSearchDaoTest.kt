@@ -234,7 +234,7 @@ class ReleaseSearchDaoTest :
                 val items = WantedItemDao(db)
                 items.save(listOf(createWantedItem(version)))
                 val stored = createReleaseSearch(ReleaseSearchId("stored"), version).copy(purpose = StoredSearchPurpose.SUGGESTED)
-                StoredReleaseDao(db).save(items.find(version.id, movie)!!, stored, listOf(createReleaseSearchResult(stored.id, 1)))
+                StoredReleaseDao(db).save(listOf(createWantedItem(version).key), stored, listOf(createReleaseSearchResult(stored.id, 1)))
                 // It has no download, and stays anyway.
                 dao.deleteEnded(before = now + 1.hours)
                 dao.find(stored.id).shouldNotBeNull()
@@ -243,6 +243,29 @@ class ReleaseSearchDaoTest :
                 dao.findResults(stored.id).shouldBeEmpty()
                 items.find(version.id, movie)?.storedSearchId.shouldBeNull()
             }
+        }
+
+        test("a suggestion stays for the episodes that something else isn't downloaded for") {
+            val library = TestLibrary(db)
+            val show = library.addShow("show", mapOf(1 to 3), hasFile = { _, _ -> false })
+            val episodes = (1..3).map { MetadataId("show-s1e$it") }
+            val version = createWantedVersion(show, library.libraryId(MediaKind.TV))
+            WantedTitleDao(db).add(createWantedTitle(show), version)
+            val rows = episodes.map { createEpisodeItem(version, it) }
+            val items = WantedItemDao(db).also { it.save(rows) }
+            val stored = createReleaseSearch(ReleaseSearchId("stored"), version)
+                .copy(itemIds = episodes, purpose = StoredSearchPurpose.SUGGESTED)
+            StoredReleaseDao(db).save(rows.map { it.key }, stored, listOf(createReleaseSearchResult(stored.id, 1)))
+
+            val dao = ReleaseSearchDao(db)
+            val used = createReleaseSearch(ReleaseSearchId("used"), version)
+            dao.save(used.copy(itemIds = episodes.take(2)), emptyList(), replaced = stored.id)
+            episodes.map { items.find(version.id, it)?.storedSearchId } shouldBe listOf(null, null, stored.id)
+            dao.find(stored.id)?.itemIds shouldBe episodes.drop(2)
+            dao.findResults(stored.id).size shouldBe 1
+            // Nothing is left of it with the last one.
+            dao.save(used.copy(id = ReleaseSearchId("other"), itemIds = episodes.drop(2)), emptyList(), replaced = stored.id)
+            dao.find(stored.id).shouldBeNull()
         }
 
         test("the same file of a news server is only downloaded once at a time") {

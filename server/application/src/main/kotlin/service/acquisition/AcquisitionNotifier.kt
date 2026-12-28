@@ -38,7 +38,7 @@ import kotlin.time.Duration.Companion.seconds
 private val MIN_INTERVAL = 1.seconds
 
 /**
- * Tells the clients that a download, a wanted movie or the automatic downloads have changed, at most once per second. They load
+ * Tells the clients that a download, a wanted title or the automatic downloads have changed, at most once per second. They load
  * what they show again then.
  */
 @SingleIn(ServerScope::class)

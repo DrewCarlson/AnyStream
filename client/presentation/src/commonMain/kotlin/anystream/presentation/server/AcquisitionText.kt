@@ -342,17 +342,37 @@ val AcquisitionInfo.waitingText: String?
         null -> null
     }
 
-/** What removing a download means for its movie, null when nothing follows from it. */
+/** What removing a download means for its movie or episodes, null when nothing follows from it. */
 val AcquisitionInfo.removalText: String?
-    get() = "AnyStream will only suggest releases for this movie from now on."
-        .takeIf {
-            chosenBy == ChosenBy.SERVER && metadataId != null && episodes.isEmpty() && completedAt == null &&
-                group == AcquisitionGroup.ACTIVE
-        }
+    get() = "AnyStream will only suggest releases for $targetText from now on."
+        .takeIf { chosenBy == ChosenBy.SERVER && metadataId != null && completedAt == null && group == AcquisitionGroup.ACTIVE }
+
+/** The same for a person who also stops the monitoring. */
+val AcquisitionInfo.stopMonitoringText: String get() = "AnyStream will no longer look for $targetText."
+
+/** Like "this movie" or "these 8 episodes". */
+val AcquisitionInfo.targetText: String
+    get() = when (val count = neededEpisodes.size) {
+        0 -> "this movie"
+        1 -> "this episode"
+        else -> "these $count episodes"
+    }
+
+/** Those that the download is for. A pack can have others too. */
+val AcquisitionInfo.neededEpisodes: List<AcquisitionEpisode> get() = episodes.filter { it.state != null }.ifEmpty { episodes }
+
+/** How many episodes importing it anyway can bring back. The server doesn't say which of them were deleted. */
+private val AcquisitionInfo.deletedEpisodeCount: Int
+    get() = if (reason != AcquisitionReason.FILE_DELETED) {
+        0
+    } else {
+        episodes.count { it.state == AcquisitionItemState.WANTED }.takeIf { it > 0 } ?: neededEpisodes.size
+    }
 
 /** Why it needs attention or failed. */
 val AcquisitionInfo.problemText: String?
-    get() = reason?.text(clientName, libraryName, isMovie = metadataId?.let { episodes.isEmpty() })
+    get() = "Files in your library were deleted during the download".takeIf { deletedEpisodeCount > 1 }
+        ?: reason?.text(clientName, libraryName, isMovie = metadataId?.let { episodes.isEmpty() })
         ?: "Something went wrong".takeIf { group == AcquisitionGroup.PROBLEM }
 
 /** What to do about it, null when the button for [AcquisitionInfo.action] says it all. */
@@ -415,11 +435,15 @@ fun AcquisitionInfo.adviceFor(reader: AdviceReader): String? =
         }
 
         AcquisitionReason.FILE_DELETED -> {
-            "Remove the download if you don't want the title back."
+            when (val count = deletedEpisodeCount) {
+                0 -> "Remove the download if you don't want the title back."
+                1 -> "Remove the download if you don't want the episode back."
+                else -> "Importing it brings back up to $count episodes. Remove the download if you don't want them."
+            }
         }
 
         AcquisitionReason.FILE_EXISTS -> {
-            "Replacing it moves that file to the recycle bin."
+            "Replacing moves what is there to the recycle bin."
         }
 
         else -> {
@@ -613,6 +637,10 @@ fun AcquisitionReason.text(
 
         AcquisitionReason.BACKUP_RESTORED -> {
             "A backup of the server was restored before the download started"
+        }
+
+        AcquisitionReason.NOT_NEEDED -> {
+            "This episode isn't needed"
         }
     }
 }

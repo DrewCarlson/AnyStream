@@ -23,6 +23,7 @@ import anystream.acquisition.automation.RIVER
 import anystream.acquisition.automation.RIVER_1080
 import anystream.acquisition.automation.RIVER_720
 import anystream.acquisition.automation.START_OF_DAY
+import anystream.acquisition.automation.ShowSimulation
 import anystream.acquisition.automation.SiteRequestKind
 import anystream.acquisition.automation.TimelineSite
 import anystream.acquisition.download.DownloadClientException
@@ -41,6 +42,7 @@ import anystream.models.AcquisitionState
 import anystream.models.AutomationMode
 import anystream.models.ChosenBy
 import anystream.models.ContentAccess
+import anystream.models.MetadataId
 import anystream.models.RefusalReason
 import anystream.models.ReleaseDateType
 import anystream.models.ReleaseSearchId
@@ -385,7 +387,7 @@ class WantedDownloadsTest :
             AutomationFixture(db).setUp(AutomationMode.OFF).run {
                 val site = addSite(hasLatest = false)
                 val movies = addMovies(8, site)
-                planner.searchNow(movies.map { it.key() }, tracking.everybody, ignoresDate = false)
+                planner.searchNow(movies.map { it.key() }, tracking.everybody, ignoresDate = false, isNamed = false)
                 runAll()
                 findDownloads() shouldHaveSize 5
                 site.findRequests(SiteRequestKind.SEARCH).size shouldBe 5
@@ -394,7 +396,7 @@ class WantedDownloadsTest :
                 findDownloads() shouldHaveSize 6
                 // One that somebody wants right now doesn't wait.
                 val left = movies.first { movie -> findDownloads().none { it.versionId == movie.id } }
-                planner.searchNow(listOf(left.key()), tracking.everybody, ignoresDate = false)
+                planner.searchNow(listOf(left.key()), tracking.everybody, ignoresDate = false, isNamed = true)
                 eventually(10.seconds) { findDownloads() shouldHaveSize 7 }
             }
         }
@@ -403,7 +405,7 @@ class WantedDownloadsTest :
             AutomationFixture(db).setUp(AutomationMode.OFF).run {
                 val site = addSite(hasLatest = false)
                 val movies = addMovies(3, site)
-                planner.searchNow(movies.map { it.key() }, tracking.everybody, ignoresDate = false)
+                planner.searchNow(movies.map { it.key() }, tracking.everybody, ignoresDate = false, isNamed = false)
                 tracking.wantedDao.setMonitored(listOf(movies[0].id), false, now)
                 item(movies[0]).searchRequestedAt.shouldBeNull()
                 item(movies[1]).searchRequestedAt.shouldNotBeNull()
@@ -436,7 +438,7 @@ class WantedDownloadsTest :
             AutomationFixture(db).setUp(AutomationMode.OFF).run {
                 val site = addSite(hasLatest = false)
                 val movies = addMovies(3, site)
-                planner.searchNow(movies.map { it.key() }, tracking.everybody, ignoresDate = false)
+                planner.searchNow(movies.map { it.key() }, tracking.everybody, ignoresDate = false, isNamed = false)
                 tracking.libraryDisk.freeBytes = 0
                 runAll()
                 changes.zip(movies) { change, movie -> itemDao.update(movie.id, movie.metadataId, change) }
@@ -611,6 +613,97 @@ class WantedDownloadsTest :
                 site.publish(RIVER_1080, 3)
                 advance(1.days)
                 findDownloaded() shouldBe listOf(RIVER_720, RIVER_1080)
+            }
+        }
+
+        /** A show with old episodes, all of them missing. */
+        suspend fun ShowSimulation.addOldShow(
+            episodes: Int = 4,
+            includesMissing: Boolean = true,
+        ) = addShow("show", "Quiet Show", mapOf(1 to List(episodes) { START_OF_DAY - 100.days }), includesMissing = includesMissing)
+
+        test("a pack that waits keeps its releases for the other episodes when one of them has a file") {
+            ShowSimulation(db).setUp().run {
+                val site = addSite()
+                val version = addOldShow(includesMissing = false)
+                site.publishShow(version, "S01", episodes = 4)
+                base.work()
+                val stored = base.storedDao.findAll().single()
+                stored.purpose shouldBe StoredSearchPurpose.SUGGESTED
+                stored.itemIds.toSet() shouldHaveSize 4
+                addFileOfPerson(stored.itemIds.first())
+                base.downloads.check(setOf(version.metadataId))
+                base.storedDao
+                    .findAll()
+                    .single()
+                    .itemIds
+                    .toSet() shouldBe stored.itemIds.drop(1).toSet()
+                findDownloads(version).shouldBeEmpty()
+            }
+        }
+
+        test("a person accepts or rejects a pack for all of its episodes") {
+            ShowSimulation(db).setUp().run {
+                val site = addSite()
+                val version = addOldShow(includesMissing = false)
+                val first = site.publishShow(version, "S01", episodes = 4)
+                val second = site.publishShow(version, "S01", episodes = 4, group = "OTHER")
+                base.work()
+                val stored = base.storedDao.findAll().single()
+                val shown = base.searchDao
+                    .findResults(stored.id)
+                    .first()
+                    .releaseTitle
+                base.downloads.reject(stored.id, base.tracking.everybody)
+                val left = base.storedDao.findAll().single()
+                left.itemIds.toSet() shouldBe stored.itemIds.toSet()
+                base.searchDao.findResults(left.id).map { it.releaseTitle } shouldBe listOf(first, second) - shown
+                base.downloads.accept(left.id, base.tracking.everybody)
+                val download = findDownloads(version).single()
+                (download.releaseTitle != shown) shouldBe true
+                findEpisodes(download) shouldHaveSize 4
+                base.storedDao.findAll().shouldBeEmpty()
+            }
+        }
+
+        test("accepted releases also replace the files of episodes with other numbers by now") {
+            ShowSimulation(db).setUp(AutomationMode.SUGGEST).run {
+                val site = addSite()
+                val version = addShow("show", "Quiet Show", mapOf(1 to List(2) { START_OF_DAY - 100.days }), includesMissing = true)
+                base.showCheck.check(version.metadataId) shouldBe true
+                base.onStep()
+                for (episode in 1..2) {
+                    base.itemDao.update(version.id, MetadataId("show-s1e$episode")) { it.copy(suggestsBecause = SuggestReason.RENUMBERED) }
+                }
+                site.publishShow(version, "S01E01")
+                base.feeds.run()
+                val id = base.storedDao
+                    .findAll()
+                    .single()
+                    .id
+                base.downloads.accept(id, base.tracking.everybody)
+                items(version).getValue("s1e1").suggestsBecause.shouldBeNull()
+                items(version).getValue("s1e2").suggestsBecause shouldBe SuggestReason.RENUMBERED
+            }
+        }
+
+        test("only two old episodes of a show load at once, and new ones besides") {
+            ShowSimulation(db).setUp().run {
+                loadTime = 5.hours
+                val startedAt = now
+                val site = addSite(hasLatest = false)
+                val version = addShow(
+                    "show",
+                    "Quiet Show",
+                    mapOf(1 to List(4) { START_OF_DAY - 100.days }, 2 to listOf(START_OF_DAY - 1.days, START_OF_DAY + 30.days)),
+                    includesMissing = true,
+                )
+                repeat(4) { site.publishShow(version, "S01E0${it + 1}") }
+                site.publishShow(version, "S02E01")
+                base.advance(8.hours)
+                val downloads = findDownloads(version)
+                downloads.filter { "S01" in it.releaseTitle && it.createdAt < startedAt + 3.hours } shouldHaveSize 2
+                downloads.count { "S02" in it.releaseTitle } shouldBe 1
             }
         }
     })

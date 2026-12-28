@@ -20,10 +20,12 @@ package anystream.acquisition.automation
 import anystream.db.AutomationStateDao
 import anystream.db.SettingsDao
 import anystream.db.bindTestDatabase
+import anystream.models.MetadataId
 import anystream.settings.ServerSettings
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.nulls.shouldBeNull
+import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import kotlin.time.Clock
 
@@ -40,11 +42,11 @@ class DownloadPlacesTest :
 
         test("two downloads never take the last place, but others don't wait for a slow site") {
             val places = create(2)
-            places.withPlace(isOld = false) {
-                places.isFree(isOld = false) shouldBe true
-                places.withPlace(isOld = false) {
-                    places.isFree(isOld = false) shouldBe false
-                    places.withPlace(isOld = false) { "started" }.shouldBeNull()
+            places.withPlace(StartCost(isOld = false), MetadataId("movie")) {
+                places.isFree(StartCost(isOld = false), MetadataId("movie")) shouldBe true
+                places.withPlace(StartCost(isOld = false), MetadataId("movie")) {
+                    places.isFree(StartCost(isOld = false), MetadataId("movie")) shouldBe false
+                    places.withPlace(StartCost(isOld = false), MetadataId("movie")) { "started" }.shouldBeNull()
                     "second"
                 } shouldBe "second"
                 "first"
@@ -53,20 +55,41 @@ class DownloadPlacesTest :
 
         test("only two start in an hour for old movies") {
             val places = create(20)
-            places.withPlace(isOld = true) {
-                places.withPlace(isOld = true) {
-                    places.isFree(isOld = true) shouldBe false
-                    places.isFree(isOld = false) shouldBe true
+            places.withPlace(StartCost(isOld = true), MetadataId("movie")) {
+                places.withPlace(StartCost(isOld = true), MetadataId("movie")) {
+                    places.isFree(StartCost(isOld = true), MetadataId("movie")) shouldBe false
+                    places.isFree(StartCost(isOld = false), MetadataId("movie")) shouldBe true
                     "second"
                 } shouldBe "second"
                 "first"
             } shouldBe "first"
-            places.isFree(isOld = true) shouldBe true
+            places.isFree(StartCost(isOld = true), MetadataId("movie")) shouldBe true
         }
 
         test("a start that fails gives its place back") {
             val places = create(1)
-            shouldThrow<IllegalStateException> { places.withPlace(isOld = false) { error("No answer") } }
-            places.isFree(isOld = false) shouldBe true
+            shouldThrow<IllegalStateException> { places.withPlace(StartCost(isOld = false), MetadataId("movie")) { error("No answer") } }
+            places.isFree(StartCost(isOld = false), MetadataId("movie")) shouldBe true
+        }
+
+        test("eight old episodes start in the time of two movies") {
+            val places = create(20)
+            val show = MetadataId("show")
+            val episode = StartCost(isOld = true, points = 1)
+
+            suspend fun start(count: Int) {
+                if (count > 0) {
+                    places.withPlace(episode, show) { start(count - 1) }.shouldNotBeNull()
+                } else {
+                    places.isFree(episode, show) shouldBe false
+                    places.isFree(StartCost(isOld = false), show) shouldBe true
+                }
+            }
+            start(8)
+            places.withPlace(StartCost(isOld = true), MetadataId("movie")) {
+                places.isFree(StartCost(isOld = true, points = 5), show) shouldBe false
+                places.isFree(StartCost(isOld = true, points = 4), show) shouldBe true
+                "started"
+            } shouldBe "started"
         }
     })

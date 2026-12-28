@@ -27,11 +27,14 @@ import anystream.models.MetadataId
 import anystream.models.Permission
 import anystream.models.ReleaseSearchId
 import anystream.models.WantedState
+import anystream.models.WantedVersionId
 import anystream.models.api.AcquisitionProblem
 import anystream.models.api.AddWantedBody
 import anystream.models.api.ChooseFileBody
 import anystream.models.api.SearchWantedBody
+import anystream.models.api.UpdateEpisodesBody
 import anystream.models.api.UpdateMonitoringBody
+import anystream.models.api.UpdateNamesakeBody
 import anystream.models.api.UpdateWantedBody
 import anystream.service.acquisition.WantedLists
 import anystream.service.acquisition.WantedTitles
@@ -77,7 +80,11 @@ class WantedRoutes(
                     get("/lookup/{remoteId}") { getTitlePage() }
                     post {
                         val body = receiveAcquisitionBody<AddWantedBody>() ?: return@post
-                        answerAcquisition { titles.add(body, access(), currentUserId()) }
+                        answerAcquisition { titles.add(body, requester()) }
+                    }
+                    post("/preview") {
+                        val body = receiveAcquisitionBody<AddWantedBody>() ?: return@post
+                        answerAcquisition { titles.previewAdding(body, requester()) }
                     }
                     get { getList() }
                     route("/monitoring") {
@@ -118,6 +125,31 @@ class WantedRoutes(
                                 NoContent
                             }
                         }
+                        post("/preview") {
+                            val body = receiveAcquisitionBody<UpdateWantedBody>() ?: return@post
+                            answerAcquisition { titles.previewUpdate(metadataId(), body, access()) }
+                        }
+                        route("/episodes") {
+                            get { getEpisodes() }
+                            put {
+                                val body = receiveAcquisitionBody<UpdateEpisodesBody>() ?: return@put
+                                answerAcquisition {
+                                    lists.updateEpisodes(metadataId(), body, requester())
+                                    NoContent
+                                }
+                            }
+                            post("/preview") {
+                                val body = receiveAcquisitionBody<UpdateEpisodesBody>() ?: return@post
+                                answerAcquisition { lists.previewEpisodes(metadataId(), body, requester()) }
+                            }
+                        }
+                        put("/name") {
+                            val body = receiveAcquisitionBody<UpdateNamesakeBody>() ?: return@put
+                            answerAcquisition {
+                                lists.setNamesake(metadataId(), body.hasNamesake, access())
+                                NoContent
+                            }
+                        }
                         put("/file") {
                             val body = receiveAcquisitionBody<ChooseFileBody>() ?: return@put
                             answerAcquisition {
@@ -139,11 +171,29 @@ class WantedRoutes(
 
     private suspend fun RoutingContext.getList() {
         val parameters = call.request.queryParameters
-        val name = parameters["state"]
-        val state = WantedState.entries.find { it.name == name }
-        if (name != null && state == null) return call.respond(UnprocessableEntity)
-        answerAcquisition { lists.find(access(), state, parameters["cursor"]) }
+        val state = parameters["state"]?.let { name ->
+            WantedState.entries.find { it.name == name } ?: return call.respond(UnprocessableEntity)
+        }
+        val kind = parameters["kind"]?.let { parseKind(it) ?: return call.respond(UnprocessableEntity) }
+        answerAcquisition { lists.find(access(), state, kind, parameters["cursor"]) }
     }
+
+    private suspend fun RoutingContext.getEpisodes() {
+        val parameters = call.request.queryParameters
+        val state = parameters["state"]?.let { name ->
+            WantedState.entries.find { it.name == name } ?: return call.respond(UnprocessableEntity)
+        }
+        val season = parameters["season"]?.let { it.toIntOrNull() ?: return call.respond(UnprocessableEntity) }
+        val versionId = parameters["versionId"]?.let(::WantedVersionId)
+        answerAcquisition { lists.findEpisodes(metadataId(), versionId, state, season, access(), parameters["cursor"]) }
+    }
+
+    private fun parseKind(name: String?): MediaKind? =
+        when (name) {
+            MediaKind.MOVIE.name -> MediaKind.MOVIE
+            MediaKind.TV.name -> MediaKind.TV
+            else -> null
+        }
 
     private suspend fun RoutingContext.access() = contentAccess(userAccessDao)
 
@@ -153,11 +203,7 @@ class WantedRoutes(
         if (access.maxAge != null) return call.respond(Forbidden)
         val parameters = call.request.queryParameters
         val text = parameters["query"]?.trim()?.ifEmpty { null } ?: return call.respond(UnprocessableEntity)
-        val kind = when (parameters["kind"]) {
-            MediaKind.MOVIE.name -> MediaKind.MOVIE
-            MediaKind.TV.name -> MediaKind.TV
-            else -> return call.respond(UnprocessableEntity)
-        }
+        val kind = parseKind(parameters["kind"]) ?: return call.respond(UnprocessableEntity)
         answerAcquisition { titles.lookUp(text, kind, access) }
     }
 

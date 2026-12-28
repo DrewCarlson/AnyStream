@@ -61,6 +61,7 @@ import anystream.models.ReleaseSearchRow
 import anystream.models.UserId
 import anystream.models.WantedVersionId
 import anystream.models.api.ClientDownloadState
+import anystream.models.api.WantedKey
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.reactive.awaitFirstOrNull
@@ -201,6 +202,8 @@ class AcquisitionDao(
         val isFromSearchNow = acquisition.chosenBy == ChosenBy.SEARCH_NOW && acquisition.startedBy != AcquisitionStart.NEXT_RELEASE
         if ((acquisition.startedBy !in STARTS_BY_PERSON && !isFromSearchNow) || acquisition.keepsOthers) return
         val chosen = items.toSet()
+        // Suggestions and releases that wait. The others that have them too keep them.
+        leaveStoredSearches(findItems(chosen.map { WantedKey(versionId, it) }).filter { it.storedSearchId != acquisition.searchId })
         val searches = selectFrom(RELEASE_SEARCH).where(RELEASE_SEARCH.VERSION_ID.eq(versionId)).awaitInto<ReleaseSearchRow>()
         for (search in searches.filter { it.id != acquisition.searchId }) {
             val left = search.itemIds - chosen

@@ -72,6 +72,8 @@ class TvShowResponse(
     val orderSources: List<EpisodeOrderSource> = emptyList(),
     /** What is downloaded for it at the moment, null when there is nothing and for older servers. */
     val acquisition: TitleAcquisition? = null,
+    /** Null when it isn't wanted, and for older servers. */
+    val wanted: ShowWanted? = null,
 ) : MediaLookupResponse {
     override val title: String = tvShow.name
 }

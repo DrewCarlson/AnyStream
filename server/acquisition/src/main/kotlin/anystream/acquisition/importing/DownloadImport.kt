@@ -70,6 +70,9 @@ import kotlin.io.path.exists
 import kotlin.io.path.fileSize
 import kotlin.time.Clock
 
+/** Of those that are in the way. */
+private const val NAMED_FILES = 5
+
 /** What comes after one attempt to import a download. */
 enum class ImportProgress {
     /** Nothing is left to do for the importer. */
@@ -118,12 +121,12 @@ class DownloadImport(
 
     /**
      * @param isStopped is asked before each file and while one is copied. A file is never left in between.
-     * @param replacesFile whether files that are in the way may be moved into the recycle bin.
+     * @param replacedFiles those of the download whose place is taken by a file that may be moved into the recycle bin, see [findConflicts].
      * @param waitsForFiles whether missing files can still appear. Clients rename or move some a moment after they are complete.
      */
     suspend fun run(
         id: AcquisitionId,
-        replacesFile: Boolean = false,
+        replacedFiles: Set<Int> = emptySet(),
         waitsForFiles: Boolean = false,
         isStopped: () -> Boolean = { false },
     ): ImportProgress {
@@ -131,7 +134,7 @@ class DownloadImport(
         val titleId = acquisition.metadataId ?: return ImportProgress.FINISHED
         return locks.withLock(titleId) {
             try {
-                Attempt(acquisition, replacesFile, waitsForFiles, isStopped).run()
+                Attempt(acquisition, replacedFiles, waitsForFiles, isStopped).run()
             } catch (e: Ended) {
                 e.progress
             } finally {
@@ -139,6 +142,17 @@ class DownloadImport(
             }
         }
     }
+
+    /**
+     * The files of the download that the last attempt found no place for, as other files are there. A person who wants to replace files
+     * was only told about these.
+     */
+    suspend fun findConflicts(id: AcquisitionId): Set<Int> =
+        dao
+            .findFiles(id)
+            .filter { it.isConflict }
+            .map { it.fileIndex }
+            .toSet()
 
     /**
      * Completes the files at a step in between, or removes what was written of them. Nothing new is started.
@@ -153,7 +167,7 @@ class DownloadImport(
         val acquisition = dao.find(id) ?: return
         if (acquisition.libraryId == null || dao.findFiles(id).none { it.isInBetween }) return
         locks.withLock(acquisition.metadataId ?: return) {
-            val attempt = Attempt(acquisition, replacesFile = false, waitsForFiles = false, isStopped = { false })
+            val attempt = Attempt(acquisition, replacedFiles = emptySet(), waitsForFiles = false, isStopped = { false })
             for (file in dao.findFiles(id).filter { it.isInBetween }) {
                 val source = contents.find(acquisition, file.sourcePath)
                 val keepsCopies = !isAbandoned && acquisition.state == AcquisitionState.IMPORTING
@@ -179,7 +193,7 @@ class DownloadImport(
 
     private inner class Attempt(
         private var acquisition: AcquisitionRow,
-        private val replacesFile: Boolean,
+        private val replacedFiles: Set<Int>,
         private val waitsForFiles: Boolean,
         private val isStopped: () -> Boolean,
     ) {
@@ -235,7 +249,8 @@ class DownloadImport(
                 release = if (file.kind == AcquisitionFileKind.VIDEO) createRelease(file, source) else null,
                 old = old,
                 presentItems = findPresentItems(),
-                replacesFile = replacesFile,
+                replacesFile = file.fileIndex in replacedFiles,
+                keptItems = targets.findKept(acquisition, file.metadataIds),
                 isStopped = isStopped,
             )
 
@@ -386,18 +401,22 @@ class DownloadImport(
                 .findFiles(id)
                 .filter { it.step == ImportStep.PLANNED && it.kind == AcquisitionFileKind.VIDEO }
                 .sortedBy { file -> file.metadataIds.minOfOrNull { order[it] ?: Int.MAX_VALUE } ?: Int.MAX_VALUE }
-            var conflict: AcquisitionFileRow? = null
+            val conflicts = mutableSetOf<Int>()
             for (file in planned) {
                 checkStopped()
-                if (!transferVideo(file, libraryId, title, names, location, profile)) conflict = conflict ?: file
+                if (!transferVideo(file, libraryId, title, names, location, profile)) conflicts += file.fileIndex
             }
             dao
                 .findFiles(id)
                 .filter { it.step == ImportStep.PLANNED && it.kind == AcquisitionFileKind.SUBTITLE }
                 .forEach { transferSubtitle(it, title) }
-            if (conflict != null) {
-                val file = dao.findFiles(id).find { it.fileIndex == conflict.fileIndex }
-                attention(file?.problem ?: AcquisitionReason.FILE_EXISTS, file?.problemDetail)
+            val hasOnlyDeleted = dao.findFiles(id).let { all -> all.any { it.isLeftOutAsDeleted } && all.none { it.step in PRESENT_STEPS } }
+            if (conflicts.isEmpty() && hasOnlyDeleted) attention(AcquisitionReason.FILE_DELETED)
+            if (conflicts.isNotEmpty()) {
+                val files = dao.findFiles(id).filter { it.fileIndex in conflicts }
+                val reason = files.firstNotNullOfOrNull { it.problem } ?: AcquisitionReason.FILE_EXISTS
+                val names = files.filter { it.problem == reason }.mapNotNull { it.problemDetail }.distinct()
+                attention(reason, names.describe())
             }
         }
 
@@ -424,7 +443,7 @@ class DownloadImport(
                 .filter { it.kind == AcquisitionFileKind.VIDEO && it.step != ImportStep.SKIPPED }
                 .flatMap { it.metadataIds }
                 .toSet()
-            val video = NewVideo(file, source, createRelease(file, source), brought + present, present, replacesFile)
+            val video = NewVideo(file, source, createRelease(file, source), brought + present, present, file.fileIndex in replacedFiles)
             var target = targets.findTarget(acquisition, libraryId, title, video, path, profile)
             if (target.obstacle == ImportObstacle.UNKNOWN_FILE) {
                 // It can only be restored when the library knows it.
@@ -434,6 +453,13 @@ class DownloadImport(
             when (target.obstacle) {
                 ImportObstacle.AS_GOOD -> {
                     skip(file, reason = null)
+                    dao.setItemState(id, file.metadataIds - present, AcquisitionItemState.SKIPPED)
+                    return true
+                }
+
+                ImportObstacle.PARTLY_AS_GOOD -> {
+                    // Not everything of it is known to be in the library, so the download stays.
+                    skip(file, AcquisitionReason.FILE_EXISTS)
                     dao.setItemState(id, file.metadataIds - present, AcquisitionItemState.SKIPPED)
                     return true
                 }
@@ -452,7 +478,10 @@ class DownloadImport(
                 }
 
                 ImportObstacle.FILE_DELETED -> {
-                    attention(AcquisitionReason.FILE_DELETED)
+                    if (dao.findItems(id).size == 1) attention(AcquisitionReason.FILE_DELETED)
+                    // The others of a pack are still needed.
+                    skip(file, AcquisitionReason.FILE_DELETED)
+                    return true
                 }
 
                 ImportObstacle.SAVED_IN_LIBRARY -> {
@@ -594,6 +623,8 @@ class DownloadImport(
 
         private suspend fun finish(): ImportProgress {
             val present = findPresentItems()
+            val deleted = dao.findFiles(id).filter { it.isLeftOutAsDeleted }.flatMap { it.metadataIds }
+            dao.setItemState(id, deleted - present, AcquisitionItemState.SKIPPED)
             val missing = dao.findItems(id).filter { it.state == AcquisitionItemState.WANTED && it.metadataId !in present }
             dao.setItemState(id, missing.map { it.metadataId }, AcquisitionItemState.NOT_INCLUDED)
             val isTorrent = acquisition.protocol == DownloadProtocol.TORRENT
@@ -708,6 +739,19 @@ class DownloadImport(
 
 /** The rest of the download can still be imported. */
 private val TAKEN_REASONS = setOf(AcquisitionReason.FILE_EXISTS, AcquisitionReason.SAVED_IN_LIBRARY)
+
+/** Something else is at its place. One that was left out for the same reason isn't imported in any case. */
+private val AcquisitionFileRow.isConflict: Boolean
+    get() = kind == AcquisitionFileKind.VIDEO && step != ImportStep.SKIPPED && problem == AcquisitionReason.FILE_EXISTS
+
+private fun List<String>.describe(): String? {
+    val others = size - NAMED_FILES
+    // Nobody reads more names than that.
+    return (if (others > 1) take(NAMED_FILES) + "$others others" else this).joinToString().ifEmpty { null }
+}
+
+private val AcquisitionFileRow.isLeftOutAsDeleted: Boolean
+    get() = kind == AcquisitionFileKind.VIDEO && step == ImportStep.SKIPPED && problem == AcquisitionReason.FILE_DELETED
 
 /** What only exists partially, or only outside of the database. */
 internal val AcquisitionFileRow.isInBetween: Boolean

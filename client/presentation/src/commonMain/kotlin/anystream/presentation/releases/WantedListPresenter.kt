@@ -30,6 +30,7 @@ import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
 import anystream.client.util.CursorPage
 import anystream.client.util.CursorPager
+import anystream.models.MediaKind
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
 import anystream.models.WantedState
@@ -38,15 +39,23 @@ import anystream.models.api.WantedKey
 import anystream.models.api.WantedListItem
 import anystream.models.api.WantedStatus
 import anystream.presentation.core.Presenter
+import anystream.presentation.newepisodes.toNextEpisodeLabel
 import anystream.presentation.server.ServerFeedback
 import anystream.presentation.server.details
+import anystream.presentation.server.episodeTexts
 import anystream.presentation.server.filterLabel
+import anystream.presentation.server.managedText
+import anystream.presentation.server.wantedLabel
+import anystream.presentation.settings.things.currentZone
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.launch
+import kotlinx.datetime.toLocalDateTime
+import kotlin.time.Clock
 import kotlin.time.Duration.Companion.seconds
 
 /** Searches change what is known without telling it. */
@@ -59,12 +68,24 @@ class WantedListModel(
     val items: List<WantedItemModel>?,
     /** What is worth choosing, the last one shows everything. */
     val filters: List<WantedFilterModel>,
+    /** Everything, only movies or only shows. Empty for servers that only have one of them. */
+    val kinds: List<WantedKindModel>,
+    /** What is shown at the moment, null for everything. */
+    val state: WantedState?,
     val hasMore: Boolean,
     val isLoading: Boolean,
     val hasFailed: Boolean,
     val feedback: ServerFeedback,
     val onLoadMore: () -> Unit,
     val onRetry: () -> Unit,
+    /** After something was changed in the episodes of a show. */
+    val onRefresh: suspend () -> Unit,
+)
+
+class WantedKindModel(
+    val label: String,
+    val isSelected: Boolean,
+    val onSelect: () -> Unit,
 )
 
 class WantedFilterModel(
@@ -75,11 +96,11 @@ class WantedFilterModel(
     val onSelect: () -> Unit,
 )
 
-/** One wanted version of a movie. */
+/** One wanted version of a movie or show, a season or an episode. */
 class WantedItemModel(
-    val key: WantedKey,
-    val title: String,
+    val target: WantedTarget,
     val year: Int?,
+    /** Without a state for a season or show. */
     val status: WantedStatus,
     /** Like "Not found yet" and "Next search tomorrow at 6:00". */
     val details: List<String>,
@@ -87,15 +108,44 @@ class WantedItemModel(
     val actions: List<WantedAction>,
     val isBusy: Boolean,
     private val runner: WantedActions,
+    /** In a list that says which show it is, like "3. The Island". */
+    val label: String = target.title,
+    /** What the episodes of a show have. */
+    val counts: List<WantedCount> = emptyList(),
+    /** The present one of an episode. */
+    private val file: MediaLinkId? = null,
 ) {
+    val key: WantedKey get() = target.key
+    val title: String get() = target.title
     val metadataId: MetadataId get() = key.metadataId
 
-    fun run(action: WantedAction) = runner.run(action, key, title, status)
+    /** The movie or show, whose poster belongs to it. */
+    val rootId: MetadataId get() = target.part?.showId ?: metadataId
+    val kind: MediaKind get() = if (target.part == null) MediaKind.MOVIE else MediaKind.TV
 
-    fun chooseFile(file: MediaLinkId) = runner.chooseFile(key, file)
+    /** Whether it has episodes to show. */
+    val isShow: Boolean get() = target.part?.run { season == null } == true
+
+    /** Its number, null for anything but a whole season. */
+    val wholeSeason: Int? get() = target.part?.takeIf { it.episodeIds.isEmpty() }?.season
+
+    /** Of the button or the entry in its menu. */
+    fun label(action: WantedAction): String =
+        when (action) {
+            WantedAction.SEARCH if wholeSeason != null -> "Search for this season"
+            WantedAction.MONITOR if wholeSeason != null -> "Monitor season"
+            WantedAction.DOWNLOAD_AGAIN if wholeSeason != null -> "Download deleted episodes again"
+            else -> action.label
+        }
+
+    fun run(action: WantedAction) {
+        if (action == WantedAction.KEEP_FILE) file?.let(::chooseFile) else runner.run(action, target, status)
+    }
+
+    fun chooseFile(file: MediaLinkId) = runner.chooseFile(target, file)
 }
 
-/** The movies that the server looks for, and what it has found. */
+/** The movies and shows that the server looks for, and what it has found. */
 @SingleIn(AppScope::class)
 @Inject
 class WantedListPresenter(
@@ -105,11 +155,14 @@ class WantedListPresenter(
     override fun model(props: WantedListProps): WantedListModel {
         val scope = rememberCoroutineScope()
         var filter by remember { mutableStateOf<WantedState?>(FILTER_ORDER.first()) }
+        var kind by remember { mutableStateOf<MediaKind?>(null) }
+        var kinds by remember { mutableStateOf(emptySet<MediaKind>()) }
+        LaunchedEffect(Unit) { kinds = findKinds() }
         var counts by remember { mutableStateOf(emptyList<WantedCount>()) }
         // It starts with the first list that has something, as the one of all movies mostly has complete ones.
         var isFilterFinal by remember { mutableStateOf(false) }
-        val present = key(filter) { rememberPage(filter) { counts = it } }
-        // It belongs to the movies and not to the filter, which can change while something runs.
+        val present = key(filter, kind) { rememberPage(filter, kind) { counts = it } }
+        // It belongs to the titles and not to the filter, which can change while something runs.
         val current by rememberUpdatedState(present)
         val runner = remember { WantedActions(client, scope) { current.refresh() } }
         LaunchedEffect(present) {
@@ -140,6 +193,13 @@ class WantedListPresenter(
             isFilterFinal = true
             filter = state
         }
+
+        /** The other kind can have nothing in the same list. */
+        fun chooseKind(chosen: MediaKind?) {
+            isFilterFinal = false
+            filter = FILTER_ORDER.first()
+            kind = chosen
+        }
         return WantedListModel(
             items = if (present.isLoaded && isFilterFinal) page.items.filter(::isShown).map { it.toModel(runner) } else null,
             filters = if (shown.isEmpty() && (filter == null || !isFilterFinal)) {
@@ -153,26 +213,48 @@ class WantedListPresenter(
                     }
                 } + WantedFilterModel(null, "All", total, filter == null) { choose(null) }
             },
+            kinds = if (kinds.size < 2) {
+                emptyList()
+            } else {
+                listOf(null, MediaKind.MOVIE, MediaKind.TV).map { WantedKindModel(it.wantedLabel, it == kind) { chooseKind(it) } }
+            },
+            state = filter,
             hasMore = page.hasMore,
             isLoading = page.loading,
             hasFailed = page.failed,
             feedback = runner.feedback,
             onLoadMore = { if (!page.loading) scope.launch { present.pager.loadMore() } },
             onRetry = { scope.launch { present.refresh() } },
+            onRefresh = { current.refresh() },
         )
     }
 
     private fun isShown(item: WantedListItem): Boolean = item.version.status?.state != WantedState.NOT_MONITORED
 
+    /** Nobody needs a choice between them otherwise. */
+    private suspend fun findKinds(): Set<MediaKind> =
+        try {
+            client.acquisitions
+                .getLibraries()
+                .map { it.mediaKind }
+                .filter { it == MediaKind.MOVIE || it == MediaKind.TV }
+                .toSet()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Throwable) {
+            emptySet()
+        }
+
     @Composable
     private fun rememberPage(
         filter: WantedState?,
+        kind: MediaKind?,
         onCounts: (List<WantedCount>) -> Unit,
     ): WantedPage =
         remember {
             WantedPage(
                 CursorPager { cursor ->
-                    val answer = client.acquisitions.getWantedList(filter, cursor)
+                    val answer = client.acquisitions.getWantedList(filter, cursor, kind)
                     onCounts(answer.counts)
                     CursorPage(answer.items, answer.nextCursor)
                 },
@@ -183,9 +265,9 @@ class WantedListPresenter(
         // Only new versions have none, and these are stored.
         val key = WantedKey(checkNotNull(version.id), metadataId)
         val status = version.status ?: WantedStatus(state = null)
+        if (kind == MediaKind.TV) return toShowModel(key, runner)
         return WantedItemModel(
-            key = key,
-            title = title,
+            target = WantedTarget(listOf(key), title),
             year = year,
             status = status,
             details = listOfNotNull(version.label) + status.details(version.managedBy),
@@ -195,21 +277,51 @@ class WantedListPresenter(
         )
     }
 
-    private companion object {
-        /** What needs a person or can be decided comes first. */
-        val FILTER_ORDER = listOf(
-            WantedState.MISSING,
-            WantedState.SUGGESTED,
-            WantedState.WAITING,
-            WantedState.NOT_RELEASED,
-            WantedState.NO_DATE,
-            WantedState.UPGRADE_POSSIBLE,
-            WantedState.FILE_GONE,
-            WantedState.FILE_UNCLEAR,
-            WantedState.MANAGED_ELSEWHERE,
+    private fun WantedListItem.toShowModel(
+        key: WantedKey,
+        runner: WantedActions,
+    ): WantedItemModel {
+        val managedBy = version.managedBy
+        val today = Clock.System
+            .now()
+            .toLocalDateTime(currentZone())
+            .date
+        val texts = if (managedBy != null) {
+            listOf(managedText(managedBy, MediaKind.TV))
+        } else {
+            (counts.episodeTexts(isLong = false) + listOfNotNull(nextAirDate?.toNextEpisodeLabel(today)))
+                .ifEmpty { listOf("In your library") }
+        }
+        val isMissing = counts.any { it.state == WantedState.MISSING && it.count > 0 }
+        return WantedItemModel(
+            target = WantedTarget(listOf(key), title, ShowPart(metadataId)),
+            year = year,
+            status = WantedStatus(state = null),
+            details = listOfNotNull(version.label) + texts,
+            actions = if (managedBy != null) {
+                emptyList()
+            } else {
+                listOf(WantedAction.SEARCH).filter { isMissing } + WantedAction.STOP_MONITORING
+            },
+            isBusy = key in runner.busy,
+            runner = runner,
+            counts = counts,
         )
     }
 }
+
+/** What needs a person or can be decided comes first. */
+internal val FILTER_ORDER = listOf(
+    WantedState.MISSING,
+    WantedState.SUGGESTED,
+    WantedState.WAITING,
+    WantedState.NOT_RELEASED,
+    WantedState.NO_DATE,
+    WantedState.UPGRADE_POSSIBLE,
+    WantedState.FILE_GONE,
+    WantedState.FILE_UNCLEAR,
+    WantedState.MANAGED_ELSEWHERE,
+)
 
 private class WantedPage(
     val pager: CursorPager<WantedListItem, String>,

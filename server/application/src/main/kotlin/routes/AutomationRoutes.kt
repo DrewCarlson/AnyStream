@@ -44,7 +44,7 @@ import org.drewcarlson.ktor.permissions.withAnyPermission
 import org.drewcarlson.ktor.permissions.withPermission
 import kotlin.time.Clock
 
-/** Whether the server downloads movies by itself. */
+/** Whether the server downloads movies and episodes by itself. */
 @SingleIn(ServerScope::class)
 @ContributesIntoSet(
     scope = ServerScope::class,

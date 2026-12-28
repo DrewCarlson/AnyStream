@@ -84,6 +84,16 @@ class SecretsStayHiddenTest :
                     radarr.events =
                         listOf(FakeEvent(IMPORTED, 1001, "Alien.1979", "hash", 1), FakeEvent(GRABBED, 1001, "Alien.1979", "hash"))
                     radarr.blocked = listOf(1 to 1001)
+                    addEpisodeFile("/media/shows/Harbor/a.mkv", addShow(2, season(1, 2)), addedEpisode(2, 1, 1))
+                    val harbor = FakeShow(2, "Harbor", season(1, 2), listOf(FakeFile(5, "/tv/Harbor/a.mkv")))
+                        .change(1, 1) { it.copy(fileId = 5) }
+                    sonarr.shows = listOf(harbor)
+                    sonarr.events = listOf(
+                        FakeShowEvent(IMPORTED, harbor.idOf(1, 1), "Harbor.S01E01", "show-hash", 5),
+                        FakeShowEvent(GRABBED, harbor.idOf(1, 1), "Harbor.S01E01.1080p.WEB-DL.x264-GROUP", "show-hash"),
+                        FakeShowEvent(SHOW_FILE_DELETED, harbor.idOf(1, 2), reason = "Manual"),
+                    )
+                    sonarr.blocked = listOf(1 to harbor.id)
                     prowlarr.sites =
                         listOf(FakeProwlarr.Site(1, "Nyaa", "https://nyaa.si"), FakeProwlarr.Site(2, "Other", "https://other.test"))
                     for (program in ImportProgram.entries) {
@@ -96,6 +106,7 @@ class SecretsStayHiddenTest :
                     seen += json.encodeToString(imports.findSources())
                     sources.findAll().forEach { seen += json.encodeToString(imports.findProblems(it.id)) }
                     hidden shouldContain RADARR_KEY
+                    hidden shouldContain SONARR_KEY
                     hidden shouldContain PROWLARR_KEY
 
                     // Also when something is wrong with the answers.
@@ -105,6 +116,8 @@ class SecretsStayHiddenTest :
                     radarr.answers["downloadclient"] = "[]"
                     radarr.answers["blocklist"] = """{"records":[{"id":1,"date":"site-passkey"}],"totalRecords":1}"""
                     preview().problem shouldBe "This version of Radarr isn't supported yet."
+                    sonarr.answers["history"] = """{"records":[{"episodeId":1,"date":"site-passkey"}],"totalRecords":1}"""
+                    previewShows().problem.shouldNotBeNull()
                     radarr.status = HttpStatusCode.InternalServerError
                     seen += "${runCatching { connect() }.exceptionOrNull().shouldNotBeNull()}"
                     radarr.isRunning = false
@@ -120,6 +133,17 @@ class SecretsStayHiddenTest :
             val all = seen.joinToString("\n")
             for (secret in PROGRAM_SECRETS) {
                 withClue(secret) { all.lines().filter { secret in it }.shouldBeEmpty() }
+            }
+        }
+
+        test("Sonarr is connected with its own address and key") {
+            server {
+                shouldThrow<ImportException> { connect(ImportProgram.SONARR, key = RADARR_KEY) }.message shouldContain
+                    "Sonarr rejected the API key"
+                shouldThrow<ImportException> { connect(ImportProgram.SONARR, address = RADARR, key = RADARR_KEY) }.message shouldBe
+                    "Radarr is at this address, not Sonarr."
+                sources.findAll().shouldBeEmpty()
+                connect(ImportProgram.SONARR).name shouldBe "Shows"
             }
         }
 

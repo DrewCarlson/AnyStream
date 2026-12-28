@@ -33,6 +33,7 @@ import anystream.db.createReleaseSearchResult
 import anystream.db.createWantedItem
 import anystream.db.createWantedTitle
 import anystream.db.createWantedVersion
+import anystream.db.key
 import anystream.db.tables.references.METADATA
 import anystream.json
 import anystream.library.files.MeasuredFile
@@ -46,6 +47,7 @@ import anystream.models.MediaKind
 import anystream.models.MediaLink
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
+import anystream.models.MonitoringRule
 import anystream.models.Permission
 import anystream.models.ReleaseSearchId
 import anystream.models.StoredSearchPurpose
@@ -76,8 +78,11 @@ import anystream.models.api.MovieResponse
 import anystream.models.api.MoviesResponse
 import anystream.models.api.RecycledFilesResponse
 import anystream.models.api.SearchWantedBody
+import anystream.models.api.UpdateEpisodesBody
 import anystream.models.api.UpdateMonitoringBody
+import anystream.models.api.UpdateNamesakeBody
 import anystream.models.api.UpdateWantedBody
+import anystream.models.api.WantedEpisodesResponse
 import anystream.models.api.WantedKey
 import anystream.models.api.WantedLookupResponse
 import anystream.models.api.WantedTitleInfo
@@ -747,6 +752,79 @@ class AcquisitionIntegrationTest :
             }
         }
 
+        test("limited users and read-only keys can't see or change what is monitored of a hidden show") {
+            integrationTest {
+                val admin = signupAdmin()
+                val titles = TestLibrary(db)
+                val airedAt = Clock.System.now() - 900.days
+                val shows = listOf("visible" to 12, "hidden-by-age" to 18).map { (id, age) ->
+                    titles.addShow(id, mapOf(1 to 2), hasFile = { _, number -> number == 1 }, airedAt = airedAt, minAge = age)
+                }
+                val library = titles.libraryId(MediaKind.TV)
+                val body = UpdateMonitoringBody(shows, isMonitored = true, rule = MonitoringRule.ALL)
+                send(admin, HttpMethod.Put, "wanted/monitoring", json.encodeToString(body)).status shouldBe HttpStatusCode.NoContent
+                val access = ContentAccess(setOf(library), maxAge = 12)
+                val limited = signup("limited", createInvite(admin, access, Permission.ManageTorrents))
+                val viewer = signupInvited(admin, "viewer", ContentAccess.All)
+
+                val list = send(limited, HttpMethod.Get, "wanted?kind=TV").bodyAsText()
+                list shouldContain "visible"
+                list shouldNotContain "hidden"
+                get<WantedEpisodesResponse>(limited, "wanted/visible/episodes").items.map { it.number } shouldBe listOf(1, 2)
+
+                val hidden = "hidden-by-age"
+                val version = WantedTitleDao(db)
+                    .find(MetadataId(hidden))
+                    .shouldNotBeNull()
+                    .versions
+                    .single()
+                val change = json.encodeToString(UpdateEpisodesBody(seasons = setOf(1), isMonitored = false))
+                val searches = listOf("$hidden-s1", "$hidden-s1e2").map { id ->
+                    Triple(
+                        HttpMethod.Post,
+                        "wanted/search",
+                        json.encodeToString(SearchWantedBody(listOf(WantedKey(version.id, MetadataId(id))))),
+                    )
+                }
+                val requests = searches + listOf(
+                    Triple(HttpMethod.Get, "wanted/$hidden/episodes", null),
+                    Triple(HttpMethod.Put, "wanted/$hidden/episodes", change),
+                    Triple(HttpMethod.Post, "wanted/$hidden/episodes/preview", change),
+                    Triple(HttpMethod.Post, "wanted/$hidden/preview", json.encodeToString(UpdateWantedBody(versions = emptyList()))),
+                    Triple(HttpMethod.Put, "wanted/$hidden/name", json.encodeToString(UpdateNamesakeBody(hasNamesake = true))),
+                )
+                requests.forEach { (method, path, text) ->
+                    withClue("${method.value} $path") {
+                        send(limited, method, path, text).status shouldBe HttpStatusCode.NotFound
+                        send(viewer, method, path, text).status shouldBe HttpStatusCode.Forbidden
+                    }
+                }
+                val keyBody = json.encodeToString(CreateApiKeyBody("Dashboard", isReadOnly = true))
+                val key = send(admin, HttpMethod.Post, "api-keys", keyBody).body<CreateApiKeyResponse>().key
+                listOf(
+                    HttpMethod.Get to "episodes",
+                    HttpMethod.Put to "episodes",
+                    HttpMethod.Post to "episodes/preview",
+                    HttpMethod.Post to "preview",
+                    HttpMethod.Put to "name",
+                ).forEach { (method, path) ->
+                    val status = client
+                        .request("/api/wanted/visible/$path") {
+                            this.method = method
+                            header(API_KEY_HEADER, key)
+                            if (method != HttpMethod.Get) {
+                                contentType(ContentType.Application.Json)
+                                setBody("{}")
+                            }
+                        }.status
+                    withClue("${method.value} $path") {
+                        status shouldBe if (method == HttpMethod.Get) HttpStatusCode.OK else HttpStatusCode.Forbidden
+                    }
+                }
+                WantedItemDao(db).findByVersions(listOf(version.id)).map { it.isMonitored } shouldBe listOf(true, true)
+            }
+        }
+
         test("what isn't valid is refused with a reason, but without the link") {
             val programs = FakeDownloadClients()
             integrationTest(LIBRARIES, downloadClients = programs) {
@@ -816,7 +894,7 @@ private suspend fun IntegrationTestScope.addDownloads(): Downloads {
         WantedItemDao(db).save(listOf(item))
         val suggestion = createReleaseSearch(ReleaseSearchId(id.value), version)
             .copy(purpose = StoredSearchPurpose.SUGGESTED, searchedAt = now, foundAt = now)
-        StoredReleaseDao(db).save(item, suggestion, listOf(createReleaseSearchResult(suggestion.id, 1)))
+        StoredReleaseDao(db).save(listOf(item.key), suggestion, listOf(createReleaseSearchResult(suggestion.id, 1)))
         RecycledFileDao(db).insert(createRecycledFile(id.value, libraryId, id).copy(movedAt = now, deleteAt = now + 7.days))
         db.execute(
             "INSERT INTO blocked_release (metadata_id, library_id, protocol, release_title, reason, blocked_at) " +

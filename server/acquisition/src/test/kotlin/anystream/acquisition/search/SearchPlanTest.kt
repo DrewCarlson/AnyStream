@@ -59,6 +59,29 @@ class SearchPlanTest :
             plan(4, home(start - 31.days)) shouldBe listOf(0.days, 7.days, 37.days, 67.days)
         }
 
+        fun aired(at: Instant) = Availability(at, AvailabilityBasis.AIR_DATE)
+
+        test("a new episode is searched often at first, and every week for two months") {
+            val expected = listOf(6.hours, 30.hours) + listOf(2, 4, 7, 14, 21, 28, 35, 42, 49, 56, 86, 116).map { it.days }
+            plan(14, aired(start)) shouldBe expected
+            plan(14, aired(start), monitoredAt = start - 60.days) shouldBe expected
+        }
+
+        test("an old episode is searched at once, and then rarely") {
+            plan(4, aired(start - 31.days)) shouldBe listOf(0.days, 7.days, 37.days, 67.days)
+        }
+
+        test("a show that is turned off and on isn't searched again at once") {
+            fun findNext(
+                airedAt: Instant,
+                last: Instant,
+            ) = SearchPlan.findNext(aired(airedAt), start, WantedFileState.NONE, null, last)
+            findNext(start - 900.days, start - 1.hours) shouldBe start - 1.hours + 7.days
+            findNext(start - 900.days, start - 30.days) shouldBe start
+            findNext(start - 2.days, start - 1.hours) shouldBe start + 23.hours
+            findNext(start - 2.days, start - 20.days) shouldBe start + 6.hours
+        }
+
         test("a movie without an exact date is searched every week for half a year") {
             val times = plan(29, Availability(start, AvailabilityBasis.ESTIMATED))
             times.take(26) shouldBe List(26) { it.days * 7 }

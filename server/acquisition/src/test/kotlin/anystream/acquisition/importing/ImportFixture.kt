@@ -31,6 +31,7 @@ import anystream.db.MediaLinkReleaseDao
 import anystream.db.MetadataDao
 import anystream.db.QualityProfileDao
 import anystream.db.RecycledFileDao
+import anystream.db.ReleaseOrderDao
 import anystream.db.ShowOrderDao
 import anystream.db.TestLibrary
 import anystream.db.TitleSearchDao
@@ -114,7 +115,8 @@ internal class ImportFixture(
     val contents = FakeContents(fs, folder)
     val playing = mutableSetOf<MediaLinkId>()
     val copies = CopyActivity()
-    val titles = StoredTitleLoader(metadata, orders, wanted, imports)
+    val releaseOrders = ReleaseOrderDao(db)
+    val titles = StoredTitleLoader(metadata, orders, wanted, imports, releaseOrders, TitleSearchDao(db))
     val planner = ImportPlanner(clock)
     private val downloadFiles = DownloadFiles(dao, contents, operations)
     val targets =
@@ -139,9 +141,23 @@ internal class ImportFixture(
     fun restart() {
         crashes.reset()
         files = createFiles(this)
-        val importer = FileImporter(dao, links, releases, recycled, files, downloadFiles, operations, { playing }, copies, fs, clock)
         removals = RemovalCheck(dao, links, releases, libraries, files, downloadFiles, fs)
         val locks = TitleLocks()
+        val importer = FileImporter(
+            dao = dao,
+            mediaLinkDao = links,
+            releaseDao = releases,
+            recycledFileDao = recycled,
+            library = files,
+            downloadFiles = downloadFiles,
+            targets = targets,
+            locks = locks,
+            operations = operations,
+            playing = { playing },
+            copies = copies,
+            fs = fs,
+            clock = clock,
+        )
         downloads = DownloadImport(
             dao = dao,
             states = states,
@@ -348,8 +364,9 @@ internal class ImportFixture(
         id: AcquisitionId,
         replacesFile: Boolean = false,
     ): ImportProgress {
+        val replacedFiles = if (replacesFile) downloads.findConflicts(id) else emptySet()
         repeat(20) {
-            val progress = downloads.run(id, replacesFile)
+            val progress = downloads.run(id, replacedFiles)
             if (progress == ImportProgress.FINISHED || progress == ImportProgress.WAITING) return progress
         }
         error("The import never ends")

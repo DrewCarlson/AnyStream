@@ -308,6 +308,7 @@ class MetadataDbQueriesTest :
             response.tvShow.name shouldBe show.name
             response.seasons.shouldHaveSize(1)
             response.seasons.first().seasonNumber shouldBe 1
+            response.seasons.first().episodeCount shouldBe 1
         }
 
         test("findShowById returns null for nonexistent") {

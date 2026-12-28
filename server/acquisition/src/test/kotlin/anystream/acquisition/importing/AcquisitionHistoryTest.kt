@@ -38,7 +38,7 @@ import io.kotest.matchers.collections.shouldHaveSize
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
-import kotlin.io.path.createDirectories
+import io.kotest.matchers.shouldNotBe
 import kotlin.io.path.deleteExisting
 import kotlin.io.path.exists
 import kotlin.io.path.readBytes
@@ -129,6 +129,19 @@ class AcquisitionHistoryTest :
                 playing.clear()
                 history.restore(recycledFiles().single().id, everybody)
                 wantedItems.find(version.id, version.metadataId)?.keepsFile shouldBe true
+            }
+        }
+
+        test("a restored file is kept for all of its episodes") {
+            with(ImportFixture(db, fs).prepare()) {
+                val version = addVersion("show")
+                val path = "/tv/Dark Harbor/Season 01/Dark Harbor - S01E01-E02.mkv"
+                val name = "Dark.Harbor.S01E01E02.720p.WEB-DL.x264-GROUP"
+                addPresent(path, ids("e1", "e2"), release = releaseOf(version.id, name))
+                run(addEpisodeDownload("S01E01E02", items = ids("e1", "e2")) { it.copy(versionId = version.id) })
+                history.restore(recycledFiles().single().id, everybody)
+                ids("e1", "e2").forEach { wantedItems.find(version.id, it)?.keepsFile shouldBe true }
+                wantedItems.find(version.id, ids("e3").single())?.keepsFile shouldNotBe true
             }
         }
 

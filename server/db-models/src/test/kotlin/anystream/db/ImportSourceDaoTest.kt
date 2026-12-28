@@ -22,6 +22,7 @@ import anystream.models.ImportRecordKind
 import anystream.models.ImportRecordRow
 import anystream.models.MediaKind
 import anystream.models.SuggestReason
+import anystream.models.WantedVersionRow
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
@@ -97,5 +98,30 @@ class ImportSourceDaoTest :
             dao.findManaged(source.id) shouldBe listOf(taken)
             wanted.findVersion(own.id) shouldBe own
             dao.find(source.id)?.handedOverAt.shouldBeNull()
+        }
+
+        test("shows are handed back as well") {
+            val dao = ImportSourceDao(db)
+            val wanted = WantedTitleDao(db)
+            val library = TestLibrary(db)
+            val source = createImportSource(ImportProgram.SONARR)
+            dao.save(source)
+
+            suspend fun add(name: String): WantedVersionRow {
+                val show = library.addShow(name, mapOf(1 to 1), hasFile = { _, _ -> false })
+                return createWantedVersion(show, library.libraryId(MediaKind.TV)).also { wanted.add(createWantedTitle(show), it) }
+            }
+            val taken = add("taken")
+            val own = add("own")
+            // Files have their own ids there, which must never be taken for those of a version.
+            dao.saveRecords(
+                listOf(
+                    ImportRecordRow(source.id, ImportRecordKind.SHOW, "81189", taken.id.value, updatedAt = now),
+                    ImportRecordRow(source.id, ImportRecordKind.FILE, "81189", own.id.value, updatedAt = now),
+                ),
+            )
+            dao.handBack(source.id)
+            dao.findManaged(source.id) shouldBe listOf(taken.copy(managedBy = source.id))
+            wanted.findVersion(own.id) shouldBe own
         }
     })

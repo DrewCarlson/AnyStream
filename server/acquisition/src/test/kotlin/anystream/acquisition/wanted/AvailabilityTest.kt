@@ -47,6 +47,15 @@ class AvailabilityTest :
             return Availability.find(rule, rows, year, addedAt, now)
         }
 
+        test("an episode is available from the start of its day in UTC on") {
+            val expected = Availability(day("2026-03-01"), AvailabilityBasis.AIR_DATE)
+            listOf("00:00:00Z", "23:59:59Z").forEach { Availability.ofEpisode(Instant.parse("2026-03-01T$it")) shouldBe expected }
+            // Dates come without a time, so the zone of a person must not change them.
+            Availability.ofEpisode(Instant.parse("2026-03-01T14:00:00+14:00")) shouldBe expected
+            Availability.ofEpisode(Instant.parse("2026-03-01T12:00:00-11:00")) shouldBe expected
+            Availability.ofEpisode(null) shouldBe Availability(null, AvailabilityBasis.NO_DATE)
+        }
+
         test("the first release for home counts, in any country") {
             val expected = Availability(day("2026-03-01"), AvailabilityBasis.HOME_RELEASE)
             find(

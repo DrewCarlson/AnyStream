@@ -39,7 +39,7 @@ private val HOME_BEFORE_PUBLIC = 14.days
 private val HOME_AFTER_CINEMA = 90.days
 private val HOME_AFTER_FIRST_DATE = 365.days
 
-/** From when on releases of a movie are looked for. */
+/** From when on releases of a movie or episode are looked for. */
 data class Availability(
     /** Null without any date. */
     val at: Instant?,
@@ -71,6 +71,14 @@ data class Availability(
             // Old movies stay old ones.
             return Availability(minOf(release.at ?: addedAt, addedAt), AvailabilityBasis.ANY_TIME, release)
         }
+
+        /** An episode counts from the start of the day on which it airs, in UTC. */
+        fun ofEpisode(airsAt: Instant?): Availability =
+            if (airsAt == null) {
+                Availability(null, AvailabilityBasis.NO_DATE)
+            } else {
+                Availability(airsAt.toStartOfDay(), AvailabilityBasis.AIR_DATE)
+            }
 
         private fun findRelease(
             dates: List<TitleReleaseDateRow>,

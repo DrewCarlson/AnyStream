@@ -17,6 +17,9 @@
  */
 package anystream.models
 
+import dev.drewhamilton.poko.Poko
+import kotlinx.serialization.Serializable
+
 /** From when on a movie is searched. */
 enum class TitleAvailability {
     DIGITAL_OR_DISC,
@@ -44,6 +47,28 @@ enum class ReleaseNumbering {
     /** Through all seasons, like most anime. */
     ABSOLUTE,
 }
+
+/** Whether sites have another show of the same name. A release needs a year, a country or an id then. */
+enum class Namesake {
+    NONE,
+    FOUND,
+
+    /** There is one, but a person said that the releases are right. */
+    ACCEPTED,
+}
+
+internal object NamesakeSerializer : TolerantEnumSerializer<Namesake>(Namesake.entries)
+
+/** Where an episode is in the order that sites use for a show. */
+@Poko
+@Serializable
+class OrderPlace(
+    /** 0 for specials. */
+    val season: Int,
+    val number: Int,
+    /** Null when the show doesn't have it. */
+    val episodeId: MetadataId? = null,
+)
 
 /** What replaces a colon in file names. */
 enum class ColonStyle {

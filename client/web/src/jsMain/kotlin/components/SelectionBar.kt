@@ -34,11 +34,14 @@ import anystream.models.api.BulkAction
 import anystream.models.api.CollectionBody
 import anystream.models.api.UpdateMonitoringBody
 import anystream.presentation.collection.sizeLabel
+import anystream.presentation.releases.EpisodeSelection
+import anystream.presentation.releases.ShowMonitoringProps
 import anystream.presentation.server.acquisitionExplanation
 import anystream.screens.ListName
 import anystream.screens.ListPicker
 import anystream.screens.MonitorDialog
 import anystream.screens.PLAYLIST_ICON
+import anystream.screens.ShowMonitoringDialog
 import anystream.screens.detail
 import anystream.state.BulkChanges
 import anystream.state.Selection
@@ -57,6 +60,7 @@ import org.jetbrains.compose.web.dom.Text
  *
  * @param loaded the titles of the list that are known, of [total].
  * @param hasMovies whether all of them are movies, which the server can look for.
+ * @param hasShows the same for shows.
  */
 @Composable
 internal fun SelectionBar(
@@ -65,6 +69,7 @@ internal fun SelectionBar(
     total: Int,
     states: WatchStates,
     hasMovies: Boolean = false,
+    hasShows: Boolean = false,
 ) {
     if (!selection.isActive) return
     val client = LocalAnyStreamClient.current
@@ -117,24 +122,26 @@ internal fun SelectionBar(
         },
     ).takeIf { Permission.check(Permission.ManageCollection, permissions.orEmpty()) }.orEmpty()
 
+    fun countTitles(count: Int) = count(count, if (hasShows) "show" else "movie")
+
     fun stopMonitoring() {
         val ids = selection.ids.toList()
         selection.clear()
         MainScope().launch {
             try {
                 client.acquisitions.updateMonitoring(UpdateMonitoringBody(ids, isMonitored = false))
-                toaster.show("Stopped monitoring ${count(ids.size, "movie")}", ToastLevel.Success)
+                toaster.show("Stopped monitoring ${countTitles(ids.size)}", ToastLevel.Success)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Throwable) {
-                toaster.show("Couldn't stop monitoring ${count(ids.size, "movie")}", ToastLevel.Error, e.acquisitionExplanation())
+                toaster.show("Couldn't stop monitoring ${countTitles(ids.size)}", ToastLevel.Error, e.acquisitionExplanation())
             }
         }
     }
     val monitoringItems = listOf(
         ContextMenuItem.action("Monitor", icon = "bi-eye") { isMonitoring = true },
         ContextMenuItem.action("Stop monitoring", icon = "bi-eye-slash") { stopMonitoring() },
-    ).takeIf { hasMovies && Permission.check(Permission.ManageTorrents, permissions.orEmpty()) }.orEmpty()
+    ).takeIf { (hasMovies || hasShows) && Permission.check(Permission.ManageTorrents, permissions.orEmpty()) }.orEmpty()
 
     Div({
         classes("as-selection-bar")
@@ -166,15 +173,28 @@ internal fun SelectionBar(
     }
     if (isMonitoring) {
         val ids = remember { selection.ids.toList() }
-        MonitorDialog(
-            ids = ids,
-            onDone = {
-                isMonitoring = false
-                selection.clear()
-                toaster.show("Monitoring ${count(ids.size, "movie")}", ToastLevel.Success)
-            },
-            onClose = { isMonitoring = false },
-        )
+
+        fun finish(isMonitored: Boolean = true) {
+            isMonitoring = false
+            selection.clear()
+            toaster.show("${if (isMonitored) "Monitoring" else "Stopped monitoring"} ${countTitles(ids.size)}", ToastLevel.Success)
+        }
+        if (hasShows) {
+            // Their own seasons can only be chosen on the page of each show.
+            ShowMonitoringDialog(
+                title = countTitles(ids.size),
+                props = ShowMonitoringProps(
+                    showId = ids.first(),
+                    wanted = null,
+                    seasons = emptyList(),
+                    otherShows = ids.drop(1),
+                    onSaved = { finish(isMonitored = it != EpisodeSelection.NONE) },
+                ),
+                onClose = { isMonitoring = false },
+            )
+        } else {
+            MonitorDialog(ids, onDone = { finish() }, onClose = { isMonitoring = false })
+        }
     }
     when (picker) {
         BulkAction.ADD_TO_PLAYLIST -> TargetPicker(

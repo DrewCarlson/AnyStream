@@ -1,0 +1,288 @@
+/*
+ * AnyStream
+ * Copyright (C) 2026 AnyStream Maintainers
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU Affero General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU Affero General Public License for more details.
+ *
+ * You should have received a copy of the GNU Affero General Public License
+ * along with this program.  If not, see <http://www.gnu.org/licenses/>.
+ */
+package anystream.acquisition.wanted
+
+import anystream.acquisition.automation.AutomationState
+import anystream.acquisition.automation.DownloadPlaces
+import anystream.acquisition.automation.GENERAL_OBSTACLES
+import anystream.acquisition.automation.StartCost
+import anystream.acquisition.search.ReleaseStarter
+import anystream.acquisition.search.SearchedRelease
+import anystream.acquisition.search.ShowCheck
+import anystream.acquisition.search.StartRequest
+import anystream.acquisition.search.StartResult
+import anystream.acquisition.search.brings
+import anystream.acquisition.search.isPack
+import anystream.db.AutomationStateDao
+import anystream.db.OLD_START_POINTS_MAX
+import anystream.db.WantedItemDao
+import anystream.db.WantedTitleDao
+import anystream.di.ServerScope
+import anystream.models.ChosenBy
+import anystream.models.MetadataId
+import anystream.models.ProviderProblem
+import anystream.models.RefusalReason
+import anystream.models.ReleaseProviderId
+import anystream.models.StartObstacle
+import anystream.models.StoredSearchPurpose
+import anystream.models.SuggestReason
+import anystream.models.WantedFileState
+import anystream.models.WantedItemRow
+import dev.zacsweers.metro.Inject
+import dev.zacsweers.metro.SingleIn
+import org.slf4j.LoggerFactory
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Instant
+
+/** A movie or episode counts as new for that long after its release. */
+internal val NEW_FOR = 30.days
+private const val BAD_ATTEMPTS_UNTIL_SUGGESTIONS = 10
+private val BAD_ATTEMPT_AGE = 30.days
+
+/** For what nobody knows the end of, like a full disk. */
+private val RETRY_WAIT = 10.minutes
+internal val NOT_LOADED_WAIT = 1.hours
+
+/** For old episodes and better files of one show, so that others have a place as well. */
+private const val OLD_DOWNLOADS_OF_SHOW = 2
+
+/** Only the release itself is gone or broken, the site has others. */
+private val LOST_PROBLEMS = setOf(ProviderProblem.NOT_FOUND, ProviderProblem.UNEXPECTED_ANSWER)
+
+/** Downloads the best release that was found for a movie or for episodes, or keeps them for later when it can't. */
+@SingleIn(ServerScope::class)
+@Inject
+class WantedStarts(
+    private val automation: AutomationState,
+    private val automationDao: AutomationStateDao,
+    private val places: DownloadPlaces,
+    private val starter: ReleaseStarter,
+    private val showCheck: ShowCheck,
+    private val stored: StoredReleases,
+    private val wantedDao: WantedTitleDao,
+    private val itemDao: WantedItemDao,
+    private val clock: Clock,
+) {
+    private val logger = LoggerFactory.getLogger(this::class.java)
+
+    internal suspend fun decide(
+        group: WantedGroup,
+        found: OfferedReleases,
+    ) {
+        val obstacle = findObstacle(group, found.chosenBy)
+        val show = if (group.isMovie) null else wantedDao.find(group.titleId)?.title
+        when {
+            obstacle == StartObstacle.NOT_MONITORED || obstacle in GENERAL_OBSTACLES -> {
+                return
+            }
+
+            // Also when somebody has asked for it, as the other program would load it as well.
+            obstacle != null || found.releases.any { it.has(RefusalReason.MANAGED_ELSEWHERE) } -> {
+                suggest(group, found)
+            }
+
+            found.releases.none { it.isAccepted } -> {
+                stored.save(group, found, StoredSearchPurpose.WAITING, found.findDecisionTime(found.releases.first()))
+            }
+
+            // They can be of another show, or have other episodes than their numbers say. The check decides about them again.
+            show != null && !showCheck.isDone(show) -> {
+                storeForRetry(group, found, clock.now() + NOT_LOADED_WAIT)
+            }
+
+            found.needsPlace -> {
+                val cost = findCost(group, found.chosenBy, found.releases.first { it.isAccepted })
+                val started = if (hasPlaceInShow(group, cost)) places.withPlace(cost, group.titleId) { start(group, found) } else null
+                if (started == null) storeForRetry(group, found)
+            }
+
+            else -> {
+                start(group, found)
+            }
+        }
+    }
+
+    /** What a person asked for needs no permission. */
+    internal suspend fun findObstacle(
+        group: WantedGroup,
+        chosenBy: ChosenBy,
+    ): StartObstacle? {
+        if (chosenBy == ChosenBy.SEARCH_NOW) return null
+        val obstacles = automation.openRound()
+        return group.items.firstNotNullOfOrNull { item ->
+            val reason = addSuggestReason(item)
+            obstacles.find(group.version, if (reason == null) item else item.copy(suggestsBecause = reason))
+        }
+    }
+
+    /** Stores why it's only suggested from now on, null when there is no new reason. An item gets only one. */
+    internal suspend fun addSuggestReason(item: WantedItemRow): SuggestReason? {
+        val reason = findNewSuggestReason(item) ?: return null
+        itemDao.update(item.versionId, item.metadataId) { it.copy(suggestsBecause = reason) }
+        return reason
+    }
+
+    /** From what was stored about the downloads, so nothing is forgotten when the server stops at the wrong moment. */
+    private suspend fun findNewSuggestReason(item: WantedItemRow): SuggestReason? {
+        val oldest = clock.now() - BAD_ATTEMPT_AGE
+        return when {
+            item.suggestsBecause != null -> {
+                null
+            }
+
+            automationDao.hasCancelled(item, item.attemptsResetAt) -> {
+                SuggestReason.CANCELLED
+            }
+
+            automationDao.countBadAttempts(item, maxOf(oldest, item.attemptsResetAt ?: oldest)) >= BAD_ATTEMPTS_UNTIL_SUGGESTIONS -> {
+                SuggestReason.TOO_MANY_ATTEMPTS
+            }
+
+            else -> {
+                null
+            }
+        }
+    }
+
+    /**
+     * What a person has asked for only waits for a place.
+     *
+     * @param release null as long as nobody knows which one starts.
+     */
+    private fun findCost(
+        group: WantedGroup,
+        chosenBy: ChosenBy,
+        release: SearchedRelease? = null,
+    ): StartCost {
+        // For a movie, only the state of its file counts.
+        val replacesFiles = !group.isMovie && release?.replacesFiles == true
+        val isWhole = group.isMovie || release?.isPack == true
+        val episodeCount = release?.brings?.size ?: group.items.size
+        return StartCost(
+            isOld = chosenBy == ChosenBy.SERVER && (replacesFiles || group.items.all(::isOld)),
+            points = if (isWhole) OLD_START_POINTS_MAX else episodeCount.coerceIn(1, OLD_START_POINTS_MAX),
+        )
+    }
+
+    /** Whether one of the stored releases of the [group] could start now. */
+    internal suspend fun hasPlace(
+        group: WantedGroup,
+        chosenBy: ChosenBy,
+    ): Boolean {
+        val cost = findCost(group, chosenBy)
+        return places.isFree(cost, group.titleId) && hasPlaceInShow(group, cost)
+    }
+
+    /** Whether an old episode or a better file can start, as only a few of the same show do at once. Movies always can. */
+    internal suspend fun hasPlaceInShow(showId: MetadataId): Boolean =
+        automationDao.countOldDownloads(showId, clock.now() - NEW_FOR) < OLD_DOWNLOADS_OF_SHOW
+
+    private suspend fun hasPlaceInShow(
+        group: WantedGroup,
+        cost: StartCost,
+    ): Boolean = group.isMovie || !cost.isOld || hasPlaceInShow(group.titleId)
+
+    /** Better files can wait as well. */
+    internal fun isOld(item: WantedItemRow): Boolean {
+        val availableAt = item.availableAt ?: return true
+        return item.fileState != WantedFileState.NONE || availableAt < clock.now() - NEW_FOR
+    }
+
+    private suspend fun start(
+        group: WantedGroup,
+        found: OfferedReleases,
+    ) {
+        var left = found.releases
+        val brokenSites = mutableSetOf<ReleaseProviderId>()
+        while (true) {
+            // One that waits for something isn't started, but can be the next one.
+            val release = left.find { release -> release.isAccepted && release.locations.none { it.providerId in brokenSites } } ?: break
+            val result = starter.start(
+                StartRequest(
+                    release = release,
+                    others = left - release,
+                    target = group.target,
+                    chosenBy = found.chosenBy,
+                    start = found.start,
+                    userId = found.userId,
+                    storedSearchId = group.ownStoredId,
+                    searchedAt = found.searchedAt,
+                ),
+            )
+            when (result) {
+                is StartResult.Started -> {
+                    logger.info("The download {} was started for the title {}", result.id, group.titleId)
+                    stored.reportChange(group.titleId)
+                    // Nothing else is needed for them. What was stored stays for the other episodes.
+                    if (!group.isMovie) {
+                        stored.leave(group.version, stored.findItems(group.version, release.brings).filter { it.storedSearchId != null })
+                    }
+                    return
+                }
+
+                is StartResult.Obstacle -> {
+                    if (result.obstacle != StartObstacle.NOT_MONITORED && result.obstacle !in GENERAL_OBSTACLES) {
+                        suggest(group, found.copy(left))
+                    }
+                    return
+                }
+
+                is StartResult.Refused -> {
+                    // Something has changed meanwhile, which speaks against the others as well.
+                    if (result.release.isGood) return storeForRetry(group, found.copy(left))
+                    left = left - release
+                }
+
+                is StartResult.NotLoaded -> {
+                    if (result.problem in LOST_PROBLEMS) {
+                        left = left - release
+                    } else {
+                        brokenSites += release.locations.map { it.providerId }
+                    }
+                }
+            }
+        }
+        if (left.isEmpty()) stored.forget(group) else storeForRetry(group, found.copy(left), clock.now() + NOT_LOADED_WAIT)
+    }
+
+    internal suspend fun suggest(
+        group: WantedGroup,
+        found: OfferedReleases,
+    ) = stored.save(group, found.suggestion?.takeIf { it.releases.isNotEmpty() } ?: found, StoredSearchPurpose.SUGGESTED)
+
+    private suspend fun storeForRetry(
+        group: WantedGroup,
+        found: OfferedReleases,
+        decideAt: Instant = clock.now() + RETRY_WAIT,
+    ) = stored.save(group, found, StoredSearchPurpose.WAITING, decideAt)
+
+    private fun OfferedReleases.findDecisionTime(release: SearchedRelease): Instant {
+        val retryAt = clock.now() + RETRY_WAIT
+        val times = release.refusals.map {
+            when (it.reason) {
+                RefusalReason.WAITING_FOR_BETTER -> foundAt + profile.waitMinutes.minutes
+                RefusalReason.WAITING_FOR_PROTOCOL -> foundAt + profile.protocolWaitMinutes.minutes
+                else -> retryAt
+            }
+        }
+        return times.max().takeIf { it > clock.now() } ?: retryAt
+    }
+}

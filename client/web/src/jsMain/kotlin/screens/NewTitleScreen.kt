@@ -43,7 +43,7 @@ import anystream.components.media.MediaSummary
 import anystream.models.MediaKind
 import anystream.models.MetadataId
 import anystream.models.Permission
-import anystream.models.api.MovieResponse
+import anystream.models.api.TvShowResponse
 import anystream.presentation.releases.NewTitle
 import anystream.presentation.releases.NewTitlesModel
 import anystream.presentation.releases.NewTitlesPresenter
@@ -250,12 +250,11 @@ private fun NewTitlePage(
         }
     }
     if (isAdding) {
+        val show = details.response as? TvShowResponse
         VersionDialog(
             heading = "Add ${details.title}",
             confirmLabel = "Add to library",
-            form = VersionForm.NewTitle(if (details.response is MovieResponse) MediaKind.MOVIE else MediaKind.TV, remoteId),
-            // A movie has its own choice whether something is downloaded.
-            hint = "Nothing is downloaded yet. You can choose a release on the next page.".takeUnless { details.response is MovieResponse },
+            form = VersionForm.NewTitle(if (show == null) MediaKind.MOVIE else MediaKind.TV, remoteId, show?.seasons.orEmpty()),
             onNotSearched = { toaster.show(it) },
             onSaved = { router.navigate("/media/${it.metadataId}", replace = true) },
             onClose = { isAdding = false },

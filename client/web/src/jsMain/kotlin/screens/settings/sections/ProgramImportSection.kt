@@ -52,6 +52,7 @@ import anystream.presentation.imports.managingText
 import anystream.presentation.imports.missingText
 import anystream.presentation.imports.name
 import anystream.presentation.imports.stateText
+import anystream.presentation.imports.units
 import anystream.presentation.imports.upgradeText
 import anystream.presentation.server.effect
 import anystream.screens.ShowFeedback
@@ -68,7 +69,7 @@ import org.jetbrains.compose.web.dom.Ul
 
 private val AUTOMATION_ADDRESS = settingsAddress("downloads", "downloads.automatic")
 
-/** What was taken over from Radarr and Prowlarr, and who takes care of the movies. */
+/** What was taken over from Radarr, Sonarr and Prowlarr, and who takes care of the titles. */
 @Composable
 internal fun ProgramImportContent() {
     val client = LocalAnyStreamClient.current
@@ -87,7 +88,7 @@ internal fun ProgramImportContent() {
     if (sources.isNotEmpty()) {
         Ul({
             classes("list-unstyled")
-            attr("aria-label", "Radarr and Prowlarr")
+            attr("aria-label", "Radarr, Sonarr and Prowlarr")
         }) {
             sources.forEach { source ->
                 key(source.id.value) {
@@ -99,7 +100,7 @@ internal fun ProgramImportContent() {
     val isRunning = model.run?.isRunning == true
     SettingsButton(
         text = "Import",
-        label = "Import from Radarr or Prowlarr",
+        label = "Import from Radarr, Sonarr or Prowlarr",
         isEnabled = !isRunning,
     ) { model.onImport(null) }
     if (model.hasFailed) ErrorBar("Couldn't update the state of the import.", model.onRetry)
@@ -110,7 +111,8 @@ internal fun ProgramImportContent() {
     handedBack?.let { source ->
         QuestionFrame(
             title = "Let ${source.name} take care again?",
-            text = "AnyStream no longer downloads the movies from ${source.name}. Turn on ${source.name} again yourself.",
+            text = "AnyStream no longer downloads the ${source.program.units.titles} from ${source.name}. " +
+                "Turn on ${source.name} again yourself.",
             confirm = "Let it take care",
             onConfirm = {
                 handedBack = null
@@ -186,7 +188,7 @@ private fun SourceRow(
                                 onHandBack()
                             }.takeIf { source.handedOverAt != null },
                     ),
-                    // It would no longer be known who takes care of its movies.
+                    // It would no longer be known who takes care of its titles.
                     listOf(
                         ContextMenuItem.action("Remove", icon = "bi-trash", danger = true, disabled = !isEnabled) { onForget() },
                     ).filter { source.managedCount == 0 },
@@ -216,6 +218,7 @@ private fun HandoverDialog(
     val name = handover.source.name
     val title = "Switch over from $name"
     val info = handover.info
+    val units = handover.source.program.units
     DialogFrame(title, handover.onDismiss, attrs = { classes("as-form-dialog") }) {
         FormPart(
             title = title,
@@ -239,10 +242,10 @@ private fun HandoverDialog(
                 P { Text("Import from $name once more first. The last complete import is older than a day.") }
                 return@FormPart
             }
-            P { Text("From then on, AnyStream takes care of ${count(info.managedCount, "movie")} instead of $name.") }
+            P { Text("From then on, AnyStream takes care of ${count(info.managedCount, units.title)} instead of $name.") }
             Ul({ classes("as-import-steps") }) {
                 Li { Text("Let running downloads finish in $name.") }
-                Li { Text("Turn off $name or its automatic search. Otherwise both download the same movies.") }
+                Li { Text("Turn off $name or its automatic search. Otherwise both download the same ${units.items}.") }
             }
             if (info.isAnswering) {
                 Label(null, { classes("as-dialog-check", "mb-3") }) {
@@ -251,21 +254,22 @@ private fun HandoverDialog(
                         if (handover.isBusy) disabled()
                         onChange { handover.onTurnedOffChange(it.value) }
                     }
-                    Text("$name no longer downloads movies")
+                    Text("$name no longer downloads ${units.items}")
                 }
             }
-            info.missingText()?.let { text ->
+            info.missingText(units)?.let { text ->
                 P { Text(text) }
                 MissingChoice(
                     includesMissing = handover.includesMissing,
                     isEnabled = !handover.isBusy,
                     isTurnedOn = handover.mode == AutomationMode.ON,
+                    items = units.items,
                     onSelect = handover.onSelectMissing,
                 )
             }
-            info.goneText()?.let { P({ classes("mt-3") }) { Text(it) } }
+            info.goneText(units)?.let { P({ classes("mt-3") }) { Text(it) } }
             handover.mode?.let { mode ->
-                P({ classes("mt-3") }) { Text(listOfNotNull(info.upgradeText(), mode.effect).joinToString(" ")) }
+                P({ classes("mt-3") }) { Text(listOfNotNull(info.upgradeText(units), mode.effect).joinToString(" ")) }
                 if (mode != AutomationMode.ON) CardLink(AUTOMATION_ADDRESS, {}) { Text("Change automatic downloads") }
             }
             handover.error?.let { Alert(it) }
@@ -287,7 +291,12 @@ private fun ProblemsDialog(model: ProgramProblemsModel) {
                 key(kind) {
                     Div({ classes("as-form-section") }) {
                         H3 { Text(kind.heading) }
-                        Ul({ classes("list-unstyled") }) { entries.forEach { SettingsRow(it.title, listOf(it.problem)) } }
+                        // A show can have several.
+                        Ul({ classes("list-unstyled") }) {
+                            entries.groupBy { it.title }.forEach { (name, found) ->
+                                key(name) { SettingsRow(name, found.map { it.problem }) }
+                            }
+                        }
                     }
                 }
             }

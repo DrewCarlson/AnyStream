@@ -127,6 +127,8 @@ class V79MigrationTest :
                 }
                 db.fetch("PRAGMA foreign_key_check").shouldBeEmpty()
 
+                // The present code needs the newest tables.
+                migrate("80")
                 val wanted = WantedTitleDao(db).find(MetadataId("movie")).shouldNotBeNull()
                 wanted.versions.single().run {
                     isMonitored shouldBe false
@@ -152,6 +154,7 @@ class V79MigrationTest :
                 db.readTables() shouldBe before
 
                 migrate("79")
+                migrate("80")
                 AutomationStateDao(db).find().mode shouldBe AutomationMode.SUGGEST
                 db.fetch("PRAGMA foreign_key_check").shouldBeEmpty()
             },

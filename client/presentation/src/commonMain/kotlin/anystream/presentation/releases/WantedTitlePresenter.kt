@@ -63,8 +63,7 @@ class WantedTitlePresenter(
             val key = WantedKey(version.id ?: return@mapNotNull null, checkNotNull(wanted).metadataId)
             val label = version.label.takeIf { wanted.versions.size > 1 }
             WantedItemModel(
-                key = key,
-                title = props.title,
+                target = WantedTarget(listOf(key), props.title),
                 year = null,
                 status = status,
                 details = listOfNotNull(label) + status.details(version.managedBy),

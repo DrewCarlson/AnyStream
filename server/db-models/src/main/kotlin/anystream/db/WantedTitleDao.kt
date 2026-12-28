@@ -21,6 +21,7 @@ import anystream.db.tables.records.WantedTitleRecord
 import anystream.db.tables.records.WantedVersionRecord
 import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.RELEASE_SEARCH
+import anystream.db.tables.references.SHOW_ORDER
 import anystream.db.tables.references.WANTED_ITEM
 import anystream.db.tables.references.WANTED_TITLE
 import anystream.db.tables.references.WANTED_VERSION
@@ -33,15 +34,20 @@ import anystream.models.ContentAccess
 import anystream.models.LibraryId
 import anystream.models.MediaType
 import anystream.models.MetadataId
+import anystream.models.Namesake
 import anystream.models.QualityProfileId
+import anystream.models.ReleaseSearchId
 import anystream.models.StoredSearchPurpose
 import anystream.models.SuggestReason
 import anystream.models.TitleAvailability
+import anystream.models.WantedItemRow
 import anystream.models.WantedTitleRow
 import anystream.models.WantedVersionId
 import anystream.models.WantedVersionRow
+import anystream.models.api.WantedKey
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.future.await
 import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.Condition
 import org.jooq.DSLContext
@@ -50,6 +56,7 @@ import org.jooq.impl.DSL.noCondition
 import org.jooq.impl.DSL.select
 import org.jooq.kotlin.coroutines.transactionCoroutine
 import kotlin.time.Clock
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Instant
 
@@ -60,6 +67,17 @@ private val SEARCHED_RECENTLY = 30.days
 data class WantedTitle(
     val title: WantedTitleRow,
     val versions: List<WantedVersionRow>,
+)
+
+/** What is needed of an episode to decide about it, as a show can have a thousand of them. */
+class WantedEpisode(
+    val id: MetadataId,
+    val showId: MetadataId,
+    val season: Int?,
+    val number: Int?,
+    val title: String?,
+    val runtime: Duration?,
+    val airsAt: Instant?,
 )
 
 /** The movies and shows that the server downloads, and in which versions. */
@@ -77,7 +95,10 @@ class WantedTitleDao(
     suspend fun findAll(
         metadataIds: Collection<MetadataId>,
         access: ContentAccess = ContentAccess.All,
-    ): List<WantedTitle> = findAll(access) { it.`in`(metadataIds) }
+    ): List<WantedTitle> = metadataIds.distinct().chunked(WANTED_QUERY_IDS).flatMap { ids -> findAll(access) { it.`in`(ids) } }
+
+    /** Movies and shows, also those that aren't monitored. */
+    suspend fun findAllWanted(access: ContentAccess = ContentAccess.All): List<WantedTitle> = findAll(access) { noCondition() }
 
     /** All that are wanted, also those that aren't monitored. */
     suspend fun findMovies(access: ContentAccess = ContentAccess.All): List<WantedTitle> =
@@ -102,11 +123,78 @@ class WantedTitleDao(
             .mapNotNull { title -> versions[title.metadataId]?.let { WantedTitle(title, it) } }
     }
 
+    /** The movies and shows that these movies, shows, seasons and episodes belong to. Ids that nobody knows stay. */
+    suspend fun findTitleIds(ids: Collection<MetadataId>): Set<MetadataId> {
+        val distinct = ids.toSet()
+        val roots = distinct
+            .chunked(WANTED_QUERY_IDS)
+            .flatMap { some ->
+                db
+                    .select(METADATA.ID, METADATA.ROOT_ID)
+                    .from(METADATA)
+                    .where(METADATA.ID.`in`(some), METADATA.ROOT_ID.isNotNull)
+                    .fetchAsync()
+                    .await()
+                    .map { record -> record.value1()!! to record.value2()!! }
+            }.toMap()
+        return distinct.mapTo(LinkedHashSet()) { roots[it] ?: it }
+    }
+
+    /** All of these shows, sorted by their seasons and numbers. */
+    suspend fun findEpisodes(showIds: Collection<MetadataId>): List<WantedEpisode> =
+        showIds.distinct().chunked(WANTED_QUERY_IDS).flatMap { ids ->
+            db
+                .select(
+                    METADATA.ID,
+                    METADATA.ROOT_ID,
+                    METADATA.PARENT_INDEX,
+                    METADATA.INDEX,
+                    METADATA.TITLE,
+                    METADATA.RUNTIME,
+                    METADATA.FIRST_AVAILABLE_AT,
+                ).from(METADATA)
+                .where(METADATA.ROOT_ID.`in`(ids), METADATA.MEDIA_TYPE.eq(MediaType.TV_EPISODE))
+                .orderBy(METADATA.PARENT_INDEX, METADATA.INDEX, METADATA.ID)
+                .fetchAsync()
+                .await()
+                .map { record ->
+                    WantedEpisode(
+                        id = record.value1()!!,
+                        showId = record.value2()!!,
+                        season = record.value3(),
+                        number = record.value4(),
+                        title = record.value5(),
+                        runtime = record.value6(),
+                        airsAt = record.value7(),
+                    )
+                }
+        }
+
+    /** The orders that the seasons of these shows have, without those in the usual one. */
+    suspend fun findAppliedOrders(showIds: Collection<MetadataId>): Map<MetadataId, String> =
+        showIds
+            .distinct()
+            .chunked(WANTED_QUERY_IDS)
+            .flatMap { ids ->
+                db
+                    .select(SHOW_ORDER.METADATA_ID, SHOW_ORDER.APPLIED_ORDER)
+                    .from(SHOW_ORDER)
+                    .where(SHOW_ORDER.METADATA_ID.`in`(ids), SHOW_ORDER.APPLIED_ORDER.isNotNull)
+                    .fetchAsync()
+                    .await()
+                    .map { record -> record.value1()!! to record.value2()!! }
+            }.toMap()
+
+    /** See [MonitoringChoiceDao.findAll]. */
+    suspend fun findChoices(showIds: Collection<MetadataId>): Map<MetadataId, StoredChoices> = MonitoringChoiceDao(db).findAll(showIds)
+
     suspend fun findVersion(id: WantedVersionId): WantedVersionRow? =
         db.selectFrom(WANTED_VERSION).where(WANTED_VERSION.ID.eq(id)).awaitFirstOrNullInto()
 
     suspend fun findVersions(ids: Collection<WantedVersionId>): List<WantedVersionRow> =
-        db.selectFrom(WANTED_VERSION).where(WANTED_VERSION.ID.`in`(ids)).awaitInto()
+        ids.distinct().chunked(WANTED_QUERY_IDS).flatMap { chunk ->
+            db.selectFrom(WANTED_VERSION).where(WANTED_VERSION.ID.`in`(chunk)).awaitInto<WantedVersionRow>()
+        }
 
     /**
      * Adds the title when it isn't wanted yet, and the version when the title has none in its library.
@@ -170,8 +258,24 @@ class WantedTitleDao(
             .awaitFirstOrNull() == 1
 
     /**
+     * Whether sites have another show with the same name.
+     *
+     * @return false when it isn't wanted.
+     */
+    suspend fun setNamesake(
+        metadataId: MetadataId,
+        namesake: Namesake,
+    ): Boolean =
+        db
+            .update(WANTED_TITLE)
+            .set(WANTED_TITLE.NAMESAKE, namesake)
+            .where(WANTED_TITLE.METADATA_ID.eq(metadataId))
+            .awaitFirstOrNull() == 1
+
+    /**
      * Makes these the only versions of the title. Those that stay keep their time and folder, unless they move into another
-     * library or folder, and the program that takes care of them. Whether they're monitored changes like in [setMonitored].
+     * library or folder, the program that takes care of them, and what only [turnOn] sets. Whether they're monitored changes like in
+     * [setMonitored].
      */
     suspend fun saveVersions(
         metadataId: MetadataId,
@@ -203,6 +307,7 @@ class WantedTitleDao(
                         managedBy = old.managedBy,
                         isMonitored = old.isMonitored,
                         monitoredAt = old.monitoredAt,
+                        takesOldUntil = old.takesOldUntil,
                     )
                     tx
                         .update(WANTED_VERSION)
@@ -296,6 +401,122 @@ class WantedTitleDao(
             forgetRequests(changed)
         }
         update(WANTED_VERSION).set(WANTED_VERSION.IS_MONITORED, isMonitored).where(WANTED_VERSION.ID.`in`(changed)).awaitFirstOrNull()
+    }
+
+    /**
+     * Turns on a show, or a part of it, together with everything that decides what is searched then. Nothing in between can be seen by
+     * others.
+     *
+     * @param versionIds that are monitored from now on, also those that are already. Empty when only the [choices] turn something on.
+     * @param takesOldUntil of these versions, null when only what airs from now on is wanted.
+     * @param changeItem gets each item of all versions, with the versions as they are then. Rows that are missing aren't created.
+     * @return false when the show isn't wanted. Nothing changes then.
+     */
+    suspend fun turnOn(
+        metadataId: MetadataId,
+        versionIds: Collection<WantedVersionId>,
+        now: Instant,
+        takesOldUntil: Instant? = null,
+        choices: MonitoringChange = MonitoringChange(),
+        changeTitle: (WantedTitleRow) -> WantedTitleRow = { it },
+        changeItem: (WantedVersionRow, WantedItemRow) -> WantedItemRow,
+    ): Boolean =
+        db.transactionCoroutine { configuration ->
+            val tx = configuration.dsl()
+            val title = tx
+                .selectFrom(WANTED_TITLE)
+                .where(WANTED_TITLE.METADATA_ID.eq(metadataId))
+                .awaitFirstOrNullInto<WantedTitleRow>()
+                ?: return@transactionCoroutine false
+            val changedTitle = changeTitle(title).copy(metadataId = metadataId)
+            if (changedTitle != title) {
+                tx
+                    .update(WANTED_TITLE)
+                    .set(WantedTitleRecord(changedTitle))
+                    .where(WANTED_TITLE.METADATA_ID.eq(metadataId))
+                    .awaitFirstOrNull()
+            }
+            tx.changeChoices(metadataId, choices)
+            val isTurnedOn = WANTED_VERSION.METADATA_ID.eq(metadataId).and(WANTED_VERSION.ID.`in`(versionIds))
+            // Also after a recent search: what has aired while it was off must not look new.
+            tx
+                .update(WANTED_VERSION)
+                .set(WANTED_VERSION.MONITORED_AT, now)
+                .where(isTurnedOn, WANTED_VERSION.IS_MONITORED.isFalse)
+                .awaitFirstOrNull()
+            tx
+                .update(WANTED_VERSION)
+                .set(WANTED_VERSION.IS_MONITORED, true)
+                .set(WANTED_VERSION.TAKES_OLD_UNTIL, takesOldUntil)
+                .where(isTurnedOn)
+                .awaitFirstOrNull()
+            val versions = tx.selectFrom(WANTED_VERSION).where(WANTED_VERSION.METADATA_ID.eq(metadataId)).awaitInto<WantedVersionRow>()
+            versions.forEach { version ->
+                val items = tx.selectFrom(WANTED_ITEM).where(WANTED_ITEM.VERSION_ID.eq(version.id)).awaitInto<WantedItemRow>()
+                tx.saveChanges(items) { changeItem(version, it) }
+            }
+            true
+        }
+
+    /**
+     * Ends "Search now" for these items, and what waits because of it. Releases that wait for others too only wait for those from
+     * then on.
+     */
+    suspend fun forgetRequests(items: Collection<WantedKey>) {
+        db.transactionCoroutine { configuration ->
+            val tx = configuration.dsl()
+            val present = tx.findItems(items)
+            present.filter { it.searchRequestedAt != null }.forEach {
+                tx
+                    .update(WANTED_ITEM)
+                    .setNull(WANTED_ITEM.SEARCH_REQUESTED_AT)
+                    .setNull(WANTED_ITEM.SEARCH_REQUESTED_BY)
+                    .where(WANTED_ITEM.VERSION_ID.eq(it.versionId), WANTED_ITEM.METADATA_ID.eq(it.metadataId))
+                    .awaitFirstOrNull()
+            }
+            val requested = present
+                .mapNotNull { it.storedSearchId }
+                .distinct()
+                .chunked(WANTED_QUERY_IDS)
+                .flatMap { ids ->
+                    tx
+                        .select(RELEASE_SEARCH.ID)
+                        .from(RELEASE_SEARCH)
+                        .where(
+                            RELEASE_SEARCH.ID.`in`(ids),
+                            RELEASE_SEARCH.PURPOSE.eq(StoredSearchPurpose.WAITING),
+                            RELEASE_SEARCH.CHOSEN_BY.eq(ChosenBy.SEARCH_NOW),
+                        ).awaitInto<ReleaseSearchId>()
+                }.toSet()
+            tx.leaveStoredSearches(present.filter { it.storedSearchId in requested })
+        }
+    }
+
+    /** What is only suggested for these items is judged again soon, unless it's also suggested for others. */
+    suspend fun decideAgain(
+        items: Collection<WantedKey>,
+        now: Instant,
+    ) {
+        val keys = items.toSet()
+        db.transactionCoroutine { configuration ->
+            val tx = configuration.dsl()
+            val stored = tx.findItems(keys).mapNotNull { it.storedSearchId }.distinct()
+            stored.chunked(WANTED_QUERY_IDS).forEach { ids ->
+                val shared = tx
+                    .selectFrom(WANTED_ITEM)
+                    .where(WANTED_ITEM.STORED_SEARCH_ID.`in`(ids))
+                    .awaitInto<WantedItemRow>()
+                    .filter { it.key !in keys }
+                    .mapNotNull { it.storedSearchId }
+                    .toSet()
+                tx
+                    .update(RELEASE_SEARCH)
+                    .set(RELEASE_SEARCH.PURPOSE, StoredSearchPurpose.WAITING)
+                    .set(RELEASE_SEARCH.DECIDE_AT, now)
+                    .where(RELEASE_SEARCH.ID.`in`(ids - shared), RELEASE_SEARCH.PURPOSE.eq(StoredSearchPurpose.SUGGESTED))
+                    .awaitFirstOrNull()
+            }
+        }
     }
 
     private suspend fun DSLContext.forgetRequests(ids: Collection<WantedVersionId>) {

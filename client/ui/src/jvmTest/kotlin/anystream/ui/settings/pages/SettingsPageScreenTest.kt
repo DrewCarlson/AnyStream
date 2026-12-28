@@ -367,7 +367,7 @@ class SettingsPageScreenTest :
             val slots = SettingsSlots(serverUrl = "http://192.168.1.10:8888")
             val links = listOf(
                 Triple("downloads", "downloads.automatic", "Set up automatic downloads"),
-                Triple("backups", "program-imports", "Import from Radarr or Prowlarr"),
+                Triple("backups", "program-imports", "Import from Radarr, Sonarr or Prowlarr"),
             )
             links.forEach { (id, group, title) ->
                 val shown = settings(server = listOf(page(id, "Page", screenGroup(group, "Group"))))

@@ -72,7 +72,7 @@ class ProgramImportModel(
     val onRetry: () -> Unit,
 )
 
-/** Asks before the server takes care of the movies of a program. */
+/** Asks before the server takes care of what a program has. */
 class ProgramHandoverModel(
     val source: ProgramSource,
     /** Null until it's loaded. */
@@ -103,7 +103,7 @@ class ProgramProblemsModel(
     val onDismiss: () -> Unit,
 )
 
-/** What is taken over from Radarr and Prowlarr, and who takes care of the movies. Only for administrators. */
+/** What is taken over from Radarr, Sonarr and Prowlarr, and who takes care of the titles. Only for administrators. */
 @SingleIn(AppScope::class)
 @Inject
 class ProgramImportPresenter(
@@ -159,7 +159,9 @@ class ProgramImportPresenter(
             steps = ProgramImportSteps(
                 client = client,
                 scope = scope,
-                program = source?.program ?: ImportProgram.RADARR,
+                program = source?.program ?: IMPORT_PROGRAMS
+                    .find { program -> answer?.sources.orEmpty().none { it.program == program } }
+                    ?: ImportProgram.RADARR,
                 address = source?.address.orEmpty(),
                 onStarted = {
                     content.load()
@@ -179,7 +181,7 @@ class ProgramImportPresenter(
                     handedOver = null
                     isError = false
                     val note = mode?.takeIf { it != AutomationMode.ON }?.effect
-                    message = "AnyStream takes care of the movies now" + note?.let { ". $it" }.orEmpty()
+                    message = "AnyStream takes care of the ${source.program.units.titles} now" + note?.let { ". $it" }.orEmpty()
                     scope.launch { content.load() }
                 }, onDismiss = { handedOver = null })
             },
@@ -203,7 +205,7 @@ class ProgramImportPresenter(
             onHandBack = { source ->
                 change("Couldn't change it. Try again.") {
                     client.programImports.handBack(source.id)
-                    "${source.name} takes care of its movies again"
+                    "${source.name} takes care of its ${source.program.units.titles} again"
                 }
             },
             onForget = { source ->

@@ -57,4 +57,15 @@ class MediaLinkReleaseDaoTest :
             db.execute("UPDATE media_link SET missing_since = 1 WHERE id = ?", both.value)
             dao.findVideos(libraryId, listOf(first)).shouldBeEmpty()
         }
+
+        test("a show can have more episodes than fit into one query") {
+            val library = TestLibrary(db)
+            val dao = MediaLinkReleaseDao(db)
+            val show = library.addShow("show", mapOf(1 to 1_200), hasFile = { _, _ -> false })
+            val episodes = (1..1_200).map { MetadataId("show-s1e$it") }
+            val last = library.addFile(episodes.last(), show)
+            // Its episodes are in different queries.
+            val both = library.addFile(listOf(episodes.first(), episodes[1_100]), show)
+            dao.findVideos(library.libraryId(MediaKind.TV), episodes).map { it.link.id } shouldContainExactlyInAnyOrder listOf(last, both)
+        }
     })

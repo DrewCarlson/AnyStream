@@ -17,6 +17,8 @@
  */
 package anystream.acquisition.importing
 
+import anystream.acquisition.release.EpisodeMatch
+import anystream.acquisition.release.ReleaseParser
 import anystream.db.EpisodePlace
 import anystream.db.ShowOrder
 import anystream.db.bindFileSystem
@@ -25,11 +27,14 @@ import anystream.models.MediaKind
 import anystream.models.MediaType
 import anystream.models.Metadata
 import anystream.models.MetadataId
+import anystream.models.OrderPlace
+import anystream.models.ReleaseOrderRow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldContainExactly
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
+import io.kotest.matchers.types.shouldBeInstanceOf
 
 class StoredTitleLoaderTest :
     FunSpec({
@@ -86,6 +91,48 @@ class StoredTitleLoaderTest :
                     .first()
                     .seasonTitle
                     .shouldBeNull()
+            }
+        }
+
+        test("the order of the sites counts as another one") {
+            with(ImportFixture(db, fs).prepare()) {
+                addVersion("show")
+                val show = MetadataId("show")
+                db.execute("INSERT INTO title_search_info (metadata_id, tvdb_id) VALUES ('show', 42)")
+
+                suspend fun match(name: String) =
+                    titles
+                        .load(show)
+                        .shouldNotBeNull()
+                        .numbers
+                        .shouldNotBeNull()
+                        .match(ReleaseParser(clock).parse(name).shouldNotBeNull())
+
+                suspend fun saveOrder(
+                    id: String?,
+                    vararg episodes: String?,
+                ) {
+                    val places = episodes.mapIndexed { index, episode -> OrderPlace(1, index + 1, episode?.let(::MetadataId)) }
+                    releaseOrders.save(ReleaseOrderRow(show, orderId = id, places = places, loadedAt = clock.now())) shouldBe true
+                }
+
+                val first = "Dark.Harbor.S01E01.1080p.WEB-DL.x264-GROUP"
+                match(first) shouldBe EpisodeMatch.Certain(ids("e1"))
+                titles.load(show)?.tvdbId shouldBe 42
+
+                saveOrder("sites", "e2", "e1", "e3")
+                match(first).shouldBeInstanceOf<EpisodeMatch.Uncertain>().possible.map { it.episodes } shouldContainExactly
+                    listOf(ids("e1"), ids("e2"))
+                match("Dark.Harbor.S01E03.1080p.WEB-DL.x264-GROUP") shouldBe EpisodeMatch.Certain(ids("e3"))
+                // It has one that isn't here, or that is gone since.
+                for (missing in listOf(null, "gone")) {
+                    saveOrder("sites", "e1", missing, "e2")
+                    match(first) shouldBe EpisodeMatch.Certain(ids("e1"))
+                    match("Dark.Harbor.S01E02.1080p.WEB-DL.x264-GROUP").shouldBeInstanceOf<EpisodeMatch.Uncertain>()
+                }
+                // The sites don't have an order for it.
+                saveOrder(null, "e2", "e1")
+                match(first) shouldBe EpisodeMatch.Certain(ids("e1"))
             }
         }
     })

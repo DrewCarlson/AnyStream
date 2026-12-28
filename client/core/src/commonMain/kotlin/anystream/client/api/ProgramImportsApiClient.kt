@@ -40,7 +40,7 @@ import io.ktor.http.HttpStatusCode.Companion.NoContent
 
 private const val IMPORTS = "/api/admin/program-imports"
 
-/** Takes over movies and sites from Radarr and Prowlarr, only for administrators. The reason of a failure is its message. */
+/** Takes over movies, shows and sites from Radarr, Sonarr and Prowlarr, only for administrators. The reason of a failure is its message. */
 class ProgramImportsApiClient(
     private val core: AnyStreamApiCore,
 ) {

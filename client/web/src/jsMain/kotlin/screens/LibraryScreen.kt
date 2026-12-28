@@ -185,7 +185,14 @@ private fun LibraryContent(
         }
         if (total != null && titles.hasFailed) ErrorBar("Some titles couldn't be loaded.", refresh)
         if (total != null) {
-            SelectionBar(selection, titles.loaded.map(MediaItem::mediaId), total, states, hasMovies = library.mediaKind == MediaKind.MOVIE)
+            SelectionBar(
+                selection = selection,
+                loaded = titles.loaded.map(MediaItem::mediaId),
+                total = total,
+                states = states,
+                hasMovies = library.mediaKind == MediaKind.MOVIE,
+                hasShows = library.mediaKind == MediaKind.TV,
+            )
         }
     }
 }

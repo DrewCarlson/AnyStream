@@ -17,16 +17,11 @@
  */
 package anystream.acquisition.wanted
 
+import anystream.acquisition.AcquisitionException
 import anystream.acquisition.AcquisitionStates
-import anystream.acquisition.decision.PresentFile
 import anystream.acquisition.decision.QualityProfile
-import anystream.acquisition.decision.isKnown
-import anystream.acquisition.decision.isTargetReached
 import anystream.acquisition.decision.toLanguage
-import anystream.acquisition.decision.toPresentFile
-import anystream.acquisition.importing.encode
-import anystream.acquisition.release.ReleaseParser
-import anystream.acquisition.search.SearchPlan
+import anystream.acquisition.importing.TitleLocks
 import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
 import anystream.db.MediaLinkReleaseDao
@@ -38,25 +33,26 @@ import anystream.db.TitleSearchDao
 import anystream.db.WantedItemDao
 import anystream.db.WantedTitle
 import anystream.db.WantedTitleDao
+import anystream.db.key
 import anystream.di.ServerScope
 import anystream.library.files.LibraryFiles
 import anystream.library.observability.NotificationBus
 import anystream.metadata.core.findAwaitedInterval
 import anystream.models.AvailabilityBasis
 import anystream.models.LibraryId
-import anystream.models.MediaLinkReleaseRow
 import anystream.models.MediaType
 import anystream.models.Metadata
 import anystream.models.MetadataId
 import anystream.models.QualityProfileId
 import anystream.models.ReleaseDateType
-import anystream.models.ReleaseOrigin
+import anystream.models.SuggestReason
 import anystream.models.TitleReleaseDateRow
 import anystream.models.TitleSearchInfoRow
 import anystream.models.WantedFileState
 import anystream.models.WantedItemRow
 import anystream.models.WantedVersionId
 import anystream.models.WantedVersionRow
+import anystream.models.api.AcquisitionProblem
 import anystream.models.api.Notification
 import anystream.models.api.WantedKey
 import dev.zacsweers.metro.Inject
@@ -73,44 +69,33 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.yield
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import org.slf4j.LoggerFactory
 import java.nio.file.FileSystem
 import kotlin.time.Clock
-import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
+import kotlin.time.measureTime
 
 private const val TITLES_AT_ONCE = 500
+
+/** Changes of a person don't wait for all shows then. */
+private const val SHOWS_AT_ONCE = 20
 private const val BUFFERED_CHANGES = 64
 
 /** Scans and downloads change many things shortly after another. */
 private val PAUSE = 2.seconds
+private val LONGEST_PAUSE = 30.seconds
 
-/** No plan is longer, so a later time comes from a wrong clock. */
-private val LONGEST_PLAN = 31.days
+/** A large library that changes all the time is only checked for a part of it. */
+private const val PAUSE_FACTOR = 5
 
-/** Files of a better quality are looked for first. */
-private val FILE_ORDER = compareBy<PresentVersionFile> { it.present.tier ?: Int.MAX_VALUE }.thenByDescending { it.present.points ?: 0 }
-
-private class PresentVersionFile(
-    val file: ReplaceableFile,
-    val present: PresentFile,
-)
-
-/**
- * What the library has of a version.
- *
- * @property state null without a file.
- * @property importedAt null for a file that the server didn't import.
- * @property unbound the only file, which belongs to the version although that isn't stored yet.
- */
-private class VersionFile(
-    val state: WantedFileState?,
-    val importedAt: Instant? = null,
-    val unbound: ReplaceableFile? = null,
-)
+/** The metadata of a new show can still get more episodes for that long. */
+private val TAKES_OLD_FOR = 24.hours
 
 /** What is the same for all versions of a movie. */
 private class MovieFacts(
@@ -126,12 +111,10 @@ private class CheckedVersion(
     val movie: MovieFacts,
     val version: WantedVersionRow,
     val profile: QualityProfile?,
-    val file: VersionFile,
-    /** False when its files can't be seen at the moment, so that nobody knows whether one was deleted. */
-    val isConnected: Boolean,
+    val file: CheckedFile,
 )
 
-/** Keeps the date, the file and the next search of each wanted movie up to date. Nothing else writes them. */
+/** Keeps the date, the file and the next search of each wanted movie and episode up to date. Nothing else writes them. */
 @SingleIn(ServerScope::class)
 @Inject
 class WantedItems(
@@ -147,11 +130,13 @@ class WantedItems(
     private val library: LibraryFiles,
     private val states: AcquisitionStates,
     private val bus: NotificationBus,
+    private val titleLocks: TitleLocks,
     private val fs: FileSystem,
     private val clock: Clock,
 ) {
     private val logger = LoggerFactory.getLogger(this::class.java)
-    private val parser = ReleaseParser(clock)
+    private val versionFiles = VersionFiles(clock)
+    private val shows = ShowItems(wantedDao, itemDao, dateDao, searchDao, profileDao, releaseDao, libraryDao, library, fs, clock)
     private val lock = Mutex()
 
     private val _changes = MutableSharedFlow<Set<MetadataId>>(
@@ -159,7 +144,7 @@ class WantedItems(
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
     )
 
-    /** The titles whose items or settings have changed, or that aren't wanted anymore. Slow collectors miss the oldest. */
+    /** The movies and shows whose items or settings have changed, or that aren't wanted anymore. Slow collectors miss the oldest. */
     val changes: SharedFlow<Set<MetadataId>> = _changes.asSharedFlow()
 
     /** Checks everything, and follows changes of downloads, files and metadata from then on. */
@@ -183,15 +168,18 @@ class WantedItems(
             changed.addAll()
             while (true) {
                 val next = changed.await()
+                var time = Duration.ZERO
                 try {
-                    if (next.isAll) repair() else updateAll(next.titleIds + findTitles(next.libraryIds))
+                    time = measureTime {
+                        if (next.isAll) repair() else updateAll(next.titleIds + findTitles(next.libraryIds))
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
                     // Everything is checked again regularly.
-                    logger.warn("Couldn't update the wanted movies", e)
+                    logger.warn("Couldn't update the wanted titles", e)
                 }
-                delay(PAUSE)
+                delay((time * PAUSE_FACTOR).coerceIn(PAUSE, LONGEST_PAUSE))
             }
         }
     }
@@ -199,37 +187,64 @@ class WantedItems(
     private suspend fun findTitles(libraryIds: Set<LibraryId>): List<MetadataId> {
         if (libraryIds.isEmpty()) return emptyList()
         return wantedDao
-            .findMovies()
+            .findAllWanted()
             .filter { title -> title.versions.any { it.libraryId in libraryIds } }
             .map { it.title.metadataId }
     }
 
     /**
-     * @param ids of movies whose settings, files or downloads were changed. They're all in [changes] then, so that everybody
-     * learns of new settings. Those that aren't wanted are ignored.
+     * @param ids of movies, shows, seasons or episodes whose settings, files or downloads were changed. Their movies and shows are all
+     * in [changes] then, so that everybody learns of new settings. Those that aren't wanted are ignored.
      */
     suspend fun refresh(ids: Collection<MetadataId>) {
-        updateAll(ids)
-        if (ids.isNotEmpty()) _changes.tryEmit(ids.toSet())
+        val titleIds = updateAll(ids)
+        if (titleIds.isNotEmpty()) _changes.tryEmit(titleIds)
     }
 
-    private suspend fun updateAll(ids: Collection<MetadataId>) =
-        ids.distinct().chunked(TITLES_AT_ONCE).forEach { some -> lock.withLock { update(wantedDao.findAll(some)) } }
+    /** The same for shows whose choices are stored already. Ends when their items are up to date. */
+    suspend fun refreshAll(shows: Collection<MetadataId>) = refresh(shows)
+
+    /** @return the movies and shows of the [ids]. */
+    private suspend fun updateAll(ids: Collection<MetadataId>): Set<MetadataId> {
+        val titleIds = wantedDao.findTitleIds(ids)
+        val showIds = titleIds.chunked(TITLES_AT_ONCE).flatMap { some ->
+            lock.withLock {
+                val (movies, others) = wantedDao.findAll(some).splitByType()
+                updateMovies(movies)
+                others.map { it.title.metadataId }
+            }
+        }
+        showIds.chunked(SHOWS_AT_ONCE).forEach { some ->
+            lock.withLock {
+                val changed = shows.update(wantedDao.findAll(some), clock.now())
+                if (changed.isNotEmpty()) _changes.tryEmit(changed)
+            }
+            yield()
+        }
+        return titleIds
+    }
+
+    /** Movies and shows. */
+    private suspend fun List<WantedTitle>.splitByType(): Pair<List<WantedTitle>, List<WantedTitle>> {
+        val types = metadataDao.findAllByIds(map { it.title.metadataId }).associate { it.id to it.mediaType }
+        return filter { types[it.title.metadataId] == MediaType.MOVIE } to filter { types[it.title.metadataId] == MediaType.TV_SHOW }
+    }
 
     /** Finds what was missed, for all titles. */
     suspend fun repair() {
-        updateAll(wantedDao.findMovies().map { it.title.metadataId })
+        updateAll(wantedDao.findAllWanted().map { it.title.metadataId })
         // The movies that somebody waits for are known now, they come first.
         val count = dateDao.spreadFirstLoading(clock.now())
         if (count > 0) logger.info("The release dates of {} movies are loaded within a day", count)
     }
 
-    private suspend fun update(titles: List<WantedTitle>) {
+    private suspend fun updateMovies(titles: List<WantedTitle>) {
         val now = clock.now()
         val changed = mutableSetOf<MetadataId>()
         for (checked in check(titles)) {
             val movie = checked.movie
-            checked.file.unbound?.let { itemDao.bindFile(it.toRelease(checked)) }
+            checked.file.found.unbound
+                ?.let { itemDao.bindFile(versionFiles.toRelease(it, checked.version, checked.profile)) }
             if (checked.version.id !in movie.items) itemDao.add(listOf(checked.createItem()))
             var isChanged = false
             itemDao.update(checked.version.id, movie.metadata.id) { present ->
@@ -259,21 +274,57 @@ class WantedItems(
             .forEach { (interval, ids) -> if (interval != null) dateDao.refreshBy(ids, now + interval) }
     }
 
-    /**
-     * What is known about the versions of these movies, without storing anything. They don't have to be stored either.
-     *
-     * @return without those of shows.
-     */
-    suspend fun preview(titles: Collection<WantedTitle>): Map<WantedVersionId, WantedItemRow> {
+    /** What is known about the versions of these movies and shows, without storing anything. They don't have to be stored either. */
+    suspend fun preview(titles: Collection<WantedTitle>): Map<WantedKey, WantedItemRow> {
         val now = clock.now()
         return titles
             .chunked(TITLES_AT_ONCE)
-            .flatMap { check(it) }
-            .associate { it.version.id to it.change(it.movie.items[it.version.id] ?: it.createItem(), now) }
+            .flatMap { some ->
+                val (movies, others) = some.splitByType()
+                check(movies).map { checked -> checked.change(checked.movie.items[checked.version.id] ?: checked.createItem(), now) } +
+                    others.chunked(SHOWS_AT_ONCE).flatMap { shows.preview(it, now) }
+            }.associateBy { it.key }
+    }
+
+    /** What a person turns on with the [change], without storing anything. */
+    suspend fun previewChange(change: ShowChange): ShowOutlook = shows.plan(change, clock.now()).outlook
+
+    /**
+     * Changes what is monitored of shows. All that decides about searches changes at once, so that nothing old looks like a new episode
+     * in between. The versions have to be stored already, new ones without being monitored. Shows that aren't wanted are left out.
+     */
+    suspend fun changeShows(changes: Collection<ShowChange>) {
+        changes.forEach { change -> lock.withLock { changeShow(change) } }
+        refresh(changes.map { it.title.title.metadataId })
+    }
+
+    private suspend fun changeShow(change: ShowChange) {
+        val id = change.title.title.metadataId
+        val present = wantedDao.find(id) ?: return
+        val now = clock.now()
+        // Only items that exist can be changed together with the show.
+        shows.update(listOf(present), now)
+        val plan = shows.plan(change, now)
+        wantedDao.turnOn(
+            metadataId = id,
+            versionIds = change.versionIds,
+            now = now,
+            takesOldUntil = if (change.includesMissing) now + TAKES_OLD_FOR else null,
+            choices = change.choices,
+            changeTitle = { title ->
+                title.copy(
+                    rule = change.title.title.rule,
+                    ruleSetAt = change.title.title.ruleSetAt,
+                    numbering = change.title.title.numbering,
+                )
+            },
+        ) { _, item -> plan.change(item, now) }
+        wantedDao.forgetRequests(plan.turnedOff)
+        if (change.includesMissing) wantedDao.decideAgain(plan.missing, now)
     }
 
     /**
-     * A person wants these movies again, so deleted files count as missing, those that a person had chosen can be replaced, and
+     * A person wants these movies or episodes again, so deleted files count as missing, those that a person had chosen can be replaced, and
      * releases that were downloaded before may come again.
      */
     suspend fun allowAgain(items: Collection<WantedKey>) {
@@ -290,34 +341,52 @@ class WantedItems(
         refresh(items.map { it.metadataId })
     }
 
-    /** The [file] is the one of the version from then on, and isn't replaced by itself. */
+    /**
+     * The [file] is the one of the version from then on, and isn't replaced by itself.
+     *
+     * @param itemId the movie or episode that it's chosen for.
+     * @return see [WantedItemDao.chooseFile]. Throws an [AcquisitionException] when the [file] was replaced meanwhile.
+     */
     suspend fun chooseFile(
         version: WantedVersionRow,
+        itemId: MetadataId,
         file: ReplaceableFile,
-    ) {
+    ): List<MetadataId> {
         val profile = profileDao.find(version.qualityProfileId)?.toProfile()
-        itemDao.chooseFile(version.metadataId, file.toRelease(version, profile))
+        val others = titleLocks.withChoices(version.metadataId) {
+            // A better one can have taken its path, which has the same record then.
+            val present = mediaLinkDao.findById(file.link.id)
+            val isSame = present != null && present.sizeBytes == file.link.sizeBytes && present.modifiedAt == file.link.modifiedAt
+            if (!isSame) throw AcquisitionException(AcquisitionProblem.NOT_POSSIBLE_NOW)
+            itemDao.chooseFile(itemId, versionFiles.toRelease(file, version, profile))
+        }
+        if (others.isNotEmpty()) return others
+        // The person knows which episode is in it.
+        file.titleIds.forEach { id ->
+            itemDao.update(version.id, id) { it.copy(suggestsBecause = it.suggestsBecause.takeUnless { SuggestReason.RENUMBERED == it }) }
+        }
         refresh(listOf(version.metadataId))
+        return others
     }
 
     private suspend fun check(titles: Collection<WantedTitle>): List<CheckedVersion> {
         val movies = loadMovies(titles)
         val profiles = profileDao.findAll().associate { it.id to it.toProfile() }
-        val connected = HashMap<LibraryId, Boolean>()
+        val disks = CheckedDisks(libraryDao, library, fs)
         return movies.flatMap { movie ->
             movie.title.versions.map { version ->
                 val profile = profiles[version.qualityProfileId]
-                val file = movie.findFile(version, profile)
                 val item = movie.items[version.id]
-                val isConnected = when {
-                    // Only without a file it makes a difference.
-                    file.state != null || item?.fileState == WantedFileState.NONE -> true
-
-                    item == null -> !hasUnseenFile(version)
-
-                    else -> connected.getOrPut(version.libraryId) { isConnected(version.libraryId) } && isMissingFileDeleted(version)
-                }
-                CheckedVersion(movie, version, profile, file, isConnected)
+                val file = versionFiles.find(
+                    files = movie.files.getValue(version.libraryId),
+                    version = version,
+                    versions = movie.title.versions,
+                    keepsFile = item?.keepsFile == true,
+                    profile = profile,
+                    language = toLanguage(movie.info?.originalLanguage),
+                )
+                val checked = disks.check(file, item?.fileState, version.libraryId) { findMissingFiles(version, isNew = item == null) }
+                CheckedVersion(movie, version, profile, checked)
             }
         }
     }
@@ -352,129 +421,34 @@ class WantedItems(
         }
     }
 
-    private fun MovieFacts.findFile(
+    /** A movie that is there already is also held back by its files in other libraries, and by other kinds of files. */
+    private suspend fun findMissingFiles(
         version: WantedVersionRow,
-        profile: QualityProfile?,
-    ): VersionFile {
-        // A library of its own tells a version apart as well.
-        val others = title.versions
-            .filter { it.libraryId == version.libraryId && it.id != version.id }
-            .map { it.id }
-            .toSet()
-        val possible = files.getValue(version.libraryId).filter { it.release?.versionId !in others }
-        val bound = possible.filter { it.release?.versionId == version.id }
-        if (bound.isEmpty()) {
-            val only = possible.singleOrNull()?.takeIf { others.isEmpty() }
-            return when {
-                possible.isEmpty() -> VersionFile(null)
-                only == null -> VersionFile(WantedFileState.UNCLEAR)
-                else -> describe(listOf(only), version, profile).let { VersionFile(it.state, it.importedAt, unbound = only) }
-            }
+        isNew: Boolean,
+    ): List<String> {
+        val missing = if (isNew) {
+            releaseDao.findMissingVideos(version.libraryId, listOf(version.metadataId))
+        } else {
+            mediaLinkDao.findMissingByMetadataId(version.metadataId)
         }
-        // Nobody knows which one is the better one, so neither is replaced until a person has chosen.
-        val hasUnbound = possible.size > bound.size && items[version.id]?.keepsFile != true
-        return if (hasUnbound) VersionFile(WantedFileState.UNCLEAR) else describe(bound, version, profile)
+        return missing.mapNotNull { it.filePath }
     }
-
-    private fun MovieFacts.describe(
-        files: List<ReplaceableFile>,
-        version: WantedVersionRow,
-        profile: QualityProfile?,
-    ): VersionFile {
-        if (profile == null) return VersionFile(WantedFileState.UNKNOWN_SOURCE)
-        val language = toLanguage(info?.originalLanguage)
-        val best = files
-            .map { PresentVersionFile(it, it.toPresentFile(version.id, profile, language, it.readName())) }
-            .minWith(FILE_ORDER)
-        val state = when {
-            best.present.release
-                ?.quality
-                ?.isKnown != true -> WantedFileState.UNKNOWN_SOURCE
-
-            profile.targetTier == null || profile.isTargetReached(best.present.tier, best.present.points) -> WantedFileState.COMPLETE
-
-            else -> WantedFileState.BELOW_TARGET
-        }
-        val release = best.file.release
-        return VersionFile(state, release?.importedAt?.takeIf { release.origin == ReleaseOrigin.IMPORTED })
-    }
-
-    /** What the name of a file says that nothing else is known about. */
-    private fun ReplaceableFile.readName() = fileName.takeIf { release == null }?.let(parser::parseFile)
-
-    private val ReplaceableFile.fileName: String?
-        get() = link.filePath?.replace('\\', '/')?.substringAfterLast('/')
-
-    private fun ReplaceableFile.toRelease(checked: CheckedVersion) = toRelease(checked.version, checked.profile)
-
-    /** Only used when nothing is stored about the file yet. */
-    private fun ReplaceableFile.toRelease(
-        version: WantedVersionRow,
-        profile: QualityProfile?,
-    ): MediaLinkReleaseRow {
-        val present = release
-        if (present != null) return present.copy(versionId = version.id)
-        val name = readName()
-        return MediaLinkReleaseRow(
-            mediaLinkId = link.id,
-            versionId = version.id,
-            origin = ReleaseOrigin.FILE_NAME,
-            release = name?.encode(),
-            tier = name?.let { profile?.tierOf(it.quality) },
-        )
-    }
-
-    /** An empty mount point isn't a deleted file. */
-    private suspend fun isConnected(libraryId: LibraryId): Boolean {
-        val roots = libraryDao.fetchLibraryRootDirectories(libraryId)
-        return roots.isNotEmpty() && roots.all { library.isConnected(fs.getPath(it.filePath)) }
-    }
-
-    /** A folder of the library can be a disk of its own. */
-    private suspend fun isMissingFileDeleted(version: WantedVersionRow): Boolean =
-        mediaLinkDao
-            .findMissingByMetadataId(version.metadataId)
-            .mapNotNull { it.filePath }
-            .all { library.isConnected(fs.getPath(it)) }
-
-    /** The same for a version that is new, whose movie would be downloaded again otherwise. */
-    private suspend fun hasUnseenFile(version: WantedVersionRow): Boolean =
-        releaseDao
-            .findMissingVideos(version.libraryId, listOf(version.metadataId))
-            .mapNotNull { it.filePath }
-            .any { !library.isConnected(fs.getPath(it)) }
 
     private fun CheckedVersion.createItem() =
         WantedItemRow(
             versionId = version.id,
             metadataId = movie.metadata.id,
             availabilityBasis = AvailabilityBasis.NO_DATE,
-            fileState = if (isConnected) WantedFileState.NONE else WantedFileState.UNCLEAR,
+            // Whoever adds a movie wants it, also when it was deleted before.
+            fileState = file.findFirstState(staysDeleted = false),
             keepsFile = false,
+            isMonitored = true,
         )
 
     private fun CheckedVersion.change(
         item: WantedItemRow,
         now: Instant,
-    ): WantedItemRow {
-        val availability = findAvailability(now)
-        val changed = item.copy(
-            availableAt = availability.at,
-            availabilityBasis = availability.basis,
-            fileState = file.state ?: when {
-                item.fileState == WantedFileState.NONE -> WantedFileState.NONE
-                isConnected -> WantedFileState.GONE
-                else -> item.fileState
-            },
-        )
-        val isGone = changed.fileState == WantedFileState.GONE
-        return changed.copy(
-            nextSearchAt = findNextSearch(item, changed, availability, now),
-            // Whoever deleted the file since then doesn't want it back.
-            searchRequestedAt = changed.searchRequestedAt.takeUnless { isGone },
-            searchRequestedBy = changed.searchRequestedBy.takeUnless { isGone },
-        )
-    }
+    ): WantedItemRow = item.refreshed(version, findAvailability(now), file, now)
 
     private fun CheckedVersion.findAvailability(now: Instant): Availability {
         val firstDate = movie.metadata.firstAvailableAt
@@ -487,31 +461,6 @@ class WantedItems(
             listOfNotNull(firstDate?.let { TitleReleaseDateRow(movie.metadata.id, ReleaseDateType.OTHER, "", it) })
         }
         return Availability.find(movie.title.title.availability, dates, firstDate?.year, movie.title.title.addedAt, now)
-    }
-
-    private fun CheckedVersion.findNextSearch(
-        item: WantedItemRow,
-        changed: WantedItemRow,
-        availability: Availability,
-        now: Instant,
-    ): Instant? {
-        val isMissing = changed.fileState == WantedFileState.NONE
-        val hasOwnFile = changed.fileState == WantedFileState.BELOW_TARGET && file.importedAt != null
-        val isSearched = version.isMonitored == true &&
-            version.managedBy == null &&
-            !changed.keepsFile &&
-            changed.availableAt != null &&
-            (isMissing || hasOwnFile)
-        if (!isSearched) return null
-        // The clock can have been wrong.
-        val last = changed.lastSearchAt?.coerceAtMost(now)
-        // Others choose an earlier time after a promising release, or a later one when no site could be asked.
-        val chosen = item.nextSearchAt?.takeIf { next ->
-            next <= now + LONGEST_PLAN && (last == null || next > last) && changed.copy(nextSearchAt = next) == item
-        }
-        if (chosen != null) return chosen
-        val monitoredAt = version.monitoredAt ?: version.createdAt
-        return SearchPlan.findNext(availability, monitoredAt.coerceAtMost(now), changed.fileState, file.importedAt, last)
     }
 }
 

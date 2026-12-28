@@ -138,7 +138,7 @@ class ImportSourceDao(
             val tx = configuration.dsl()
             val versionIds = select(IMPORT_RECORD.LOCAL_ID)
                 .from(IMPORT_RECORD)
-                .where(IMPORT_RECORD.SOURCE_ID.eq(id), IMPORT_RECORD.KIND.eq(ImportRecordKind.MOVIE))
+                .where(IMPORT_RECORD.SOURCE_ID.eq(id), IMPORT_RECORD.KIND.`in`(ImportRecordKind.MOVIE, ImportRecordKind.SHOW))
             tx
                 .update(WANTED_VERSION)
                 .set(WANTED_VERSION.MANAGED_BY, id)

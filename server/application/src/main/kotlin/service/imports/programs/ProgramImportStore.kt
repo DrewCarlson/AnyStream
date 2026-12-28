@@ -18,18 +18,17 @@
 package anystream.service.imports.programs
 
 import anystream.acquisition.decision.QualityProfile
+import anystream.acquisition.migration.ArrValues
 import anystream.acquisition.migration.toRow
+import anystream.acquisition.wanted.Availability
 import anystream.acquisition.wanted.toProfile
 import anystream.acquisition.wanted.toRow
 import anystream.db.tables.records.BlockedReleaseRecord
-import anystream.db.tables.records.ImportRecordRecord
 import anystream.db.tables.records.ImportSourceRecord
 import anystream.db.tables.records.LibraryImportRecord
-import anystream.db.tables.records.MediaLinkReleaseRecord
 import anystream.db.tables.records.QualityProfileRecord
 import anystream.db.tables.records.ReleaseProviderRecord
 import anystream.db.tables.records.WantedTitleRecord
-import anystream.db.tables.records.WantedVersionRecord
 import anystream.db.tables.references.BLOCKED_RELEASE
 import anystream.db.tables.references.DIRECTORY
 import anystream.db.tables.references.IMPORT_RECORD
@@ -40,6 +39,7 @@ import anystream.db.tables.references.MEDIA_LINK_RELEASE
 import anystream.db.tables.references.METADATA
 import anystream.db.tables.references.QUALITY_PROFILE
 import anystream.db.tables.references.RELEASE_PROVIDER
+import anystream.db.tables.references.TITLE_RELEASE_DATE
 import anystream.db.tables.references.TITLE_SEARCH_INFO
 import anystream.db.tables.references.WANTED_TITLE
 import anystream.db.tables.references.WANTED_VERSION
@@ -55,6 +55,7 @@ import anystream.models.ImportRecordKind
 import anystream.models.ImportRecordRow
 import anystream.models.ImportSourceId
 import anystream.models.ImportSourceRow
+import anystream.models.LibraryId
 import anystream.models.LibraryImportRow
 import anystream.models.MediaLink
 import anystream.models.MediaLinkId
@@ -63,8 +64,9 @@ import anystream.models.Metadata
 import anystream.models.MetadataId
 import anystream.models.QualityProfileId
 import anystream.models.QualityProfileRow
-import anystream.models.ReleaseProviderId
 import anystream.models.ReleaseProviderRow
+import anystream.models.TitleAvailability
+import anystream.models.TitleReleaseDateRow
 import anystream.models.UserId
 import anystream.models.WantedTitleRow
 import anystream.models.WantedVersionId
@@ -75,13 +77,14 @@ import anystream.util.ObjectId
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.reactive.awaitFirstOrNull
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
 import kotlinx.serialization.encodeToString
 import org.jooq.DSLContext
 import org.jooq.kotlin.coroutines.transactionCoroutine
 import kotlin.time.Instant
 
 private const val VALUES_AT_ONCE = 1000
-private const val CHANGED_HERE = "It was changed in AnyStream since the preview. Import it again."
 
 /** A video of the server and the release that it's from. */
 internal class KnownFileRow(
@@ -145,22 +148,24 @@ class ProgramImportStore(
     internal suspend fun findWithoutDates(
         ids: Collection<MetadataId>,
         now: Instant,
-    ): Set<MetadataId> =
-        ids
-            .chunked(VALUES_AT_ONCE)
-            .flatMap { chunk ->
-                db
-                    .select(METADATA.asterisk())
-                    .from(METADATA)
-                    .leftJoin(TITLE_SEARCH_INFO)
-                    .on(TITLE_SEARCH_INFO.METADATA_ID.eq(METADATA.ID))
-                    .where(METADATA.ID.`in`(chunk), TITLE_SEARCH_INFO.DATES_LOADED_AT.isNull)
-                    .awaitInto<Metadata>()
-            }.filter { movie -> movie.firstAvailableAt.let { it != null && it <= now } }
-            .mapTo(mutableSetOf()) { it.id }
+    ): Set<MetadataId> = ids.chunked(VALUES_AT_ONCE).flatMapTo(mutableSetOf()) { db.findWithoutDates(it, now) }
+
+    /** Movies that are searched at any time, and whose first release is still ahead. */
+    internal suspend fun findUpcoming(
+        ids: Collection<MetadataId>,
+        now: Instant,
+    ): Set<MetadataId> {
+        val searched = ids.chunked(VALUES_AT_ONCE).flatMap { chunk ->
+            db
+                .selectFrom(WANTED_TITLE)
+                .where(WANTED_TITLE.METADATA_ID.`in`(chunk), WANTED_TITLE.AVAILABILITY.eq(TitleAvailability.ANY_TIME))
+                .awaitInto<WantedTitleRow>()
+        }
+        return searched.filterNot { db.isOut(it, now) }.mapTo(mutableSetOf()) { it.metadataId }
+    }
 
     /**
-     * The program itself, and everything that movies need.
+     * The program itself, and everything that movies and shows need.
      *
      * @param readAt when it was read. The import counts as interrupted until it's finished with the same time.
      */
@@ -209,7 +214,7 @@ class ProgramImportStore(
     /** @param titles of movies that were added since the preview, by their TMDB ids. */
     internal suspend fun saveTitles(
         sourceId: ImportSourceId,
-        movies: List<PlannedTitle>,
+        movies: List<PlannedMovie>,
         selection: ProgramSelection,
         now: Instant,
         userId: UserId?,
@@ -218,7 +223,8 @@ class ProgramImportStore(
         db.transactionCoroutine { configuration ->
             val tx = configuration.dsl()
             val step = Step(tx, sourceId, now)
-            val ids = movies.mapNotNull { titles[it.tmdbId] ?: it.metadataId }
+            val ids = movies.mapNotNull { titles[it.remoteId] ?: it.metadataId }
+            val fileIds = movies.flatMap { movie -> movie.files.map { it.linkId } }
             val current = Current(
                 versions = tx.selectFrom(WANTED_VERSION).where(WANTED_VERSION.METADATA_ID.`in`(ids)).awaitInto(),
                 titles = tx
@@ -226,12 +232,14 @@ class ProgramImportStore(
                     .where(WANTED_TITLE.METADATA_ID.`in`(ids))
                     .awaitInto<WantedTitleRow>()
                     .associateBy { it.metadataId },
-                links = tx
-                    .selectFrom(MEDIA_LINK)
-                    .where(MEDIA_LINK.ID.`in`(movies.mapNotNull { it.file?.link?.id }))
-                    .awaitInto<MediaLink>()
-                    .associateBy { it.id },
-                releases = tx.findReleases(movies.mapNotNull { it.file?.link?.id }),
+                files = FilesHere(
+                    links = tx
+                        .selectFrom(MEDIA_LINK)
+                        .where(MEDIA_LINK.ID.`in`(fileIds))
+                        .awaitInto<MediaLink>()
+                        .associateBy { it.id },
+                    releases = tx.findReleases(fileIds),
+                ),
                 profiles = tx
                     .selectFrom(QUALITY_PROFILE)
                     .awaitInto<QualityProfileRow>()
@@ -243,13 +251,11 @@ class ProgramImportStore(
                     .mapTo(mutableSetOf()) { it.id },
             )
             val stored = movies.mapNotNull { movie ->
-                val id = titles[movie.tmdbId] ?: movie.metadataId
+                val id = titles[movie.remoteId] ?: movie.metadataId
                 if (selection.isSelected(movie.item, usesGroups = true)) {
-                    id.takeIf { step.save(movie, id, current, userId) }?.let { movie.tmdbId to it }
+                    id.takeIf { step.save(movie, id, current, userId) }?.let { movie.remoteId to it }
                 } else {
-                    val isRemembered =
-                        movie.item.group == ProgramPreviewGroup.UNCHANGED || movie.item.group == ProgramPreviewGroup.NOT_POSSIBLE
-                    if (isRemembered) step.saveRecords(movie)
+                    if (movie.isAlwaysRemembered) step.saveRecords(movie)
                     null
                 }
             }
@@ -259,18 +265,18 @@ class ProgramImportStore(
     /** A movie couldn't be added. */
     internal suspend fun saveProblem(
         sourceId: ImportSourceId,
-        movie: PlannedTitle,
+        movie: PlannedMovie,
         problem: String,
         now: Instant,
     ) {
         db.transactionCoroutine { configuration -> Step(configuration.dsl(), sourceId, now).saveProblem(movie, problem) }
     }
 
-    /** @param titles of the movies that they are blocked for, by their TMDB ids. */
+    /** @param titles that they are blocked for, with their library, by their TMDB or TheTVDB ids. */
     internal suspend fun saveBlocked(
         sourceId: ImportSourceId,
         releases: Map<Int, List<BlockedByProgram>>,
-        titles: Map<Int, Pair<MetadataId, TitleTarget>>,
+        titles: Map<Int, Pair<MetadataId, LibraryId>>,
         now: Instant,
         userId: UserId?,
     ): StoredImport =
@@ -282,13 +288,13 @@ class ProgramImportStore(
                 .where(BLOCKED_RELEASE.METADATA_ID.`in`(titles.values.map { it.first }))
                 .awaitInto<BlockedReleaseRow>()
                 .mapTo(mutableSetOf()) { it.metadataId to it.releaseTitle }
-            for ((tmdbId, blocked) in releases) {
-                val (metadataId, target) = titles[tmdbId] ?: continue
+            for ((id, blocked) in releases) {
+                val (metadataId, libraryId) = titles[id] ?: continue
                 for (release in blocked) {
                     if (known.add(metadataId to release.title)) {
                         val row = BlockedReleaseRow(
                             metadataId = metadataId,
-                            libraryId = target.libraryId,
+                            libraryId = libraryId,
                             protocol = release.protocol,
                             releaseTitle = release.title,
                             reason = AcquisitionReason.BLOCKED_BEFORE,
@@ -321,63 +327,16 @@ class ProgramImportStore(
     private class Current(
         val versions: List<WantedVersionRow>,
         val titles: Map<MetadataId, WantedTitleRow>,
-        val links: Map<MediaLinkId, MediaLink>,
-        val releases: Map<MediaLinkId, MediaLinkReleaseRow>,
+        val files: FilesHere,
         val profiles: Map<QualityProfileId, QualityProfile>,
         val directoryIds: Set<Any>,
-    ) {
-        /** Whether it's still as the person has seen it in the preview. */
-        fun isSame(
-            movie: PlannedTitle,
-            metadataId: MetadataId,
-        ): Boolean {
-            val target = movie.target ?: return versions.any { it == movie.version }
-            val isVersionSame = if (movie.version == null) {
-                versions.none { it.metadataId == metadataId && it.libraryId == target.libraryId }
-            } else {
-                movie.version in versions
-            }
-            return isVersionSame &&
-                titles[metadataId] == movie.title &&
-                target.profileId in profiles &&
-                (target.folder.directoryId == null || target.folder.directoryId in directoryIds)
-        }
-
-        fun isSame(file: PlannedFile): Boolean {
-            val link = links[file.link.id] ?: return false
-            return link.filePath == file.link.filePath &&
-                link.sizeBytes == file.link.sizeBytes &&
-                link.metadataId == file.link.metadataId &&
-                link.missingSince == file.link.missingSince &&
-                releases[link.id] == file.present
-        }
-    }
+    )
 
     private class Step(
-        private val tx: DSLContext,
-        private val sourceId: ImportSourceId,
-        private val now: Instant,
-    ) {
-        private val counts = mutableMapOf<ImportRecordKind, Int>()
-        private var skipped = 0
-
-        fun result() = StoredImport(counts.toMap(), skipped)
-
-        fun count(kind: ImportRecordKind) {
-            counts[kind] = (counts[kind] ?: 0) + 1
-        }
-
-        suspend fun save(record: PlannedRecord) {
-            val row = ImportRecordRecord(record.toRow(sourceId, now))
-            tx
-                .insertInto(IMPORT_RECORD)
-                .set(row)
-                .onConflict(IMPORT_RECORD.SOURCE_ID, IMPORT_RECORD.KIND, IMPORT_RECORD.REMOTE_KEY)
-                .doUpdate()
-                .set(row)
-                .awaitFirstOrNull()
-        }
-
+        tx: DSLContext,
+        sourceId: ImportSourceId,
+        now: Instant,
+    ) : ImportStep(tx, sourceId, now) {
         private suspend fun find(record: PlannedRecord): ImportRecordRow? =
             tx
                 .selectFrom(IMPORT_RECORD)
@@ -472,13 +431,21 @@ class ProgramImportStore(
             if (!isStillNeeded) saveNew(record)
         }
 
-        private fun skip() {
-            skipped++
+        /** Whether it's still as the person has seen it in the preview. */
+        private fun Current.isSame(
+            movie: PlannedMovie,
+            metadataId: MetadataId,
+        ): Boolean {
+            if (!isVersionSame(movie, versions.filter { it.metadataId == metadataId })) return false
+            val target = movie.target ?: return true
+            return titles[metadataId] == movie.title &&
+                target.profileId in profiles &&
+                (target.folder.directoryId == null || target.folder.directoryId in directoryIds)
         }
 
         /** @return whether it wasn't skipped. */
         suspend fun save(
-            movie: PlannedTitle,
+            movie: PlannedMovie,
             metadataId: MetadataId?,
             current: Current,
             userId: UserId?,
@@ -493,20 +460,23 @@ class ProgramImportStore(
                 return true
             }
             if (movie.version == null) {
-                addVersion(movie, metadataId, target, userId)
+                addTitle(metadataId, target, userId)
+                addVersion(movie, metadataId, target)
             } else {
                 changeVersion(movie, movie.version, target)
+                changeTitle(movie, target)
+                keepOldOne(movie, movie.version, target)
             }
             movie.record?.let { save(it) }
             count(ImportRecordKind.MOVIE)
-            if (movie.hasNewFileRecord) saveFile(movie, current)
+            val profile = current.profiles.getValue(target.profileId)
+            saveFileRecords(movie, exceptFor = saveFiles(movie, movie.files, current.files, ArrValues.RADARR.origin, profile))
             return true
         }
 
-        private suspend fun addVersion(
-            movie: PlannedTitle,
+        private suspend fun addTitle(
             metadataId: MetadataId,
-            target: TitleTarget,
+            target: MovieTarget,
             userId: UserId?,
         ) {
             val title = WantedTitleRow(metadataId = metadataId, availability = target.availability, addedBy = userId, addedAt = now)
@@ -515,39 +485,12 @@ class ProgramImportStore(
                 .set(WantedTitleRecord(title))
                 .onConflictDoNothing()
                 .awaitFirstOrNull()
-            val version = WantedVersionRow(
-                id = movie.versionId,
-                metadataId = metadataId,
-                libraryId = target.libraryId,
-                directoryId = target.folder.directoryId,
-                folder = target.folder.name,
-                qualityProfileId = target.profileId,
-                createdAt = now,
-                isMonitored = target.isMonitored,
-                monitoredAt = now.takeIf { target.isMonitored },
-                managedBy = sourceId,
-            )
-            tx.insertInto(WANTED_VERSION).set(WantedVersionRecord(version)).awaitFirstOrNull()
-            rememberManaging()
         }
 
-        private suspend fun changeVersion(
-            movie: PlannedTitle,
-            version: WantedVersionRow,
-            target: TitleTarget,
+        private suspend fun changeTitle(
+            movie: PlannedMovie,
+            target: MovieTarget,
         ) {
-            val isLinked = movie.presentRecord?.localId != version.id.value
-            val isTurnedOn = target.isMonitored && version.isMonitored != true
-            val changed = version.copy(
-                directoryId = target.folder.directoryId,
-                folder = target.folder.name,
-                qualityProfileId = target.profileId,
-                isMonitored = target.isMonitored,
-                monitoredAt = if (isTurnedOn) now else version.monitoredAt,
-                managedBy = if (isLinked) sourceId else version.managedBy,
-            )
-            if (changed != version) save(changed)
-            if (isLinked) rememberManaging()
             val title = movie.title ?: return
             if (movie.item.group == ProgramPreviewGroup.CHANGED && title.availability != target.availability) {
                 tx
@@ -558,107 +501,60 @@ class ProgramImportStore(
             }
         }
 
-        private suspend fun save(version: WantedVersionRow) {
-            tx
-                .update(WANTED_VERSION)
-                .set(WantedVersionRecord(version))
-                .where(WANTED_VERSION.ID.eq(version.id))
-                .awaitFirstOrNull()
-        }
-
-        /** Something can be switched over again. */
-        private suspend fun rememberManaging() {
-            tx
-                .update(IMPORT_SOURCE)
-                .setNull(IMPORT_SOURCE.HANDED_OVER_AT)
-                .where(IMPORT_SOURCE.ID.eq(sourceId), IMPORT_SOURCE.HANDED_OVER_AT.isNotNull)
-                .awaitFirstOrNull()
-        }
-
-        private suspend fun stopMonitoring(movie: PlannedTitle) {
-            movie.version?.let { save(it.copy(isMonitored = false, managedBy = null)) }
-            count(ImportRecordKind.MOVIE)
-            saveRecords(movie)
-        }
-
-        private suspend fun saveFile(
-            movie: PlannedTitle,
-            current: Current,
+        /** The same as for the episodes of shows. Movies that aren't out yet are downloaded once they are. */
+        private suspend fun keepOldOne(
+            movie: PlannedMovie,
+            version: WantedVersionRow,
+            target: MovieTarget,
         ) {
-            val file = movie.file
-            when {
-                file == null -> {
-                    saveFileRecord(movie)
-                }
-
-                current.isSame(file) -> {
-                    val profile = current.profiles.getValue(checkNotNull(movie.target).profileId)
-                    val row = file.release.toRow(
-                        mediaLinkId = file.link.id,
-                        versionId = movie.versionId,
-                        profile = profile,
-                        originalLanguage = file.originalLanguage,
-                        sizeBytes = file.link.sizeBytes ?: 0,
-                        importedAt = file.importedAt,
-                    )
-                    val record = MediaLinkReleaseRecord(row)
-                    tx
-                        .insertInto(MEDIA_LINK_RELEASE)
-                        .set(record)
-                        .onConflict(MEDIA_LINK_RELEASE.MEDIA_LINK_ID)
-                        .doUpdate()
-                        .set(record)
-                        .awaitFirstOrNull()
-                    saveFileRecord(movie)
-                    count(ImportRecordKind.FILE)
-                }
-
-                else -> {
-                    movie.fileRecord?.let { save(it.copy(localId = null, problem = CHANGED_HERE)) }
-                    skip()
-                }
-            }
-        }
-
-        private suspend fun saveFileRecord(movie: PlannedTitle) {
-            val record = movie.fileRecord
-            if (record != null) {
-                save(record)
-            } else {
-                movie.presentFileRecord?.let { tx.deleteRecord(sourceId, it.kind, it.remoteKey) }
-            }
-        }
-
-        /** Without changing the movie itself. */
-        suspend fun saveRecords(movie: PlannedTitle) {
-            if (!movie.hasNewRecords) return
-            if (movie.record != null) {
-                if (!movie.record.isSame(movie.presentRecord)) save(movie.record)
-            } else {
-                movie.presentRecord?.let { tx.deleteRecord(sourceId, it.kind, it.remoteKey) }
-            }
-            if (movie.hasNewFileRecord) saveFileRecord(movie)
-        }
-
-        /** What was taken over before stays known. */
-        suspend fun saveProblem(
-            movie: PlannedTitle,
-            problem: String,
-        ) {
-            skip()
-            val present = movie.presentRecord
-            val record = if (present != null) {
-                PlannedRecord(present.kind, present.remoteKey, present.localId, present.value, problem)
-            } else {
-                val value = json.decodeFromString<MovieRecord>(checkNotNull(movie.record?.value)).copy(values = null)
-                checkNotNull(movie.record).copy(localId = null, value = json.encodeToString(value), problem = problem)
-            }
-            save(record)
+            if (findManager(movie, version) != null || !isTurnedOn(version, target)) return
+            // The date of the wanted movie doesn't know yet that its availability was changed.
+            val title = tx
+                .selectFrom(WANTED_TITLE)
+                .where(WANTED_TITLE.METADATA_ID.eq(version.metadataId))
+                .awaitFirstOrNullInto<WantedTitleRow>() ?: return
+            if (tx.isOut(title, now)) onlySuggest(version)
         }
     }
 }
 
-private suspend fun DSLContext.findReleases(ids: Collection<MediaLinkId>): Map<MediaLinkId, MediaLinkReleaseRow> =
+private suspend fun DSLContext.isOut(
+    movie: WantedTitleRow,
+    now: Instant,
+): Boolean {
+    val id = movie.metadataId
+    if (findWithoutDates(listOf(id), now).isNotEmpty()) return true
+    val firstDate = selectFrom(METADATA)
+        .where(METADATA.ID.eq(id))
+        .awaitFirstOrNullInto<Metadata>()
+        ?.firstAvailableAt
+    val dates = selectFrom(TITLE_RELEASE_DATE)
+        .where(TITLE_RELEASE_DATE.METADATA_ID.eq(id))
+        .awaitInto<TitleReleaseDateRow>()
+    val year = firstDate?.toLocalDateTime(TimeZone.UTC)?.year
+    // One that is searched at any time is available from the start, so its first release in public counts.
+    val isAnyTime = movie.availability == TitleAvailability.ANY_TIME
+    val rule = if (isAnyTime) TitleAvailability.CINEMA else movie.availability
+    // Without a date it would be downloaded right away, and the others wouldn't.
+    val availableAt = Availability.find(rule, dates, year, movie.addedAt, now).at ?: return isAnyTime
+    return availableAt <= now
+}
+
+/** See [ProgramImportStore.findWithoutDates]. */
+private suspend fun DSLContext.findWithoutDates(
+    ids: List<MetadataId>,
+    now: Instant,
+): List<MetadataId> =
+    select(METADATA.asterisk())
+        .from(METADATA)
+        .leftJoin(TITLE_SEARCH_INFO)
+        .on(TITLE_SEARCH_INFO.METADATA_ID.eq(METADATA.ID))
+        .where(METADATA.ID.`in`(ids), TITLE_SEARCH_INFO.DATES_LOADED_AT.isNull)
+        .awaitInto<Metadata>()
+        .filter { movie -> movie.firstAvailableAt.let { it != null && it <= now } }
+        .map { it.id }
+
+internal suspend fun DSLContext.findReleases(ids: Collection<MediaLinkId>): Map<MediaLinkId, MediaLinkReleaseRow> =
     ids
         .chunked(VALUES_AT_ONCE)
         .flatMap { selectFrom(MEDIA_LINK_RELEASE).where(MEDIA_LINK_RELEASE.MEDIA_LINK_ID.`in`(it)).awaitInto<MediaLinkReleaseRow>() }
@@ -670,7 +566,7 @@ private suspend fun DSLContext.findVersionsById(ids: Collection<WantedVersionId>
         .flatMap { selectFrom(WANTED_VERSION).where(WANTED_VERSION.ID.`in`(it)).awaitInto<WantedVersionRow>() }
         .associateBy { it.id.value }
 
-private suspend fun DSLContext.deleteRecord(
+internal suspend fun DSLContext.deleteRecord(
     sourceId: ImportSourceId,
     kind: ImportRecordKind,
     key: String,

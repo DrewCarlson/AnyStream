@@ -19,7 +19,12 @@ package anystream.db
 
 import anystream.db.tables.records.MediaLinkReleaseRecord
 import anystream.db.tables.records.WantedItemRecord
+import anystream.db.tables.references.DIRECTORY
+import anystream.db.tables.references.MEDIA_LINK
+import anystream.db.tables.references.MEDIA_LINK_EPISODE
 import anystream.db.tables.references.MEDIA_LINK_RELEASE
+import anystream.db.tables.references.METADATA
+import anystream.db.tables.references.RELEASE_SEARCH
 import anystream.db.tables.references.WANTED_ITEM
 import anystream.db.tables.references.WANTED_VERSION
 import anystream.db.util.awaitFirstOrNullInto
@@ -27,20 +32,53 @@ import anystream.db.util.awaitInto
 import anystream.db.util.fetchCountAsync
 import anystream.di.ServerScope
 import anystream.models.AvailabilityBasis
+import anystream.models.Descriptor
+import anystream.models.LibraryId
 import anystream.models.MediaLinkId
 import anystream.models.MediaLinkReleaseRow
 import anystream.models.MetadataId
 import anystream.models.ReleaseSearchId
+import anystream.models.StoredSearchPurpose
 import anystream.models.WantedFileState
 import anystream.models.WantedItemRow
 import anystream.models.WantedVersionId
+import anystream.models.api.WantedKey
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.coroutines.future.await
 import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.Condition
 import org.jooq.DSLContext
+import org.jooq.impl.DSL.count
+import org.jooq.impl.DSL.min
+import org.jooq.impl.DSL.select
+import org.jooq.impl.DSL.`when`
 import org.jooq.kotlin.coroutines.transactionCoroutine
 import kotlin.time.Instant
+
+/** So many values are in one query at most. */
+internal const val WANTED_QUERY_IDS = 500
+
+val WantedItemRow.key: WantedKey get() = WantedKey(versionId, metadataId)
+
+/** Items of a version that look the same to people. */
+class WantedItemGroup(
+    val versionId: WantedVersionId,
+    val isMonitored: Boolean,
+    val fileState: WantedFileState,
+    val keepsFile: Boolean,
+    /** Null without a date. */
+    val isAvailable: Boolean?,
+    /** Of the releases that are stored for them, null without any. */
+    val purpose: StoredSearchPurpose?,
+    val count: Int,
+)
+
+/** A video that wasn't there anymore at the last scan. */
+class MissingVideo(
+    val path: String?,
+    val titleIds: Set<MetadataId>,
+)
 
 /** What is searched for each wanted version. The items go with their version. */
 @SingleIn(ServerScope::class)
@@ -57,11 +95,129 @@ class WantedItemDao(
 
     /** Of all versions. */
     suspend fun findAll(metadataIds: Collection<MetadataId>): List<WantedItemRow> =
-        db.selectFrom(WANTED_ITEM).where(WANTED_ITEM.METADATA_ID.`in`(metadataIds)).awaitInto()
+        metadataIds.distinct().chunked(WANTED_QUERY_IDS).flatMap { ids ->
+            db.selectFrom(WANTED_ITEM).where(WANTED_ITEM.METADATA_ID.`in`(ids)).awaitInto<WantedItemRow>()
+        }
 
-    /** The one that has these releases, null when they aren't stored for any. */
-    suspend fun findByStoredSearch(id: ReleaseSearchId): WantedItemRow? =
-        db.selectFrom(WANTED_ITEM).where(WANTED_ITEM.STORED_SEARCH_ID.eq(id)).awaitFirstOrNullInto()
+    /** The movies or all episodes of these versions. */
+    suspend fun findByVersions(ids: Collection<WantedVersionId>): List<WantedItemRow> =
+        ids.distinct().chunked(WANTED_QUERY_IDS).flatMap { chunk ->
+            db.selectFrom(WANTED_ITEM).where(WANTED_ITEM.VERSION_ID.`in`(chunk)).awaitInto<WantedItemRow>()
+        }
+
+    /** The monitored ones of these versions that have no file, or one that could be better. */
+    suspend fun findIncomplete(versionIds: Collection<WantedVersionId>): List<WantedItemRow> =
+        versionIds.distinct().chunked(WANTED_QUERY_IDS).flatMap { ids ->
+            db
+                .selectFrom(WANTED_ITEM)
+                .where(
+                    WANTED_ITEM.VERSION_ID.`in`(ids),
+                    WANTED_ITEM.IS_MONITORED.isTrue,
+                    WANTED_ITEM.FILE_STATE.`in`(WantedFileState.NONE, WantedFileState.BELOW_TARGET),
+                ).awaitInto<WantedItemRow>()
+        }
+
+    /** All items counted, as there can be many thousands of them. */
+    suspend fun countAlike(now: Instant): List<WantedItemGroup> {
+        val availability = `when`(WANTED_ITEM.AVAILABLE_AT.isNull, 0)
+            .`when`(WANTED_ITEM.AVAILABLE_AT.le(now), 1)
+            .otherwise(2)
+            .`as`("availability")
+        return db
+            .select(
+                WANTED_ITEM.VERSION_ID,
+                WANTED_ITEM.IS_MONITORED,
+                WANTED_ITEM.FILE_STATE,
+                WANTED_ITEM.KEEPS_FILE,
+                availability,
+                RELEASE_SEARCH.PURPOSE,
+                count(),
+            ).from(WANTED_ITEM)
+            .leftJoin(RELEASE_SEARCH)
+            .on(RELEASE_SEARCH.ID.eq(WANTED_ITEM.STORED_SEARCH_ID))
+            .groupBy(
+                WANTED_ITEM.VERSION_ID,
+                WANTED_ITEM.IS_MONITORED,
+                WANTED_ITEM.FILE_STATE,
+                WANTED_ITEM.KEEPS_FILE,
+                availability,
+                RELEASE_SEARCH.PURPOSE,
+            ).fetchAsync()
+            .await()
+            .map { record ->
+                WantedItemGroup(
+                    versionId = record.value1()!!,
+                    isMonitored = record.value2() == true,
+                    fileState = record.value3()!!,
+                    keepsFile = record.value4() == true,
+                    isAvailable = record.value5().takeIf { it != 0 }?.let { it == 1 },
+                    purpose = record.value6(),
+                    count = record.value7(),
+                )
+            }
+    }
+
+    /** The first date of an episode at [from] or later, without specials. Versions that have none aren't part of it. */
+    suspend fun findNextAirDates(
+        versionIds: Collection<WantedVersionId>,
+        from: Instant,
+    ): Map<WantedVersionId, Instant> =
+        versionIds
+            .distinct()
+            .chunked(WANTED_QUERY_IDS)
+            .flatMap { ids ->
+                db
+                    .select(WANTED_ITEM.VERSION_ID, min(WANTED_ITEM.AVAILABLE_AT))
+                    .from(WANTED_ITEM)
+                    .join(METADATA)
+                    .on(METADATA.ID.eq(WANTED_ITEM.METADATA_ID))
+                    .where(WANTED_ITEM.VERSION_ID.`in`(ids), WANTED_ITEM.AVAILABLE_AT.ge(from), METADATA.PARENT_INDEX.gt(0))
+                    .groupBy(WANTED_ITEM.VERSION_ID)
+                    .fetchAsync()
+                    .await()
+                    .map { record -> record.value1()!! to record.value2()!! }
+            }.toMap()
+
+    /** Videos of these shows in a library whose episodes had a file before, as long as the server remembers them. */
+    suspend fun findMissingVideos(
+        libraryId: LibraryId,
+        showIds: Collection<MetadataId>,
+    ): List<MissingVideo> =
+        showIds.distinct().chunked(WANTED_QUERY_IDS).flatMap { ids ->
+            val episodes = select(METADATA.ID).from(METADATA).where(METADATA.ROOT_ID.`in`(ids))
+            val withEpisode = select(MEDIA_LINK_EPISODE.MEDIA_LINK_ID)
+                .from(MEDIA_LINK_EPISODE)
+                .where(MEDIA_LINK_EPISODE.METADATA_ID.`in`(episodes))
+            val links = db
+                .select(MEDIA_LINK.ID, MEDIA_LINK.FILE_PATH, MEDIA_LINK.METADATA_ID)
+                .from(MEDIA_LINK)
+                .where(
+                    MEDIA_LINK.MISSING_SINCE.isNotNull,
+                    MEDIA_LINK.METADATA_ID.`in`(episodes).or(MEDIA_LINK.ID.`in`(withEpisode)),
+                    MEDIA_LINK.DESCRIPTOR.eq(Descriptor.VIDEO),
+                    MEDIA_LINK.EXTRA_TYPE.isNull,
+                    MEDIA_LINK.DIRECTORY_ID.`in`(select(DIRECTORY.ID).from(DIRECTORY).where(DIRECTORY.LIBRARY_ID.eq(libraryId))),
+                ).fetchAsync()
+                .await()
+                .map { record -> Triple(record.value1()!!, record.value2(), record.value3()) }
+            val others = links
+                .map { it.first }
+                .chunked(WANTED_QUERY_IDS)
+                .flatMap { linkIds ->
+                    db
+                        .select(MEDIA_LINK_EPISODE.MEDIA_LINK_ID, MEDIA_LINK_EPISODE.METADATA_ID)
+                        .from(MEDIA_LINK_EPISODE)
+                        .where(MEDIA_LINK_EPISODE.MEDIA_LINK_ID.`in`(linkIds))
+                        .fetchAsync()
+                        .await()
+                        .map { record -> record.value1()!! to record.value2()!! }
+                }.groupBy({ it.first }, { it.second })
+            links.map { (id, path, first) -> MissingVideo(path, setOfNotNull(first) + others[id].orEmpty()) }
+        }
+
+    /** Those that have these releases together, empty when they aren't stored for any. */
+    suspend fun findAllByStoredSearch(id: ReleaseSearchId): List<WantedItemRow> =
+        db.selectFrom(WANTED_ITEM).where(WANTED_ITEM.STORED_SEARCH_ID.eq(id)).awaitInto()
 
     /**
      * Those that a person wants to be searched, and monitored ones whose next search is due. The ones that weren't searched for
@@ -124,35 +280,113 @@ class WantedItemDao(
             changed
         }
 
+    /** The same for all items of a version, in one transaction. */
+    suspend fun updateAll(
+        versionId: WantedVersionId,
+        change: (WantedItemRow) -> WantedItemRow,
+    ) {
+        db.transactionCoroutine { configuration ->
+            val tx = configuration.dsl()
+            val present = tx.selectFrom(WANTED_ITEM).where(WANTED_ITEM.VERSION_ID.eq(versionId)).awaitInto<WantedItemRow>()
+            tx.saveChanges(present, change)
+        }
+    }
+
+    /** Like [updateAll], and adds those of [added] that aren't there yet. */
+    suspend fun saveEpisodes(
+        versionId: WantedVersionId,
+        added: Collection<WantedItemRow>,
+        change: (WantedItemRow) -> WantedItemRow,
+    ) {
+        db.transactionCoroutine { configuration ->
+            val tx = configuration.dsl()
+            val present = tx.selectFrom(WANTED_ITEM).where(WANTED_ITEM.VERSION_ID.eq(versionId)).awaitInto<WantedItemRow>()
+            tx.saveChanges(present, change)
+            added.forEach { tx.addItem(it.copy(versionId = versionId)) }
+        }
+    }
+
     /**
      * A file belongs to the version of [release] from then on, unless it has another one that still exists. What is known about
      * the file stays.
      */
-    suspend fun bindFile(release: MediaLinkReleaseRow) =
-        db.transactionCoroutine { configuration ->
-            val tx = configuration.dsl()
-            val versionId = tx.findFileVersion(release.mediaLinkId)
-            val hasVersion = versionId != null && tx.fetchCountAsync(WANTED_VERSION, WANTED_VERSION.ID.eq(versionId)) > 0
-            if (!hasVersion) tx.saveFileVersion(release)
-        }
+    suspend fun bindFile(release: MediaLinkReleaseRow) = bindFiles(listOf(release))
 
-    /** The same for the file that a person has chosen. It's the only one of the version then, and isn't replaced by itself. */
-    suspend fun chooseFile(
-        metadataId: MetadataId,
-        release: MediaLinkReleaseRow,
-    ) {
-        val versionId = requireNotNull(release.versionId)
+    /** The same for many files, in one transaction. */
+    suspend fun bindFiles(releases: Collection<MediaLinkReleaseRow>) {
+        if (releases.isEmpty()) return
         db.transactionCoroutine { configuration ->
             val tx = configuration.dsl()
-            tx
-                .update(MEDIA_LINK_RELEASE)
-                .setNull(MEDIA_LINK_RELEASE.VERSION_ID)
-                .where(MEDIA_LINK_RELEASE.VERSION_ID.eq(versionId), MEDIA_LINK_RELEASE.MEDIA_LINK_ID.ne(release.mediaLinkId))
-                .awaitFirstOrNull()
-            tx.saveFileVersion(release)
-            tx.keepFile(versionId, metadataId)
+            releases.forEach { release ->
+                val versionId = tx.findFileVersion(release.mediaLinkId)
+                val hasVersion = versionId != null && tx.fetchCountAsync(WANTED_VERSION, WANTED_VERSION.ID.eq(versionId)) > 0
+                if (!hasVersion) tx.saveFileVersion(release)
+            }
         }
     }
+
+    /**
+     * The same for the file that a person has chosen. It's the only one of the version for its movie or episodes then, and isn't
+     * replaced by itself.
+     *
+     * @param itemId the movie or episode that it was chosen for.
+     * @return episodes that would lose their file, as another one has them together with those of the chosen one. Nothing changes then.
+     */
+    suspend fun chooseFile(
+        itemId: MetadataId,
+        release: MediaLinkReleaseRow,
+    ): List<MetadataId> {
+        val versionId = requireNotNull(release.versionId)
+        return db.transactionCoroutine { configuration ->
+            val tx = configuration.dsl()
+            val isOther = MEDIA_LINK_RELEASE.VERSION_ID.eq(versionId).and(MEDIA_LINK_RELEASE.MEDIA_LINK_ID.ne(release.mediaLinkId))
+            val isMovie = tx.findTitle(versionId) == itemId
+            val chosen = if (isMovie) setOf(itemId) else tx.findEpisodes(release.mediaLinkId) + itemId
+            val replaced = tx
+                .select(MEDIA_LINK_RELEASE.MEDIA_LINK_ID)
+                .from(MEDIA_LINK_RELEASE)
+                .where(isOther)
+                .awaitInto<MediaLinkId>()
+                .filter { isMovie || tx.findEpisodes(it).any(chosen::contains) }
+            if (!isMovie) {
+                val others = replaced.filter { tx.isPresent(it) }.flatMap { tx.findEpisodes(it) }.toSet() - chosen
+                if (others.isNotEmpty()) return@transactionCoroutine others.toList()
+            }
+            replaced.chunked(WANTED_QUERY_IDS).forEach { ids ->
+                tx
+                    .update(MEDIA_LINK_RELEASE)
+                    .setNull(MEDIA_LINK_RELEASE.VERSION_ID)
+                    .where(MEDIA_LINK_RELEASE.MEDIA_LINK_ID.`in`(ids))
+                    .awaitFirstOrNull()
+            }
+            tx.saveFileVersion(release)
+            chosen.forEach { tx.keepFile(versionId, it) }
+            emptyList()
+        }
+    }
+
+    private suspend fun DSLContext.findTitle(versionId: WantedVersionId): MetadataId? =
+        select(WANTED_VERSION.METADATA_ID)
+            .from(WANTED_VERSION)
+            .where(WANTED_VERSION.ID.eq(versionId))
+            .awaitFirstOrNull()
+            ?.value1()
+
+    private suspend fun DSLContext.findEpisodes(id: MediaLinkId): Set<MetadataId> {
+        val first = select(MEDIA_LINK.METADATA_ID)
+            .from(MEDIA_LINK)
+            .where(MEDIA_LINK.ID.eq(id))
+            .awaitFirstOrNull()
+            ?.value1()
+        val all = select(MEDIA_LINK_EPISODE.METADATA_ID)
+            .from(MEDIA_LINK_EPISODE)
+            .where(MEDIA_LINK_EPISODE.MEDIA_LINK_ID.eq(id))
+            .awaitInto<MetadataId>()
+        return setOfNotNull(first) + all
+    }
+
+    private suspend fun DSLContext.isPresent(id: MediaLinkId): Boolean =
+        fetchCountAsync(MEDIA_LINK, MEDIA_LINK.ID.eq(id), MEDIA_LINK.MISSING_SINCE.isNull) > 0
 
     /**
      * The present file of these versions isn't replaced by itself anymore.
@@ -184,6 +418,8 @@ class WantedItemDao(
                 availabilityBasis = AvailabilityBasis.NO_DATE,
                 fileState = WantedFileState.NONE,
                 keepsFile = true,
+                // An episode isn't searched before the choices of its show say so.
+                isMonitored = findTitle(versionId) == metadataId,
             ),
         )
         update(WANTED_ITEM).set(WANTED_ITEM.KEEPS_FILE, true).where(isItem(versionId, metadataId)).awaitFirstOrNull()
@@ -210,11 +446,25 @@ class WantedItemDao(
         metadataId: MetadataId,
     ): Condition = WANTED_ITEM.VERSION_ID.eq(versionId).and(WANTED_ITEM.METADATA_ID.eq(metadataId))
 
-    private fun isPlanned(): Condition = WANTED_VERSION.IS_MONITORED.isTrue.and(WANTED_VERSION.MANAGED_BY.isNull)
+    private fun isPlanned(): Condition =
+        WANTED_ITEM.IS_MONITORED.isTrue
+            .and(WANTED_VERSION.IS_MONITORED.isTrue)
+            .and(WANTED_VERSION.MANAGED_BY.isNull)
 }
 
 private suspend fun DSLContext.addItem(item: WantedItemRow) {
     insertInto(WANTED_ITEM).set(WantedItemRecord(item)).onConflictDoNothing().awaitFirstOrNull()
+}
+
+/** Writes only what [change] makes different. */
+internal suspend fun DSLContext.saveChanges(
+    items: List<WantedItemRow>,
+    change: (WantedItemRow) -> WantedItemRow,
+) {
+    items.forEach { present ->
+        val changed = change(present).copy(versionId = present.versionId, metadataId = present.metadataId)
+        if (changed != present) saveItem(changed)
+    }
 }
 
 internal suspend fun DSLContext.saveItem(item: WantedItemRow) {

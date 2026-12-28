@@ -148,7 +148,7 @@ class ServerTasks(
         ScheduledTask(
             id = "releases",
             name = "Check for new releases",
-            description = "Looks through the newest releases of the search sites for monitored movies.",
+            description = "Looks through the newest releases of the search sites for monitored movies and episodes.",
             findWait = {
                 // Each site has its own time.
                 if (start.elapsedNow() < 2.minutes) 2.minutes - start.elapsedNow() else releaseFeeds.findWait()
@@ -156,8 +156,8 @@ class ServerTasks(
         ) { isRequested -> releaseFeeds.run(all = isRequested) },
         ScheduledTask(
             id = "wanted",
-            name = "Check wanted movies",
-            description = "Checks release dates and files of wanted movies, and removes outdated suggestions.",
+            name = "Check wanted movies and shows",
+            description = "Checks release dates and files of wanted movies and episodes, and removes outdated suggestions.",
             findWait = { sinceLastStart -> sinceLastStart?.let { 1.hours - it } ?: (1.minutes - start.elapsedNow()) },
         ) {
             wantedItems.repair()

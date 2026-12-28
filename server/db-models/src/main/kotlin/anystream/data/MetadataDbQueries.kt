@@ -231,13 +231,14 @@ class MetadataDbQueries(
         } else {
             emptyList()
         }
+        val episodeCounts = metadataDao.countEpisodesOfSeasons(showId)
         val upNext = includePlaybackStateForUser?.let { userId -> findUpNext(userId, access, showId) }
         val (cast, crew) = tagsDao.findCastAndCrewForMetadata(showId)
         val extras = extrasQueries.findExtras(show, access)
         return TvShowResponse(
             tvShow = show.toTvShowModel(),
             mediaLinks = mediaLinks,
-            seasons = seasons.map(Metadata::toTvSeasonModel),
+            seasons = seasons.map { it.toTvSeasonModel(episodeCounts[it.id]) },
             genres = tagsDao.findGenresForMetadata(showId),
             companies = tagsDao.findCompaniesForMetadata(showId),
             cast = cast,

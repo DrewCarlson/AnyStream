@@ -22,18 +22,27 @@ import anystream.acquisition.automation.AutomationFixture
 import anystream.acquisition.automation.RIVER
 import anystream.acquisition.automation.RIVER_1080
 import anystream.acquisition.automation.START_OF_DAY
+import anystream.acquisition.automation.ShowSimulation
 import anystream.acquisition.automation.SiteRequestKind
+import anystream.acquisition.provider.ReleaseCategory
 import anystream.acquisition.provider.ReleaseProviderProblem
 import anystream.acquisition.tracking.Requester
 import anystream.db.ImportSourceDao
 import anystream.db.bindTestDatabase
+import anystream.db.createEpisodeItem
 import anystream.db.createImportSource
+import anystream.db.createWantedTitle
+import anystream.db.createWantedVersion
 import anystream.models.AutomationMode
 import anystream.models.ChosenBy
 import anystream.models.ContentAccess
+import anystream.models.MediaKind
+import anystream.models.MetadataId
+import anystream.models.MonitoringRule
 import anystream.models.RefusalReason
 import anystream.models.SuggestReason
 import anystream.models.WantedFileState
+import anystream.models.WantedSearchResult
 import anystream.models.WantedVersionRow
 import anystream.models.api.AcquisitionProblem
 import anystream.models.api.WantedKey
@@ -46,6 +55,7 @@ import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
@@ -65,7 +75,7 @@ class SearchPlannerTest :
                 addMovie("old", "Old Movie", availableAt = START_OF_DAY - 100.days)
                 addMovie("new", "New Movie")
                 val wanted = List(2) { addMovie("wanted$it", "Wanted Movie $it", availableAt = START_OF_DAY - 200.days) }
-                planner.searchNow(wanted.map { it.key() }, tracking.everybody, ignoresDate = false).leftOut.shouldBeEmpty()
+                planner.searchNow(wanted.map { it.key() }, tracking.everybody, ignoresDate = false, isNamed = false).leftOut.shouldBeEmpty()
                 runAll()
                 site.requests.map { it.text.split(' ').first() }.distinct() shouldBe listOf("wanted", "new", "old")
             }
@@ -96,9 +106,10 @@ class SearchPlannerTest :
                 val version = addMovie()
                 site.publish(RIVER_1080, 1)
                 site.problem = ReleaseProviderProblem.UNEXPECTED_ANSWER
+                itemDao.update(version.id, version.metadataId) { it.copy(lastResult = WantedSearchResult(isSeason = true)) }
                 runAll()
                 item(version).lastSearchAt.shouldBeNull()
-                item(version).lastResult?.isUnanswered shouldBe true
+                item(version).lastResult shouldBe WantedSearchResult(isUnanswered = true, isSeason = true)
                 val retryAt = planner.findNextTime().shouldNotBeNull()
                 (retryAt > now) shouldBe true
                 site.problem = null
@@ -131,7 +142,7 @@ class SearchPlannerTest :
                 val site = addSite(hasLatest = false)
                 val version = addMovie()
                 site.publish(RIVER_1080, 1)
-                planner.searchNow(listOf(version.key()), tracking.everybody, ignoresDate = false).leftOut.shouldBeEmpty()
+                planner.searchNow(listOf(version.key()), tracking.everybody, ignoresDate = false, isNamed = true).leftOut.shouldBeEmpty()
                 eventually(10.seconds) { item(version).searchRequestedAt.shouldBeNull() }
                 val download = findDownloads().single()
                 download.releaseTitle shouldBe RIVER_1080
@@ -154,7 +165,7 @@ class SearchPlannerTest :
                 val fine = addMovie()
 
                 val keys = listOf(later, undated, managed, gone, kept, fine).map { it.key() }
-                val leftOut = planner.searchNow(keys, tracking.everybody, ignoresDate = false).leftOut
+                val leftOut = planner.searchNow(keys, tracking.everybody, ignoresDate = false, isNamed = false).leftOut
                 leftOut.associate { it.item.metadataId.value to it.reason } shouldBe mapOf(
                     "later" to RefusalReason.NOT_AVAILABLE_YET,
                     "undated" to RefusalReason.NOT_AVAILABLE_YET,
@@ -175,7 +186,7 @@ class SearchPlannerTest :
                 movies.forEach { movie ->
                     itemDao.update(movie.id, movie.metadataId) { it.copy(suggestsBecause = SuggestReason.TOO_MANY_ATTEMPTS) }
                 }
-                planner.searchNow(movies.map { it.key() }, tracking.everybody, ignoresDate = false)
+                planner.searchNow(movies.map { it.key() }, tracking.everybody, ignoresDate = false, isNamed = false)
                 movies.forEach { movie ->
                     item(movie).suggestsBecause.shouldBeNull()
                     item(movie).attemptsResetAt shouldBe now
@@ -190,10 +201,11 @@ class SearchPlannerTest :
                 movies.forEach { movie ->
                     itemDao.update(movie.id, movie.metadataId) { it.copy(fileState = WantedFileState.GONE, keepsFile = true) }
                 }
-                planner.searchNow(movies.map { it.key() }, tracking.everybody, ignoresDate = false).leftOut shouldHaveSize 2
+                planner.searchNow(movies.map { it.key() }, tracking.everybody, ignoresDate = false, isNamed = false).leftOut shouldHaveSize
+                    2
                 movies.forEach { item(it).fileState shouldBe WantedFileState.GONE }
                 val first = movies.first()
-                planner.searchNow(listOf(first.key()), tracking.everybody, ignoresDate = false).leftOut.shouldBeEmpty()
+                planner.searchNow(listOf(first.key()), tracking.everybody, ignoresDate = false, isNamed = true).leftOut.shouldBeEmpty()
                 eventually(10.seconds) { item(first).searchRequestedAt.shouldBeNull() }
                 item(first).fileState shouldBe WantedFileState.NONE
                 item(first).keepsFile shouldBe false
@@ -207,7 +219,7 @@ class SearchPlannerTest :
                 val site = addSite(hasLatest = false)
                 val version = addMovie(availableAt = START_OF_DAY + 10.days)
                 val limited = Requester(userId = null, access = ContentAccess(libraryIds = emptySet()))
-                shouldThrow<AcquisitionException> { planner.searchNow(listOf(version.key()), limited, ignoresDate = true) }
+                shouldThrow<AcquisitionException> { planner.searchNow(listOf(version.key()), limited, ignoresDate = true, isNamed = true) }
                     .problem shouldBe AcquisitionProblem.TITLE_NOT_FOUND
                 item(version).searchRequestedAt.shouldBeNull()
                 site.requests.shouldBeEmpty()
@@ -248,6 +260,104 @@ class SearchPlannerTest :
                 item(version).lastSearchAt.shouldBeNull()
                 site.findRequests(SiteRequestKind.SEARCH).shouldBeEmpty()
                 findDownloads().shouldBeEmpty()
+            }
+        }
+
+        test("an episode that nobody monitors is neither searched nor suggested") {
+            AutomationFixture(db).setUp().run {
+                val site = addSite()
+                tracking.addShow(episodes = 1, title = "Quiet Show")
+                val show = MetadataId("show")
+                val version = createWantedVersion(show, tracking.library.libraryId(MediaKind.TV)).copy(createdAt = now, monitoredAt = now)
+                tracking.wantedDao.add(createWantedTitle(show).copy(rule = MonitoringRule.NONE), version)
+                val episode = createEpisodeItem(version, MetadataId("show-s1e1"))
+                    .copy(availableAt = now, nextSearchAt = now, isMonitored = false)
+                itemDao.save(listOf(episode))
+                site.publish("Quiet.Show.S01E01.1080p.WEB-DL.x264-GROUP", 1, category = ReleaseCategory.SHOWS)
+                site.publish("Quiet.Show.S01.1080p.WEB-DL.x264-GROUP", 2, category = ReleaseCategory.SHOWS)
+                advance(1.days)
+                findDownloads().shouldBeEmpty()
+                storedDao.findAll().shouldBeEmpty()
+            }
+        }
+
+        test("a season that is over is searched at once, and its episodes one by one after nothing was found") {
+            ShowSimulation(db).setUp().run {
+                val site = addSite(hasLatest = false)
+                val aired = List(5) { START_OF_DAY - (100 - 7 * it).days }
+                val version = addShow("show", "Quiet Show", mapOf(1 to aired), includesMissing = true)
+                base.work()
+                val texts = site.requests.map { it.text }
+                texts.count { it == "quiet show s01" } shouldBe 1
+                texts.none { "e0" in it } shouldBe true
+                items(version).values.all { it.lastResult?.isSeason == true } shouldBe true
+                items(version).values.map { it.lastSearchAt }.distinct() shouldHaveSize 1
+                base.advance(3.hours)
+                site.requests
+                    .map { it.text }
+                    .filter { "e0" in it }
+                    .distinct() shouldHaveSize 5
+                items(version).values.none { it.lastResult?.isSeason == true } shouldBe true
+            }
+        }
+
+        test("a person can search one deleted episode, but a season leaves it alone") {
+            ShowSimulation(db).setUp().run {
+                hasRequests = true
+                val site = addSite(hasLatest = false)
+                val version = addShow("show", "Quiet Show", mapOf(1 to List(2) { START_OF_DAY - 100.days }))
+                repeat(2) { site.publishShow(version, "S01E0${it + 1}") }
+                val deleted = WantedKey(version.id, MetadataId("show-s1e1"))
+                val other = WantedKey(version.id, MetadataId("show-s1e2"))
+                base.itemDao.update(version.id, deleted.metadataId) { it.copy(fileState = WantedFileState.GONE) }
+                val everybody = base.tracking.everybody
+                val answer = base.planner.searchNow(listOf(deleted, other), everybody, ignoresDate = false, isNamed = false)
+                answer.leftOut.map { it.item to it.reason } shouldBe listOf(deleted to RefusalReason.FILE_GONE)
+                base.work()
+                findDownloaded(version) shouldBe listOf("s1e2")
+                base.planner
+                    .searchNow(listOf(deleted), everybody, ignoresDate = false, isNamed = true)
+                    .leftOut
+                    .shouldBeEmpty()
+                eventually(5.seconds) { findDownloaded(version) shouldBe listOf("s1e1", "s1e2") }
+            }
+        }
+
+        test("a search for several episodes leaves out the one whose file can be another episode by now") {
+            ShowSimulation(db).setUp(AutomationMode.OFF).run {
+                addSite(hasLatest = false)
+                val version = addShow("show", "Quiet Show", mapOf(1 to List(3) { START_OF_DAY - 100.days }))
+                val (file, missing, other) = List(3) { WantedKey(version.id, MetadataId("show-s1e${it + 1}")) }
+                for (key in listOf(file, missing)) {
+                    base.itemDao.update(version.id, key.metadataId) { it.copy(suggestsBecause = SuggestReason.RENUMBERED) }
+                }
+                base.itemDao.update(version.id, file.metadataId) { it.copy(fileState = WantedFileState.BELOW_TARGET) }
+                val everybody = base.tracking.everybody
+                val answer = base.planner.searchNow(listOf(file, missing, other), everybody, ignoresDate = false, isNamed = false)
+                answer.leftOut.map { it.item to it.reason } shouldBe listOf(file to RefusalReason.EPISODE_RENUMBERED)
+                items(version).getValue("s1e1").suggestsBecause shouldBe SuggestReason.RENUMBERED
+            }
+        }
+
+        test("the shows take turns") {
+            ShowSimulation(db).setUp().run {
+                val site = addSite(hasLatest = false)
+                repeat(3) { index ->
+                    // Each of them still airs, so that their episodes are searched one by one.
+                    val dates = List(4) { START_OF_DAY - 3.days } + (START_OF_DAY + 7.days)
+                    addShow("show$index", "Show Number $index", mapOf(1 to dates), includesMissing = true)
+                }
+
+                // New episodes are searched some hours after a show was turned on, when the feeds had their chance.
+                base.clock.advance(7.hours)
+
+                fun findSearched() =
+                    site.requests
+                        .map { it.text }
+                        .filter { "s01e0" in it }
+                        .map { it.substringBefore(" s01") }
+                while (findSearched().size < 3) base.planner.run() shouldBe true
+                findSearched().take(3).distinct() shouldHaveSize 3
             }
         }
     })

@@ -3,7 +3,7 @@
 AnyStream can search sites for a movie, show, season, or episode, and shows which releases suit your library. You choose one, and
 AnyStream [downloads and adds it](4-importing-downloads.md).
 
-For movies, AnyStream can also [search by itself](4-automatic-downloads.md). For shows, it only searches when you ask it to.
+For what you monitor, AnyStream can also [search by itself](4-automatic-downloads.md).
 
 ## Set It Up
 
@@ -49,8 +49,8 @@ changes what is selected when you add one.
 This requires the **Manage downloads** permission.
 
 Search for the title with **Search**. Below the results of your libraries, **Not in your library** shows what else there is. Open a
-title and choose **Add to library**. If there is more than one library or quality, you can choose. For a show, you also choose which
-episodes you want.
+title and choose **Add to library**. If there is more than one library or quality, you can choose. For a show, you also choose
+[which episodes you want](4-automatic-downloads.md#monitor-shows), and whether AnyStream also looks for those that aired already.
 
 For a movie, **Search now** is selected, so AnyStream downloads the best release right away. **Monitor** lets it [look for the
 movie](4-automatic-downloads.md) later, too. Without **Search now**, nothing is downloaded yet. The title gets its own page, where

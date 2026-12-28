@@ -44,6 +44,8 @@ class SeasonResponse(
     val orderSources: List<EpisodeOrderSource> = emptyList(),
     /** What is downloaded for the episodes at the moment, empty for older servers. */
     val acquisitions: Map<MetadataId, TitleAcquisition> = emptyMap(),
+    /** Null when its show isn't wanted, and for older servers. */
+    val wanted: SeasonWanted? = null,
 ) : MediaLookupResponse {
     override val title: String = season.name
 

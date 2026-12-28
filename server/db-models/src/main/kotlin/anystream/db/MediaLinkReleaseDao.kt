@@ -40,6 +40,9 @@ import org.jooq.Condition
 import org.jooq.DSLContext
 import org.jooq.impl.DSL.select
 
+/** Large shows have over a thousand episodes, and the database only takes a limited number of values. */
+private const val QUERY_IDS = 500
+
 /** A video that a new one may replace. */
 class ReplaceableFile(
     val link: MediaLink,
@@ -60,7 +63,9 @@ class MediaLinkReleaseDao(
     suspend fun find(mediaLinkId: MediaLinkId): MediaLinkReleaseRow? = findAll(listOf(mediaLinkId)).firstOrNull()
 
     suspend fun findAll(mediaLinkIds: Collection<MediaLinkId>): List<MediaLinkReleaseRow> =
-        db.selectFrom(MEDIA_LINK_RELEASE).where(MEDIA_LINK_RELEASE.MEDIA_LINK_ID.`in`(mediaLinkIds)).awaitInto()
+        mediaLinkIds.distinct().chunked(QUERY_IDS).flatMap { ids ->
+            db.selectFrom(MEDIA_LINK_RELEASE).where(MEDIA_LINK_RELEASE.MEDIA_LINK_ID.`in`(ids)).awaitInto<MediaLinkReleaseRow>()
+        }
 
     suspend fun save(release: MediaLinkReleaseRow) {
         val record = MediaLinkReleaseRecord(release)
@@ -78,20 +83,26 @@ class MediaLinkReleaseDao(
         libraryId: LibraryId,
         titleIds: Collection<MetadataId>,
     ): List<ReplaceableFile> {
-        val links = db.selectFrom(MEDIA_LINK).where(isVideo(libraryId, titleIds), MEDIA_LINK.MISSING_SINCE.isNull).awaitInto<MediaLink>()
+        val links = findLinks(libraryId, titleIds, MEDIA_LINK.MISSING_SINCE.isNull)
         val ids = links.map { it.id }
         val releases = findAll(ids).associateBy { it.mediaLinkId }
-        val others = db
-            .select(MEDIA_LINK_EPISODE.MEDIA_LINK_ID, MEDIA_LINK_EPISODE.METADATA_ID)
-            .from(MEDIA_LINK_EPISODE)
-            .where(MEDIA_LINK_EPISODE.MEDIA_LINK_ID.`in`(ids))
-            .awaitInto<EpisodeOfFile>()
-            .groupBy({ it.mediaLinkId }, { it.metadataId })
-        val streams = db
-            .selectFrom(STREAM_ENCODING)
-            .where(STREAM_ENCODING.MEDIA_LINK_ID.`in`(ids), STREAM_ENCODING.TYPE.eq(StreamEncodingType.VIDEO))
-            .awaitInto<StreamEncoding>()
-            .groupBy { it.mediaLinkId }
+        val others = ids
+            .chunked(QUERY_IDS)
+            .flatMap { chunk ->
+                db
+                    .select(MEDIA_LINK_EPISODE.MEDIA_LINK_ID, MEDIA_LINK_EPISODE.METADATA_ID)
+                    .from(MEDIA_LINK_EPISODE)
+                    .where(MEDIA_LINK_EPISODE.MEDIA_LINK_ID.`in`(chunk))
+                    .awaitInto<EpisodeOfFile>()
+            }.groupBy({ it.mediaLinkId }, { it.metadataId })
+        val streams = ids
+            .chunked(QUERY_IDS)
+            .flatMap { chunk ->
+                db
+                    .selectFrom(STREAM_ENCODING)
+                    .where(STREAM_ENCODING.MEDIA_LINK_ID.`in`(chunk), STREAM_ENCODING.TYPE.eq(StreamEncodingType.VIDEO))
+                    .awaitInto<StreamEncoding>()
+            }.groupBy { it.mediaLinkId }
         return links.map { link ->
             ReplaceableFile(
                 link = link,
@@ -106,7 +117,19 @@ class MediaLinkReleaseDao(
     suspend fun findMissingVideos(
         libraryId: LibraryId,
         titleIds: Collection<MetadataId>,
-    ): List<MediaLink> = db.selectFrom(MEDIA_LINK).where(isVideo(libraryId, titleIds), MEDIA_LINK.MISSING_SINCE.isNotNull).awaitInto()
+    ): List<MediaLink> = findLinks(libraryId, titleIds, MEDIA_LINK.MISSING_SINCE.isNotNull)
+
+    /** A file with several episodes is only found once. */
+    private suspend fun findLinks(
+        libraryId: LibraryId,
+        titleIds: Collection<MetadataId>,
+        condition: Condition,
+    ): List<MediaLink> =
+        titleIds
+            .distinct()
+            .chunked(QUERY_IDS)
+            .flatMap { ids -> db.selectFrom(MEDIA_LINK).where(isVideo(libraryId, ids), condition).awaitInto<MediaLink>() }
+            .distinctBy { it.id }
 
     private fun isVideo(
         libraryId: LibraryId,

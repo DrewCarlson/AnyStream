@@ -51,6 +51,10 @@ data class ReleaseCandidate(
     val isImported: Boolean = false,
     /** This very release was downloaded for the version before, and nothing says that it should come again. */
     val wasDownloaded: Boolean = false,
+    /** The episodes whose present files are from this release, instead of [isImported] for shows. */
+    val importedItems: Set<MetadataId> = emptySet(),
+    /** The episodes that this release was used for before, instead of [wasDownloaded] for shows. */
+    val downloadedItems: Set<MetadataId> = emptySet(),
     /** Known to contain a program or script, from its list of files. */
     val hasDangerousFile: Boolean = false,
 )
@@ -77,6 +81,8 @@ data class WantedRelease(
     val originalLanguage: String?,
     /** Whether another program still takes care of the version. */
     val isManagedElsewhere: Boolean = false,
+    /** Those that the server isn't allowed to download now. Nothing may bring them. */
+    val excludedItems: Set<MetadataId> = emptySet(),
 )
 
 /** A movie or an episode. */
@@ -84,6 +90,8 @@ data class WantedItemState(
     val id: MetadataId,
     /** Null for movies. */
     val seasonId: MetadataId? = null,
+    /** In its season. Null for movies. */
+    val number: Int? = null,
     val isMonitored: Boolean,
     /** Whether the movie is published, or the episode has aired. */
     val isAvailable: Boolean,
@@ -102,6 +110,12 @@ data class WantedItemState(
     val keepsFile: Boolean = false,
     /** Whether so many releases were bad lately that the next one most likely is as well. */
     val hasTooManyAttempts: Boolean = false,
+    /** Whether there are several files, and nobody has said which one belongs to the version. */
+    val isFileUnclear: Boolean = false,
+    /** Whether the server only suggests releases for it, although it may start others. */
+    val isOnlySuggested: Boolean = false,
+    /** Whether the metadata has got or lost an episode before it, so that its file can be another one than its number says. */
+    val isRenumbered: Boolean = false,
 )
 
 data class PresentFile(
@@ -160,11 +174,13 @@ data class ReleaseDecision(
     val points: Int,
     /** What it would bring. */
     val items: Set<MetadataId>,
-    /** Files that are already as good, and are left out if the client can do that. */
+    /** Those that aren't needed or not allowed. They're left out if the client can do that, and never imported. */
     val skippedItems: Set<MetadataId> = emptySet(),
     val replacedFiles: Set<MediaLinkId> = emptySet(),
     /** When it may be downloaded, if it only waits for a better one. */
     val waitsUntil: Instant? = null,
+    /** Has a file for each episode, so some of them can be left out. */
+    val isPack: Boolean = false,
 ) {
     val isAccepted: Boolean get() = refusals.isEmpty()
 }

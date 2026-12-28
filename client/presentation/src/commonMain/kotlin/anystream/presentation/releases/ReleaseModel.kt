@@ -57,6 +57,8 @@ class ReleaseModel(
     val action: ReleaseAction?,
     /** What happens to the files of the library. */
     val note: String?,
+    /** Like "Also brings back 2 deleted episodes", null when it doesn't. */
+    val warning: String?,
     /** When it isn't clear which episodes its numbers mean. */
     val episodeChoices: List<EpisodeChoiceModel>,
     val facts: List<Pair<String, String>>,
@@ -160,6 +162,9 @@ internal fun FoundRelease.toModel(
             replacesFiles && hasSeveral -> "It replaces your present files, which stay in the recycle bin for 7 days."
             replacesFiles -> "It replaces your present file, which stays in the recycle bin for 7 days."
             else -> null
+        },
+        warning = deletedEpisodeCount.takeIf { canDownload && it > 0 }?.let {
+            "Also brings back ${count(it.toLong(), "deleted episode")}"
         },
         episodeChoices = episodeChoices.map { choice ->
             val name = orderNames[choice.order] ?: if (choice.order == DEFAULT_EPISODE_ORDER) "Usual order" else "Another order"

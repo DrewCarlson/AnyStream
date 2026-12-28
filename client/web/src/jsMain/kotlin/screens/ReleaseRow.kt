@@ -77,6 +77,7 @@ internal fun ReleaseRow(
                 Text((listOfNotNull(quality, part) + release.details).joinToString(" · "))
             }
             release.reasons.firstOrNull()?.let { Span({ classes("as-release-reason") }) { Text(it) } }
+            release.warning?.let { Span({ classes("as-setting-hint") }) { Text(it) } }
             if (isPrimary) release.note?.let { Span({ classes("as-setting-hint") }) { Text(it) } }
         }
         when {
@@ -200,6 +201,7 @@ internal fun ReleaseDetailsDialog(
                         ) { order = it }
                     }
                 }
+                release.warning?.let { P({ classes("as-setting-hint", "mt-3") }) { Text(it) } }
                 if (downloadLabel != null) release.note?.let { P({ classes("as-setting-hint", "mt-3") }) { Text(it) } }
             }
             error?.let { ReleaseError(it) }

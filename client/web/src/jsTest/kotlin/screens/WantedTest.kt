@@ -62,6 +62,8 @@ import anystream.models.api.ProgramSource
 import anystream.models.api.ProgramSourcesResponse
 import anystream.models.api.QualityProfilesResponse
 import anystream.models.api.WantedCount
+import anystream.models.api.WantedEpisodeItem
+import anystream.models.api.WantedEpisodesResponse
 import anystream.models.api.WantedListItem
 import anystream.models.api.WantedListResponse
 import anystream.models.api.WantedStatus
@@ -217,8 +219,35 @@ class WantedTest {
             val button = buttons("Not this release").first()
             button.focus()
             button.click()
-            waitUntil { root.all("[aria-label='Wanted movies'] > li").size == 1 && document.activeElement?.tagName == "LI" }
+            waitUntil { root.all("[aria-label='Wanted titles'] > li").size == 1 && document.activeElement?.tagName == "LI" }
             assertContains(document.activeElement?.textContent.orEmpty(), "Hollerup")
+        }
+
+    @Test
+    fun aShowOpensItsEpisodes() =
+        runTest {
+            showWanted(WantedState.MISSING)
+            val counts = listOf(WantedCount(WantedState.MISSING, 3))
+            val version = WantedVersion(WantedVersionId("v"), LibraryId("shows"), isMonitored = true)
+            val show = WantedListItem(MetadataId("show"), "Harbor", 2021, "Shows", version, MediaKind.TV, counts)
+            server.bodies[WANTED] = json.encodeToString(WantedListResponse(listOf(show), counts))
+            val episodes = listOf(1 to 1, 1 to 2, 2 to 5).map { (season, number) ->
+                WantedEpisodeItem(MetadataId("s${season}e$number"), season, number, "Part $number", true, WantedStatus(WantedState.MISSING))
+            }
+            server.bodies["$WANTED/show/episodes"] = json.encodeToString(WantedEpisodesResponse(episodes))
+            notify()
+            waitUntil { "3 missing" in text() }
+            click("Episodes of Harbor")
+            waitUntil { "2 episodes missing" in text() }
+            assertContains(text(), "S2 E5 · Part 5")
+            assertFalse("S1 E1 · Part 1" in text())
+            click("Episodes of Harbor Season 1")
+            waitUntil { "S1 E1 · Part 1" in text() }
+            server.results["$WANTED/search"] = "{}"
+            chooseEntry("More for Harbor Season 1", "Search for this season")
+            waitUntil { "POST $WANTED/search" in server.requests }
+            assertContains(server.changes.last(), "s1e2")
+            assertFalse("s2e5" in server.changes.last())
         }
 
     @Test
@@ -318,7 +347,7 @@ class WantedTest {
             waitUntil { "Suggest" in text() }
             assertTrue(option("Suggest").checked)
             option("Downloads monitored movies").click()
-            waitUntil { "312 monitored movies are missing" in text() }
+            waitUntil { "312 monitored movies and episodes are missing" in text() }
             assertTrue(option("Only from now on").checked)
             assertFalse("PUT $AUTOMATION" in server.requests)
             option("Also the missing ones").click()
@@ -337,7 +366,8 @@ class WantedTest {
             waitUntil { "Suggest" in text() }
             option("Downloads monitored movies").click()
             waitUntil { root.all("dialog").isNotEmpty() }
-            assertContains(text(), "400 movies in your library could get a better file. Theirs are replaced when one is found.")
+            assertContains(text(), "400 movies and episodes in your library could get a better file.")
+            assertContains(text(), "Theirs are replaced when one is found.")
             assertFalse("Only from now on" in text())
             assertFalse("PUT $AUTOMATION" in server.requests)
         }
@@ -384,7 +414,7 @@ class WantedTest {
             server.bodies["$IMPORTS/preview/titles"] = json.encodeToString(ProgramPreviewPage(listOf(item)))
             server.results["$IMPORTS/preview/import"] = ""
             show { ProgramImportContent() }
-            click("Import from Radarr or Prowlarr")
+            click("Import from Radarr, Sonarr or Prowlarr")
             waitUntil { root.all("dialog input").size == 2 }
             enter(0, "http://radarr.test")
             enter(1, "secret")
@@ -405,6 +435,66 @@ class WantedTest {
         }
 
     @Test
+    fun showsAreImportedWithTheirEpisodes() =
+        runTest {
+            server.bodies[IMPORTS] = json.encodeToString(ProgramSourcesResponse())
+            server.results["$IMPORTS/connect"] = json.encodeToString(
+                ProgramConnectionInfo(
+                    connectionId = "c",
+                    program = ImportProgram.SONARR,
+                    name = "Sonarr",
+                    folders = listOf(
+                        ProgramFolder(
+                            path = "/tv",
+                            titleCount = 12,
+                            suggestions = listOf(ProgramFolderSuggestion("/media/tv", LibraryId("shows"), "Shows", 20, 20)),
+                            episodeCount = 340,
+                        ),
+                    ),
+                ),
+            )
+            server.bodies["/api/quality-profiles"] = json.encodeToString(QualityProfilesResponse(emptyList()))
+            server.results["$IMPORTS/preview"] = ""
+            server.bodies["$IMPORTS/preview"] = json.encodeToString(
+                ProgramPreview(
+                    id = "p",
+                    program = ImportProgram.SONARR,
+                    titleCounts = listOf(ProgramPreviewCount(ProgramPreviewGroup.NEW, 12)),
+                    unknownSourceCount = 9,
+                ),
+            )
+            val item = ProgramPreviewItem(
+                key = "s1",
+                kind = ImportRecordKind.SHOW,
+                group = ProgramPreviewGroup.NEW,
+                title = "Harbor",
+                notes = listOf("S1 E3 has another date."),
+                noteCount = 3,
+            )
+            server.bodies["$IMPORTS/preview/titles"] = json.encodeToString(ProgramPreviewPage(listOf(item)))
+            show { ProgramImportContent() }
+            click("Import from Radarr, Sonarr or Prowlarr")
+            waitUntil { root.all("dialog input").size == 2 }
+            click("Sonarr")
+            enter(0, "http://sonarr.test")
+            enter(1, "secret")
+            click("Connect")
+            waitUntil { "12 shows · 340 episodes" in text() }
+            click("Next")
+            settle()
+            click("Next")
+            waitUntil { "Harbor" in text() }
+            assertContains(text(), "Sonarr keeps taking care of these shows until you switch over.")
+            assertContains(text(), "9 files without a known source. They aren't replaced automatically.")
+            assertFalse("S1 E3 has another date." in text())
+            click("Show the episodes of Harbor")
+            waitUntil { "S1 E3 has another date." in text() }
+            assertContains(text(), "and 2 more")
+            // It only opens them.
+            assertTrue(option("Harbor").checked)
+        }
+
+    @Test
     fun anotherAddressIsShownBeforeAnythingIsImported() =
         runTest {
             val warning = "Radarr was at http://old.test until now. The new address is http://radarr.test."
@@ -418,7 +508,7 @@ class WantedTest {
                 ProgramPreview("p", ImportProgram.RADARR, asksIfSame = true, warnings = listOf(warning)),
             )
             show { ProgramImportContent() }
-            click("Import from Radarr or Prowlarr")
+            click("Import from Radarr, Sonarr or Prowlarr")
             waitUntil { root.all("dialog input").size == 2 }
             enter(0, "http://radarr.test")
             enter(1, "secret")

@@ -270,7 +270,7 @@ internal object SettingsLayout {
                     help = "Copy them to another computer in case a disk fails. Keep them private, as they contain password hashes.",
                 ),
                 screen("import", "Import", permissions = administrator),
-                screen("program-imports", "Radarr and Prowlarr", permissions = administrator),
+                screen("program-imports", "Radarr, Sonarr and Prowlarr", permissions = administrator),
             ),
             note = "Applies to everyone",
         ),

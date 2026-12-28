@@ -166,6 +166,44 @@ class EpisodeNumbersTest :
                 EpisodeMatch.Uncertain(listOf(choice("default", 3)))
         }
 
+        test("two episodes with one number are uncertain, unless the title says which one") {
+            val episodes = listOf(
+                NumberedEpisode(MetadataId("a"), 1, 1, title = "Low Tide"),
+                NumberedEpisode(MetadataId("b"), 1, 1, title = "High Tide"),
+                NumberedEpisode(MetadataId("c"), 1, 2),
+            )
+            val numbers = EpisodeNumbers(listOf(NumberedOrder("default", episodes)))
+            numbers.match("Silver.Coast.S01E01.1080p.WEB.H264-FOX") shouldBe EpisodeMatch.Uncertain(
+                listOf(EpisodeChoice("default", listOf(MetadataId("a"))), EpisodeChoice("default", listOf(MetadataId("b")))),
+            )
+            numbers.match("Silver.Coast.S01E01.High.Tide.1080p.WEB.H264-FOX") shouldBe EpisodeMatch.Certain(listOf(MetadataId("b")))
+            numbers.match("Silver.Coast.S01E02.1080p.WEB.H264-FOX") shouldBe EpisodeMatch.Certain(listOf(MetadataId("c")))
+        }
+
+        test("a number that only the sites have makes the others uncertain") {
+            val here = order("default", 3, 3)
+            val sites = NumberedOrder("sites", order("sites", 3, 3).episodes, missing = setOf(1 to 4, 2 to 3))
+            val numbers = EpisodeNumbers(listOf(here, sites))
+            numbers.match("Silver.Coast.S02E03.1080p.WEB.H264-FOX") shouldBe EpisodeMatch.Uncertain(listOf(choice("default", 6)))
+            numbers.match("Silver.Coast.S02E02E03.1080p.WEB.H264-FOX") shouldBe EpisodeMatch.Uncertain(listOf(choice("default", 5, 6)))
+            numbers.match("Silver.Coast.S02E01.1080p.WEB.H264-FOX") shouldBe certain(4)
+            numbers.match("Silver.Coast.S01E04.1080p.WEB.H264-FOX") shouldBe EpisodeMatch.Uncertain(listOf(choice("default", 4)))
+            // A person has said that the releases count like the library.
+            numbers.withConfirmedOrder("default").match("Silver.Coast.S02E03.1080p.WEB.H264-FOX") shouldBe certain(6)
+            numbers.withConfirmedOrder("sites").match("Silver.Coast.S02E02.1080p.WEB.H264-FOX") shouldBe certain(5)
+        }
+
+        test("an episode that only the sites have moves the numbers behind it") {
+            val sites = NumberedOrder("sites", order("sites", 3, 3).episodes, missing = setOf(1 to 4))
+            EpisodeNumbers(listOf(sites)).run {
+                match("[Foxes] Silver Coast - 03 [1080p]") shouldBe certain(3)
+                match("[Foxes] Silver Coast - 04 [1080p]") shouldBe EpisodeMatch.None
+                match("[Foxes] Silver Coast - 05 [1080p]") shouldBe certain(4)
+            }
+            EpisodeNumbers(listOf(order("default", 3, 3), sites)).match("[Foxes] Silver Coast - 04 [1080p]") shouldBe
+                EpisodeMatch.Uncertain(listOf(choice("default", 4)))
+        }
+
         test("specials are found by their title") {
             val episodes = listOf(
                 NumberedEpisode(MetadataId("a"), 0, 1, title = "Christmas Special"),

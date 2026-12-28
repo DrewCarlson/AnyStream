@@ -171,10 +171,13 @@ internal class FakeGate : AutomationGate {
     /** By default the server may start everything. */
     var obstacle: StartObstacle? = null
 
+    /** For single movies or episodes. */
+    val obstacles = mutableMapOf<MetadataId, StartObstacle>()
+
     override suspend fun findObstacle(
         version: WantedVersionRow,
         item: WantedItemRow?,
-    ): StartObstacle? = obstacle
+    ): StartObstacle? = obstacle ?: item?.let { obstacles[it.metadataId] }
 }
 
 /** Sites with a queue whose downloads only change when a test says so. */

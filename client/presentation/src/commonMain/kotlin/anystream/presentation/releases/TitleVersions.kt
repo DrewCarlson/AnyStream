@@ -26,12 +26,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import anystream.client.AnyStreamClient
+import anystream.client.api.MonitoringPreviewException
 import anystream.models.LibraryId
 import anystream.models.MediaKind
-import anystream.models.MonitoringRule
 import anystream.models.QualityProfileId
+import anystream.models.ReleaseNumbering
+import anystream.models.TvSeason
 import anystream.models.api.AddWantedBody
 import anystream.models.api.DownloadLibrary
+import anystream.models.api.MonitoringPreview
 import anystream.models.api.QualityProfileInfo
 import anystream.models.api.SearchWantedBody
 import anystream.models.api.UpdateWantedBody
@@ -58,6 +61,8 @@ sealed interface VersionForm {
     data class NewTitle(
         override val kind: MediaKind,
         val remoteId: String,
+        /** Of a show, to choose from them. */
+        val seasons: List<TvSeason> = emptyList(),
     ) : VersionForm
 
     /** Another version of a title that has one. */
@@ -100,9 +105,15 @@ class VersionFormModel(
     /** Null until everything is loaded. */
     val library: VersionChoice<LibraryId>?,
     val quality: VersionChoice<QualityProfileId>?,
-    /** Which episodes of a show are wanted. */
-    val episodes: VersionChoice<MonitoringRule>?,
-    /** Whether the server looks for the movie by itself, null for what it can't look for. */
+    /** Which episodes of a new show are wanted. */
+    val episodes: VersionChoice<EpisodeSelection>?,
+    /** Null unless they are chosen one by one. */
+    val seasons: List<SeasonOption>?,
+    /** What becomes of the episodes that have aired already, null when nothing of a show is turned on. */
+    val missing: MissingEpisodesModel?,
+    /** Of a new show. */
+    val numbering: VersionChoice<ReleaseNumbering?>?,
+    /** Whether the server looks for it by itself, null for a new show, which has [episodes]. */
     val monitor: VersionSwitch?,
     /** Whether it looks for it at once. Null when there is nothing to look for or no way to do it. */
     val searchNow: VersionSwitch?,
@@ -138,6 +149,7 @@ class VersionFormPresenter(
         val form = props.form
         val present = (form as? VersionForm.Change)?.version
         val isNewMovie = form.kind == MediaKind.MOVIE && form is VersionForm.NewTitle
+        val newShow = (form as? VersionForm.NewTitle)?.takeIf { it.kind == MediaKind.TV }
         val scope = rememberCoroutineScope()
         var options by remember { mutableStateOf<Options?>(null) }
         var hasFailed by remember { mutableStateOf(false) }
@@ -155,7 +167,9 @@ class VersionFormPresenter(
         }
         var libraryId by remember { mutableStateOf(present?.libraryId) }
         var profileId by remember { mutableStateOf(present?.qualityProfileId) }
-        var rule by remember { mutableStateOf(MonitoringRule.ALL) }
+        var selection by remember { mutableStateOf(EpisodeSelection.ALL) }
+        var seasons by remember { mutableStateOf(emptySet<Int>()) }
+        var numbering by remember { mutableStateOf<ReleaseNumbering?>(null) }
         var name by remember { mutableStateOf(present?.label.orEmpty()) }
         // Changing a version keeps it as it is, and another version is mostly wanted for the same reason as the first one.
         var isMonitored by remember {
@@ -182,28 +196,83 @@ class VersionFormPresenter(
             is VersionForm.Change -> form.wanted.versions.size > 1
         }
 
-        fun save() {
-            if (isSaving || library == null) return
-            isSaving = true
-            error = null
-            val label = name.trim().ifEmpty { null } ?: profile?.name?.takeIf { form is VersionForm.NewVersion }
-            val version = WantedVersion(
+        /** The name doesn't matter for what is searched. */
+        fun version(
+            library: DownloadLibrary,
+            label: String?,
+        ): WantedVersion =
+            WantedVersion(
                 id = present?.id,
                 libraryId = library.id,
                 // Another library has other folders.
                 directoryId = present?.directoryId?.takeIf { library.id == present.libraryId },
                 folder = present?.folder?.takeIf { library.id == present.libraryId },
                 qualityProfileId = profile?.id,
-                label = if (hasName) label else present?.label,
-                isMonitored = isMonitored,
+                label = label,
+                isMonitored = if (newShow != null) selection != EpisodeSelection.NONE else isMonitored,
             )
+
+        fun newShowBody(
+            show: VersionForm.NewTitle,
+            library: DownloadLibrary,
+        ) = AddWantedBody(
+            remoteId = show.remoteId,
+            version = version(library, label = null),
+            rule = selection.rule,
+            numbering = numbering,
+            seasons = seasons.takeIf { selection == EpisodeSelection.SEASONS },
+        )
+
+        // A person who adds a show mostly wants to watch it from the start.
+        val turningOn = rememberTurningOn(includesMissing = newShow != null)
+        val request = when {
+            library == null || form.kind != MediaKind.TV -> {
+                null
+            }
+
+            newShow != null -> {
+                TurnOnRequest(added = newShowBody(newShow, library).takeIf { selection != EpisodeSelection.NONE })
+            }
+
+            // Another quality can replace files that were good enough.
+            isMonitored && (present?.isMonitored != true || profileId != present.qualityProfileId) -> {
+                TurnOnRequest(present = form.wantedWith(version(library, present?.label)))
+            }
+
+            else -> {
+                null
+            }
+        }
+        val hasNoSeason = newShow != null && selection == EpisodeSelection.SEASONS && seasons.isEmpty()
+        turningOn.Load(request?.takeUnless { it.isEmpty || hasNoSeason }) { asked ->
+            if (asked.added != null) {
+                client.acquisitions.previewWanted(asked.added)
+            } else {
+                client.acquisitions.previewUpdate(checkNotNull(form.present).metadataId, checkNotNull(asked.present))
+            }
+        }
+
+        fun save() {
+            if (isSaving || library == null) return
+            isSaving = true
+            error = null
+            val label = name.trim().ifEmpty { null } ?: profile?.name?.takeIf { form is VersionForm.NewVersion }
             scope.startToFinish {
                 try {
-                    val saved = client.save(form, version, rule)
+                    val includesMissing = turningOn.includesMissing
+                    val expected = turningOn.expected
+                    val saved = if (newShow != null) {
+                        client.acquisitions.addWanted(newShowBody(newShow, library).with(includesMissing, expected))
+                    } else {
+                        client.save(form, version(library, if (hasName) label else present?.label), includesMissing, expected)
+                    }
                     if (canSearch && searchesNow) client.searchNow(saved, library.id)?.let(props.onNotSearched)
                     props.onSaved(saved)
                 } catch (e: CancellationException) {
                     throw e
+                } catch (e: MonitoringPreviewException) {
+                    turningOn.show(e.preview)
+                    error = PREVIEW_OUTDATED
                 } catch (e: Throwable) {
                     error = e.acquisitionExplanation()
                 } finally {
@@ -214,19 +283,21 @@ class VersionFormPresenter(
         return VersionFormModel(
             library = library?.let { VersionChoice(libraries.map { it.id to it.name }, it.id) { id -> libraryId = id } },
             quality = profile?.let { VersionChoice(profiles.map { it.id to it.name }, it.id) { id -> profileId = id } },
-            episodes = if (form is VersionForm.NewTitle && form.kind == MediaKind.TV) {
-                VersionChoice(MonitoringRule.entries.map { it to it.label }, rule) { rule = it }
-            } else {
-                null
+            episodes = newShow?.let { show ->
+                val options = EpisodeSelection.entries.filter { it != EpisodeSelection.SEASONS || show.seasons.isNotEmpty() }
+                VersionChoice(options.map { it to it.label }, selection) { selection = it }
             },
-            monitor = if (form.kind == MediaKind.MOVIE) VersionSwitch(isMonitored) { isMonitored = it } else null,
+            seasons = newShow?.takeIf { selection == EpisodeSelection.SEASONS }?.seasons?.toOptions(seasons) { seasons = it },
+            missing = turningOn.toModel(),
+            numbering = if (newShow == null) null else numberingChoice(numbering) { numbering = it },
+            monitor = if (newShow == null) VersionSwitch(isMonitored) { isMonitored = it } else null,
             searchNow = if (canSearch) VersionSwitch(searchesNow) { searchesNow = it } else null,
             name = name.takeIf { hasName },
             onNameChange = { name = it.take(WANTED_VERSION_LABEL_LENGTH_MAX) },
             nameExample = profile?.name.orEmpty(),
             hasFailed = hasFailed,
             hasNoLibrary = options != null && libraries.isEmpty(),
-            canSave = library != null && !isSaving,
+            canSave = library != null && !isSaving && turningOn.isReady && !hasNoSeason,
             isSaving = isSaving,
             error = error,
             onSave = ::save,
@@ -265,33 +336,49 @@ class VersionFormPresenter(
         }
     }
 
+    /** Of a show, see [TurningOn.Load]. Either is null. */
+    private data class TurnOnRequest(
+        val added: AddWantedBody? = null,
+        val present: UpdateWantedBody? = null,
+    ) {
+        val isEmpty: Boolean get() = added == null && present == null
+    }
+
     private suspend fun AnyStreamClient.save(
         form: VersionForm,
         version: WantedVersion,
-        rule: MonitoringRule,
-    ): WantedTitleInfo =
-        when (form) {
-            is VersionForm.NewTitle -> {
-                acquisitions.addWanted(AddWantedBody(form.remoteId, version, rule = rule.takeIf { form.kind == MediaKind.TV }))
-            }
-
-            is VersionForm.NewVersion -> {
-                acquisitions.updateWanted(form.wanted.metadataId, form.wanted.with(form.wanted.versions + version))
-            }
-
-            is VersionForm.Change -> {
-                val versions = form.wanted.versions.map { if (it.id == version.id) version else it }
-                acquisitions.updateWanted(form.wanted.metadataId, form.wanted.with(versions))
-            }
-        }
+        includesMissing: Boolean,
+        expected: MonitoringPreview?,
+    ): WantedTitleInfo {
+        val wanted = form.present ?: return acquisitions.addWanted(AddWantedBody((form as VersionForm.NewTitle).remoteId, version))
+        return acquisitions.updateWanted(wanted.metadataId, checkNotNull(form.wantedWith(version)).with(includesMissing, expected))
+    }
 }
 
-val MonitoringRule.label: String
+private val VersionForm.present: WantedTitleInfo?
     get() = when (this) {
-        MonitoringRule.ALL -> "All episodes"
-        MonitoringRule.NEW -> "New episodes"
-        MonitoringRule.NONE -> "None"
+        is VersionForm.NewTitle -> null
+        is VersionForm.NewVersion -> wanted
+        is VersionForm.Change -> wanted
     }
+
+/** Everything that is wanted once [version] is saved, null for a new title. */
+private fun VersionForm.wantedWith(version: WantedVersion): UpdateWantedBody? =
+    when (this) {
+        is VersionForm.NewTitle -> null
+        is VersionForm.NewVersion -> wanted.with(wanted.versions + version)
+        is VersionForm.Change -> wanted.with(wanted.versions.map { if (it.id == version.id) version else it })
+    }
+
+private fun AddWantedBody.with(
+    includesMissing: Boolean,
+    expected: MonitoringPreview?,
+): AddWantedBody = AddWantedBody(remoteId, version, availability, rule, numbering, seasons, includesMissing, expected)
+
+private fun UpdateWantedBody.with(
+    includesMissing: Boolean,
+    expected: MonitoringPreview?,
+): UpdateWantedBody = UpdateWantedBody(availability, rule, numbering, versions, includesMissing, keepsChoices, expected)
 
 /** Nobody needs another version with the quality of the first one. */
 private fun List<QualityProfileInfo>.suggested(form: VersionForm): QualityProfileInfo? {

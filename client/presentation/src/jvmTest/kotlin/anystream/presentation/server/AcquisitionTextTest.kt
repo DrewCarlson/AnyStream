@@ -59,7 +59,7 @@ class AcquisitionTextTest :
             season: Int,
             number: Int,
             title: String? = null,
-            state: AcquisitionItemState = AcquisitionItemState.WANTED,
+            state: AcquisitionItemState? = AcquisitionItemState.WANTED,
         ) = AcquisitionEpisode(MetadataId("s${season}e$number"), season, number, title, state)
 
         fun acquisition(
@@ -134,7 +134,14 @@ class AcquisitionTextTest :
                 AcquisitionState.DOWNLOADING,
                 chosenBy = ChosenBy.SERVER,
                 episodes = listOf(episode(1, 1)),
-            ).removalText.shouldBeNull()
+            ).removalText shouldBe "AnyStream will only suggest releases for this episode from now on."
+            val pack = acquisition(
+                AcquisitionState.DOWNLOADING,
+                chosenBy = ChosenBy.SERVER,
+                episodes = (1..8).map { episode(1, it) },
+            )
+            pack.removalText shouldBe "AnyStream will only suggest releases for these 8 episodes from now on."
+            pack.stopMonitoringText shouldBe "AnyStream will no longer look for these 8 episodes."
         }
 
         test("the history tells how the server found a release") {
@@ -436,6 +443,25 @@ class AcquisitionTextTest :
                 problem(reason).actionLabel shouldBe "Import anyway"
                 problem(reason).adviceFor(AdviceReader.USER).shouldNotBeNull() shouldContain "as it is"
             }
+        }
+
+        test("importing deleted episodes says how many can come back") {
+            fun problem(vararg states: AcquisitionItemState?) =
+                acquisition(
+                    AcquisitionState.NEEDS_ATTENTION,
+                    episodes = states.mapIndexed { index, state -> episode(1, index + 1, state = state) },
+                    reason = AcquisitionReason.FILE_DELETED,
+                    action = AcquisitionAction.TRY_AGAIN,
+                )
+            val several = problem(AcquisitionItemState.WANTED, AcquisitionItemState.WANTED, AcquisitionItemState.SKIPPED, null)
+            several.actionLabel shouldBe "Import anyway"
+            several.problemText shouldBe "Files in your library were deleted during the download"
+            several.adviceFor(AdviceReader.USER) shouldBe
+                "Importing it brings back up to 2 episodes. Remove the download if you don't want them."
+            val single = problem(AcquisitionItemState.WANTED)
+            single.problemText shouldBe "The file in your library was deleted during the download"
+            single.adviceFor(AdviceReader.USER) shouldBe "Remove the download if you don't want the episode back."
+            problem().adviceFor(AdviceReader.USER) shouldBe "Remove the download if you don't want the title back."
         }
 
         test("files say what they are and where they went") {

@@ -19,6 +19,7 @@ package anystream.presentation.server
 
 import anystream.models.AutomationMode
 import anystream.models.AvailabilityBasis
+import anystream.models.MediaKind
 import anystream.models.MetadataId
 import anystream.models.RefusalReason
 import anystream.models.ReleaseSearchId
@@ -31,6 +32,7 @@ import anystream.models.api.AutomationInfo
 import anystream.models.api.AutomationPreview
 import anystream.models.api.LeftOutItem
 import anystream.models.api.MonitoringPreview
+import anystream.models.api.WantedCount
 import anystream.models.api.WantedKey
 import anystream.models.api.WantedStatus
 import anystream.models.api.WantedSuggestion
@@ -118,6 +120,18 @@ class WantedTextTest :
             }
         }
 
+        test("what was missing before is explained without saying when that was chosen") {
+            val suggestion = WantedSuggestion(
+                searchId = ReleaseSearchId("s"),
+                releaseTitle = "Varnholm.2020.1080p",
+                quality = "1080p WEB-DL",
+                sizeBytes = 6_200_000_000,
+                foundAt = now,
+            )
+            WantedStatus(WantedState.SUGGESTED, suggestion = suggestion, suggestsBecause = SuggestReason.EXISTING).shown() shouldBe
+                listOf("Suggested", "1080p WEB-DL, 6.2 GB", "Was already missing, so it isn't downloaded automatically")
+        }
+
         test("a date is only exact when it's known to be") {
             WantedStatus(WantedState.NOT_RELEASED, availableAt = now + 30.days).availabilityText(now, zone) shouldBe "Expected around March"
         }
@@ -134,9 +148,9 @@ class WantedTextTest :
         test("files that could be better are counted") {
             AutomationPreview().upgradeText.shouldBeNull()
             AutomationPreview(upgradeCount = 1).upgradeText shouldBe
-                "1 movie in your library could get a better file. Its file is replaced when one is found."
+                "1 movie or episode in your library could get a better file. Its file is replaced when one is found."
             AutomationPreview(upgradeCount = 400).upgradeText shouldBe
-                "400 movies in your library could get a better file. Theirs are replaced when one is found."
+                "400 movies and episodes in your library could get a better file. Theirs are replaced when one is found."
         }
 
         test("a movie that isn't released yet tells how sure its date is") {
@@ -159,6 +173,55 @@ class WantedTextTest :
             WantedState.entries.forEach { state -> WantedStatus(state).shown().none { it.isBlank() || it.endsWith(".") } shouldBe true }
         }
 
+        test("the day of an episode is the same everywhere") {
+            // Dates are stored as the start of the day in UTC.
+            val status = WantedStatus(WantedState.NOT_RELEASED, availableAt = Instant.parse("2027-03-12T00:00:00Z"))
+            listOf("Pacific/Kiritimati", "Pacific/Pago_Pago", "UTC").forEach { id ->
+                status.availabilityText(now, TimeZone.of(id), MediaKind.TV) shouldBe "Airs March 12"
+            }
+            WantedStatus(WantedState.NO_DATE).availabilityText(now, zone, MediaKind.TV) shouldBe "No air date yet"
+        }
+
+        test("the row of an episode says why it has no file") {
+            fun text(
+                state: WantedState,
+                hasFile: Boolean = false,
+                isSeasonMonitored: Boolean? = true,
+            ) = WantedStatus(state).episodeText(hasFile, isSeasonMonitored, now)
+            text(WantedState.MISSING) shouldBe "Not found yet"
+            text(WantedState.SUGGESTED) shouldBe "Release found"
+            text(WantedState.NOT_RELEASED) shouldBe "Not aired yet"
+            text(WantedState.NOT_MONITORED) shouldBe "Not monitored"
+            // The menu of the season says it once for all of them.
+            text(WantedState.NOT_MONITORED, isSeasonMonitored = false).shouldBeNull()
+            text(WantedState.COMPLETE, hasFile = true).shouldBeNull()
+        }
+
+        test("the episodes of a show are counted, those that need something first") {
+            val counts = listOf(
+                WantedCount(WantedState.COMPLETE, 60),
+                WantedCount(WantedState.SUGGESTED, 1),
+                WantedCount(WantedState.MISSING, 3),
+            )
+            counts.episodeTexts() shouldBe listOf("3 episodes missing", "1 suggested")
+            counts.episodeTexts(isLong = false) shouldBe listOf("3 missing", "1 suggested")
+            listOf(WantedCount(WantedState.COMPLETE, 60)).episodeTexts().shouldBeEmpty()
+        }
+
+        test("a person who turns on episodes is told how many have aired and what they need") {
+            val preview = MonitoringPreview(
+                missingCount = 62,
+                upgradeCount = 2,
+                missingBytes = 90_000_000_000,
+                goneCount = 3,
+                freeBytes = 1_100_000_000_000,
+            )
+            preview.airedText shouldBe "62 episodes have aired, about 90 GB. 1.1 TB is free."
+            preview.otherTexts shouldBe listOf("3 deleted episodes stay away.", "2 episodes could get a better file.")
+            MonitoringPreview(missingCount = 1).airedText shouldBe "1 episode has aired."
+            MonitoringPreview().airedText.shouldBeNull()
+        }
+
         test("a pause tells its end and can be ended, a missing client can't") {
             fun AutomationInfo.shown() = notices(now, zone)
             AutomationInfo(AutomationMode.ON, pausedAt = now, resumeAt = now + 18.hours, pausedBy = "Mia").shown() shouldBe
@@ -179,7 +242,7 @@ class WantedTextTest :
             ).lastDayText() shouldBe
                 "4 downloads · 1 suggestion"
             AutomationPreview(missingCount = 312, missingBytes = 2_500_000_000_000, freeBytes = 1_100_000_000_000).text shouldBe
-                "312 monitored movies are missing, about 2.5 TB. 1.1 TB is free."
-            AutomationPreview(missingCount = 1).text shouldBe "1 monitored movie is missing."
+                "312 monitored movies and episodes are missing, about 2.5 TB. 1.1 TB is free."
+            AutomationPreview(missingCount = 1).text shouldBe "1 monitored movie or episode is missing."
         }
     })

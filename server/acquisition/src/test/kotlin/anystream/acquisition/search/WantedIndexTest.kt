@@ -39,10 +39,10 @@ class WantedIndexTest :
 
         val index = WantedIndex(
             listOf(
-                IndexedMovie(MetadataId("river"), listOf("Quiet River", "Der stille Fluss"), imdbId = "tt0000123", tmdbId = 7),
-                IndexedMovie(MetadataId("remake"), listOf("Quiet River")),
-                IndexedMovie(MetadataId("winter"), listOf("Winter 1984")),
-                IndexedMovie(MetadataId("angels"), listOf("Angels & Rivers")),
+                IndexedTitle(MetadataId("river"), listOf("Quiet River", "Der stille Fluss"), imdbId = "tt0000123", tmdbId = 7),
+                IndexedTitle(MetadataId("remake"), listOf("Quiet River")),
+                IndexedTitle(MetadataId("winter"), listOf("Winter 1984")),
+                IndexedTitle(MetadataId("angels"), listOf("Angels & Rivers")),
             ),
         )
 
@@ -62,10 +62,36 @@ class WantedIndexTest :
             index.find("Something.2024.1080p.WEB-DL.x264-GROUP") { imdbId = "0" }.shouldBeEmpty()
         }
 
+        test("shows and movies with the same name are only found where they belong") {
+            val both = WantedIndex(
+                listOf(
+                    IndexedTitle(MetadataId("movie"), listOf("Quiet River"), tmdbId = 7),
+                    IndexedTitle(MetadataId("show"), listOf("Quiet River"), tmdbId = 7, tvdbId = 9, isShow = true),
+                ),
+            )
+            val name = "Quiet.River.S01E02.1080p.WEB-DL.x264-GROUP"
+
+            fun find(
+                title: String,
+                isShow: Boolean?,
+                change: ReleaseMatch.() -> Unit = {},
+            ) = both.find(match(title, change = change), parser.parse(title), isShow).map { it.value }
+            find(name, isShow = true) shouldContainExactlyInAnyOrder listOf("show")
+            find(name, isShow = false) shouldContainExactlyInAnyOrder listOf("movie")
+            find(name, isShow = null) shouldContainExactlyInAnyOrder listOf("movie", "show")
+            find("Something.S01E02.1080p.WEB-DL.x264-GROUP", isShow = true) { tmdbId = 7 } shouldContainExactlyInAnyOrder listOf("show")
+            find("Something.S01E02.1080p.WEB-DL.x264-GROUP", isShow = true) { tvdbId = 9 } shouldContainExactlyInAnyOrder listOf("show")
+        }
+
+        test("a show is also found with a country behind its name, which can be another one") {
+            val shows = WantedIndex(listOf(IndexedTitle(MetadataId("show"), listOf("Quiet River"), isShow = true)))
+            shows.find("Quiet.River.US.S01E02.1080p.WEB-DL.x264-GROUP") shouldContainExactlyInAnyOrder listOf("show")
+        }
+
         test("thousands of movies with many names take little time and memory") {
             val movies = List(5_000) { movie ->
                 val names = List(20) { "The Wanted Movie $movie Under Its Name $it" }
-                IndexedMovie(MetadataId("movie$movie"), names, "tt${1_000_000 + movie}", movie + 1)
+                IndexedTitle(MetadataId("movie$movie"), names, "tt${1_000_000 + movie}", movie + 1)
             }
             val names = List(1_000) { "The.Wanted.Movie.$it.Under.Its.Name.3.2024.1080p.WEB-DL.x264-GROUP" }
             val runtime = Runtime.getRuntime()

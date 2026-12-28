@@ -91,6 +91,12 @@ class SearchedRelease(
     val finalRefusals: List<Refusal> get() = refusals.filter { it.reason?.canBeIgnored == false }
 }
 
+/** An earlier download, and what its release shouldn't be downloaded for again. */
+internal class EarlierDownload(
+    val acquisition: AcquisitionRow,
+    val items: Set<MetadataId>,
+)
+
 /** What a search and its results are about. */
 internal class SearchedTitle(
     val found: FoundTarget,
@@ -103,12 +109,14 @@ internal class SearchedTitle(
     val matcher: TitleMatcher,
     /** Null for movies. */
     val numbers: EpisodeNumbers?,
-    /** Names of releases in the library, in lower case. */
-    val importedReleases: Set<String>,
+    /** What the library has of a release, by its name in lower case. */
+    val importedReleases: Map<String, Set<MetadataId>>,
     /** The downloads whose releases don't come again by themselves. */
-    val earlierDownloads: List<AcquisitionRow>,
+    val earlierDownloads: List<EarlierDownload>,
     val numbering: ReleaseNumbering?,
     val searchNames: SearchNames,
+    /** Whether the sites have another show with this name, so that a name alone says too little. */
+    val hasNamesake: Boolean = false,
 ) {
     /** Whether a download with these would replace any. */
     fun replacesFiles(items: Set<MetadataId>): Boolean = !keepsOthers && files.any { items.containsAll(it.items) }
@@ -210,7 +218,7 @@ internal class ReleaseJudge(
 
             true in byIds -> TitleMatch.EXACT
 
-            hasCountries && name.year == null && !matcher.hasCountry(name) -> TitleMatch.UNCERTAIN
+            (hasCountries || hasNamesake) && name.year == null && !matcher.hasCountry(name) -> TitleMatch.UNCERTAIN
 
             // Movies with the same title are common, and nobody looks at the release before it's downloaded.
             byName == TitleMatch.EXACT && !wanted.isShow && !isOfPerson && !hasSameYear(name) -> TitleMatch.UNCERTAIN
@@ -243,6 +251,13 @@ internal class ReleaseJudge(
             return SearchedRelease(first.key, sorted, name, refusals)
         }
         val episodes = name?.let { subject.findEpisodes(it) }
+        val isShow = subject.wanted.isShow
+        val searched = subject.wanted.searchedItems
+        val importedItems = subject.importedReleases[title.lowercase()].orEmpty()
+        val downloadedItems = subject.earlierDownloads
+            .filter { download -> sorted.any { download.acquisition.isOf(it) } }
+            .flatMap { it.items }
+            .toSet()
         val candidate = ReleaseCandidate(
             providerId = first.providerId.value,
             releaseId = first.match.id,
@@ -258,8 +273,10 @@ internal class ReleaseJudge(
             // Paused sites aren't asked, and one that was paused since says so when the release is loaded.
             provider = first.rules.copy(isPaused = false),
             isBlocked = blocking != null && !blocking.isDangerous,
-            isImported = title.lowercase() in subject.importedReleases,
-            wasDownloaded = subject.earlierDownloads.any { download -> sorted.any { download.isOf(it) } },
+            isImported = !isShow && importedItems.isNotEmpty(),
+            wasDownloaded = !isShow && downloadedItems.isNotEmpty(),
+            importedItems = if (isShow) importedItems else emptySet(),
+            downloadedItems = if (isShow) downloadedItems else emptySet(),
             hasDangerousFile = blocking?.isDangerous == true || sorted.any { isNameOfProgram(it.match.title) },
         )
         val decision = ReleaseRules.decide(
@@ -268,7 +285,6 @@ internal class ReleaseJudge(
             subject.profile,
             state.copy(freeDownloadBytes = freeBytes[first.protocol]),
         )
-        val searched = subject.wanted.searchedItems
         val brought = (decision.items - decision.skippedItems).takeIf { items -> items.any { it in searched } } ?: searched
         return SearchedRelease(
             key = first.key,

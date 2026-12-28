@@ -19,6 +19,7 @@ package anystream.acquisition.search
 
 import anystream.acquisition.provider.ReleaseMatch
 import anystream.acquisition.release.ReleaseName
+import anystream.acquisition.release.TITLE_COUNTRIES
 import anystream.acquisition.release.titleKeys
 import anystream.db.MetadataDao
 import anystream.db.TitleSearchDao
@@ -27,33 +28,44 @@ import anystream.models.MetadataId
 
 private const val TITLES_AT_ONCE = 500
 
-/** A movie with everything that a release can call it. */
-internal class IndexedMovie(
+/** A movie or show with everything that a release can call it. */
+internal class IndexedTitle(
     val id: MetadataId,
     val names: Collection<String>,
     val imdbId: String? = null,
     val tmdbId: Int? = null,
+    val tvdbId: Int? = null,
+    val isShow: Boolean = false,
 )
 
 /**
- * Finds the movies that new releases can belong to, without looking at each of them. A release can still be of another one,
+ * Finds the movies and shows that new releases can belong to, without looking at each of them. A release can still be of another one,
  * which [ReleaseJudge] decides.
  */
 internal class WantedIndex(
-    movies: Iterable<IndexedMovie>,
+    titles: Iterable<IndexedTitle>,
 ) {
-    private val byName = HashMap<String, Set<MetadataId>>()
-    private val byImdbId = HashMap<Long, Set<MetadataId>>()
-    private val byTmdbId = HashMap<Int, Set<MetadataId>>()
+    /** What belongs to one kind of title. Movies and shows can have the same name, and also the same number in some databases. */
+    private class Index {
+        val byName = HashMap<String, Set<MetadataId>>()
+        val byImdbId = HashMap<Long, Set<MetadataId>>()
+        val byTmdbId = HashMap<Int, Set<MetadataId>>()
+        val byTvdbId = HashMap<Int, Set<MetadataId>>()
+    }
+
+    private val movies = Index()
+    private val shows = Index()
 
     init {
-        for (movie in movies) {
-            movie.names
+        for (title in titles) {
+            val index = if (title.isShow) shows else movies
+            title.names
                 .flatMap(::titleKeys)
                 .toSet()
-                .forEach { byName.add(it, movie.id) }
-            movie.imdbId?.toImdbNumber()?.let { byImdbId.add(it, movie.id) }
-            movie.tmdbId?.let { byTmdbId.add(it, movie.id) }
+                .forEach { index.byName.add(it, title.id) }
+            title.imdbId?.toImdbNumber()?.let { index.byImdbId.add(it, title.id) }
+            title.tmdbId?.let { index.byTmdbId.add(it, title.id) }
+            title.tvdbId?.let { index.byTvdbId.add(it, title.id) }
         }
     }
 
@@ -63,18 +75,38 @@ internal class WantedIndex(
         id: MetadataId,
     ) = merge(key, setOf(id)) { present, added -> present + added }
 
-    /** @param name null when it wasn't understood. */
+    /**
+     * @param name null when it wasn't understood.
+     * @param isShow in which part of the site it was found, null when that has both.
+     */
     fun find(
+        match: ReleaseMatch,
+        name: ReleaseName?,
+        isShow: Boolean? = null,
+    ): Set<MetadataId> =
+        buildSet {
+            if (isShow != true) addAll(movies.find(match, name))
+            if (isShow != false) addAll(shows.find(match, name))
+        }
+
+    private fun Index.find(
         match: ReleaseMatch,
         name: ReleaseName?,
     ): Set<MetadataId> {
         val titles = name?.titles.orEmpty()
         // The year can be a part of the title, like in "Winter 1984".
         val withYear = name?.year?.let { year -> titles.map { "$it $year" } }.orEmpty()
+        // A country tells shows with the same name apart, and then it isn't a part of it.
+        val withoutCountry = if (this === shows) {
+            titles.filter { it.substringAfterLast(' ') in TITLE_COUNTRIES }.map { it.substringBeforeLast(' ') }
+        } else {
+            emptyList()
+        }
         return buildSet {
-            for (title in titles + withYear) for (key in titleKeys(title)) addAll(byName[key].orEmpty())
+            for (title in titles + withYear + withoutCountry) for (key in titleKeys(title)) addAll(byName[key].orEmpty())
             match.imdbId?.toImdbNumber()?.let { addAll(byImdbId[it].orEmpty()) }
             match.tmdbId?.let { addAll(byTmdbId[it].orEmpty()) }
+            match.tvdbId?.let { addAll(byTvdbId[it].orEmpty()) }
         }
     }
 
@@ -86,23 +118,26 @@ internal class WantedIndex(
             metadataDao: MetadataDao,
             searchDao: TitleSearchDao,
         ): WantedIndex {
-            val aliases = searchDao
-                .findAllAliases(MediaType.MOVIE)
+            val aliases = listOf(MediaType.MOVIE, MediaType.TV_SHOW)
+                .flatMap { searchDao.findAllAliases(it) }
                 .filter { it.metadataId in ids }
                 .groupBy({ it.metadataId }, { it.title })
             // A person can have changed the title, but releases have the one of the provider.
-            val movies = ids.chunked(TITLES_AT_ONCE).flatMap { part ->
+            val titles = ids.chunked(TITLES_AT_ONCE).flatMap { part ->
                 val present = metadataDao.findAllByIds(part)
-                present.zip(metadataDao.findAsProvided(present)) { movie, provided ->
-                    IndexedMovie(
-                        id = movie.id,
-                        names = setOfNotNull(movie.title, provided.title, movie.originalTitle) + aliases[movie.id].orEmpty(),
-                        imdbId = movie.imdbId,
-                        tmdbId = movie.tmdbId,
+                val infos = searchDao.findInfos(part).associateBy { it.metadataId }
+                present.zip(metadataDao.findAsProvided(present)) { title, provided ->
+                    IndexedTitle(
+                        id = title.id,
+                        names = setOfNotNull(title.title, provided.title, title.originalTitle) + aliases[title.id].orEmpty(),
+                        imdbId = title.imdbId ?: infos[title.id]?.imdbId,
+                        tmdbId = title.tmdbId,
+                        tvdbId = infos[title.id]?.tvdbId,
+                        isShow = title.mediaType == MediaType.TV_SHOW,
                     )
                 }
             }
-            return WantedIndex(movies)
+            return WantedIndex(titles)
         }
     }
 }

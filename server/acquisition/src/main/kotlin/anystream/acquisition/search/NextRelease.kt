@@ -22,6 +22,7 @@ import anystream.acquisition.AcquisitionStates
 import anystream.acquisition.SecretStore
 import anystream.acquisition.automation.AutomationGate
 import anystream.acquisition.automation.DownloadPlaces
+import anystream.acquisition.automation.StartCost
 import anystream.acquisition.download.DownloadClientException
 import anystream.acquisition.download.DownloadClientProblem
 import anystream.acquisition.provider.EnabledReleaseProvider
@@ -45,6 +46,7 @@ import anystream.models.ReleaseSearchId
 import anystream.models.ReleaseSearchResultRow
 import anystream.models.ReleaseSearchRow
 import anystream.models.StartObstacle
+import anystream.models.WantedFileState
 import anystream.models.api.AcquisitionProblem
 import anystream.models.api.AcquisitionTarget
 import anystream.models.api.SearchedProviderState
@@ -82,6 +84,9 @@ private val RESULT_AGE = 24.hours
 /** Nobody expects a download after so long without any. */
 private val MAX_WAIT = 24.hours
 
+/** Until the episodes of a pack are searched one by one. */
+private val SINGLE_SEARCH_WAIT = 1.hours
+
 /** A stored search without a download was left behind by a crash. */
 private val UNUSED_AGE = 1.hours
 
@@ -112,6 +117,13 @@ class NextRelease(
     private val secrets: SecretStore,
     private val clock: Clock,
 ) {
+    /** What still has to be downloaded, and the outcome when nothing may be now. */
+    private class Need(
+        val judge: ReleaseJudge,
+        val items: List<MetadataId>,
+        val obstacle: Outcome? = null,
+    )
+
     private enum class Outcome {
         /** Another release is loading. */
         DONE,
@@ -181,7 +193,22 @@ class NextRelease(
             logger.info("There is no other release for the download {}", failed.id)
             dao.giveUp(searchId, failed.id, clock.now())
         } else if ((isOver || outcome == Outcome.NOT_NEEDED) && dao.isWithoutNext(failed.id)) {
+            if (isOver) dao.find(searchId)?.let { searchEpisodesSoon(it) }
             dao.delete(searchId)
+        }
+    }
+
+    /** There is no other pack, so what is missing has to come one by one. */
+    private suspend fun searchEpisodesSoon(stored: ReleaseSearchRow) {
+        val versionId = stored.versionId
+        if (stored.itemIds.size < 2) return
+        val searchAt = clock.now() + SINGLE_SEARCH_WAIT
+        for (id in stored.itemIds) {
+            itemDao.update(versionId, id) { item ->
+                val isMissing = item.fileState != WantedFileState.GONE && item.fileState != WantedFileState.UNCLEAR
+                val isDue = item.isMonitored == true && item.availableAt != null && isMissing
+                if (isDue) item.copy(nextSearchAt = minOf(item.nextSearchAt ?: searchAt, searchAt)) else item
+            }
         }
     }
 
@@ -194,7 +221,10 @@ class NextRelease(
         val isFaultOfRelease = failed.state != AcquisitionState.FAILED || failed.reason?.isFaultOfRelease == true
         if (!isFaultOfRelease || dao.countDownloads(searchId) >= MAX_RELEASE_ATTEMPTS) return Outcome.GIVE_UP
         return try {
-            val needed = findNeeded(loadJudge(failed, stored), failed, stored)
+            // Without an episode that was removed from the metadata since.
+            val existing = judges.findExisting(stored.itemIds)
+            if (existing.isEmpty()) return Outcome.NOT_NEEDED
+            val needed = findNeeded(loadJudge(failed, stored, existing), failed, stored, existing)
             val keptCount = dao.countKept(searchId)
             val isOld = clock.now() - stored.searchedAt >= RESULT_AGE
             when {
@@ -227,33 +257,70 @@ class NextRelease(
     private suspend fun loadJudge(
         failed: AcquisitionRow,
         stored: ReleaseSearchRow,
+        items: List<MetadataId>,
+        excludedItems: Set<MetadataId> = emptySet(),
     ): ReleaseJudge =
         judges.load(
-            target = stored.toTarget(),
+            target = stored.copy(itemIds = items).toTarget(),
             access = ContentAccess.All,
             chosenBy = stored.picker,
             chosenOrder = failed.episodeOrder,
             firstFoundAt = stored.foundAt ?: stored.searchedAt,
+            excludedItems = excludedItems,
         )
 
-    /** Null when another release may be downloaded. */
-    private suspend fun findObstacle(
-        judge: ReleaseJudge,
+    /** Loads again what is needed. The server leaves out episodes that it isn't allowed to download anymore. */
+    private suspend fun loadNeed(
+        failed: AcquisitionRow,
         stored: ReleaseSearchRow,
-    ): Outcome? {
-        if (stored.chosenBy != ChosenBy.SERVER) return null
-        val version = checkNotNull(judge.subject).found.version ?: return Outcome.NOT_NEEDED
-        val item = stored.itemIds.firstOrNull()?.let { itemDao.find(version.id, it) }
-        val obstacle = gate.findObstacle(version, item) ?: return null
-        return if (obstacle in PASSING_OBSTACLES) Outcome.WAIT else Outcome.NOT_NEEDED
+    ): Need? {
+        val existing = judges.findExisting(stored.itemIds).ifEmpty { return null }
+        val judge = loadJudge(failed, stored, existing)
+        val needed = findNeeded(judge, failed, stored, existing)
+        if (needed.isEmpty() || stored.chosenBy != ChosenBy.SERVER) return Need(judge, needed)
+        val obstacles = findObstacles(judge, needed)
+        val allowed = needed.filter { it !in obstacles }
+        return when {
+            obstacles.values.any { it in PASSING_OBSTACLES } -> Need(judge, needed, Outcome.WAIT)
+
+            allowed.isEmpty() -> Need(judge, needed, Outcome.NOT_NEEDED)
+
+            // The rules count the needed ones, for example how much of a pack they are.
+            allowed.size < existing.size -> Need(loadJudge(failed, stored, allowed, obstacles.keys), allowed)
+
+            else -> Need(judge, needed)
+        }
     }
 
-    /** Only some episodes of a season can have got a file or another download meanwhile. */
+    private suspend fun findObstacles(
+        judge: ReleaseJudge,
+        items: Collection<MetadataId>,
+    ): Map<MetadataId, StartObstacle> {
+        val version = checkNotNull(judge.subject).found.version ?: return items.associateWith { StartObstacle.NOT_MONITORED }
+        return buildMap {
+            for (id in items) gate.findObstacle(version, itemDao.find(version.id, id))?.let { put(id, it) }
+        }
+    }
+
+    /**
+     * Only some episodes of a season can have got a file or another download meanwhile. Without a person, those that were deleted
+     * or may not be replaced since then aren't needed either, and don't hold back the others.
+     */
     private fun findNeeded(
         judge: ReleaseJudge,
         failed: AcquisitionRow,
         stored: ReleaseSearchRow,
-    ): List<MetadataId> = checkNotNull(judge.subject).findNeeded(stored.itemIds, failed.presentFiles)
+        items: List<MetadataId>,
+    ): List<MetadataId> {
+        val subject = checkNotNull(judge.subject)
+        val needed = subject.findNeeded(items, failed.presentFiles)
+        if (!subject.wanted.isShow || stored.picker == ChosenBy.PERSON) return needed
+        val closed = subject.wanted.items
+            .filter { it.isFileGone || it.keepsFile || it.hasUnknownFile || it.hasUnboundFile || it.isFileUnclear }
+            .map { it.id }
+            .toSet()
+        return needed.filter { it !in closed }
+    }
 
     /** Returns false when no site has answered. */
     private suspend fun searchAgain(stored: ReleaseSearchRow): Boolean {
@@ -276,15 +343,16 @@ class NextRelease(
             if (isSame) dao.takeResult(stored.id, row.position)
             isSame
         }
-        val judge = loadJudge(failed, stored)
-        findObstacle(judge, stored)?.let { return it }
+        val need = loadNeed(failed, stored) ?: return Outcome.NOT_NEEDED
+        need.obstacle?.let { return it }
+        val needed = need.items.ifEmpty { return Outcome.NOT_NEEDED }
+        val judge = need.judge
         val purpose = findPurpose(stored.picker, AcquisitionStart.NEXT_RELEASE)
         val sites = rows
             .map { it.providerId }
             .distinct()
             .mapNotNull { providers.find(it, purpose) }
             .associateBy { it.id }
-        val needed = findNeeded(judge, failed, stored)
         // Decided again, as files, downloads and the profile can have changed since.
         val releases = rows
             .mapNotNull { row -> sites[row.providerId]?.let { row to judge.judge(listOf(row.toLocation(it, secrets))) } }
@@ -294,7 +362,7 @@ class NextRelease(
         suspend fun open() = openOne(accepted.map { it to releases.getValue(it) }, rows, refused, failed, stored)
         // Before anything is loaded, which can count for a limit of the site.
         val needsPlace = stored.chosenBy == ChosenBy.SERVER && accepted.isNotEmpty()
-        return if (needsPlace) places.withPlace(isOld = false) { open() } ?: Outcome.WAIT else open()
+        return if (needsPlace) places.withPlace(StartCost(isOld = false), stored.metadataId) { open() } ?: Outcome.WAIT else open()
     }
 
     /**
@@ -341,16 +409,30 @@ class NextRelease(
     ): Outcome =
         judges.decide(stored.metadataId) {
             // A person can have chosen something for the title while the release was loaded.
-            val judge = loadJudge(failed, stored)
-            val needed = findNeeded(judge, failed, stored)
-            val release = judge.judge(listOf(row.toLocation(opened.site, secrets)))
-            val obstacle = findObstacle(judge, stored)
+            val need = loadNeed(failed, stored)
+            val needed = need?.items.orEmpty()
+            if (need == null || needed.isEmpty()) return@decide Outcome.NOT_NEEDED
+            val release = need.judge.judge(listOf(row.toLocation(opened.site, secrets)))
+            // A file with several episodes can't be divided. All else of a pack is left out.
+            val items = if (release.decision?.isPack == false) needed + (release.broughtItems - needed.toSet()) else needed
+            val isServer = stored.chosenBy == ChosenBy.SERVER
             when {
-                needed.isEmpty() -> Outcome.NOT_NEEDED
-                obstacle != null -> obstacle
-                release.isAccepted && release.brings(needed) -> add(failed, stored, needed, release, opened)
-                release.canBecomeUsable -> Outcome.WAIT
-                else -> Outcome.GIVE_UP
+                need.obstacle != null -> {
+                    need.obstacle
+                }
+
+                release.isAccepted && release.brings(needed) -> {
+                    val isStopped = isServer && findObstacles(need.judge, items).isNotEmpty()
+                    if (isStopped) Outcome.GIVE_UP else add(failed, stored, items, release, opened)
+                }
+
+                release.canBecomeUsable -> {
+                    Outcome.WAIT
+                }
+
+                else -> {
+                    Outcome.GIVE_UP
+                }
             }
         }
 

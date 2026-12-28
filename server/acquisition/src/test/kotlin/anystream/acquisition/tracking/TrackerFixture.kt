@@ -48,11 +48,14 @@ import anystream.acquisition.importing.ImportTitle
 import anystream.acquisition.importing.Importer
 import anystream.acquisition.importing.RemovalCheck
 import anystream.acquisition.importing.TitleLoader
+import anystream.acquisition.importing.UnknownEpisodes
 import anystream.acquisition.importing.UnknownFiles
+import anystream.acquisition.importing.encode
 import anystream.acquisition.provider.DownloadSource
 import anystream.acquisition.release.EpisodeNumbers
 import anystream.acquisition.release.NumberedEpisode
 import anystream.acquisition.release.NumberedOrder
+import anystream.acquisition.release.ReleaseParser
 import anystream.acquisition.search.ReleaseJudges
 import anystream.db.ACQUISITION_TIME
 import anystream.db.AcquisitionDao
@@ -66,11 +69,13 @@ import anystream.db.MetadataDao
 import anystream.db.QualityProfileDao
 import anystream.db.ReleaseSearchDao
 import anystream.db.SettingsDao
+import anystream.db.TagsDao
 import anystream.db.TestLibrary
 import anystream.db.TitleReleaseDateDao
 import anystream.db.TitleSearchDao
 import anystream.db.WantedItemDao
 import anystream.db.WantedTitleDao
+import anystream.db.createEpisodeItem
 import anystream.db.createReleaseSearch
 import anystream.db.createWantedItem
 import anystream.db.createWantedTitle
@@ -91,7 +96,10 @@ import anystream.models.EpisodeStyle
 import anystream.models.ImportStep
 import anystream.models.LibraryImportRow
 import anystream.models.MediaKind
+import anystream.models.MediaLinkId
+import anystream.models.MediaLinkReleaseRow
 import anystream.models.MetadataId
+import anystream.models.ReleaseOrigin
 import anystream.models.ReleaseSearchId
 import anystream.models.WantedVersionRow
 import anystream.models.api.AcquisitionTarget
@@ -110,9 +118,11 @@ import kotlin.io.path.deleteExisting
 import kotlin.io.path.exists
 import kotlin.io.path.writeText
 import kotlin.time.Duration
+import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.Instant
 
 internal const val HASH = "0123456789abcdef0123456789abcdef01234567"
 internal const val OTHER_HASH = "89abcdef0123456789abcdef0123456789abcdef"
@@ -277,7 +287,9 @@ internal class TrackerFixture(
             blockedDao = BlockedReleaseDao(db),
             clients = clients,
             space = space,
+            tagsDao = TagsDao(db),
             unknownFiles = UnknownFiles(libraryDao, importDao, links, fs),
+            unknownEpisodes = UnknownEpisodes(libraryDao, importDao, links, fs, clock),
             fs = fs,
             clock = clock,
         )
@@ -400,9 +412,10 @@ internal class TrackerFixture(
         episodes: Int = 3,
         title: String = id,
         imdbId: String? = null,
+        airedAt: Instant? = null,
     ) {
         library.libraryId(MediaKind.TV)
-        library.addShow(id, mapOf(1 to episodes), hasFile = { _, _ -> false })
+        library.addShow(id, mapOf(1 to episodes), hasFile = { _, _ -> false }, airedAt = airedAt)
         val numbered = (1..episodes).map { NumberedEpisode(MetadataId("$id-s1e$it"), season = 1, number = it) }
         titles[MetadataId(id)] = ImportTitle(
             id = MetadataId(id),
@@ -413,6 +426,48 @@ internal class TrackerFixture(
             episodes = numbered.map { ImportEpisode(it.id, it.season, it.number) },
             numbers = EpisodeNumbers(listOf(NumberedOrder("default", numbered))),
         )
+    }
+
+    /** All episodes are monitored and aired long ago, and nothing of the show is there. */
+    suspend fun addWantedShow(episodes: Int = 4): WantedVersionRow {
+        addShow(title = "Dark Harbor", episodes = episodes, airedAt = clock.now() - 60.days)
+        val libraryId = library.libraryId(MediaKind.TV)
+        fs.getPath("/tv").createDirectories()
+        importDao.save(
+            LibraryImportRow(
+                libraryId = libraryId,
+                titleFolderPattern = "{Series Title}",
+                filePattern = "{Series Title} - S{season:00}E{episode:00}",
+                colonStyle = ColonStyle.SMART,
+                episodeStyle = EpisodeStyle.PREFIXED_RANGE,
+            ),
+        )
+        val version = createWantedVersion(MetadataId("show"), libraryId)
+        wantedDao.add(createWantedTitle(version.metadataId), version)
+        itemDao.save((1..episodes).map { createEpisodeItem(version, MetadataId("show-s1e$it")) })
+        return version
+    }
+
+    /** Of a file that belongs to the [version]. */
+    fun releaseOf(
+        version: WantedVersionRow,
+        name: String,
+    ) = MediaLinkReleaseRow(
+        mediaLinkId = MediaLinkId("none"),
+        versionId = version.id,
+        releaseTitle = name,
+        origin = ReleaseOrigin.IMPORTED,
+        release = ReleaseParser(clock).parse(name)?.encode(),
+    )
+
+    /** In the library, for these episodes. */
+    suspend fun registerEpisodes(
+        path: String,
+        vararg episodes: String,
+        release: MediaLinkReleaseRow? = null,
+    ) {
+        writeLibraryFile("an episode", fs.getPath(path))
+        files.register(KnownFile(fs.getPath(path), library.libraryId(MediaKind.TV), episodes.map(::MetadataId), release))
     }
 
     suspend fun poll(after: Duration = 5.seconds) {

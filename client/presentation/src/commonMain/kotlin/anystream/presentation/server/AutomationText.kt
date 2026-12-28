@@ -39,11 +39,11 @@ val AutomationMode.label: String
 val AutomationMode.help: String
     get() = when (this) {
         AutomationMode.OFF -> "Only downloads that you start."
-        AutomationMode.SUGGEST -> "Finds releases for monitored movies. You choose which to download."
-        AutomationMode.ON -> "Downloads monitored movies as soon as a good release is found."
+        AutomationMode.SUGGEST -> "Finds releases for monitored movies and episodes. You choose which to download."
+        AutomationMode.ON -> "Downloads monitored movies and episodes as soon as a good release is found."
     }
 
-/** What becomes of releases for monitored movies, for those who may expect something else. */
+/** What becomes of releases for monitored titles, for those who may expect something else. */
 val AutomationMode.effect: String
     get() = when (this) {
         AutomationMode.OFF -> "Automatic downloads are off, so AnyStream doesn't look for releases."
@@ -99,15 +99,15 @@ fun AutomationInfo.lastDayText(): String? =
 
 private fun Int.counted(unit: String): String? = takeIf { it > 0 }?.let { count(it.toLong(), unit) }
 
-/** Like "312 monitored movies are missing, about 2.5 TB. 1.1 TB is free." */
+/** Like "312 monitored movies and episodes are missing, about 2.5 TB. 1.1 TB is free." */
 val AutomationPreview.text: String get() = missingText(missingCount, missingBytes, freeBytes)
 
 /** Null when no file could be better. */
 val AutomationPreview.upgradeText: String?
     get() = when (upgradeCount) {
         0 -> null
-        1 -> "1 movie in your library could get a better file. Its file is replaced when one is found."
-        else -> "$upgradeCount movies in your library could get a better file. Theirs are replaced when one is found."
+        1 -> "1 movie or episode in your library could get a better file. Its file is replaced when one is found."
+        else -> "$upgradeCount movies and episodes in your library could get a better file. Theirs are replaced when one is found."
     }
 
 /**
@@ -124,7 +124,7 @@ fun MonitoringPreview.sentences(
         count == 1 -> "It's missing"
         else -> "$missingCount ${if (missingCount == 1) "is" else "are"} missing"
     }
-    val size = if (missingBytes > 0) ", about ${formatBytes(missingBytes)}" else ""
+    val size = if (missingBytes > 0) ", ${estimateText(missingBytes)}" else ""
     val upgrades = when {
         upgradeCount == 0 -> null
         count == 1 -> "It could get a better file."
@@ -135,12 +135,44 @@ fun MonitoringPreview.sentences(
     return present + listOfNotNull(mode?.effect)
 }
 
+/** Like "62 episodes have aired, about 90 GB. 1.1 TB is free.", null when none of them is missing. */
+val MonitoringPreview.airedText: String?
+    get() {
+        if (missingCount == 0) return null
+        val episodes = if (missingCount == 1) "1 episode has aired" else "$missingCount episodes have aired"
+        return episodes + sizeText(missingBytes, freeBytes)
+    }
+
+/** What else follows for the episodes of a show. */
+val MonitoringPreview.otherTexts: List<String>
+    get() = listOfNotNull(
+        when (goneCount) {
+            0 -> null
+            1 -> "1 deleted episode stays away."
+            else -> "$goneCount deleted episodes stay away."
+        },
+        when (upgradeCount) {
+            0 -> null
+            1 -> "1 episode could get a better file."
+            else -> "$upgradeCount episodes could get a better file."
+        },
+    )
+
 internal fun missingText(
     count: Int,
     bytes: Long,
     freeBytes: Long?,
+    one: String = "1 monitored movie or episode is missing",
+    several: String = "$count monitored movies and episodes are missing",
+): String = (if (count == 1) one else several) + sizeText(bytes, freeBytes)
+
+/** Like "about 90 GB". An estimate isn't so exact that it has a zero behind the point. */
+private fun estimateText(bytes: Long): String = "about ${formatBytes(bytes).replace(".0 ", " ")}"
+
+private fun sizeText(
+    bytes: Long,
+    freeBytes: Long?,
 ): String {
-    val movies = if (count == 1) "1 monitored movie is missing" else "$count monitored movies are missing"
-    val size = if (bytes > 0) ", about ${formatBytes(bytes)}" else ""
-    return "$movies$size." + freeBytes?.let { " ${formatBytes(it)} is free." }.orEmpty()
+    val size = if (bytes > 0) ", ${estimateText(bytes)}" else ""
+    return "$size." + freeBytes?.let { " ${formatBytes(it)} is free." }.orEmpty()
 }

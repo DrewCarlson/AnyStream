@@ -35,15 +35,21 @@ import anystream.models.WantedVersionId
 import anystream.models.api.AcquisitionProblem
 import anystream.models.api.AcquisitionTarget
 import anystream.models.api.AddAcquisitionBody
+import anystream.models.api.AddWantedBody
 import anystream.models.api.AssignFilesBody
 import anystream.models.api.ChooseFileBody
 import anystream.models.api.ClientDownloadsProblem
 import anystream.models.api.FileAssignment
 import anystream.models.api.FileNamePatterns
 import anystream.models.api.LibraryImportSettings
+import anystream.models.api.MonitoringPreview
 import anystream.models.api.Notification
 import anystream.models.api.SearchWantedBody
+import anystream.models.api.UpdateEpisodesBody
 import anystream.models.api.UpdateMonitoringBody
+import anystream.models.api.UpdateNamesakeBody
+import anystream.models.api.UpdateWantedBody
+import anystream.models.api.WantedVersion
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
@@ -219,6 +225,93 @@ class AcquisitionsApiClientTest :
             )
             // With the one at the start.
             AcquisitionsApiClient(core, notifications).changes.count() shouldBe 3
+            engine.close()
+        }
+
+        test("a show is asked for and changed by its episodes") {
+            val requests = mutableListOf<Pair<String, String>>()
+            val (core, engine) = fakeCore { request ->
+                val path = "${request.method.value} ${request.url.encodedPath}?${request.url.encodedQuery}"
+                requests += path to request.body.toByteArray().decodeToString()
+                respondJson("{}")
+            }
+            val client = AcquisitionsApiClient(core)
+            val show = MetadataId("show")
+            client.getWantedList(kind = MediaKind.TV).items.shouldBeEmpty()
+            client.getWantedEpisodes(show, WantedVersionId("version")).items.shouldBeEmpty()
+            client.getWantedEpisodes(show, WantedVersionId("version"), WantedState.FILE_GONE, season = 0, cursor = "500")
+            client.updateEpisodes(show, UpdateEpisodesBody(seasons = setOf(2), isMonitored = null))
+            client.setNamesake(show, hasNamesake = false)
+            requests.map { it.first } shouldBe listOf(
+                "GET /api/wanted?kind=TV",
+                "GET /api/wanted/show/episodes?versionId=version",
+                "GET /api/wanted/show/episodes?versionId=version&state=FILE_GONE&season=0&cursor=500",
+                "PUT /api/wanted/show/episodes?",
+                "PUT /api/wanted/show/name?",
+            )
+            json.decodeFromString<UpdateEpisodesBody>(requests[3].second).seasons shouldBe setOf(2)
+            json.decodeFromString<UpdateNamesakeBody>(requests[4].second).hasNamesake shouldBe false
+            engine.close()
+        }
+
+        test("what adds or turns on something has a preview") {
+            val requests = mutableListOf<Pair<String, String>>()
+            val (core, engine) = fakeCore { request ->
+                requests += "${request.method.value} ${request.url.encodedPath}" to request.body.toByteArray().decodeToString()
+                respondJson("""{"missingCount":62,"missingBytes":90,"freeBytes":100}""")
+            }
+            val client = AcquisitionsApiClient(core)
+            val show = MetadataId("show")
+            val version = WantedVersion(libraryId = LibraryId("shows"), isMonitored = true)
+            val add = AddWantedBody("tmdb:tv:1", version, seasons = setOf(1, 2), includesMissing = true)
+            val episodes = UpdateEpisodesBody(setOf(3), setOf(MetadataId("episode")), isMonitored = true)
+            val monitoring = UpdateMonitoringBody(listOf(show), isMonitored = true, seasons = setOf(1))
+            listOf(
+                client.previewWanted(add),
+                client.previewEpisodes(show, episodes),
+                client.previewMonitoring(monitoring),
+                client.previewUpdate(show, UpdateWantedBody(versions = listOf(version))),
+            ).distinct() shouldBe listOf(MonitoringPreview(missingCount = 62, missingBytes = 90, freeBytes = 100))
+            requests.map { it.first } shouldBe listOf(
+                "POST /api/wanted/preview",
+                "POST /api/wanted/show/episodes/preview",
+                "POST /api/wanted/monitoring/preview",
+                "POST /api/wanted/show/preview",
+            )
+            json.decodeFromString<AddWantedBody>(requests[0].second) shouldBe add
+            json.decodeFromString<UpdateEpisodesBody>(requests[1].second) shouldBe episodes
+            json.decodeFromString<UpdateMonitoringBody>(requests[2].second) shouldBe monitoring
+            engine.close()
+        }
+
+        test("an outdated preview comes back with what would be searched now") {
+            val (core, engine) = fakeCore { respondJson("""{"missingCount":12,"goneCount":3}""", HttpStatusCode.Conflict) }
+            val client = AcquisitionsApiClient(core)
+            val expected = MonitoringPreview(missingCount = 2)
+            val version = WantedVersion(libraryId = LibraryId("shows"))
+            val failures = listOf<suspend () -> Unit>(
+                { client.updateMonitoring(UpdateMonitoringBody(listOf(MetadataId("show")), isMonitored = true, expected = expected)) },
+                { client.updateWanted(MetadataId("show"), UpdateWantedBody(versions = listOf(version), expected = expected)) },
+                { client.addWanted(AddWantedBody("show", version, expected = expected)) },
+                { client.updateEpisodes(MetadataId("show"), UpdateEpisodesBody(setOf(3), isMonitored = true, expected = expected)) },
+            )
+            failures.forEach { change ->
+                shouldThrow<MonitoringPreviewException> { change() }.preview shouldBe MonitoringPreview(missingCount = 12, goneCount = 3)
+            }
+            engine.close()
+        }
+
+        test("a file isn't chosen when it would take others away") {
+            var answer = """{"episodes":[{"metadataId":"e3","season":1,"number":3}]}"""
+            val (core, engine) = fakeCore { respondJson(answer, HttpStatusCode.Conflict) }
+            val client = AcquisitionsApiClient(core)
+            val body = ChooseFileBody(WantedVersionId("version"), MediaLinkId("file"), itemId = MetadataId("e2"))
+            client.chooseFile(MetadataId("show"), body).single().number shouldBe 3
+            answer = """{"problem":"NOT_POSSIBLE_NOW"}"""
+            shouldThrow<AcquisitionsException> { client.chooseFile(MetadataId("show"), body) }.problem shouldBe
+                AcquisitionProblem.NOT_POSSIBLE_NOW
+            shouldThrow<AcquisitionsException> { client.updateMonitoring(UpdateMonitoringBody(emptyList())) }.problem shouldBe
+                AcquisitionProblem.NOT_POSSIBLE_NOW
             engine.close()
         }
     })

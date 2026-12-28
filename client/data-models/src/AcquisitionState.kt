@@ -130,6 +130,9 @@ enum class AcquisitionReason {
 
     /** A backup of the server was restored before the download was in the client, a person decides whether it's still wanted. */
     BACKUP_RESTORED,
+
+    /** Only for files: they are of an episode that the server left out on purpose. */
+    NOT_NEEDED,
     ;
 
     /** Whether the release is to blame, so that it's blocked and the next one is tried. */
@@ -174,6 +177,7 @@ enum class AcquisitionReason {
             MANAGED_ELSEWHERE,
             FILE_DELETED,
             BACKUP_RESTORED,
+            NOT_NEEDED,
             -> false
         }
 }

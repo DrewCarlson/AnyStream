@@ -18,22 +18,22 @@
 package anystream.service.acquisition
 
 import anystream.acquisition.AcquisitionException
-import anystream.acquisition.decision.SpaceCheck
 import anystream.acquisition.search.SearchPlanner
 import anystream.acquisition.tracking.Requester
+import anystream.acquisition.wanted.ShowChange
 import anystream.acquisition.wanted.WantedItems
 import anystream.acquisition.wanted.WantedStatuses
-import anystream.acquisition.wanted.estimateBytes
-import anystream.acquisition.wanted.toProfile
+import anystream.acquisition.wanted.toStartOfDay
 import anystream.db.ImportSourceDao
 import anystream.db.LibraryDao
 import anystream.db.MediaLinkReleaseDao
 import anystream.db.MetadataDao
+import anystream.db.MonitoringChange
 import anystream.db.QualityProfileDao
-import anystream.db.TitleSearchDao
 import anystream.db.WantedItemDao
 import anystream.db.WantedTitle
 import anystream.db.WantedTitleDao
+import anystream.db.key
 import anystream.di.ServerScope
 import anystream.models.ContentAccess
 import anystream.models.LibraryId
@@ -41,22 +41,32 @@ import anystream.models.MediaKind
 import anystream.models.MediaType
 import anystream.models.Metadata
 import anystream.models.MetadataId
+import anystream.models.MonitoringRule
+import anystream.models.Namesake
 import anystream.models.QualityProfileId
+import anystream.models.RefusalReason
 import anystream.models.WantedFileState
 import anystream.models.WantedItemRow
 import anystream.models.WantedState
 import anystream.models.WantedTitleRow
 import anystream.models.WantedVersionId
 import anystream.models.WantedVersionRow
+import anystream.models.api.AcquisitionEpisode
 import anystream.models.api.AcquisitionProblem
 import anystream.models.api.AutomationPreview
 import anystream.models.api.ChooseFileBody
+import anystream.models.api.LeftOutItem
 import anystream.models.api.MonitoringPreview
 import anystream.models.api.SearchNowResponse
 import anystream.models.api.SearchWantedBody
+import anystream.models.api.UpdateEpisodesBody
 import anystream.models.api.UpdateMonitoringBody
+import anystream.models.api.WANTED_EPISODES_PAGE
 import anystream.models.api.WANTED_SEARCH_COUNT_MAX
 import anystream.models.api.WantedCount
+import anystream.models.api.WantedEpisodeItem
+import anystream.models.api.WantedEpisodesResponse
+import anystream.models.api.WantedKey
 import anystream.models.api.WantedListItem
 import anystream.models.api.WantedListResponse
 import anystream.models.api.WantedStatus
@@ -68,13 +78,29 @@ import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Clock
 import kotlin.time.Instant
 
-private const val MOVIES_PER_PAGE = 100
+private const val TITLES_PER_PAGE = 100
+private const val IDS_AT_ONCE = 500
 
 /** Nothing else is downloaded for these. */
 private val HAS_DOWNLOAD = setOf(WantedState.DOWNLOADING, WantedState.NEEDS_ATTENTION)
+private val EPISODE_ORDER = compareBy<ShownEpisode>({ it.season }, { it.number }, { it.id.value })
+
+/** The file can't be chosen, as it would be taken away from these [episodes]. */
+class ChooseFileConflictException(
+    val episodes: List<AcquisitionEpisode>,
+) : Exception("The file has other episodes")
+
+private class ShownEpisode(
+    val id: MetadataId,
+    val season: Int,
+    val number: Int,
+    val title: String?,
+) {
+    val cursor: String get() = "$season-$number-${id.value}"
+}
 
 /**
- * All wanted movies, and changes of many at once. Everything that a user can't see is treated as if it didn't exist.
+ * All wanted movies and shows, and changes of many at once. Everything that a user can't see is treated as if it didn't exist.
  *
  * Throws an [AcquisitionException] when something isn't possible.
  */
@@ -87,19 +113,28 @@ class WantedLists(
     private val libraryDao: LibraryDao,
     private val profileDao: QualityProfileDao,
     private val sourceDao: ImportSourceDao,
-    private val searchDao: TitleSearchDao,
     private val releaseDao: MediaLinkReleaseDao,
     private val wantedItems: WantedItems,
     private val statuses: WantedStatuses,
-    private val space: SpaceCheck,
+    private val previews: MonitoringPreviews,
+    private val showChanges: ShowChanges,
     private val planner: SearchPlanner,
     private val clock: Clock,
 ) {
     private class Entry(
-        val movie: Metadata,
-        val title: WantedTitle,
+        val metadata: Metadata,
         val version: WantedVersionRow,
-    )
+        /** Of the movie, or of all episodes of the show. */
+        val counts: Map<WantedState, Int>,
+    ) {
+        val isMovie: Boolean get() = metadata.mediaType == MediaType.MOVIE
+
+        /** Shows always have episodes that aren't monitored, that only matters when nothing else does. */
+        val states: Set<WantedState> = counts.keys
+            .filter { it != WantedState.NOT_MONITORED }
+            .toSet()
+            .ifEmpty { counts.keys }
+    }
 
     /**
      * @property titles as they are after a change.
@@ -111,36 +146,47 @@ class WantedLists(
     )
 
     /**
+     * @property addedShows those that weren't wanted before.
+     * @property turnedOff of shows, which don't need to be looked at for that.
+     */
+    private class AllChanges(
+        val movies: Change,
+        val shows: List<ShowChange>,
+        val addedShows: List<AddedShow>,
+        val wantedShows: Collection<WantedTitle>,
+        val turnedOff: List<WantedVersionId>,
+    ) {
+        val showIds: List<MetadataId> get() = (wantedShows.map { it.title.metadataId } + addedShows.map { it.title.metadataId }).distinct()
+    }
+
+    /**
      * Sorted by title.
      *
-     * @param state null for all.
+     * @param state null for all. Shows count when some of their episodes have it.
+     * @param kind null for movies and shows.
      * @param cursor [WantedListResponse.nextCursor] of the page before.
      */
     suspend fun find(
         access: ContentAccess,
         state: WantedState? = null,
+        kind: MediaKind? = null,
         cursor: String? = null,
     ): WantedListResponse {
-        val titles = wantedDao.findMovies(access)
-        val movies = metadataDao.findAllByIds(titles.map { it.title.metadataId }).associateBy { it.id }
-        val entries = titles
-            .flatMap { title -> title.versions.mapNotNull { version -> movies[version.metadataId]?.let { Entry(it, title, version) } } }
-            .sortedWith(compareBy({ (it.movie.sortTitle ?: it.movie.title).orEmpty().lowercase() }, { it.version.id.value }))
-        val states = statuses.findStates(titles, access)
-        // Of the whole list, as the state of the last movie can have changed since.
+        val entries = findEntries(access, kind)
+        // Of the whole list, as the state of the last title can have changed since.
         val rest = when (cursor) {
             null -> entries
             else -> entries.dropWhile { it.version.id.value != cursor }.drop(1)
         }
-        val found = rest.filter { state == null || states[it.version.id] == state }.take(MOVIES_PER_PAGE + 1)
-        val page = found.take(MOVIES_PER_PAGE)
+        val found = rest.filter { state == null || state in it.states }.take(TITLES_PER_PAGE + 1)
+        val page = found.take(TITLES_PER_PAGE)
         return WantedListResponse(
-            items = describe(page, states, access),
-            counts = states.values
+            items = describe(page, access),
+            counts = entries
+                .flatMap { it.states }
                 .groupingBy { it }
                 .eachCount()
-                .toSortedMap()
-                .map { (state, count) -> WantedCount(state, count) },
+                .toModels(),
             nextCursor = page
                 .lastOrNull()
                 ?.version
@@ -150,36 +196,186 @@ class WantedLists(
         )
     }
 
+    private suspend fun findEntries(
+        access: ContentAccess,
+        kind: MediaKind?,
+    ): List<Entry> {
+        val titles = wantedDao.findAllWanted(access)
+        val metadata = titles
+            .map { it.title.metadataId }
+            .chunked(IDS_AT_ONCE)
+            .flatMap { metadataDao.findAllByIds(it) }
+            .associateBy { it.id }
+        val movies = titles.filter { metadata[it.title.metadataId]?.mediaType == MediaType.MOVIE && kind != MediaKind.TV }
+        val shows = titles.filter { metadata[it.title.metadataId]?.mediaType == MediaType.TV_SHOW && kind != MediaKind.MOVIE }
+        val movieStates = if (movies.isEmpty()) emptyMap() else statuses.findStates(movies, access)
+        val showCounts = if (shows.isEmpty()) emptyMap() else statuses.countStates(shows, access)
+        val counts = movieStates.mapValues { (_, state) -> mapOf(state to 1) } + showCounts
+        return (movies + shows)
+            .flatMap { it.versions }
+            .map { Entry(metadata.getValue(it.metadataId), it, counts[it.id].orEmpty()) }
+            .sortedWith(compareBy({ (it.metadata.sortTitle ?: it.metadata.title).orEmpty().lowercase() }, { it.version.id.value }))
+    }
+
     private suspend fun describe(
         page: List<Entry>,
-        states: Map<WantedVersionId, WantedState>,
         access: ContentAccess,
     ): List<WantedListItem> {
         if (page.isEmpty()) return emptyList()
-        val found = statuses.find(page.map { it.title }.distinct(), access)
+        val (movies, shows) = page.partition { it.isMovie }
+        val found = statuses.find(movies.map { WantedKey(it.version.id, it.version.metadataId) }, access)
+        val airDates = itemDao.findNextAirDates(shows.map { it.version.id }, clock.now().toStartOfDay())
         val libraries = libraryDao.fetchLibraries().associate { it.id to it.name }
         val programs = sourceDao.findAll().associate { it.id to it.name }
         return page.map { entry ->
             val version = entry.version
+            val status = found[WantedKey(version.id, version.metadataId)] ?: WantedStatus(entry.counts.keys.firstOrNull())
             WantedListItem(
-                metadataId = entry.movie.id,
-                title = entry.movie.title.orEmpty(),
-                year = entry.movie.firstAvailableAt
+                metadataId = entry.metadata.id,
+                title = entry.metadata.title.orEmpty(),
+                year = entry.metadata.firstAvailableAt
                     ?.toLocalDateTime(TimeZone.UTC)
                     ?.year,
                 libraryName = libraries[version.libraryId].orEmpty(),
-                version = version.toModel(programs, found[version.id] ?: WantedStatus(states[version.id])),
+                version = version.toModel(programs, status.takeIf { entry.isMovie }),
+                kind = if (entry.isMovie) MediaKind.MOVIE else MediaKind.TV,
+                counts = if (entry.isMovie) emptyList() else entry.counts.toModels(),
+                nextAirDate = airDates[version.id]?.toLocalDateTime(TimeZone.UTC)?.date,
             )
         }
     }
 
-    /** Movies that aren't wanted yet are added when they get monitored. */
+    /**
+     * The episodes of a show, sorted by their seasons and numbers.
+     *
+     * @param versionId null for the first one that the user can see.
+     * @param cursor [WantedEpisodesResponse.nextCursor] of the page before.
+     */
+    suspend fun findEpisodes(
+        id: MetadataId,
+        versionId: WantedVersionId?,
+        state: WantedState?,
+        season: Int?,
+        access: ContentAccess,
+        cursor: String?,
+    ): WantedEpisodesResponse {
+        val show = findVisible(listOf(id), access).singleOrNull { it.mediaType == MediaType.TV_SHOW } ?: throw titleNotFound()
+        val versions = wantedDao.find(show.id, access)?.versions.orEmpty()
+        val version = versions.find { versionId == null || it.id == versionId } ?: throw titleNotFound()
+        val after = cursor?.let(::parseCursor)
+        val states = statuses.findEpisodeStates(listOf(version), access)
+        val monitored = itemDao
+            .findByVersions(listOf(version.id))
+            .filter { it.isMonitored == true }
+            .map { it.metadataId }
+            .toSet()
+        val found = wantedDao
+            .findEpisodes(listOf(show.id))
+            .mapNotNull { episode ->
+                val shownSeason = episode.season?.takeIf { season == null || it == season } ?: return@mapNotNull null
+                val number = episode.number ?: return@mapNotNull null
+                val present = states[WantedKey(version.id, episode.id)] ?: return@mapNotNull null
+                ShownEpisode(episode.id, shownSeason, number, episode.title).takeIf { state == null || present == state }
+            }.sortedWith(EPISODE_ORDER)
+            .filter { after == null || EPISODE_ORDER.compare(it, after) > 0 }
+        val page = found.take(WANTED_EPISODES_PAGE)
+        val shown = statuses.find(page.map { WantedKey(version.id, it.id) }, access)
+        return WantedEpisodesResponse(
+            items = page.mapNotNull { episode ->
+                WantedEpisodeItem(
+                    id = episode.id,
+                    season = episode.season,
+                    number = episode.number,
+                    title = episode.title,
+                    isMonitored = episode.id in monitored,
+                    status = shown[WantedKey(version.id, episode.id)] ?: return@mapNotNull null,
+                )
+            },
+            nextCursor = page.lastOrNull()?.cursor.takeIf { found.size > page.size },
+        )
+    }
+
+    private fun parseCursor(cursor: String): ShownEpisode {
+        val parts = cursor.split('-', limit = 3)
+        val season = parts.first().toIntOrNull()
+        val number = parts.getOrNull(1)?.toIntOrNull()
+        if (season == null || number == null || parts.size < 3) throw InvalidWantedTitleException("Invalid cursor")
+        return ShownEpisode(MetadataId(parts[2]), season, number, title = null)
+    }
+
+    /** Monitors seasons and episodes, or not. Throws an [OutdatedPreviewException] when something else would be searched. */
+    suspend fun updateEpisodes(
+        id: MetadataId,
+        body: UpdateEpisodesBody,
+        requester: Requester,
+    ) {
+        val change = findEpisodeChange(id, body, requester)
+        previews.check(body.expected) { previews.expectShows(listOf(change)) }
+        wantedItems.changeShows(listOf(change))
+    }
+
+    /** What [updateEpisodes] would search, without storing anything. */
+    suspend fun previewEpisodes(
+        id: MetadataId,
+        body: UpdateEpisodesBody,
+        requester: Requester,
+    ): MonitoringPreview = previews.describe(previews.expectShows(listOf(findEpisodeChange(id, body, requester))))
+
+    private suspend fun findEpisodeChange(
+        id: MetadataId,
+        body: UpdateEpisodesBody,
+        requester: Requester,
+    ): ShowChange {
+        if (body.seasons.isEmpty() && body.episodeIds.isEmpty()) throw InvalidWantedTitleException("No season or episode")
+        val show = findChangeableShow(id, requester.access)
+        val choices = showChanges.choose(id, body.seasons, body.episodeIds, body.isMonitored, requester.userId)
+        return ShowChange(show, choices = choices, includesMissing = body.includesMissing)
+    }
+
+    /** Whether sites have another show with this name, so that their releases have to say more than that. */
+    suspend fun setNamesake(
+        id: MetadataId,
+        hasNamesake: Boolean,
+        access: ContentAccess,
+    ) {
+        findChangeableShow(id, access)
+        wantedDao.setNamesake(id, if (hasNamesake) Namesake.FOUND else Namesake.ACCEPTED)
+        wantedItems.refresh(listOf(id))
+    }
+
+    /** What applies to all versions of a show can only be changed by a user who sees them. */
+    private suspend fun findChangeableShow(
+        id: MetadataId,
+        access: ContentAccess,
+    ): WantedTitle {
+        val metadata = findVisible(listOf(id), access).singleOrNull() ?: throw titleNotFound()
+        wantedDao.find(id, access) ?: throw titleNotFound()
+        if (metadata.mediaType != MediaType.TV_SHOW) throw AcquisitionException(AcquisitionProblem.TITLE_NOT_SUPPORTED)
+        val show = wantedDao.find(id) ?: throw titleNotFound()
+        if (!show.versions.isAllVisible(access)) throw AcquisitionException(AcquisitionProblem.LIBRARY_NOT_ALLOWED)
+        return show
+    }
+
+    /**
+     * Movies and shows that aren't wanted yet are added when they get monitored, shows only with a rule or seasons. Throws an
+     * [OutdatedPreviewException] when something else would be searched.
+     */
     suspend fun changeMonitoring(
         body: UpdateMonitoringBody,
         requester: Requester,
     ) {
-        val change = findChange(body, requester)
-        val now = clock.now()
+        val changes = findChanges(body, requester)
+        previews.check(body.expected) { expect(changes, body, requester) }
+        changeMovies(changes.movies, body, requester)
+        changeShows(changes, body)
+        wantedItems.refresh(changes.movies.titles.map { it.title.metadataId } + changes.showIds)
+    }
+
+    private suspend fun changeMovies(
+        change: Change,
+        body: UpdateMonitoringBody,
+        requester: Requester,
+    ) {
         change.titles.forEach { title ->
             title.versions.filter { it.id in change.added }.forEach { wantedDao.add(title.title, it) }
         }
@@ -196,159 +392,257 @@ class WantedLists(
             isMonitored = body.isMonitored,
             qualityProfileId = body.qualityProfileId,
             availability = body.availability,
-            now = now,
+            now = clock.now(),
         )
-        wantedItems.refresh(ids)
+    }
+
+    private suspend fun changeShows(
+        changes: AllChanges,
+        body: UpdateMonitoringBody,
+    ) {
+        val now = clock.now()
+        val profile = body.qualityProfileId
+        if (profile != null && changes.wantedShows.isNotEmpty()) {
+            wantedDao.changeAll(
+                ids = changes.wantedShows.flatMap { it.versions }.map { it.id },
+                titleIds = emptyList(),
+                isMonitored = null,
+                qualityProfileId = profile,
+                availability = null,
+                now = now,
+            )
+        }
+        if (changes.turnedOff.isNotEmpty()) wantedDao.setMonitored(changes.turnedOff, false, now)
+        if (changes.shows.isNotEmpty()) wantedItems.changeShows(changes.shows)
+        if (changes.addedShows.isNotEmpty()) showChanges.store(changes.addedShows)
     }
 
     /** Doesn't change anything. */
     suspend fun previewMonitoring(
         body: UpdateMonitoringBody,
         requester: Requester,
-    ): MonitoringPreview {
-        val expected = expect(findChange(body, requester).titles)
-        return MonitoringPreview(expected.missing.size, expected.upgradeCount, expected.missingBytes)
+    ): MonitoringPreview = previews.describe(expect(findChanges(body, requester), body, requester))
+
+    private suspend fun expect(
+        changes: AllChanges,
+        body: UpdateMonitoringBody,
+        requester: Requester,
+    ): MonitoringPreviews.Expected {
+        // Another profile alone can replace files as well.
+        val changesProfile = changes.shows.isEmpty() && body.qualityProfileId != null && body.isMonitored != false
+        val shows = if (changesProfile) findShowChanges(changes.wantedShows, body, requester, isWithoutSettings = true) else changes.shows
+        return previews.expectMovies(changes.movies.titles) + previews.expectShows(shows + changes.addedShows.map { it.change })
     }
 
-    private suspend fun findChange(
+    private suspend fun findChanges(
+        body: UpdateMonitoringBody,
+        requester: Requester,
+    ): AllChanges {
+        val profile = body.qualityProfileId
+        if (profile != null && profileDao.find(profile) == null) throw InvalidWantedTitleException("Unknown quality profile")
+        val ids = body.metadataIds.distinct()
+        if (body.seasons != null && ids.size > 1) throw InvalidWantedTitleException("Seasons of several shows")
+        val titles = findVisible(ids, requester.access)
+        val movies = titles.filter { it.mediaType == MediaType.MOVIE }.map { it.id }
+        val shows = titles.filter { it.mediaType == MediaType.TV_SHOW }.map { it.id }
+        val present = wantedDao.findAll(movies + shows, requester.access).associateBy { it.title.metadataId }
+        val hasShowSettings = body.rule != null || body.seasons != null
+        val missing = titles.filter { title ->
+            val isShow = title.mediaType == MediaType.TV_SHOW
+            body.isMonitored == true && title.id !in present && (title.mediaType == MediaType.MOVIE || (isShow && hasShowSettings))
+        }
+        val versions = createVersions(missing, body, requester)
+        val wantedShows = present.filterKeys { it in shows }.values
+        return AllChanges(
+            movies = findMovieChange(
+                present = present.filterKeys { it in movies }.values,
+                added = versions.filter { it.metadataId in movies },
+                body = body,
+                requester = requester,
+            ),
+            shows = findShowChanges(wantedShows, body, requester),
+            addedShows = versions.filter { it.metadataId in shows }.map { version ->
+                val wish = ShowWish(body.rule, body.seasons, includesMissing = body.includesMissing)
+                showChanges.findAdded(version.metadataId, version, profile, wish, requester)
+            },
+            wantedShows = wantedShows,
+            turnedOff = if (body.isMonitored == false) wantedShows.flatMap { it.versions }.map { it.id } else emptyList(),
+        )
+    }
+
+    private suspend fun findShowChanges(
+        present: Collection<WantedTitle>,
+        body: UpdateMonitoringBody,
+        requester: Requester,
+        isWithoutSettings: Boolean = false,
+    ): List<ShowChange> {
+        val changesSettings = body.rule != null || body.seasons != null || !body.keepsChoices
+        // The rest is changed without looking at each episode.
+        if (present.isEmpty() || (body.isMonitored != true && !changesSettings && !isWithoutSettings)) return emptyList()
+        val all = wantedDao.findAll(present.map { it.title.metadataId }).associateBy { it.title.metadataId }
+        return present.mapNotNull { visible ->
+            val id = visible.title.metadataId
+            val before = all[id] ?: return@mapNotNull null
+            val isAllVisible = before.versions.isAllVisible(requester.access)
+            if (body.seasons != null && !isAllVisible) throw AcquisitionException(AcquisitionProblem.LIBRARY_NOT_ALLOWED)
+            val visibleIds = visible.versions.map { it.id }.toSet()
+            val versions = before.versions.map { version ->
+                if (version.id in visibleIds) {
+                    version.copy(
+                        isMonitored = body.isMonitored ?: (version.isMonitored == true),
+                        qualityProfileId = body.qualityProfileId ?: version.qualityProfileId,
+                    )
+                } else {
+                    version
+                }
+            }
+            val rule = body.rule ?: if (body.seasons != null) before.title.rule ?: MonitoringRule.NONE else before.title.rule
+            val choices = when {
+                !isAllVisible -> MonitoringChange()
+                body.seasons != null -> showChanges.chooseOnly(id, body.seasons.orEmpty(), rule, requester.userId)
+                else -> MonitoringChange(removesAll = !body.keepsChoices)
+            }
+            val title = if (isAllVisible) showChanges.changeRule(before.title, rule) else before.title
+            showChanges.createChange(before, WantedTitle(title, versions), choices, body.includesMissing)
+        }
+    }
+
+    private fun findMovieChange(
+        present: Collection<WantedTitle>,
+        added: List<WantedVersionRow>,
         body: UpdateMonitoringBody,
         requester: Requester,
     ): Change {
-        val profile = body.qualityProfileId
-        if (profile != null && profileDao.find(profile) == null) throw InvalidWantedTitleException("Unknown quality profile")
-        val movies = findVisibleMovies(body.metadataIds.distinct(), requester.access)
-        val present = wantedDao.findAll(movies, requester.access).associateBy { it.title.metadataId }
-        val missing = if (body.isMonitored == true) movies.filterNot { it in present } else emptyList()
-        val added = createTitles(missing, body, requester)
         val now = clock.now()
-        val changed = present.values.map { title ->
+        val changed = present.map { title ->
             WantedTitle(
                 title.title.copy(availability = body.availability ?: title.title.availability),
                 title.versions.map { version ->
                     val isMonitored = body.isMonitored ?: (version.isMonitored == true)
                     version.copy(
-                        qualityProfileId = profile ?: version.qualityProfileId,
+                        qualityProfileId = body.qualityProfileId ?: version.qualityProfileId,
                         isMonitored = isMonitored,
                         monitoredAt = if (isMonitored) version.monitoredAt ?: now else version.monitoredAt,
                     )
                 },
             )
         }
-        return Change(changed + added, added.flatMap { it.versions }.map { it.id }.toSet())
-    }
-
-    private suspend fun findVisibleMovies(
-        ids: List<MetadataId>,
-        access: ContentAccess,
-    ): List<MetadataId> {
-        val found = if (access.isLimited) ids.mapNotNull { metadataDao.find(it, access) } else metadataDao.findAllByIds(ids)
-        return found.filter { it.mediaType == MediaType.MOVIE }.map { it.id }
-    }
-
-    /** In the library that has the file, or else in the chosen or only one. */
-    private suspend fun createTitles(
-        ids: List<MetadataId>,
-        body: UpdateMonitoringBody,
-        requester: Requester,
-    ): List<WantedTitle> {
-        if (ids.isEmpty()) return emptyList()
-        val libraries = libraryDao
-            .fetchLibraries()
-            .filter { it.mediaKind == MediaKind.MOVIE && requester.access.allowsLibrary(it.id) }
-            .map { it.id }
-        val chosen = body.libraryId
-        if (chosen != null && chosen !in libraries) throw AcquisitionException(AcquisitionProblem.LIBRARY_NOT_ALLOWED)
-        val withFile = HashMap<MetadataId, LibraryId>()
-        libraries.forEach { library ->
-            releaseDao.findVideos(library, ids).flatMap { it.titleIds }.forEach { withFile.putIfAbsent(it, library) }
-        }
-        val usual = chosen ?: libraries.singleOrNull()
-        val profile = findProfile(body.qualityProfileId)
-        val now = clock.now()
-        return ids.map { id ->
-            val version = WantedVersionRow(
-                id = WantedVersionId(ObjectId.next()),
-                metadataId = id,
-                libraryId = withFile[id] ?: usual ?: throw AcquisitionException(AcquisitionProblem.LIBRARY_REQUIRED),
-                qualityProfileId = profile,
-                createdAt = now,
-                isMonitored = true,
-                monitoredAt = now,
-            )
-            val title = WantedTitleRow(id, availability = body.availability, addedBy = requester.userId, addedAt = now)
+        val new = added.map { version ->
+            val title = WantedTitleRow(version.metadataId, availability = body.availability, addedBy = requester.userId, addedAt = now)
             WantedTitle(title, listOf(version))
         }
+        return Change(changed + new, added.map { it.id }.toSet())
+    }
+
+    /** Movies, shows, seasons and episodes. */
+    private suspend fun findVisible(
+        ids: List<MetadataId>,
+        access: ContentAccess,
+    ): List<Metadata> =
+        if (access.isLimited) {
+            ids.mapNotNull { metadataDao.find(it, access) }
+        } else {
+            ids.chunked(IDS_AT_ONCE).flatMap { metadataDao.findAllByIds(it) }
+        }
+
+    /** One for each title. In the library that has its files, or else in the chosen or only one. */
+    private suspend fun createVersions(
+        titles: List<Metadata>,
+        body: UpdateMonitoringBody,
+        requester: Requester,
+    ): List<WantedVersionRow> {
+        if (titles.isEmpty()) return emptyList()
+        val (movies, shows) = titles.partition { it.mediaType == MediaType.MOVIE }
+        val libraries = libraryDao.fetchLibraries().filter { library ->
+            val isNeeded = (library.mediaKind == MediaKind.MOVIE && movies.isNotEmpty()) ||
+                (library.mediaKind == MediaKind.TV && shows.isNotEmpty())
+            isNeeded && requester.access.allowsLibrary(library.id)
+        }
+        val chosen = body.libraryId
+        if (chosen != null && libraries.none { it.id == chosen }) throw AcquisitionException(AcquisitionProblem.LIBRARY_NOT_ALLOWED)
+        val profile = findProfile(body.qualityProfileId)
+        val now = clock.now()
+
+        suspend fun create(
+            ids: List<MetadataId>,
+            items: Map<MetadataId, MetadataId>,
+            kind: MediaKind,
+        ): List<WantedVersionRow> {
+            val possible = libraries.filter { it.mediaKind == kind }.map { it.id }
+            val withFile = HashMap<MetadataId, LibraryId>()
+            possible.forEach { library ->
+                items.keys
+                    .chunked(IDS_AT_ONCE)
+                    .flatMap { releaseDao.findVideos(library, it) }
+                    .flatMap { it.titleIds }
+                    .mapNotNull(items::get)
+                    .forEach { withFile.putIfAbsent(it, library) }
+            }
+            val usual = chosen?.takeIf { it in possible } ?: possible.singleOrNull()
+            return ids.map { id ->
+                WantedVersionRow(
+                    id = WantedVersionId(ObjectId.next()),
+                    metadataId = id,
+                    libraryId = withFile[id] ?: usual ?: throw AcquisitionException(AcquisitionProblem.LIBRARY_REQUIRED),
+                    qualityProfileId = profile,
+                    createdAt = now,
+                    isMonitored = true,
+                    monitoredAt = now,
+                )
+            }
+        }
+
+        val movieIds = movies.map { it.id }
+        val showIds = shows.map { it.id }
+        val episodes = if (showIds.isEmpty()) emptyMap() else wantedDao.findEpisodes(showIds).associate { it.id to it.showId }
+        return create(movieIds, movieIds.associateWith { it }, MediaKind.MOVIE) + create(showIds, episodes, MediaKind.TV)
     }
 
     private suspend fun findProfile(id: QualityProfileId?): QualityProfileId =
         id ?: profileDao.findDefault()?.id ?: throw InvalidWantedTitleException("There is no quality profile")
 
     /**
-     * What it means when the server downloads movies by itself.
+     * What it means when the server downloads movies and episodes by itself.
      *
      * @param versionIds null for all monitored ones that no other program takes care of.
+     * @param without episodes that aren't downloaded although they look like it.
      */
     suspend fun preview(
         access: ContentAccess,
         versionIds: Collection<WantedVersionId>? = null,
+        without: Set<WantedKey> = emptySet(),
     ): AutomationPreview {
         val ids = versionIds?.toSet()
+
+        fun isIncluded(version: WantedVersionRow) = if (ids == null) version.managedBy == null else version.id in ids
+
         val movies = wantedDao.findMovies(access)
+        val movieIds = movies.map { it.title.metadataId }.toSet()
+        val shows = wantedDao.findAllWanted(access).filter { it.title.metadataId !in movieIds }
         val states = statuses.findStates(movies, access)
-        val expected = expect(movies) { version ->
-            (if (ids == null) version.managedBy == null else version.id in ids) && states[version.id] !in HAS_DOWNLOAD
-        }
-        val spaces = expected.missing.distinctBy { it.libraryId to it.directoryId }.map { space.find(it) }
+        val showVersions = shows.flatMap { it.versions }.filter(::isIncluded)
+        val loading = if (showVersions.isEmpty()) emptySet() else statuses.findLoading(showVersions, access)
+        val expected = previews.expectMovies(movies) { isIncluded(it) && states[it.id] !in HAS_DOWNLOAD } +
+            previews.expectEpisodes(showVersions) { it in loading || it in without }
         return AutomationPreview(
             missingCount = expected.missing.size,
             missingBytes = expected.missingBytes,
-            freeBytes = spaces
-                .filterNotNull()
-                .distinctBy { it.diskId }
-                .sumOf { (it.freeBytes - it.reservedBytes).coerceAtLeast(0) }
-                .takeIf { spaces.isNotEmpty() && null !in spaces },
+            freeBytes = previews.findFreeBytes(expected),
             upgradeCount = expected.upgradeCount,
-        )
-    }
-
-    private class Expected(
-        val missing: List<WantedVersionRow>,
-        val missingBytes: Long,
-        val upgradeCount: Int,
-    )
-
-    /** Of the monitored versions that [isIncluded]. The other ones still matter for whose file is whose. */
-    private suspend fun expect(
-        titles: List<WantedTitle>,
-        isIncluded: (WantedVersionRow) -> Boolean = { true },
-    ): Expected {
-        val items = wantedItems.preview(titles)
-        val now = clock.now()
-        val versions = titles.flatMap { it.versions }.filter { it.isMonitored == true && isIncluded(it) }
-        val movies = metadataDao.findAllByIds(versions.map { it.metadataId }.distinct()).associateBy { it.id }
-        val loaded = searchDao
-            .findInfos(movies.keys)
-            .filter { it.datesLoadedAt != null }
-            .map { it.metadataId }
-            .toSet()
-        val missing = versions.filter { version ->
-            val item = items[version.id] ?: return@filter false
-            // Until its dates are loaded, the date of the item is only a guess that can be months too late.
-            val isOut = version.metadataId !in loaded && movies[version.metadataId]?.firstAvailableAt?.let { it <= now } != false
-            item.fileState == WantedFileState.NONE && (item.isAvailable(now) || isOut)
-        }
-        val runtimes = missing.associate { it.metadataId to movies[it.metadataId]?.runtime }
-        val profiles = profileDao.findAll().associate { it.id to it.toProfile() }
-        return Expected(
-            missing = missing,
-            missingBytes = missing.sumOf { profiles[it.qualityProfileId]?.estimateBytes(runtimes[it.metadataId]) ?: 0 },
-            upgradeCount = versions.count { version ->
-                items[version.id]?.let { it.fileState == WantedFileState.BELOW_TARGET && !it.keepsFile } == true
-            },
+            missingTitleCount = expected.missing.distinctBy { it.version.metadataId }.size,
         )
     }
 
     private fun WantedItemRow.isAvailable(now: Instant) = availableAt?.let { it <= now } == true
+
+    /** What a request names, in a version that the user can see. */
+    private class Named(
+        val key: WantedKey,
+        val metadata: Metadata,
+    ) {
+        /** A season or show stands for its episodes. */
+        val isGroup: Boolean get() = metadata.mediaType == MediaType.TV_SEASON || metadata.mediaType == MediaType.TV_SHOW
+    }
 
     /** Searches in the background, without those that aren't available yet or can't be searched. */
     suspend fun search(
@@ -356,33 +650,121 @@ class WantedLists(
         requester: Requester,
     ): SearchNowResponse {
         val keys = body.items.distinct()
-        if (keys.size > WANTED_SEARCH_COUNT_MAX) throw InvalidWantedTitleException("Too many movies")
-        val movies = findVisibleMovies(keys.map { it.metadataId }.distinct(), requester.access)
+        if (keys.size > WANTED_SEARCH_COUNT_MAX) throw InvalidWantedTitleException("Too many titles")
+        val found = findVisible(keys.map { it.metadataId }.distinct(), requester.access).associateBy { it.id }
         val versions = wantedDao
-            .findAll(movies, requester.access)
+            .findAll(found.values.map { it.titleId }.distinct(), requester.access)
             .flatMap { it.versions }
-            .associate { it.id to it.metadataId }
-        val visible = keys.filter { versions[it.versionId] == it.metadataId }
-        if (visible.isEmpty()) throw titleNotFound()
+            .associateBy { it.id }
+        val named = keys.mapNotNull { key ->
+            val metadata = found[key.metadataId] ?: return@mapNotNull null
+            Named(key, metadata).takeIf { versions[key.versionId]?.metadataId == metadata.titleId }
+        }
+        if (named.isEmpty()) throw titleNotFound()
         // The dates can have changed since the page was loaded.
-        wantedItems.refresh(movies)
+        wantedItems.refresh(named.map { it.metadata.titleId }.distinct())
         val now = clock.now()
-        val items = itemDao.findAll(movies).associateBy { it.versionId }
-        val searched = visible.filter { body.ignoresDate || items[it.versionId]?.isAvailable(now) == true }
-        if (body.downloadsAgain && searched.isNotEmpty()) wantedItems.allowAgain(searched)
-        return planner.searchNow(visible, requester, body.ignoresDate)
+        val (groups, single) = named.partition { it.isGroup }
+        val items = itemDao.findAll(single.map { it.metadata.id }).associateBy { it.key }
+        val searched = single.map { it.key }.filter { body.ignoresDate || items[it]?.isAvailable(now) == true }
+        val episodes = findSearchedEpisodes(groups, versions, now)
+        val gone = episodes.filter { it.fileState == WantedFileState.GONE }.map { it.key }
+        // The other episodes of a season can have files that a person has chosen, those stay.
+        val searchedAgain = if (body.isGroup) searched.filter { items[it]?.fileState == WantedFileState.GONE } else searched
+        val again = if (body.downloadsAgain) searchedAgain + gone else emptyList()
+        if (again.isNotEmpty()) wantedItems.allowAgain(again)
+        val expanded = episodes.map { it.key }.filter { body.downloadsAgain || it !in gone }
+        val all = (single.map { it.key } + expanded).distinct()
+        val answer = if (all.isEmpty()) {
+            SearchNowResponse()
+        } else {
+            planner.searchNow(all, requester, body.ignoresDate, isNamed = keys.size == 1 && groups.isEmpty() && !body.isGroup)
+        }
+        val leftOut = if (body.downloadsAgain) emptyList() else gone.filter { it !in all }
+        return if (leftOut.isEmpty()) answer else SearchNowResponse(answer.leftOut + describeGone(leftOut))
     }
 
-    /** The file isn't replaced by itself from then on. */
+    private suspend fun describeGone(keys: List<WantedKey>): List<LeftOutItem> {
+        val titles = keys
+            .map { it.metadataId }
+            .distinct()
+            .chunked(IDS_AT_ONCE)
+            .flatMap { metadataDao.findAllByIds(it) }
+            .associate { it.id to it.title.orEmpty() }
+        return keys.map { LeftOutItem(it, titles[it.metadataId].orEmpty(), RefusalReason.FILE_GONE) }
+    }
+
+    /** What is missing or could be better in these seasons and shows, and what was deleted. */
+    private suspend fun findSearchedEpisodes(
+        groups: List<Named>,
+        versions: Map<WantedVersionId, WantedVersionRow>,
+        now: Instant,
+    ): List<WantedItemRow> {
+        if (groups.isEmpty()) return emptyList()
+        val seasons = wantedDao.findEpisodes(groups.map { it.metadata.titleId }.distinct()).associate { it.id to it.season }
+        val items = itemDao.findByVersions(groups.map { it.key.versionId }).groupBy { it.versionId }
+        return groups
+            .flatMap { group ->
+                val isSeason = group.metadata.mediaType == MediaType.TV_SEASON
+                val own = items[group.key.versionId].orEmpty().filter { item ->
+                    val season = seasons[item.metadataId]
+                    if (isSeason) season != null && season == group.metadata.index else (season ?: 0) > 0
+                }
+                val isOn = versions[group.key.versionId]?.isMonitored == true
+                val monitored = own.filter { isOn && it.isMonitored == true }
+                // Whoever asks for a season that isn't monitored wants all of it.
+                if (isSeason && monitored.isEmpty()) own else monitored
+            }.distinctBy { it.key }
+            .filter { item ->
+                item.isAvailable(now) &&
+                    when (item.fileState) {
+                        WantedFileState.NONE, WantedFileState.GONE -> true
+                        WantedFileState.BELOW_TARGET -> !item.keepsFile
+                        WantedFileState.COMPLETE, WantedFileState.UNKNOWN_SOURCE, WantedFileState.UNCLEAR -> false
+                    }
+            }
+    }
+
+    /**
+     * The file isn't replaced by itself from then on. Throws a [ChooseFileConflictException] when it would be taken away from other
+     * episodes.
+     */
     suspend fun chooseFile(
         id: MetadataId,
         body: ChooseFileBody,
         access: ContentAccess,
     ) {
-        val movie = findVisibleMovies(listOf(id), access).singleOrNull() ?: throw titleNotFound()
-        val version = wantedDao.find(movie, access)?.versions?.find { it.id == body.versionId } ?: throw titleNotFound()
-        val file = releaseDao.findVideos(version.libraryId, listOf(movie)).find { it.link.id == body.mediaLinkId }
+        val title = findVisible(listOf(id), access).singleOrNull() ?: throw titleNotFound()
+        val itemId = when (title.mediaType) {
+            MediaType.MOVIE -> {
+                id
+            }
+
+            MediaType.TV_SHOW -> {
+                val episode = body.itemId ?: throw InvalidWantedTitleException("No episode")
+                if (wantedDao.findEpisodes(listOf(id)).none { it.id == episode }) {
+                    throw AcquisitionException(AcquisitionProblem.EPISODES_NOT_FOUND)
+                }
+                episode
+            }
+
+            else -> {
+                throw titleNotFound()
+            }
+        }
+        val version = wantedDao.find(id, access)?.versions?.find { it.id == body.versionId } ?: throw titleNotFound()
+        val file = releaseDao.findVideos(version.libraryId, listOf(itemId)).find { it.link.id == body.mediaLinkId }
             ?: throw AcquisitionException(AcquisitionProblem.NOT_POSSIBLE_NOW)
-        wantedItems.chooseFile(version, file)
+        val others = wantedItems.chooseFile(version, itemId, file).toSet()
+        if (others.isEmpty()) return
+        throw ChooseFileConflictException(
+            wantedDao.findEpisodes(listOf(id)).filter { it.id in others }.map { episode ->
+                AcquisitionEpisode(episode.id, episode.season ?: 0, episode.number ?: 0, episode.title)
+            },
+        )
     }
 }
+
+private val Metadata.titleId: MetadataId get() = rootId ?: id
+
+private fun Map<WantedState, Int>.toModels(): List<WantedCount> = toSortedMap().map { (state, count) -> WantedCount(state, count) }

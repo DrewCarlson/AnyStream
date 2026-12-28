@@ -17,6 +17,7 @@
  */
 package anystream.db
 
+import anystream.models.ChosenBy
 import anystream.models.ColonStyle
 import anystream.models.ContentAccess
 import anystream.models.DownloadClientId
@@ -26,10 +27,20 @@ import anystream.models.LibraryImportCheckRow
 import anystream.models.LibraryImportRow
 import anystream.models.MediaKind
 import anystream.models.MediaType
+import anystream.models.MetadataId
+import anystream.models.MonitoredEpisodeRow
+import anystream.models.MonitoredSeasonRow
+import anystream.models.MonitoringRule
+import anystream.models.OrderPlace
 import anystream.models.QualityProfileId
+import anystream.models.ReleaseOrderRow
+import anystream.models.ReleaseSearchId
+import anystream.models.StoredSearchPurpose
 import anystream.models.SuggestReason
 import anystream.models.TitleAvailability
+import anystream.models.UserId
 import anystream.models.WantedVersionRow
+import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.booleans.shouldBeFalse
 import io.kotest.matchers.booleans.shouldBeTrue
@@ -256,5 +267,175 @@ class WantedTitleDaoTest :
             dao.add(createWantedTitle(show), createWantedVersion(show, library.libraryId(MediaKind.TV)))
             dao.setConfirmedOrder(show, "aired") shouldBe true
             dao.find(show)?.title shouldBe createWantedTitle(show).copy(confirmedOrder = "aired")
+        }
+
+        class ShowFixture {
+            val dao = WantedTitleDao(db)
+            val items = WantedItemDao(db)
+            val choices = MonitoringChoiceDao(db)
+            val stored = StoredReleaseDao(db)
+            val library = TestLibrary(db)
+            val now = ACQUISITION_TIME
+            lateinit var version: WantedVersionRow
+
+            /** With the version turned off. */
+            suspend fun setUp(): ShowFixture {
+                val show = library.addShow("show", mapOf(1 to 2, 2 to 2), hasFile = { _, _ -> false }, airedAt = now)
+                version = createWantedVersion(show, library.libraryId(MediaKind.TV)).copy(isMonitored = false, monitoredAt = null)
+                dao.add(createWantedTitle(show), version)
+                items.save(listOf("s1e1", "s1e2", "s2e1", "s2e2").map { item(it).copy(isMonitored = false) })
+                return this
+            }
+
+            fun item(name: String) = createEpisodeItem(version, MetadataId("show-$name"))
+
+            fun season(
+                number: Int,
+                order: String = "",
+            ) = MonitoredSeasonRow(version.metadataId, number, order, isMonitored = false, chosenAt = now)
+
+            fun episode(name: String) =
+                MonitoredEpisodeRow(MetadataId("show-$name"), version.metadataId, isMonitored = true, chosenAt = now)
+        }
+
+        test("a show is turned on together with its rule, choices and episodes") {
+            ShowFixture().setUp().run {
+                val until = now + 1.days
+                val change = MonitoringChange(seasons = listOf(season(1)), episodes = listOf(episode("s1e2")))
+                dao.turnOn(
+                    metadataId = version.metadataId,
+                    versionIds = listOf(version.id),
+                    now = now,
+                    takesOldUntil = until,
+                    choices = change,
+                    changeTitle = { it.copy(rule = MonitoringRule.ALL, ruleSetAt = now) },
+                ) { present, item ->
+                    present.isMonitored shouldBe true
+                    item.copy(isMonitored = item.metadataId.value != "show-s1e1")
+                } shouldBe true
+                val title = dao.find(version.metadataId).shouldNotBeNull()
+                title.title.rule shouldBe MonitoringRule.ALL
+                title.title.ruleSetAt shouldBe now
+                title.versions.single() shouldBe version.copy(isMonitored = true, monitoredAt = now, takesOldUntil = until)
+                choices.find(version.metadataId).run {
+                    seasons shouldBe change.seasons
+                    episodes shouldBe change.episodes
+                }
+                items.findAll().count { it.isMonitored == true } shouldBe 3
+
+                // Only what airs from now on.
+                dao.turnOn(version.metadataId, listOf(version.id), now + 1.hours) { _, item -> item }
+                dao.findVersion(version.id) shouldBe version.copy(isMonitored = true, monitoredAt = now)
+            }
+        }
+
+        test("other settings of a version don't change until when old episodes are wanted") {
+            ShowFixture().setUp().run {
+                val until = now + 1.days
+                dao.turnOn(version.metadataId, listOf(version.id), now, takesOldUntil = until) { _, item -> item }
+                val changed = version.copy(isMonitored = true, monitoredAt = null, label = "4K")
+                dao.saveVersions(version.metadataId, listOf(changed), now + 1.hours)
+                dao.findVersion(version.id) shouldBe changed.copy(monitoredAt = now, takesOldUntil = until)
+            }
+        }
+
+        test("what has aired while a show was off doesn't look new, even when an episode was searched a short time ago") {
+            ShowFixture().setUp().run {
+                dao.turnOn(version.metadataId, listOf(version.id), now) { _, item -> item }
+                items.save(listOf(item("s1e1").copy(lastSearchAt = now + 5.days)))
+                dao.setMonitored(listOf(version.id), false, now + 6.days)
+                val later = now + 24.days
+                dao.turnOn(version.metadataId, listOf(version.id), later) { _, item -> item }
+                dao.findVersion(version.id)?.monitoredAt shouldBe later
+                items.find(version.id, MetadataId("show-s1e1"))?.lastSearchAt shouldBe now + 5.days
+            }
+        }
+
+        test("nothing is turned on when anything goes wrong") {
+            ShowFixture().setUp().run {
+                val before = dao.find(version.metadataId)
+                shouldThrow<IllegalStateException> {
+                    dao.turnOn(
+                        metadataId = version.metadataId,
+                        versionIds = listOf(version.id),
+                        now = now,
+                        choices = MonitoringChange(seasons = listOf(season(1))),
+                        changeTitle = { it.copy(rule = MonitoringRule.ALL) },
+                    ) { _, item -> if (item.metadataId.value == "show-s2e2") error("Stop") else item.copy(isMonitored = true) }
+                }
+                dao.find(version.metadataId) shouldBe before
+                choices.find(version.metadataId).seasons.shouldBeEmpty()
+                items.findAll().none { it.isMonitored == true } shouldBe true
+                dao.turnOn(MetadataId("other"), listOf(version.id), now) { _, item -> item } shouldBe false
+            }
+        }
+
+        test("choices are replaced and removed, and those of another order end with a new one") {
+            ShowFixture().setUp().run {
+                val show = version.metadataId
+                choices.findAll(listOf(show)).keys.shouldBeEmpty()
+                choices.change(show, MonitoringChange(seasons = listOf(season(1), season(2)), episodes = listOf(episode("s1e1"))))
+                choices.change(show, MonitoringChange(seasons = listOf(season(1).copy(isMonitored = true)), removedSeasons = setOf(2)))
+                choices.find(show).seasons shouldBe listOf(season(1).copy(isMonitored = true))
+                choices.change(show, MonitoringChange(seasons = listOf(season(2, order = "dvd"))))
+                choices.find(show).run {
+                    seasons shouldBe listOf(season(2, order = "dvd"))
+                    episodes shouldBe listOf(episode("s1e1"))
+                }
+                choices.change(show, MonitoringChange(removedEpisodes = setOf(MetadataId("show-s1e1"))))
+                choices.find(show).episodes.shouldBeEmpty()
+                choices.change(show, MonitoringChange(episodes = listOf(episode("s2e1")), removesAll = true))
+                choices.find(show).run {
+                    seasons.shouldBeEmpty()
+                    episodes shouldBe listOf(episode("s2e1"))
+                }
+                dao.delete(show) shouldBe true
+                choices.findAll(listOf(show)).keys.shouldBeEmpty()
+            }
+        }
+
+        test("a search that a person asked for ends for single episodes") {
+            ShowFixture().setUp().run {
+                val rows = listOf("s1e1", "s1e2", "s2e1").map { item(it).copy(searchRequestedAt = now, searchRequestedBy = UserId("user")) }
+                items.save(rows)
+                val search = createReleaseSearch(ReleaseSearchId("asked"), version)
+                    .copy(purpose = StoredSearchPurpose.WAITING, chosenBy = ChosenBy.SEARCH_NOW)
+                stored.save(rows.take(2).map { it.key }, search, emptyList())
+                stored.save(listOf(rows[2].key), search.copy(id = ReleaseSearchId("found"), chosenBy = ChosenBy.SERVER), emptyList())
+
+                dao.forgetRequests(listOf(rows[0].key, rows[2].key))
+                items.findAll().filter { it.searchRequestedAt != null }.map { it.metadataId } shouldBe listOf(rows[1].metadataId)
+                stored.findAll().associate { it.id.value to it.itemIds } shouldBe
+                    mapOf("asked" to listOf(rows[1].metadataId), "found" to listOf(rows[2].metadataId))
+                dao.forgetRequests(listOf(rows[1].key))
+                stored.findAll().map { it.id.value } shouldBe listOf("found")
+            }
+        }
+
+        test("movies and shows are found together") {
+            ShowFixture().setUp().run {
+                val movie = library.addMovie("movie", hasFile = false)
+                dao.add(createWantedTitle(movie), createWantedVersion(movie, library.libraryId(MediaKind.MOVIE)))
+                dao.findAllWanted().map { it.title.metadataId }.toSet() shouldBe setOf(movie, version.metadataId)
+                dao
+                    .findAllWanted(ContentAccess(setOf(version.libraryId)))
+                    .single()
+                    .title.metadataId shouldBe version.metadataId
+            }
+        }
+
+        test("the order of releases is stored for wanted shows only") {
+            ShowFixture().setUp().run {
+                val orders = ReleaseOrderDao(db)
+                val places = listOf(OrderPlace(1, 1, MetadataId("show-s1e1")), OrderPlace(1, 2))
+                val order = ReleaseOrderRow(version.metadataId, orderId = "official", places = places, loadedAt = now)
+                orders.find(version.metadataId).shouldBeNull()
+                orders.save(order) shouldBe true
+                orders.save(order.copy(orderId = null)) shouldBe true
+                orders.find(version.metadataId) shouldBe order.copy(orderId = null)
+                dao.delete(version.metadataId)
+                orders.find(version.metadataId).shouldBeNull()
+                orders.save(order) shouldBe false
+            }
         }
     })

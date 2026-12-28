@@ -30,7 +30,9 @@ import anystream.models.RecycledFileId
 import anystream.models.Refusal
 import anystream.models.ReleaseSearchId
 import anystream.models.WantedState
+import anystream.models.WantedVersionId
 import anystream.models.api.AcquisitionDetails
+import anystream.models.api.AcquisitionEpisode
 import anystream.models.api.AcquisitionError
 import anystream.models.api.AcquisitionFilesResponse
 import anystream.models.api.AcquisitionHistoryResponse
@@ -43,6 +45,7 @@ import anystream.models.api.AddWantedBody
 import anystream.models.api.AssignFilesBody
 import anystream.models.api.BlockedReleasesResponse
 import anystream.models.api.ChooseFileBody
+import anystream.models.api.ChooseFileConflict
 import anystream.models.api.ClientDownloadsProblem
 import anystream.models.api.DownloadLibrariesResponse
 import anystream.models.api.DownloadLibrary
@@ -65,8 +68,11 @@ import anystream.models.api.SearchReleasesBody
 import anystream.models.api.SearchWantedBody
 import anystream.models.api.SearchableProvider
 import anystream.models.api.SearchableProvidersResponse
+import anystream.models.api.UpdateEpisodesBody
 import anystream.models.api.UpdateMonitoringBody
+import anystream.models.api.UpdateNamesakeBody
 import anystream.models.api.UpdateWantedBody
+import anystream.models.api.WantedEpisodesResponse
 import anystream.models.api.WantedListResponse
 import anystream.models.api.WantedLookupResponse
 import anystream.models.api.WantedLookupResult
@@ -104,6 +110,11 @@ class AcquisitionsException(
     /** Set when something speaks against a release that was suggested. */
     val refusal: Refusal? = null,
 ) : Exception("Download: ${clientProblem ?: providerProblem ?: problem}")
+
+/** Nothing was changed, because something else would be searched by now than a person has seen before. */
+class MonitoringPreviewException(
+    val preview: MonitoringPreview,
+) : Exception("The preview of the downloads is outdated")
 
 /**
  * What the server downloads for its libraries. [ServerDownloadsApiClient] has everything in the download clients instead.
@@ -319,18 +330,37 @@ class AcquisitionsApiClient(
         return if (response.status == HttpStatusCode.NotFound) null else response.checkAcquisition().body<WantedTitleInfo>()
     }
 
+    /** Throws a [MonitoringPreviewException] when [AddWantedBody.expected] is outdated. */
     suspend fun addWanted(body: AddWantedBody): WantedTitleInfo =
         core.http
             .post(WANTED) { jsonBody(body) }
+            .checkMonitoring()
+            .body()
+
+    /** What [addWanted] would mean, also for a title that the server doesn't have. Doesn't add anything. */
+    suspend fun previewWanted(body: AddWantedBody): MonitoringPreview =
+        core.http
+            .post("$WANTED/preview") { jsonBody(body) }
             .checkAcquisition()
             .body()
 
+    /** Throws a [MonitoringPreviewException] when [UpdateWantedBody.expected] is outdated. */
     suspend fun updateWanted(
         metadataId: MetadataId,
         body: UpdateWantedBody,
     ): WantedTitleInfo =
         core.http
             .put("$WANTED/$metadataId") { jsonBody(body) }
+            .checkMonitoring()
+            .body()
+
+    /** What [updateWanted] would mean. */
+    suspend fun previewUpdate(
+        metadataId: MetadataId,
+        body: UpdateWantedBody,
+    ): MonitoringPreview =
+        core.http
+            .post("$WANTED/$metadataId/preview") { jsonBody(body) }
             .checkAcquisition()
             .body()
 
@@ -340,25 +370,80 @@ class AcquisitionsApiClient(
     }
 
     /**
-     * Movies that the server looks for or has found.
+     * What the server looks for or has found. A show is one item.
      *
      * @param state null for all.
+     * @param kind null for movies and shows.
      * @param cursor from the page before.
      */
     suspend fun getWantedList(
         state: WantedState? = null,
         cursor: String? = null,
+        kind: MediaKind? = null,
     ): WantedListResponse =
         core.http
             .get(WANTED) {
                 parameter("state", state?.name)
+                parameter("kind", kind?.name)
                 parameter("cursor", cursor)
             }.checkAcquisition()
             .body()
 
-    /** Changes many movies at once. */
+    /**
+     * The episodes of a show in one version.
+     *
+     * @param state null for all.
+     * @param season null for all.
+     * @param cursor from the page before.
+     */
+    suspend fun getWantedEpisodes(
+        metadataId: MetadataId,
+        versionId: WantedVersionId,
+        state: WantedState? = null,
+        season: Int? = null,
+        cursor: String? = null,
+    ): WantedEpisodesResponse =
+        core.http
+            .get("$WANTED/$metadataId/episodes") {
+                parameter("versionId", versionId.value)
+                parameter("state", state?.name)
+                parameter("season", season)
+                parameter("cursor", cursor)
+            }.checkAcquisition()
+            .body()
+
+    /**
+     * Chooses seasons and episodes that differ from the rule of their show. Throws a [MonitoringPreviewException] when
+     * [UpdateEpisodesBody.expected] is outdated.
+     */
+    suspend fun updateEpisodes(
+        metadataId: MetadataId,
+        body: UpdateEpisodesBody,
+    ) {
+        core.http.put("$WANTED/$metadataId/episodes") { jsonBody(body) }.checkMonitoring()
+    }
+
+    /** What [updateEpisodes] would mean. */
+    suspend fun previewEpisodes(
+        metadataId: MetadataId,
+        body: UpdateEpisodesBody,
+    ): MonitoringPreview =
+        core.http
+            .post("$WANTED/$metadataId/episodes/preview") { jsonBody(body) }
+            .checkAcquisition()
+            .body()
+
+    /** Answers whether releases of a show need more than its name, because another one is called the same. */
+    suspend fun setNamesake(
+        metadataId: MetadataId,
+        hasNamesake: Boolean,
+    ) {
+        core.http.put("$WANTED/$metadataId/name") { jsonBody(UpdateNamesakeBody(hasNamesake)) }.checkAcquisition()
+    }
+
+    /** Changes many titles at once. Throws a [MonitoringPreviewException] when [UpdateMonitoringBody.expected] is outdated. */
     suspend fun updateMonitoring(body: UpdateMonitoringBody) {
-        core.http.put("$WANTED/monitoring") { jsonBody(body) }.checkAcquisition()
+        core.http.put("$WANTED/monitoring") { jsonBody(body) }.checkMonitoring()
     }
 
     /** What [updateMonitoring] would mean. */
@@ -375,12 +460,19 @@ class AcquisitionsApiClient(
             .checkAcquisition()
             .body()
 
-    /** Which of several files belongs to a version. */
+    /**
+     * Which of several files belongs to a version.
+     *
+     * @return episodes that would lose their file. Nothing was changed when there are any.
+     */
     suspend fun chooseFile(
         metadataId: MetadataId,
         body: ChooseFileBody,
-    ) {
-        core.http.put("$WANTED/$metadataId/file") { jsonBody(body) }.checkAcquisition()
+    ): List<AcquisitionEpisode> {
+        val response = core.http.put("$WANTED/$metadataId/file") { jsonBody(body) }
+        response.readConflict<ChooseFileConflict>()?.let { return it.episodes }
+        response.checkAcquisition()
+        return emptyList()
     }
 
     suspend fun downloadSuggestion(id: ReleaseSearchId): AcquisitionInfo =
@@ -437,15 +529,30 @@ internal inline fun <reified T : Any> HttpRequestBuilder.jsonBody(body: T) {
     setBody(body)
 }
 
+/** Null when it's something else than a [T], like an [AcquisitionError]. */
+private suspend inline fun <reified T : Any> HttpResponse.readConflict(): T? {
+    if (status != HttpStatusCode.Conflict) return null
+    val answer = bodyAsText()
+    return if (answer.readOrNull<AcquisitionError>() == null) answer.readOrNull<T>() else null
+}
+
+private inline fun <reified T : Any> String.readOrNull(): T? =
+    try {
+        json.decodeFromString<T>(this)
+    } catch (_: SerializationException) {
+        null
+    }
+
+private suspend fun HttpResponse.checkMonitoring(): HttpResponse {
+    readConflict<MonitoringPreview>()?.let { throw MonitoringPreviewException(it) }
+    return checkAcquisition()
+}
+
 /** Throws an [AcquisitionsException] when the server knows why something isn't possible. */
 internal suspend fun HttpResponse.checkAcquisition(): HttpResponse {
     if (status.isSuccess()) return this
     val answer = bodyAsText()
-    val error = try {
-        json.decodeFromString<AcquisitionError>(answer)
-    } catch (_: SerializationException) {
-        null
-    }
+    val error = answer.readOrNull<AcquisitionError>()
     if (error != null) throw AcquisitionsException(error.problem, error.clientProblem, error.providerProblem, error.refusal)
     orThrow()
     return this

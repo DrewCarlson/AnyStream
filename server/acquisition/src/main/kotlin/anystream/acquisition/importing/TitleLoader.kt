@@ -52,6 +52,7 @@ class ImportTitle(
     val episodes: List<ImportEpisode> = emptyList(),
     /** For names of releases, in all known orders of the show. Null for movies. */
     val numbers: EpisodeNumbers? = null,
+    val tvdbId: Int? = null,
 ) {
     private val episodesById = episodes.associateBy { it.id }
 
@@ -71,6 +72,7 @@ class ImportTitle(
             runtime = runtime,
             episodes = episodes,
             numbers = numbers?.withConfirmedOrder(id),
+            tvdbId = tvdbId,
         )
 }
 

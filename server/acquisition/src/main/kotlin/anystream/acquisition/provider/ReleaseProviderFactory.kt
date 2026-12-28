@@ -77,6 +77,8 @@ private class BuiltInSite(
     /** Whether most of its results can be found by an id. */
     val hasImdbIds: Boolean = false,
     val showsNeedTvdbIds: Boolean = false,
+    /** Whether every category is only a view of the same few ones. */
+    val hasOneLatestList: Boolean = false,
 )
 
 private val SITES = listOf(
@@ -84,7 +86,7 @@ private val SITES = listOf(
     BuiltInSite("yts", "YTS", hasImdbIds = true),
     BuiltInSite("eztv", "EZTV", hasImdbIds = true),
     BuiltInSite("1337x", "1337x", hasPagesOnly = true),
-    BuiltInSite("nyaa", "Nyaa", hasPagesOnly = true),
+    BuiltInSite("nyaa", "Nyaa", hasPagesOnly = true, hasOneLatestList = true),
     BuiltInSite("nzbgeek", "NZBgeek", hasImdbIds = true, showsNeedTvdbIds = true),
 )
 
@@ -157,6 +159,7 @@ private fun findAbilities(
         hasAllCategories = Category.ALL in capabilities.categories
         hasTextSearch = SearchParam.QUERY in parameters
         latestCategories = ReleaseCategory.entries.filter { it.toLibrary() in capabilities.latestCategories }.toSet()
+        hasOneLatestList = site.hasOneLatestList
         hasLatestPages = capabilities.hasLatestPages
         hasPages = capabilities.hasSearchPages
         findsImdbIds = site.hasImdbIds

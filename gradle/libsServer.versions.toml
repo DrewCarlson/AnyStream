@@ -1,6 +1,6 @@
 [versions]
-qbittorrent = "1.1.0-local"
-torrentsearch = "0.12.0-local"
+qbittorrent = "1.1.0"
+torrentsearch = "0.12.0"
 jdbc_sqlite = "3.55.0.0"
 jooq = "3.21.10"
 bouncy_castle = "1.87"

@@ -466,7 +466,7 @@ private fun AutomationRow(
 ) = WebRow(
     title = "Set up automatic downloads",
     address = slots.webAddress("/settings/downloads#downloads.automatic"),
-    detail = "Finds releases for monitored movies",
+    detail = "Finds releases for monitored movies and episodes",
     isFirst = isFirst,
 )
 
@@ -475,9 +475,9 @@ private fun ProgramImportRow(
     slots: SettingsSlots,
     isFirst: Boolean,
 ) = WebRow(
-    title = "Import from Radarr or Prowlarr",
+    title = "Import from Radarr, Sonarr or Prowlarr",
     address = slots.webAddress("/settings/backups#program-imports"),
-    detail = "Movies, quality profiles and sites",
+    detail = "Movies, shows, quality profiles and sites",
     isFirst = isFirst,
 )
 

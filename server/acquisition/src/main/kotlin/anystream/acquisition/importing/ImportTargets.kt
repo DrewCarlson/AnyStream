@@ -24,6 +24,7 @@ import anystream.acquisition.decision.refusalsFor
 import anystream.acquisition.decision.toLanguage
 import anystream.acquisition.decision.toPresentFile
 import anystream.acquisition.files.FileNameValues
+import anystream.acquisition.wanted.isRenumbered
 import anystream.db.AcquisitionDao
 import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
@@ -45,7 +46,9 @@ import anystream.models.MediaLink
 import anystream.models.MediaLinkId
 import anystream.models.MediaLinkReleaseRow
 import anystream.models.MetadataId
+import anystream.models.SuggestReason
 import anystream.models.WantedFileState
+import anystream.models.WantedItemRow
 import anystream.models.WantedVersionId
 import anystream.models.WantedVersionRow
 import dev.zacsweers.metro.Inject
@@ -96,11 +99,23 @@ enum class ImportObstacle {
     /** The present file is as good, so the new one isn't needed. */
     AS_GOOD,
 
+    /** The same for some episodes of the new file, while the library has nothing of the others or they can be other ones by now. */
+    PARTLY_AS_GOOD,
+
     /** Another program takes care of the title by now, so nobody has asked for the file. */
     MANAGED_ELSEWHERE,
 
-    /** Somebody has deleted the file since the download was started, so the movie must not come back by itself. */
+    /** Somebody has deleted the file since the download was started, so the movie or episode must not come back by itself. */
     FILE_DELETED,
+}
+
+/** Why a file isn't replaced after all. */
+internal enum class FileChange {
+    /** Nobody is asked, the new one isn't needed. */
+    HAS_TO_STAY,
+
+    /** Two decisions of people contradict each other. */
+    IS_CHOSEN,
 }
 
 /** What a video brings, to decide about the files that are there. */
@@ -135,8 +150,6 @@ class ImportTargets(
     private val fs: FileSystem,
     private val clock: Clock,
 ) {
-    private val parser = TvFileNameParser()
-
     /** The folder of the library that a path is in. */
     suspend fun findRoot(
         libraryId: LibraryId,
@@ -200,18 +213,6 @@ class ImportTargets(
             ?.let { (root, folder) -> TitleLocation(root, folder) }
     }
 
-    private fun findTitleFolder(
-        file: Path,
-        root: Path,
-        kind: MediaKind,
-    ): Path? {
-        val parent = file.parent ?: return null
-        if (kind == MediaKind.MOVIE) return parent
-        val season = parent.upTo(root).firstOrNull { it.season != null }
-        // A folder of the library with episodes of all shows can't be the one of this show.
-        return (if (season == null) parent else season.parent).takeIf { it != root }
-    }
-
     /** Null when a name leads out of the folder of the title. */
     internal suspend fun findPath(
         libraryId: LibraryId,
@@ -241,7 +242,7 @@ class ImportTargets(
             .mapNotNull { it.path?.parent }
             .filter { it.startsWith(location.folder) }
             .mapNotNull { folder ->
-                if (folder == location.folder) folder else folder.upTo(location.folder).firstOrNull { it.season == season }
+                if (folder == location.folder) folder else folder.upTo(location.folder).firstOrNull { it.seasonOfFolder == season }
             }.groupingBy { it }
             .eachCount()
             .maxByOrNull { it.value }
@@ -252,12 +253,18 @@ class ImportTargets(
                 location.folder
                     .listDirectoryEntries()
                     .sorted()
-                    .firstOrNull { it.isDirectory() && it.season == season }
+                    .firstOrNull { it.isDirectory() && it.seasonOfFolder == season }
             } catch (_: IOException) {
                 null
             }
         }
-        return empty ?: location.folder.resolveBelow(names.nameSeasonFolder(values))
+        if (empty != null) return empty
+        val isFlat = releaseDao
+            .findVideos(libraryId, title.episodes.map { it.id })
+            .mapNotNull { it.path?.parent }
+            .filter { it.startsWith(location.folder) }
+            .let { folders -> folders.isNotEmpty() && folders.all { it == location.folder } }
+        return if (isFlat) location.folder else location.folder.resolveBelow(names.nameSeasonFolder(values))
     }
 
     /** Finds out what is at the [path] and which files of the title the new one replaces. */
@@ -288,8 +295,11 @@ class ImportTargets(
             // Another version of the title is only replaced by itself, and files of this download not at all.
             .filter { it.release?.acquisitionId != acquisition.id && it.release?.versionId !in others }
             .filterNot { file -> file.path?.let { downloadFiles.isOneOf(ownFiles, it) } == true }
+        val hasAll = video.file.metadataIds.all { id -> candidates.any { id in it.titleIds } }
+        val asGood = if (hasAll) ImportObstacle.AS_GOOD else ImportObstacle.PARTLY_AS_GOOD
         if (!video.replacesFile && acquisition.hasToLeave(candidates, video.file.metadataIds)) {
-            return ImportTarget(path, null, emptyList(), ImportObstacle.AS_GOOD)
+            val isRenumbered = candidates.isNotEmpty() && findItems(acquisition, video.file.metadataIds).any { it.isRenumbered }
+            return ImportTarget(path, null, emptyList(), if (isRenumbered) ImportObstacle.PARTLY_AS_GOOD else asGood)
         }
         val covered = candidates.filter { video.broughtItems.containsAll(it.titleIds) }
         val replaced = if (acquisition.keepsOthers) {
@@ -299,7 +309,7 @@ class ImportTargets(
             val bound = others.filter { it.release?.versionId != null && it.release?.versionId == acquisition.versionId }
             val language = toLanguage(searchDao.findInfo(title.id)?.originalLanguage)
             val isAsGood = bound.any { !it.isWorseThan(video, profile, language) }
-            if (isAsGood) return ImportTarget(path, null, emptyList(), ImportObstacle.AS_GOOD)
+            if (isAsGood) return ImportTarget(path, null, emptyList(), asGood)
             agreed + bound
         }
 
@@ -337,7 +347,10 @@ class ImportTargets(
         }
     }
 
-    /** Not when a person has chosen the release. Whoever searches again for a deleted movie counts as never having had it. */
+    /**
+     * Whether that is so for any of the [items], as they all come back together. Not when a person has chosen the release. Whoever
+     * searches again for a deleted movie or episode counts as never having had it.
+     */
     private suspend fun AcquisitionRow.isFileDeleted(
         files: List<ReplaceableFile>,
         items: List<MetadataId>,
@@ -345,9 +358,14 @@ class ImportTargets(
     ): Boolean {
         val version = versionId
         if (version == null || chosenBy == null || chosenBy == ChosenBy.PERSON) return false
-        val hadFile = wantedItemDao.findAll(items).any { it.versionId == version && it.fileState !in STATES_WITHOUT_FILE }
-        val paths = files.filter { it.release?.versionId !in otherVersions }.mapNotNull { it.path }
-        return hadFile && runInterruptible(Dispatchers.IO) { paths.none { it.exists() } }
+        val withFile = wantedItemDao.findAll(items).filter { it.versionId == version && it.fileState !in STATES_WITHOUT_FILE }
+        val present = files.filter { it.release?.versionId !in otherVersions }
+        return runInterruptible(Dispatchers.IO) {
+            withFile.any { item ->
+                val paths = present.filter { item.metadataId in it.titleIds }.mapNotNull { it.path }
+                paths.none { it.exists() }
+            }
+        }
     }
 
     /**
@@ -360,8 +378,51 @@ class ImportTargets(
     ): Boolean {
         if (files.isEmpty() || keepsOthers || chosenBy == null || chosenBy == ChosenBy.PERSON) return false
         if (files.any { it.release?.versionId == null || it.release?.versionId != versionId }) return true
-        val version = versionId ?: return false
-        return wantedItemDao.findAll(items).any { it.versionId == version && it.keepsFile }
+        return findItems(this, items).any { it.keepsFile || it.isRenumbered }
+    }
+
+    private suspend fun findItems(
+        acquisition: AcquisitionRow,
+        items: List<MetadataId>,
+    ): List<WantedItemRow> {
+        val version = acquisition.versionId ?: return emptyList()
+        return wantedItemDao.findAll(items).filter { it.versionId == version }
+    }
+
+    /** Those of the [items] whose file a person has chosen to keep. */
+    internal suspend fun findKept(
+        acquisition: AcquisitionRow,
+        items: List<MetadataId>,
+    ): Set<MetadataId> = findItems(acquisition, items).filter { it.keepsFile }.map { it.metadataId }.toSet()
+
+    /** Whether the file of one of the [items] can be another episode by now, unless a person has chosen what comes instead. */
+    internal suspend fun isRenumbered(
+        acquisition: AcquisitionRow,
+        items: List<MetadataId>,
+    ): Boolean =
+        (acquisition.chosenBy == ChosenBy.SERVER || acquisition.chosenBy == ChosenBy.SEARCH_NOW) &&
+            findItems(acquisition, items).any { it.isRenumbered }
+
+    /**
+     * What speaks against replacing a file with these [items] by now, although nothing did when its replacement was planned. Copying
+     * takes long enough for a person to choose the file, or for the metadata to count the episodes differently.
+     *
+     * @param keptItems those that a person had chosen by then.
+     */
+    internal suspend fun findChange(
+        acquisition: AcquisitionRow,
+        items: List<MetadataId>,
+        replacesFile: Boolean,
+        keptItems: Set<MetadataId>,
+    ): FileChange? {
+        val present = findItems(acquisition, items)
+        val isChosenByServer = !acquisition.keepsOthers && !replacesFile &&
+            (acquisition.chosenBy == ChosenBy.SERVER || acquisition.chosenBy == ChosenBy.SEARCH_NOW)
+        return when {
+            isChosenByServer -> FileChange.HAS_TO_STAY.takeIf { present.any { it.keepsFile || it.isRenumbered } }
+            present.any { it.keepsFile && it.metadataId !in keptItems } -> FileChange.IS_CHOSEN
+            else -> null
+        }
     }
 
     /** Whether a person wants this download instead of the file. Nobody has decided about one that came later. */
@@ -413,8 +474,25 @@ class ImportTargets(
         }
 
     private val ReplaceableFile.path: Path? get() = link.filePath?.let(fs::getPath)
+}
 
-    private val Path.season: Int? get() = (parser.parseFileName(this) as? ParsedFileNameResult.Tv.SeasonFolder)?.seasonNumber
+private val FOLDER_PARSER = TvFileNameParser()
+
+/** Null when it isn't the folder of a season. */
+internal val Path.seasonOfFolder: Int?
+    get() = (FOLDER_PARSER.parseFileName(this) as? ParsedFileNameResult.Tv.SeasonFolder)?.seasonNumber
+
+/** The folder of the movie or show below the [root] of its library. Null when the file isn't in one. */
+internal fun findTitleFolder(
+    file: Path,
+    root: Path,
+    kind: MediaKind,
+): Path? {
+    val parent = file.parent ?: return null
+    if (kind == MediaKind.MOVIE) return parent
+    val season = parent.upTo(root).firstOrNull { it.seasonOfFolder != null }
+    // A folder of the library with episodes of all shows can't be the one of this show.
+    return (if (season == null) parent else season.parent).takeIf { it != root }
 }
 
 /** This folder and those above it, without the [root]. */

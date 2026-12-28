@@ -25,6 +25,7 @@ import anystream.all
 import anystream.client.json
 import anystream.models.AutomationMode
 import anystream.models.MetadataId
+import anystream.models.MonitoringRule
 import anystream.models.Permission
 import anystream.models.UserMediaState
 import anystream.models.api.AutomationInfo
@@ -45,6 +46,9 @@ import kotlinx.serialization.encodeToString
 import org.jetbrains.compose.web.dom.Button
 import org.jetbrains.compose.web.dom.Text
 import org.jetbrains.compose.web.renderComposable
+import org.w3c.dom.EventInit
+import org.w3c.dom.HTMLSelectElement
+import org.w3c.dom.events.Event
 import org.w3c.dom.events.KeyboardEvent
 import org.w3c.dom.events.KeyboardEventInit
 import org.w3c.dom.events.MouseEvent
@@ -70,7 +74,10 @@ class SelectionBarTest {
         root.remove()
     }
 
-    private suspend fun render(hasMovies: Boolean = false) {
+    private suspend fun render(
+        hasMovies: Boolean = false,
+        hasShows: Boolean = false,
+    ) {
         composition = renderComposable(root) {
             FakeApp(server.client, FakeRouter()) {
                 ids.forEach { id ->
@@ -78,7 +85,7 @@ class SelectionBarTest {
                         Button({ classes("play") }) { Text(id.value) }
                     }
                 }
-                SelectionBar(selection, ids, total = 10, states, hasMovies)
+                SelectionBar(selection, ids, total = 10, states, hasMovies, hasShows)
             }
         }
         settle()
@@ -123,6 +130,56 @@ class SelectionBarTest {
             assertEquals(ids.take(3), body.metadataIds)
             assertEquals(true, body.isMonitored)
             assertTrue(root.all("dialog").isEmpty())
+        }
+
+    @Test
+    fun severalShowsAreMonitoredAfterChoosingTheirEpisodes() =
+        runTest {
+            server.session.writePermissions(setOf(Permission.ManageTorrents))
+            server.bodies["/api/automation"] = json.encodeToString(AutomationInfo(AutomationMode.ON))
+            server.results["/api/wanted/monitoring/preview"] =
+                json.encodeToString(MonitoringPreview(missingCount = 20, missingBytes = 30_000_000_000))
+            server.results["/api/wanted/monitoring"] = ""
+            selection.selectAll(ids.take(3))
+            render(hasShows = true)
+            chooseMore("Monitor")
+            waitUntil { "20 episodes have aired" in root.textContent.orEmpty() }
+            assertContains(
+                root
+                    .all("dialog")
+                    .single()
+                    .textContent
+                    .orEmpty(),
+                "Monitored episodes of 3 shows",
+            )
+            root.all("dialog button").single { it.textContent == "Save" }.click()
+            waitUntil { selection.ids.isEmpty() }
+            val body = json.decodeFromString<UpdateMonitoringBody>(server.changes.last())
+            assertEquals(ids.take(3), body.metadataIds)
+            assertEquals(MonitoringRule.ALL, body.rule)
+            assertEquals(true, body.isMonitored)
+            assertEquals(false, body.includesMissing)
+        }
+
+    @Test
+    fun severalShowsCanBeTurnedOffThere() =
+        runTest {
+            server.session.writePermissions(setOf(Permission.ManageTorrents))
+            server.bodies["/api/automation"] = json.encodeToString(AutomationInfo(AutomationMode.ON))
+            server.results["/api/wanted/monitoring/preview"] = json.encodeToString(MonitoringPreview())
+            server.results["/api/wanted/monitoring"] = ""
+            selection.selectAll(ids.take(3))
+            render(hasShows = true)
+            chooseMore("Monitor")
+            waitUntil { root.all("dialog").isNotEmpty() }
+            val select = root.all("dialog select").first().unsafeCast<HTMLSelectElement>()
+            select.selectedIndex = root.all("dialog select option").indexOfFirst { it.textContent == "None" }
+            select.dispatchEvent(Event("change", EventInit(bubbles = true)))
+            settle()
+            root.all("dialog button").single { it.textContent == "Save" }.click()
+            waitUntil { selection.ids.isEmpty() }
+            assertEquals(false, json.decodeFromString<UpdateMonitoringBody>(server.changes.last()).isMonitored)
+            assertContains(root.textContent.orEmpty(), "Stopped monitoring 3 shows")
         }
 
     private fun bar() = root.querySelector(".as-selection-bar")

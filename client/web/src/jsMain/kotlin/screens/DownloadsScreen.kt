@@ -165,7 +165,7 @@ fun DownloadsScreen(tab: DownloadsTab = DownloadsTab.QUEUE) {
         wasSaving = automation.isSaving
     }
     var hasWanted by remember(client) { mutableStateOf(false) }
-    LaunchedEffect(client, tab) { hasWanted = client.hasWantedMovies() ?: hasWanted }
+    LaunchedEffect(client, tab) { hasWanted = client.hasWantedTitles() ?: hasWanted }
     val tabs = DownloadsTab.entries.filter {
         when (it) {
             DownloadsTab.QUEUE -> true
@@ -318,7 +318,7 @@ private suspend fun AnyStreamClient.seesAllDownloads(): Boolean =
     }
 
 /** Whether there is anything to show in the tab for it. Null when nobody knows, older servers have no such list. */
-private suspend fun AnyStreamClient.hasWantedMovies(): Boolean? =
+private suspend fun AnyStreamClient.hasWantedTitles(): Boolean? =
     try {
         // The counts are the same for each state, and this one mostly has few titles.
         acquisitions.getWantedList(WantedState.FILE_GONE).counts.any { it.count > 0 && it.state != WantedState.NOT_MONITORED }

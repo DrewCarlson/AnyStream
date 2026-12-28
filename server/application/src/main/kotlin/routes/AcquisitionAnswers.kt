@@ -22,9 +22,12 @@ import anystream.acquisition.download.DownloadClientException
 import anystream.acquisition.download.toModel
 import anystream.models.api.AcquisitionError
 import anystream.models.api.AcquisitionProblem
+import anystream.models.api.ChooseFileConflict
 import anystream.models.api.ClientDownloadsProblem
+import anystream.service.acquisition.ChooseFileConflictException
 import anystream.service.acquisition.ClientDownloadsException
 import anystream.service.acquisition.InvalidWantedTitleException
+import anystream.service.acquisition.OutdatedPreviewException
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.HttpStatusCode.Companion.BadGateway
 import io.ktor.http.HttpStatusCode.Companion.BadRequest
@@ -42,7 +45,10 @@ import kotlinx.coroutines.ensureActive
 
 private const val MAX_CAUSES = 10
 
-/** Answers with the result of the [request], or with an [AcquisitionError] that says why it didn't work. */
+/**
+ * Answers with the result of the [request], or with an [AcquisitionError] that says why it didn't work. An outdated preview is answered
+ * with the present one, and a file that can't be chosen with its episodes.
+ */
 internal suspend inline fun <reified T : Any> RoutingContext.answerAcquisition(
     status: HttpStatusCode? = null,
     request: () -> T,
@@ -55,6 +61,10 @@ internal suspend inline fun <reified T : Any> RoutingContext.answerAcquisition(
         return call.respond(BadGateway, AcquisitionError(AcquisitionProblem.CLIENT, e.problem.toModel()))
     } catch (e: ClientDownloadsException) {
         return call.respond(e.problem.sourceStatus, AcquisitionError(AcquisitionProblem.CLIENT, e.problem))
+    } catch (e: OutdatedPreviewException) {
+        return call.respond(Conflict, e.preview)
+    } catch (e: ChooseFileConflictException) {
+        return call.respond(Conflict, ChooseFileConflict(e.episodes))
     } catch (_: InvalidWantedTitleException) {
         return call.respond(UnprocessableEntity)
     }

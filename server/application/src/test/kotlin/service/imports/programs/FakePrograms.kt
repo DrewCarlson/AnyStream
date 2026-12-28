@@ -44,13 +44,15 @@ import java.net.ConnectException
 import java.util.concurrent.CopyOnWriteArrayList
 
 internal const val RADARR = "http://radarr.test:7878"
+internal const val SONARR = "http://sonarr.test:8989"
 internal const val PROWLARR = "http://prowlarr.test:9696"
 internal const val RADARR_KEY = "5ec7e7a11ce0000000000000000a11ce"
+internal const val SONARR_KEY = "5ec7e7c0c0000000000000000000c0c0"
 internal const val PROWLARR_KEY = "5ec7e7b0b0000000000000000000b0b0"
 
 /** What must never get out of the answers of the programs. */
 internal val PROGRAM_SECRETS =
-    listOf(RADARR_KEY, PROWLARR_KEY, "client-login", "client-password", "site-cookie", "site-passkey", "site-user")
+    listOf(RADARR_KEY, SONARR_KEY, PROWLARR_KEY, "client-login", "client-password", "site-cookie", "site-passkey", "site-user")
 
 /** Only answers what may be asked. Everything else is remembered, as the server could hide the error. */
 internal abstract class FakeProgram(
@@ -129,9 +131,11 @@ internal data class FakeMovie(
 internal class FakeEvent(
     val type: Int,
     val movieId: Int,
-    val sourceTitle: String,
+    val sourceTitle: String = "",
     val downloadId: String? = null,
     val fileId: Int? = null,
+    val reason: String? = null,
+    val date: String = "2026-01-01T10:00:00Z",
 )
 
 internal class FakeRadarr :
@@ -202,7 +206,7 @@ internal class FakeRadarr :
             }
 
             "qualityprofile" -> {
-                JsonArray(profiles.map { (id, qualities) -> createProfile(id, qualities) })
+                JsonArray(profiles.map { (id, qualities) -> createProfile(id, qualities, formats, hasLanguage = true) })
             }
 
             "releaseprofile", "customformat", "remotepathmapping", "tag" -> {
@@ -235,7 +239,7 @@ internal class FakeRadarr :
             }
 
             "downloadclient" -> {
-                buildJsonArray { addClient() }
+                buildJsonArray { addClient(category?.let { "movieCategory" to it }) }
             }
 
             "indexer" -> {
@@ -272,10 +276,11 @@ internal class FakeRadarr :
                 page(request, events.filter { "${it.type}" == parameters["eventType"] }) { event ->
                     put("movieId", event.movieId)
                     put("sourceTitle", event.sourceTitle)
-                    put("date", "2026-01-01T10:00:00Z")
+                    put("date", event.date)
                     put("downloadId", event.downloadId)
                     putJsonObject("data") {
                         event.fileId?.let { put("fileId", "$it") }
+                        event.reason?.let { put("reason", it) }
                         put("downloadUrl", "https://site.test/get?passkey=site-passkey")
                         put("guid", "site-passkey")
                     }
@@ -291,62 +296,6 @@ internal class FakeRadarr :
             }
         }
         return answer?.toString()
-    }
-
-    private fun createProfile(
-        id: Int,
-        qualities: List<Int>,
-    ) = buildJsonObject {
-        put("id", id)
-        put("name", "Profile $id")
-        put("upgradeAllowed", true)
-        put("cutoff", qualities.last())
-        putJsonArray("items") {
-            addJsonObject {
-                putJsonObject("quality") {
-                    put("id", 0)
-                    put("name", "Unknown")
-                }
-                putJsonArray("items") { }
-                put("allowed", false)
-            }
-            qualities.forEach { quality ->
-                addJsonObject {
-                    putJsonObject("quality") {
-                        put("id", quality)
-                        put("name", "Quality $quality")
-                    }
-                    putJsonArray("items") { }
-                    put("allowed", true)
-                }
-            }
-        }
-        putJsonArray("formatItems") {
-            formats.forEach { (name, score) ->
-                addJsonObject {
-                    put("format", 1)
-                    put("name", name)
-                    put("score", score)
-                }
-            }
-        }
-        putJsonObject("language") {
-            put("id", -2)
-            put("name", "Original")
-        }
-    }
-
-    private fun JsonArrayBuilder.addClient() {
-        addJsonObject {
-            put("name", "qBittorrent")
-            put("enable", true)
-            put("protocol", "torrent")
-            putJsonArray("fields") {
-                field("username", JsonPrimitive("client-login"), "userName")
-                field("password", JsonPrimitive("client-password"), "password")
-                category?.let { field("movieCategory", JsonPrimitive(it)) }
-            }
-        }
     }
 
     private fun FakeMovie.toJson(): JsonObject =
@@ -378,17 +327,7 @@ internal class FakeRadarr :
             put("dateAdded", "2026-01-01T10:00:05Z")
             put("sceneName", sceneName)
             originalFilePath?.let { put("originalFilePath", it) }
-            putJsonObject("quality") {
-                putJsonObject("quality") {
-                    put("id", quality)
-                    put("name", "Quality $quality")
-                }
-                putJsonObject("revision") {
-                    put("version", 1)
-                    put("real", 0)
-                    put("isRepack", false)
-                }
-            }
+            putQuality(quality)
         }
 }
 
@@ -450,7 +389,82 @@ internal class FakeProwlarr :
         }
 }
 
-private fun JsonArrayBuilder.addSite(
+internal fun createProfile(
+    id: Int,
+    qualities: List<Int>,
+    formats: List<Pair<String, Int>>,
+    hasLanguage: Boolean,
+) = buildJsonObject {
+    put("id", id)
+    put("name", "Profile $id")
+    put("upgradeAllowed", true)
+    put("cutoff", qualities.last())
+    putJsonArray("items") {
+        addJsonObject {
+            putJsonObject("quality") {
+                put("id", 0)
+                put("name", "Unknown")
+            }
+            putJsonArray("items") { }
+            put("allowed", false)
+        }
+        qualities.forEach { quality ->
+            addJsonObject {
+                putJsonObject("quality") {
+                    put("id", quality)
+                    put("name", "Quality $quality")
+                }
+                putJsonArray("items") { }
+                put("allowed", true)
+            }
+        }
+    }
+    putJsonArray("formatItems") {
+        formats.forEach { (name, score) ->
+            addJsonObject {
+                put("format", 1)
+                put("name", name)
+                put("score", score)
+            }
+        }
+    }
+    if (hasLanguage) {
+        putJsonObject("language") {
+            put("id", -2)
+            put("name", "Original")
+        }
+    }
+}
+
+/** @param category the name of its field and its value. */
+internal fun JsonArrayBuilder.addClient(category: Pair<String, String>?) {
+    addJsonObject {
+        put("name", "qBittorrent")
+        put("enable", true)
+        put("protocol", "torrent")
+        putJsonArray("fields") {
+            field("username", JsonPrimitive("client-login"), "userName")
+            field("password", JsonPrimitive("client-password"), "password")
+            category?.let { (name, value) -> field(name, JsonPrimitive(value)) }
+        }
+    }
+}
+
+internal fun JsonObjectBuilder.putQuality(quality: Int) {
+    putJsonObject("quality") {
+        putJsonObject("quality") {
+            put("id", quality)
+            put("name", "Quality $quality")
+        }
+        putJsonObject("revision") {
+            put("version", 1)
+            put("real", 0)
+            put("isRepack", false)
+        }
+    }
+}
+
+internal fun JsonArrayBuilder.addSite(
     id: Int,
     name: String,
     put: JsonObjectBuilder.() -> Unit,
@@ -464,7 +478,7 @@ private fun JsonArrayBuilder.addSite(
     }
 }
 
-private fun JsonArrayBuilder.field(
+internal fun JsonArrayBuilder.field(
     name: String,
     value: JsonElement,
     privacy: String = "normal",
@@ -476,7 +490,7 @@ private fun JsonArrayBuilder.field(
     }
 }
 
-private fun <T> page(
+internal fun <T> page(
     request: HttpRequestData,
     all: List<T>,
     describe: JsonObjectBuilder.(T) -> Unit,

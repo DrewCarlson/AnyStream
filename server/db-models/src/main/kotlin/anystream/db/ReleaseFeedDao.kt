@@ -18,16 +18,26 @@
 package anystream.db
 
 import anystream.db.tables.records.ReleaseFeedRecord
+import anystream.db.tables.references.METADATA_GENRE
 import anystream.db.tables.references.RELEASE_FEED
+import anystream.db.tables.references.TAG
+import anystream.db.tables.references.TITLE_SEARCH_INFO
+import anystream.db.tables.references.WANTED_VERSION
 import anystream.db.util.awaitInto
 import anystream.di.ServerScope
+import anystream.models.MetadataId
 import anystream.models.ReleaseFeedRow
+import anystream.models.TagType
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.reactive.awaitFirstOrNull
 import org.jooq.DSLContext
 
 private const val KNOWN_ID_COUNT = 500
+
+/** The number of the genre in the metadata, whose name depends on the language. */
+private const val ANIMATION = 16
+private const val JAPANESE = "ja"
 
 /** How far the newest releases of each site were read. */
 @SingleIn(ServerScope::class)
@@ -48,4 +58,19 @@ class ReleaseFeedDao(
             .set(record)
             .awaitFirstOrNull()
     }
+
+    /** The wanted titles from Japan that are animated. */
+    suspend fun findAnime(): Set<MetadataId> =
+        db
+            .selectDistinct(WANTED_VERSION.METADATA_ID)
+            .from(WANTED_VERSION)
+            .join(TITLE_SEARCH_INFO)
+            .on(TITLE_SEARCH_INFO.METADATA_ID.eq(WANTED_VERSION.METADATA_ID))
+            .join(METADATA_GENRE)
+            .on(METADATA_GENRE.METADATA_ID.eq(WANTED_VERSION.METADATA_ID))
+            .join(TAG)
+            .on(TAG.ID.eq(METADATA_GENRE.GENRE_ID))
+            .where(TITLE_SEARCH_INFO.ORIGINAL_LANGUAGE.eq(JAPANESE), TAG.TYPE.eq(TagType.GENRE), TAG.TMDB_ID.eq(ANIMATION))
+            .awaitInto<MetadataId>()
+            .toSet()
 }

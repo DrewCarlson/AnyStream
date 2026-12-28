@@ -23,9 +23,11 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import anystream.components.ContextMenuItem
 import anystream.components.EmptyState
 import anystream.components.ErrorBar
 import anystream.components.LinkedText
+import anystream.components.OverflowMenu
 import anystream.components.SectionHeader
 import anystream.components.TextSkeleton
 import anystream.components.WatchedButton
@@ -39,6 +41,7 @@ import anystream.models.api.SeasonResponse
 import anystream.models.asFriendlyString
 import anystream.playerMediaLinkId
 import anystream.presentation.media.timeLabel
+import anystream.presentation.server.episodeText
 import anystream.presentation.server.text
 import anystream.state.WatchStates
 import anystream.util.formatReleaseDate
@@ -60,6 +63,7 @@ internal fun MediaEpisodes(
     selectedSeason: MetadataId?,
     hasFailed: Boolean,
     states: WatchStates,
+    downloads: TitleDownloads,
     onSelectSeason: (MetadataId) -> Unit,
     onWatchedChange: (id: MetadataId, title: String, isWatched: Boolean) -> Unit,
     onRetry: () -> Unit,
@@ -82,12 +86,13 @@ internal fun MediaEpisodes(
             season?.takeIf { seasons.isNotEmpty() && it.episodes.isNotEmpty() }?.season?.let { shown ->
                 WatchedButton(states[shown.id], shown.name) { onWatchedChange(shown.id, shown.name, it) }
             }
+            season?.season?.let { OverflowMenu(downloads.seasonMenu(it.id), label = "More for ${it.name}", tooltip = "More") }
         }
         when {
             hasFailed -> ErrorBar("Couldn't load this season.", onRetry)
             season == null && selectedSeason != null -> EpisodesSkeleton()
             season == null || season.episodes.isEmpty() -> EmptyState("bi-tv", "No episodes yet")
-            else -> EpisodeList(season, states) { episode, isWatched -> onWatchedChange(episode.id, episode.name, isWatched) }
+            else -> EpisodeList(season, states, downloads) { episode, isWatched -> onWatchedChange(episode.id, episode.name, isWatched) }
         }
     }
 }
@@ -111,6 +116,7 @@ private fun EpisodesSkeleton() {
 private fun EpisodeList(
     season: SeasonResponse,
     states: WatchStates,
+    downloads: TitleDownloads,
     onWatchedChange: (Episode, Boolean) -> Unit,
 ) {
     val episodes = season.episodes.sortedBy { it.number }
@@ -119,7 +125,9 @@ private fun EpisodeList(
     P({ classes("as-media-season-summary") }) { Text(season.summary(states)) }
     Div {
         episodes.take(if (isExpanded) episodes.size else shownCount).forEach { episode ->
-            key(episode.id) { MediaEpisode(episode, season, states[episode.id]) { onWatchedChange(episode, it) } }
+            key(episode.id) {
+                MediaEpisode(episode, season, states[episode.id], downloads.episodeMenu(episode.id)) { onWatchedChange(episode, it) }
+            }
         }
     }
     if (shownCount < episodes.size) {
@@ -161,6 +169,8 @@ private fun MediaEpisode(
     episode: Episode,
     season: SeasonResponse,
     state: UserMediaState?,
+    /** Empty for users who can't change what is downloaded. */
+    menu: List<List<ContextMenuItem>>,
     onWatchedChange: (Boolean) -> Unit,
 ) {
     val link = season.mediaLinkMap[episode.id]?.takeIf { it.canPlay() }
@@ -198,18 +208,25 @@ private fun MediaEpisode(
                     Span { Text(if (progress == null) text else "$text left") }
                 }
                 if (isWatched) Span({ classes("visually-hidden") }) { Text("Watched") }
+                val wanted = season.wanted
+                    ?.episodes
+                    ?.get(episode.id)
+                    ?.episodeText(link != null, season.wanted?.isMonitored)
                 if (link == null) {
                     val isUpcoming = episode.airDate?.let { it > Clock.System.now() } == true
                     val download = season.acquisitions[episode.id]?.text()
                     Span({ classes("as-media-unavailable") }) {
-                        Text(download ?: if (isUpcoming) "Not aired yet" else "Not in your library")
+                        Text(download ?: wanted ?: if (isUpcoming) "Not aired yet" else "Not in your library")
                     }
+                } else if (wanted != null && menu.isNotEmpty()) {
+                    Span { Text(wanted) }
                 }
             }
             if (episode.overview.isNotBlank()) P { Text(episode.overview) }
         }
         Div({ classes("as-media-episode-actions") }) {
             WatchedButton(state, "episode ${episode.number}", onWatchedChange)
+            OverflowMenu(menu, label = "More for episode ${episode.number}", tooltip = "More")
         }
     }
 }

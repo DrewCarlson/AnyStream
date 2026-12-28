@@ -28,8 +28,12 @@ import anystream.models.api.EpisodeResponse
 import anystream.models.api.MediaLookupResponse
 import anystream.models.api.MovieResponse
 import anystream.models.api.SeasonResponse
+import anystream.models.api.SeasonWanted
+import anystream.models.api.ShowWanted
 import anystream.models.api.TitleAcquisition
 import anystream.models.api.TvShowResponse
+import anystream.models.api.WantedCount
+import anystream.models.api.WantedKey
 import anystream.models.api.WantedStatus
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -37,6 +41,7 @@ import kotlinx.coroutines.CancellationException
 import org.slf4j.LoggerFactory
 
 /** Those that aren't monitored only count when there's no other version. */
+private val STATE_ORDER = compareBy<WantedState> { it == WantedState.NOT_MONITORED }.thenBy { it }
 private val STATUS_ORDER = compareBy<WantedStatus> { it.state == WantedState.NOT_MONITORED }.thenBy { it.state }
 
 /** Adds what is downloaded at the moment, or will be, to the pages of titles. */
@@ -49,7 +54,7 @@ class TitleAcquisitions(
 ) {
     private val logger = LoggerFactory.getLogger(this::class.java)
 
-    /** @param canManage whether the user can open the download, and sees more than the state and the date of a wanted movie. */
+    /** @param canManage whether the user can open the download, and sees more than the state and the date of what is wanted. */
     suspend fun addTo(
         page: MediaLookupResponse,
         access: ContentAccess,
@@ -61,10 +66,8 @@ class TitleAcquisitions(
             is SeasonResponse -> page.episodes.map { it.id }
             is EpisodeResponse -> listOf(page.episode.id)
         }
-        var wanted: WantedStatus? = null
-        val found = try {
-            if (page is MovieResponse) wanted = findStatus(page.movie.id, access, canManage)
-            queue.findForTitles(ids, access, canManage)
+        val (wanted, found) = try {
+            findWanted(page, access, canManage) to queue.findForTitles(ids, access, canManage)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -72,26 +75,91 @@ class TitleAcquisitions(
             logger.warn("Couldn't find the downloads of a title", e)
             return page
         }
-        if (found.isEmpty() && wanted == null) return page
-        if (page is SeasonResponse) return page.with(found)
-        val acquisition = found[ids.single()]
-        if (page is MovieResponse) return page.with(acquisition, wanted)
-        if (acquisition == null) return page
+        if (found.isEmpty() && wanted.isNothing) return page
         return when (page) {
-            is TvShowResponse -> page.with(acquisition)
-            is EpisodeResponse -> page.with(acquisition)
+            is MovieResponse -> page.with(found[page.movie.id], wanted.title)
+            is TvShowResponse -> page.with(found[page.tvShow.id], wanted.show)
+            is SeasonResponse -> page.with(found, wanted.season)
+            is EpisodeResponse -> page.with(found[page.episode.id], wanted.title)
         }
     }
 
-    /** Null when it isn't wanted, in any library that the user can see. */
-    private suspend fun findStatus(
-        id: MetadataId,
+    /** Only what fits to the page is set. */
+    private class Wanted(
+        val title: WantedStatus? = null,
+        val season: SeasonWanted? = null,
+        val show: ShowWanted? = null,
+    ) {
+        val isNothing: Boolean get() = title == null && season == null && show == null
+    }
+
+    private suspend fun findWanted(
+        page: MediaLookupResponse,
         access: ContentAccess,
         canManage: Boolean,
-    ): WantedStatus? {
-        val movie = wantedDao.find(id, access) ?: return null
-        val status = statuses.find(listOf(movie), access).values.minWithOrNull(STATUS_ORDER) ?: return null
-        return if (canManage) status else WantedStatus(status.state, status.availableAt, status.basis)
+    ): Wanted =
+        when (page) {
+            is MovieResponse -> Wanted(title = findStatuses(page.movie.id, listOf(page.movie.id), access, canManage)[page.movie.id])
+            is TvShowResponse -> Wanted(show = findShow(page.tvShow.id, access))
+            is SeasonResponse -> Wanted(season = findSeason(page.show.id, page.episodes.map { it.id }, access, canManage))
+            is EpisodeResponse -> Wanted(title = findStatuses(page.show.id, listOf(page.episode.id), access, canManage)[page.episode.id])
+        }
+
+    private suspend fun findShow(
+        id: MetadataId,
+        access: ContentAccess,
+    ): ShowWanted? {
+        val versions = wantedDao.find(id, access)?.versions ?: return null
+        val counts = statuses
+            .findEpisodeStates(versions, access)
+            .entries
+            .groupBy({ it.key.metadataId }, { it.value })
+            .map { (_, states) -> states.minWith(STATE_ORDER) }
+            .groupingBy { it }
+            .eachCount()
+            .toSortedMap()
+        return ShowWanted(
+            counts = counts.map { (state, count) -> WantedCount(state, count) },
+            nextAirDate = statuses.findNextAirDate(versions),
+        )
+    }
+
+    private suspend fun findSeason(
+        showId: MetadataId,
+        episodeIds: List<MetadataId>,
+        access: ContentAccess,
+        canManage: Boolean,
+    ): SeasonWanted? {
+        val episodes = findStatuses(showId, episodeIds, access, canManage)
+        if (episodes.isEmpty()) return null
+        return SeasonWanted(
+            episodes = episodes,
+            isMonitored = episodes.values
+                .map { it.state != WantedState.NOT_MONITORED }
+                .distinct()
+                .singleOrNull(),
+            // Only for those who can download them again.
+            goneCount = if (canManage) episodes.values.count { it.state == WantedState.FILE_GONE } else 0,
+        )
+    }
+
+    /** Of several versions the most important one. Without items that aren't wanted in any library that the user can see. */
+    private suspend fun findStatuses(
+        titleId: MetadataId,
+        itemIds: List<MetadataId>,
+        access: ContentAccess,
+        canManage: Boolean,
+    ): Map<MetadataId, WantedStatus> {
+        val versions = wantedDao.find(titleId, access)?.versions ?: return emptyMap()
+        val keys = itemIds.flatMap { id -> versions.map { WantedKey(it.id, id) } }
+        return statuses
+            .find(keys, access)
+            .entries
+            .groupBy({ it.key.metadataId }, { it.value })
+            .mapValues { (_, found) ->
+                val status = found.minWith(STATUS_ORDER)
+                if (canManage) status else WantedStatus(status.state, status.availableAt, status.basis)
+            }
     }
 }
 
@@ -119,68 +187,77 @@ private fun MovieResponse.with(
     wanted = wanted,
 )
 
-private fun TvShowResponse.with(acquisition: TitleAcquisition) =
-    TvShowResponse(
-        tvShow = tvShow,
-        seasons = seasons,
-        mediaLinks = mediaLinks,
-        streamEncodings = streamEncodings,
-        genres = genres,
-        companies = companies,
-        cast = cast,
-        crew = crew,
-        playbackState = playbackState,
-        upNext = upNext,
-        userStates = userStates,
-        extras = extras,
-        libraryId = libraryId,
-        inWatchlist = inWatchlist,
-        bonusFiles = bonusFiles,
-        personalRating = personalRating,
-        collections = collections,
-        isFollowing = isFollowing,
-        nextAirDate = nextAirDate,
-        orderSources = orderSources,
-        acquisition = acquisition,
-    )
+private fun TvShowResponse.with(
+    acquisition: TitleAcquisition?,
+    wanted: ShowWanted?,
+) = TvShowResponse(
+    tvShow = tvShow,
+    seasons = seasons,
+    mediaLinks = mediaLinks,
+    streamEncodings = streamEncodings,
+    genres = genres,
+    companies = companies,
+    cast = cast,
+    crew = crew,
+    playbackState = playbackState,
+    upNext = upNext,
+    userStates = userStates,
+    extras = extras,
+    libraryId = libraryId,
+    inWatchlist = inWatchlist,
+    bonusFiles = bonusFiles,
+    personalRating = personalRating,
+    collections = collections,
+    isFollowing = isFollowing,
+    nextAirDate = nextAirDate,
+    orderSources = orderSources,
+    acquisition = acquisition,
+    wanted = wanted,
+)
 
-private fun SeasonResponse.with(acquisitions: Map<MetadataId, TitleAcquisition>) =
-    SeasonResponse(
-        show = show,
-        season = season,
-        episodes = episodes,
-        mediaLinkMap = mediaLinkMap,
-        streamEncodings = streamEncodings,
-        genres = genres,
-        cast = cast,
-        crew = crew,
-        companies = companies,
-        playbackState = playbackState,
-        playbackStates = playbackStates,
-        watchedEpisodeIds = watchedEpisodeIds,
-        upNext = upNext,
-        userStates = userStates,
-        orderSources = orderSources,
-        acquisitions = acquisitions,
-    )
+private fun SeasonResponse.with(
+    acquisitions: Map<MetadataId, TitleAcquisition>,
+    wanted: SeasonWanted?,
+) = SeasonResponse(
+    show = show,
+    season = season,
+    episodes = episodes,
+    mediaLinkMap = mediaLinkMap,
+    streamEncodings = streamEncodings,
+    genres = genres,
+    cast = cast,
+    crew = crew,
+    companies = companies,
+    playbackState = playbackState,
+    playbackStates = playbackStates,
+    watchedEpisodeIds = watchedEpisodeIds,
+    upNext = upNext,
+    userStates = userStates,
+    orderSources = orderSources,
+    acquisitions = acquisitions,
+    wanted = wanted,
+)
 
-private fun EpisodeResponse.with(acquisition: TitleAcquisition) =
-    EpisodeResponse(
-        episode = episode,
-        show = show,
-        mediaLinks = mediaLinks,
-        streamEncodings = streamEncodings,
-        cast = cast,
-        crew = crew,
-        genres = genres,
-        companies = companies,
-        playbackState = playbackState,
-        previousEpisode = previousEpisode,
-        nextEpisode = nextEpisode,
-        previousPlayable = previousPlayable,
-        nextPlayable = nextPlayable,
-        fileEpisodes = fileEpisodes,
-        userStates = userStates,
-        filePositions = filePositions,
-        acquisition = acquisition,
-    )
+private fun EpisodeResponse.with(
+    acquisition: TitleAcquisition?,
+    wanted: WantedStatus?,
+) = EpisodeResponse(
+    episode = episode,
+    show = show,
+    mediaLinks = mediaLinks,
+    streamEncodings = streamEncodings,
+    cast = cast,
+    crew = crew,
+    genres = genres,
+    companies = companies,
+    playbackState = playbackState,
+    previousEpisode = previousEpisode,
+    nextEpisode = nextEpisode,
+    previousPlayable = previousPlayable,
+    nextPlayable = nextPlayable,
+    fileEpisodes = fileEpisodes,
+    userStates = userStates,
+    filePositions = filePositions,
+    acquisition = acquisition,
+    wanted = wanted,
+)

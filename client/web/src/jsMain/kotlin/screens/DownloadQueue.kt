@@ -79,6 +79,8 @@ import anystream.presentation.server.percentDone
 import anystream.presentation.server.problemText
 import anystream.presentation.server.removalText
 import anystream.presentation.server.stateLabel
+import anystream.presentation.server.stopMonitoringText
+import anystream.presentation.server.targetText
 import anystream.presentation.server.text
 import anystream.presentation.server.title
 import anystream.screens.settings.SettingsGroup
@@ -307,7 +309,7 @@ internal fun DownloadQueue(
                             throw e
                         } catch (e: Throwable) {
                             toaster.show(
-                                "The download was removed, but the movie is still monitored",
+                                "The download was removed, but AnyStream still looks for ${acquisition.targetText}",
                                 ToastLevel.Error,
                                 e.acquisitionExplanation(),
                             )
@@ -660,7 +662,7 @@ private fun RemoveAcquisitionDialog(
         }
         acquisition.removalText?.let { text ->
             P({ classes("as-setting-hint", "mt-3", "mb-0") }) {
-                Text(if (stopsMonitoring) "AnyStream will no longer look for this movie." else text)
+                Text(if (stopsMonitoring) acquisition.stopMonitoringText else text)
             }
             Label(null, { classes("as-dialog-check") }) {
                 CheckboxInput(checked = stopsMonitoring) {

@@ -37,26 +37,33 @@ import anystream.components.settings.FooterButton
 import anystream.components.settings.FormPart
 import anystream.components.settings.SubmitButton
 import anystream.components.settings.rememberFolderBrowserState
-import anystream.models.ImportProgram
 import anystream.models.api.ProgramFolder
 import anystream.models.api.ProgramPreview
 import anystream.models.api.ProgramPreviewItem
 import anystream.models.api.ProgramSource
+import anystream.presentation.imports.IMPORT_PROGRAMS
 import anystream.presentation.imports.ProgramImportModel
 import anystream.presentation.imports.ProgramImportStep
 import anystream.presentation.imports.ProgramImportSteps
+import anystream.presentation.imports.ProgramUnits
 import anystream.presentation.imports.addressExample
 import anystream.presentation.imports.details
 import anystream.presentation.imports.downloadsText
 import anystream.presentation.imports.foundText
+import anystream.presentation.imports.hasTitles
 import anystream.presentation.imports.heading
 import anystream.presentation.imports.help
+import anystream.presentation.imports.ignoredText
 import anystream.presentation.imports.isSelectable
 import anystream.presentation.imports.keepsText
 import anystream.presentation.imports.label
+import anystream.presentation.imports.moreNotesText
+import anystream.presentation.imports.notesText
 import anystream.presentation.imports.problemText
 import anystream.presentation.imports.progress
 import anystream.presentation.imports.text
+import anystream.presentation.imports.units
+import anystream.presentation.imports.unknownSourceText
 import anystream.screens.DialogSelect
 import org.jetbrains.compose.web.attributes.ButtonType
 import org.jetbrains.compose.web.attributes.InputType
@@ -85,7 +92,7 @@ internal fun ProgramImportDialog(
     steps: ProgramImportSteps,
     model: ProgramImportModel,
 ) {
-    val title = if (steps.connection == null) "Import from Radarr or Prowlarr" else "Import from ${steps.name}"
+    val title = if (steps.connection == null) "Import from Radarr, Sonarr or Prowlarr" else "Import from ${steps.name}"
     var isLeaving by remember { mutableStateOf(false) }
     // A folder that needs all of the space, with a way back to the steps.
     var openFolder by remember { mutableStateOf<ProgramFolder?>(null) }
@@ -205,7 +212,7 @@ private fun StepButtons(
 @Composable
 private fun ConnectStep(steps: ProgramImportSteps) {
     Chips("Program") {
-        ImportProgram.entries.forEach { ChoiceChip(it.label, it == steps.program) { steps.choose(it) } }
+        IMPORT_PROGRAMS.forEach { ChoiceChip(it.label, it == steps.program) { steps.choose(it) } }
     }
     StepField("Address", steps.address, InputType.Text, steps.program.addressExample, onInput = steps::enterAddress)
     if (steps.connection != null) {
@@ -249,7 +256,7 @@ private fun FoldersStep(
 ) {
     val connection = steps.connection ?: return
     connection.warnings.forEach { Alert(it) }
-    P({ classes("as-setting-hint") }) { Text("Where this server finds the movies of ${steps.name}.") }
+    P({ classes("as-setting-hint") }) { Text("Where this server finds the ${steps.program.units.titles} of ${steps.name}.") }
     connection.folders.forEach { folder ->
         key(folder.path) {
             val chosen = steps.folders[folder.path]
@@ -258,7 +265,8 @@ private fun FoldersStep(
             StepSelect(
                 title = folder.path,
                 hint = listOfNotNull(
-                    count(folder.titleCount, "movie"),
+                    count(folder.titleCount, steps.program.units.title),
+                    folder.episodeCount.takeIf { it > 0 }?.let { count(it, "episode") },
                     folder.suggestions.find { it.serverPath == chosen }?.foundText,
                 ).joinToString(" · "),
                 options = suggested + listOfNotNull(own) + listOf(OTHER_FOLDER to "Another folder\u2026", null to "Don't import"),
@@ -278,7 +286,7 @@ private fun QualityStep(steps: ProgramImportSteps) {
             StepSelect(
                 title = profile.name,
                 hint = listOfNotNull(
-                    count(profile.titleCount, "movie"),
+                    count(profile.titleCount, steps.program.units.title),
                     // The best first, more would only be a long list.
                     profile.qualities
                         .flatten()
@@ -349,8 +357,8 @@ private fun PreviewStep(
     model: ProgramImportModel,
 ) {
     val preview = steps.preview
-    if (steps.program == ImportProgram.RADARR) {
-        P({ classes("as-import-keeps") }) { Text(model.findSource(steps).keepsText(steps.name)) }
+    if (steps.program.hasTitles) {
+        P({ classes("as-import-keeps") }) { Text(model.findSource(steps).keepsText(steps.name, steps.program.units)) }
     }
     when {
         preview == null || preview.isRunning -> {
@@ -389,9 +397,11 @@ private fun PreviewContent(
 ) {
     preview.warnings.forEach { Alert(it) }
     val counts = preview.titleCounts.filter { it.count > 0 }
+    val units = steps.program.units
     if (counts.isNotEmpty()) {
         Div({ classes("as-form-section") }) {
-            H3 { Text("Movies") }
+            H3 { Text(units.heading) }
+            preview.unknownSourceText?.let { P({ classes("as-setting-hint") }) { Text(it) } }
             P({
                 classes("as-setting-hint")
                 attr("role", "status")
@@ -411,7 +421,7 @@ private fun PreviewContent(
                 classes("form-control", "mt-3")
                 value(steps.query)
                 placeholder("Search")
-                attr("aria-label", "Search the movies")
+                attr("aria-label", "Search the ${units.titles}")
                 attr("autocomplete", "off")
                 onInput { steps.search(it.value) }
                 // Isn't the end of the choice.
@@ -420,16 +430,7 @@ private fun PreviewContent(
             TitleList(steps)
         }
     }
-    if (preview.ignoredCount > 0) {
-        P({ classes("as-setting-hint", "mt-3") }) {
-            Text(
-                "${count(
-                    preview.ignoredCount,
-                    "movie",
-                )} without a file ${if (preview.ignoredCount == 1) "isn't" else "aren't"} monitored there and left out.",
-            )
-        }
-    }
+    preview.ignoredText?.let { P({ classes("as-setting-hint", "mt-3") }) { Text(it) } }
     preview.others.groupBy { it.kind }.forEach { (kind, items) ->
         key(kind) {
             Div({ classes("as-form-section") }) {
@@ -456,10 +457,10 @@ private fun TitleList(steps: ProgramImportSteps) {
     }
     Ul({
         classes("list-unstyled", "mb-0")
-        attr("aria-label", "Movies")
+        attr("aria-label", steps.program.units.heading)
     }) { titles.items.forEach { key(it.key) { PreviewRow(steps, it) } } }
     when {
-        titles.failed -> ErrorBar("Couldn't load the movies.", steps::retryTitles)
+        titles.failed -> ErrorBar("Couldn't load the ${steps.program.units.titles}.", steps::retryTitles)
 
         titles.loading && titles.items.isEmpty() -> LoadingText()
 
@@ -492,8 +493,44 @@ private fun PreviewRow(
                 item.problem?.let { Div({ classes("as-release-reason") }) { Text(it) } }
             }
         }
+        // Outside of the label, or opening them would also tick the box.
+        item.notesText?.let { text -> PreviewNotes(item, text) }
     }
 }
+
+/** Single episodes of a show that differ, only on request. */
+@Composable
+private fun PreviewNotes(
+    item: ProgramPreviewItem,
+    text: String,
+) {
+    var isOpen by remember { mutableStateOf(false) }
+    Div({ classes("as-setting-row", "as-import-row") }) {
+        Div({ classes("as-setting-text") }) {
+            Div({ classes("as-setting-hint") }) { Text(text) }
+            if (isOpen) {
+                Ul({
+                    classes("list-unstyled", "mb-0")
+                    attr("aria-label", "Episodes of ${item.title}")
+                }) {
+                    item.notes.forEach { Li({ classes("as-setting-hint") }) { Text(it) } }
+                    item.moreNotesText?.let { Li({ classes("as-setting-hint") }) { Text(it) } }
+                }
+            }
+        }
+        if (item.notes.isNotEmpty()) {
+            Button({
+                classes("as-btn-secondary")
+                type(ButtonType.Button)
+                attr("aria-expanded", isOpen.toString())
+                attr("aria-label", "${if (isOpen) "Hide" else "Show"} the episodes of ${item.title}")
+                onClick { isOpen = !isOpen }
+            }) { Text(if (isOpen) "Hide" else "Show") }
+        }
+    }
+}
+
+private val ProgramUnits.heading: String get() = titles.replaceFirstChar(Char::titlecaseChar)
 
 @Composable
 private fun ResultStep(
@@ -512,7 +549,7 @@ private fun ResultStep(
     }
     val source = model.findSource(steps)
     source?.problemText()?.let { P({ classes("as-setting-hint", "mt-3") }) { Text(it) } }
-    if (steps.program == ImportProgram.RADARR && run.problem == null && !run.isCancelled) {
-        P({ classes("as-import-keeps", "mt-3") }) { Text(source.keepsText(steps.name)) }
+    if (steps.program.hasTitles && run.problem == null && !run.isCancelled) {
+        P({ classes("as-import-keeps", "mt-3") }) { Text(source.keepsText(steps.name, steps.program.units)) }
     }
 }

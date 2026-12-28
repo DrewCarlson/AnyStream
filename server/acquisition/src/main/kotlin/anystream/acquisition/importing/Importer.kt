@@ -31,7 +31,7 @@ interface Importer {
     /**
      * The download is [AcquisitionState.IMPORTING] now. Returns right away. Asking for the same again does nothing.
      *
-     * @param replacesFile whether a file that is in the way may be moved into the recycle bin, as a person has allowed it.
+     * @param replacesFile whether the files that were in the way may be moved into the recycle bin, as a person has allowed it.
      */
     fun request(
         id: AcquisitionId,

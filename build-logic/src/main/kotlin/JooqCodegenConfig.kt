@@ -62,7 +62,7 @@ fun forcedTypes(): List<ForcedType> =
     listOf(
         ForcedType().apply {
             includeTypes = "TEXT"
-            includeExpression = ".*_at"
+            includeExpression = ".*_at|takes_old_until"
             userType = "kotlin.time.Instant"
             binding = "anystream.db.converter.JooqInstantBinding"
         },
@@ -121,6 +121,7 @@ fun forcedTypes(): List<ForcedType> =
         forcedTypeEnum("anystream.models.TitleAvailability", "wanted_title.availability"),
         forcedTypeEnum("anystream.models.MonitoringRule", "wanted_title.rule"),
         forcedTypeEnum("anystream.models.ReleaseNumbering", "wanted_title.numbering"),
+        forcedTypeEnum("anystream.models.Namesake", "wanted_title.namesake"),
         forcedTypeEnum("anystream.models.FileTransfer", "library_import_check.transfer|acquisition_file.transfer"),
         forcedTypeEnum("anystream.models.AcquisitionFileKind", "acquisition_file.kind"),
         forcedTypeEnum("anystream.models.api.ClientDownloadState", "acquisition.client_state"),
@@ -166,6 +167,11 @@ fun forcedTypes(): List<ForcedType> =
             userType = "kotlin.collections.List<anystream.models.ImportFolder>",
             includeExpression = "import_source.folders",
             converter = "anystream.db.converter.ImportFolderListConverter",
+        ),
+        forcedType(
+            userType = "kotlin.collections.List<anystream.models.OrderPlace>",
+            includeExpression = "release_order.places",
+            converter = "anystream.db.converter.OrderPlaceListConverter",
         ),
         forcedType(
             userType = "anystream.models.WantedSearchResult",
@@ -223,6 +229,8 @@ fun forcedTypes(): List<ForcedType> =
                 "audiobook_state.user_id",
                 "reading_state.user_id",
                 "wanted_title.added_by",
+                "monitored_season.user_id",
+                "monitored_episode.user_id",
                 "acquisition.user_id",
                 "acquisition_event.user_id",
                 "blocked_release.user_id",
@@ -282,6 +290,10 @@ fun forcedTypes(): List<ForcedType> =
                 "book_details_author.metadata_id",
                 "wanted_title.metadata_id",
                 "wanted_version.metadata_id",
+                "release_order.metadata_id",
+                "monitored_season.metadata_id",
+                "monitored_episode.metadata_id",
+                "monitored_episode.episode_id",
                 "acquisition.metadata_id",
                 "acquisition_item.metadata_id",
                 "acquisition_event.metadata_id",

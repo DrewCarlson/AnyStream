@@ -155,6 +155,9 @@ internal enum class Token(
 
     SEASON("season", TokenPlace.SEASONS, TokenOption.DIGITS, TokenRole.SEASON),
     SEASON_TITLE("season title", TokenPlace.SEASONS, TokenOption.LENGTH, read = { values, _, _ -> values.episodes?.seasonTitle }),
+    SEASON_CLEAN_TITLE("season cleantitle", TokenPlace.SEASONS, TokenOption.LENGTH, read = { values, _, _ ->
+        values.episodes?.seasonTitle?.cleanTitle()
+    }),
     EPISODE("episode", TokenPlace.EPISODES, TokenOption.DIGITS, TokenRole.EPISODE),
     ABSOLUTE("absolute", TokenPlace.EPISODES, TokenOption.DIGITS, TokenRole.ABSOLUTE),
     AIR_DATE("air date", TokenPlace.EPISODES, role = TokenRole.AIR_DATE),

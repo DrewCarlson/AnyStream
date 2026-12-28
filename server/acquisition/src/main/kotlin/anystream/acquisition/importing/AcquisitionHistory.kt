@@ -49,7 +49,6 @@ import anystream.models.MediaType
 import anystream.models.MetadataId
 import anystream.models.RecycledFileId
 import anystream.models.RecycledFileRow
-import anystream.models.WantedVersionId
 import anystream.models.api.AcquisitionEvent
 import anystream.models.api.AcquisitionHistoryResponse
 import anystream.models.api.AcquisitionProblem
@@ -57,6 +56,7 @@ import anystream.models.api.BlockedRelease
 import anystream.models.api.BlockedReleasesResponse
 import anystream.models.api.RecycledFileInfo
 import anystream.models.api.RecycledFilesResponse
+import anystream.models.api.WantedKey
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.Dispatchers
@@ -205,7 +205,7 @@ class AcquisitionHistory(
             try {
                 if (path.isPresent()) restoreToTakenPath(file, path) else restoreToFreePath(file)
             } catch (e: AcquisitionException) {
-                keeping.forEach { version -> wantedItemDao.update(version, titleId) { it.copy(keepsFile = false) } }
+                keeping.forEach { key -> wantedItemDao.update(key.versionId, key.metadataId) { it.copy(keepsFile = false) } }
                 throw e
             }
             dao.addEvent(
@@ -228,20 +228,34 @@ class AcquisitionHistory(
     }
 
     /**
-     * Marks the version of a movie, or all of the library when nobody knows which one the file belonged to.
+     * Marks the movie or episodes of the file in its version, or in all of the library when nobody knows which one it belonged to.
      *
      * @return those that weren't marked before.
      */
-    private suspend fun keepFile(file: RecycledFileRow): List<WantedVersionId> {
-        val movie = metadataDao.find(file.titleId)?.takeIf { it.mediaType == MediaType.MOVIE } ?: return emptyList()
+    private suspend fun keepFile(file: RecycledFileRow): List<WantedKey> {
+        val title = metadataDao.find(file.titleId) ?: return emptyList()
+        val itemIds = when (title.mediaType) {
+            MediaType.MOVIE -> {
+                listOf(title.id)
+            }
+
+            MediaType.TV_SHOW -> {
+                metadataDao.findAllByIds(file.metadataIds).filter { it.mediaType == MediaType.TV_EPISODE }.map { it.id }
+            }
+
+            else -> {
+                emptyList()
+            }
+        }
         val versions = wantedTitleDao
-            .find(movie.id)
+            .find(title.id)
             ?.versions
             .orEmpty()
             .filter { it.libraryId == file.libraryId }
             .map { it.id }
         val known = findRecycledVersion(file.release)?.takeIf { it in versions }
-        return wantedItemDao.keepFiles(if (known == null) versions else listOf(known), movie.id)
+        val marked = if (known == null) versions else listOf(known)
+        return itemIds.flatMap { id -> wantedItemDao.keepFiles(marked, id).map { WantedKey(it, id) } }
     }
 
     private suspend fun findVisible(

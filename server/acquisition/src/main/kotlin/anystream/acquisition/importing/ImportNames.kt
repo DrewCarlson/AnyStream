@@ -206,6 +206,7 @@ internal fun ImportTitle.toValues(
         certification = certification,
         imdbId = imdbId,
         tmdbId = tmdbId,
+        tvdbId = tvdbId,
         episodes = season?.let {
             EpisodeValues(
                 season = it.season,

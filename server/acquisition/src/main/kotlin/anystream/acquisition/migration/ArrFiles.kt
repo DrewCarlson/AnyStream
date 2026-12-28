@@ -34,21 +34,27 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlin.time.Instant
 
+/** How the program writes the qualities that it guesses into names. Releases write them in another way. */
+private val OWN_GUESS = Regex("""\b(?:HDTV-(?:480|720|1080|2160)p|SDTV|Raw-HD|DVD)\b""")
+private val OWN_BLURAY = Regex("""\bBluray-\d{3,4}p\b""")
+private val NO_WORD = Regex("""[\W_]+""")
+private val SOURCE_WORD = Regex("""\b(?:web|web-?(?:dl|rip)|dvd|blu-?ray|bd|remux|[hs]dtv|tv)\b""", RegexOption.IGNORE_CASE)
+
 @Serializable
-class RadarrFileQuality(
-    val quality: RadarrQuality,
-    val revision: RadarrRevision = RadarrRevision(),
+class ArrFileQuality(
+    val quality: ArrQuality,
+    val revision: ArrRevision = ArrRevision(),
 )
 
 @Serializable
-class RadarrRevision(
+class ArrRevision(
     val version: Int = 1,
     val real: Int = 0,
     val isRepack: Boolean = false,
 )
 
 /** What the program knows about a file. */
-class RadarrFileInfo(
+class ArrFileInfo(
     /** Of the release, when the program has kept it. */
     val sceneName: String?,
     /** Names of the download that the file came from. */
@@ -56,9 +62,11 @@ class RadarrFileInfo(
     /** The names of the file and its folder before the program renamed them. Empty when it doesn't know them. */
     val originalNames: List<String> = emptyList(),
     val fileName: String,
-    val quality: RadarrFileQuality?,
+    val quality: ArrFileQuality?,
     val edition: String?,
     val releaseGroup: String?,
+    /** Of the movie or the show, and of the episodes in the file. A word in them can look like a source. */
+    val titles: List<String> = emptyList(),
 )
 
 /** @property title of the release, null when only the name of the file is known. */
@@ -71,24 +79,37 @@ class ImportedRelease(
  * The source is only known when a name states it. Without one, the program has guessed it from the extension or the resolution, and
  * a file must not be replaced because of a guess. The program also writes its guess into the present name, so that one only counts when no
  * original name is known.
+ *
+ * @param values say which sources the program can have guessed.
  */
-fun RadarrFileInfo.readRelease(parser: ReleaseParser): ImportedRelease {
+fun ArrFileInfo.readRelease(
+    parser: ReleaseParser,
+    values: ArrValues,
+): ImportedRelease {
     val titles = listOfNotNull(sceneName) + downloadNames
-    val names = titles.map { parser.parse(it) ?: parser.parseFile(it) } + originalNames.ifEmpty { listOf(fileName) }.map(parser::parseFile)
-    val stated = names.find { it.quality.source != null }
+    val isPresentNameNeeded = originalNames.isEmpty() && (titles.isEmpty() || !values.checksOwnNames)
+    val fileNames = if (isPresentNameNeeded) listOf(fileName) else originalNames
+    val names = titles.map { withoutTitleWords(it, parser.parse(it) ?: parser.parseFile(it), parser) } +
+        fileNames.map { withoutTitleWords(it, parser.parseFile(it), parser) }
+    val stated = names
+        .filterIndexed { index, name ->
+            val file = fileNames.getOrNull(index - titles.size)
+            val isOwnGuess = file != null && values.checksOwnNames && isOwnGuess(file, name.quality.source, isPresentNameNeeded)
+            name.quality.source != null && !isOwnGuess
+        }.firstOrNull()
     val name = stated ?: names.first()
-    val known = quality?.quality?.exact
+    val known = quality?.quality?.id?.let(values::findQuality)
     val revision = quality?.revision?.let { Revision(it.version, it.real, it.isRepack) } ?: Revision()
     return ImportedRelease(
         title = titles.getOrNull(names.indexOf(name)) ?: titles.firstOrNull(),
         release = name.copy(
             quality = when {
                 known == null -> {
-                    name.quality
+                    if (stated == null && name.quality.source != null) Quality(name.quality.resolution) else name.quality
                 }
 
                 stated == null -> {
-                    Quality(known.resolution ?: name.quality.resolution)
+                    if (canBeGuessed(known, values)) Quality(known.resolution ?: name.quality.resolution) else known
                 }
 
                 // TV is also what the program guesses for names that it doesn't understand.
@@ -108,10 +129,47 @@ fun RadarrFileInfo.readRelease(parser: ReleaseParser): ImportedRelease {
     )
 }
 
+/** The source that is left when the titles aren't there, as "A Tangled Web" says nothing about it. */
+private fun ArrFileInfo.withoutTitleWords(
+    text: String,
+    name: ReleaseName,
+    parser: ReleaseParser,
+): ReleaseName {
+    val misleading = titles.filter(SOURCE_WORD::containsMatchIn)
+    if (misleading.isEmpty() || name.quality.source == null) return name
+    val rest = misleading.fold(text) { left, title ->
+        val words = title.split(NO_WORD).filter { it.isNotEmpty() }
+        Regex(words.joinToString("""[\W_]+""", """\b""", """\b""") { Regex.escape(it) }, RegexOption.IGNORE_CASE).replace(left, " ")
+    }
+    return name.copy(quality = parser.parseFile(rest).quality.copy(resolution = name.quality.resolution))
+}
+
+/** Whether the program can have made it up from the resolution, the extension or a word in a title. */
+private fun ArrFileInfo.canBeGuessed(
+    quality: Quality,
+    values: ArrValues,
+): Boolean =
+    quality.source in values.guessedSources ||
+        (quality.source == ReleaseSource.BLURAY && quality.modifier == QualityModifier.NONE && isTransportStream(fileName)) ||
+        titles.any(SOURCE_WORD::containsMatchIn)
+
+/** Whether the program has only written its guess into the name of the [file]. */
+private fun isOwnGuess(
+    file: String,
+    source: ReleaseSource?,
+    isPresentName: Boolean,
+): Boolean =
+    (isPresentName && (source == ReleaseSource.TV || source == ReleaseSource.DVD)) ||
+        OWN_GUESS.containsMatchIn(file) ||
+        (isTransportStream(file) && OWN_BLURAY.containsMatchIn(file))
+
+private fun isTransportStream(file: String): Boolean = file.endsWith(".m2ts", ignoreCase = true)
+
 /** @param originalLanguage an ISO 639-2/T code. */
 fun ImportedRelease.toRow(
     mediaLinkId: MediaLinkId,
     versionId: WantedVersionId,
+    origin: ReleaseOrigin,
     profile: QualityProfile,
     originalLanguage: String?,
     sizeBytes: Long,
@@ -121,7 +179,7 @@ fun ImportedRelease.toRow(
         mediaLinkId = mediaLinkId,
         versionId = versionId,
         releaseTitle = title,
-        origin = ReleaseOrigin.RADARR,
+        origin = origin,
         release = json.encodeToString(release),
         tier = profile.tierOf(release.quality),
         points = profile.countPoints(release, sizeBytes, originalLanguage),

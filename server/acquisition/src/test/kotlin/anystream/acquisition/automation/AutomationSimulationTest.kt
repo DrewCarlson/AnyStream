@@ -38,14 +38,10 @@ import io.kotest.matchers.ints.shouldBeInRange
 import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
-import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
-
-/** The most of them in any part of the time that is as long as [time]. */
-private fun List<Instant>.findMost(time: Duration): Int = maxOfOrNull { start -> count { it >= start && it - start < time } } ?: 0
 
 /** One every 15 minutes, and one more as they aren't read at the full quarter of an hour. */
 private const val FEEDS_PER_DAY = 98

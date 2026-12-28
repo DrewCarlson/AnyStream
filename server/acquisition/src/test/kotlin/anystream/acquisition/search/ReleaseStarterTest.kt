@@ -29,6 +29,7 @@ import anystream.db.createAcquisition
 import anystream.db.createImportSource
 import anystream.db.createReleaseSearch
 import anystream.db.createReleaseSearchResult
+import anystream.db.key
 import anystream.models.AcquisitionReason
 import anystream.models.AcquisitionStart
 import anystream.models.AcquisitionState
@@ -81,7 +82,7 @@ private class StarterFixture(
 
     suspend fun store(purpose: StoredSearchPurpose = StoredSearchPurpose.SUGGESTED) {
         val search = createReleaseSearch(STORED, version).copy(purpose = purpose, foundAt = base.clock.now() - 5.hours)
-        StoredReleaseDao(db).save(item(), search, listOf(createReleaseSearchResult(STORED, 1))) shouldBe true
+        StoredReleaseDao(db).save(listOf(item().key), search, listOf(createReleaseSearchResult(STORED, 1))) shouldBe true
     }
 
     fun requestOf(

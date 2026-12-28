@@ -31,6 +31,8 @@ import dev.drewhamilton.poko.Poko
 import kotlinx.serialization.Serializable
 import kotlin.time.Instant
 
+const val PROGRAM_NOTES_MAX = 20
+
 /** A program that something was taken over from. */
 @Poko
 @Serializable
@@ -50,7 +52,9 @@ class ProgramSource(
     /** Null as long as it takes care of its movies. */
     val handedOverAt: Instant? = null,
     val titleCount: Int = 0,
-    /** How many of them it still takes care of. */
+    /** Monitored ones or those with a file, 0 for movies. */
+    val episodeCount: Int = 0,
+    /** How many of the titles it still takes care of. */
     val managedCount: Int = 0,
     val profileCount: Int = 0,
     val siteCount: Int = 0,
@@ -104,6 +108,8 @@ class ProgramFolder(
     val titleCount: Int = 0,
     /** Folders of the server that it could be, the best one first. */
     val suggestions: List<ProgramFolderSuggestion> = emptyList(),
+    /** Monitored ones or those with a file, 0 for movies. */
+    val episodeCount: Int = 0,
 )
 
 @Poko
@@ -185,12 +191,14 @@ class ProgramPreview(
     /** Whether it could be another program, then the [warnings] say why. Nothing can be selected before the answer. */
     val asksIfSame: Boolean = false,
     val titleCounts: List<ProgramPreviewCount> = emptyList(),
-    /** Movies that are neither monitored nor have a file. */
+    /** Titles that are neither monitored nor have a file. */
     val ignoredCount: Int = 0,
     /** Everything but the movies: profiles, patterns, sites and blocked releases. */
     val others: List<ProgramPreviewItem> = emptyList(),
     /** Complete sentences for people. */
     val warnings: List<String> = emptyList(),
+    /** Files whose source nobody knows, so that they aren't replaced. */
+    val unknownSourceCount: Int = 0,
 )
 
 @Poko
@@ -199,6 +207,8 @@ class ProgramPreviewCount(
     @Serializable(ProgramPreviewGroupSerializer::class)
     val group: ProgramPreviewGroup?,
     val count: Int,
+    /** How many of them are selected at first. Null when [ProgramPreviewGroup.isPreselected] says it for all. */
+    val preselectedCount: Int? = null,
 )
 
 @Poko
@@ -220,6 +230,12 @@ class ProgramPreviewItem(
     val values: List<ProgramPreviewValue> = emptyList(),
     /** Why it can't be taken over, or only in part. A complete sentence. */
     val problem: String? = null,
+    /** Single episodes that differ, as complete sentences. At most [PROGRAM_NOTES_MAX]. */
+    val notes: List<String> = emptyList(),
+    /** Also those that aren't in [notes]. */
+    val noteCount: Int = 0,
+    /** Whether it's selected at first. Null when [ProgramPreviewGroup.isPreselected] says it. */
+    val isPreselected: Boolean? = null,
 )
 
 /** One value, for people. */
@@ -240,7 +256,7 @@ class ProgramPreviewPage(
     val nextCursor: String? = null,
 )
 
-/** What is taken over. Items without an entry stay as [ProgramPreviewGroup.isPreselected] says. */
+/** What is taken over. Items without an entry stay as [ProgramPreviewItem.isPreselected] and [ProgramPreviewGroup.isPreselected] say. */
 @Poko
 @Serializable
 class ProgramSelection(
@@ -309,6 +325,8 @@ class ProgramHandoverInfo(
     val managedCount: Int = 0,
     /** Monitored movies that are available and have no file. */
     val missingCount: Int = 0,
+    /** Of the movies or shows that [missingCount] is about. */
+    val missingTitleCount: Int = 0,
     val missingBytes: Long = 0,
     /** On the disks that they would go to, null when it isn't known. */
     val freeBytes: Long? = null,

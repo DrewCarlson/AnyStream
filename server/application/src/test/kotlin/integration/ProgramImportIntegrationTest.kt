@@ -34,14 +34,22 @@ import anystream.models.api.ProgramPreviewGroup
 import anystream.models.api.ProgramPreviewPage
 import anystream.models.api.ProgramProblemsResponse
 import anystream.models.api.ProgramSourcesResponse
+import anystream.models.api.TvShowResponse
+import anystream.models.api.TvShowsResponse
+import anystream.service.imports.programs.FakeEpisode
+import anystream.service.imports.programs.FakeFile
 import anystream.service.imports.programs.FakeMovie
 import anystream.service.imports.programs.FakeProwlarr
 import anystream.service.imports.programs.FakeRadarr
+import anystream.service.imports.programs.FakeShow
+import anystream.service.imports.programs.FakeSonarr
 import anystream.service.imports.programs.PROGRAM_SECRETS
 import anystream.service.imports.programs.PROWLARR
 import anystream.service.imports.programs.PROWLARR_KEY
 import anystream.service.imports.programs.RADARR
 import anystream.service.imports.programs.RADARR_KEY
+import anystream.service.imports.programs.SONARR
+import anystream.service.imports.programs.SONARR_KEY
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
@@ -60,6 +68,7 @@ import io.ktor.http.ContentType
 import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
+import kotlinx.datetime.LocalDate
 import java.nio.file.FileSystem
 import java.nio.file.Files
 import kotlin.io.path.fileSize
@@ -74,8 +83,16 @@ private val MEMENTO =
     └── [Movies]/Memento (2000)/Memento (2000).mkv
     """.trimIndent()
 
-private fun FileSystem.listLibrary(): List<String> =
-    Files.walk(getPath("/media/Movies")).use { paths ->
+private val PITT =
+    """
+    /media
+    └── [TV]/The Pitt (2025)/Season 1
+        ├── The Pitt - S01E01 - Pilot.mkv
+        └── The Pitt - S01E02 - Episode 2.mkv
+    """.trimIndent()
+
+private fun FileSystem.listLibrary(folder: String = "/media/Movies"): List<String> =
+    Files.walk(getPath(folder)).use { paths ->
         paths
             .filter { it.isRegularFile() }
             .map { "$it ${it.fileSize()} ${it.getLastModifiedTime()}" }
@@ -136,6 +153,75 @@ class ProgramImportIntegrationTest :
                 send(admin, HttpMethod.Post, "/preview", body).status shouldBe HttpStatusCode.NotFound
                 fs.listLibrary() shouldBe files
                 radarr.shouldOnlyBeRead()
+            }
+        }
+
+        test("the shows of Sonarr are imported and no file is touched") {
+            val sonarr = FakeSonarr()
+            integrationTest(
+                libraryFileTree = PITT,
+                httpHandler = { request -> if (sonarr.isFor(request)) sonarr.answer(this, request) else null },
+            ) {
+                val admin = signupAdmin()
+                val library = waitForLibrary(MediaKind.TV, admin)
+                val showId = client
+                    .request("/api/library/${library.id.value}") { withSession(admin) }
+                    .body<TvShowsResponse>()
+                    .tvShows
+                    .single()
+                    .id
+                awaitValue("the seasons") {
+                    client
+                        .request("/api/media/${showId.value}") { withSession(admin) }
+                        .body<TvShowResponse>()
+                        .takeIf { it.seasons.isNotEmpty() }
+                }
+                val files = fs.listLibrary("/media/TV")
+                val file = "/The Pitt (2025)/Season 1/The Pitt - S01E01 - Pilot.mkv"
+                sonarr.shows = listOf(
+                    FakeShow(
+                        tvdbId = 448176,
+                        tmdbId = 250307,
+                        title = "The Pitt",
+                        path = "/tv/The Pitt (2025)",
+                        episodes = listOf(
+                            FakeEpisode(1, 1, fileId = 5, title = "7:00 A.M.", airsOn = LocalDate(2025, 1, 9)),
+                            FakeEpisode(1, 2, title = "8:00 A.M.", airsOn = LocalDate(2025, 1, 9)),
+                            FakeEpisode(1, 3, title = "9:00 A.M.", airsOn = LocalDate(2025, 1, 16)),
+                            FakeEpisode(1, 4, title = "10:00 A.M.", airsOn = LocalDate(2025, 1, 23)),
+                        ),
+                        files = listOf(FakeFile(5, "/tv$file", fs.getPath("/media/TV$file").fileSize())),
+                    ),
+                )
+
+                val connect = ConnectProgramBody(ImportProgram.SONARR, SONARR, SONARR_KEY)
+                val connection = send(admin, HttpMethod.Post, "/connect", connect).body<ProgramConnectionInfo>()
+                connection.name shouldBe "Shows"
+                val body = PreviewProgramBody(connection.connectionId, listOf(ImportFolder("/tv", "/media/TV")))
+                send(admin, HttpMethod.Post, "/preview", body).status shouldBe HttpStatusCode.Accepted
+                val preview = awaitPreview(admin)
+                preview.problem.shouldBeNull()
+                val page = send(admin, HttpMethod.Get, "/preview/titles?group=NEW").body<ProgramPreviewPage>()
+                page.items.single().run {
+                    title shouldBe "The Pitt"
+                    metadataId shouldBe showId
+                }
+                send(admin, HttpMethod.Post, "/preview/import", ImportProgramBody(preview.id)).status shouldBe HttpStatusCode.Accepted
+                val sources = awaitValue("the import") {
+                    send(admin, HttpMethod.Get, "").body<ProgramSourcesResponse>().takeIf { it.run?.isRunning == false }
+                }
+                sources.run?.problem.shouldBeNull()
+                val source = sources.sources.single()
+                source.titleCount shouldBe 1
+                source.managedCount shouldBe 1
+                val logs = client.request("/api/admin/logs") { withSession(admin) }.bodyAsText()
+                val shown = logs + send(admin, HttpMethod.Get, "").bodyAsText()
+                PROGRAM_SECRETS.forEach { shown shouldNotContain it }
+
+                val url = "/${source.id}/handover"
+                send(admin, HttpMethod.Post, url, HandOverBody()).status shouldBe HttpStatusCode.UnprocessableEntity
+                fs.listLibrary("/media/TV") shouldBe files
+                sonarr.shouldOnlyBeRead()
             }
         }
 

@@ -25,7 +25,7 @@
   and control of other devices
 - **Your household**: profiles, age limits, library access and streaming limits for each user, invites, two-step login, and OIDC
 - **Open**: [import from Plex and Jellyfin](docs/8-moving-from-plex-and-jellyfin.md)
-  and [from Radarr and Prowlarr](docs/8-moving-from-radarr.md),
+  and [from Radarr, Sonarr and Prowlarr](docs/8-moving-from-radarr.md),
   [Trakt, Last.fm, and ListenBrainz](docs/3-clients-and-mobile.md#connected-accounts),
   [API keys and webhooks](docs/8-api-and-webhooks.md), [plugins](docs/9-plugins.md), and DLNA
 

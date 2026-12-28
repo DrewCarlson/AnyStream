@@ -35,6 +35,7 @@ import anystream.acquisition.search.match
 import anystream.acquisition.tracking.magnet
 import anystream.models.DownloadProtocol
 import anystream.models.ReleaseProviderId
+import java.net.URLEncoder
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.time.Duration
 import kotlin.time.Instant
@@ -48,16 +49,21 @@ internal class SiteRequest(
     val text: String,
 )
 
+/** Releases of anime mostly start with it, and sites find them by their title. */
+private val GROUP_IN_FRONT = Regex("^\\[[^]]*] ")
+
 /** A site on which releases appear at their time. */
 internal class TimelineSite(
     override val id: String,
     private val clock: TestClock,
     private val hasLatest: Boolean = true,
     private val pageSize: Int = 100,
+    private val onAnswer: suspend () -> Unit = {},
 ) : ReleaseProvider {
     private class Entry(
         val at: Instant,
         val match: ReleaseMatch,
+        val category: ReleaseCategory,
     )
 
     private val entries = CopyOnWriteArrayList<Entry>()
@@ -72,7 +78,7 @@ internal class TimelineSite(
     override val name = "Site $id"
     override val protocol = ReleaseProtocol.TORRENT
     override val abilities = ReleaseProviderAbilities().apply {
-        categories = setOf(ReleaseCategory.MOVIES)
+        categories = setOf(ReleaseCategory.MOVIES, ReleaseCategory.SHOWS, ReleaseCategory.ANIME)
         secondsBetweenRequests = 0
         if (this@TimelineSite.hasLatest) enableLatest()
     }
@@ -82,9 +88,10 @@ internal class TimelineSite(
         title: String,
         number: Int?,
         at: Instant = clock.now(),
+        category: ReleaseCategory = ReleaseCategory.MOVIES,
         change: ReleaseMatch.() -> Unit = {},
     ) {
-        entries += Entry(at, match(title, number, id = "$id-$title") { publishedAt = at }.apply(change))
+        entries += Entry(at, match(title, number, id = "$id-$title") { publishedAt = at }.apply(change), category)
     }
 
     /** Releases of other movies, one after the other from now on. */
@@ -105,19 +112,23 @@ internal class TimelineSite(
     ) {
         val request = SiteRequest(clock.now(), kind, text)
         requests += request
+        onAnswer()
         beforeAnswer(request)
         problem?.let { throw ReleaseProviderException(it, "$name doesn't work") }
     }
 
-    private fun findPublished(): List<ReleaseMatch> {
+    private fun findPublished(category: ReleaseCategory?): List<ReleaseMatch> {
         val now = clock.now()
-        return entries.filter { it.at <= now }.sortedByDescending { it.at }.map { it.match }
+        return entries
+            .filter { it.at <= now && (category == null || it.category == category) }
+            .sortedByDescending { it.at }
+            .map { it.match }
     }
 
     override suspend fun search(query: ReleaseQuery): List<ReleaseMatch> {
         val text = searchText(query.text.orEmpty())
         answer(SiteRequestKind.SEARCH, text)
-        return findPublished().filter { searchText(it.title).startsWith(text) }
+        return findPublished(query.category).filter { searchText(it.title.replace(GROUP_IN_FRONT, "")).startsWith(text) }
     }
 
     override suspend fun findLatest(
@@ -125,12 +136,12 @@ internal class TimelineSite(
         page: Int,
     ): List<ReleaseMatch> {
         answer(SiteRequestKind.LATEST, "$page")
-        return findPublished().drop((page - 1) * pageSize).take(pageSize)
+        return findPublished(category).drop((page - 1) * pageSize).take(pageSize)
     }
 
     override suspend fun open(release: ReleaseMatch): DownloadSource {
         answer(SiteRequestKind.OPEN, release.title)
-        return magnet(checkNotNull(release.infoHash), release.title)
+        return magnet(checkNotNull(release.infoHash), URLEncoder.encode(release.title, Charsets.UTF_8))
     }
 }
 
@@ -140,11 +151,14 @@ internal class TimelineSites(
 ) : ReleaseProviderFactory {
     private val sites = LinkedHashMap<ReleaseProviderId, TimelineSite>()
 
+    /** Runs before each answer of every site. */
+    var onAnswer: suspend () -> Unit = {}
+
     fun add(
         id: String,
         hasLatest: Boolean,
         pageSize: Int,
-    ): TimelineSite = TimelineSite(id, clock, hasLatest, pageSize).also { sites[ReleaseProviderId(id)] = it }
+    ): TimelineSite = TimelineSite(id, clock, hasLatest, pageSize) { onAnswer() }.also { sites[ReleaseProviderId(id)] = it }
 
     override val descriptions: List<ReleaseProviderDescription>
         get() = sites.values.map {

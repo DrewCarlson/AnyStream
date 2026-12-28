@@ -68,31 +68,31 @@ private val RELEASES = mapOf(
 private fun quality(
     id: Int,
     allowed: Boolean = true,
-) = RadarrProfileItem(quality = RadarrQuality(id, "Quality $id"), allowed = allowed)
+) = ArrProfileItem(quality = ArrQuality(id, "Quality $id"), allowed = allowed)
 
 private fun group(
     id: Int,
     vararg qualities: Int,
-) = RadarrProfileItem(id = id, items = qualities.map { quality(it, allowed = false) }, allowed = true)
+) = ArrProfileItem(id = id, items = qualities.map { quality(it, allowed = false) }, allowed = true)
 
 private fun profile(
-    vararg items: RadarrProfileItem,
+    vararg items: ArrProfileItem,
     cutoff: Int = 7,
     upgradeAllowed: Boolean = true,
-    language: RadarrLanguage? = RadarrLanguage(-2, "Original"),
-    formats: List<RadarrFormatScore> = emptyList(),
-) = RadarrProfile(1, "HD", upgradeAllowed, cutoff, items.toList(), language, formatItems = formats)
+    language: ArrLanguage? = ArrLanguage(-2, "Original"),
+    formats: List<ArrFormatScore> = emptyList(),
+) = ArrProfile(1, "HD", upgradeAllowed, cutoff, items.toList(), language, formatItems = formats)
 
 private fun ConvertedProfile.sources(): List<Set<ReleaseSource?>> =
     checkNotNull(profile).tiers.map { tier -> tier.qualities.mapTo(mutableSetOf()) { it.source } }
 
-class RadarrProfilesTest :
+class ArrProfilesTest :
     FunSpec({
         test("a profile accepts the releases of each quality") {
             val parser = ReleaseParser()
             for ((id, name) in RELEASES) {
                 val tiers = profile(quality(id))
-                    .convert(0)
+                    .convert(0, ArrValues.RADARR)
                     .profile
                     .shouldNotBeNull()
                     .tiers
@@ -103,12 +103,12 @@ class RadarrProfilesTest :
         }
 
         test("no release is in two qualities") {
-            val all = RELEASES.keys.flatMap { RadarrQuality(it).accepted.shouldNotBeNull() }
+            val all = RELEASES.keys.flatMap { radarrQualities[it].shouldNotBeNull() }
             all.distinct().size shouldBe all.size
         }
 
         test("the best comes first and groups stay together") {
-            val converted = profile(quality(1), quality(4, allowed = false), group(1001, 3, 15), quality(7)).convert(90)
+            val converted = profile(quality(1), quality(4, allowed = false), group(1001, 3, 15), quality(7)).convert(90, ArrValues.RADARR)
             converted.sources() shouldContainExactly listOf(
                 setOf(ReleaseSource.BLURAY),
                 setOf(ReleaseSource.WEB_DL, ReleaseSource.WEB_RIP),
@@ -126,7 +126,7 @@ class RadarrProfilesTest :
         test("the target can be a group, one of its qualities or not accepted at all") {
             fun findTarget(cutoff: Int) =
                 profile(quality(1), quality(4), group(1001, 3, 15), quality(7), quality(19, allowed = false), cutoff = cutoff)
-                    .convert(0)
+                    .convert(0, ArrValues.RADARR)
                     .profile
                     ?.targetTier
 
@@ -137,10 +137,10 @@ class RadarrProfilesTest :
             // It isn't in the profile at all.
             findTarget(99) shouldBe 3
 
-            val withGap = profile(quality(1), quality(4, allowed = false), quality(7), cutoff = 4).convert(0)
+            val withGap = profile(quality(1), quality(4, allowed = false), quality(7), cutoff = 4).convert(0, ArrValues.RADARR)
             withGap.profile?.targetTier shouldBe 0
             profile(quality(1), quality(7), upgradeAllowed = false)
-                .convert(0)
+                .convert(0, ArrValues.RADARR)
                 .profile
                 .shouldNotBeNull()
                 .targetTier
@@ -151,30 +151,30 @@ class RadarrProfilesTest :
             val converted = profile(
                 quality(0),
                 quality(7),
-                formats = listOf(RadarrFormatScore("HDR", 100), RadarrFormatScore("Unused", 0), RadarrFormatScore("BR-DISK", -10_000)),
-            ).convert(0)
+                formats = listOf(ArrFormatScore("HDR", 100), ArrFormatScore("Unused", 0), ArrFormatScore("BR-DISK", -10_000)),
+            ).convert(0, ArrValues.RADARR)
             converted.profile
                 .shouldNotBeNull()
                 .tiers.size shouldBe 1
             converted.notImported shouldContainExactly listOf("Quality 0", "HDR (+100)", "BR-DISK (-10000)")
             converted.note shouldBe "The quality Quality 0 isn't imported. Prefers or avoids 2 formats. They aren't imported."
-            profile(quality(0)).convert(0).profile.shouldBeNull()
+            profile(quality(0)).convert(0, ArrValues.RADARR).profile.shouldBeNull()
         }
 
         test("languages are the same") {
-            fun convert(language: RadarrLanguage?) = profile(quality(7), language = language).convert(0)
+            fun convert(language: ArrLanguage?) = profile(quality(7), language = language).convert(0, ArrValues.RADARR)
 
             convert(null).profile?.audioLanguage shouldBe AudioLanguage.Original
-            convert(RadarrLanguage(-1, "Any")).profile?.audioLanguage shouldBe AudioLanguage.Any
-            convert(RadarrLanguage(4, "German")).profile?.audioLanguage shouldBe AudioLanguage.Chosen("deu")
-            convert(RadarrLanguage(999, "Klingon")).run {
+            convert(ArrLanguage(-1, "Any")).profile?.audioLanguage shouldBe AudioLanguage.Any
+            convert(ArrLanguage(4, "German")).profile?.audioLanguage shouldBe AudioLanguage.Chosen("deu")
+            convert(ArrLanguage(999, "Klingon")).run {
                 profile?.audioLanguage shouldBe AudioLanguage.Original
                 note shouldBe "The language Klingon isn't known, so it uses the original one."
             }
         }
 
         test("a new profile has the sizes of the server and can be compared again") {
-            val imported = profile(quality(7), quality(30)).convert(30).profile.shouldNotBeNull()
+            val imported = profile(quality(7), quality(30)).convert(30, ArrValues.RADARR).profile.shouldNotBeNull()
             val profile = imported.toProfile(QualityProfileId("new"), "HD")
             profile.isDefault shouldBe false
             profile.sizes.isNotEmpty() shouldBe true

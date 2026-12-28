@@ -20,10 +20,12 @@ package anystream.acquisition.search
 import anystream.acquisition.automation.AutomationFixture
 import anystream.acquisition.automation.RIVER_1080
 import anystream.acquisition.automation.START_OF_DAY
+import anystream.acquisition.automation.ShowSimulation
 import anystream.acquisition.automation.SiteRequestKind
 import anystream.acquisition.provider.ReleaseProviderProblem
 import anystream.db.bindTestDatabase
 import anystream.models.AutomationMode
+import anystream.models.ReleaseNumbering
 import anystream.models.ReleaseProviderId
 import anystream.models.SearchCategory
 import io.kotest.core.spec.style.FunSpec
@@ -239,6 +241,51 @@ class ReleaseFeedsTest :
                 clock.advance(15.minutes)
                 feeds.run()
                 site.requests.drop(4).map { it.text } shouldBe listOf("1")
+            }
+        }
+
+        test("shows and anime are only read when somebody waits for them, and every category by itself") {
+            ShowSimulation(db).setUp().run {
+                val site = addSite()
+                base.addMovie()
+                base.feeds.run(all = true)
+                site.requests shouldHaveSize 1
+                addShow("show", "Quiet Show", mapOf(1 to listOf(START_OF_DAY + 9.days)))
+                base.feeds.run(all = true)
+                site.requests shouldHaveSize 3
+                addShow("anime", "Silver Coast", mapOf(1 to listOf(START_OF_DAY + 9.days))) {
+                    it.copy(numbering = ReleaseNumbering.ABSOLUTE)
+                }
+                base.feeds.run(all = true)
+                site.requests shouldHaveSize 6
+            }
+        }
+
+        test("a site with one list for everything is read once") {
+            ShowSimulation(db).setUp().run {
+                val site = addSite()
+                site.abilities.hasOneLatestList = true
+                base.addMovie()
+                addShow("show", "Quiet Show", mapOf(1 to listOf(START_OF_DAY + 9.days)))
+                site.publish("Other.Movie.2024.1080p.WEB-DL.x264-GROUP", 1)
+                base.feeds.run()
+                site.requests shouldHaveSize 1
+                base.feedDao
+                    .findAll()
+                    .map { it.category }
+                    .toSet() shouldBe setOf(SearchCategory.MOVIES, SearchCategory.SHOWS)
+            }
+        }
+
+        test("a release before its episode is only remembered") {
+            ShowSimulation(db).setUp().run {
+                val site = addSite()
+                val version = addShow("show", "Quiet Show", mapOf(1 to List(2) { START_OF_DAY + 9.days }))
+                site.publishShow(version, "S01E02")
+                base.feeds.run()
+                items(version).getValue("s1e2").earlyReleaseAt.shouldNotBeNull()
+                items(version).getValue("s1e1").earlyReleaseAt.shouldBeNull()
+                findDownloads(version).shouldBeEmpty()
             }
         }
     })

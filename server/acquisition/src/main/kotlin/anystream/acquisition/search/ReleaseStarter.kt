@@ -27,6 +27,7 @@ import anystream.acquisition.tracking.Requester
 import anystream.db.ReleaseSearchDao
 import anystream.db.StoredReleaseDao
 import anystream.db.WantedItemDao
+import anystream.db.key
 import anystream.di.ServerScope
 import anystream.models.AcquisitionId
 import anystream.models.AcquisitionStart
@@ -121,13 +122,14 @@ class ReleaseStarter(
      */
     suspend fun start(request: StartRequest): StartResult {
         // Before anything is loaded, which can count for a limit of the site.
-        val (judge, release) = judge(request)
-        if (!request.allows(release)) return StartResult.Refused(release)
-        val subject = checkNotNull(judge.subject)
-        findObstacle(request, subject)?.let { return StartResult.Obstacle(it) }
+        val checked = when (val check = check(request)) {
+            is Check.Ended -> return check.result
+            is Check.Passed -> check
+        }
+        val release = checked.release
         return try {
             providers.load(release, findPurpose(request.chosenBy, request.start)) { location, opened ->
-                judges.decide(subject.found.title.id) { decide(request, location, opened) }
+                judges.decide(checked.subject.found.title.id) { decide(request, location, opened) }
             }
         } catch (e: AcquisitionException) {
             when (e.problem) {
@@ -139,8 +141,54 @@ class ReleaseStarter(
         }
     }
 
-    private suspend fun judge(request: StartRequest): Pair<ReleaseJudge, SearchedRelease> {
-        val judge = judges.load(request.target, request.access, request.chosenBy, request.episodeOrder)
+    private sealed interface Check {
+        class Passed(
+            val judge: ReleaseJudge,
+            val subject: SearchedTitle,
+            val release: SearchedRelease,
+        ) : Check
+
+        class Ended(
+            val result: StartResult,
+        ) : Check
+    }
+
+    /**
+     * Whether the release may still be downloaded by the rules and by the gate, which is asked for everything that it brings. When
+     * only some episodes of a pack aren't allowed, it's judged again without them.
+     */
+    private suspend fun check(request: StartRequest): Check {
+        val (judge, release) = judge(request)
+        if (!request.allows(release)) return Check.Ended(StartResult.Refused(release))
+        val subject = checkNotNull(judge.subject)
+        val obstacles = findObstacles(request, subject, release)
+        if (obstacles.isEmpty()) return Check.Passed(judge, subject, release)
+        if (subject.found.items.none { it in release.broughtItems && it !in obstacles }) {
+            return Check.Ended(StartResult.Obstacle(obstacles.values.first()))
+        }
+
+        val (otherJudge, other) = judge(request, excludedItems = obstacles.keys)
+        if (!request.allows(other)) return Check.Ended(StartResult.Refused(other))
+        val otherSubject = checkNotNull(otherJudge.subject)
+        val left = findObstacles(request, otherSubject, other)
+        return if (left.isEmpty()) {
+            Check.Passed(otherJudge, otherSubject, other)
+        } else {
+            Check.Ended(StartResult.Obstacle(left.values.first()))
+        }
+    }
+
+    private suspend fun judge(
+        request: StartRequest,
+        excludedItems: Set<MetadataId> = emptySet(),
+    ): Pair<ReleaseJudge, SearchedRelease> {
+        val judge = judges.load(
+            target = request.target,
+            access = request.access,
+            chosenBy = request.chosenBy,
+            chosenOrder = request.episodeOrder,
+            excludedItems = excludedItems,
+        )
         judge.compare((request.others + request.release).flatMap { it.locations })
         return judge to judge.judge(request.release.locations)
     }
@@ -148,13 +196,17 @@ class ReleaseStarter(
     private fun StartRequest.allows(release: SearchedRelease): Boolean =
         release.isAccepted || (ignoresRefusals && chosenBy == ChosenBy.PERSON && release.finalRefusals.isEmpty())
 
-    private suspend fun findObstacle(
+    /** For the movie or each episode that the [release] brings, without those that nothing stops. */
+    private suspend fun findObstacles(
         request: StartRequest,
         subject: SearchedTitle,
-    ): StartObstacle? {
-        if (request.chosenBy != ChosenBy.SERVER) return null
-        val version = subject.found.version ?: return StartObstacle.NOT_MONITORED
-        return gate.findObstacle(version, itemDao.find(version.id, subject.found.items.first()))
+        release: SearchedRelease,
+    ): Map<MetadataId, StartObstacle> {
+        if (request.chosenBy != ChosenBy.SERVER) return emptyMap()
+        val version = subject.found.version ?: return release.broughtItems.associateWith { StartObstacle.NOT_MONITORED }
+        return buildMap {
+            for (id in release.broughtItems) gate.findObstacle(version, itemDao.find(version.id, id))?.let { put(id, it) }
+        }
     }
 
     /** Loading takes a while, in which the same can have been chosen again, or everything was turned off. */
@@ -162,13 +214,11 @@ class ReleaseStarter(
         request: StartRequest,
         location: LocatedRelease,
         opened: OpenedRelease.Loaded,
-    ): StartResult {
-        val (judge, release) = judge(request)
-        if (!request.allows(release)) return StartResult.Refused(release)
-        val subject = checkNotNull(judge.subject)
-        findObstacle(request, subject)?.let { return StartResult.Obstacle(it) }
-        return StartResult.Started(add(request, judge, subject, release, location, opened))
-    }
+    ): StartResult =
+        when (val check = check(request)) {
+            is Check.Ended -> check.result
+            is Check.Passed -> StartResult.Started(add(request, check.judge, check.subject, check.release, location, opened))
+        }
 
     private suspend fun add(
         request: StartRequest,
@@ -232,9 +282,10 @@ class ReleaseStarter(
     ) {
         if (searchDao.countDownloads(search.id) > 0) return
         searchDao.delete(search.id)
-        val item = stored?.itemIds?.firstOrNull()?.let { itemDao.find(stored.versionId, it) } ?: return
+        val versionId = stored?.versionId ?: return
         // Something newer can have been stored since.
-        if (item.storedSearchId == null) storedDao.save(item, stored, storedResults)
+        val items = stored.itemIds.mapNotNull { itemDao.find(versionId, it) }.filter { it.storedSearchId == null }
+        if (items.isNotEmpty()) storedDao.save(items.map { it.key }, stored, storedResults)
     }
 }
 

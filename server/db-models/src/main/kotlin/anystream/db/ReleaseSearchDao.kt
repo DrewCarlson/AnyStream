@@ -22,6 +22,7 @@ import anystream.db.tables.records.ReleaseSearchResultRecord
 import anystream.db.tables.references.ACQUISITION
 import anystream.db.tables.references.RELEASE_SEARCH
 import anystream.db.tables.references.RELEASE_SEARCH_RESULT
+import anystream.db.tables.references.WANTED_ITEM
 import anystream.db.util.awaitFirstOrNullInto
 import anystream.db.util.awaitInto
 import anystream.db.util.fetchCountAsync
@@ -34,6 +35,7 @@ import anystream.models.ReleaseSearchId
 import anystream.models.ReleaseSearchResultRow
 import anystream.models.ReleaseSearchRow
 import anystream.models.StoredSearchPurpose
+import anystream.models.api.WantedKey
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.reactive.awaitFirstOrNull
@@ -60,7 +62,8 @@ class ReleaseSearchDao(
      * Has to be saved before the first download of the search, which refers to it.
      *
      * @param results those that can be tried, the best one first.
-     * @param replaced the suggestion or the waiting releases that it was chosen from. They are gone from their title with it.
+     * @param replaced the suggestion or the waiting releases that it was chosen from. They are gone from the items of the [search]
+     *   with it, and stay for others that they were found for as well.
      */
     suspend fun save(
         search: ReleaseSearchRow,
@@ -69,10 +72,21 @@ class ReleaseSearchDao(
     ) {
         db.transactionCoroutine { configuration ->
             val tx = configuration.dsl()
-            if (replaced != null) tx.deleteFrom(RELEASE_SEARCH).where(RELEASE_SEARCH.ID.eq(replaced)).awaitFirstOrNull()
+            if (replaced != null) tx.takeStored(replaced, search)
             tx.insertInto(RELEASE_SEARCH).set(ReleaseSearchRecord(search)).awaitFirstOrNull()
             results.forEach { tx.insertInto(RELEASE_SEARCH_RESULT).set(ReleaseSearchResultRecord(it)).awaitFirstOrNull() }
         }
+    }
+
+    private suspend fun DSLContext.takeStored(
+        id: ReleaseSearchId,
+        search: ReleaseSearchRow,
+    ) {
+        val keys = search.itemIds.map { WantedKey(search.versionId, it) }
+        leaveStoredSearches(findItems(keys).filter { it.storedSearchId == id })
+        // Nothing else has it when the title was removed and added again.
+        val hasOthers = fetchCountAsync(WANTED_ITEM, WANTED_ITEM.STORED_SEARCH_ID.eq(id)) > 0
+        if (!hasOthers) deleteFrom(RELEASE_SEARCH).where(RELEASE_SEARCH.ID.eq(id)).awaitFirstOrNull()
     }
 
     suspend fun find(id: ReleaseSearchId): ReleaseSearchRow? =

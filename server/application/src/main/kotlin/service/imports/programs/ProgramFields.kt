@@ -33,9 +33,14 @@ import kotlinx.serialization.json.intOrNull
 internal const val FIELD_ADDRESS = "baseUrl"
 internal const val FIELD_CATEGORY = "movieCategory"
 internal const val FIELD_IMPORTED_CATEGORY = "movieImportedCategory"
+internal const val FIELD_SHOW_CATEGORY = "tvCategory"
+internal const val FIELD_IMPORTED_SHOW_CATEGORY = "tvImportedCategory"
 internal const val FIELD_MINIMUM_SEEDERS = "minimumSeeders"
 internal const val FIELD_RATIO = "seedCriteria.seedRatio"
 internal const val FIELD_SEED_TIME = "seedCriteria.seedTime"
+internal const val FIELD_PACK_GOAL = "seedCriteria.seasonPackSeedGoal"
+internal const val FIELD_PACK_RATIO = "seedCriteria.seasonPackSeedRatio"
+internal const val FIELD_PACK_SEED_TIME = "seedCriteria.seasonPackSeedTime"
 internal const val FIELD_LANGUAGES = "multiLanguages"
 internal const val FIELD_APP_MINIMUM_SEEDERS = "torrentBaseSettings.appMinimumSeeders"
 internal const val FIELD_APP_RATIO = "torrentBaseSettings.seedRatio"
@@ -50,9 +55,14 @@ private val READ_FIELDS = setOf(
     FIELD_ADDRESS,
     FIELD_CATEGORY,
     FIELD_IMPORTED_CATEGORY,
+    FIELD_SHOW_CATEGORY,
+    FIELD_IMPORTED_SHOW_CATEGORY,
     FIELD_MINIMUM_SEEDERS,
     FIELD_RATIO,
     FIELD_SEED_TIME,
+    FIELD_PACK_GOAL,
+    FIELD_PACK_RATIO,
+    FIELD_PACK_SEED_TIME,
     FIELD_LANGUAGES,
     FIELD_APP_MINIMUM_SEEDERS,
     FIELD_APP_RATIO,

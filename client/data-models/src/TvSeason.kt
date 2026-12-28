@@ -31,9 +31,11 @@ class TvSeason(
     val airDate: Instant?,
     val tmdbId: Int?,
     val remoteId: String? = null,
+    /** Also those that haven't aired. Only known on the page of a show. */
+    val episodeCount: Int? = null,
 )
 
-fun Metadata.toTvSeasonModel(): TvSeason {
+fun Metadata.toTvSeasonModel(episodeCount: Int? = null): TvSeason {
     check(mediaType == MediaType.TV_SEASON) {
         "MetadataDb item '$id' is of type '$mediaType', cannot convert to TvSeason model."
     }
@@ -45,5 +47,6 @@ fun Metadata.toTvSeasonModel(): TvSeason {
         seasonNumber = checkNotNull(index),
         airDate = firstAvailableAt,
         tmdbId = tmdbId,
+        episodeCount = episodeCount,
     )
 }

@@ -29,6 +29,7 @@ import anystream.acquisition.release.ReleaseParser
 import anystream.acquisition.tracking.cleanReleaseTitle
 import anystream.acquisition.wanted.NEW_FOR
 import anystream.acquisition.wanted.WantedDownloads
+import anystream.db.AutomationStateDao
 import anystream.db.MetadataDao
 import anystream.db.ReleaseFeedDao
 import anystream.db.TitleSearchDao
@@ -41,10 +42,10 @@ import anystream.models.ContentAccess
 import anystream.models.MetadataId
 import anystream.models.RefusalReason
 import anystream.models.ReleaseFeedRow
+import anystream.models.ReleaseNumbering
 import anystream.models.ReleaseProviderId
 import anystream.models.RequestPurpose
 import anystream.models.SearchCategory
-import anystream.models.WantedFileState
 import anystream.models.WantedItemRow
 import anystream.models.WantedVersionRow
 import anystream.models.api.AcquisitionTarget
@@ -73,19 +74,26 @@ private const val MAX_PAGES = 10
 /** With the time between its requests, as other searches can go before them. */
 private val SITE_TIME = 3.minutes
 
-/** The time in which movies are searched that releases can be missing of. */
+/** The time in which movies and episodes are searched that releases can be missing of. */
 private val GAP_TIME = 24.hours
 
 /** A release that has just appeared can still get more seeders. */
 private val SEEDER_WAIT = 1.hours
 
-/** Also for a good reason, no movie is searched again earlier. */
+/** Also for a good reason, nothing is searched again earlier. */
 private val SEARCH_DISTANCE = 24.hours
 
-/** When a movie isn't released yet, its releases are too early as well. */
+/** When something isn't released yet, its releases are too early as well. */
 private val EARLY_REASONS = setOf(RefusalReason.NOT_AVAILABLE_YET, RefusalReason.PUBLISHED_TOO_EARLY)
 
-/** Reads what is new on the sites, and finds the releases of wanted movies there. That takes far fewer requests than searches. */
+/** What is read, and how it's stored. */
+private val CATEGORIES = mapOf(
+    ReleaseCategory.MOVIES to SearchCategory.MOVIES,
+    ReleaseCategory.SHOWS to SearchCategory.SHOWS,
+    ReleaseCategory.ANIME to SearchCategory.ANIME,
+)
+
+/** Reads what is new on the sites, and finds the releases of wanted titles there. That takes far fewer requests than searches. */
 @SingleIn(ServerScope::class)
 @Inject
 class ReleaseFeeds(
@@ -99,31 +107,73 @@ class ReleaseFeeds(
     private val itemDao: WantedItemDao,
     private val metadataDao: MetadataDao,
     private val searchDao: TitleSearchDao,
+    private val automationDao: AutomationStateDao,
     private val clock: Clock,
 ) {
+    /** What somebody waits for. */
+    private class Wanted(
+        val movies: Map<MetadataId, List<WantedVersionRow>>,
+        val shows: Map<MetadataId, List<WantedVersionRow>>,
+        val hasAnime: Boolean,
+    ) {
+        val titles = movies + shows
+        val categories: List<ReleaseCategory> = buildList {
+            if (movies.isNotEmpty()) add(ReleaseCategory.MOVIES)
+            if (shows.isNotEmpty()) add(ReleaseCategory.SHOWS)
+            if (hasAnime) add(ReleaseCategory.ANIME)
+        }
+    }
+
+    /**
+     * One list of a site.
+     *
+     * @property categories that are in it, more than one only when the site has the same list for all of them.
+     */
+    private class Source(
+        val site: EnabledReleaseProvider,
+        val categories: List<ReleaseCategory>,
+        /** Null when it was never read. */
+        val feed: ReleaseFeedRow?,
+    ) {
+        val category = categories.first()
+        val key = site.id to category
+
+        /** Null when both can be in it, and the release doesn't say what it is. */
+        fun hasShow(match: ReleaseMatch): Boolean? =
+            when (if (categories.size == 1 && category != ReleaseCategory.ANIME) category else match.category) {
+                ReleaseCategory.MOVIES -> false
+                ReleaseCategory.SHOWS -> true
+                else -> null
+            }
+    }
+
     /** What a site had on its newest pages. */
     private class Reading(
-        val site: EnabledReleaseProvider,
-        val feed: ReleaseFeedRow?,
+        val source: Source,
         /** The newest one first. */
         val matches: List<ReleaseMatch>,
         /** Whether there can be releases that nobody has seen. */
         val hasGap: Boolean,
     ) {
-        val newMatches: List<ReleaseMatch> = matches.filter { it.id !in feed?.knownIds.orEmpty() }
+        val site = source.site
+        val newMatches: List<ReleaseMatch> = matches.filter { it.id !in source.feed?.knownIds.orEmpty() }
     }
 
-    private class Movie(
+    /** A movie, or a show with its episodes. */
+    private class Title(
         val version: WantedVersionRow,
-        val item: WantedItemRow,
-    )
+        val items: List<WantedItemRow>,
+    ) {
+        val id = version.metadataId
+        val movie = items.singleOrNull()?.takeIf { it.metadataId == id }
+    }
 
     private val logger = LoggerFactory.getLogger(this::class.java)
     private val parser = ReleaseParser(clock)
     private val running = Mutex()
 
     /** Also those without an answer, which aren't asked more often either. */
-    private val triedAt = ConcurrentHashMap<ReleaseProviderId, Instant>()
+    private val triedAt = ConcurrentHashMap<Pair<ReleaseProviderId, ReleaseCategory>, Instant>()
 
     /**
      * One round over all sites that are due.
@@ -132,13 +182,11 @@ class ReleaseFeeds(
      */
     suspend fun run(all: Boolean = false) =
         running.withLock {
-            val wanted = findWanted()
-            if (wanted.isEmpty()) return@withLock
-            val feeds = findFeeds()
-            val sites = findSites().filter { all || findDueTime(it, feeds[it.id]) <= clock.now() }
-            if (sites.isEmpty()) return@withLock
+            val wanted = findWanted() ?: return@withLock
+            val sources = findSources(wanted).filter { all || findDueTime(it) <= clock.now() }
+            if (sources.isEmpty()) return@withLock
             // The best release can be on the slowest site.
-            val readings = coroutineScope { sites.map { async { read(it, feeds[it.id]) } }.awaitAll() }.filterNotNull()
+            val readings = coroutineScope { sources.map { async { read(it) } }.awaitAll() }.filterNotNull()
             choose(readings, wanted)
             // Somebody has paused it meanwhile, so these are new again when it goes on.
             if (automation.findGeneralObstacle() != null) return@withLock
@@ -149,50 +197,73 @@ class ReleaseFeeds(
 
     /** How long to wait for the next round, null when nothing is read at the moment. */
     suspend fun findWait(): Duration? {
-        if (findWanted().isEmpty()) return null
-        val feeds = findFeeds()
-        val next = findSites().minOfOrNull { findDueTime(it, feeds[it.id]) } ?: return null
+        val wanted = findWanted() ?: return null
+        val next = findSources(wanted).minOfOrNull(::findDueTime) ?: return null
         return (next - clock.now()).coerceAtLeast(Duration.ZERO)
     }
 
-    /** The movies that somebody waits for. Empty when nothing could be done with a release. */
-    private suspend fun findWanted(): Map<MetadataId, List<WantedVersionRow>> {
-        if (automation.findGeneralObstacle() != null || clients.findEnabled().isEmpty()) return emptyMap()
-        return wantedDao
-            .findMovies()
-            .associate { movie -> movie.title.metadataId to movie.versions.filter { it.isMonitored == true || it.managedBy != null } }
-            .filterValues { it.isNotEmpty() }
+    /** Null when nobody waits for anything, or nothing could be done with a release. */
+    private suspend fun findWanted(): Wanted? {
+        if (automation.findGeneralObstacle() != null || clients.findEnabled().isEmpty()) return null
+        val titles = wantedDao
+            .findAllWanted()
+            .map { title -> title.title to title.versions.filter { it.isMonitored == true || it.managedBy != null } }
+            .filter { (_, versions) -> versions.isNotEmpty() }
+        if (titles.isEmpty()) return null
+        val movieIds = wantedDao.findMovies().map { it.title.metadataId }.toSet()
+        val (movies, shows) = titles.partition { (title, _) -> title.metadataId in movieIds }
+        val animeIds = if (shows.isEmpty()) emptySet() else feedDao.findAnime()
+        return Wanted(
+            movies = movies.associate { (title, versions) -> title.metadataId to versions },
+            shows = shows.associate { (title, versions) -> title.metadataId to versions },
+            hasAnime = shows.any { (title, _) ->
+                // What a person says about the numbers comes first.
+                val numbering = title.numbering
+                if (numbering == null) title.metadataId in animeIds else numbering == ReleaseNumbering.ABSOLUTE
+            },
+        )
     }
 
-    private suspend fun findSites(): List<EnabledReleaseProvider> =
-        providers.findEnabled(RequestPurpose.FEED).filter {
-            it.problem == null && ReleaseCategory.MOVIES in it.provider.abilities.latestCategories
-        }
-
-    private suspend fun findFeeds(): Map<ReleaseProviderId, ReleaseFeedRow> =
-        feedDao.findAll().filter { it.category == SearchCategory.MOVIES }.associateBy { it.providerId }
+    private suspend fun findSources(wanted: Wanted): List<Source> {
+        val feeds = feedDao.findAll().associateBy { it.providerId to it.category }
+        return providers
+            .findEnabled(RequestPurpose.FEED)
+            .filter { it.problem == null }
+            .flatMap { site ->
+                val abilities = site.provider.abilities
+                val categories = wanted.categories.filter { it in abilities.latestCategories }
+                when {
+                    categories.isEmpty() -> emptyList()
+                    abilities.hasOneLatestList -> listOf(categories)
+                    else -> categories.map(::listOf)
+                }.map { read ->
+                    val feed = read.mapNotNull { feeds[site.id to CATEGORIES.getValue(it)] }.maxByOrNull { it.readAt }
+                    Source(site, read, feed)
+                }
+            }
+    }
 
     /** Every site has its own minute, so that not all of them are asked at once. */
-    private fun findDueTime(
-        site: EnabledReleaseProvider,
-        feed: ReleaseFeedRow?,
-    ): Instant {
+    private fun findDueTime(source: Source): Instant {
         val now = clock.now()
         // One in the future comes from a wrong clock.
-        val last = listOfNotNull(feed?.readAt, triedAt[site.id]).filter { it <= now }.maxOrNull() ?: return now
+        val last = listOfNotNull(source.feed?.readAt, triedAt[source.key]).filter { it <= now }.maxOrNull() ?: return now
         val interval = INTERVAL.inWholeMilliseconds
-        val offset = site.id.hashCode().mod(interval)
+        val offset = source.site.id
+            .hashCode()
+            .mod(interval)
         val round = (last.toEpochMilliseconds() - offset).floorDiv(interval) + 1
         return Instant.fromEpochMilliseconds(0) + (round * interval + offset).milliseconds
     }
 
     /** Null when it has nothing. An empty answer is more likely a problem of the site. */
-    private suspend fun read(
-        site: EnabledReleaseProvider,
-        feed: ReleaseFeedRow?,
-    ): Reading? {
-        triedAt[site.id] = clock.now()
-        val known = feed?.knownIds.orEmpty().toSet()
+    private suspend fun read(source: Source): Reading? {
+        val site = source.site
+        triedAt[source.key] = clock.now()
+        val known = source.feed
+            ?.knownIds
+            .orEmpty()
+            .toSet()
         val hasPages = site.provider.abilities.hasLatestPages
         val pages = if (known.isEmpty() || !hasPages) 1 else MAX_PAGES
         val matches = LinkedHashMap<String, ReleaseMatch>()
@@ -201,7 +272,7 @@ class ReleaseFeeds(
         try {
             withTimeoutOrNull(SITE_TIME) {
                 for (page in 1..pages) {
-                    val found = site.provider.findLatest(ReleaseCategory.MOVIES, page)
+                    val found = site.provider.findLatest(source.category, page)
                     val added = found.filter { matches.putIfAbsent(it.id, it) == null }
                     // Some give the last page again and again.
                     if (added.isEmpty() || found.any { it.id in known }) {
@@ -219,84 +290,113 @@ class ReleaseFeeds(
             logger.warn("The newest releases of {} couldn't be read: {}", site.provider.name, e::class.simpleName)
         }
         if (matches.isEmpty()) return null
-        return Reading(site, feed, matches.values.toList(), hasGap)
+        return Reading(source, matches.values.toList(), hasGap)
     }
 
     private suspend fun choose(
         readings: List<Reading>,
-        wanted: Map<MetadataId, List<WantedVersionRow>>,
+        wanted: Wanted,
     ) {
         if (readings.all { it.newMatches.isEmpty() }) return
-        val index = WantedIndex.load(wanted.keys, metadataDao, searchDao)
+        val index = WantedIndex.load(wanted.titles.keys, metadataDao, searchDao)
         val hits = HashMap<MetadataId, MutableList<LocatedRelease>>()
         for (reading in readings) {
             for (match in reading.newMatches) {
                 val name = cleanReleaseTitle(match.title)?.let(parser::parse)
-                index.find(match, name).forEach { id -> hits.getOrPut(id, ::mutableListOf) += reading.site.locate(match) }
+                for (id in index.find(match, name, reading.source.hasShow(match))) {
+                    hits.getOrPut(id, ::mutableListOf) += reading.site.locate(match)
+                }
             }
         }
         if (hits.isEmpty()) return
-        val items = itemDao.findAll(hits.keys).associateBy { it.versionId to it.metadataId }
-        val movies = hits.keys
-            .flatMap { id -> wanted.getValue(id).mapNotNull { version -> items[version.id to id]?.let { Movie(version, it) } } }
+        val titles = findTitles(hits.keys, wanted)
             // They can take the last free places.
-            .sortedWith(compareBy({ downloads.isOld(it.item) }, { it.item.metadataId.value }))
+            .sortedWith(compareBy({ it.items.all(downloads::isOld) }, { it.id.value }))
         val round = judges.openRound()
-        for (movie in movies) {
+        for (title in titles) {
+            // Some sites have the same one in several categories.
+            val locations = hits.getValue(title.id).distinctBy { it.providerId to it.match.id }
             try {
-                choose(movie, hits.getValue(movie.item.metadataId), round)
+                if (title.movie == null) chooseEpisodes(title, locations, round) else choose(title, title.movie, locations, round)
             } catch (e: Exception) {
                 currentCoroutineContext().ensureActive()
                 // A planned search can still find them.
-                logger.error("New releases of the movie {} couldn't be used", movie.item.metadataId, e)
+                logger.error("New releases of the title {} couldn't be used", title.id, e)
             }
+        }
+    }
+
+    private suspend fun findTitles(
+        ids: Set<MetadataId>,
+        wanted: Wanted,
+    ): List<Title> {
+        val versions = ids.flatMap { wanted.titles.getValue(it) }
+        // The episodes are only loaded for shows that have a hit.
+        val items = itemDao.findByVersions(versions.map { it.id }).groupBy { it.versionId }
+        return versions.mapNotNull { version ->
+            val isMovie = version.metadataId in wanted.movies
+            val present = items[version.id].orEmpty().filter { (it.metadataId == version.metadataId) == isMovie }
+            if (present.isEmpty()) null else Title(version, present)
         }
     }
 
     private suspend fun choose(
-        movie: Movie,
+        title: Title,
+        movie: WantedItemRow,
         locations: List<LocatedRelease>,
         round: JudgingRound,
     ) {
-        val target = AcquisitionTarget(movie.item.metadataId, versionId = movie.version.id)
+        val target = AcquisitionTarget(title.id, versionId = title.version.id)
         val judge = judges.load(target, ContentAccess.All, ChosenBy.SERVER, round = round)
         val releases = judge.sort(locations.merge().values.map(judge::judge))
         val good = releases.filter { it.isGood }
         when {
-            good.isNotEmpty() -> downloads.offer(movie.version, movie.item, good, judge, AcquisitionStart.FEED)
-            releases.any { it.isEarly } -> rememberEarlyRelease(movie)
-            releases.any { it.lasting == setOf(RefusalReason.TOO_FEW_SEEDERS) } -> searchLater(movie)
+            good.isNotEmpty() -> downloads.offer(title.version, movie, good, judge, AcquisitionStart.FEED)
+            releases.any { it.isEarly } -> rememberEarlyRelease(title.version, setOf(movie.metadataId))
+            releases.any { it.hasFewSeeders } -> searchLater(title.version, setOf(movie.metadataId))
         }
     }
 
-    private suspend fun rememberEarlyRelease(movie: Movie) {
-        itemDao.update(movie.version.id, movie.item.metadataId) { it.copy(earlyReleaseAt = it.earlyReleaseAt ?: clock.now()) }
+    private suspend fun chooseEpisodes(
+        title: Title,
+        locations: List<LocatedRelease>,
+        round: JudgingRound,
+    ) {
+        val offered = downloads.offerEpisodes(title.version, title.items, locations, AcquisitionStart.FEED, round = round)
+        val left = offered.releases.filter { !it.isGood }
+        val early = left.filter { it.isEarly }.findItems() - offered.items
+        rememberEarlyRelease(title.version, early)
+        searchLater(title.version, left.filter { it.hasFewSeeders }.findItems() - offered.items - early)
     }
 
-    private suspend fun searchLater(movie: Movie) {
-        if (!movie.version.isSearched) return
+    private fun List<SearchedRelease>.findItems(): Set<MetadataId> = flatMap { it.decision?.items.orEmpty() }.toSet()
+
+    private suspend fun rememberEarlyRelease(
+        version: WantedVersionRow,
+        itemIds: Set<MetadataId>,
+    ) = itemIds.forEach { id ->
+        itemDao.update(version.id, id) { it.copy(earlyReleaseAt = it.earlyReleaseAt ?: clock.now()) }
+    }
+
+    private suspend fun searchLater(
+        version: WantedVersionRow,
+        itemIds: Set<MetadataId>,
+    ) {
+        if (!version.isSearched) return
         val now = clock.now()
-        itemDao.update(movie.version.id, movie.item.metadataId) { item ->
-            val last = item.lastSearchAt?.takeIf { it <= now }
-            val isTooSoon = last != null && now - last < SEARCH_DISTANCE
-            if (isTooSoon) item else item.searchBy(now + SEEDER_WAIT)
+        for (id in itemIds) {
+            itemDao.update(version.id, id) { item ->
+                val last = item.lastSearchAt?.takeIf { it <= now }
+                val isTooSoon = last != null && now - last < SEARCH_DISTANCE
+                if (isTooSoon) item else item.searchBy(now + SEEDER_WAIT)
+            }
         }
     }
 
-    /** Movies whose releases can be among those that nobody has seen. Older ones have their own plan. */
+    /** Movies and episodes whose releases can be among those that nobody has seen. Older ones have their own plan. */
     private suspend fun spreadSearches() {
         val now = clock.now()
-        val searched = wantedDao
-            .findMovies()
-            .flatMap { it.versions }
-            .filter { it.isSearched }
-            .map { it.id }
-            .toSet()
-        val items = itemDao.findAll().filter { item ->
-            val availableAt = item.availableAt
-            item.versionId in searched && item.fileState == WantedFileState.NONE &&
-                availableAt != null && availableAt <= now && now - availableAt <= NEW_FOR
-        }
+        val items = automationDao.findNewMissing(now - NEW_FOR, now)
         items.forEachIndexed { index, item ->
             val at = now + GAP_TIME * (index + 1) / items.size
             // A site can have more than its pages show every time.
@@ -306,8 +406,11 @@ class ReleaseFeeds(
     }
 
     private suspend fun save(reading: Reading) {
-        val ids = (reading.matches.map { it.id } + reading.feed?.knownIds.orEmpty()).distinct()
-        feedDao.save(ReleaseFeedRow(reading.site.id, SearchCategory.MOVIES, ids, clock.now()))
+        val source = reading.source
+        val ids = (reading.matches.map { it.id } + source.feed?.knownIds.orEmpty()).distinct()
+        for (category in source.categories) {
+            feedDao.save(ReleaseFeedRow(source.site.id, CATEGORIES.getValue(category), ids, clock.now()))
+        }
     }
 }
 
@@ -322,3 +425,5 @@ private val SearchedRelease.lasting: Set<RefusalReason?> get() = refusals.map { 
 /** Whether only the time speaks against it. */
 private val SearchedRelease.isEarly: Boolean
     get() = RefusalReason.NOT_AVAILABLE_YET in lasting && EARLY_REASONS.containsAll(lasting)
+
+private val SearchedRelease.hasFewSeeders: Boolean get() = lasting == setOf(RefusalReason.TOO_FEW_SEEDERS)

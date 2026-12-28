@@ -94,6 +94,8 @@ class CheckedFile(
     val problem: FileProblem? = null,
     /** Which of the expected episodes it has. */
     val episodes: List<MetadataId> = emptyList(),
+    /** Others of the show that it has as well, or instead. The latter only when its own name says so for certain. */
+    val otherEpisodes: List<MetadataId> = emptyList(),
 ) {
     /** Whether it can go into the library. */
     val isUsable: Boolean get() = kind == FileKind.VIDEO && problem == null
@@ -542,8 +544,33 @@ class FileListCheck(
             ids.any { it in found } -> FileProblem.DUPLICATE
             else -> null
         }
-        return CheckedFile(video.file, video.kind, problem, ids.filter { it in episodes.ids })
+        val others = when (problem) {
+            null -> ids
+            FileProblem.OTHER_CONTENT -> findStatedEpisodes(video.file, episodes)
+            else -> emptyList()
+        }
+        return CheckedFile(video.file, video.kind, problem, ids.filter { it in episodes.ids }, others.filter { it !in episodes.ids })
     }
+
+    /** What the name of a file says without any help of its folder or release, empty when that isn't certain. */
+    internal fun findStatedEpisodes(
+        file: ClientFile,
+        expected: ExpectedEpisodes,
+    ): List<MetadataId> {
+        val name = parser.parseFile(file.name)
+        val hasNumber = name.episodes is ReleaseEpisodes.Numbers || name.episodes is ReleaseEpisodes.AirDate
+        if (!hasNumber || ReleasePart.EPISODES in name.unclear) return emptyList()
+        return (expected.numbers.match(name, expected.namedSeason) as? EpisodeMatch.Certain)?.episodes.orEmpty()
+    }
+
+    /** The episodes that a file of a library can have, going by its name and folder. */
+    internal fun findPossibleEpisodes(
+        file: ClientFile,
+        expected: ExpectedEpisodes,
+    ): EpisodeMatch = expected.numbers.match(readFile(file, expected), expected.namedSeason)
+
+    /** Whether it's a trailer, a sample or the like, and never an episode. */
+    internal fun isBonusFile(file: ClientFile): Boolean = file.isExtra || file.isNamedSample
 
     private sealed interface FileContent {
         class Known(

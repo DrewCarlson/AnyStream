@@ -32,6 +32,7 @@ import kotlin.time.Duration
 @Inject
 class TitleLocks {
     private val locks = ConcurrentHashMap<MetadataId, Mutex>()
+    private val choices = ConcurrentHashMap<MetadataId, Mutex>()
 
     suspend fun <T> withLock(
         titleId: MetadataId,
@@ -57,6 +58,15 @@ class TitleLocks {
             if (isLocked) lock.unlock()
         }
     }
+
+    /**
+     * Only for a moment, as people wait for it: while a person chooses a file, and while an import looks for the last time whether it
+     * may replace one and moves it away. The import can have the title locked by [withLock] before, but never afterwards.
+     */
+    suspend fun <T> withChoices(
+        titleId: MetadataId,
+        action: suspend () -> T,
+    ): T = choices.computeIfAbsent(titleId) { Mutex() }.withLock { action() }
 
     private fun find(titleId: MetadataId): Mutex = locks.computeIfAbsent(titleId) { Mutex() }
 }

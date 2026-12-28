@@ -28,12 +28,16 @@ import anystream.models.WantedVersionId
 import anystream.models.api.AcquisitionInfo
 import anystream.models.api.ChooseFileBody
 import anystream.models.api.SearchWantedBody
+import anystream.models.api.UpdateEpisodesBody
 import anystream.models.api.UpdateMonitoringBody
+import anystream.models.api.WANTED_SEARCH_COUNT_MAX
 import anystream.models.api.WantedKey
 import anystream.models.api.WantedStatus
 import anystream.models.api.WantedVersion
+import anystream.presentation.account.count
 import anystream.presentation.server.ServerFeedback
 import anystream.presentation.server.acquisitionExplanation
+import anystream.presentation.server.neededEpisodes
 import anystream.presentation.server.text
 import anystream.presentation.settings.pages.startToFinish
 import kotlinx.coroutines.CancellationException
@@ -47,7 +51,7 @@ private val SEARCH_CHECK_INTERVAL = 2.seconds
 /** A search takes less, unless many others are waiting. */
 private const val SEARCH_CHECKS = 45
 
-/** What a person can do about a wanted movie. */
+/** What a person can do about a wanted movie, or about episodes. */
 enum class WantedAction(
     val label: String,
 ) {
@@ -58,16 +62,67 @@ enum class WantedAction(
 
     /** Needs [WantedActions.chooseFile] with one of the files. */
     CHOOSE_FILE("Choose a file"),
+
+    /** So that the server doesn't replace it. */
+    KEEP_FILE("Keep this file"),
     SEARCH("Search now"),
 
     /** Before it's available, so it should be asked for first. */
     SEARCH_EARLY("Search now"),
 
-    /** Opens the releases of the movie. */
+    /** Opens the releases of the title. */
     SHOW_RELEASES("Show releases"),
     STOP_MONITORING("Stop monitoring"),
     MONITOR("Monitor"),
 }
+
+/** What something is done with. */
+class WantedTarget(
+    /** The movie or episode in one version or several of them, or a whole season or show. */
+    val keys: List<WantedKey>,
+    /** For the answer. */
+    val title: String,
+    /** Null for a movie. */
+    val part: ShowPart? = null,
+    /** How many episodes a season has that can be searched, null when nobody has counted them. */
+    val episodeCount: Int? = null,
+) {
+    /** Stands for all of them. */
+    val key: WantedKey get() = keys.first()
+
+    internal val isGroup: Boolean get() = part != null && part.episodeIds.size != 1
+}
+
+/** One episode, a season without [episodeIds], or a whole show without either. */
+data class ShowPart(
+    val showId: MetadataId,
+    val season: Int? = null,
+    val episodeIds: Set<MetadataId> = emptySet(),
+)
+
+/**
+ * The same for an episode, whose show is monitored.
+ *
+ * @param file the present one.
+ * @param hasSeveralVersions each of them can have another file then, which are changed in their list.
+ */
+fun WantedStatus.episodeActions(
+    file: MediaLinkId?,
+    hasSeveralVersions: Boolean,
+): List<WantedAction> =
+    when (state) {
+        WantedState.NOT_MONITORED -> {
+            listOf(WantedAction.SEARCH, WantedAction.SHOW_RELEASES, WantedAction.MONITOR)
+        }
+
+        WantedState.COMPLETE, WantedState.UPGRADE_POSSIBLE -> {
+            listOf(WantedAction.KEEP_FILE).filter { file != null && !keepsFile && !hasSeveralVersions } + actions
+        }
+
+        else -> {
+            actions.filter { it != WantedAction.CHOOSE_FILE || !hasSeveralVersions }
+        }
+    }
 
 /** The most useful one first. */
 val WantedStatus.actions: List<WantedAction>
@@ -113,7 +168,7 @@ val WantedStatus.actions: List<WantedAction>
     }
 
 /**
- * Does what a person chose for wanted movies.
+ * Does what a person chose for wanted movies and episodes.
  *
  * @param onDone loads again what is shown.
  */
@@ -130,13 +185,12 @@ class WantedActions internal constructor(
 
     val feedback: ServerFeedback get() = ServerFeedback(message, onShown = { message = null }, isError = hasFailed)
 
-    /** @param title for the answer. */
     fun run(
         action: WantedAction,
-        key: WantedKey,
-        title: String,
+        target: WantedTarget,
         status: WantedStatus,
-    ) = start(key) {
+    ) = start(target.key) {
+        val title = target.title
         val suggestion = status.suggestion
         when (action) {
             WantedAction.DOWNLOAD -> {
@@ -152,24 +206,24 @@ class WantedActions internal constructor(
             }
 
             WantedAction.SEARCH -> {
-                search(key, title)
+                search(target)
             }
 
             WantedAction.SEARCH_EARLY -> {
-                search(key, title, ignoresDate = true)
+                search(target, ignoresDate = true)
             }
 
             // It was in the library already, so it has been released.
             WantedAction.DOWNLOAD_AGAIN -> {
-                search(key, title, ignoresDate = true, downloadsAgain = true)
+                search(target, ignoresDate = true, downloadsAgain = true)
             }
 
             WantedAction.MONITOR, WantedAction.STOP_MONITORING -> {
-                client.changeMonitoring(key.metadataId, action == WantedAction.MONITOR) { it.id == key.versionId }
+                client.changeMonitoring(target, action == WantedAction.MONITOR)
                 if (action == WantedAction.MONITOR) "$title is monitored" else "$title is no longer monitored"
             }
 
-            WantedAction.CHOOSE_FILE, WantedAction.SHOW_RELEASES -> {
+            WantedAction.CHOOSE_FILE, WantedAction.KEEP_FILE, WantedAction.SHOW_RELEASES -> {
                 null
             }
         }
@@ -185,12 +239,29 @@ class WantedActions internal constructor(
     }
 
     fun chooseFile(
-        key: WantedKey,
+        target: WantedTarget,
         file: MediaLinkId,
-    ) = start(key) {
-        client.acquisitions.chooseFile(key.metadataId, ChooseFileBody(key.versionId, file))
-        "File chosen"
+    ) = start(target.key) {
+        val key = target.key
+        val itemId = key.metadataId.takeIf { target.part != null }
+        val refused = client.acquisitions.chooseFile(target.part?.showId ?: key.metadataId, ChooseFileBody(key.versionId, file, itemId))
+        if (refused.isEmpty()) return@start "File chosen"
+        throw FileInUse(refused.joinToString { "S${it.season} E${it.number}" })
     }
+
+    /** That sites have another show of the same name doesn't matter anymore. */
+    internal fun acceptName(
+        key: WantedKey,
+        title: String,
+    ) = start(key) {
+        client.acquisitions.setNamesake(key.metadataId, hasNamesake = false)
+        "The releases are used for $title"
+    }
+
+    /** The file has other episodes, which would be without one. */
+    private class FileInUse(
+        val episodes: String,
+    ) : Exception()
 
     private fun start(
         key: WantedKey,
@@ -207,7 +278,7 @@ class WantedActions internal constructor(
                 throw e
             } catch (e: Throwable) {
                 hasFailed = true
-                message = e.acquisitionExplanation()
+                message = if (e is FileInUse) "Not chosen, as the file belongs to ${e.episodes}" else e.acquisitionExplanation()
             }
             try {
                 onDone()
@@ -218,32 +289,33 @@ class WantedActions internal constructor(
     }
 
     private suspend fun search(
-        key: WantedKey,
-        title: String,
+        target: WantedTarget,
         ignoresDate: Boolean = false,
         downloadsAgain: Boolean = false,
     ): String {
-        val answer = client.acquisitions.searchWanted(SearchWantedBody(listOf(key), ignoresDate, downloadsAgain))
-        val reason = answer.leftOut.firstOrNull()
+        val title = target.title
+        val leftOut = target.keys.toSearches().flatMap { keys ->
+            client.acquisitions.searchWanted(SearchWantedBody(keys, ignoresDate, downloadsAgain, target.isGroup)).leftOut
+        }
+        val reason = leftOut.firstOrNull()
+        if (target.isGroup && (reason == null || leftOut.size < (target.episodeCount ?: Int.MAX_VALUE))) {
+            // The others are searched, and there is no single end to wait for.
+            val exception = reason?.let { " ${count(leftOut.size.toLong(), "episode")} left out: ${it.text}." }.orEmpty()
+            return "Searching for $title. Good releases will be downloaded.$exception"
+        }
         if (reason != null) return "$title isn't searched: ${reason.text}"
         // Only as long as the page is shown.
-        scope.launch { followSearch(key, title) }
+        scope.launch { followSearch(target) }
         return "Searching for $title. The best release will be downloaded if there is one."
     }
 
     /** Nobody would learn otherwise that nothing was found. */
-    private suspend fun followSearch(
-        key: WantedKey,
-        title: String,
-    ) {
+    private suspend fun followSearch(target: WantedTarget) {
+        val title = target.title
         repeat(SEARCH_CHECKS) {
             delay(SEARCH_CHECK_INTERVAL)
             val status = try {
-                client.acquisitions
-                    .getWanted(key.metadataId)
-                    ?.versions
-                    ?.find { it.id == key.versionId }
-                    ?.status
+                findStatus(target)
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Throwable) {
@@ -258,6 +330,24 @@ class WantedActions internal constructor(
         }
     }
 
+    private suspend fun findStatus(target: WantedTarget): WantedStatus? {
+        val key = target.key
+        val part = target.part
+        return if (part == null) {
+            client.acquisitions
+                .getWanted(key.metadataId)
+                ?.versions
+                ?.find { it.id == key.versionId }
+                ?.status
+        } else {
+            client.acquisitions
+                .getWantedEpisodes(part.showId, key.versionId, season = part.season)
+                .items
+                .find { it.id == key.metadataId }
+                ?.status
+        }
+    }
+
     private fun WantedStatus.describeSearch(title: String): String? =
         when {
             isUnanswered -> "The sites couldn't be reached. AnyStream searches for $title again later."
@@ -269,7 +359,31 @@ class WantedActions internal constructor(
         }
 }
 
-/** Of a movie. When it has several versions, the others stay as they are. */
+/** A single one counts as named by a person, which also brings back a deleted episode, so none is left alone at the end. */
+private fun List<WantedKey>.toSearches(): List<List<WantedKey>> =
+    if (size > WANTED_SEARCH_COUNT_MAX && size % WANTED_SEARCH_COUNT_MAX == 1) {
+        dropLast(2).chunked(WANTED_SEARCH_COUNT_MAX) + listOf(takeLast(2))
+    } else {
+        chunked(WANTED_SEARCH_COUNT_MAX)
+    }
+
+/** Seasons and episodes are the same for all versions. */
+private suspend fun AnyStreamClient.changeMonitoring(
+    target: WantedTarget,
+    isMonitored: Boolean,
+) {
+    val part = target.part
+    val season = part?.season
+    if (part == null || season == null) {
+        val versions = target.keys.map { it.versionId }
+        changeMonitoring(target.key.metadataId, isMonitored) { it.id in versions }
+    } else {
+        val seasons = setOf(season).takeIf { part.episodeIds.isEmpty() }.orEmpty()
+        acquisitions.updateEpisodes(part.showId, UpdateEpisodesBody(seasons, part.episodeIds, isMonitored))
+    }
+}
+
+/** Of a movie or show. When it has several versions, the others stay as they are. */
 private suspend fun AnyStreamClient.changeMonitoring(
     id: MetadataId,
     isMonitored: Boolean,
@@ -284,8 +398,13 @@ private suspend fun AnyStreamClient.changeMonitoring(
     }
 }
 
-/** Of the movie that [download] is for, or only of its version when there are several. */
+/** Of the episodes that [download] is for, or of its movie. Of several versions of that, only the one of the download. */
 suspend fun AnyStreamClient.stopMonitoring(download: AcquisitionInfo) {
-    val movie = download.metadataId ?: return
-    changeMonitoring(movie, isMonitored = false) { it.id == download.versionId }
+    val title = download.metadataId ?: return
+    val episodes = download.neededEpisodes.map { it.metadataId }.toSet()
+    if (episodes.isEmpty()) {
+        changeMonitoring(title, isMonitored = false) { it.id == download.versionId }
+    } else {
+        acquisitions.updateEpisodes(title, UpdateEpisodesBody(episodeIds = episodes, isMonitored = false))
+    }
 }

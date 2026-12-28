@@ -21,7 +21,9 @@ import anystream.acquisition.AcquisitionException
 import anystream.acquisition.KnownSecrets
 import anystream.acquisition.download.DownloadClientException
 import anystream.acquisition.download.DownloadClients
-import anystream.acquisition.migration.RadarrProfile
+import anystream.acquisition.migration.ArrProfile
+import anystream.acquisition.migration.ArrValues
+import anystream.acquisition.migration.SonarrShow
 import anystream.acquisition.migration.convert
 import anystream.acquisition.migration.toImported
 import anystream.acquisition.provider.StoredReleaseProviders
@@ -34,8 +36,10 @@ import anystream.di.ServerScope
 import anystream.models.DownloadProtocol
 import anystream.models.ImportProgram
 import anystream.models.ImportRecordKind
+import anystream.models.ImportRecordRow
 import anystream.models.ImportSourceId
 import anystream.models.ImportSourceRow
+import anystream.models.MediaKind
 import anystream.models.MetadataId
 import anystream.models.RemoteId
 import anystream.models.UserId
@@ -44,6 +48,7 @@ import anystream.models.api.ConnectProgramBody
 import anystream.models.api.ImportProgramBody
 import anystream.models.api.PreviewProgramBody
 import anystream.models.api.ProgramConnectionInfo
+import anystream.models.api.ProgramFolder
 import anystream.models.api.ProgramImportCount
 import anystream.models.api.ProgramImportRun
 import anystream.models.api.ProgramPreview
@@ -78,14 +83,21 @@ import kotlin.time.Instant
 /** How many titles are stored in one transaction. */
 internal const val STORED_AT_ONCE = 100
 
+/** How many shows are brought up to date together, after each was stored in a transaction of its own. */
+private const val SHOWS_AT_ONCE = 20
+
+/** A few files of these say enough about a folder. */
+private const val CHECKED_SHOWS = 10
+private const val FILES_PER_SHOW = 5
+
 private const val PAGE_SIZE = 100
 
 /** How long what was read from another program is good enough to be imported, or to do without the program. */
 internal val RECENT = 24.hours
 
 /**
- * Takes over the movies, profiles and sites of Radarr and Prowlarr. Their keys are only in memory, and nothing is ever changed there.
- * No file is touched and no download started.
+ * Takes over the movies, shows, profiles and sites of Radarr, Sonarr and Prowlarr. Their keys are only in memory, and nothing is ever
+ * changed there. No file is touched and no download started.
  */
 @SingleIn(ServerScope::class)
 @Inject
@@ -95,6 +107,7 @@ class ProgramImports(
     private val sources: ImportSourceDao,
     private val planner: ProgramImportPlanner,
     private val store: ProgramImportStore,
+    private val showStore: ShowImportStore,
     private val libraryDao: LibraryDao,
     private val profiles: QualityProfileDao,
     private val clientDao: DownloadClientDao,
@@ -170,7 +183,7 @@ class ProgramImports(
     @Volatile
     private var run: ImportRun? = null
 
-    /** Whether movies change hands, or a program is being forgotten. */
+    /** Whether titles change hands, or a program is being forgotten. */
     private var isChanging = false
 
     val isImporting: Boolean get() = run?.job?.isCompleted == false
@@ -214,7 +227,8 @@ class ProgramImports(
                     importedAt = source.importedAt,
                     wasInterrupted = source.wasInterrupted && !isImporting,
                     handedOverAt = source.handedOverAt,
-                    titleCount = taken[ImportRecordKind.MOVIE] ?: 0,
+                    titleCount = (taken[ImportRecordKind.MOVIE] ?: 0) + (taken[ImportRecordKind.SHOW] ?: 0),
+                    episodeCount = records.countEpisodes(),
                     managedCount = sources.findManaged(source.id).size,
                     profileCount = taken[ImportRecordKind.PROFILE] ?: 0,
                     siteCount = taken[ImportRecordKind.SITE] ?: 0,
@@ -249,6 +263,10 @@ class ProgramImports(
                     source?.id,
                 )
             }
+
+            ImportProgram.SONARR -> {
+                describe(SonarrProgram(connection), source, address)
+            }
         }
         val id = connections.add(ImportConnection(userId, body.program, address, connection))
         scope.launch {
@@ -270,33 +288,91 @@ class ProgramImports(
     ): ProgramConnectionInfo {
         val status = radarr.findStatus()
         val movies = radarr.findMovies()
-        if (source != null && source.address != address && planner.looksDifferent(source, movies)) throw ImportException(ONLY_ONE_RADARR)
+        requireSame(source, address, movies.findMovieIds(), ONLY_ONE_RADARR)
         val used = movies.filter { it.monitored || it.hasFile }
-        val libraries = TitleLibraries.load(libraryDao, fileSystem)
-        val remoteClients = radarr.findClients().filter { it.enable }
+        val files = used.mapNotNull { movie -> movie.movieFile?.let { movie.id to KnownVideo(it.path, it.size) } }.toMap()
+        val folders = FolderSuggestions(TitleLibraries.load(libraryDao, fileSystem, MediaKind.MOVIE), fileSystem, store::findVideos).find(
+            folders = radarr.arr.findFolders().map { it.path },
+            titles = used.map { RemoteTitle(it.id, it.path) },
+        ) { inFolder -> inFolder.mapNotNull { files[it.id] } }
+        return describe(radarr.arr, ImportProgram.RADARR, status, source, folders, used.map { it.qualityProfileId }, ArrValues.RADARR)
+    }
+
+    private suspend fun describe(
+        sonarr: SonarrProgram,
+        source: ImportSourceRow?,
+        address: String,
+    ): ProgramConnectionInfo {
+        val status = sonarr.findStatus()
+        val shows = sonarr.reader.findShows()
+        requireSame(source, address, shows.findShowIds(), ONLY_ONE_SONARR)
+        val used = shows.findUsed().toList()
+        val folders = FolderSuggestions(TitleLibraries.load(libraryDao, fileSystem, MediaKind.TV), fileSystem, store::findVideos).find(
+            folders = sonarr.arr.findFolders().map { it.path },
+            titles = used.map { RemoteTitle(it.id, it.path, it.statistics?.episodeCount ?: 0) },
+        ) { inFolder -> findSomeFiles(sonarr, inFolder, used) }
+        return describe(sonarr.arr, ImportProgram.SONARR, status, source, folders, used.map { it.qualityProfileId }, ArrValues.SONARR)
+    }
+
+    /** Asks for each show, so only a few of them. */
+    private suspend fun findSomeFiles(
+        sonarr: SonarrProgram,
+        inFolder: List<RemoteTitle>,
+        shows: List<SonarrShow>,
+    ): List<KnownVideo> {
+        val withFiles = shows.findWithFiles().mapTo(mutableSetOf()) { it.id }
+        return inFolder.filter { it.id in withFiles }.spread(CHECKED_SHOWS).flatMap { show ->
+            sonarr.reader
+                .findFiles(show.id)
+                .spread(FILES_PER_SHOW)
+                .map { KnownVideo(it.path, it.size) }
+        }
+    }
+
+    private suspend fun requireSame(
+        source: ImportSourceRow?,
+        address: String,
+        ids: Map<Int, Int>,
+        problem: String,
+    ) {
+        if (source != null && source.address != address && planner.looksDifferent(source, ids)) throw ImportException(problem)
+    }
+
+    /** @param usedProfiles the one of each title. */
+    private suspend fun describe(
+        arr: ArrProgram,
+        program: ImportProgram,
+        status: ProgramStatus,
+        source: ImportSourceRow?,
+        folders: List<ProgramFolder>,
+        usedProfiles: List<Int>,
+        values: ArrValues,
+    ): ProgramConnectionInfo {
+        val remoteClients = arr.findClients().filter { it.enable }
         val seeding = findSeeding(remoteClients)
         return ProgramConnectionInfo(
             connectionId = "",
-            program = ImportProgram.RADARR,
-            name = status.instanceName?.ifEmpty { null } ?: ImportProgram.RADARR.label,
+            program = program,
+            name = status.instanceName?.ifEmpty { null } ?: program.label,
             version = status.version,
             sourceId = source?.id,
-            folders = FolderSuggestions(libraries, fileSystem, store::findVideos).find(radarr.findFolders().map { it.path }, used),
-            profiles = describe(radarr.findProfiles(), used, source, radarr.findWaitMinutes()),
-            runningDownloads = radarr.countDownloads(),
+            folders = folders,
+            profiles = describe(arr.findProfiles(), usedProfiles, source, arr.findWaitMinutes(), values),
+            runningDownloads = arr.countDownloads(),
             seedingCount = seeding.size,
             seedingBytes = seeding.sum(),
-            warnings = findWarnings(remoteClients),
+            warnings = findWarnings(program, remoteClients),
         )
     }
 
     private suspend fun describe(
-        remote: List<RadarrProfile>,
-        movies: List<RadarrMovie>,
+        remote: List<ArrProfile>,
+        used: List<Int>,
         source: ImportSourceRow?,
         waitMinutes: Int,
+        values: ArrValues,
     ): List<ProgramProfile> {
-        val counts = movies.groupingBy { it.qualityProfileId }.eachCount()
+        val counts = used.groupingBy { it }.eachCount()
         val present = profiles.findAll()
         val known = source
             ?.let { sources.findRecords(it.id) }
@@ -304,7 +380,7 @@ class ProgramImports(
             .filter { it.kind == ImportRecordKind.PROFILE }
             .associate { it.remoteKey to it.localId }
         return remote.filter { it.id in counts }.map { profile ->
-            val converted = profile.convert(waitMinutes)
+            val converted = profile.convert(waitMinutes, values)
             val suggested = present.find { it.id.value == known["${profile.id}"] }
                 ?: present.find { it.toProfile().toImported() == converted.profile }
             ProgramProfile(
@@ -318,8 +394,8 @@ class ProgramImports(
         }
     }
 
-    /** The sizes of what Radarr has downloaded and our torrent client still shares. */
-    private suspend fun findSeeding(remote: List<RadarrClient>): List<Long> {
+    /** The sizes of what the program has downloaded and our torrent client still shares. */
+    private suspend fun findSeeding(remote: List<ArrClient>): List<Long> {
         val categories = remote
             .filter { it.protocol.equals("torrent", ignoreCase = true) }
             .flatMapTo(mutableSetOf()) { it.categories }
@@ -336,17 +412,21 @@ class ProgramImports(
         }
     }
 
-    private suspend fun findWarnings(remote: List<RadarrClient>): List<String> {
+    private suspend fun findWarnings(
+        program: ImportProgram,
+        remote: List<ArrClient>,
+    ): List<String> {
+        val name = program.label
         val own = clientDao.findAll().map { it.category.lowercase() }
         return remote.mapNotNull { client ->
             val categories = client.categories
             when {
                 categories.isEmpty() -> {
-                    "Radarr has no category for its downloads in ${client.name}. Set one, so that it doesn't import those of AnyStream."
+                    "$name has no category for its downloads in ${client.name}. Set one, so that it doesn't import those of AnyStream."
                 }
 
                 categories.any { it.lowercase() in own } -> {
-                    "Radarr uses the category of AnyStream in ${client.name}. Set another one, so that they don't import the same downloads."
+                    "$name uses the category of AnyStream in ${client.name}. Set another one, so that they don't import the same downloads."
                 }
 
                 else -> {
@@ -399,6 +479,12 @@ class ProgramImports(
                 ImportProgram.PROWLARR -> {
                     planner.plan(connection.address, ProwlarrProgram(connection.connection).readAll(onProgress))
                 }
+
+                ImportProgram.SONARR -> {
+                    val known = planner.findKnownShows(connection.address)
+                    val data = SonarrProgram(connection.connection).readAll({ it in known }, onProgress)
+                    planner.plan(connection.address, data, choices, onProgress)
+                }
             }
             run.plan = plan
             run.status.update { it.with(plan) }
@@ -414,11 +500,10 @@ class ProgramImports(
         query: String?,
         cursor: String?,
     ): ProgramPreviewPage? {
-        val titles = recentPreview?.plan?.titles ?: return null
+        val titles = recentPreview?.plan?.titleItems ?: return null
         val start = cursor?.toIntOrNull()?.coerceAtLeast(0) ?: 0
         val found = titles
             .asSequence()
-            .map { it.item }
             .filter { group == null || it.group == group }
             .filter { query.isNullOrBlank() || it.title.contains(query.trim(), ignoreCase = true) }
             .drop(start)
@@ -485,31 +570,106 @@ class ProgramImports(
 
         suspend fun run() {
             show("Importing the settings")
-            val needed = selected.filter { it.version == null }.mapNotNullTo(mutableSetOf()) { it.target?.profileId }
-            val changed = selected.filter { it.version != null }.mapNotNull { it.target?.profileId }
-            val (sourceId, basics) = store.saveBasics(plan, selection, needed + changed, readAt, clock.now())
+            val needed = selected.mapNotNullTo(mutableSetOf()) { it.target?.profileId }
+            val (sourceId, basics) = store.saveBasics(plan, selection, needed, readAt, clock.now())
             add(basics)
             refreshFiles()
             plan.sites.filter { selection.isSelected(it.item) }.forEach { site -> site.row?.let { providers.forget(it.id) } }
 
-            val (missing, present) = plan.titles.partition { it.metadataId == null && it in selected }
+            val (missing, present) = plan.movies.partition { it.metadataId == null && it in selected }
             val stored = mutableMapOf<Int, MetadataId>()
             present.chunked(STORED_AT_ONCE).forEachIndexed { index, group ->
                 if (run.isCancelled) return
-                show("Importing the movies", index * STORED_AT_ONCE, plan.titles.size)
+                show("Importing the movies", index * STORED_AT_ONCE, plan.movies.size)
                 stored += save(sourceId, group)
             }
             missing.forEachIndexed { index, movie ->
                 if (run.isCancelled) return
-                show("Adding ${movie.item.title}", present.size + index, plan.titles.size)
+                show("Adding ${movie.item.title}", present.size + index, plan.movies.size)
                 stored += add(sourceId, movie)
             }
-            if (!saveBlocked(sourceId, stored)) return
+            if (!saveShows(sourceId, stored) || !saveBlocked(sourceId, stored)) return
             store.finish(sourceId, readAt)
         }
 
         /**
-         * Whether a file is good enough depends on the profile, also of movies that weren't changed themselves. The others follow once they
+         * @param stored gets the shows that were stored, by their TheTVDB ids.
+         * @return false when it was cancelled.
+         */
+        private suspend fun saveShows(
+            sourceId: ImportSourceId,
+            stored: MutableMap<Int, MetadataId>,
+        ): Boolean {
+            val (missing, present) = plan.shows.partition { it.metadataId == null && it in selected }
+            present.chunked(SHOWS_AT_ONCE).forEachIndexed { index, group ->
+                if (run.isCancelled) return false
+                show("Importing the shows", index * SHOWS_AT_ONCE, plan.shows.size)
+                val changed = group.mapNotNull { save(sourceId, it) }
+                if (changed.isNotEmpty()) changes.refreshShows(changed.map { it.second })
+                stored += changed
+            }
+            missing.forEachIndexed { index, new ->
+                if (run.isCancelled) return false
+                show("Adding ${new.item.title}", present.size + index, plan.shows.size)
+                addShow(sourceId, new)?.let { stored[new.remoteId] = it }
+            }
+            return true
+        }
+
+        /** What isn't selected is only remembered, and nothing is written when it's known already. */
+        private suspend fun save(
+            sourceId: ImportSourceId,
+            show: PlannedShow,
+        ): Pair<Int, MetadataId>? {
+            if (show !in selected) {
+                if (show.isAlwaysRemembered) showStore.saveRecords(sourceId, show, clock.now())
+                return null
+            }
+            val (counts, isStored) = showStore.save(sourceId, show, clock.now(), userId)
+            add(counts)
+            return if (isStored) show.metadataId?.let { show.remoteId to it } else null
+        }
+
+        private suspend fun addShow(
+            sourceId: ImportSourceId,
+            show: PlannedShow,
+        ): MetadataId? =
+            try {
+                changes.add(RemoteId.parseOrThrow("wire:tv:${show.tmdbId}"), userId) { id ->
+                    // Only now its episodes are known.
+                    val planned = checkNotNull(plan.showPlanner).planAdded(show, id)
+                    if (planned.target == null) {
+                        skip(sourceId, show, planned.item.problem ?: CHANGED_HERE)
+                        null
+                    } else {
+                        val (counts, isStored) = showStore.save(sourceId, planned, clock.now(), userId)
+                        add(counts)
+                        if (isStored) changes.refreshShows(listOf(id))
+                        id.takeIf { isStored }
+                    }
+                }
+            } catch (e: AcquisitionException) {
+                skip(sourceId, show, e.describe("TMDB id ${show.tmdbId}"))
+                null
+            }
+
+        private suspend fun skip(
+            sourceId: ImportSourceId,
+            show: PlannedShow,
+            problem: String,
+        ) {
+            showStore.saveProblem(sourceId, show, problem, clock.now())
+            run.status.update { it.copy(skippedCount = it.skippedCount + 1) }
+        }
+
+        private fun AcquisitionException.describe(id: String): String =
+            when (problem) {
+                AcquisitionProblem.TITLE_NOT_FOUND -> "Nothing was found for its $id."
+                else -> "Its details couldn't be loaded. Import it again later."
+            }
+
+        /**
+         * Whether a file is good enough depends on the profile, also of titles that weren't changed themselves. The others follow once they
          * are stored, as a new file would be judged by nothing but its name before.
          */
         private suspend fun refreshFiles() {
@@ -520,10 +680,10 @@ class ProgramImports(
 
         private suspend fun save(
             sourceId: ImportSourceId,
-            titles: List<PlannedTitle>,
+            movies: List<PlannedMovie>,
             added: Map<Int, MetadataId> = emptyMap(),
         ): Map<Int, MetadataId> {
-            val stored = store.saveTitles(sourceId, titles, selection, clock.now(), userId, added)
+            val stored = store.saveTitles(sourceId, movies, selection, clock.now(), userId, added)
             add(stored.import)
             if (stored.titles.isNotEmpty()) changes.refresh(stored.titles.values)
             return stored.titles
@@ -531,34 +691,31 @@ class ProgramImports(
 
         private suspend fun add(
             sourceId: ImportSourceId,
-            movie: PlannedTitle,
+            movie: PlannedMovie,
         ): Map<Int, MetadataId> =
             try {
-                changes.add(RemoteId.parseOrThrow("wire:movie:${movie.tmdbId}"), userId) { id ->
-                    save(sourceId, listOf(movie), mapOf(movie.tmdbId to id))
+                changes.add(RemoteId.parseOrThrow("wire:movie:${movie.remoteId}"), userId) { id ->
+                    save(sourceId, listOf(movie), mapOf(movie.remoteId to id))
                 }
             } catch (e: AcquisitionException) {
-                val problem = when (e.problem) {
-                    AcquisitionProblem.TITLE_NOT_FOUND -> "Nothing was found for its TMDB id ${movie.tmdbId}."
-                    else -> "Its details couldn't be loaded. Import it again later."
-                }
-                store.saveProblem(sourceId, movie, problem, clock.now())
+                store.saveProblem(sourceId, movie, e.describe("TMDB id ${movie.remoteId}"), clock.now())
                 run.status.update { it.copy(skippedCount = it.skippedCount + 1) }
                 emptyMap()
             }
 
-        /** Also for movies that were taken over before. */
+        /** Also for titles that were taken over before. */
         private suspend fun saveBlocked(
             sourceId: ImportSourceId,
             stored: Map<Int, MetadataId>,
         ): Boolean {
             val blocked = plan.blocked?.takeIf { selection.isSelected(it.item) } ?: return true
             val blockedFor = plan.titles
-                .filter {
-                    it.tmdbId in blocked.releases && it.target != null && ((it.isTaken && it.version != null) || it.tmdbId in stored)
-                }.mapNotNull { movie ->
-                    val id = stored[movie.tmdbId] ?: movie.metadataId ?: return@mapNotNull null
-                    movie.tmdbId to (id to checkNotNull(movie.target))
+                .filter { it.remoteId in blocked.releases }
+                .filter { (it.isTaken && it.version != null) || it.remoteId in stored }
+                .mapNotNull { title ->
+                    val libraryId = title.target?.libraryId
+                    val id = stored[title.remoteId] ?: title.metadataId
+                    if (id == null || libraryId == null) null else title.remoteId to (id to libraryId)
                 }
             blockedFor.chunked(STORED_AT_ONCE).forEachIndexed { index, group ->
                 if (run.isCancelled) return false
@@ -584,7 +741,7 @@ class ProgramImports(
         val problems = sources.findRecords(id).mapNotNull { row ->
             val problem = row.problem ?: return@mapNotNull null
             val title = when (row.kind) {
-                ImportRecordKind.MOVIE -> row.read<MovieRecord>()?.title
+                ImportRecordKind.MOVIE, ImportRecordKind.SHOW -> row.readTitle()?.title
                 ImportRecordKind.FILE -> row.read<FileRecord>()?.title
                 ImportRecordKind.PROFILE -> row.read<ProfileRecord>()?.name
                 ImportRecordKind.SITE -> row.read<SiteRecord>()?.name
@@ -603,7 +760,7 @@ class ProgramImports(
     internal suspend fun delete(id: ImportSourceId): Boolean {
         if (sources.find(id) == null) return false
         withoutImport {
-            if (!sources.delete(id)) throw ImportException("It still takes care of movies. Let AnyStream take care of them first.")
+            if (!sources.delete(id)) throw ImportException("It still takes care of some titles. Let AnyStream take care of them first.")
         }
         // It was compared with what is forgotten now.
         preview?.job?.cancel()
@@ -634,8 +791,15 @@ internal enum class PreviewStart { STARTED, BUSY, NOT_CONNECTED }
 internal val ImportSourceRow.wasInterrupted: Boolean
     get() = startedAt.let { started -> started != null && importedAt.let { it == null || it < started } }
 
-private val RadarrClient.categories: List<String>
-    get() = listOfNotNull(fields.text(FIELD_CATEGORY), fields.text(FIELD_IMPORTED_CATEGORY))
+/** Those of the shows that were taken over, monitored or with a file. */
+private fun List<ImportRecordRow>.countEpisodes(): Int {
+    val shows = filter { it.kind == ImportRecordKind.SHOW && it.localId != null }
+    if (shows.isEmpty()) return 0
+    val withFile = filter { it.kind == ImportRecordKind.FILE && it.localId != null }
+        .flatMap { it.read<FileRecord>()?.episodes.orEmpty() }
+    val monitored = shows.mapNotNull { it.read<ShowRecord>()?.values }.filter { it.isMonitored }.flatMap { it.episodes.monitored }
+    return (withFile + monitored).toSet().size
+}
 
 private fun ProgramConnectionInfo.withId(id: String) =
     ProgramConnectionInfo(
@@ -658,7 +822,21 @@ private fun ProgramPreview.with(
     done: Int = this.done,
     total: Int? = this.total,
     problem: String? = this.problem,
-) = ProgramPreview(id, program, isRunning, step, done, total, problem, asksIfSame, titleCounts, ignoredCount, others, warnings)
+) = ProgramPreview(
+    id = id,
+    program = program,
+    isRunning = isRunning,
+    step = step,
+    done = done,
+    total = total,
+    problem = problem,
+    asksIfSame = asksIfSame,
+    titleCounts = titleCounts,
+    ignoredCount = ignoredCount,
+    others = others,
+    warnings = warnings,
+    unknownSourceCount = unknownSourceCount,
+)
 
 private fun ProgramPreview.with(plan: ImportPlan) =
     ProgramPreview(
@@ -669,12 +847,14 @@ private fun ProgramPreview.with(plan: ImportPlan) =
         done = done,
         total = total,
         asksIfSame = plan.asksIfSame,
-        titleCounts = plan.titles
-            .groupingBy { it.item.group }
-            .eachCount()
-            .map { (group, count) -> ProgramPreviewCount(group, count) }
-            .sortedBy { it.group },
+        titleCounts = plan.titleItems
+            .groupBy { it.group }
+            .map { (group, items) ->
+                val preselected = items.count { it.isPreselected ?: (group?.isPreselected == true) }
+                ProgramPreviewCount(group, items.size, preselected.takeIf { items.any { item -> item.isPreselected != null } })
+            }.sortedBy { it.group },
         ignoredCount = plan.ignoredCount,
         others = plan.others,
         warnings = plan.warnings,
+        unknownSourceCount = plan.shows.sumOf { it.unknownSourceCount },
     )

@@ -129,7 +129,14 @@ fun createWantedItem(version: WantedVersionRow): WantedItemRow =
         availabilityBasis = AvailabilityBasis.HOME_RELEASE,
         fileState = WantedFileState.NONE,
         keepsFile = false,
+        isMonitored = true,
     )
+
+/** Of a show. */
+fun createEpisodeItem(
+    version: WantedVersionRow,
+    episodeId: MetadataId,
+): WantedItemRow = createWantedItem(version).copy(metadataId = episodeId, availabilityBasis = AvailabilityBasis.AIR_DATE)
 
 fun createImportSource(program: ImportProgram = ImportProgram.RADARR): ImportSourceRow =
     ImportSourceRow(

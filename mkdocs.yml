@@ -63,7 +63,7 @@ nav:
   - Streaming and Transcoding: 6-streaming.md
   - Backups and Maintenance: 7-maintenance.md
   - Moving from Plex or Jellyfin: 8-moving-from-plex-and-jellyfin.md
-  - Moving from Radarr and Prowlarr: 8-moving-from-radarr.md
+  - Moving from Radarr, Sonarr and Prowlarr: 8-moving-from-radarr.md
   - Clients and Mobile Apps: 3-clients-and-mobile.md
   - Music Apps: 3-music-apps.md
   - Connecting qBittorrent: 4-connecting-qbittorrent.md

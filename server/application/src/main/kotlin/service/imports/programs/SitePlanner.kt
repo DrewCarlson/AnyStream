@@ -17,8 +17,8 @@
  */
 package anystream.service.imports.programs
 
+import anystream.acquisition.migration.ArrValues
 import anystream.acquisition.migration.ValueChange
-import anystream.acquisition.migration.findRadarrLanguage
 import anystream.acquisition.migration.merge
 import anystream.acquisition.provider.ReleaseProviderDescription
 import anystream.json
@@ -35,6 +35,7 @@ import io.ktor.http.Url
 import kotlinx.serialization.encodeToString
 
 private const val PER_HOUR = 1
+private const val OWN_PACK_GOAL = 1
 private val PRIORITIES = 1..100
 
 /** Names of sites that differ from ours, without anything but letters and digits. */
@@ -56,12 +57,19 @@ internal class RemoteSite(
     val hasLimitPerHour: Boolean = false,
     /** Whether the program can have a goal of its own for whole seasons. */
     val knowsPacks: Boolean = false,
+    /** The same for their ratio, which not all of these programs have. */
+    val knowsPackRatio: Boolean = false,
 )
 
 private fun findProtocol(name: String): DownloadProtocol? = DownloadProtocol.entries.find { it.name.equals(name, ignoreCase = true) }
 
-internal fun RadarrSite.toRemote() =
-    RemoteSite(
+/** @param values of the program that it's from, for its languages. */
+internal fun ArrSite.toRemote(values: ArrValues): RemoteSite {
+    val packGoal = fields.int(FIELD_PACK_GOAL)
+    val hasPackGoal = packGoal == OWN_PACK_GOAL
+    // Versions without that field only have a time.
+    val packSeedMinutes = fields.int(FIELD_PACK_SEED_TIME).takeIf { hasPackGoal || packGoal == null }
+    return RemoteSite(
         id = id,
         name = name,
         names = listOf(name.removeSuffix(" (Prowlarr)")),
@@ -73,9 +81,14 @@ internal fun RadarrSite.toRemote() =
             minimumSeeders = fields.int(FIELD_MINIMUM_SEEDERS) ?: 1,
             ratio = fields.double(FIELD_RATIO),
             seedMinutes = fields.int(FIELD_SEED_TIME),
-            multiLanguages = fields.ints(FIELD_LANGUAGES).mapNotNull(::findRadarrLanguage).distinct(),
+            packRatio = fields.double(FIELD_PACK_RATIO).takeIf { hasPackGoal },
+            packSeedMinutes = packSeedMinutes,
+            multiLanguages = fields.ints(FIELD_LANGUAGES).mapNotNull(values::findLanguage).distinct(),
         ),
+        knowsPacks = hasPackGoal || packSeedMinutes != null,
+        knowsPackRatio = hasPackGoal,
     )
+}
 
 internal fun ProwlarrSite.toRemote(profiles: List<ProwlarrAppProfile>): RemoteSite {
     val isPerHour = fields.int(FIELD_LIMIT_UNIT) == PER_HOUR
@@ -207,13 +220,16 @@ internal class SitePlanner(
                 minimumSeeders = if (isTorrent) minimumSeeders.coerceAtLeast(0) else 0,
                 ratio = ratio?.takeIf { isTorrent && it.isFinite() && it >= 0 },
                 seedMinutes = seedMinutes?.takeIf { isTorrent && it >= 0 },
+                packRatio = packRatio?.takeIf { isTorrent && it.isFinite() && it >= 0 },
                 packSeedMinutes = packSeedMinutes?.takeIf { isTorrent && it >= 0 },
             )
         }
         // A site that was added again has another id there.
         val ownRecords = records.filter { it.localId == site.id.value }.sortedByDescending { it.remoteKey == "${remote.id}" }
         val known = ownRecords.firstNotNullOfOrNull { it.read<SiteRecord>()?.values }
-        val presentValues = present?.toValues(hasLanguages = wanted.multiLanguages != null, hasPacks = remote.knowsPacks)
+        val presentValues = present?.toValues(hasLanguages = wanted.multiLanguages != null, remote)
+        // Radarr doesn't have goals for whole seasons, so what was set up with it has none.
+        val filled = present?.withPackGoals(wanted)?.takeIf { known == null && program == ImportProgram.SONARR }
         val merged = when {
             presentValues == null -> null
 
@@ -223,6 +239,7 @@ internal class SitePlanner(
             else -> merge(known, wanted, presentValues)
         }
         val group = when {
+            filled != null -> ProgramPreviewGroup.CHANGED
             merged == null -> if (known == null) ProgramPreviewGroup.NEW else ProgramPreviewGroup.REMOVED_HERE
             merged.change == ValueChange.THERE -> ProgramPreviewGroup.CHANGED
             merged.change == ValueChange.BOTH -> ProgramPreviewGroup.BOTH_CHANGED
@@ -239,11 +256,16 @@ internal class SitePlanner(
                 kind = ImportRecordKind.SITE,
                 group = group,
                 title = site.name,
-                values = describe(wanted, presentValues, isTorrent),
+                values = if (filled == null) {
+                    describe(wanted, presentValues, isTorrent)
+                } else {
+                    describe(filled.toValues(hasLanguages = false, remote), present?.toValues(hasLanguages = false, remote), isTorrent)
+                        .filter { it.value != it.present }
+                },
                 problem = problem,
             ),
             present = present,
-            row = wanted.applyTo(present ?: site.emptyRow(), hasPacks = remote.knowsPacks).takeIf {
+            row = filled ?: wanted.applyTo(present ?: site.emptyRow(), remote).takeIf {
                 merged == null ||
                     merged.change == ValueChange.THERE
             },
@@ -285,22 +307,30 @@ private fun ReleaseProviderDescription.emptyRow() =
 /** Without what the other program doesn't know, as that never changes there. */
 private fun ReleaseProviderRow.toValues(
     hasLanguages: Boolean,
-    hasPacks: Boolean,
+    remote: RemoteSite,
 ) = SiteValues(
     isEnabled = isEnabled,
     priority = priority,
     minimumSeeders = minimumSeeders,
     ratio = ratioGoal,
     seedMinutes = seedMinutesGoal,
-    packSeedMinutes = packSeedMinutesGoal.takeIf { hasPacks },
+    packRatio = packRatioGoal.takeIf { remote.knowsPackRatio },
+    packSeedMinutes = packSeedMinutesGoal.takeIf { remote.knowsPacks },
     multiLanguages = if (hasLanguages) json.decodeFromString<List<String>>(multiLanguages) else null,
     searchLimit = searchLimit,
     downloadLimit = downloadLimit,
 )
 
+/** Null when it has some already, or there are none. */
+private fun ReleaseProviderRow.withPackGoals(values: SiteValues): ReleaseProviderRow? {
+    val isEmpty = packRatioGoal == null && packSeedMinutesGoal == null
+    if (!isEmpty || (values.packRatio == null && values.packSeedMinutes == null)) return null
+    return copy(packRatioGoal = values.packRatio, packSeedMinutesGoal = values.packSeedMinutes)
+}
+
 private fun SiteValues.applyTo(
     row: ReleaseProviderRow,
-    hasPacks: Boolean,
+    remote: RemoteSite,
 ): ReleaseProviderRow =
     row.copy(
         isEnabled = isEnabled,
@@ -308,7 +338,8 @@ private fun SiteValues.applyTo(
         minimumSeeders = minimumSeeders,
         ratioGoal = ratio,
         seedMinutesGoal = seedMinutes,
-        packSeedMinutesGoal = if (hasPacks) packSeedMinutes else row.packSeedMinutesGoal,
+        packRatioGoal = if (remote.knowsPackRatio) packRatio else row.packRatioGoal,
+        packSeedMinutesGoal = if (remote.knowsPacks) packSeedMinutes else row.packSeedMinutesGoal,
         multiLanguages = multiLanguages?.let { json.encodeToString(it) } ?: row.multiLanguages,
         searchLimit = searchLimit,
         downloadLimit = downloadLimit,
@@ -333,6 +364,7 @@ private fun describe(
         value("Minimum seeders") { it.minimumSeeders }.takeIf { isTorrent },
         value("Ratio to seed to") { it.ratio },
         value("Minutes to seed") { it.seedMinutes },
+        value("Ratio to seed whole seasons to") { it.packRatio },
         value("Minutes to seed whole seasons") { it.packSeedMinutes },
         value("Languages of MULTI") { site -> site.multiLanguages?.joinToString()?.ifEmpty { null } },
         value("Searches per day") { it.searchLimit },

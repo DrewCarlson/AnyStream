@@ -17,21 +17,8 @@
  */
 package anystream.acquisition.migration
 
-import anystream.acquisition.decision.AudioLanguage
-import kotlinx.serialization.Serializable
-
-@Serializable
-class RadarrLanguage(
-    val id: Int,
-    @Serializable(CleanText::class)
-    val name: String = "",
-)
-
-private const val ANY = -1
-private const val ORIGINAL = -2
-
 /** ISO 639-2/T. Variants of a language are the same one here. */
-private val CODES = mapOf(
+internal val radarrLanguages: Map<Int, String> = mapOf(
     1 to "eng",
     2 to "fra",
     3 to "spa",
@@ -91,14 +78,3 @@ private val CODES = mapOf(
     57 to "kat",
     58 to "gle",
 )
-
-/** The code of a language, null for one that isn't known or isn't a single one. */
-fun findRadarrLanguage(id: Int): String? = CODES[id]
-
-/** Null when the language isn't known. */
-internal fun RadarrLanguage.toAudioLanguage(): AudioLanguage? =
-    when (id) {
-        ANY -> AudioLanguage.Any
-        ORIGINAL -> AudioLanguage.Original
-        else -> findRadarrLanguage(id)?.let(AudioLanguage::Chosen)
-    }

@@ -270,7 +270,7 @@ class WantedPresentersTest :
                 await { it.mode == AutomationMode.SUGGEST }.onSelectMode(AutomationMode.ON)
                 val question = await { it.question != null && !it.isSaving }.question.shouldNotBeNull()
                 question.missing.shouldBeNull()
-                question.upgrades.shouldNotBeNull() shouldContain "400 movies"
+                question.upgrades.shouldNotBeNull() shouldContain "400 movies and episodes"
                 server.count(HttpMethod.Put, AUTOMATION) shouldBe 0
             }
         }

@@ -38,4 +38,10 @@ class SizeEstimateTest :
             profile.copy(sizes = emptyList()).estimateBytes(100.minutes) shouldBe size
             profile.estimateBytes(null) shouldBe profile.estimateBytes(Duration.ZERO)
         }
+
+        test("an episode of unknown length is shorter than a movie") {
+            val profile = QualityProfileDao(db).find(TEST_PROFILE).shouldNotBeNull().toProfile()
+            profile.estimateBytes(null, USUAL_EPISODE_RUNTIME) shouldBe profile.estimateBytes(45.minutes)
+            profile.estimateBytes(20.minutes, USUAL_EPISODE_RUNTIME) shouldBe profile.estimateBytes(20.minutes)
+        }
     })

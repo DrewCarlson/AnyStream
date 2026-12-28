@@ -26,9 +26,15 @@ import kotlin.time.Duration.Companion.minutes
 /** For movies whose length isn't known. */
 private val USUAL_RUNTIME = 110.minutes
 
-/** Roughly how large a movie is that meets the target of the profile. */
-fun QualityProfile.estimateBytes(runtime: Duration?): Long {
-    val length = runtime?.takeIf { it.isPositive() } ?: USUAL_RUNTIME
+/** The same for episodes. */
+val USUAL_EPISODE_RUNTIME = 45.minutes
+
+/** Roughly how large a movie or episode is that meets the target of the profile. */
+fun QualityProfile.estimateBytes(
+    runtime: Duration?,
+    usual: Duration = USUAL_RUNTIME,
+): Long {
+    val length = runtime?.takeIf { it.isPositive() } ?: usual
     val withSizes = if (sizes.isEmpty()) copy(sizes = defaultSizeLimits()) else this
     return tiers
         .getOrNull(targetTier ?: 0)

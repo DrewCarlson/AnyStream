@@ -33,6 +33,7 @@ import anystream.models.Refusal
 import anystream.models.RefusalReason
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
 
@@ -42,6 +43,16 @@ private const val SAFE_GRABS = 10
 
 /** The day of an episode has no time zone, and some publish it at the start of their day. */
 private val AIR_DATE_TOLERANCE = 1.days
+
+/** The day of an episode begins earlier in the east than in UTC. */
+private val FIRST_TIME_ZONE = 14.hours
+
+/** An episode without a date has aired as well when a later one of its season has for that long. */
+private val SURELY_AIRED_AFTER = 30.days
+
+/** Usenet always loads the whole pack. */
+private const val USENET_PARTS_NEEDED = 2
+private const val USENET_PARTS = 3
 
 /** The packed files stay until everything is unpacked. */
 internal const val USENET_SPACE_FACTOR = 2
@@ -63,7 +74,7 @@ object ReleaseRules {
         val contents = findContents(candidate, wanted)
         val refusals = mutableListOf<Refusal>()
 
-        refusals += checkIdentity(candidate, wanted, contents)
+        refusals += checkIdentity(candidate, wanted, contents, state)
         refusals += checkTime(candidate, wanted, contents, state)
         if (name != null) {
             refusals += checkQuality(name, tier)
@@ -74,10 +85,11 @@ object ReleaseRules {
         val files = if (name == null) {
             FileCheck()
         } else {
-            checkFiles(Replacement(name, tier, points, contents.ids), contents, profile, state)
+            checkFiles(Replacement(name, tier, points, contents.ids), contents, candidate, wanted, profile, state)
         }
         refusals += files.refusals
-        if (candidate.isImported) refusals += Refusal(RefusalReason.ALREADY_IMPORTED)
+        val isImported = candidate.isImported || (state.isOfPerson && candidate.importedItems.any { it in wanted.searchedItems })
+        if (isImported) refusals += Refusal(RefusalReason.ALREADY_IMPORTED)
         if (candidate.wasDownloaded && !state.isOfPerson) refusals += Refusal(RefusalReason.ALREADY_DOWNLOADED)
         refusals += checkSafety(candidate, state)
         refusals += checkSpace(candidate, state)
@@ -95,9 +107,16 @@ object ReleaseRules {
             skippedItems = files.skippedItems,
             replacedFiles = files.replacedFiles,
             waitsUntil = if (isOnlyWaiting) waits.values.max() else null,
+            isPack = contents.isPack,
         )
     }
 }
+
+/** Whether an episode can already have been published somewhere. */
+internal fun hasAired(
+    availableAt: Instant?,
+    now: Instant,
+): Boolean = availableAt != null && availableAt - FIRST_TIME_ZONE <= now
 
 private val DecisionState.isOfPerson: Boolean get() = chosenBy == ChosenBy.PERSON
 private val DecisionState.isOfServer: Boolean get() = chosenBy == ChosenBy.SERVER
@@ -142,6 +161,7 @@ private fun checkIdentity(
     candidate: ReleaseCandidate,
     wanted: WantedRelease,
     contents: Contents,
+    state: DecisionState,
 ): List<Refusal> {
     val name = candidate.name
     val identity = candidate.identity
@@ -156,7 +176,7 @@ private fun checkIdentity(
         if (name.isBonusMaterial) add(Refusal(RefusalReason.BONUS_MATERIAL))
         if (name.part != null) add(Refusal(RefusalReason.MOVIE_IN_PARTS, actual = name.part.toString()))
         if (wanted.isShow) {
-            addAll(checkEpisodes(name, identity, wanted, contents))
+            addAll(checkEpisodes(name, identity, wanted, contents, state))
         } else if (identity.title == TitleMatch.EXACT && name.episodes.isOfShow()) {
             // A show can have the same title and year.
             add(Refusal(RefusalReason.OTHER_TITLE, actual = name.titles.firstOrNull()))
@@ -172,6 +192,7 @@ private fun checkEpisodes(
     identity: ReleaseIdentity,
     wanted: WantedRelease,
     contents: Contents,
+    state: DecisionState,
 ): List<Refusal> =
     when (val episodes = identity.episodes) {
         null, EpisodeMatch.None -> {
@@ -186,11 +207,21 @@ private fun checkEpisodes(
             buildList {
                 val hasOnlyExtras = (name.episodes as? ReleaseEpisodes.Seasons)?.isExtras == true
                 if (hasOnlyExtras || contents.ids.none { it in wanted.searchedItems }) add(Refusal(RefusalReason.OTHER_EPISODE))
-                if (episodes.isPartialSeason) add(Refusal(RefusalReason.PARTIAL_SEASON))
+                if (episodes.isPartialSeason || contents.isPartOfSeason(wanted, state)) add(Refusal(RefusalReason.PARTIAL_SEASON))
                 if (episodes.seasonCount > 1) add(Refusal(RefusalReason.SEVERAL_SEASONS, actual = episodes.seasonCount.toString()))
             }
         }
     }
+
+/** Packs of anime name their first and last episode, which can be only some of the season. */
+private fun Contents.isPartOfSeason(
+    wanted: WantedRelease,
+    state: DecisionState,
+): Boolean {
+    if (state.isOfPerson || !isPack || isSeason) return false
+    val seasons = items.mapNotNull { it.seasonId }.toSet()
+    return wanted.items.any { it.seasonId in seasons && it.id !in ids }
+}
 
 private fun checkTime(
     candidate: ReleaseCandidate,
@@ -199,15 +230,15 @@ private fun checkTime(
     state: DecisionState,
 ): List<Refusal> =
     buildList {
-        if (state.isOfServer) {
-            if (contents.isSeason) {
-                val seasons = contents.items.mapNotNull { it.seasonId }.toSet()
-                val airing = wanted.items.filter { it.id in contents.ids || it.seasonId in seasons }.filterNot { it.isAvailable }
-                if (airing.isNotEmpty()) add(Refusal(RefusalReason.SEASON_NOT_OVER, expected = airing.lastDate()?.toString()))
-            } else {
-                val missing = contents.items.filterNot { it.isAvailable }
-                if (missing.isNotEmpty()) add(Refusal(RefusalReason.NOT_AVAILABLE_YET, expected = missing.lastDate()?.toString()))
-            }
+        if (contents.isPack && !state.isOfPerson) {
+            val seasons = contents.items.mapNotNull { it.seasonId }.toSet()
+            val airing = wanted.items
+                .filter { it.id in contents.ids || it.seasonId in seasons }
+                .filterNot { it.isAvailable || it.hasSurelyAired(wanted, state) }
+            if (airing.isNotEmpty()) add(Refusal(RefusalReason.SEASON_NOT_OVER, expected = airing.lastDate()?.toString()))
+        } else if (state.isOfServer) {
+            val missing = contents.items.filterNot { it.isAvailable }
+            if (missing.isNotEmpty()) add(Refusal(RefusalReason.NOT_AVAILABLE_YET, expected = missing.lastDate()?.toString()))
         }
         // Movies often appear in one country before the known date.
         val airedAt = if (wanted.isShow) contents.items.lastDate() else null
@@ -216,6 +247,19 @@ private fun checkTime(
             add(Refusal(RefusalReason.PUBLISHED_TOO_EARLY, publishedAt.toString(), airedAt.toString()))
         }
     }
+
+/** Without a date of its own. */
+private fun WantedItemState.hasSurelyAired(
+    wanted: WantedRelease,
+    state: DecisionState,
+): Boolean {
+    val own = number ?: return false
+    if (availableAt != null) return false
+    return wanted.items.any { other ->
+        val airedAt = other.availableAt
+        other.seasonId == seasonId && (other.number ?: 0) > own && airedAt != null && airedAt < state.now - SURELY_AIRED_AFTER
+    }
+}
 
 private fun List<WantedItemState>.lastDate(): Instant? = mapNotNull { it.availableAt }.maxOrNull()
 
@@ -300,6 +344,8 @@ private class FileCheck(
 private fun checkFiles(
     replacement: Replacement,
     contents: Contents,
+    candidate: ReleaseCandidate,
+    wanted: WantedRelease,
     profile: QualityProfile,
     state: DecisionState,
 ): FileCheck {
@@ -310,14 +356,21 @@ private fun checkFiles(
         .associate { it.id to it.refusalsFor(replacement, profile, state.now) }
 
     fun WantedItemState.findRefusals(): List<Refusal> =
-        listOfNotNull(findOtherDownload(replacement, state)) + file?.let { refusalsByFile[it.id] }.orEmpty()
+        findReasonsToLeaveOut(candidate, wanted, contents, state) +
+            listOfNotNull(findOtherDownload(replacement, state)) + file?.let { refusalsByFile[it.id] }.orEmpty()
 
     val refusals = contents.items.associate { it.id to it.findRefusals() }
     val wantedItems = contents.items.filter { refusals.getValue(it.id).isEmpty() && (!state.isOfServer || it.isMonitored) }
     val wantedIds = wantedItems.mapTo(mutableSetOf()) { it.id }
     // When one episode of a file is left out, the file has to stay, and so the others in it aren't needed either.
     val useful = wantedItems.filter { it.file?.isCoveredBy(wantedIds) != false }
-    val hasEnough = contents.ids.isEmpty() || useful.size * 2 >= contents.ids.size
+    val isWholeLoaded = wanted.isShow && !state.isOfPerson && candidate.protocol == DownloadProtocol.USENET
+    val hasEnough = contents.ids.isEmpty() ||
+        if (contents.isPack && isWholeLoaded) {
+            useful.size * USENET_PARTS >= contents.ids.size * USENET_PARTS_NEEDED
+        } else {
+            useful.size * 2 >= contents.ids.size
+        }
     val tooMany = Refusal(RefusalReason.TOO_MANY_EPISODES, contents.ids.size.toString(), useful.size.toString())
     if (!contents.isPack) {
         val files = contents.items.mapNotNull { it.file }
@@ -327,9 +380,14 @@ private fun checkFiles(
         )
     }
     val kept = contents.ids - useful.mapTo(mutableSetOf()) { it.id }
+    val searched = contents.items.filter { it.id in wanted.searchedItems }
+    // It isn't worth it for the others alone, and nobody has asked for them.
+    val isWithoutSearched = !state.isOfPerson && searched.isNotEmpty() && useful.none { it.id in wanted.searchedItems }
     return FileCheck(
         refusals = when {
-            hasEnough -> emptyList()
+            isWithoutSearched && useful.isNotEmpty() -> searched.flatMap { refusals.getValue(it.id) }.distinct() + tooMany
+            hasEnough && useful.isNotEmpty() -> emptyList()
+            hasEnough -> refusals.values.flatten().distinct()
             useful.isEmpty() -> refusals.values.flatten().distinct() + tooMany
             else -> listOf(tooMany)
         },
@@ -338,6 +396,49 @@ private fun checkFiles(
         replacedFiles = useful.mapNotNull { it.file?.id }.toSet(),
     )
 }
+
+/**
+ * What speaks against downloading this episode, whatever the release is worth for the others. A pack leaves it out, and one file
+ * with several episodes isn't downloaded at all. Nothing for a release that a person has picked.
+ */
+private fun WantedItemState.findReasonsToLeaveOut(
+    candidate: ReleaseCandidate,
+    wanted: WantedRelease,
+    contents: Contents,
+    state: DecisionState,
+): List<Refusal> {
+    if (!wanted.isShow || state.isOfPerson) return emptyList()
+    val isSearched = id in wanted.searchedItems
+    // Nobody has decided about one that isn't monitored. In a file with others, it comes with them when nothing speaks against it.
+    val isAskedFor = isMonitored || (!state.isOfServer && (isSearched || (!contents.isPack && hasNothing)))
+    val reasons = buildList {
+        if (!isAskedFor) add(RefusalReason.NOT_MONITORED)
+        if (isFileGone) add(RefusalReason.FILE_GONE)
+        if (hasUnknownFile) add(RefusalReason.UNKNOWN_FILE)
+        if (keepsFile) add(RefusalReason.FILE_KEPT)
+        if (isRenumbered && file != null && !isSearched) add(RefusalReason.EPISODE_RENUMBERED)
+        if (hasUnboundFile || isFileUnclear) add(RefusalReason.FILE_NOT_BOUND)
+        if (id in candidate.downloadedItems) add(RefusalReason.ALREADY_DOWNLOADED)
+        if (id in candidate.importedItems) add(RefusalReason.ALREADY_IMPORTED)
+        if (id in wanted.excludedItems) add(RefusalReason.AUTOMATIC_DOWNLOADS_OFF)
+        if (state.isOfServer) {
+            // Suggestions are looked for separately, so that nothing is started together with them.
+            if (wanted.isOnlySuggested) {
+                if (!isSearched && !isOnlySuggested) add(RefusalReason.AUTOMATIC_DOWNLOADS_OFF)
+            } else {
+                if (hasTooManyAttempts) add(RefusalReason.TOO_MANY_ATTEMPTS)
+                if (isOnlySuggested) add(RefusalReason.AUTOMATIC_DOWNLOADS_OFF)
+            }
+        }
+    }
+    return reasons.map { Refusal(it) }
+}
+
+private val WantedItemState.hasNothing: Boolean get() = file == null && downloads.isEmpty()
+
+/** Whether the server may start nothing of what was searched. */
+private val WantedRelease.isOnlySuggested: Boolean
+    get() = items.filter { it.id in searchedItems }.let { searched -> searched.isNotEmpty() && searched.all { it.isOnlySuggested } }
 
 /** A person can also have one that is better than everything that is loading. Those that have stopped don't count. */
 private fun WantedItemState.findOtherDownload(
@@ -399,7 +500,8 @@ private fun checkUserRules(
 ): List<Refusal> =
     buildList {
         if (wanted.isManagedElsewhere) add(Refusal(RefusalReason.MANAGED_ELSEWHERE))
-        if (state.isOfPerson) return@buildList
+        // Those of episodes are checked for each of them.
+        if (state.isOfPerson || wanted.isShow) return@buildList
         // Also for a search that somebody has asked for, as the file can have been deleted or restored since.
         if (contents.items.any { it.isFileGone }) add(Refusal(RefusalReason.FILE_GONE))
         if (contents.items.any { it.hasUnknownFile }) add(Refusal(RefusalReason.UNKNOWN_FILE))

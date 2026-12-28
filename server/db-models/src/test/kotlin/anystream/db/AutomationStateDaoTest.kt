@@ -32,6 +32,7 @@ import anystream.models.ContentAccess
 import anystream.models.DownloadProtocol
 import anystream.models.MediaKind
 import anystream.models.MediaLinkId
+import anystream.models.MetadataId
 import anystream.models.ReleaseSearchId
 import anystream.models.StoredSearchPurpose
 import anystream.models.SuggestReason
@@ -48,6 +49,7 @@ import io.kotest.matchers.shouldBe
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Instant
 
 class AutomationStateDaoTest :
     FunSpec({
@@ -84,7 +86,7 @@ class AutomationStateDaoTest :
                 val id = ReleaseSearchId("search-${item.metadataId}")
                 val version = wanted.findVersion(item.versionId).shouldNotBeNull()
                 val search = createReleaseSearch(id, version).copy(purpose = purpose, foundAt = now)
-                stored.save(item, search, listOf(createReleaseSearchResult(id, 1), createReleaseSearchResult(id, 2)))
+                stored.save(listOf(item.key), search, listOf(createReleaseSearchResult(id, 1), createReleaseSearchResult(id, 2)))
                 return id
             }
 
@@ -182,7 +184,7 @@ class AutomationStateDaoTest :
                 download("seeding", items[4], AcquisitionState.SEEDING)
                 download("person", items[5]) { it.copy(chosenBy = ChosenBy.PERSON) }
                 dao.countActive() shouldBe 2
-                dao.findLoadingVersions() shouldBe listOf(0, 1, 2, 5).map { items[it].versionId }.toSet()
+                dao.findLoadingItems() shouldBe listOf(0, 1, 2, 5).map { items[it].key }.toSet()
                 // A search for many movies is as much work for the disks as anything else that nobody has picked.
                 download("asked for", items[3]) { it.copy(chosenBy = ChosenBy.SEARCH_NOW) }
                 dao.countActive() shouldBe 3
@@ -200,7 +202,7 @@ class AutomationStateDaoTest :
                 download("d", old, AcquisitionState.FAILED) { it.copy(createdAt = now + 700.days) }
                 download("e", new)
                 download("f", better) { it.copy(presentFiles = listOf(MediaLinkId("file"))) }
-                dao.countOldStarts(since = now - 1.hours, until = now, oldBefore = now - 30.days) shouldBe 2
+                dao.countOldStartPoints(since = now - 1.hours, until = now, oldBefore = now - 30.days) shouldBe 8
             }
         }
 
@@ -280,7 +282,7 @@ class AutomationStateDaoTest :
                     blockedAt = now,
                 )
                 val search = ReleaseSearchDao(db).find(id).shouldNotBeNull()
-                stored.save(item, search, emptyList(), blocked) shouldBe true
+                stored.save(listOf(item.key), search, emptyList(), blocked) shouldBe true
                 stored.findAll().shouldBeEmpty()
                 find(item).storedSearchId.shouldBeNull()
                 BlockedReleaseDao(db)
@@ -323,6 +325,159 @@ class AutomationStateDaoTest :
                     acquisitions.update(AcquisitionId("other")) { it.copy(finishedAt = now + 30.minutes) }
                     dao.hasCancelled(item, since = null) shouldBe true
                 }
+            }
+        }
+
+        /** A wanted show without files. */
+        suspend fun Fixture.addShow(
+            episodes: Map<Int, Int>,
+            airedAt: Instant? = now,
+            change: (WantedItemRow) -> WantedItemRow = { it },
+        ): Map<String, WantedItemRow> {
+            val show = library.addShow("show", episodes, hasFile = { _, _ -> false }, airedAt = airedAt)
+            val version = createWantedVersion(show, library.libraryId(MediaKind.TV))
+            wanted.add(createWantedTitle(show), version)
+            val rows = episodes.flatMap { (season, count) -> (1..count).map { "s${season}e$it" } }.associateWith { name ->
+                change(createEpisodeItem(version, MetadataId("show-$name")).copy(availableAt = airedAt))
+            }
+            items.save(rows.values)
+            return rows
+        }
+
+        test("only episodes that have aired are missing, also those without a date before another one") {
+            Fixture().run {
+                val rows = addShow(mapOf(0 to 2, 1 to 3, 2 to 3), airedAt = null)
+
+                suspend fun air(
+                    name: String,
+                    at: Instant,
+                ) {
+                    val item = rows.getValue(name)
+                    db.execute("UPDATE metadata SET first_available_at = ? WHERE id = ?", "$at", item.metadataId.value)
+                    items.save(listOf(item.copy(availableAt = at)))
+                }
+                air("s1e2", now - 60.days)
+                air("s2e2", now - 1.days)
+                air("s2e3", now + 6.days)
+                items.save(listOf(rows.getValue("s1e3").copy(isMonitored = false)))
+                dao.turnOn(includesMissing = false, now)
+                items.findAll().filter { it.suggestsBecause == SuggestReason.EXISTING }.map { it.metadataId.value } shouldBe
+                    listOf("show-s1e1", "show-s1e2", "show-s2e1", "show-s2e2")
+            }
+        }
+
+        test("every episode without a date has aired when the show is over") {
+            Fixture().run {
+                addShow(mapOf(1 to 2), airedAt = null)
+                dao.turnOn(includesMissing = false, now)
+                items.findAll().none { it.suggestsBecause != null } shouldBe true
+                dao.setMode(AutomationMode.OFF)
+                db.execute("UPDATE metadata SET show_status = 'ENDED' WHERE id = 'show'")
+                dao.turnOn(includesMissing = false, now)
+                items.findAll().all { it.suggestsBecause == SuggestReason.EXISTING } shouldBe true
+            }
+        }
+
+        suspend fun Fixture.downloadEpisodes(
+            id: String,
+            episodes: List<WantedItemRow>,
+            state: AcquisitionState = AcquisitionState.DOWNLOADING,
+            change: (AcquisitionRow) -> AcquisitionRow = { it },
+        ) {
+            val version = wanted.findVersion(episodes.first().versionId).shouldNotBeNull()
+            val row = createAcquisition(id, version.metadataId, version.libraryId, state)
+                .copy(versionId = version.id, chosenBy = ChosenBy.SERVER, startedBy = AcquisitionStart.FEED)
+            acquisitions.insert(change(row), episodes.map { it.metadataId }) shouldBe true
+        }
+
+        test("a movie and a pack count more than an episode") {
+            Fixture().run {
+                val old = now - 60.days
+                val rows = addShow(mapOf(1 to 6), airedAt = old).values.toList()
+
+                suspend fun count() = dao.countOldStartPoints(since = now - 1.hours, until = now, oldBefore = now - 30.days)
+                downloadEpisodes("episode", rows.take(1))
+                count() shouldBe 1
+                downloadEpisodes("double", rows.drop(1).take(2))
+                count() shouldBe 3
+                downloadEpisodes("pack", rows)
+                count() shouldBe 7
+                download("movie", add("movie") { it.copy(availableAt = old) })
+                count() shouldBe 11
+                dao.countOldDownloads(MetadataId("show"), now - 30.days) shouldBe 3
+                dao.countOldDownloads(MetadataId("movie"), now - 30.days) shouldBe 1
+
+                // One new episode is enough, unless it replaces a file.
+                items.save(listOf(rows[0].copy(availableAt = now)))
+                count() shouldBe 6
+                downloadEpisodes("better", rows.take(1)) { it.copy(presentFiles = listOf(MediaLinkId("file"))) }
+                count() shouldBe 7
+            }
+        }
+
+        test("episodes are loading as long as their download can still have them") {
+            Fixture().run {
+                val rows = addShow(mapOf(1 to 4)).values.toList()
+                downloadEpisodes("pack", rows.take(3))
+                downloadEpisodes("done", rows.takeLast(1), AcquisitionState.SEEDING)
+                dao.findLoadingItems() shouldBe rows.take(3).map { it.key }.toSet()
+                acquisitions.setItemState(AcquisitionId("pack"), listOf(rows[0].metadataId), AcquisitionItemState.NOT_INCLUDED)
+                dao.findLoadingItems() shouldBe rows
+                    .take(3)
+                    .drop(1)
+                    .map { it.key }
+                    .toSet()
+            }
+        }
+
+        test("only bad releases with several episodes are failed packs") {
+            Fixture().run {
+                val rows = addShow(mapOf(1 to 3)).values.toList()
+
+                suspend fun fail(
+                    id: String,
+                    episodes: List<WantedItemRow>,
+                    change: (AcquisitionRow) -> AcquisitionRow = { it },
+                ) = downloadEpisodes(id, episodes, AcquisitionState.FAILED) { change(it.copy(reason = AcquisitionReason.INCOMPLETE)) }
+                fail("pack", rows)
+                fail("episode", rows.take(1))
+                fail("client", rows) { it.copy(reason = AcquisitionReason.CLIENT_ERROR) }
+                fail("person", rows) { it.copy(chosenBy = ChosenBy.PERSON) }
+                fail("earlier", rows) { it.copy(createdAt = now - 40.days) }
+                downloadEpisodes("loading", rows)
+                dao.findFailedPacks(since = now - 30.days) shouldBe listOf(rows.map { it.key }.toSet())
+            }
+        }
+
+        test("only new ones without a file are found that somebody searches") {
+            Fixture().run {
+                val new = add("new") { it.copy(availableAt = now - 2.days) }
+                val newer = add("newer") { it.copy(availableAt = now - 1.days) }
+                add("old") { it.copy(availableAt = now - 40.days) }
+                add("later") { it.copy(availableAt = now + 1.days) }
+                add("with file") { it.copy(availableAt = now - 1.days, fileState = WantedFileState.COMPLETE) }
+                add("off", { it.copy(isMonitored = false) }) { it.copy(availableAt = now - 1.days) }
+                add("item off") { it.copy(availableAt = now - 1.days, isMonitored = false) }
+                dao.findNewMissing(now - 30.days, now).map { it.metadataId } shouldBe listOf(new.metadataId, newer.metadataId)
+            }
+        }
+
+        test("a search for several episodes counts once, and only chosen specials are found") {
+            Fixture().run {
+                val show = library.addShow("show", mapOf(0 to 2, 1 to 3), hasFile = { _, _ -> false })
+                val version = createWantedVersion(show, library.libraryId(MediaKind.TV))
+                wanted.add(createWantedTitle(show), version)
+                val ids = listOf("show-s0e1", "show-s0e2", "show-s1e1", "show-s1e2", "show-s1e3")
+                items.save(
+                    ids.map { id ->
+                        createEpisodeItem(version, MetadataId(id)).copy(
+                            isMonitored = id != "show-s0e2",
+                            lastSearchAt = if (id == "show-s1e3") now - 1.hours else now - 2.hours,
+                        )
+                    },
+                )
+                dao.count(ContentAccess.All, now - 1.days).searches shouldBe 2
+                dao.findSpecials() shouldBe setOf(MetadataId("show-s0e1"))
             }
         }
     })

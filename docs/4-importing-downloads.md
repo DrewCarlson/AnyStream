@@ -47,7 +47,7 @@ the queue lists what didn't work, with the reason and what comes next.
 |----------------------------------------------------------|----------------------------------------------------------------------------------------------------------------------|
 | It isn't clear which file is which                       | **Assign files** lets you choose the episode of each file, or the file of the movie.                                 |
 | File names aren't set up                                 | **Set up file names** opens the settings.                                                                            |
-| There's already a file with this name                    | **Replace file** moves the present one to the [recycle bin](#replaced-files). Other episodes in that file are named. |
+| There's already a file with this name                    | **Replace file** moves the files that are named there to the [recycle bin](#replaced-files). Other episodes in them are named too. |
 | The download was removed in the client, or the client in the settings | **Remove** takes it off the list.                                                                       |
 | The disk of the client is full, or it can't write to its folder | Solve that where the client runs, then click **Try again**.                                                   |
 | The client saved the file directly in the library        | Move it to another folder in the client, then click **Try again**.                                                   |

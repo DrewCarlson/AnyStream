@@ -27,6 +27,7 @@ import anystream.acquisition.release.FileKind
 import anystream.acquisition.release.FileListCheck
 import anystream.acquisition.release.FileListResult
 import anystream.acquisition.release.FileProblem
+import anystream.acquisition.release.ReleaseEpisodes
 import anystream.acquisition.release.ReleaseName
 import anystream.acquisition.release.ReleaseParser
 import anystream.di.ServerScope
@@ -36,6 +37,7 @@ import anystream.models.AcquisitionFileRow
 import anystream.models.AcquisitionReason
 import anystream.models.AcquisitionRow
 import anystream.models.AcquisitionStart
+import anystream.models.ChosenBy
 import anystream.models.ImportStep
 import anystream.models.MediaKind
 import anystream.models.MetadataId
@@ -126,9 +128,13 @@ class ImportPlanner(
             )
         }
 
-        val videos = planVideos(acquisition, title, result, started, choices)
+        val isAutomatic = acquisition.chosenBy == ChosenBy.SERVER || acquisition.chosenBy == ChosenBy.SEARCH_NOW
+        val videos = planVideos(acquisition, title, result, started, choices, isAutomatic, items)
         val planned = videos.filter { it.step == ImportStep.PLANNED } + started.filter { it.kind == AcquisitionFileKind.VIDEO }
-        val subtitles = planSubtitles(acquisition, title, result, planned, startedIndexes, choices)
+        val subtitles = planSubtitles(acquisition, title, result, planned, startedIndexes, choices).map { row ->
+            val isLeftOut = isAutomatic && !row.isAssigned && row.step == ImportStep.SKIPPED && isOfOtherEpisode(row, title, items, videos)
+            if (isLeftOut && isPack(acquisition)) row.copy(problem = AcquisitionReason.NOT_NEEDED) else row
+        }
         val others = result.files.filter { it.kind != FileKind.SUBTITLE && !it.isVideo && it.file.index !in startedIndexes }
         val rows = videos + subtitles + others.map { it.toRow(acquisition, choice = null) }
         return ImportPlan(rows.map { it.keepAccepted(known) }.sortedBy { it.fileIndex })
@@ -172,7 +178,10 @@ class ImportPlanner(
         result: FileListResult,
         started: List<AcquisitionFileRow>,
         choices: Map<Int, AcquisitionFileRow>,
+        isAutomatic: Boolean,
+        items: Set<MetadataId>,
     ): List<AcquisitionFileRow> {
+        val isPack = isPack(acquisition)
         val taken = (started + choices.values)
             .filter { it.kind == AcquisitionFileKind.VIDEO }
             .flatMap { it.metadataIds }
@@ -192,7 +201,13 @@ class ImportPlanner(
                 // What it has is only known to be there when the other file has all of it.
                 file.problem == FileProblem.DUPLICATE && choice == null -> skipped.copy(metadataIds = file.episodes)
 
+                // A pack was chosen for some of its episodes, and this one is certainly another.
+                isAutomatic && isPack && choice == null && file.isOfOthers(items) -> skipped.copy(problem = AcquisitionReason.NOT_NEEDED)
+
                 found.isEmpty() -> skipped
+
+                // It would come into the library together with an episode that was left out, for example because it was deleted.
+                isAutomatic && choice == null && file.otherEpisodes.isNotEmpty() -> skipped.copy(problem = AcquisitionReason.WRONG_CONTENT)
 
                 choice == null && found.any { it in taken } -> skipped.copy(problem = AcquisitionReason.FILES_UNCLEAR)
 
@@ -227,6 +242,46 @@ class ImportPlanner(
             }
         }
     }
+
+    private fun isPack(acquisition: AcquisitionRow): Boolean =
+        when (val episodes = readRelease(acquisition).episodes) {
+            is ReleaseEpisodes.Seasons, ReleaseEpisodes.CompleteSeries -> true
+            is ReleaseEpisodes.Absolute -> episodes.isPack
+            else -> false
+        }
+
+    /**
+     * Whether nobody would miss the video. Its content is lost afterwards, so everything has to be certain: that it has nothing
+     * which the download is for, and which episode of the show it is instead.
+     */
+    private fun CheckedFile.isOfOthers(items: Set<MetadataId>): Boolean =
+        kind == FileKind.VIDEO && problem == FileProblem.OTHER_CONTENT && otherEpisodes.isNotEmpty() &&
+            otherEpisodes.none { it in items } && check.isSureOfEpisode(this)
+
+    /** The same for a subtitle: by the name of such a video, or by the episode in its own name or folder. */
+    private fun isOfOtherEpisode(
+        subtitle: AcquisitionFileRow,
+        title: ImportTitle,
+        items: Set<MetadataId>,
+        videos: List<AcquisitionFileRow>,
+    ): Boolean {
+        val path = subtitle.sourcePath
+        val names = path.replace('\\', '/').split('/').dropLast(1) + path.fileStem
+        val named = videos.filter { video -> names.any { it.isNamedAfter(video.sourcePath.fileStem) } }
+        val expected = ExpectedEpisodes(items, title.numbers ?: return false)
+
+        fun findStated(name: String) = check.findStatedEpisodes(ClientFile(subtitle.fileIndex, name, 0), expected)
+
+        val stated = names.flatMap(::findStated)
+        val own = parser.parseFile(path.fileStem).episodes
+        val isUnclear = (own is ReleaseEpisodes.Numbers || own is ReleaseEpisodes.AirDate) && findStated(path.fileStem).isEmpty()
+        return !isUnclear && (named.isNotEmpty() || stated.isNotEmpty()) && stated.none { it in items } &&
+            named.all { it.problem == AcquisitionReason.NOT_NEEDED }
+    }
+
+    /** `Show S01E10` isn't named after `Show S01E1`. */
+    private fun String.isNamedAfter(name: String): Boolean =
+        startsWith(name, ignoreCase = true) && getOrNull(name.length)?.isDigit() != true
 
     /** By the name of the video, of the folder, or the episode in one of them. */
     internal fun findVideo(

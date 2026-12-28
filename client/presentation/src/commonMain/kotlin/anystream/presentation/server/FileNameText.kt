@@ -172,6 +172,7 @@ private val SHOW = placeholders(
     "{Series Year}" to "2005",
     "{season:00}" to "Season number with two digits",
     "{Season Title}" to "Name of the season",
+    "{Season CleanTitle}" to "Name without punctuation",
 )
 
 private val EPISODE = placeholders(

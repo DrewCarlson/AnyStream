@@ -267,6 +267,32 @@ class RefreshCadenceTest :
                 cadence.computeNextRefreshAt(record, now) shouldBe (now + 90.days)
             }
 
+        test("a show is refreshed daily while an episode that somebody waits for has no date or title") {
+            fun episode(
+                number: Int,
+                airsAt: Instant?,
+                title: String? = "The Trial",
+                isAwaited: Boolean = true,
+                season: Int = 1,
+            ) = AwaitedEpisode(season, number, title, airsAt, isAwaited)
+
+            fun find(vararg episodes: AwaitedEpisode) = findAwaitedEpisodeInterval(episodes.toList(), now)
+            val before = episode(1, now - 3.days, isAwaited = false)
+            find(before, episode(2, null)) shouldBe 1.days
+            find(episode(2, null), before) shouldBe 1.days
+            find(before, episode(2, now + 4.days, title = "Episode 2")) shouldBe 1.days
+            find(before, episode(2, now + 4.days, title = null)) shouldBe 1.days
+            find(before, episode(1, null, season = 2)) shouldBe 1.days
+            // Everything is known, or nobody waits for it.
+            find(before, episode(2, now + 4.days)) shouldBe null
+            find(before, episode(2, null, isAwaited = false)) shouldBe null
+            // Not anymore, and not yet.
+            find(episode(1, now - 15.days), episode(2, null)) shouldBe null
+            find(episode(1, now + 1.days), episode(2, null)) shouldBe null
+            find(episode(1, null), episode(2, null)) shouldBe null
+            find(episode(1, now - 3.days, season = 0), episode(2, null, season = 0)) shouldBe null
+        }
+
         test("movie with no release date falls back to ~30d default")
             .config(timeout = Duration.parse("10s")) {
                 val record = ProviderRecord.Movie(

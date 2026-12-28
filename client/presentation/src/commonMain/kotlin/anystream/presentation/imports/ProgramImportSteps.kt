@@ -34,6 +34,7 @@ import anystream.models.api.ImportProgramBody
 import anystream.models.api.PreviewProgramBody
 import anystream.models.api.ProgramConnectionInfo
 import anystream.models.api.ProgramPreview
+import anystream.models.api.ProgramPreviewCount
 import anystream.models.api.ProgramPreviewGroup
 import anystream.models.api.ProgramPreviewItem
 import anystream.models.api.ProgramSelection
@@ -117,8 +118,8 @@ class ProgramImportSteps internal constructor(
         private set
     private var wholeGroups by mutableStateOf(emptyMap<ProgramPreviewGroup, Boolean>())
 
-    /** Movies that were chosen by hand, with their group. */
-    private var singleTitles by mutableStateOf(emptyMap<String, Pair<ProgramPreviewGroup, Boolean>>())
+    /** Movies and shows that were chosen by hand. */
+    private var singleTitles by mutableStateOf(emptyMap<String, SingleTitle>())
     private var singleOthers by mutableStateOf(emptyMap<String, Boolean>())
     private var isSame: Boolean? = null
     private var pager = createPager()
@@ -127,9 +128,10 @@ class ProgramImportSteps internal constructor(
 
     /** Sites have neither folders nor quality. */
     val steps: List<ProgramImportStep>
-        get() = when (program) {
-            ImportProgram.RADARR -> ProgramImportStep.entries
-            ImportProgram.PROWLARR -> listOf(ProgramImportStep.CONNECT, ProgramImportStep.PREVIEW, ProgramImportStep.RESULT)
+        get() = if (program.hasTitles) {
+            ProgramImportStep.entries
+        } else {
+            listOf(ProgramImportStep.CONNECT, ProgramImportStep.PREVIEW, ProgramImportStep.RESULT)
         }
 
     /** What its owner called it. */
@@ -155,11 +157,11 @@ class ProgramImportSteps internal constructor(
     val selectedTitles: Int
         get() {
             val counts = preview?.titleCounts.orEmpty()
-            val whole = counts.sumOf { if (it.group.isSelectable && isGroupSelected(it.group)) it.count else 0 }
-            return whole + singleTitles.values.sumOf { (group, isOn) ->
+            val whole = counts.sumOf { if (it.group.isSelectable) it.selectedCount else 0 }
+            return whole + singleTitles.values.sumOf { title ->
                 when {
-                    isOn == isGroupSelected(group) -> 0
-                    isOn -> 1
+                    title.isOn == isSelectedByGroup(title.group, title.isPreselected) -> 0
+                    title.isOn -> 1
                     else -> -1
                 }
             }
@@ -182,7 +184,7 @@ class ProgramImportSteps internal constructor(
         this.key = key
     }
 
-    /** @param serverPath null leaves the movies of the folder out. */
+    /** @param serverPath null leaves the titles of the folder out. */
     fun chooseFolder(
         path: String,
         serverPath: String?,
@@ -211,7 +213,7 @@ class ProgramImportSteps internal constructor(
 
     /** The key isn't needed again while the connection is there. */
     private fun leaveConnect() {
-        if (program == ImportProgram.PROWLARR) startPreview() else step = ProgramImportStep.FOLDERS
+        if (program.hasTitles) step = ProgramImportStep.FOLDERS else startPreview()
     }
 
     fun goBack() {
@@ -229,7 +231,7 @@ class ProgramImportSteps internal constructor(
 
     fun previewAgain() = startPreview()
 
-    /** @param group null for all movies. */
+    /** @param group null for all titles. */
     fun showGroup(group: ProgramPreviewGroup?) {
         this.group = group
         loadTitles()
@@ -247,16 +249,32 @@ class ProgramImportSteps internal constructor(
 
     fun retryTitles() = loadTitles()
 
-    fun isGroupSelected(group: ProgramPreviewGroup?): Boolean = wholeGroups[group] ?: (group?.isPreselected == true)
+    /** Whether all of it is. */
+    fun isGroupSelected(group: ProgramPreviewGroup?): Boolean {
+        val counted = preview?.titleCounts?.find { it.group == group }
+        return wholeGroups[group] ?: counted?.run { preselectedCount?.let { it == count } } ?: (group?.isPreselected == true)
+    }
+
+    private val ProgramPreviewCount.selectedCount: Int
+        get() {
+            preselectedCount?.takeIf { wholeGroups[group] == null }?.let { return it }
+            return if (isSelectedByGroup(group, isPreselected = null)) count else 0
+        }
+
+    /** What the server takes when nobody has chosen the item itself. */
+    private fun isSelectedByGroup(
+        group: ProgramPreviewGroup?,
+        isPreselected: Boolean?,
+    ): Boolean = wholeGroups[group] ?: isPreselected ?: (group?.isPreselected == true)
 
     fun canSelect(item: ProgramPreviewItem): Boolean = item.isSelectable
 
     fun isSelected(item: ProgramPreviewItem): Boolean {
         val group = item.group
         if (group == null || !item.isSelectable) return false
-        // A whole group is only chosen for the movies.
-        if (item.isOther) return singleOthers[item.key] ?: group.isPreselected
-        return singleTitles[item.key]?.second ?: isGroupSelected(group)
+        // A whole group is only chosen for the titles.
+        if (item.isOther) return singleOthers[item.key] ?: item.isPreselected ?: group.isPreselected
+        return singleTitles[item.key]?.isOn ?: isSelectedByGroup(group, item.isPreselected)
     }
 
     fun selectGroup(
@@ -264,7 +282,7 @@ class ProgramImportSteps internal constructor(
         isSelected: Boolean,
     ) {
         wholeGroups = wholeGroups + (group to isSelected)
-        singleTitles = singleTitles.filterValues { it.first != group }
+        singleTitles = singleTitles.filterValues { it.group != group }
     }
 
     fun select(
@@ -275,7 +293,7 @@ class ProgramImportSteps internal constructor(
         if (item.isOther) {
             singleOthers = singleOthers + (item.key to isSelected)
         } else {
-            singleTitles = singleTitles + (item.key to (group to isSelected))
+            singleTitles = singleTitles + (item.key to SingleTitle(group, isSelected, item.isPreselected))
         }
     }
 
@@ -311,7 +329,7 @@ class ProgramImportSteps internal constructor(
                     ?.serverPath
             }
             profiles = connected.profiles.associate { it.id to it.suggestedId }
-            if (program == ImportProgram.PROWLARR) preparePreview() else step = ProgramImportStep.FOLDERS
+            if (program.hasTitles) step = ProgramImportStep.FOLDERS else preparePreview()
         }
 
     private fun startPreview() = request("Couldn't read ${program.label}. Try again.") { preparePreview() }
@@ -361,17 +379,18 @@ class ProgramImportSteps internal constructor(
 
     private suspend fun updateGroups() {
         val chosen = singleTitles.keys
-        val groups = mutableMapOf<String, ProgramPreviewGroup?>()
+        val found = mutableMapOf<String, ProgramPreviewItem>()
         var cursor: String? = null
         do {
             val page = client.programImports.getPreviewTitles(cursor = cursor)
-            page.items.filter { it.key in chosen }.forEach { groups[it.key] = it.group }
+            page.items.filter { it.key in chosen }.forEach { found[it.key] = it }
             cursor = page.nextCursor
-        } while (cursor != null && groups.size < chosen.size)
+        } while (cursor != null && found.size < chosen.size)
         singleTitles = singleTitles
             .mapNotNull { (key, choice) ->
-                val group = if (key in chosen) groups[key]?.takeIf { it.isSelectable } else choice.first
-                group?.let { key to (it to choice.second) }
+                if (key !in chosen) return@mapNotNull key to choice
+                val item = found[key]
+                item?.group?.takeIf { it.isSelectable }?.let { key to SingleTitle(it, choice.isOn, item.isPreselected) }
             }.toMap()
     }
 
@@ -399,10 +418,12 @@ class ProgramImportSteps internal constructor(
 
     private fun toSelection(): ProgramSelection {
         // The server applies whole groups to everything, so the others have to be named where they differ.
-        val others = preview?.others.orEmpty().filter { it.isSelectable && isSelected(it) != isGroupSelected(it.group) }
+        val others = preview?.others.orEmpty().filter { it.isSelectable && isSelected(it) != isSelectedByGroup(it.group, it.isPreselected) }
         val (on, off) = (
             others.map { it.key to isSelected(it) } +
-                singleTitles.filterValues { (group, isOn) -> isOn != isGroupSelected(group) }.map { (key, choice) -> key to choice.second }
+                singleTitles
+                    .filterValues { it.isOn != isSelectedByGroup(it.group, it.isPreselected) }
+                    .map { (key, choice) -> key to choice.isOn }
         ).partition { it.second }
         return ProgramSelection(
             selected = on.mapTo(mutableSetOf()) { it.first },
@@ -451,6 +472,13 @@ class ProgramImportSteps internal constructor(
         }
     }
 }
+
+private class SingleTitle(
+    val group: ProgramPreviewGroup,
+    val isOn: Boolean,
+    /** Before that. */
+    val isPreselected: Boolean?,
+)
 
 internal suspend fun ignoringFailures(action: suspend () -> Unit) {
     try {

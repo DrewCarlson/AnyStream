@@ -45,6 +45,9 @@ class FakeDownloadProgram(
     /** Everything that was changed, like `pause abc`. */
     val changes = CopyOnWriteArrayList<String>()
 
+    /** Those that the server left out, by the download. */
+    val skippedFiles = ConcurrentHashMap<String, Set<Int>>()
+
     /** With what the server connected, the latest one last. */
     val configs = CopyOnWriteArrayList<DownloadClientConfig>()
 
@@ -116,6 +119,7 @@ class FakeDownloadClient(
     override val abilities = DownloadClientAbilities().apply {
         val isTorrentClient = protocol == ReleaseProtocol.TORRENT
         canChooseFolder = isTorrentClient
+        canSkipFiles = isTorrentClient
         seeds = isTorrentClient
         listsFinalFiles = isTorrentClient
         deletesFinishedFiles = isTorrentClient
@@ -156,7 +160,10 @@ class FakeDownloadClient(
     override suspend fun start(
         id: String,
         skippedFiles: Set<Int>,
-    ) = change("start $id")
+    ) {
+        program.skippedFiles[id] = skippedFiles
+        change("start $id")
+    }
 
     override suspend fun pause(id: String) = change("pause $id")
 

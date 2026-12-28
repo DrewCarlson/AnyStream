@@ -46,6 +46,7 @@ class AutomationStateTest :
                 findObstacle().shouldBeNull()
                 automation.findObstacle(version, null) shouldBe StartObstacle.SUGGESTS_ONLY
                 automation.findObstacle(version.copy(isMonitored = false), item(version)) shouldBe StartObstacle.NOT_MONITORED
+                automation.findObstacle(version, item(version).copy(isMonitored = false)) shouldBe StartObstacle.NOT_MONITORED
                 automation.findObstacle(version, item(version).copy(suggestsBecause = SuggestReason.CANCELLED)) shouldBe
                     StartObstacle.SUGGESTS_ONLY
 
@@ -116,6 +117,18 @@ class AutomationStateTest :
                 advance(2.days)
                 findStoredTitles(version) shouldBe listOf(RIVER_1080)
                 findDownloads().shouldBeEmpty()
+            }
+        }
+
+        test("specials that somebody has chosen are only suggested, as every site has other numbers for them") {
+            ShowSimulation(db).setUp().run {
+                val aired = listOf(START_OF_DAY - 1.days)
+                val version = addShow("show", "Quiet Show", mapOf(0 to aired, 1 to aired), includesMissing = true)
+                base.itemDao.updateAll(version.id) { it.copy(isMonitored = true) }
+                val round = base.automation.openRound()
+                val items = items(version)
+                round.find(version, items.getValue("s1e1")).shouldBeNull()
+                round.find(version, items.getValue("s0e1")) shouldBe StartObstacle.SUGGESTS_ONLY
             }
         }
     })

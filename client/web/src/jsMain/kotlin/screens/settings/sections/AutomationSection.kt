@@ -116,7 +116,7 @@ private fun TurnOnDialog(
         ) {
             question.missing?.let {
                 P { Text(it) }
-                MissingChoice(question.includesMissing, !isSaving, isTurnedOn = true, question.onSelect)
+                MissingChoice(question.includesMissing, !isSaving, isTurnedOn = true, onSelect = question.onSelect)
             }
             question.upgrades?.let { P({ classes("mt-3") }) { Text(it) } }
             error?.let { DialogError(it) }
@@ -125,27 +125,39 @@ private fun TurnOnDialog(
 }
 
 /**
- * Whether movies that are missing already are downloaded too.
+ * Whether movies and episodes that are missing already are downloaded too.
  *
  * @param isTurnedOn false when their releases are only suggested for now.
+ * @param items what can be missing.
  */
 @Composable
 internal fun MissingChoice(
     includesMissing: Boolean,
     isEnabled: Boolean,
     isTurnedOn: Boolean,
+    items: String = "movies and episodes",
     onSelect: (Boolean) -> Unit,
 ) = Choices(
-    label = "Which movies",
-    name = "missing-movies",
+    label = "Which $items",
+    name = "missing-titles",
     options = listOf(
-        Choice(false, "Only from now on", "Releases for missing movies are only suggested"),
-        Choice(true, "Also the missing ones", "At most 2 an hour".takeIf { isTurnedOn }),
+        Choice(false, "Only from now on", "Releases for missing $items are only suggested"),
+        Choice(true, "Also the missing ones", missingLimit(items).takeIf { isTurnedOn }),
     ),
     selected = includesMissing,
     isEnabled = isEnabled,
     onSelect = onSelect,
 )
+
+/** The server would fill the disk and annoy the sites otherwise. */
+private fun missingLimit(items: String): String {
+    val episodes = "8 single episodes or 2 seasons"
+    return when (items) {
+        "movies" -> "At most 2 an hour"
+        "episodes" -> "At most $episodes an hour"
+        else -> "At most 2 movies, $episodes an hour"
+    }
+}
 
 internal class Choice<T>(
     val value: T,

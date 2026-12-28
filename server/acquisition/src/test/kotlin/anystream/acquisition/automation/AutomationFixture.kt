@@ -25,16 +25,23 @@ import anystream.acquisition.search.ReleaseFeeds
 import anystream.acquisition.search.ReleaseSearch
 import anystream.acquisition.search.ReleaseStarter
 import anystream.acquisition.search.SearchPlanner
+import anystream.acquisition.search.ShowCheck
 import anystream.acquisition.tracking.ReversedSecrets
 import anystream.acquisition.tracking.TrackerFixture
+import anystream.acquisition.wanted.EpisodeOffers
+import anystream.acquisition.wanted.StoredReleases
 import anystream.acquisition.wanted.WantedDownloads
 import anystream.acquisition.wanted.WantedItems
+import anystream.acquisition.wanted.WantedJudge
+import anystream.acquisition.wanted.WantedStarts
+import anystream.acquisition.wanted.WantedSuggestions
 import anystream.db.AutomationStateDao
 import anystream.db.LibraryImportDao
 import anystream.db.MediaLinkReleaseDao
 import anystream.db.MetadataDao
 import anystream.db.ReleaseBlocking
 import anystream.db.ReleaseFeedDao
+import anystream.db.ReleaseOrderDao
 import anystream.db.ReleaseProviderDao
 import anystream.db.ReleaseSearchDao
 import anystream.db.SettingsDao
@@ -89,7 +96,7 @@ internal const val RIVER_720 = "Quiet.River.2026.720p.WEB-DL.x264-GROUP"
 internal const val RIVER_1080 = "Quiet.River.2026.1080p.WEB-DL.x264-GROUP"
 
 /**
- * Everything that downloads movies by itself, with sites whose releases appear at their time. The time jumps from one point at
+ * Everything that downloads movies and episodes by itself, with sites whose releases appear at their time. The time jumps from one point at
  * which the server has something to do to the next, so that weeks can pass.
  */
 internal class AutomationFixture(
@@ -105,6 +112,8 @@ internal class AutomationFixture(
     val feedDao = ReleaseFeedDao(db)
     val itemDao = WantedItemDao(db)
     val providerDao = ReleaseProviderDao(db)
+    val orderDao = ReleaseOrderDao(db)
+    val orders = FakeShowOrders()
 
     lateinit var providers: ReleaseProviders
         private set
@@ -122,6 +131,8 @@ internal class AutomationFixture(
         private set
     lateinit var next: NextRelease
         private set
+    lateinit var showCheck: ShowCheck
+        private set
     lateinit var downloads: WantedDownloads
         private set
     lateinit var feeds: ReleaseFeeds
@@ -135,6 +146,9 @@ internal class AutomationFixture(
 
     /** Called with everything that is loading, each time that something happens. */
     var onDownload: suspend (AcquisitionRow) -> Unit = {}
+
+    /** Called after each step of the planner. */
+    var onStep: suspend () -> Unit = {}
 
     init {
         connect()
@@ -156,21 +170,8 @@ internal class AutomationFixture(
         starter = createStarter()
         places = DownloadPlaces(stateDao, SettingsDao(db), clock)
         next = createNextRelease()
-        downloads = WantedDownloads(
-            automation = automation,
-            automationDao = stateDao,
-            storedDao = storedDao,
-            searchDao = searchDao,
-            wantedDao = tracking.wantedDao,
-            itemDao = itemDao,
-            places = places,
-            providers = providers,
-            judges = tracking.judges,
-            starter = starter,
-            queue = tracking.queue,
-            secrets = ReversedSecrets,
-            clock = clock,
-        )
+        showCheck = createShowCheck()
+        downloads = createDownloads()
         feeds = ReleaseFeeds(
             providers = providers,
             clients = tracking.clients,
@@ -182,6 +183,7 @@ internal class AutomationFixture(
             itemDao = itemDao,
             metadataDao = MetadataDao(db),
             searchDao = TitleSearchDao(db),
+            automationDao = stateDao,
             clock = clock,
         )
         planner = SearchPlanner(
@@ -194,12 +196,43 @@ internal class AutomationFixture(
             downloads = downloads,
             items = items,
             states = tracking.states,
+            titles = { tracking.titles[it] },
+            showCheck = showCheck,
             automationDao = stateDao,
             storedDao = storedDao,
             wantedDao = tracking.wantedDao,
             itemDao = itemDao,
             metadataDao = MetadataDao(db),
             scope = CoroutineScope(EmptyCoroutineContext),
+            clock = clock,
+        )
+    }
+
+    private fun createDownloads(): WantedDownloads {
+        val stored = StoredReleases(storedDao, searchDao, tracking.wantedDao, itemDao, providers, ReversedSecrets)
+        val judge = WantedJudge(tracking.judges, showCheck, tracking.wantedDao)
+        val starts = WantedStarts(automation, stateDao, places, starter, showCheck, stored, tracking.wantedDao, itemDao, clock)
+        return WantedDownloads(
+            automation = automation,
+            judges = tracking.judges,
+            judge = judge,
+            stored = stored,
+            starts = starts,
+            episodes = EpisodeOffers(automation, judge, starts, stored, searchDao, clock),
+            suggestions = WantedSuggestions(
+                stored = stored,
+                storedDao = storedDao,
+                searchDao = searchDao,
+                wantedDao = tracking.wantedDao,
+                itemDao = itemDao,
+                judges = tracking.judges,
+                starter = starter,
+                queue = tracking.queue,
+                clock = clock,
+            ),
+            storedDao = storedDao,
+            wantedDao = tracking.wantedDao,
+            itemDao = itemDao,
             clock = clock,
         )
     }
@@ -325,7 +358,7 @@ internal class AutomationFixture(
             checkedAt = now
         }
         if (feeds.findWait() == Duration.ZERO) feeds.run()
-        while (planner.run()) Unit
+        while (planner.run()) onStep()
         for (download in findDownloads().filter { !it.state.isFinal && it.state != AcquisitionState.SEEDING }) onDownload(download)
         next.run()
         automation.checkFailures()

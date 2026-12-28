@@ -70,6 +70,41 @@ fun findAwaitedInterval(
     return 3.days.takeIf { expected == null || now < expected + 90.days }
 }
 
+private val TAKES_DETAILS_FOR = 14.days
+private val EPISODE_ORDER = compareBy<AwaitedEpisode>({ it.season }, { it.number })
+
+/** @property isAwaited whether it's monitored and has no file, so that its date and title decide when and as what it's searched. */
+class AwaitedEpisode(
+    val season: Int?,
+    val number: Int?,
+    val title: String?,
+    val airsAt: Instant?,
+    val isAwaited: Boolean,
+)
+
+/**
+ * How often a show is refreshed because an awaited episode has no date or title yet. Those are usually added soon after the episode
+ * before it has aired. Null when the usual time is enough.
+ */
+fun findAwaitedEpisodeInterval(
+    episodes: Collection<AwaitedEpisode>,
+    now: Instant,
+): Duration? {
+    val isIncomplete = episodes
+        .filter { (it.season ?: 0) > 0 }
+        .sortedWith(EPISODE_ORDER)
+        .zipWithNext()
+        .any { (before, episode) ->
+            val sinceBefore = before.airsAt?.let { now - it }
+            episode.isAwaited &&
+                (episode.airsAt == null || episodeTitleKey(episode.title) == null) &&
+                sinceBefore != null &&
+                sinceBefore >= Duration.ZERO &&
+                sinceBefore <= TAKES_DETAILS_FOR
+        }
+    return 1.days.takeIf { isIncomplete }
+}
+
 /**
  * Pure helper that picks the next refresh time for a metadata record based on
  * its release / airing signals. Cadence values are pulled from [SettingsLookup]

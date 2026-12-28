@@ -493,7 +493,7 @@ class AcquisitionQueue(
     /**
      * Does the last step of a download that needs attention again.
      *
-     * @param replacesFile whether a file that is in the way may be moved into the recycle bin.
+     * @param replacesFile whether the files that were in the way may be moved into the recycle bin.
      */
     suspend fun retry(
         id: AcquisitionId,
@@ -530,15 +530,23 @@ class AcquisitionQueue(
             it.copy(sendCount = if (next == AcquisitionState.SENDING) 0 else it.sendCount, isStopped = it.isStopped && !isStarted)
         } ?: throw AcquisitionException(AcquisitionProblem.NOT_POSSIBLE_NOW)
         if (acquisition.reason == AcquisitionReason.FILE_DELETED) allowDeleted(acquisition)
-        if (next == AcquisitionState.IMPORTING) importer.request(id, replacesFile) else tracker.wake()
+        if (next == AcquisitionState.IMPORTING) {
+            // Nobody was told about files in the way when something else was the problem.
+            importer.request(id, replacesFile && acquisition.reason == AcquisitionReason.FILE_EXISTS)
+        } else {
+            tracker.wake()
+        }
     }
 
-    /** The person wants the movie although its file was deleted. */
+    /** The person wants the movie or all of the episodes although files of them were deleted. */
     private suspend fun allowDeleted(acquisition: AcquisitionRow) {
         val versionId = acquisition.versionId ?: return
+        // The import can have noticed it before the library.
+        val deleted = dao.findFiles(acquisition.id).filter { it.problem == AcquisitionReason.FILE_DELETED }.flatMap { it.metadataIds }
         dao.findItems(acquisition.id).forEach { item ->
             itemDao.update(versionId, item.metadataId) {
-                if (it.fileState == WantedFileState.GONE) it.copy(fileState = WantedFileState.NONE) else it
+                val isAllowed = it.fileState == WantedFileState.GONE || it.metadataId in deleted
+                if (isAllowed) it.copy(fileState = WantedFileState.NONE) else it
             }
         }
     }

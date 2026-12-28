@@ -64,7 +64,6 @@ import org.jetbrains.compose.web.dom.Ul
 /**
  * Where a title goes and in which quality. Fields with only one possible value aren't shown.
  *
- * @param hint below the fields.
  * @param onNotSearched see [VersionFormProps].
  */
 @Composable
@@ -72,7 +71,6 @@ internal fun VersionDialog(
     heading: String,
     confirmLabel: String,
     form: VersionForm,
-    hint: String? = null,
     onNotSearched: (String) -> Unit = {},
     onSaved: (WantedTitleInfo) -> Unit,
     onClose: () -> Unit,
@@ -92,7 +90,6 @@ internal fun VersionDialog(
                 model.library == null -> LoadingText()
                 else -> VersionFields(model)
             }
-            if (hint != null) P({ classes("as-setting-hint", "mt-3", "mb-0") }) { Text(hint) }
             model.error?.let { DialogError(it) }
             Div({ classes("as-dialog-actions") }) {
                 CancelButton(onClose)
@@ -110,8 +107,10 @@ internal fun VersionDialog(
 private fun VersionFields(model: VersionFormModel) {
     ChoiceField("Library", model.library, !model.isSaving)
     ChoiceField("Quality", model.quality, !model.isSaving)
-    ChoiceField("Episodes", model.episodes, !model.isSaving)
+    ChoiceField(WHICH_EPISODES, model.episodes, !model.isSaving)
+    model.seasons?.let { SeasonFields(it, !model.isSaving) }
     SwitchField("Monitor", model.monitor, !model.isSaving)
+    model.missing?.let { MissingFields(it, !model.isSaving) }
     SwitchField("Search now", model.searchNow, !model.isSaving)
     if (model.searchNow?.isOn ==
         true
@@ -130,10 +129,11 @@ private fun VersionFields(model: VersionFormModel) {
             }
         }
     }
+    model.numbering?.let { NumberingField(it, !model.isSaving) }
 }
 
 @Composable
-private fun <T> ChoiceField(
+internal fun <T> ChoiceField(
     label: String,
     choice: VersionChoice<T>?,
     isEnabled: Boolean,

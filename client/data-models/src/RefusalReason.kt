@@ -94,6 +94,9 @@ enum class RefusalReason(
     /** Several others were bad shortly before. */
     TOO_MANY_ATTEMPTS,
 
+    /** The metadata counts the episodes differently since, so the present file can be another one than its number says. */
+    EPISODE_RENUMBERED,
+
     // Whether it can work
     BLOCKED,
     TOO_FEW_SEEDERS,

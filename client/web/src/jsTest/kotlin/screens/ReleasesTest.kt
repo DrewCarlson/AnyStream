@@ -34,6 +34,7 @@ import anystream.models.DownloadProtocol
 import anystream.models.LibraryId
 import anystream.models.MediaKind
 import anystream.models.MetadataId
+import anystream.models.MonitoringRule
 import anystream.models.Movie
 import anystream.models.Permission
 import anystream.models.ProviderProblem
@@ -42,6 +43,8 @@ import anystream.models.Refusal
 import anystream.models.RefusalReason
 import anystream.models.ReleaseProviderId
 import anystream.models.ReleaseSearchId
+import anystream.models.TvSeason
+import anystream.models.TvShow
 import anystream.models.UserId
 import anystream.models.WantedVersionId
 import anystream.models.api.AcquisitionError
@@ -61,6 +64,7 @@ import anystream.models.api.DownloadLibrary
 import anystream.models.api.DownloadReleaseBody
 import anystream.models.api.FoundRelease
 import anystream.models.api.MediaLookupResponse
+import anystream.models.api.MonitoringPreview
 import anystream.models.api.MovieResponse
 import anystream.models.api.QualityProfileInfo
 import anystream.models.api.QualityProfilesResponse
@@ -72,6 +76,7 @@ import anystream.models.api.SearchableProvider
 import anystream.models.api.SearchableProvidersResponse
 import anystream.models.api.SearchedProvider
 import anystream.models.api.SearchedProviderState
+import anystream.models.api.TvShowResponse
 import anystream.models.api.WantedLookupResponse
 import anystream.models.api.WantedLookupResult
 import anystream.models.api.WantedTitleInfo
@@ -417,6 +422,32 @@ class ReleasesTest {
             waitUntil { router.opened.isNotEmpty() }
             assertEquals(listOf("/media/added"), router.opened)
             assertEquals("wire:movie:77", json.decodeFromString<AddWantedBody>(server.changes.single()).remoteId)
+        }
+
+    @Test
+    fun aShowIsAddedWithAllEpisodesAfterTellingHowManyThereAre() =
+        runTest {
+            answer()
+            val shows = DownloadLibrary(LibraryId("shows"), "Shows", MediaKind.TV, isSetUp = true)
+            server.bodies["/api/acquisitions/libraries"] = json.encodeToString(DownloadLibrariesResponse(listOf(shows)))
+            val harbor = TvShow(MetadataId("wire:tv:5"), "Harbor", 1, "", firstAirDate = null, createdAt = Instant.fromEpochSeconds(0))
+            val seasons = listOf(1, 2).map { TvSeason(MetadataId("s$it"), "Season $it", "", it, airDate = null, tmdbId = null) }
+            val page = json.encodeToString<MediaLookupResponse>(TvShowResponse(harbor, seasons))
+            server.bodies["$LOOKUP/wire%3Atv%3A5"] = page
+            server.bodies["$LOOKUP/wire:tv:5"] = page
+            server.results["/api/wanted/preview"] = json.encodeToString(MonitoringPreview(missingCount = 62))
+            server.results["/api/wanted"] = json.encodeToString(WantedTitleInfo(MetadataId("added")))
+            show { NewTitleScreen("wire:tv:5") }
+            waitUntil { buttons("Add to library").isNotEmpty() }
+            button("Add to library").click()
+            waitUntil { "62 episodes have aired" in text() }
+            val choice = root.all("dialog label").first { "Also the missing ones" in it.textContent.orEmpty() }.querySelector("input")
+            assertEquals(true, choice.asDynamic().checked)
+            root.all("dialog button").single { it.textContent == "Add to library" }.click()
+            waitUntil { router.opened.isNotEmpty() }
+            val body = json.decodeFromString<AddWantedBody>(server.changes.last())
+            assertEquals(MonitoringRule.ALL, body.rule)
+            assertEquals(true, body.includesMissing)
         }
 
     @Test

@@ -436,7 +436,7 @@ private fun RemovalDialog(
                         classes("form-check-input")
                         onChange { stopsMonitoring = it.value }
                     }
-                    Text("Stop monitoring" + if (monitored.ids.size > 1 && !monitored.hasFailed) " ${monitored.ids.size} movies" else "")
+                    Text("Stop monitoring" + if (monitored.ids.size > 1 && !monitored.hasFailed) " ${monitored.ids.size} titles" else "")
                 }
                 if (monitored.hasFailed) {
                     P({ classes("as-setting-hint", "mt-2") }) { Text("Couldn't check whether all of them are monitored.") }

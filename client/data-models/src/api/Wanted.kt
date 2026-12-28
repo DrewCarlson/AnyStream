@@ -41,11 +41,13 @@ import anystream.models.WantedState
 import anystream.models.WantedStateSerializer
 import anystream.models.WantedVersionId
 import dev.drewhamilton.poko.Poko
+import kotlinx.datetime.LocalDate
 import kotlinx.serialization.Serializable
 import kotlin.time.Instant
 
 const val WANTED_VERSION_LABEL_LENGTH_MAX = 32
 const val WANTED_SEARCH_COUNT_MAX = 100
+const val WANTED_EPISODES_PAGE = 500
 
 internal object TitleAvailabilitySerializer : TolerantEnumSerializer<TitleAvailability>(TitleAvailability.entries)
 
@@ -158,6 +160,8 @@ class WantedSuggestion(
     val foundAt: Instant,
     /** How many others there are. */
     val otherCount: Int = 0,
+    /** How many episodes it would bring, 0 for movies. */
+    val episodeCount: Int = 0,
 )
 
 /** Adds a movie or show, with everything that is known about it. Adding it again only adds another library. */
@@ -173,6 +177,12 @@ class AddWantedBody(
     val rule: MonitoringRule? = null,
     @Serializable(ReleaseNumberingSerializer::class)
     val numbering: ReleaseNumbering? = null,
+    /** The only monitored seasons of a show, null when the [rule] decides. */
+    val seasons: Set<Int>? = null,
+    /** Whether episodes that have aired already are downloaded too. Otherwise they're only suggested. */
+    val includesMissing: Boolean = false,
+    /** What a person has seen before. When something else would be searched by now, nothing changes and the answer is a new preview. */
+    val expected: MonitoringPreview? = null,
 )
 
 @Poko
@@ -187,6 +197,14 @@ class WantedTitleInfo(
     val numbering: ReleaseNumbering? = null,
     /** Usually one. */
     val versions: List<WantedVersion> = emptyList(),
+    /** Seasons that differ from the [rule], and whether they're monitored. */
+    val chosenSeasons: Map<Int, Boolean> = emptyMap(),
+    /** How many episodes differ from the [rule] and their season. */
+    val chosenEpisodeCount: Int = 0,
+    /** Whether seasons were chosen in another order of the show, so that they have to be chosen again. */
+    val hasOtherOrder: Boolean = false,
+    /** Whether sites have another show of the same name, and nobody has said yet which releases are right. */
+    val hasNamesake: Boolean = false,
 )
 
 /** Replaces everything that is set for a wanted title. */
@@ -201,14 +219,20 @@ class UpdateWantedBody(
     val numbering: ReleaseNumbering? = null,
     /** Limited users only get, and only change, those in their libraries. */
     val versions: List<WantedVersion>,
+    /** For what this turns on, see [AddWantedBody.includesMissing]. */
+    val includesMissing: Boolean = false,
+    /** Whether seasons and episodes that were chosen separately stay so. */
+    val keepsChoices: Boolean = true,
+    /** What a person has seen before. When something else would be searched by now, nothing changes and the answer is a new preview. */
+    val expected: MonitoringPreview? = null,
 )
 
-/** One version of a title. */
+/** A movie or episode in one version. */
 @Poko
 @Serializable
 class WantedKey(
     val versionId: WantedVersionId,
-    /** The movie. */
+    /** The movie or episode. Searches also accept a season or show. */
     val metadataId: MetadataId,
 )
 
@@ -219,8 +243,74 @@ class WantedListItem(
     val title: String,
     val year: Int? = null,
     val libraryName: String,
-    /** Its [WantedVersion.status] is always set. */
+    /** Its [WantedVersion.status] is always set for movies. */
     val version: WantedVersion,
+    val kind: MediaKind = MediaKind.MOVIE,
+    /** Of the episodes of a show, without the states that have none. */
+    val counts: List<WantedCount> = emptyList(),
+    /** Of the next episode of a show. */
+    val nextAirDate: LocalDate? = null,
+)
+
+@Poko
+@Serializable
+class WantedEpisodeItem(
+    val id: MetadataId,
+    val season: Int,
+    val number: Int,
+    val title: String? = null,
+    val isMonitored: Boolean = false,
+    val status: WantedStatus,
+)
+
+/** Episodes of one version of a show, at most [WANTED_EPISODES_PAGE]. */
+@Poko
+@Serializable
+class WantedEpisodesResponse(
+    val items: List<WantedEpisodeItem> = emptyList(),
+    val nextCursor: String? = null,
+)
+
+/** Chooses seasons and episodes that differ from the rule of their show. */
+@Poko
+@Serializable
+class UpdateEpisodesBody(
+    val seasons: Set<Int> = emptySet(),
+    val episodeIds: Set<MetadataId> = emptySet(),
+    /** Null to follow the rule again. */
+    val isMonitored: Boolean?,
+    /** For what this turns on, see [AddWantedBody.includesMissing]. */
+    val includesMissing: Boolean = false,
+    /** What a person has seen before. When something else would be searched by now, nothing changes and the answer is a new preview. */
+    val expected: MonitoringPreview? = null,
+)
+
+/** Whether releases need more than the name of a show, because another one is called the same. */
+@Poko
+@Serializable
+class UpdateNamesakeBody(
+    val hasNamesake: Boolean,
+)
+
+/** How the episodes of a season are wanted. */
+@Poko
+@Serializable
+class SeasonWanted(
+    /** By their ids. Of several versions, the one that needs the most attention. */
+    val episodes: Map<MetadataId, WantedStatus> = emptyMap(),
+    /** Null when it's different for its episodes. */
+    val isMonitored: Boolean? = null,
+    /** How many files were deleted, so that their episodes aren't downloaded again. */
+    val goneCount: Int = 0,
+)
+
+/** How the episodes of a show are wanted. */
+@Poko
+@Serializable
+class ShowWanted(
+    /** Without the states that have none. */
+    val counts: List<WantedCount> = emptyList(),
+    val nextAirDate: LocalDate? = null,
 )
 
 @Poko
@@ -240,7 +330,7 @@ class WantedListResponse(
     val nextCursor: String? = null,
 )
 
-/** Changes many movies at once. What is null stays. */
+/** Changes many titles at once. What is null stays. */
 @Poko
 @Serializable
 class UpdateMonitoringBody(
@@ -249,11 +339,22 @@ class UpdateMonitoringBody(
     val qualityProfileId: QualityProfileId? = null,
     @Serializable(TitleAvailabilitySerializer::class)
     val availability: TitleAvailability? = null,
-    /** Only for movies without a file, others stay in the library that has it. Null for the usual one. */
+    /** Only for titles without a file, others stay in the library that has it. Null for the usual one. */
     val libraryId: LibraryId? = null,
+    /** Only for shows. */
+    @Serializable(MonitoringRuleSerializer::class)
+    val rule: MonitoringRule? = null,
+    /** The only monitored seasons of a single show, null when the [rule] decides. All that was chosen separately before ends then. */
+    val seasons: Set<Int>? = null,
+    /** Whether seasons and episodes that were chosen separately stay so. */
+    val keepsChoices: Boolean = true,
+    /** For episodes that this turns on, see [AddWantedBody.includesMissing]. */
+    val includesMissing: Boolean = false,
+    /** What a person has seen before. When something else would be searched by now, nothing changes and the answer is a new preview. */
+    val expected: MonitoringPreview? = null,
 )
 
-/** What [UpdateMonitoringBody] would mean. */
+/** What a request would turn on. The bodies that have an `expected` one can be sent as a preview first. */
 @Poko
 @Serializable
 class MonitoringPreview(
@@ -263,6 +364,10 @@ class MonitoringPreview(
     val upgradeCount: Int = 0,
     /** Of what is missing, estimated by the quality profile. */
     val missingBytes: Long = 0,
+    /** How many files were deleted, so that they stay away. */
+    val goneCount: Int = 0,
+    /** On the disks that the files would go to, null when it isn't known. */
+    val freeBytes: Long? = null,
 )
 
 @Poko
@@ -274,6 +379,8 @@ class SearchWantedBody(
     val ignoresDate: Boolean = false,
     /** Whether a deleted file should come back, even as the release that it was before. */
     val downloadsAgain: Boolean = false,
+    /** Whether they are what is left to search of a season or show, so that deleted and chosen files stay, also with a single item. */
+    val isGroup: Boolean = false,
 )
 
 @Poko
@@ -303,4 +410,13 @@ class LeftOutItem(
 class ChooseFileBody(
     val versionId: WantedVersionId,
     val mediaLinkId: MediaLinkId,
+    /** The episode, required for shows. */
+    val itemId: MetadataId? = null,
+)
+
+/** Why a file can't belong to a version of a show: it would take files away from these episodes. */
+@Poko
+@Serializable
+class ChooseFileConflict(
+    val episodes: List<AcquisitionEpisode>,
 )

@@ -229,7 +229,7 @@ class WebhookEvents(
         return until
     }
 
-    /** Sends all movies with a new suggestion since [sentUntil] in one message. Returns until when they were sent. */
+    /** Sends all titles with a new suggestion since [sentUntil] in one message. Returns until when they were sent. */
     internal suspend fun sendSuggestions(
         sentUntil: Instant,
         now: Instant,

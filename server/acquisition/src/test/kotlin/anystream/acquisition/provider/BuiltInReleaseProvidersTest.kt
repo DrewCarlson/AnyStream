@@ -165,6 +165,7 @@ class BuiltInReleaseProvidersTest :
             sites.filter { it.protocol == DownloadProtocol.USENET }.map { it.id.value } shouldBe listOf("nzbgeek")
             sites.filter { !it.abilities.hasTextSearch }.map { it.id.value } shouldBe listOf("eztv")
             sites.filter { it.abilities.secondsBetweenRequests == 3 }.map { it.id.value } shouldBe listOf("1337x", "nyaa")
+            sites.filter { it.abilities.hasOneLatestList }.map { it.id.value } shouldBe listOf("nyaa")
             web.urls.shouldBeEmpty()
             shouldThrow<IllegalArgumentException> {
                 web.sites.create(ReleaseProviderId("other"), ReleaseProviderConfig("https://site.test", null))

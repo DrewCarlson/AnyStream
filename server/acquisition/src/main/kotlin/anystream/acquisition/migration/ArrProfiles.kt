@@ -25,7 +25,7 @@ import anystream.models.QualityProfileId
 import kotlinx.serialization.Serializable
 
 @Serializable
-class RadarrProfile(
+class ArrProfile(
     val id: Int,
     @Serializable(CleanText::class)
     val name: String,
@@ -33,29 +33,29 @@ class RadarrProfile(
     /** The id of a quality or a group. */
     val cutoff: Int = 0,
     /** The worst first. */
-    val items: List<RadarrProfileItem>,
-    /** Newer versions can have it somewhere else. */
-    val language: RadarrLanguage? = null,
+    val items: List<ArrProfileItem>,
+    /** Only Radarr has one, and newer versions can have it somewhere else. */
+    val language: ArrLanguage? = null,
     val minFormatScore: Int = 0,
-    val formatItems: List<RadarrFormatScore> = emptyList(),
+    val formatItems: List<ArrFormatScore> = emptyList(),
 )
 
 /** A quality, or a group of equally good ones. */
 @Serializable
-class RadarrProfileItem(
+class ArrProfileItem(
     /** Only groups have one. */
     val id: Int? = null,
-    val quality: RadarrQuality? = null,
-    val items: List<RadarrProfileItem> = emptyList(),
+    val quality: ArrQuality? = null,
+    val items: List<ArrProfileItem> = emptyList(),
     val allowed: Boolean = false,
 ) {
-    val qualities: List<RadarrQuality> get() = listOfNotNull(quality) + items.flatMap { it.qualities }
+    val qualities: List<ArrQuality> get() = listOfNotNull(quality) + items.flatMap { it.qualities }
 
     fun has(cutoff: Int): Boolean = if (quality == null) id == cutoff || qualities.any { it.id == cutoff } else quality.id == cutoff
 }
 
 @Serializable
-class RadarrFormatScore(
+class ArrFormatScore(
     @Serializable(CleanText::class)
     val name: String = "",
     val score: Int = 0,
@@ -102,16 +102,19 @@ class ConvertedProfile(
 )
 
 /** @param waitMinutes how long the program waits for a better release. */
-fun RadarrProfile.convert(waitMinutes: Int): ConvertedProfile {
+fun ArrProfile.convert(
+    waitMinutes: Int,
+    values: ArrValues,
+): ConvertedProfile {
     val accepted = items.withIndex().filter { it.value.allowed }.reversed()
-    val known = accepted.filter { (_, item) -> item.qualities.any { it.accepted != null } }
-    val tiers = known.map { (_, item) -> QualityTier(item.qualities.flatMapTo(linkedSetOf()) { it.accepted.orEmpty() }) }
+    val known = accepted.filter { (_, item) -> item.qualities.any { it.id in values.qualities } }
+    val tiers = known.map { (_, item) -> QualityTier(item.qualities.flatMapTo(linkedSetOf()) { values.qualities[it.id].orEmpty() }) }
     // The target doesn't have to be accepted itself, everything from there on is good enough then.
     val target = items.indexOfFirst { it.has(cutoff) }
     val targetTier = known.indexOfLast { it.index >= target }.coerceAtLeast(0)
 
-    val audioLanguage = if (language == null) AudioLanguage.Original else language.toAudioLanguage()
-    val unknown = accepted.flatMap { it.value.qualities }.filter { it.accepted == null }.map { it.name }
+    val audioLanguage = if (language == null) AudioLanguage.Original else values.findAudioLanguage(language.id)
+    val unknown = accepted.flatMap { it.value.qualities }.filter { it.id !in values.qualities }.map { it.name }
     val formats = formatItems.filter { it.score != 0 }
     val notes = listOfNotNull(
         "The quality ${unknown.joinToString(" and ")} isn't imported.".takeIf { unknown.isNotEmpty() },
@@ -130,7 +133,7 @@ fun RadarrProfile.convert(waitMinutes: Int): ConvertedProfile {
             audioLanguage = audioLanguage ?: AudioLanguage.Original,
             waitMinutes = waitMinutes,
         ).takeIf { tiers.isNotEmpty() },
-        qualities = known.map { (_, item) -> item.qualities.filter { it.accepted != null }.map { it.name } },
+        qualities = known.map { (_, item) -> item.qualities.filter { it.id in values.qualities }.map { it.name } },
         notImported = unknown + formats.map { "${it.name} (${if (it.score > 0) "+" else ""}${it.score})" },
         note = notes.joinToString(" ").ifEmpty { null },
     )

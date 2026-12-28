@@ -140,7 +140,7 @@ private fun MediaDetailsPage(
     var selectedFile by remember { mutableStateOf<MediaLinkId?>(null) }
     val play = response.toPlayModel(selectedFile, states.changed)
     val isDownloading = response.acquisition?.goesOn == true || season?.acquisitions?.values?.any { it.goesOn } == true
-    val downloads = rememberTitleDownloads(details, isDownloading, selectedSeason) { reloads++ }
+    val downloads = rememberTitleDownloads(details, isDownloading, selectedSeason, season) { reloads++ }
     val hasEpisodes = response is TvShowResponse || season != null
     model.playlistPicker?.let { PlaylistPicker(it) }
     model.collectionPicker?.let { CollectionPicker(it) }
@@ -175,6 +175,7 @@ private fun MediaDetailsPage(
                 selectedSeason = selectedSeason,
                 hasFailed = seasonFailed,
                 states = states,
+                downloads = downloads,
                 onSelectSeason = { selectedSeason = it },
                 onWatchedChange = onWatchedChange,
                 onRetry = { retry++ },

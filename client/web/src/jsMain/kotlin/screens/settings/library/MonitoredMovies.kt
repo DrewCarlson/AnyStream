@@ -32,7 +32,7 @@ import kotlinx.coroutines.sync.withPermit
 private const val CONCURRENT_REQUESTS = 5
 
 /**
- * What deleting the only files of movies means for the downloads that the server starts itself.
+ * What deleting the only files of movies and shows means for the downloads that the server starts itself.
  *
  * @param ids those that are monitored, with those that nobody knows it of.
  * @param managedBy the program that takes care of at least one of them and could download it again.
@@ -58,12 +58,7 @@ internal suspend fun AnyStreamClient.findMonitored(ids: List<MetadataId>): Monit
 /** Null when it couldn't be loaded. */
 private suspend fun AnyStreamClient.findVersions(id: MetadataId): List<WantedVersion>? =
     try {
-        // Only movies have a state.
-        acquisitions
-            .getWanted(id)
-            ?.versions
-            .orEmpty()
-            .filter { it.status != null }
+        acquisitions.getWanted(id)?.versions.orEmpty()
     } catch (e: CancellationException) {
         throw e
     } catch (_: Throwable) {

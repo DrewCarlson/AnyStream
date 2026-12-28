@@ -70,16 +70,19 @@ private val programJson = Json {
 internal enum class ProgramPath(
     val path: String,
 ) {
-    RADARR_STATUS("/api/v3/system/status"),
+    STATUS("/api/v3/system/status"),
     MOVIES("/api/v3/movie"),
     FILES("/api/v3/moviefile"),
+    SHOWS("/api/v3/series"),
+    EPISODES("/api/v3/episode"),
+    EPISODE_FILES("/api/v3/episodefile"),
     PROFILES("/api/v3/qualityprofile"),
     RELEASE_PROFILES("/api/v3/releaseprofile"),
     DELAYS("/api/v3/delayprofile"),
     NAMES("/api/v3/config/naming"),
     FOLDERS("/api/v3/rootfolder"),
     CLIENTS("/api/v3/downloadclient"),
-    RADARR_SITES("/api/v3/indexer"),
+    SITES("/api/v3/indexer"),
     BLOCKED("/api/v3/blocklist"),
     HISTORY("/api/v3/history"),
     QUEUE("/api/v3/queue/status"),
@@ -151,7 +154,7 @@ internal class ProgramConnection(
                     }
                     timeout { requestTimeoutMillis = 10.minutes.inWholeMilliseconds }
                 }.execute { response ->
-                    response.requireSuccess()
+                    response.requireSuccess(path)
                     val stream = LimitedStream(response.bodyAsChannel().toInputStream()) {
                         throw ImportException("$name sent more data than AnyStream can import.")
                     }
@@ -188,7 +191,7 @@ internal class ProgramConnection(
     ): ImportException {
         // Its text has a part of the answer, which can be secret.
         logger.warn("Unexpected answer to {}: {}", path.path, cause::class.simpleName)
-        val isStatus = path == ProgramPath.RADARR_STATUS || path == ProgramPath.PROWLARR_STATUS
+        val isStatus = path == ProgramPath.STATUS || path == ProgramPath.PROWLARR_STATUS
         return ImportException(
             if (isStatus) "Something else than $name is at this address." else "This version of $name isn't supported yet.",
         )
@@ -223,11 +226,16 @@ internal class ProgramConnection(
         return ImportException("Couldn't reach $name. Check the address and that it is running.")
     }
 
-    private fun HttpResponse.requireSuccess() {
+    private fun HttpResponse.requireSuccess(path: ProgramPath) {
         if (status.isSuccess()) return
         val message = when {
             status == HttpStatusCode.Unauthorized || status == HttpStatusCode.Forbidden -> {
                 "$name rejected the API key. You find it in $name under Settings > General."
+            }
+
+            // A later version may no longer have this interface.
+            status == HttpStatusCode.NotFound && program == ImportProgram.SONARR && path == ProgramPath.STATUS -> {
+                "Couldn't find $name at this address, or its version isn't supported yet. When it has a URL base, add it to the address."
             }
 
             status == HttpStatusCode.NotFound -> {
@@ -311,7 +319,11 @@ internal fun parseProgramAddress(
     address: String,
     program: ImportProgram,
 ): String {
-    val port = if (program == ImportProgram.RADARR) 7878 else 9696
+    val port = when (program) {
+        ImportProgram.RADARR -> 7878
+        ImportProgram.PROWLARR -> 9696
+        ImportProgram.SONARR -> 8989
+    }
     val url = Url(parseAddress(address, example = "http://192.168.1.10:$port"))
     val shownPort = if (url.specifiedPort == 0 || url.specifiedPort == url.protocol.defaultPort) "" else ":${url.specifiedPort}"
     return "${url.protocol.name}://${url.host.lowercase()}$shownPort${url.encodedPath.trimEnd('/')}"

@@ -19,8 +19,10 @@ package anystream.acquisition.automation
 
 import anystream.acquisition.wanted.NEW_FOR
 import anystream.db.AutomationStateDao
+import anystream.db.OLD_START_POINTS_MAX
 import anystream.db.SettingsDao
 import anystream.di.ServerScope
+import anystream.models.MetadataId
 import anystream.settings.ServerSettings
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
@@ -31,7 +33,19 @@ import kotlinx.coroutines.withContext
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.hours
 
-private const val OLD_STARTS_PER_HOUR = 2
+/** Two movies, or as many episodes as this. */
+private const val OLD_POINTS_PER_HOUR = 2 * OLD_START_POINTS_MAX
+
+/**
+ * What a start takes of the hourly budget.
+ *
+ * @property isOld whether it's for something that came out long ago or for a better file. Others take nothing.
+ * @property points [OLD_START_POINTS_MAX] for a movie or a pack, else the number of episodes.
+ */
+class StartCost(
+    val isOld: Boolean,
+    val points: Int = OLD_START_POINTS_MAX,
+)
 
 /** How many downloads the server may start by itself. Those that a person has picked don't count. */
 @SingleIn(ServerScope::class)
@@ -45,41 +59,46 @@ class DownloadPlaces(
 
     /** For downloads that are about to start. A site can take long to answer, and others must not wait for it. */
     private var reserved = 0
-    private var reservedForOld = 0
+    private var reservedPoints = 0
 
-    /** @param isOld whether it's for a movie that came out long ago or for a better file, which only a few start for in an hour. */
-    suspend fun isFree(isOld: Boolean): Boolean = lock.withLock { hasPlace(isOld) }
+    /** @param titleId the movie or show. */
+    suspend fun isFree(
+        cost: StartCost,
+        titleId: MetadataId,
+    ): Boolean = lock.withLock { hasPlace(cost) }
 
     /**
      * Keeps a place for the download that the [action] starts, so that two of them never take the last one.
      *
+     * @param titleId the movie or show.
      * @return null without calling the [action] when there is none.
      */
     suspend fun <T : Any> withPlace(
-        isOld: Boolean,
+        cost: StartCost,
+        titleId: MetadataId,
         action: suspend () -> T,
     ): T? {
-        if (!lock.withLock { hasPlace(isOld).also { if (it) reserve(isOld, 1) } }) return null
+        if (!lock.withLock { hasPlace(cost).also { if (it) reserve(cost, 1) } }) return null
         return try {
             action()
         } finally {
-            withContext(NonCancellable) { lock.withLock { reserve(isOld, -1) } }
+            withContext(NonCancellable) { lock.withLock { reserve(cost, -1) } }
         }
     }
 
     private fun reserve(
-        isOld: Boolean,
+        cost: StartCost,
         count: Int,
     ) {
         reserved += count
-        if (isOld) reservedForOld += count
+        if (cost.isOld) reservedPoints += count * cost.points
     }
 
-    private suspend fun hasPlace(isOld: Boolean): Boolean {
+    private suspend fun hasPlace(cost: StartCost): Boolean {
         val now = clock.now()
         if (automationDao.countActive() + reserved >= settingsDao.get(ServerSettings.AutomaticDownloadsAtOnce)) return false
-        if (!isOld) return true
-        val started = automationDao.countOldStarts(since = now - 1.hours, until = now, oldBefore = now - NEW_FOR)
-        return started + reservedForOld < OLD_STARTS_PER_HOUR
+        if (!cost.isOld) return true
+        val started = automationDao.countOldStartPoints(since = now - 1.hours, until = now, oldBefore = now - NEW_FOR)
+        return started + reservedPoints + cost.points <= OLD_POINTS_PER_HOUR
     }
 }

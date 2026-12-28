@@ -42,6 +42,7 @@ import anystream.db.createReleaseSearchResult
 import anystream.db.createWantedItem
 import anystream.db.createWantedTitle
 import anystream.db.createWantedVersion
+import anystream.db.key
 import anystream.json
 import anystream.library.jobs.JobDao
 import anystream.library.jobs.JobTrigger
@@ -482,7 +483,7 @@ class WebhooksTest :
                 val item = createWantedItem(version)
                 WantedItemDao(db).save(listOf(item))
                 val search = createReleaseSearch(ReleaseSearchId("search-$id"), version).copy(purpose = purpose, foundAt = foundAt)
-                StoredReleaseDao(db).save(item, search, listOf(createReleaseSearchResult(search.id, 1)))
+                StoredReleaseDao(db).save(listOf(item.key), search, listOf(createReleaseSearchResult(search.id, 1)))
             }
             val events = createEvents()
             events.sendSuggestions(now - 1.days, now) shouldBe now - 1.days

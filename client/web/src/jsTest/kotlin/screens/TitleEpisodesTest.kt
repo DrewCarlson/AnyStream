@@ -26,21 +26,30 @@ import anystream.client.json
 import anystream.models.Descriptor
 import anystream.models.DirectoryId
 import anystream.models.Episode
+import anystream.models.LibraryId
 import anystream.models.MediaKind
 import anystream.models.MediaLink
 import anystream.models.MediaLinkId
 import anystream.models.MediaLinkType
 import anystream.models.MetadataId
+import anystream.models.MonitoringRule
 import anystream.models.Permission
 import anystream.models.TvSeason
 import anystream.models.TvShow
+import anystream.models.WantedState
+import anystream.models.WantedVersionId
 import anystream.models.api.EpisodeOrderKind
 import anystream.models.api.EpisodeOrderOption
 import anystream.models.api.EpisodeOrderSource
 import anystream.models.api.EpisodeOrdersResponse
 import anystream.models.api.MediaLookupResponse
+import anystream.models.api.MonitoringPreview
 import anystream.models.api.SeasonResponse
+import anystream.models.api.SeasonWanted
 import anystream.models.api.TvShowResponse
+import anystream.models.api.WantedStatus
+import anystream.models.api.WantedTitleInfo
+import anystream.models.api.WantedVersion
 import anystream.playerMediaLinkId
 import anystream.presentation.media.MediaScreenPresenter
 import anystream.presentation.media.MediaScreenProps
@@ -50,6 +59,7 @@ import anystream.waitUntil
 import kotlinx.browser.document
 import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import org.jetbrains.compose.web.renderComposable
 import org.w3c.dom.EventInit
@@ -60,6 +70,7 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlin.test.assertContains
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlin.time.Instant
 
 class TitleEpisodesTest {
@@ -164,6 +175,78 @@ class TitleEpisodesTest {
         root.all("[aria-label='More']").single().click()
         waitUntil { root.all("[role=menuitem]").isNotEmpty() }
     }
+
+    @Test
+    fun aSeasonAndAnEpisodeAreChangedInTheirMenus() =
+        runTest {
+            val versions = listOf(WantedVersion(WantedVersionId("v"), LibraryId("shows"), isMonitored = true))
+            val wanted = WantedTitleInfo(show.id, rule = MonitoringRule.ALL, versions = versions)
+            server.bodies["/api/wanted/show"] = json.encodeToString(wanted)
+            val season = json.decodeFromString<MediaLookupResponse>(server.bodies.getValue("/api/media/s1")) as SeasonResponse
+            val statuses = mapOf(season.episodes[2].id to WantedStatus(WantedState.MISSING))
+            server.bodies["/api/media/s1"] = json.encodeToString<MediaLookupResponse>(
+                SeasonResponse(
+                    show = show,
+                    season = season.season,
+                    episodes = season.episodes,
+                    mediaLinkMap = season.mediaLinkMap,
+                    wanted = SeasonWanted(statuses, isMonitored = true, goneCount = 2),
+                ),
+            )
+            server.session.writePermissions(setOf(Permission.ManageTorrents))
+            open()
+            assertContains(root.textContent!!, "Not found yet")
+            waitUntil { root.querySelector("[aria-label='More for Season 1']") != null }
+            // Others have nothing that could be changed.
+            assertEquals(1, root.all("[aria-label^='More for episode']").size)
+
+            server.results["/api/wanted/search"] = "{}"
+            root.all("[aria-label='More for Season 1']").single().click()
+            waitUntil { root.all("[role=menuitem]").isNotEmpty() }
+            root.all("[role=menuitem]").single { it.textContent == "Download deleted episodes again" }.click()
+            waitUntil { "Download 2 deleted episodes again?" in root.textContent!! }
+            assertTrue(server.changes.isEmpty())
+            root.all("dialog button").single { it.textContent == "Search and download" }.click()
+            waitUntil { server.changes.isNotEmpty() }
+            assertContains(server.changes.single(), "\"downloadsAgain\":true")
+        }
+
+    @Test
+    fun severalEpisodesAreMonitoredAtOnce() =
+        runTest {
+            val versions = listOf(WantedVersion(WantedVersionId("v"), LibraryId("shows"), isMonitored = true))
+            val wanted = WantedTitleInfo(show.id, rule = MonitoringRule.ALL, versions = versions)
+            server.bodies["/api/wanted/show"] = json.encodeToString(wanted)
+            val season = json.decodeFromString<MediaLookupResponse>(server.bodies.getValue("/api/media/s1")) as SeasonResponse
+            val chosen = season.episodes.subList(2, 4)
+            val statuses = chosen.associate { it.id to WantedStatus(WantedState.NOT_MONITORED) }
+            server.bodies["/api/media/s1"] = json.encodeToString<MediaLookupResponse>(
+                SeasonResponse(
+                    show = show,
+                    season = season.season,
+                    episodes = season.episodes,
+                    mediaLinkMap = season.mediaLinkMap,
+                    wanted = SeasonWanted(statuses, isMonitored = true),
+                ),
+            )
+            val path = "/api/wanted/show/episodes"
+            server.results["$path/preview"] = json.encodeToString(MonitoringPreview())
+            server.results[path] = ""
+            server.session.writePermissions(setOf(Permission.ManageTorrents))
+            // The second one is chosen while the first one is still checked.
+            server.beforeChange = { settle(300) }
+            open()
+            waitUntil { root.all("[aria-label^='More for episode']").size == 2 }
+            for (index in 0..1) {
+                root.all("[aria-label^='More for episode']")[index].click()
+                waitUntil { root.all("[role=menuitem]").any { it.textContent == "Monitor" } }
+                root.all("[role=menuitem]").single { it.textContent == "Monitor" }.click()
+                waitUntil { root.all("[role=menuitem]").isEmpty() }
+            }
+            waitUntil { server.requests.count { it == "PUT $path" } == 2 }
+            assertEquals(2, server.requests.count { it == "PUT $path" })
+            chosen.forEach { episode -> assertTrue(server.changes.any { "\"${episode.id}\"" in it }) }
+        }
 
     @Test
     fun whatManagersCanDoIsLastInTheMenu() =

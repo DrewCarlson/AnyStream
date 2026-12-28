@@ -118,6 +118,9 @@ private val ORDINALS = listOf(
 private val SEASON_NUMBER = Regex("""s\d{1,2}""")
 private val BRACKETS = Regex("""(?<=.)[(\[][^)\]]*[)\]]""")
 
+private val WEB_START = Regex("""^web[ ._]+""", RegexOption.IGNORE_CASE)
+private val YEAR_START = Regex("""^[(\[]\d{4}[)\]]""")
+
 /** Splits "1-2" and "disc2", but not "s01". */
 private val NUMBER_START = Regex("""-|(?<=\p{L}{2})(?=\d)""")
 private val NUMBER_SUFFIX = Regex("""(?<=^\d{1,2})(?:st|nd|rd|th)$""")
@@ -150,6 +153,13 @@ internal fun folderLabel(
     name: String,
     season: Int?,
 ): FolderLabel? {
+    // "Web Therapy" is a show, "WEB 1080p" isn't.
+    WEB_START.find(name)?.let { web ->
+        val rest = name.substring(web.range.last + 1)
+        val isTitle =
+            YEAR_START.containsMatchIn(rest) || (rest.firstOrNull()?.isLetterOrDigit() == true && folderLabel(rest, season) == null)
+        if (isTitle) return null
+    }
     val words = Normalizer
         .normalize(name, Normalizer.Form.NFC)
         .lowercase()

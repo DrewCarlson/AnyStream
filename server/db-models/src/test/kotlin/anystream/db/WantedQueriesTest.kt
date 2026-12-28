@@ -21,9 +21,13 @@ import anystream.models.ImportSourceId
 import anystream.models.MediaKind
 import anystream.models.MediaLinkReleaseRow
 import anystream.models.MetadataId
+import anystream.models.Namesake
 import anystream.models.ReleaseOrigin
+import anystream.models.ReleaseSearchId
+import anystream.models.StoredSearchPurpose
 import anystream.models.TitleAvailability
 import anystream.models.WantedVersionId
+import anystream.models.api.WantedKey
 import io.kotest.assertions.withClue
 import io.kotest.core.spec.style.FunSpec
 import io.kotest.matchers.collections.shouldBeEmpty
@@ -77,8 +81,38 @@ class WantedQueriesTest :
             val release = MediaLinkReleaseRow(mediaLinkId = file, versionId = version.id, origin = ReleaseOrigin.FILE_NAME)
             items.bindFile(release)
             items.chooseFile(movie, release)
+            items.findByVersions(listOf(version.id))
+            items.updateAll(version.id) { it.copy(lastSearchAt = now) }
+            stored.save(
+                listOf(WantedKey(version.id, movie)),
+                createReleaseSearch(ReleaseSearchId("search"), version).copy(purpose = StoredSearchPurpose.SUGGESTED),
+                emptyList(),
+            )
+            items.findAllByStoredSearch(ReleaseSearchId("search"))
+            WantedTitleDao(recorded).forgetRequests(listOf(WantedKey(version.id, movie)))
+            stored.leave(listOf(WantedKey(version.id, movie)))
+            WantedTitleDao(recorded).turnOn(movie, listOf(version.id), now) { _, item -> item }
+            MonitoringChoiceDao(recorded).find(movie)
+            MonitoringChoiceDao(recorded).change(movie, MonitoringChange(removedSeasons = setOf(1), removedEpisodes = setOf(movie)))
+            ReleaseOrderDao(recorded).find(movie)
+            items.findIncomplete(listOf(version.id))
+            items.findNextAirDates(listOf(version.id), now)
+            items.saveEpisodes(version.id, listOf(createWantedItem(version))) { it.copy(lastSearchAt = now) }
+            items.bindFiles(listOf(release))
+            WantedTitleDao(recorded).setNamesake(movie, Namesake.FOUND)
+            WantedTitleDao(recorded).findChoices(listOf(movie))
+            stored.save(
+                listOf(WantedKey(version.id, movie)),
+                createReleaseSearch(ReleaseSearchId("search"), version).copy(purpose = StoredSearchPurpose.SUGGESTED),
+                emptyList(),
+            )
+            WantedTitleDao(recorded).decideAgain(listOf(WantedKey(version.id, movie)), now)
 
-            val plans = queries.filter { it.sql.contains("wanted_") || it.sql.contains("release_search") || it.sql.contains("title_") }
+            val plans = queries.filter {
+                it.sql.contains("wanted_") || it.sql.contains("monitored_") || it.sql.contains("release_order") ||
+                    it.sql.contains("release_search") ||
+                    it.sql.contains("title_")
+            }
             plans.shouldNotBeEmpty()
             plans.forEach { query ->
                 withClue(query.sql) {
@@ -92,7 +126,17 @@ class WantedQueriesTest :
 
         test("nothing has to be read completely when a row that others refer to is deleted") {
             val tables = db.fetch("SELECT name FROM sqlite_master WHERE type = 'table'").getValues("name", String::class.java)
-            val new = setOf("import_record", "wanted_version", "wanted_item", "title_release_date", "release_search")
+            val new =
+                setOf(
+                    "monitored_season",
+                    "monitored_episode",
+                    "release_order",
+                    "import_record",
+                    "wanted_version",
+                    "wanted_item",
+                    "title_release_date",
+                    "release_search",
+                )
             val withoutIndex = tables.filter { it in new }.flatMap { table ->
                 db
                     .fetch("PRAGMA foreign_key_list($table)")

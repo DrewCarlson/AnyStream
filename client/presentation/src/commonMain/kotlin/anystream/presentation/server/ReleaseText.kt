@@ -222,6 +222,10 @@ val Refusal.text: String
             "You chose to keep your file"
         }
 
+        RefusalReason.EPISODE_RENUMBERED -> {
+            "The episode has another number since, so its file is kept"
+        }
+
         RefusalReason.ALREADY_DOWNLOADED -> {
             "The release was already downloaded before"
         }

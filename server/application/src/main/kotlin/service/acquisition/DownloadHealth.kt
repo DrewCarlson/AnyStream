@@ -116,7 +116,7 @@ internal fun checkReleaseProviders(providers: List<ReleaseProviderInfo>): List<H
         HealthCheck("Release search", HealthStatus.WARNING, message)
     }
 
-/** What keeps the server from downloading movies by itself, although it should. Empty when there is nothing. */
+/** What keeps the server from downloading by itself, although it should. Empty when there is nothing. */
 internal fun checkAutomation(
     state: AutomationStateRow,
     isClockWrong: Boolean,

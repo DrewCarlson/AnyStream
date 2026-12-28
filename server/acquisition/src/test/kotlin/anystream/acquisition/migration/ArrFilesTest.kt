@@ -29,7 +29,7 @@ private const val WEB_1080 = 3
 private const val BLURAY_1080 = 7
 private const val HDTV_1080 = 9
 
-class RadarrFilesTest :
+class ArrFilesTest :
     FunSpec({
         fun read(
             fileName: String,
@@ -41,15 +41,15 @@ class RadarrFilesTest :
             group: String? = null,
             revision: Int = 1,
         ): ImportedRelease =
-            RadarrFileInfo(
+            ArrFileInfo(
                 sceneName = sceneName,
                 downloadNames = downloadNames,
                 originalNames = originalNames,
                 fileName = fileName,
-                quality = quality?.let { RadarrFileQuality(RadarrQuality(it), RadarrRevision(revision)) },
+                quality = quality?.let { ArrFileQuality(ArrQuality(it), ArrRevision(revision)) },
                 edition = edition,
                 releaseGroup = group,
-            ).readRelease(ReleaseParser())
+            ).readRelease(ReleaseParser(), ArrValues.RADARR)
 
         test("a source that no name states isn't known, whatever Radarr says") {
             read("Alien (1979).mkv").run {

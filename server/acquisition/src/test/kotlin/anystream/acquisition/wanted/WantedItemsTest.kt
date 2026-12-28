@@ -19,8 +19,8 @@ package anystream.acquisition.wanted
 
 import anystream.acquisition.importing.ImportFixture
 import anystream.acquisition.importing.MOVIE_PATH
+import anystream.acquisition.importing.TitleLocks
 import anystream.acquisition.importing.createStream
-import anystream.acquisition.importing.createVideo
 import anystream.acquisition.tracking.Requester
 import anystream.db.ImportSourceDao
 import anystream.db.MediaLinkDao
@@ -43,12 +43,10 @@ import anystream.models.MediaLink
 import anystream.models.MetadataId
 import anystream.models.ReleaseDateType
 import anystream.models.ReleaseOrigin
-import anystream.models.SuggestReason
 import anystream.models.TitleReleaseDateRow
 import anystream.models.TitleSearchInfoRow
 import anystream.models.WantedFileState
 import anystream.models.WantedItemRow
-import anystream.models.WantedVersionId
 import anystream.models.WantedVersionRow
 import anystream.models.api.Notification
 import anystream.models.api.WantedKey
@@ -63,13 +61,10 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.yield
 import kotlinx.datetime.LocalDate
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
-import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.Instant
 
@@ -103,6 +98,7 @@ class WantedItemsTest :
                 library = files.library,
                 states = files.states,
                 bus = bus,
+                titleLocks = TitleLocks(),
                 fs = fs,
                 clock = clock,
             )
@@ -146,6 +142,7 @@ class WantedItemsTest :
                     availabilityBasis = AvailabilityBasis.HOME_RELEASE,
                     fileState = WantedFileState.NONE,
                     keepsFile = false,
+                    isMonitored = true,
                     nextSearchAt = version.monitoredAt,
                 )
                 dao.update(version.id, movie) { it.copy(lastSearchAt = now) }
@@ -285,7 +282,7 @@ class WantedItemsTest :
                     .shouldBeNull()
 
                 val file = files.releases.findVideos(version.libraryId, listOf(movie)).first { it.link.id == second.id }
-                wantedItems.chooseFile(version, file)
+                wantedItems.chooseFile(version, movie, file).shouldBeEmpty()
                 item(version).run {
                     fileState shouldBe WantedFileState.BELOW_TARGET
                     keepsFile shouldBe true
@@ -383,7 +380,7 @@ class WantedItemsTest :
                 addFile(version = null)
                 val version = anystream.db.createWantedVersion(movie, checkNotNull(files.movies.libraryId))
                 val found = wantedItems.preview(listOf(WantedTitle(createWantedTitle(movie), listOf(version))))
-                found[version.id]?.fileState shouldBe WantedFileState.BELOW_TARGET
+                found[WantedKey(version.id, movie)]?.fileState shouldBe WantedFileState.BELOW_TARGET
                 files.wanted.find(movie).shouldBeNull()
                 dao.findAll().shouldBeEmpty()
                 files.releases
@@ -395,11 +392,14 @@ class WantedItemsTest :
             }
         }
 
-        test("shows aren't searched yet") {
+        test("nothing is monitored of a show without a rule") {
             fixture().run {
                 files.addVersion("show")
                 wantedItems.repair()
-                dao.findAll().shouldBeEmpty()
+                val episodes = dao.findAll()
+                episodes.map { it.metadataId.value }.toSet() shouldBe setOf("e1", "e2", "e3")
+                episodes.mapNotNull { it.nextSearchAt }.shouldBeEmpty()
+                episodes.none { it.isMonitored == true } shouldBe true
             }
         }
 

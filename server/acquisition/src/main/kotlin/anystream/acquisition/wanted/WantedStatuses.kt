@@ -26,13 +26,17 @@ import anystream.acquisition.release.ReleaseParser
 import anystream.acquisition.search.FOREIGN_TITLES
 import anystream.acquisition.tracking.isOnlyKept
 import anystream.db.AcquisitionDao
+import anystream.db.AcquisitionEntry
 import anystream.db.MediaLinkReleaseDao
 import anystream.db.QualityProfileDao
 import anystream.db.ReleaseSearchDao
 import anystream.db.StoredReleaseDao
 import anystream.db.WantedItemDao
 import anystream.db.WantedTitle
+import anystream.db.WantedTitleDao
+import anystream.db.key
 import anystream.di.ServerScope
+import anystream.models.AcquisitionItemState
 import anystream.models.AcquisitionRow
 import anystream.models.AcquisitionState
 import anystream.models.ContentAccess
@@ -49,10 +53,14 @@ import anystream.models.WantedItemRow
 import anystream.models.WantedState
 import anystream.models.WantedVersionId
 import anystream.models.WantedVersionRow
+import anystream.models.api.WantedKey
 import anystream.models.api.WantedStatus
 import anystream.models.api.WantedSuggestion
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Instant
@@ -60,10 +68,13 @@ import kotlin.time.Instant
 private val RUNNING_STATES =
     setOf(AcquisitionState.SENDING, AcquisitionState.CHECKING, AcquisitionState.DOWNLOADING, AcquisitionState.IMPORTING)
 
-/** Describes how far the server is with wanted movies, for the API. */
+private const val FILES_AT_ONCE = 500
+
+/** Describes how far the server is with wanted movies and episodes, for the API. */
 @SingleIn(ServerScope::class)
 @Inject
 class WantedStatuses(
+    private val wantedDao: WantedTitleDao,
     private val itemDao: WantedItemDao,
     private val acquisitionDao: AcquisitionDao,
     private val storedDao: StoredReleaseDao,
@@ -77,43 +88,91 @@ class WantedStatuses(
     private val parser = ReleaseParser(clock)
 
     private class Facts(
-        val items: Map<WantedVersionId, WantedItemRow>,
-        val downloads: Map<MetadataId, List<AcquisitionRow>>,
+        val downloads: Downloads,
         val stored: Map<ReleaseSearchId, ReleaseSearchRow>,
         val now: Instant,
     ) {
-        /** The one that is shown with the version. */
-        fun findDownload(version: WantedVersionRow): AcquisitionRow? {
-            val own = downloads[version.metadataId].orEmpty().filter {
+        /** @param item null for a movie that isn't checked yet. */
+        fun findState(
+            version: WantedVersionRow,
+            item: WantedItemRow?,
+        ): WantedState {
+            val availableAt = item?.availableAt
+            return findState(
+                isMonitored = version.isMonitored == true && (item == null || item.isMonitored == true),
+                isManaged = version.managedBy != null,
+                download = downloads.find(version, item?.metadataId ?: version.metadataId),
+                fileState = item?.fileState,
+                keepsFile = item?.keepsFile == true,
+                purpose = item?.storedSearchId?.let(stored::get)?.purpose,
+                isAvailable = availableAt?.let { it <= now },
+            )
+        }
+    }
+
+    /** Those that are running or need attention, by the movies and episodes that they bring. */
+    private class Downloads(
+        entries: List<AcquisitionEntry>,
+    ) {
+        private val byItem: Map<MetadataId, List<AcquisitionRow>> = entries
+            .filter { it.acquisition.state in RUNNING_STATES || it.acquisition.state == AcquisitionState.NEEDS_ATTENTION }
+            .flatMap { entry ->
+                // Episodes that aren't taken from it are still missing.
+                val wanted = entry.items.filter { it.state == AcquisitionItemState.WANTED }.map { it.metadataId }
+                (listOfNotNull(entry.acquisition.metadataId) + wanted).distinct().map { it to entry.acquisition }
+            }.groupBy({ it.first }, { it.second })
+
+        val itemIds: Set<MetadataId> get() = byItem.keys
+
+        /** The one that is shown with the movie or episode. */
+        fun find(
+            version: WantedVersionRow,
+            itemId: MetadataId,
+        ): AcquisitionRow? {
+            val own = byItem[itemId].orEmpty().filter {
                 it.versionId == version.id || (it.versionId == null && it.libraryId == version.libraryId)
             }
             return own.find { it.state in RUNNING_STATES && !it.isOnlyKept } ?: own.find { it.state == AcquisitionState.NEEDS_ATTENTION }
         }
+    }
 
-        fun findState(version: WantedVersionRow): WantedState {
-            val item = items[version.id]
-            val download = findDownload(version)
-            val purpose = item?.storedSearchId?.let(stored::get)?.purpose
-            val availableAt = item?.availableAt
-            return when {
-                version.isMonitored != true -> WantedState.NOT_MONITORED
-                version.managedBy != null -> WantedState.MANAGED_ELSEWHERE
-                download != null && download.state in RUNNING_STATES -> WantedState.DOWNLOADING
-                download != null -> WantedState.NEEDS_ATTENTION
-                item?.fileState == WantedFileState.GONE -> WantedState.FILE_GONE
-                item?.fileState == WantedFileState.UNCLEAR -> WantedState.FILE_UNCLEAR
-                purpose == StoredSearchPurpose.SUGGESTED -> WantedState.SUGGESTED
-                purpose == StoredSearchPurpose.WAITING -> WantedState.WAITING
-                item?.fileState == WantedFileState.COMPLETE -> WantedState.COMPLETE
-                item?.fileState == WantedFileState.UNKNOWN_SOURCE -> WantedState.COMPLETE
-                item?.fileState == WantedFileState.BELOW_TARGET -> item.findStateBelowTarget()
-                availableAt == null -> WantedState.NO_DATE
-                availableAt > now -> WantedState.NOT_RELEASED
-                else -> WantedState.MISSING
+    /**
+     * How many movies or episodes of each version have a state, of any number of titles. The [titles] have to be visible already.
+     * What isn't checked yet isn't counted.
+     */
+    suspend fun countStates(
+        titles: Collection<WantedTitle>,
+        access: ContentAccess,
+    ): Map<WantedVersionId, Map<WantedState, Int>> {
+        val now = clock.now()
+        val groups = itemDao.countAlike(now).groupBy { it.versionId }
+        val downloads = Downloads(acquisitionDao.findRelevant(access))
+        // Only few are loading, all others are counted by the database.
+        val loading = itemDao.findAll(downloads.itemIds)
+        val stored = if (loading.isEmpty()) emptyMap() else storedDao.findAll().associateBy { it.id }
+        val facts = Facts(downloads, stored, now)
+        val withoutDownloads = Facts(Downloads(emptyList()), stored, now)
+        val loadingItems = loading.groupBy { it.versionId }
+        return titles.flatMap { it.versions }.associate { version ->
+            val counts = mutableMapOf<WantedState, Int>()
+            groups[version.id].orEmpty().forEach { group ->
+                val state = findState(
+                    isMonitored = version.isMonitored == true && group.isMonitored,
+                    isManaged = version.managedBy != null,
+                    download = null,
+                    fileState = group.fileState,
+                    keepsFile = group.keepsFile,
+                    purpose = group.purpose,
+                    isAvailable = group.isAvailable,
+                )
+                counts.merge(state, group.count, Int::plus)
             }
+            loadingItems[version.id].orEmpty().forEach { item ->
+                counts.merge(withoutDownloads.findState(version, item), -1, Int::plus)
+                counts.merge(facts.findState(version, item), 1, Int::plus)
+            }
+            version.id to counts.filterValues { it > 0 }
         }
-
-        private fun WantedItemRow.findStateBelowTarget() = if (keepsFile) WantedState.COMPLETE else WantedState.UPGRADE_POSSIBLE
     }
 
     /** Only the states, of any number of movies. */
@@ -121,63 +180,119 @@ class WantedStatuses(
         movies: Collection<WantedTitle>,
         access: ContentAccess,
     ): Map<WantedVersionId, WantedState> {
-        val facts = Facts(
-            items = itemDao.findAll().associateBy { it.versionId },
-            downloads = acquisitionDao.findRelevant(access).map { it.acquisition }.groupByTitle(),
-            stored = storedDao.findAll().associateBy { it.id },
-            now = clock.now(),
-        )
-        return movies.flatMap { it.versions }.associate { it.id to facts.findState(it) }
+        val counts = countStates(movies, access)
+        val versions = movies.flatMap { it.versions }
+        val isAllChecked = versions.all { !counts[it.id].isNullOrEmpty() }
+        val downloads = if (isAllChecked) emptyList() else acquisitionDao.findRelevant(access)
+        val facts = Facts(Downloads(downloads), emptyMap(), clock.now())
+        return versions.associate { version ->
+            version.id to (counts[version.id]?.keys?.firstOrNull() ?: facts.findState(version, item = null))
+        }
     }
 
-    /** With everything that is known about these movies. Shows have none. */
-    suspend fun find(
-        movies: Collection<WantedTitle>,
+    /** Only the states of all episodes of these versions of shows. */
+    suspend fun findEpisodeStates(
+        versions: Collection<WantedVersionRow>,
         access: ContentAccess,
-    ): Map<WantedVersionId, WantedStatus> {
-        val ids = movies.map { it.title.metadataId }
-        if (ids.isEmpty()) return emptyMap()
-        val items = itemDao.findAll(ids).associateBy { it.versionId }
-        val facts = Facts(
-            items = items,
-            downloads = acquisitionDao.findRelevantByTitles(ids, access).map { it.acquisition }.groupByTitle(),
-            stored = items.values
-                .mapNotNull { it.storedSearchId }
-                .mapNotNull { searchDao.find(it) }
-                .associateBy { it.id },
-            now = clock.now(),
-        )
+    ): Map<WantedKey, WantedState> {
+        if (versions.isEmpty()) return emptyMap()
+        val byId = versions.associateBy { it.id }
+        val items = itemDao.findByVersions(byId.keys)
+        val facts = loadFacts(items, versions.map { it.metadataId }.distinct(), access)
+        return items.associate { it.key to facts.findState(byId.getValue(it.versionId), it) }
+    }
+
+    /** What is loading of these versions, or needs attention, so that nothing else is downloaded for it. */
+    suspend fun findLoading(
+        versions: Collection<WantedVersionRow>,
+        access: ContentAccess,
+    ): Set<WantedKey> {
+        val byId = versions.associateBy { it.id }
+        val downloads = Downloads(acquisitionDao.findRelevant(access))
+        return itemDao
+            .findAll(downloads.itemIds)
+            .filter { item -> byId[item.versionId]?.let { downloads.find(it, item.metadataId) } != null }
+            .map { it.key }
+            .toSet()
+    }
+
+    /** The day in UTC on which the next episode of a show airs, null when it isn't known. Today counts too. */
+    suspend fun findNextAirDate(versions: Collection<WantedVersionRow>): LocalDate? =
+        itemDao
+            .findNextAirDates(versions.map { it.id }, clock.now().toStartOfDay())
+            .values
+            .minOrNull()
+            ?.toLocalDateTime(TimeZone.UTC)
+            ?.date
+
+    /** @param titleIds the movies and shows, whose downloads are those of their episodes. */
+    private suspend fun loadFacts(
+        items: List<WantedItemRow>,
+        titleIds: Collection<MetadataId>,
+        access: ContentAccess,
+    ) = Facts(
+        downloads = Downloads(acquisitionDao.findRelevantByTitles(titleIds, access)),
+        stored = items
+            .mapNotNull { it.storedSearchId }
+            .distinct()
+            .mapNotNull { searchDao.find(it) }
+            .associateBy { it.id },
+        now = clock.now(),
+    )
+
+    /**
+     * With everything that is known about these movies and episodes.
+     *
+     * @param access only decides about details of the downloads. The [keys] have to be visible already.
+     * @return without those that aren't wanted.
+     */
+    suspend fun find(
+        keys: Collection<WantedKey>,
+        access: ContentAccess = ContentAccess.All,
+    ): Map<WantedKey, WantedStatus> {
+        val wanted = keys.toSet()
+        val versions = wantedDao.findVersions(wanted.map { it.versionId }.distinct()).associateBy { it.id }
+        val items = itemDao.findAll(wanted.map { it.metadataId }.distinct()).filter { it.key in wanted && it.versionId in versions }
+        if (items.isEmpty()) return emptyMap()
+        val facts = loadFacts(items, items.map { versions.getValue(it.versionId).metadataId }.distinct(), access)
         val siteNames = if (facts.stored.isEmpty()) emptyMap() else providers.findEnabled().associate { it.id to it.provider.name }
         val profiles = profileDao.findAll().associateBy { it.id }
-        val versions = movies.flatMap { it.versions }
-        val replaceable = versions.filter { facts.findState(it) == WantedState.UPGRADE_POSSIBLE }
-        val qualities = findQualities(replaceable, profiles)
-        return versions
-            .mapNotNull { version ->
-                val item = items[version.id] ?: return@mapNotNull null
-                version.id to facts.describe(version, item, siteNames, profiles, qualities[version.id], access)
-            }.toMap()
+        val replaceable = items.filter { facts.findState(versions.getValue(it.versionId), it) == WantedState.UPGRADE_POSSIBLE }
+        val qualities = findQualities(replaceable, versions, profiles)
+        return items.associate { item ->
+            val version = versions.getValue(item.versionId)
+            item.key to facts.describe(version, item, siteNames, profiles, qualities[item.key], access)
+        }
     }
 
-    /** Of the present files of the [versions]. */
+    /** Of the present files of the [items]. */
     private suspend fun findQualities(
-        versions: List<WantedVersionRow>,
+        items: List<WantedItemRow>,
+        versions: Map<WantedVersionId, WantedVersionRow>,
         profiles: Map<QualityProfileId, QualityProfileRow>,
-    ): Map<WantedVersionId, String> =
-        versions
-            .groupBy { it.libraryId }
+    ): Map<WantedKey, String> =
+        items
+            .groupBy { versions.getValue(it.versionId).libraryId }
             .flatMap { (libraryId, some) ->
-                val files = releaseDao.findVideos(libraryId, some.map { it.metadataId }.distinct()).groupBy { it.release?.versionId }
-                some.mapNotNull { version ->
-                    val profile = profiles[version.qualityProfileId]?.toProfile() ?: return@mapNotNull null
-                    val best = files[version.id]
-                        ?.map { it.toPresentFile(version.id, profile, originalLanguage = null) }
+                val files = some
+                    .map { it.metadataId }
+                    .distinct()
+                    .chunked(FILES_AT_ONCE)
+                    .flatMap { releaseDao.findVideos(libraryId, it) }
+                    .distinctBy { it.link.id }
+                    .flatMap { file -> file.titleIds.map { it to file } }
+                    .groupBy({ it.first }, { it.second })
+                some.mapNotNull { item ->
+                    val profile = profiles[versions.getValue(item.versionId).qualityProfileId]?.toProfile() ?: return@mapNotNull null
+                    val best = files[item.metadataId]
+                        ?.filter { it.release?.versionId == item.versionId }
+                        ?.map { it.toPresentFile(item.versionId, profile, originalLanguage = null) }
                         ?.minByOrNull { it.tier ?: Int.MAX_VALUE }
                     best
                         ?.release
                         ?.quality
                         ?.toText()
-                        ?.let { version.id to it }
+                        ?.let { item.key to it }
                 }
             }.toMap()
 
@@ -193,7 +308,7 @@ class WantedStatuses(
         val isOnlySuggesting = item.suggestsBecause != null &&
             gate.findObstacle(version, item.copy(suggestsBecause = null)) in setOf(StartObstacle.OFF, StartObstacle.SUGGESTS_ONLY)
         return WantedStatus(
-            state = findState(version),
+            state = findState(version, item),
             availableAt = item.availableAt,
             basis = item.availabilityBasis,
             nextSearchAt = item.nextSearchAt,
@@ -204,11 +319,11 @@ class WantedStatuses(
             isUnanswered = item.lastResult?.isUnanswered == true,
             // Afterwards it isn't early anymore.
             earlyReleaseAt = item.earlyReleaseAt?.takeIf { (item.availableAt ?: Instant.DISTANT_FUTURE) > now },
-            // Otherwise everything is only suggested, whatever happened to this movie.
+            // Otherwise everything is only suggested, whatever happened to this movie or episode.
             suggestsBecause = item.suggestsBecause.takeUnless { isOnlySuggesting },
-            suggestion = search?.describeSuggestion(siteNames),
+            suggestion = search?.describeSuggestion(siteNames, isEpisode = item.metadataId != version.metadataId),
             waitsUntil = search?.findEndOfWait(profiles[version.qualityProfileId]),
-            acquisitionId = findDownload(version)?.id,
+            acquisitionId = downloads.find(version, item.metadataId)?.id,
             obstacle = gate.findObstacle(version, item),
             keepsFile = item.keepsFile,
             isSourceUnknown = item.fileState == WantedFileState.UNKNOWN_SOURCE,
@@ -230,7 +345,10 @@ class WantedStatuses(
         return decideAt?.takeIf { end -> waits.any { found + it.minutes == end } }
     }
 
-    private suspend fun ReleaseSearchRow.describeSuggestion(siteNames: Map<ReleaseProviderId, String>): WantedSuggestion? {
+    private suspend fun ReleaseSearchRow.describeSuggestion(
+        siteNames: Map<ReleaseProviderId, String>,
+        isEpisode: Boolean,
+    ): WantedSuggestion? {
         val releases = searchDao.findResults(id)
         val best = releases.firstOrNull() ?: return null
         return WantedSuggestion(
@@ -241,9 +359,33 @@ class WantedStatuses(
             providerName = siteNames[best.providerId],
             foundAt = foundAt ?: searchedAt,
             otherCount = releases.size - 1,
+            episodeCount = if (isEpisode) itemIds.size else 0,
         )
     }
-
-    private fun List<AcquisitionRow>.groupByTitle(): Map<MetadataId, List<AcquisitionRow>> =
-        filter { it.metadataId != null }.groupBy { requireNotNull(it.metadataId) }
 }
+
+private fun findState(
+    isMonitored: Boolean,
+    isManaged: Boolean,
+    download: AcquisitionRow?,
+    fileState: WantedFileState?,
+    keepsFile: Boolean,
+    purpose: StoredSearchPurpose?,
+    /** Null without a date. */
+    isAvailable: Boolean?,
+): WantedState =
+    when {
+        !isMonitored -> WantedState.NOT_MONITORED
+        isManaged -> WantedState.MANAGED_ELSEWHERE
+        download != null && download.state in RUNNING_STATES -> WantedState.DOWNLOADING
+        download != null -> WantedState.NEEDS_ATTENTION
+        fileState == WantedFileState.GONE -> WantedState.FILE_GONE
+        fileState == WantedFileState.UNCLEAR -> WantedState.FILE_UNCLEAR
+        purpose == StoredSearchPurpose.SUGGESTED -> WantedState.SUGGESTED
+        purpose == StoredSearchPurpose.WAITING -> WantedState.WAITING
+        fileState == WantedFileState.COMPLETE || fileState == WantedFileState.UNKNOWN_SOURCE -> WantedState.COMPLETE
+        fileState == WantedFileState.BELOW_TARGET -> if (keepsFile) WantedState.COMPLETE else WantedState.UPGRADE_POSSIBLE
+        isAvailable == null -> WantedState.NO_DATE
+        !isAvailable -> WantedState.NOT_RELEASED
+        else -> WantedState.MISSING
+    }

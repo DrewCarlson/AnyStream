@@ -36,17 +36,20 @@ import anystream.db.WantedTitle
 import anystream.db.WantedTitleDao
 import anystream.db.bindTestDatabase
 import anystream.db.createAcquisition
+import anystream.db.createEpisodeItem
 import anystream.db.createImportSource
 import anystream.db.createReleaseSearch
 import anystream.db.createReleaseSearchResult
 import anystream.db.createWantedItem
 import anystream.db.createWantedTitle
 import anystream.db.createWantedVersion
+import anystream.db.key
 import anystream.models.AcquisitionId
 import anystream.models.AcquisitionState
 import anystream.models.ContentAccess
 import anystream.models.MediaKind
 import anystream.models.MediaLinkReleaseRow
+import anystream.models.MetadataId
 import anystream.models.RefusalReason
 import anystream.models.ReleaseOrigin
 import anystream.models.ReleaseSearchId
@@ -58,6 +61,7 @@ import anystream.models.WantedItemRow
 import anystream.models.WantedSearchResult
 import anystream.models.WantedState
 import anystream.models.WantedVersionRow
+import anystream.models.api.WantedKey
 import anystream.models.api.WantedStatus
 import anystream.models.api.WantedSuggestion
 import io.kotest.core.spec.style.FunSpec
@@ -89,7 +93,7 @@ class WantedStatusesTest :
                 ) = StartObstacle.SUGGESTS_ONLY.takeIf { !isOn || item?.suggestsBecause != null }
             }
             val sites = FakeSites().apply { add(FakeSite("site")) }
-            val statuses = WantedStatuses(items, acquisitions, stored, ReleaseSearchDao(db), profiles, releases, sites, gate, clock)
+            val statuses = WantedStatuses(wanted, items, acquisitions, stored, ReleaseSearchDao(db), profiles, releases, sites, gate, clock)
             lateinit var version: WantedVersionRow
 
             suspend fun add(change: (WantedVersionRow) -> WantedVersionRow = { it }): Fixture {
@@ -102,7 +106,7 @@ class WantedStatusesTest :
 
             suspend fun find(): WantedStatus {
                 val titles: List<WantedTitle> = wanted.findMovies()
-                val status = statuses.find(titles, ContentAccess.All).getValue(version.id)
+                val status = statuses.find(listOf(createWantedItem(version).key), ContentAccess.All).values.single()
                 statuses.findStates(titles, ContentAccess.All)[version.id] shouldBe status.state
                 return status
             }
@@ -118,7 +122,7 @@ class WantedStatusesTest :
             ) {
                 val search = createReleaseSearch(ReleaseSearchId("search-$purpose"), version)
                     .copy(purpose = purpose, foundAt = clock.now(), decideAt = clock.now() + 2.hours)
-                stored.save(createWantedItem(version), search, List(count) { createReleaseSearchResult(search.id, it) })
+                stored.save(listOf(createWantedItem(version).key), search, List(count) { createReleaseSearchResult(search.id, it) })
             }
         }
 
@@ -214,6 +218,98 @@ class WantedStatusesTest :
             }
         }
 
+        class Show(
+            val fixture: Fixture,
+            val version: WantedVersionRow,
+            val title: WantedTitle,
+        ) {
+            fun key(episode: String) = WantedKey(version.id, MetadataId("show-$episode"))
+
+            suspend fun states(): Map<String, WantedState> =
+                fixture.statuses
+                    .findEpisodeStates(listOf(version), ContentAccess.All)
+                    .mapKeys { (key, _) -> key.metadataId.value.removePrefix("show-") }
+
+            /** Counted by the database, which has to come to the same as looking at each of them. */
+            suspend fun counts(): Map<WantedState, Int> {
+                val counts = fixture.statuses.countStates(listOf(title), ContentAccess.All).getValue(version.id)
+                counts shouldBe states().values.groupingBy { it }.eachCount()
+                return counts
+            }
+        }
+
+        suspend fun Fixture.addShow(
+            episodes: Int = 4,
+            change: (WantedItemRow) -> WantedItemRow = { it },
+        ): Show {
+            val show = library.addShow("show", mapOf(1 to episodes), hasFile = { _, _ -> false })
+            val version = createWantedVersion(show, library.libraryId(MediaKind.TV))
+            wanted.add(createWantedTitle(show), version)
+            items.save((1..episodes).map { change(createEpisodeItem(version, MetadataId("show-s1e$it"))) })
+            return Show(this, version, wanted.find(show).shouldNotBeNull())
+        }
+
+        test("episodes have their own states, which are also counted") {
+            Fixture().run {
+                val show = addShow(episodes = 6)
+                items.update(show.version.id, MetadataId("show-s1e2")) { it.copy(isMonitored = false) }
+                items.update(show.version.id, MetadataId("show-s1e3")) { it.copy(fileState = WantedFileState.GONE) }
+                items.update(show.version.id, MetadataId("show-s1e4")) { it.copy(availableAt = clock.now() + 1.days) }
+                items.update(show.version.id, MetadataId("show-s1e5")) {
+                    it.copy(fileState = WantedFileState.BELOW_TARGET, keepsFile = true)
+                }
+                items.update(show.version.id, MetadataId("show-s1e6")) { it.copy(availableAt = null) }
+                show.states() shouldBe mapOf(
+                    "s1e1" to WantedState.MISSING,
+                    "s1e2" to WantedState.NOT_MONITORED,
+                    "s1e3" to WantedState.FILE_GONE,
+                    "s1e4" to WantedState.NOT_RELEASED,
+                    "s1e5" to WantedState.COMPLETE,
+                    "s1e6" to WantedState.NO_DATE,
+                )
+                show.counts().values.toSet() shouldBe setOf(1)
+                val keys = listOf("s1e1", "s1e2").map(show::key)
+                statuses.find(keys).mapValues { it.value.state } shouldBe
+                    mapOf(keys[0] to WantedState.MISSING, keys[1] to WantedState.NOT_MONITORED)
+                // The show itself is no episode.
+                statuses.find(listOf(WantedKey(show.version.id, show.version.metadataId))) shouldBe emptyMap()
+            }
+        }
+
+        test("a download only belongs to the episodes that it brings") {
+            Fixture().run {
+                val show = addShow()
+                val row = createAcquisition("pack", show.version.metadataId, show.version.libraryId, AcquisitionState.DOWNLOADING)
+                acquisitions.insert(row.copy(versionId = show.version.id), listOf("s1e1", "s1e2").map { show.key(it).metadataId })
+                show.states() shouldBe mapOf(
+                    "s1e1" to WantedState.DOWNLOADING,
+                    "s1e2" to WantedState.DOWNLOADING,
+                    "s1e3" to WantedState.MISSING,
+                    "s1e4" to WantedState.MISSING,
+                )
+                show.counts() shouldBe mapOf(WantedState.DOWNLOADING to 2, WantedState.MISSING to 2)
+                statuses.findLoading(listOf(show.version), ContentAccess.All) shouldBe setOf(show.key("s1e1"), show.key("s1e2"))
+                statuses
+                    .find(listOf(show.key("s1e1"), show.key("s1e3")))
+                    .values
+                    .map { it.acquisitionId }
+                    .toSet() shouldBe
+                    setOf(AcquisitionId("pack"), null)
+            }
+        }
+
+        test("a suggestion for several episodes says how many it brings") {
+            Fixture().run {
+                val show = addShow()
+                val keys = listOf("s1e1", "s1e2").map(show::key)
+                val search = createReleaseSearch(ReleaseSearchId("pack"), show.version)
+                    .copy(purpose = StoredSearchPurpose.SUGGESTED, itemIds = keys.map { it.metadataId })
+                stored.save(keys, search, listOf(createReleaseSearchResult(search.id, 0)))
+                show.counts() shouldBe mapOf(WantedState.SUGGESTED to 2, WantedState.MISSING to 2)
+                statuses.find(keys).values.map { it.suggestion?.episodeCount } shouldBe listOf(2, 2)
+            }
+        }
+
         test("versions that nobody looks for don't show more") {
             Fixture().add { it.copy(isMonitored = false) }.find().state shouldBe WantedState.NOT_MONITORED
         }
@@ -241,7 +337,11 @@ class WantedStatusesTest :
                 for (reason in listOf(RefusalReason.UNCERTAIN_TITLE, RefusalReason.TOO_LARGE)) {
                     items.save(listOf(createWantedItem(version).copy(lastResult = WantedSearchResult(1, reason))))
                     find().topReason shouldBe reason
-                    statuses.find(wanted.findMovies(), limited).getValue(version.id).topReason shouldBe
+                    statuses
+                        .find(listOf(createWantedItem(version).key), limited)
+                        .values
+                        .single()
+                        .topReason shouldBe
                         reason.takeIf { it == RefusalReason.TOO_LARGE }
                 }
             }

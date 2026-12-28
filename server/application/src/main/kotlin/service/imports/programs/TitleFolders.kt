@@ -30,7 +30,7 @@ import java.nio.file.Path
 
 private const val NOWHERE = ".anystream-not-chosen"
 
-/** Where the server has the folder of a movie. */
+/** Where the server has the folder of a movie or show. */
 internal class TitlePlace(
     val libraryId: LibraryId,
     val directoryId: DirectoryId,
@@ -38,7 +38,7 @@ internal class TitlePlace(
     val folder: String?,
 )
 
-/** The libraries of movies and their folders. */
+/** The libraries of movies or shows, and their folders. */
 internal class TitleLibraries(
     val libraries: Map<LibraryId, Library>,
     /** All folders of libraries, and disks below them. */
@@ -60,8 +60,9 @@ internal class TitleLibraries(
         suspend fun load(
             dao: LibraryDao,
             fileSystem: FileSystem,
+            kind: MediaKind,
         ): TitleLibraries {
-            val libraries = dao.fetchLibraries().filter { it.mediaKind == MediaKind.MOVIE }.associateBy { it.id }
+            val libraries = dao.fetchLibraries().filter { it.mediaKind == kind }.associateBy { it.id }
             val folders = dao
                 .fetchRootsAndMounts()
                 .filter { it.libraryId in libraries }
@@ -86,7 +87,7 @@ internal class TitleFolders(
 
     fun toServer(path: String): Path? = mapper.toServer(path)
 
-    /** Null when it isn't in a library of movies. */
+    /** Null when it isn't in one of the libraries. */
     fun findPlace(path: String): TitlePlace? {
         val folder = toServer(path) ?: return null
         val parent = libraries.find(folder) ?: return null

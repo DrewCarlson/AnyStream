@@ -70,9 +70,11 @@ import org.jooq.impl.DSL.noCondition
 import org.jooq.impl.DSL.select
 import org.jooq.impl.DSL.selectOne
 import org.jooq.impl.DSL.`val`
+import org.jooq.kotlin.coroutines.transactionCoroutine
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Instant
+import org.jooq.impl.DSL.count as countRows
 
 /** The provider of seasons and episodes that are only known from the names of files. */
 const val FILE_PROVIDER = "file"
@@ -521,6 +523,17 @@ class MetadataDao(
         )
     }
 
+    /** Those without any episode aren't in it. */
+    suspend fun countEpisodesOfSeasons(showId: MetadataId): Map<MetadataId, Int> =
+        db
+            .select(METADATA.PARENT_ID, countRows())
+            .from(METADATA)
+            .where(METADATA.ROOT_ID.eq(showId), METADATA.MEDIA_TYPE.eq(MediaType.TV_EPISODE), METADATA.PARENT_ID.isNotNull)
+            .groupBy(METADATA.PARENT_ID)
+            .fetchAsync()
+            .await()
+            .associate { (seasonId, count) -> seasonId!! to count!! }
+
     /** Finds the ages for ratings that an older version stored or didn't know. */
     suspend fun updateMinimumAges() {
         val ratings = db
@@ -624,12 +637,20 @@ class MetadataDao(
 
     /** Removes the episodes of [showId] that were only known from the names of files, and have none anymore. */
     suspend fun deleteUnusedEpisodesOfFiles(showId: MetadataId) {
-        db
-            .deleteFrom(METADATA)
-            .where(METADATA.ROOT_ID.eq(showId), METADATA.PROVIDER_ID.eq(FILE_PROVIDER), METADATA.MEDIA_TYPE.eq(MediaType.TV_EPISODE))
-            .and(METADATA.ID.notIn(select(MEDIA_LINK.METADATA_ID).from(MEDIA_LINK).where(MEDIA_LINK.METADATA_ID.isNotNull)))
-            .and(METADATA.ID.notIn(select(MEDIA_LINK_EPISODE.METADATA_ID).from(MEDIA_LINK_EPISODE)))
-            .awaitFirstOrNull()
+        db.transactionCoroutine { configuration ->
+            val tx = configuration.dsl()
+            val unused = tx
+                .select(METADATA.ID)
+                .from(METADATA)
+                .where(METADATA.ROOT_ID.eq(showId), METADATA.PROVIDER_ID.eq(FILE_PROVIDER), METADATA.MEDIA_TYPE.eq(MediaType.TV_EPISODE))
+                .and(METADATA.ID.notIn(select(MEDIA_LINK.METADATA_ID).from(MEDIA_LINK).where(MEDIA_LINK.METADATA_ID.isNotNull)))
+                .and(METADATA.ID.notIn(select(MEDIA_LINK_EPISODE.METADATA_ID).from(MEDIA_LINK_EPISODE)))
+                .awaitInto<MetadataId>()
+            tx.leaveAllStoredSearches(unused)
+            unused.chunked(WANTED_QUERY_IDS).forEach { ids ->
+                tx.deleteFrom(METADATA).where(METADATA.ID.`in`(ids)).awaitFirstOrNull()
+            }
+        }
         val episode = METADATA.`as`("episode")
         db
             .deleteFrom(METADATA)

@@ -46,10 +46,10 @@ import kotlin.io.path.fileSize
 import kotlin.io.path.isRegularFile
 
 /** Nobody would miss these videos. */
-private val UNNEEDED_VIDEOS = setOf(AcquisitionReason.SAMPLE, AcquisitionReason.EXTRA)
+private val UNNEEDED_VIDEOS = setOf(AcquisitionReason.SAMPLE, AcquisitionReason.EXTRA, AcquisitionReason.NOT_NEEDED)
 
-/** The library has these subtitles already. */
-private val UNNEEDED_SUBTITLES = setOf(AcquisitionReason.FILE_EXISTS)
+/** The library has these subtitles already, or doesn't need them. */
+private val UNNEEDED_SUBTITLES = setOf(AcquisitionReason.FILE_EXISTS, AcquisitionReason.NOT_NEEDED)
 
 /**
  * A file or folder of a download as its client has it.
@@ -88,7 +88,7 @@ class RemovalCheck(
     /** Looks at the files in the library again, whatever was stored about them. */
     suspend fun check(acquisition: AcquisitionRow): Result {
         val files = dao.findFiles(acquisition.id)
-        if (!isCompletelyImported(files)) return Result.Kept(AcquisitionKeptReason.PARTLY_IMPORTED)
+        if (!isCompletelyImported(acquisition.id, files)) return Result.Kept(AcquisitionKeptReason.PARTLY_IMPORTED)
         val own = downloadFiles.find(acquisition)
         val results = files.mapNotNull { file ->
             when {
@@ -160,11 +160,17 @@ class RemovalCheck(
         }
 
     /** Without looking at the disk. */
-    suspend fun isCompletelyImported(id: AcquisitionId): Boolean = isCompletelyImported(dao.findFiles(id))
+    suspend fun isCompletelyImported(id: AcquisitionId): Boolean = isCompletelyImported(id, dao.findFiles(id))
 
-    private fun isCompletelyImported(files: List<AcquisitionFileRow>): Boolean {
+    private suspend fun isCompletelyImported(
+        id: AcquisitionId,
+        files: List<AcquisitionFileRow>,
+    ): Boolean {
         val videos = files.filter { it.kind == AcquisitionFileKind.VIDEO }
         val present = videos.filter { it.step == ImportStep.DONE || it.isAsGoodInLibrary }.flatMap { it.metadataIds }.toSet()
+        // Videos were left out because they weren't needed. When one that was needed is missing, one of them could still be it.
+        val hasLeftOut = files.any { it.problem == AcquisitionReason.NOT_NEEDED }
+        if (hasLeftOut && dao.findItems(id).any { it.metadataId !in present }) return false
         return present.isNotEmpty() && files.all { it.isSettled(present) }
     }
 

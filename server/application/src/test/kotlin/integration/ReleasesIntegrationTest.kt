@@ -39,6 +39,7 @@ import anystream.models.ImportSourceId
 import anystream.models.MediaKind
 import anystream.models.MediaLinkId
 import anystream.models.MetadataId
+import anystream.models.MonitoringRule
 import anystream.models.Permission
 import anystream.models.ProviderProblem
 import anystream.models.RefusalReason
@@ -74,6 +75,7 @@ import anystream.models.api.HealthStatus
 import anystream.models.api.ImportProgramBody
 import anystream.models.api.LibraryImportSettings
 import anystream.models.api.MediaLookupResponse
+import anystream.models.api.MonitoringPreview
 import anystream.models.api.MovieResponse
 import anystream.models.api.PreviewProgramBody
 import anystream.models.api.ProgramConnectionInfo
@@ -88,7 +90,9 @@ import anystream.models.api.ReleaseProviderInfo
 import anystream.models.api.ReleaseProviderSettings
 import anystream.models.api.ReleaseProvidersResponse
 import anystream.models.api.ReleaseSearchInfo
+import anystream.models.api.SearchNowResponse
 import anystream.models.api.SearchReleasesBody
+import anystream.models.api.SearchWantedBody
 import anystream.models.api.SearchableProvidersResponse
 import anystream.models.api.SearchedProviderState
 import anystream.models.api.ServerTask
@@ -96,18 +100,29 @@ import anystream.models.api.StorageFilesBody
 import anystream.models.api.StorageFilesResponse
 import anystream.models.api.StorageRemovalBody
 import anystream.models.api.StorageRemovalResponse
+import anystream.models.api.TvShowResponse
+import anystream.models.api.TvShowsResponse
 import anystream.models.api.UpdateAutomationBody
+import anystream.models.api.UpdateMonitoringBody
+import anystream.models.api.WantedEpisodeItem
+import anystream.models.api.WantedEpisodesResponse
+import anystream.models.api.WantedKey
 import anystream.models.api.WantedListResponse
 import anystream.models.api.WantedStatus
 import anystream.models.api.WantedTitleInfo
 import anystream.models.api.WantedVersion
 import anystream.service.acquisition.FakeDownloadClients
 import anystream.service.acquisition.FakeDownloadProgram
+import anystream.service.imports.programs.FakeEpisode
 import anystream.service.imports.programs.FakeFile
 import anystream.service.imports.programs.FakeMovie
 import anystream.service.imports.programs.FakeRadarr
+import anystream.service.imports.programs.FakeShow
+import anystream.service.imports.programs.FakeSonarr
 import anystream.service.imports.programs.RADARR
 import anystream.service.imports.programs.RADARR_KEY
+import anystream.service.imports.programs.SONARR
+import anystream.service.imports.programs.SONARR_KEY
 import anystream.settings.ServerSettings
 import ch.qos.logback.classic.Level
 import ch.qos.logback.classic.Logger
@@ -141,12 +156,21 @@ import io.ktor.http.HttpMethod
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.http.headersOf
+import kotlinx.datetime.LocalDate
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.slf4j.LoggerFactory
 import java.nio.file.FileSystem
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlin.io.path.createDirectories
 import kotlin.io.path.exists
 import kotlin.io.path.extension
+import kotlin.io.path.fileSize
 import kotlin.io.path.getLastModifiedTime
 import kotlin.io.path.walk
 import kotlin.io.path.writeBytes
@@ -164,6 +188,10 @@ private const val MEMENTO = "wire:movie:77"
 private const val MEGABYTE = 1024 * 1024
 private const val BEST = "Memento.2000.1080p.BluRay.x264-BEST"
 private const val SECOND = "Memento.2000.1080p.WEB-DL.x264-SECOND"
+private const val MOVIE_CATEGORY = 207
+private const val SHOW_CATEGORY = 208
+private const val PITT_EPISODES = 5
+private const val PITT_FOLDER = "/media/TV/The Pitt (2025)/Season 1"
 private const val OTHER = "Hidden.Movie.2020.1080p.BluRay.x264-GROUP"
 private val PIRATE_BAY = ReleaseProviderId("piratebay")
 private val NZBGEEK = ReleaseProviderId("nzbgeek")
@@ -182,9 +210,19 @@ private fun torrent(
     number: Int,
     name: String,
     seeders: Int = 20,
+    size: Long = 500_000_000,
+    category: Int = MOVIE_CATEGORY,
+    addedAt: Long = 1_700_000_000,
 ): String =
     """{"id":"$number","name":"$name","info_hash":"${hash(number).uppercase()}","leechers":"1","seeders":"$seeders","num_files":"1",
-        "size":"500000000","username":"someone","added":"1700000000","status":"vip","category":"207"}"""
+        "size":"$size","username":"someone","added":"$addedAt","status":"vip","category":"$category"}"""
+
+/** Of a show, and newer than the episodes of the fixture. */
+private fun showTorrent(
+    number: Int,
+    name: String,
+    size: Long = 500_000_000,
+): String = torrent(number, name, size = size, category = SHOW_CATEGORY, addedAt = 1_760_000_000)
 
 private const val EMPTY = """[{"id":"0","name":"No results","info_hash":"0000000000000000000000000000000000000000"}]"""
 
@@ -466,6 +504,93 @@ private fun mementoAs(
         .replace("tt0209144", "tt00000$id")
         .replace("\"Memento\"", "\"$title\"")
 
+/** The show with a single season, so that its files need little memory. */
+private val PITT: JsonObject = run {
+    val text = checkNotNull(WireFixtures::class.java.getResource("/wire/tv-pitt.json")).readText()
+    val show = Json.parseToJsonElement(text).jsonObject
+    val season = show
+        .getValue("seasons")
+        .jsonArray
+        .first()
+        .jsonObject
+    val episodes = JsonArray(season.getValue("episodes").jsonArray.take(PITT_EPISODES))
+    JsonObject(show + ("seasons" to JsonArray(listOf(JsonObject(season + ("episodes" to episodes))))))
+}
+
+private val pittHandler: ExternalHttpHandler = { request ->
+    if (request.url.encodedPath == "/tv/250307") {
+        respond("$PITT", headers = headersOf(HttpHeaders.ContentType, "application/json"))
+    } else {
+        null
+    }
+}
+
+/** What Sonarr knows about it. The first episode has a file on both sides, and the third one only there. */
+private fun pittOfSonarr(size: Long): FakeShow {
+    val season = PITT
+        .getValue("seasons")
+        .jsonArray
+        .single()
+        .jsonObject
+    val folder = "/tv/The Pitt (2025)"
+    return FakeShow(
+        tvdbId = 448176,
+        tmdbId = 250307,
+        title = "The Pitt",
+        path = folder,
+        episodes = season.getValue("episodes").jsonArray.map { it.jsonObject }.map { episode ->
+            val number = episode.getValue("episodeNumber").jsonPrimitive.int
+            FakeEpisode(
+                season = 1,
+                number = number,
+                isMonitored = number <= 3,
+                fileId = mapOf(1 to 5, 3 to 7)[number],
+                title = episode.getValue("title").jsonPrimitive.content,
+                airsOn = LocalDate.parse(
+                    episode
+                        .getValue("airDate")
+                        .jsonPrimitive.content
+                        .take(10),
+                ),
+            )
+        },
+        files = listOf(
+            FakeFile(5, "$folder/Season 1/The Pitt - S01E01 - 7.mkv", size, sceneName = "The.Pitt.S01E01.1080p.WEB-DL.x264-GROUP"),
+            FakeFile(7, "$folder/Season 1/The Pitt - S01E03 - 9.mkv", 5, sceneName = "The.Pitt.S01E03.1080p.WEB-DL.x264-GROUP"),
+        ),
+    )
+}
+
+/** The show once it has its seasons, whose episodes are as short as the files of the tests. */
+private suspend fun IntegrationTestScope.awaitPitt(session: String): MetadataId {
+    val library = waitForLibrary(MediaKind.TV, session)
+    val id = get<TvShowsResponse>(session, "library/${library.id}").tvShows.single().id
+    awaitValue("the seasons") { get<TvShowResponse>(session, "media/$id").takeIf { it.seasons.isNotEmpty() } }
+    awaitRefreshedTitles()
+    db.execute("UPDATE metadata SET runtime = ?", RUNTIME.toIsoString())
+    return id
+}
+
+/** The states of the episodes by their numbers. */
+private suspend fun IntegrationTestScope.findEpisodes(
+    session: String,
+    show: MetadataId,
+): Map<Int, WantedEpisodeItem> = get<WantedEpisodesResponse>(session, "wanted/$show/episodes?season=1").items.associateBy { it.number }
+
+/** The planned searches, which would begin some minutes after the start of the server. */
+private suspend fun IntegrationTestScope.runPlannedSearches() {
+    repeat(20) { if (!graph.searchPlanner.run()) return }
+    error("The searches have no end")
+}
+
+private fun FileSystem.findEpisodeFiles() =
+    getPath("/media/TV")
+        .walk()
+        .filter { it.extension == "mkv" }
+        .map { it.toString() }
+        .sorted()
+        .toList()
+
 private fun FileSystem.findVideos() = getPath("/media/Movies").walk().filter { it.extension == "mkv" }.toList()
 
 class ReleasesIntegrationTest :
@@ -731,6 +856,207 @@ class ReleasesIntegrationTest :
                 download.metadataId shouldBe varnholm
                 requests shouldHaveSize 1
                 radarr.shouldOnlyBeRead()
+            }
+        }
+
+        test("a season comes in one release, but without the episode that was deleted and the one that is there") {
+            val release = "The.Pitt.S01.1080p.WEB-DL.x264-PACK"
+            val present = "$PITT_FOLDER/The Pitt - S01E02 - 8.mkv"
+            val sites = FakeSites()
+            sites.torrents = listOf(showTorrent(1, release, size = 2_500_000_000))
+            val programs = FakeDownloadClients()
+            val program = programs.qBittorrent.withSpace()
+            integrationTest(
+                "/media\n└── [TV]/The Pitt (2025)/Season 1\n    ├── The Pitt - S01E01 - 7.mkv\n    └── The Pitt - S01E02 - 8.mkv",
+                downloadClients = programs,
+                httpHandler = sites.handler,
+                wireHandler = pittHandler,
+                measure = { measured() },
+                timeout = 120.seconds,
+            ) {
+                val admin = signupAdmin()
+                val show = awaitPitt(admin)
+                val library = listLibraries(admin).single { it.mediaKind == MediaKind.TV }.id
+                createClient(admin)
+                graph.settingsDao.save(NO_KEPT_SPACE)
+                saveSite(admin).status shouldBe HttpStatusCode.OK
+                val names = LibraryImportSettings(
+                    FileNamePatterns("{Series TitleYear}", "{Series Title} - S{season:00}E{episode:00}", seasonFolder = "Season {season}"),
+                )
+                send(admin, HttpMethod.Put, "library-imports/$library", json.encodeToString(names)).status shouldBe HttpStatusCode.OK
+                val modifiedAt = fs.getPath(present).getLastModifiedTime()
+
+                val body = UpdateMonitoringBody(listOf(show), isMonitored = true, rule = MonitoringRule.ALL, includesMissing = true)
+                val preview = send(admin, HttpMethod.Post, "wanted/monitoring/preview", json.encodeToString(body)).body<MonitoringPreview>()
+                preview.missingCount shouldBe 3
+                val outdated = UpdateMonitoringBody(
+                    metadataIds = listOf(show),
+                    isMonitored = true,
+                    rule = MonitoringRule.ALL,
+                    includesMissing = true,
+                    expected = MonitoringPreview(missingCount = 1),
+                )
+                send(admin, HttpMethod.Put, "wanted/monitoring", json.encodeToString(outdated)).status shouldBe HttpStatusCode.Conflict
+                get<WantedTitleInfo>(admin, "wanted/$show").versions.shouldBeEmpty()
+                send(admin, HttpMethod.Put, "wanted/monitoring", json.encodeToString(body)).status shouldBe HttpStatusCode.NoContent
+
+                val deleted = findEpisodes(admin, show).getValue(1).id
+                val files = send(admin, HttpMethod.Post, "storage/files", json.encodeToString(StorageFilesBody(listOf(show))))
+                    .body<StorageFilesResponse>()
+                    .files
+                    .filter { "S01E01" in it.path }
+                val removal = json.encodeToString(StorageRemovalBody(files, deleteFiles = true))
+                send(admin, HttpMethod.Post, "storage/remove", removal).body<StorageRemovalResponse>().removedFiles shouldBe 1
+                awaitValue("the deleted episode") {
+                    findEpisodes(admin, show).getValue(1).takeIf { it.status.state == WantedState.FILE_GONE }
+                }
+
+                setMode(admin, AutomationMode.ON, includesMissing = true)
+                runPlannedSearches()
+                val key = program.awaitDownload(1)
+                val download = get<AcquisitionsResponse>(admin, "acquisitions").acquisitions.single()
+                download.chosenBy shouldBe ChosenBy.SERVER
+                download.releaseTitle shouldBe release
+                download.episodes.map { it.number } shouldBe listOf(3, 4, 5)
+
+                val videos = (1..PITT_EPISODES).map { "$release/The.Pitt.S01E0$it.1080p.WEB-DL.x264-PACK.mkv" }
+                program.files[key] = videos.mapIndexed { index, name -> ClientFile(index, name, 16L * MEGABYTE) }
+                program.update(key, ClientDownloadState.WAITING_FOR_START) {
+                    folder = "/downloads"
+                    sizeBytes = 3 * 16L * MEGABYTE
+                    leftBytes = sizeBytes
+                    isPrivate = false
+                }
+                val skipped = awaitValue("the chosen files") {
+                    graph.acquisitionTracker.wake()
+                    program.skippedFiles[key]
+                }
+                skipped shouldBe setOf(0, 1)
+                fs.getPath("/downloads/$release").createDirectories()
+                videos.drop(2).forEach { fs.getPath("/downloads/$it").writeBytes(ByteArray(16 * MEGABYTE)) }
+                program.update(key, ClientDownloadState.SEEDING) { leftBytes = 0 }
+                awaitDetails(admin, download.id, AcquisitionState.SEEDING)
+
+                fs.findEpisodeFiles() shouldBe listOf(present) + (3..5).map { "$PITT_FOLDER/The Pitt - S01E0$it.mkv" }
+                fs.getPath(present).getLastModifiedTime() shouldBe modifiedAt
+                awaitValue("the new files") {
+                    findEpisodes(admin, show).takeIf { found -> (3..5).all { found.getValue(it).status.state == WantedState.COMPLETE } }
+                }
+                findEpisodes(admin, show).getValue(1).status.state shouldBe WantedState.FILE_GONE
+
+                // Neither a new release nor a search for the season brings it back.
+                sites.torrents = listOf(showTorrent(2, release.replace("PACK", "LATER"), size = 2_500_000_000)) +
+                    showTorrent(3, "The.Pitt.S01E01.1080p.WEB-DL.x264-LATER")
+                runTask(admin, "releases")
+                val versionId = checkNotNull(get<WantedTitleInfo>(admin, "wanted/$show").versions.single().id)
+                val season = get<TvShowResponse>(admin, "media/$show").seasons.single()
+                season.episodeCount shouldBe PITT_EPISODES
+                val search = json.encodeToString(SearchWantedBody(listOf(WantedKey(versionId, season.id))))
+                send(admin, HttpMethod.Post, "wanted/search", search).run {
+                    status shouldBe HttpStatusCode.Accepted
+                    body<SearchNowResponse>().leftOut.map { it.item.metadataId to it.reason } shouldBe
+                        listOf(deleted to RefusalReason.FILE_GONE)
+                }
+                runPlannedSearches()
+                program.requests shouldHaveSize 1
+                findEpisodes(admin, show).getValue(1).status.state shouldBe WantedState.FILE_GONE
+            }
+        }
+
+        test("shows of another program are only downloaded after switching over, and never what was deleted") {
+            val present = "$PITT_FOLDER/The Pitt - S01E01 - 7.mkv"
+            val missing = "The.Pitt.S01E02.1080p.WEB-DL.x264"
+            val deleted = "The.Pitt.S01E03.1080p.WEB-DL.x264"
+            val off = "The.Pitt.S01E04.1080p.WEB-DL.x264"
+            val sonarr = FakeSonarr()
+            sonarr.answers["delayprofile"] = "[]"
+            val sites = FakeSites()
+
+            fun publish(
+                number: Int,
+                group: String,
+            ) {
+                val names = listOf(missing, deleted, off)
+                sites.torrents = names.mapIndexed { index, name -> showTorrent(number * 10 + index, "$name-$group") } + sites.torrents
+            }
+            sites.torrents = emptyList()
+            publish(1, "ONE")
+            val programs = FakeDownloadClients()
+            val requests = programs.qBittorrent.withSpace().requests
+            integrationTest(
+                "/media\n└── [TV]/The Pitt (2025)/Season 1/The Pitt - S01E01 - 7.mkv",
+                downloadClients = programs,
+                httpHandler = { request -> if (sonarr.isFor(request)) sonarr.answer(this, request) else sites.handler(this, request) },
+                wireHandler = pittHandler,
+                measure = { measured() },
+                timeout = 120.seconds,
+            ) {
+                val admin = signupAdmin()
+                val show = awaitPitt(admin)
+                createClient(admin)
+                graph.settingsDao.save(NO_KEPT_SPACE)
+                saveSite(admin).status shouldBe HttpStatusCode.OK
+                setMode(admin, AutomationMode.ON)
+                sonarr.shows = listOf(pittOfSonarr(fs.getPath(present).fileSize()))
+                val modifiedAt = fs.getPath(present).getLastModifiedTime()
+
+                suspend fun importShows(): ImportSourceId {
+                    val connect = json.encodeToString(ConnectProgramBody(ImportProgram.SONARR, SONARR, SONARR_KEY))
+                    val connection = send(admin, HttpMethod.Post, "$IMPORTS/connect", connect).body<ProgramConnectionInfo>()
+                    val body = json.encodeToString(PreviewProgramBody(connection.connectionId, listOf(ImportFolder("/tv", "/media/TV"))))
+                    send(admin, HttpMethod.Post, "$IMPORTS/preview", body).status shouldBe HttpStatusCode.Accepted
+                    val preview = awaitValue("the preview") {
+                        get<ProgramPreview>(admin, "$IMPORTS/preview").takeIf { !it.isRunning }
+                    }
+                    preview.problem.shouldBeNull()
+                    val import = json.encodeToString(ImportProgramBody(preview.id))
+                    send(admin, HttpMethod.Post, "$IMPORTS/preview/import", import).status shouldBe HttpStatusCode.Accepted
+                    val result = awaitValue("the import") {
+                        get<ProgramSourcesResponse>(admin, IMPORTS).takeIf { it.run?.isRunning == false }
+                    }
+                    result.run?.problem.shouldBeNull()
+                    return result.sources.single().id
+                }
+
+                suspend fun shouldHaveStates(vararg expected: WantedState) {
+                    runTask(admin, "wanted")
+                    runTask(admin, "releases")
+                    runPlannedSearches()
+                    findEpisodes(admin, show).values.map { it.status.state } shouldBe expected.toList()
+                    fs.findEpisodeFiles() shouldBe listOf(present)
+                    fs.getPath(present).getLastModifiedTime() shouldBe modifiedAt
+                }
+
+                val managed = WantedState.MANAGED_ELSEWHERE
+                val notMonitored = WantedState.NOT_MONITORED
+                val source = importShows()
+                shouldHaveStates(managed, managed, managed, notMonitored, notMonitored)
+                requests.shouldBeEmpty()
+                sites.urls.filter { "q=" in it }.shouldBeEmpty()
+
+                val handover = "$IMPORTS/$source/handover"
+                val onlyNew = json.encodeToString(HandOverBody(isTurnedOff = true))
+                send(admin, HttpMethod.Post, handover, onlyNew).status shouldBe HttpStatusCode.OK
+                publish(2, "TWO")
+                shouldHaveStates(WantedState.UPGRADE_POSSIBLE, WantedState.SUGGESTED, WantedState.FILE_GONE, notMonitored, notMonitored)
+                findEpisodes(admin, show).getValue(2).status.suggestsBecause shouldBe SuggestReason.EXISTING
+                requests.shouldBeEmpty()
+
+                send(admin, HttpMethod.Delete, handover).status shouldBe HttpStatusCode.OK
+                shouldHaveStates(managed, managed, managed, notMonitored, notMonitored)
+                importShows() shouldBe source
+                shouldHaveStates(managed, managed, managed, notMonitored, notMonitored)
+                requests.shouldBeEmpty()
+
+                sonarr.isRunning = false
+                send(admin, HttpMethod.Post, handover, json.encodeToString(HandOverBody(includesMissing = true))).status shouldBe
+                    HttpStatusCode.OK
+                publish(3, "THREE")
+                shouldHaveStates(WantedState.UPGRADE_POSSIBLE, WantedState.DOWNLOADING, WantedState.FILE_GONE, notMonitored, notMonitored)
+                val download = get<AcquisitionsResponse>(admin, "acquisitions").acquisitions.single()
+                download.episodes.map { it.number } shouldBe listOf(2)
+                requests shouldHaveSize 1
+                sonarr.shouldOnlyBeRead()
             }
         }
 

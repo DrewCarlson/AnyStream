@@ -466,6 +466,7 @@ class AcquisitionQueueTest :
                     availabilityBasis = AvailabilityBasis.NO_DATE,
                     fileState = WantedFileState.GONE,
                     keepsFile = false,
+                    isMonitored = true,
                 )
                 val items = WantedItemDao(db)
                 items.save(listOf(item))

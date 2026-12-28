@@ -82,10 +82,10 @@ class AutomationOverview(
     private suspend fun findFullFolders(access: ContentAccess): List<String> {
         val kept = (settings.get(ServerSettings.KeptFreeSpace) * GB).toLong()
         return wantedDao
-            .findMovies(access)
+            .findAllWanted(access)
             .flatMap { it.versions }
             .filter { it.isMonitored == true && it.managedBy == null }
-            // All movies of a folder are on the same disk, except those with a folder that is a mount of its own.
+            // All titles of a folder are on the same disk, except those with a folder that is a mount of its own.
             .distinctBy { it.libraryId to it.directoryId }
             .mapNotNull { space.find(it) }
             .filter { it.freeBytes - it.reservedBytes < kept }

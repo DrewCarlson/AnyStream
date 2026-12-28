@@ -62,17 +62,26 @@ class TitleImporter(
             is MetadataMutation.Movie -> MetadataTarget.Movie(mutation.metadataId).takeIf { mutation.inserted }
             is MetadataMutation.TvShow -> MetadataTarget.Show(mutation.metadataId).takeIf { mutation.inserted }
         }
-        val stored = store(mutation.metadataId)
-        if (target != null) {
-            try {
-                val answer = coordinator.refetchImages(target, userId)
-                if (answer is CommandAcceptance.Rejected) logger.warn("The pictures of {} can't be loaded: {}", remoteId, answer.reason)
-            } catch (e: Exception) {
-                currentCoroutineContext().ensureActive()
-                logger.warn("Couldn't load the pictures of {}", remoteId, e)
-            }
+        try {
+            return store(mutation.metadataId)
+        } finally {
+            // The title stays when it couldn't be added to the library.
+            if (target != null) loadPictures(target, remoteId, userId)
         }
-        return stored
+    }
+
+    private suspend fun loadPictures(
+        target: MetadataTarget,
+        remoteId: RemoteId,
+        userId: UserId?,
+    ) {
+        try {
+            val answer = coordinator.refetchImages(target, userId)
+            if (answer is CommandAcceptance.Rejected) logger.warn("The pictures of {} can't be loaded: {}", remoteId, answer.reason)
+        } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
+            logger.warn("Couldn't load the pictures of {}", remoteId, e)
+        }
     }
 }
 

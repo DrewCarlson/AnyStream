@@ -24,6 +24,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import anystream.LocalAnyStreamClient
@@ -36,6 +37,7 @@ import anystream.components.settings.hasLostFocus
 import anystream.models.MediaKind
 import anystream.models.MetadataId
 import anystream.models.Permission
+import anystream.models.TvSeason
 import anystream.models.WantedState
 import anystream.models.api.EpisodeResponse
 import anystream.models.api.MediaLookupResponse
@@ -45,6 +47,14 @@ import anystream.models.api.TitleAcquisition
 import anystream.models.api.TvShowResponse
 import anystream.models.api.WantedStatus
 import anystream.models.api.WantedTitleInfo
+import anystream.presentation.releases.SeasonActionsModel
+import anystream.presentation.releases.ShowMonitoringProps
+import anystream.presentation.releases.ShowNotice
+import anystream.presentation.releases.ShowWantedModel
+import anystream.presentation.releases.ShowWantedPresenter
+import anystream.presentation.releases.ShowWantedProps
+import anystream.presentation.releases.ShownEpisode
+import anystream.presentation.releases.ShownSeason
 import anystream.presentation.releases.VersionForm
 import anystream.presentation.releases.WantedAction
 import anystream.presentation.releases.WantedItemModel
@@ -60,15 +70,18 @@ import anystream.screens.DownloadTitle
 import anystream.screens.ReleasesDialog
 import anystream.screens.ReleasesStart
 import anystream.screens.ShowFeedback
+import anystream.screens.ShowMonitoringDialog
 import anystream.screens.VersionDialog
 import anystream.screens.VersionsDialog
 import anystream.screens.icon
+import anystream.screens.menu
 import anystream.screens.rememberWantedDialogs
 import anystream.screens.settings.sections.SettingsButton
 import anystream.screens.showAdded
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.launch
 import org.jetbrains.compose.web.css.percent
 import org.jetbrains.compose.web.css.width
 import org.jetbrains.compose.web.dom.Div
@@ -79,12 +92,18 @@ import kotlin.time.Duration.Companion.seconds
 private val PROGRESS_INTERVAL = 15.seconds
 
 /** The page has its own entry for the releases, and buttons for the others. */
-private val MENU_ACTIONS = setOf(WantedAction.SEARCH, WantedAction.SEARCH_EARLY, WantedAction.STOP_MONITORING)
+private val MENU_ACTIONS = setOf(
+    WantedAction.KEEP_FILE,
+    WantedAction.SEARCH,
+    WantedAction.SEARCH_EARLY,
+    WantedAction.MONITOR,
+    WantedAction.STOP_MONITORING,
+)
 
 /** Those next to the state. */
 private val LINE_ACTIONS = setOf(WantedAction.DOWNLOAD, WantedAction.REJECT, WantedAction.DOWNLOAD_AGAIN, WantedAction.CHOOSE_FILE)
 
-/** What gets the movie, so nothing else is needed. */
+/** What gets the title, so nothing else is needed. */
 private val MAIN_ACTIONS = setOf(WantedAction.DOWNLOAD, WantedAction.DOWNLOAD_AGAIN)
 
 /** What is worth a line although there is something to play. */
@@ -103,7 +122,12 @@ internal val MediaLookupResponse.acquisition: TitleAcquisition?
     }
 
 /** For everybody, users who don't manage downloads only get the state and the date. */
-internal val MediaLookupResponse.wantedStatus: WantedStatus? get() = (this as? MovieResponse)?.wanted
+internal val MediaLookupResponse.wantedStatus: WantedStatus?
+    get() = when (val response = this) {
+        is MovieResponse -> response.wanted
+        is EpisodeResponse -> response.wanted
+        is SeasonResponse, is TvShowResponse -> null
+    }
 
 /** What users who manage downloads can do for a title. */
 internal class TitleDownloads(
@@ -118,8 +142,10 @@ internal class TitleDownloads(
     val onAddVersion: (() -> Unit)? = null,
     /** In place of the two above once there are several. */
     val onShowVersions: (() -> Unit)? = null,
-    /** What the server does for a movie by itself, one for each version. */
+    /** What the server does for a movie by itself, one for each version, or for an episode. */
     val wanted: List<WantedItemModel> = emptyList(),
+    /** Null for a movie and an episode. */
+    val show: ShowDownloads? = null,
     val onMonitor: (() -> Unit)? = null,
     val onWantedAction: (WantedItemModel, WantedAction) -> Unit = { _, _ -> },
 ) {
@@ -163,9 +189,49 @@ internal class TitleDownloads(
         }
         return actions + listOfNotNull(
             onMonitor?.let { ContextMenuItem.action(WantedAction.MONITOR.label, icon = WantedAction.MONITOR.icon, onClick = it) },
-        )
+        ) + show?.menuItems.orEmpty()
     }
+
+    /** Nothing when the season can't be changed. */
+    fun seasonMenu(seasonId: MetadataId): List<List<ContextMenuItem>> =
+        show
+            ?.season
+            ?.item
+            ?.takeIf { it.metadataId == seasonId }
+            ?.partMenu()
+            .orEmpty()
+
+    fun episodeMenu(episodeId: MetadataId): List<List<ContextMenuItem>> =
+        show
+            ?.episodes
+            ?.get(episodeId)
+            ?.partMenu()
+            .orEmpty()
+
+    private fun WantedItemModel.partMenu(): List<List<ContextMenuItem>> =
+        menu(actions.filter { it != WantedAction.SHOW_RELEASES || onShowReleases != null }) { onWantedAction(this, it) }
 }
+
+/** What the server does for a show by itself. */
+internal class ShowDownloads(
+    /** On the page of the show. */
+    val lines: List<WantedLine>,
+    val menuItems: List<ContextMenuItem>,
+    val season: SeasonActionsModel?,
+    val episodes: Map<MetadataId, WantedItemModel>,
+)
+
+/** What is said about a wanted title, and what can be done about it. */
+internal class WantedLine(
+    val key: String,
+    val text: String,
+    /** Null for a show. */
+    val item: WantedItemModel? = null,
+    /** Without [item]. */
+    val button: String? = null,
+    val isEnabled: Boolean = true,
+    val onClick: () -> Unit = {},
+)
 
 internal class TitleDownloadAction(
     val label: String,
@@ -183,6 +249,8 @@ internal fun rememberTitleDownloads(
     isActive: Boolean,
     /** Whose releases are shown first on the page of a show. */
     seasonId: MetadataId?,
+    /** The one whose episodes are on the page. */
+    season: SeasonResponse?,
     onChanged: () -> Unit,
 ): TitleDownloads {
     val client = LocalAnyStreamClient.current
@@ -220,7 +288,7 @@ internal fun rememberTitleDownloads(
 
     suspend fun loadWanted() {
         try {
-            wanted = client.acquisitions.getWanted(id)
+            wanted = client.acquisitions.getWanted(details.rootId)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Throwable) {
@@ -228,8 +296,7 @@ internal fun rememberTitleDownloads(
         }
     }
     LaunchedEffect(id, canDownload, changes) {
-        // The parts of a show have what the show has.
-        if (canDownload && id == details.rootId) loadWanted()
+        if (canDownload) loadWanted()
     }
     LaunchedEffect(id, canDownload, changes) {
         if (!canDownload) return@LaunchedEffect
@@ -298,13 +365,20 @@ internal fun rememberTitleDownloads(
         )
     }
     var areVersionsShown by remember(id) { mutableStateOf(false) }
-    val known = wanted?.takeIf { it.versions.isNotEmpty() }
+    // The parts of a show have what the show has, which is changed on its page.
+    val known = wanted?.takeIf { it.versions.isNotEmpty() && id == details.rootId }
     if (areVersionsShown && known != null) {
         VersionsDialog(details.title, kind, known, onChanged = { wanted = it }, onClose = { areVersionsShown = false })
     }
     val single = known?.versions?.singleOrNull()
     val canConfigure = Permission.check(Permission.ConfigureSystem, permissions.orEmpty())
-    val dialogs = rememberWantedDialogs(canConfigure, onAdded = { currentOnChanged() })
+    val dialogs = rememberWantedDialogs(
+        canConfigure = canConfigure,
+        onAdded = {
+            changes++
+            currentOnChanged()
+        },
+    )
     val watched = remember(client) { WantedTitlePresenter(client) }.model(
         WantedTitleProps(details.title, wanted.takeIf { kind == MediaKind.MOVIE }) {
             loadWanted()
@@ -312,6 +386,28 @@ internal fun rememberTitleDownloads(
         },
     )
     ShowFeedback(watched.feedback)
+    val parts = rememberShowWanted(details, wanted.takeIf { kind == MediaKind.TV }, season) {
+        loadWanted()
+        currentOnChanged()
+    }
+    ShowFeedback(parts.feedback)
+    val scope = rememberCoroutineScope()
+    var monitoring by remember(id) { mutableStateOf<ShownMonitoring?>(null) }
+    monitoring?.let { shown ->
+        ShowMonitoringDialog(
+            title = details.showName,
+            props = ShowMonitoringProps(details.rootId, shown.wanted, details.allSeasons, shown.season) {
+                monitoring = null
+                toaster.show("Saved")
+                scope.launch {
+                    loadWanted()
+                    currentOnChanged()
+                }
+            },
+            onClose = { monitoring = null },
+        )
+    }
+    val onMonitorShow = { number: Int? -> monitoring = ShownMonitoring(wanted, number) }
     val onAdd = remember(id) { { isAdding = true } }
     val onShowReleases = remember(id) { { isChoosing = true } }
     return TitleDownloads(
@@ -321,9 +417,103 @@ internal fun rememberTitleDownloads(
         onChangeQuality = single?.let { version -> { form = VersionForm.Change(kind, known, version) } },
         onAddVersion = single?.let { { form = VersionForm.NewVersion(kind, known) } },
         onShowVersions = { areVersionsShown = true }.takeIf { known != null && single == null },
-        wanted = watched.versions,
+        wanted = watched.versions + listOfNotNull(parts.episodes[id]),
+        show = if (kind == MediaKind.TV) parts.toDownloads(isShowPage = id == details.rootId, onMonitorShow) else null,
         onMonitor = watched.onMonitor,
-        onWantedAction = dialogs::run,
+        onWantedAction = { item, action ->
+            // A season alone would change nothing as long as the show is off.
+            if (action == WantedAction.MONITOR && item.wholeSeason != null && !parts.isMonitored) {
+                onMonitorShow(item.wholeSeason)
+            } else {
+                dialogs.run(item, action)
+            }
+        },
+    )
+}
+
+private class ShownMonitoring(
+    val wanted: WantedTitleInfo?,
+    /** The one that a person wants to monitor, null for the whole show. */
+    val season: Int?,
+)
+
+private val MediaDetails.showName: String
+    get() = when (val response = response) {
+        is SeasonResponse -> response.show.name
+        is EpisodeResponse -> response.show.name
+        is MovieResponse, is TvShowResponse -> title
+    }
+
+/** The page of a season only knows this one. */
+private val MediaDetails.allSeasons: List<TvSeason>
+    get() = when (val response = response) {
+        is TvShowResponse -> response.seasons
+        is SeasonResponse -> listOf(response.season)
+        is MovieResponse, is EpisodeResponse -> emptyList()
+    }
+
+@Composable
+private fun rememberShowWanted(
+    details: MediaDetails,
+    wanted: WantedTitleInfo?,
+    season: SeasonResponse?,
+    onChanged: suspend () -> Unit,
+): ShowWantedModel {
+    val client = LocalAnyStreamClient.current
+    val response = details.response
+    val episodes = remember(response, season) {
+        if (response is EpisodeResponse) {
+            val episode = response.episode
+            val file = response.mediaLinks.firstOrNull { it.canPlay() }?.id
+            listOf(ShownEpisode(episode.id, episode.seasonNumber, episode.number, response.wanted, file))
+        } else {
+            season?.episodes.orEmpty().map { episode ->
+                val file = season?.mediaLinkMap?.get(episode.id)?.takeIf { it.canPlay() }
+                ShownEpisode(episode.id, episode.seasonNumber, episode.number, season?.wanted?.episodes?.get(episode.id), file?.id)
+            }
+        }
+    }
+    return remember(client) { ShowWantedPresenter(client) }.model(
+        ShowWantedProps(
+            showId = details.rootId,
+            title = details.showName,
+            wanted = wanted,
+            show = (response as? TvShowResponse)?.wanted,
+            season = season?.run { ShownSeason(this.season.id, this.season.seasonNumber, this.wanted) },
+            episodes = episodes,
+            onChanged = onChanged,
+        ),
+    )
+}
+
+private fun ShowWantedModel.toDownloads(
+    isShowPage: Boolean,
+    onMonitorShow: (season: Int?) -> Unit,
+): ShowDownloads {
+    val state = WantedLine("show", details.joinToString(" · ")).takeIf { details.isNotEmpty() && (isMonitored || !canChange) }
+    val decisions = notices.map { notice ->
+        WantedLine(notice.name, notice.text, button = notice.action, isEnabled = !isBusy) {
+            when (notice) {
+                ShowNotice.OTHER_ORDER -> onMonitorShow(null)
+                ShowNotice.NAMESAKE -> onAcceptName()
+            }
+        }
+    }
+    val choice = if (isMonitored) "Monitored episodes" else WantedAction.MONITOR.label
+    val items = listOfNotNull(
+        ContextMenuItem.action(choice, icon = WantedAction.MONITOR.icon) { onMonitorShow(null) },
+        if (isMonitored) {
+            val stop = WantedAction.STOP_MONITORING
+            ContextMenuItem.action(stop.label, icon = stop.icon, disabled = isBusy) { onStopMonitoring() }
+        } else {
+            null
+        },
+    )
+    return ShowDownloads(
+        lines = if (isShowPage) listOfNotNull(state) + decisions else emptyList(),
+        menuItems = if (isShowPage && canChange) items else emptyList(),
+        season = season,
+        episodes = episodes,
     )
 }
 
@@ -360,12 +550,12 @@ internal fun MediaDetails.toDownloadTitle(): DownloadTitle {
     )
 }
 
-/** What the server does for the movie by itself, as far as it matters. */
+/** What the server does for the title by itself, as far as it matters. */
 internal fun TitleDownloads.shownWanted(
     acquisition: TitleAcquisition?,
     canPlay: Boolean,
-): List<WantedItemModel> =
-    wanted.filter { item ->
+): List<WantedLine> {
+    val shown = wanted.filter { item ->
         val state = item.status.state
         when {
             state == null || state == WantedState.COMPLETE -> false
@@ -374,27 +564,31 @@ internal fun TitleDownloads.shownWanted(
             else -> true
         }
     }
+    return shown.map { WantedLine(it.key.versionId.value, it.details.joinToString(" · "), it) } + show?.lines.orEmpty()
+}
 
 /** @param shown what the page has a button for. */
 @Composable
 internal fun WantedLines(
-    items: List<WantedItemModel>,
+    lines: List<WantedLine>,
     shown: WantedAction?,
     onAction: (WantedItemModel, WantedAction) -> Unit,
 ) {
-    items.forEach { item ->
-        key(item.key.versionId.value) {
+    lines.forEach { line ->
+        key(line.key) {
             Div({ classes("as-media-wanted") }) {
                 P({
                     classes("as-media-availability")
                     attr("role", "status")
                 }) {
-                    Text(item.details.joinToString(" · "))
+                    Text(line.text)
                 }
-                val actions = item.actions.filter { it in LINE_ACTIONS && it != shown }
-                if (actions.isNotEmpty()) {
+                val item = line.item
+                val actions = item?.actions.orEmpty().filter { it in LINE_ACTIONS && it != shown }
+                if (line.button != null || actions.isNotEmpty()) {
                     Div({ classes("as-wanted-actions") }) {
-                        actions.forEach { SettingsButton(it.label, isEnabled = !item.isBusy) { onAction(item, it) } }
+                        line.button?.let { SettingsButton(it, isEnabled = line.isEnabled, onClick = line.onClick) }
+                        if (item != null) actions.forEach { SettingsButton(it.label, isEnabled = !item.isBusy) { onAction(item, it) } }
                     }
                 }
             }
@@ -402,7 +596,7 @@ internal fun WantedLines(
     }
 }
 
-/** What everybody can know about a movie that isn't there. */
+/** What everybody can know about a title that isn't there. */
 private val WantedStatus.publicText: String?
     get() = when (state) {
         WantedState.NOT_RELEASED, WantedState.NO_DATE -> availabilityText()

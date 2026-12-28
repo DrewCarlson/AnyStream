@@ -21,7 +21,9 @@ import anystream.acquisition.AcquisitionException
 import anystream.acquisition.AcquisitionStates
 import anystream.acquisition.automation.AutomationState
 import anystream.acquisition.automation.DownloadPlaces
+import anystream.acquisition.automation.StartCost
 import anystream.acquisition.download.DownloadClients
+import anystream.acquisition.importing.TitleLoader
 import anystream.acquisition.provider.EnabledReleaseProvider
 import anystream.acquisition.provider.ReleaseProviders
 import anystream.acquisition.tracking.Requester
@@ -29,18 +31,22 @@ import anystream.acquisition.wanted.NEW_FOR
 import anystream.acquisition.wanted.STORED_FOR
 import anystream.acquisition.wanted.WantedDownloads
 import anystream.acquisition.wanted.WantedItems
+import anystream.acquisition.wanted.isRenumbered
 import anystream.db.AutomationStateDao
 import anystream.db.MetadataDao
 import anystream.db.StoredReleaseDao
 import anystream.db.WantedItemDao
 import anystream.db.WantedTitleDao
+import anystream.db.key
 import anystream.di.ServerScope
 import anystream.models.AcquisitionStart
 import anystream.models.ChosenBy
 import anystream.models.ContentAccess
+import anystream.models.MetadataId
 import anystream.models.ProviderProblem
 import anystream.models.RefusalReason
 import anystream.models.RequestPurpose
+import anystream.models.StoredSearchPurpose
 import anystream.models.WantedFileState
 import anystream.models.WantedItemRow
 import anystream.models.WantedSearchResult
@@ -87,14 +93,26 @@ private val ERROR_WAIT = 1.hours
 /** When a site has too many requests for the moment, a search waits for it instead of leaving it out. */
 private val LIMIT_WAIT = 1.hours
 
+/** After a season was searched without success, its episodes are searched one by one. */
+private val EPISODES_WAIT = 1.hours
+
+/** After so many bad packs of a season, only single episodes are searched there. */
+private const val MAX_FAILED_PACKS = 2
+private val FAILED_PACK_AGE = 30.days
+
+/** Shows that nothing was found for yet are checked in the background, which mustn't take the requests of other searches. */
+private val CHECK_WAIT = 10.minutes
+
 /** Searches by other names take more requests, so not every one does it. */
 private const val OTHER_NAMES_EVERY = 3
 private val OTHER_NAMES_TIMES = listOf(6.hours, 1.days, 3.days, 7.days, 14.days)
 
+private const val TITLES_AT_ONCE = 500
+
 /** Other titles that the site has found as well. */
 private val OTHER_TITLE_REASONS = setOf(RefusalReason.NAME_NOT_UNDERSTOOD, RefusalReason.OTHER_TITLE, RefusalReason.OTHER_YEAR)
 
-/** Searches wanted movies, one after the other, when it's their time. */
+/** Searches wanted movies and episodes, one after the other, when it's their time. */
 @SingleIn(ServerScope::class)
 @Inject
 class SearchPlanner(
@@ -107,6 +125,8 @@ class SearchPlanner(
     private val downloads: WantedDownloads,
     private val items: WantedItems,
     private val states: AcquisitionStates,
+    private val titles: TitleLoader,
+    private val showCheck: ShowCheck,
     private val automationDao: AutomationStateDao,
     private val storedDao: StoredReleaseDao,
     private val wantedDao: WantedTitleDao,
@@ -115,13 +135,29 @@ class SearchPlanner(
     private val scope: CoroutineScope,
     private val clock: Clock,
 ) {
-    private class Movie(
+    /** What one search is for: a movie, or episodes of a show. */
+    private class Searched(
         val version: WantedVersionRow,
-        val item: WantedItemRow,
+        val items: List<WantedItemRow>,
     ) {
-        val key = WantedKey(version.id, item.metadataId)
-        val isRequested = item.searchRequestedAt != null
+        /** Of the movie or the show. */
+        val titleId = version.metadataId
+        val itemIds = items.map { it.metadataId }.toSet()
+        val isMovie = itemIds == setOf(titleId)
+
+        /** Single episodes are searched by their number. */
+        val isSeason = items.size > 1
+        val keys = items.map { it.key }
+        val isRequested = items.all { it.searchRequestedAt != null }
+        val target = AcquisitionTarget(titleId, episodeIds = if (isMovie) emptySet() else itemIds, versionId = version.id)
     }
+
+    /** What there is room for at the moment. */
+    private class FreePlaces(
+        val hasAny: Boolean,
+        val hasOld: Boolean,
+        val hasOldEpisode: Boolean,
+    )
 
     private val logger = LoggerFactory.getLogger(this::class.java)
     private val rounds = Mutex()
@@ -132,6 +168,12 @@ class SearchPlanner(
 
     /** Those that couldn't be searched. Only in memory, as a new start of the server is another reason to try it. */
     private val retryAt = ConcurrentHashMap<WantedKey, Instant>()
+
+    /** When each show was searched last, so that they take turns. */
+    private val turns = ConcurrentHashMap<WantedVersionId, Instant>()
+
+    @Volatile
+    private var checkedAt: Instant? = null
 
     fun start(scope: CoroutineScope) {
         val changes = merge(items.changes, automation.changes, states.changes).map { }
@@ -168,47 +210,134 @@ class SearchPlanner(
     }
 
     /**
-     * Downloads what has waited long enough, and searches the movie that is the most urgent.
+     * Downloads what has waited long enough, and searches the movie or episodes that are the most urgent.
      *
-     * @return whether a movie was searched, so that there can be another one.
+     * @return whether something was searched, so that there can be more.
      */
     suspend fun run(): Boolean =
         rounds.withLock {
             downloads.run()
-            val movie = findNext() ?: return@withLock false
-            searchOnce(movie, RequestPurpose.PLANNED)
-            true
+            val now = clock.now()
+            retryAt.values.removeIf { it <= now || it > now + ERROR_WAIT }
+            if (clients.findEnabled().isEmpty() || !canSearch(providers.findEnabled(RequestPurpose.PLANNED), now)) return@withLock false
+            // Releases of these were found already.
+            val waiting = findWaitingShow()
+            if (waiting != null) {
+                checkShow(waiting)
+                return@withLock true
+            }
+            val next = findNext()
+            if (next != null) searchOnce(next, RequestPurpose.PLANNED)
+            next != null || checkNextShow()
         }
 
-    private suspend fun findNext(): Movie? {
+    private suspend fun findWaitingShow(): MetadataId? {
+        if (automation.findGeneralObstacle() != null) return null
+        return storedDao
+            .findAll()
+            .filter { it.purpose == StoredSearchPurpose.WAITING && it.itemIds != listOf(it.metadataId) }
+            .map { it.metadataId }
+            .distinct()
+            .firstOrNull { id -> wantedDao.find(id)?.let { showCheck.isDue(it) } == true }
+    }
+
+    /** Before something is found for it, so that nothing has to wait then. */
+    private suspend fun checkNextShow(): Boolean {
         val now = clock.now()
-        retryAt.values.removeIf { it <= now || it > now + ERROR_WAIT }
+        val last = checkedAt
+        if (last != null && last <= now && now - last < CHECK_WAIT) return false
+        if (automation.findGeneralObstacle() != null) return false
+        val showId = showCheck.findNext() ?: return false
+        checkedAt = now
+        checkShow(showId)
+        return true
+    }
+
+    private suspend fun checkShow(showId: MetadataId) {
+        try {
+            if (showCheck.check(showId)) downloads.decideSoon(showId)
+        } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
+            // It's tried again later, and nothing of the show starts until then.
+            logger.warn("Couldn't find out how sites name and number the show {}", showId, e)
+        }
+    }
+
+    private suspend fun findNext(): Searched? {
+        val now = clock.now()
         val (expired, due) = itemDao.findDue(now).partition { it.hasExpired(now) }
         expired.forEach { item ->
             itemDao.update(item.versionId, item.metadataId) { it.copy(searchRequestedAt = null, searchRequestedBy = null) }
         }
         if (due.isEmpty()) return null
-        if (clients.findEnabled().isEmpty() || !canSearch(providers.findEnabled(RequestPurpose.PLANNED), now)) return null
         val isStopped = automation.findGeneralObstacle() != null
-        val loading = automationDao.findLoadingVersions()
-        val canStart = places.isFree(isOld = false)
-        val canStartOld = places.isFree(isOld = true)
-        val versions = wantedDao.findVersions(due.map { it.versionId }).associateBy { it.id }
+        val loading = automationDao.findLoadingItems()
+        val versions = wantedDao.findVersions(due.map { it.versionId }.distinct()).associateBy { it.id }
+        // The same for every title.
+        val anyTitleId = versions.values.firstOrNull()?.metadataId ?: return null
+        val free = FreePlaces(
+            hasAny = places.isFree(StartCost(isOld = false), anyTitleId),
+            hasOld = places.isFree(StartCost(isOld = true), anyTitleId),
+            hasOldEpisode = places.isFree(StartCost(isOld = true, points = 1), anyTitleId),
+        )
         val obstacles = automation.openRound()
         return due
             .filter { !isStopped || it.searchRequestedAt != null }
-            .filter { it.versionId !in loading }
-            .sortedWith(compareBy({ it.group }, { it.searchRequestedAt }))
-            .firstNotNullOfOrNull { item ->
-                val movie = Movie(versions[item.versionId] ?: return@firstNotNullOfOrNull null, item)
-                // What it finds would only get older without a place.
-                val hasToWait = when {
-                    movie.isRequested -> !canStart
-                    canStartOld || !downloads.isOld(item) -> false
-                    else -> obstacles.find(movie.version, item) == null
-                }
-                movie.takeIf { !hasToWait && it.key !in searching && !retryAt.containsKey(it.key) }
+            .filter { it.key !in loading && it.key !in searching && !retryAt.containsKey(it.key) }
+            .mapNotNull { item -> versions[item.versionId]?.let { it to item } }
+            // What a person wants isn't searched together with anything else, as fewer limits count for it.
+            .groupBy { (version, item) ->
+                Triple(version.id, item.metadataId.takeIf { it == version.metadataId }, item.searchRequestedAt != null)
+            }.values
+            .map { found -> Searched(found.first().first, found.map { it.second }) }
+            .sortedWith(
+                compareBy(
+                    { candidate -> candidate.items.minOf { it.group } },
+                    { candidate -> candidate.items.mapNotNull { it.searchRequestedAt }.minOrNull() },
+                    { candidate -> turns[candidate.version.id].takeUnless { candidate.isMovie } },
+                ),
+            ).firstNotNullOfOrNull { candidate ->
+                val searches = if (candidate.isMovie) listOf(candidate) else divide(candidate, now)
+                searches.firstOrNull { !it.hasToWait(free, obstacles) }
             }
+    }
+
+    /** The searches for episodes of a show that are due, the most urgent first. */
+    private suspend fun divide(
+        due: Searched,
+        now: Instant,
+    ): List<Searched> {
+        val title = titles.load(due.titleId) ?: return emptyList()
+        val numbering = wantedDao.find(due.titleId)?.title?.numbering
+        val failedPacks = automationDao
+            .findFailedPacks(now - FAILED_PACK_AGE)
+            .filter { pack -> pack.all { it.versionId == due.version.id } }
+            .flatMap { pack -> pack.mapNotNull { title.findEpisode(it.metadataId)?.season }.distinct() }
+            .groupingBy { it }
+            .eachCount()
+        val searches = SearchGroups.plan(
+            rows = itemDao.findByVersions(listOf(due.version.id)),
+            due = due.itemIds,
+            title = title,
+            numbering = numbering,
+            singleSeasons = failedPacks.filterValues { it >= MAX_FAILED_PACKS }.keys,
+            now = now,
+        )
+        return searches
+            .map { ids -> Searched(due.version, due.items.filter { it.metadataId in ids }) }
+            .sortedBy { searched -> searched.items.minOf { it.group } }
+    }
+
+    /** What it finds would only get older without a place. */
+    private suspend fun Searched.hasToWait(
+        free: FreePlaces,
+        obstacles: AutomationState.ObstacleRound,
+    ): Boolean {
+        if (isRequested) return !free.hasAny
+        if (!items.all(downloads::isOld)) return false
+        val hasPlace = if (isMovie || isSeason) free.hasOld else free.hasOldEpisode
+        if (hasPlace && (isMovie || downloads.hasPlaceInShow(titleId))) return false
+        return items.any { obstacles.find(version, it) == null }
     }
 
     /** After such a time nobody expects a download anymore. One from the future comes from a wrong clock. */
@@ -235,175 +364,212 @@ class SearchPlanner(
         }
 
     private suspend fun searchOnce(
-        movie: Movie,
+        searched: Searched,
         purpose: RequestPurpose,
     ) {
-        if (!searching.add(movie.key)) return
+        val added = searched.keys.filter(searching::add)
         try {
-            search(movie, purpose)
+            if (added.size == searched.keys.size) search(searched, purpose)
         } catch (e: AcquisitionException) {
             // The title is gone, or its library.
-            logger.warn("The movie {} can't be searched: {}", movie.item.metadataId, e.problem)
-            retryAt[movie.key] = clock.now() + ERROR_WAIT
+            logger.warn("The title {} can't be searched: {}", searched.titleId, e.problem)
+            searched.retryAt(clock.now() + ERROR_WAIT)
         } catch (e: Exception) {
             currentCoroutineContext().ensureActive()
-            logger.error("The search for the movie {} didn't work", movie.item.metadataId, e)
-            retryAt[movie.key] = clock.now() + ERROR_WAIT
+            logger.error("The search for the title {} didn't work", searched.titleId, e)
+            searched.retryAt(clock.now() + ERROR_WAIT)
         } finally {
-            searching -= movie.key
+            searching -= added.toSet()
         }
     }
 
+    private fun Searched.retryAt(time: Instant) = keys.forEach { retryAt[it] = time }
+
     private suspend fun search(
-        movie: Movie,
+        searched: Searched,
         purpose: RequestPurpose,
     ) {
+        val version = searched.version
+        if (!searched.isMovie) {
+            turns[version.id] = clock.now()
+            if (wantedDao.find(searched.titleId)?.let { showCheck.isDue(it) } == true) checkShow(searched.titleId)
+        }
         val searchedAt = clock.now()
-        val (version, item) = movie.version to movie.item
-        val target = AcquisitionTarget(item.metadataId, versionId = version.id)
-        val chosenBy = if (movie.isRequested) ChosenBy.SEARCH_NOW else ChosenBy.SERVER
+        val chosenBy = if (searched.isRequested) ChosenBy.SEARCH_NOW else ChosenBy.SERVER
         val request = ReleaseSearchRequest(
-            target = target,
+            target = searched.target,
             chosenBy = chosenBy,
             purpose = purpose,
-            usesOtherNames = movie.isRequested || usesOtherNames(movie, searchedAt),
+            usesOtherNames = searched.isRequested || usesOtherNames(searched, searchedAt),
         )
         val result = search.search(request).last()
         val hasAnswer = result.providers.any { it.state == SearchedProviderState.DONE }
         if (!hasAnswer && result.providers.any { it.problem != null }) {
             // It doesn't count as a search.
-            retryAt[movie.key] = result.providers
-                .mapNotNull { it.pausedUntil }
-                .filter { it > searchedAt }
-                .minOrNull()
-                ?.coerceAtMost(searchedAt + ERROR_WAIT)
-                ?: (searchedAt + RETRY_WAIT)
-            itemDao.update(version.id, item.metadataId) { it.copy(lastResult = it.lastResult.withAnswer(isMissing = true)) }
+            searched.retryAt(
+                result.providers
+                    .mapNotNull { it.pausedUntil }
+                    .filter { it > searchedAt }
+                    .minOrNull()
+                    ?.coerceAtMost(searchedAt + ERROR_WAIT)
+                    ?: (searchedAt + RETRY_WAIT),
+            )
+            searched.update { it.copy(lastResult = it.lastResult.withAnswer(isMissing = true)) }
             return
         }
-        val judge = judges.load(target, ContentAccess.All, chosenBy)
-        downloads.offer(
-            version = version,
-            item = item,
-            releases = result.releases,
-            judge = judge,
-            foundBy = AcquisitionStart.PLANNED_SEARCH,
-            isAwaited = purpose == RequestPurpose.PERSON,
-        )
-        itemDao.update(version.id, item.metadataId) { present ->
-            // Somebody can have asked for another one meanwhile.
-            val isDone = present.searchRequestedAt == item.searchRequestedAt
+        val isAwaited = purpose == RequestPurpose.PERSON
+        var releases = result.releases
+        // Of a season, whose other episodes were found.
+        var missingIds = emptySet<MetadataId>()
+        if (searched.isMovie) {
+            val judge = judges.load(searched.target, ContentAccess.All, chosenBy)
+            downloads.offer(version, searched.items.single(), releases, judge, AcquisitionStart.PLANNED_SEARCH, isAwaited)
+        } else {
+            val locations = releases.flatMap { it.locations }
+            val offered = downloads.offerEpisodes(version, searched.items, locations, AcquisitionStart.PLANNED_SEARCH, isAwaited)
+            releases = offered.releases.ifEmpty { releases }
+            if (searched.isSeason) missingIds = searched.itemIds - offered.items
+        }
+        val requestedAt = searched.items.associate { it.metadataId to it.searchRequestedAt }
+        searched.update { present ->
+            val isMissing = present.metadataId in missingIds
+            // Somebody can have asked for another one meanwhile. What a season search hasn't found is searched one by one.
+            val isDone = present.searchRequestedAt == requestedAt[present.metadataId] && !isMissing
             present.copy(
                 lastSearchAt = searchedAt,
-                lastResult = result.releases.describe(),
+                lastResult = releases.describe(isSeason = isMissing),
                 // Is planned below. Without a new time it would be searched again at once if that fails.
                 nextSearchAt = null,
                 searchRequestedAt = present.searchRequestedAt.takeIf { !isDone },
                 searchRequestedBy = present.searchRequestedBy.takeIf { !isDone },
             )
         }
-        items.refresh(listOf(item.metadataId))
+        items.refresh(listOf(searched.titleId))
+        if (missingIds.isEmpty()) return
+        val nextAt = searchedAt + EPISODES_WAIT
+        searched.update { item ->
+            val isPlanned = item.metadataId in missingIds && item.nextSearchAt?.let { it > nextAt } == true
+            if (isPlanned) item.copy(nextSearchAt = nextAt) else item
+        }
     }
 
+    /** All of them at once, so that nobody sees a season that was only searched in part. */
+    private suspend fun Searched.update(change: (WantedItemRow) -> WantedItemRow) =
+        itemDao.updateAll(version.id) { if (it.metadataId in itemIds) change(it) else it }
+
     private fun usesOtherNames(
-        movie: Movie,
+        searched: Searched,
         now: Instant,
     ): Boolean {
-        val start = listOfNotNull(movie.item.availableAt, movie.version.monitoredAt).maxOrNull()
-        if (movie.item.lastSearchAt == null || start == null) return true
+        val item = searched.items.first()
+        val start = listOfNotNull(item.availableAt, searched.version.monitoredAt).maxOrNull()
+        if (item.lastSearchAt == null || start == null) return true
         // Which one of the planned searches it is, as good as that can be told from the time.
         val age = now - start
         val later = ((age - OTHER_NAMES_TIMES.last()).inWholeDays / NEW_FOR.inWholeDays).coerceAtLeast(0)
         return (OTHER_NAMES_TIMES.count { it <= age } + later) % OTHER_NAMES_EVERY == 0L
     }
 
-    private fun List<SearchedRelease>.describe(): WantedSearchResult {
+    private fun List<SearchedRelease>.describe(isSeason: Boolean): WantedSearchResult {
         val ofTitle = filter { release -> release.refusals.none { it.reason in OTHER_TITLE_REASONS } }
         val reasons = ofTitle.mapNotNull { it.refusals.firstOrNull()?.reason }.groupingBy { it }.eachCount()
-        return WantedSearchResult(ofTitle.size, reasons.maxByOrNull { it.value }?.key)
+        return WantedSearchResult(ofTitle.size, reasons.maxByOrNull { it.value }?.key, isSeason = isSeason)
     }
 
     /**
-     * Searches movies because a person wants it, also when nothing starts by itself. A single one is searched at once, several
-     * are searched one after the other, before all that are planned.
+     * Searches movies and episodes because a person wants it, also when nothing starts by itself. Several are searched one after the other,
+     * before all that are planned.
      *
+     * @param items movies or episodes, never whole shows or seasons.
      * @param ignoresDate whether those are searched as well that aren't available yet.
+     * @param isNamed whether a person wants exactly this movie or episode. It's searched at once then, and what was decided about its
+     * file before doesn't count anymore. Without it, a deleted or chosen file is left alone, also when only one item is left, and so is that of an
+     * episode with another number by now.
      * @return those that aren't searched.
      */
     suspend fun searchNow(
         items: List<WantedKey>,
         requester: Requester,
         ignoresDate: Boolean,
+        isNamed: Boolean,
     ): SearchNowResponse {
-        val movies = findMovies(items.distinct(), requester)
-        val isSingle = movies.size == 1
-        val loading = automationDao.findLoadingVersions()
-        val titles = metadataDao.findAllByIds(movies.map { it.item.metadataId }).associate { it.id to it.title.orEmpty() }
+        val found = findItems(items.distinct(), requester)
+        val isSingle = isNamed && found.size == 1
+        val loading = automationDao.findLoadingItems()
+        val names = found
+            .map { (_, item) -> item.metadataId }
+            .chunked(TITLES_AT_ONCE)
+            .flatMap { metadataDao.findAllByIds(it) }
+            .associate { it.id to it.title.orEmpty() }
         val now = clock.now()
-        val (searched, leftOut) = movies
-            .map { movie ->
+        val (searched, leftOut) = found
+            .map { (version, item) ->
                 val reason = when {
-                    movie.version.managedBy != null -> RefusalReason.MANAGED_ELSEWHERE
+                    version.managedBy != null -> RefusalReason.MANAGED_ELSEWHERE
 
-                    movie.version.id in loading -> RefusalReason.ALREADY_DOWNLOADING
+                    item.key in loading -> RefusalReason.ALREADY_DOWNLOADING
 
-                    !ignoresDate && !movie.item.isAvailable(now) -> RefusalReason.NOT_AVAILABLE_YET
+                    !ignoresDate && !item.isAvailable(now) -> RefusalReason.NOT_AVAILABLE_YET
 
                     isSingle -> null
 
-                    // Whoever wants many movies hasn't looked at each of them.
-                    movie.item.fileState == WantedFileState.GONE -> RefusalReason.FILE_GONE
+                    // Whoever wants many of them hasn't looked at each one.
+                    item.fileState == WantedFileState.GONE -> RefusalReason.FILE_GONE
 
-                    movie.item.keepsFile -> RefusalReason.FILE_KEPT
+                    item.keepsFile -> RefusalReason.FILE_KEPT
+
+                    item.isRenumbered && item.fileState != WantedFileState.NONE -> RefusalReason.EPISODE_RENUMBERED
 
                     else -> null
                 }
-                movie to reason
+                item to reason
             }.partition { (_, reason) -> reason == null }
-        val requested = searched.mapNotNull { (movie, _) ->
-            val item = itemDao.update(movie.version.id, movie.item.metadataId) { it.request(requester, now, isSingle) }
-            item?.let { Movie(movie.version, it) }
+        val versions = found.map { (version, _) -> version }.associateBy { it.id }
+        val requested = searched.map { (item, _) -> item }.groupBy({ it.versionId }, { it.metadataId }).map { (versionId, ids) ->
+            val idSet = ids.toSet()
+            itemDao.updateAll(versionId) { if (it.metadataId in idSet) it.request(requester, now, isSingle) else it }
+            Searched(versions.getValue(versionId), itemDao.findByVersions(listOf(versionId)).filter { it.metadataId in idSet })
         }
-        requested.forEach { retryAt -= it.key }
+        requested.flatMap { it.keys }.forEach { retryAt -= it }
         if (isSingle) {
-            requested.forEach { movie -> scope.launch(Dispatchers.Default) { searchOnce(movie, RequestPurpose.PERSON) } }
+            requested.filter { it.items.isNotEmpty() }.forEach { one ->
+                scope.launch(Dispatchers.Default) { searchOnce(one, RequestPurpose.PERSON) }
+            }
         } else {
             calls.trySend(Unit)
         }
         return SearchNowResponse(
-            leftOut.map { (movie, reason) ->
-                val availableAt = movie.item.availableAt.takeIf { reason == RefusalReason.NOT_AVAILABLE_YET }
-                val basis = movie.item.availabilityBasis.takeIf { availableAt != null }
-                LeftOutItem(movie.key, titles[movie.item.metadataId].orEmpty(), reason, availableAt, basis)
+            leftOut.map { (item, reason) ->
+                val availableAt = item.availableAt.takeIf { reason == RefusalReason.NOT_AVAILABLE_YET }
+                val basis = item.availabilityBasis.takeIf { availableAt != null }
+                LeftOutItem(item.key, names[item.metadataId].orEmpty(), reason, availableAt, basis)
             },
         )
     }
 
-    private suspend fun findMovies(
+    private suspend fun findItems(
         keys: List<WantedKey>,
         requester: Requester,
-    ): List<Movie> {
-        val ids = keys.map { it.metadataId }.distinct()
-        val versions = wantedDao.findAll(ids, requester.access).flatMap { it.versions }.associateBy { it.id }
-        if (keys.any { versions[it.versionId]?.metadataId != it.metadataId }) {
-            throw AcquisitionException(AcquisitionProblem.TITLE_NOT_FOUND)
-        }
-        val present = findItems(keys)
+    ): List<Pair<WantedVersionRow, WantedItemRow>> {
+        val titleIds = wantedDao.findVersions(keys.map { it.versionId }.distinct()).map { it.metadataId }.distinct()
+        val versions = wantedDao.findAll(titleIds, requester.access).flatMap { it.versions }.associateBy { it.id }
+        if (keys.any { it.versionId !in versions }) throw AcquisitionException(AcquisitionProblem.TITLE_NOT_FOUND)
+        val present = findRows(keys)
         // One that was just added may not have been looked at.
-        val missing = keys.filter { it.versionId !in present }.map { it.metadataId }
-        if (missing.isNotEmpty()) this.items.refresh(missing)
-        val all = if (missing.isEmpty()) present else findItems(keys)
+        val missing = keys.filter { it !in present }.map { versions.getValue(it.versionId).metadataId }.distinct()
+        if (missing.isNotEmpty()) items.refresh(missing)
+        val all = if (missing.isEmpty()) present else findRows(keys)
         return keys.map { key ->
-            Movie(versions.getValue(key.versionId), all[key.versionId] ?: throw AcquisitionException(AcquisitionProblem.TITLE_NOT_FOUND))
+            versions.getValue(key.versionId) to (all[key] ?: throw AcquisitionException(AcquisitionProblem.TITLE_NOT_FOUND))
         }
     }
 
-    private suspend fun findItems(keys: List<WantedKey>): Map<WantedVersionId, WantedItemRow> =
-        itemDao.findAll(keys.map { it.metadataId }).associateBy { it.versionId }
+    private suspend fun findRows(keys: List<WantedKey>): Map<WantedKey, WantedItemRow> =
+        itemDao.findAll(keys.map { it.metadataId }).associateBy { it.key }
 
     private fun WantedItemRow.isAvailable(now: Instant): Boolean = availableAt?.let { it <= now } == true
 
-    /** What happened before doesn't count anymore, as a person wants the movie now. */
+    /** What happened before doesn't count anymore, as a person wants it now. */
     private fun WantedItemRow.request(
         requester: Requester,
         now: Instant,
@@ -420,4 +586,4 @@ class SearchPlanner(
 }
 
 private fun WantedSearchResult?.withAnswer(isMissing: Boolean) =
-    WantedSearchResult(this?.seenCount ?: 0, this?.topReason, isUnanswered = isMissing)
+    WantedSearchResult(this?.seenCount ?: 0, this?.topReason, isUnanswered = isMissing, isSeason = this?.isSeason == true)

@@ -25,6 +25,7 @@ import anystream.models.AcquisitionState
 import anystream.models.AutomationMode
 import anystream.models.AutomationStateRow
 import anystream.models.ChosenBy
+import anystream.models.MetadataId
 import anystream.models.StartObstacle
 import anystream.models.UserId
 import anystream.models.WantedItemRow
@@ -127,15 +128,17 @@ class AutomationState(
         item: WantedItemRow?,
     ): StartObstacle? = openRound().find(version, item)
 
-    /** For looking at many movies one after the other, and not for longer than that. */
+    /** For looking at many movies and episodes one after the other, and not for longer than that. */
     suspend fun openRound(): ObstacleRound {
         val state = find()
-        return ObstacleRound(state.mode, state.findObstacle())
+        val general = state.findObstacle()
+        return ObstacleRound(state.mode, general, if (general == null) dao.findSpecials() else emptySet())
     }
 
     class ObstacleRound internal constructor(
         private val mode: AutomationMode,
         private val general: StartObstacle?,
+        private val specials: Set<MetadataId>,
     ) {
         /** The same as [AutomationGate.findObstacle]. */
         fun find(
@@ -143,12 +146,15 @@ class AutomationState(
             item: WantedItemRow?,
         ): StartObstacle? =
             general ?: when {
-                version.isMonitored != true -> StartObstacle.NOT_MONITORED
+                version.isMonitored != true || item?.isMonitored == false -> StartObstacle.NOT_MONITORED
 
                 version.managedBy != null -> StartObstacle.MANAGED_ELSEWHERE
 
                 // Nobody knows whether a person has cancelled it before when there is no item.
                 mode != AutomationMode.ON || item == null || item.suggestsBecause != null -> StartObstacle.SUGGESTS_ONLY
+
+                // Every site has other numbers for them.
+                item.metadataId in specials -> StartObstacle.SUGGESTS_ONLY
 
                 else -> null
             }
@@ -160,7 +166,7 @@ class AutomationState(
         includesMissing: Boolean,
     ) {
         if (mode == AutomationMode.ON) {
-            // A movie that nobody has looked at yet would seem to be a new one.
+            // A movie or episode that nobody has looked at yet would seem to be a new one.
             if (dao.find().mode != AutomationMode.ON) items.repair()
             dao.turnOn(includesMissing, clock.now())
         } else {

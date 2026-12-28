@@ -40,13 +40,40 @@ val ImportProgram.addressExample: String
     get() = when (this) {
         ImportProgram.RADARR -> "http://192.168.1.10:7878"
         ImportProgram.PROWLARR -> "http://192.168.1.10:9696"
+        ImportProgram.SONARR -> "http://192.168.1.10:8989"
     }
 
-/** What was taken over from it, and who takes care of its movies. */
+/** In which order they are offered. Sites come last, as the others know theirs. */
+val IMPORT_PROGRAMS = listOf(ImportProgram.RADARR, ImportProgram.SONARR, ImportProgram.PROWLARR)
+
+/** What a program has, in words. */
+class ProgramUnits(
+    /** Like "show". */
+    val title: String,
+    /** What has a file, like "episode". */
+    val item: String,
+) {
+    val titles: String get() = "${title}s"
+    val items: String get() = "${item}s"
+}
+
+private val MOVIES = ProgramUnits(title = "movie", item = "movie")
+private val SHOWS = ProgramUnits(title = "show", item = "episode")
+
+val ImportProgram?.units: ProgramUnits
+    get() = when (this) {
+        ImportProgram.SONARR -> SHOWS
+        ImportProgram.RADARR, ImportProgram.PROWLARR, null -> MOVIES
+    }
+
+/** Whether it has more than sites. */
+val ImportProgram.hasTitles: Boolean get() = this != ImportProgram.PROWLARR
+
+/** What was taken over from it. */
 fun ProgramSource.details(): List<String> =
     listOfNotNull(
         address,
-        titleCount.counted("movie"),
+        titleCount.counted(program.units.title),
         siteCount.counted("site"),
         when {
             wasInterrupted -> null
@@ -55,12 +82,12 @@ fun ProgramSource.details(): List<String> =
         },
     )
 
-/** Who takes care of its movies, null when there are none. */
+/** Who takes care of its titles, null when there are none. */
 fun ProgramSource.managingText(): String? =
     if (managedCount > 0) {
-        "$name takes care of ${count(managedCount.toLong(), "movie")}"
+        "$name takes care of ${count(managedCount.toLong(), program.units.title)}"
     } else {
-        handedOverAt?.let { "AnyStream has taken care of its movies since ${it.toDayAndTime()}" }
+        handedOverAt?.let { "AnyStream has taken care of its ${program.units.titles} since ${it.toDayAndTime()}" }
     }
 
 val ProgramPreviewGroup?.label: String
@@ -103,12 +130,15 @@ val ProgramPreviewItem.isSelectable: Boolean
 
 private const val NAMES_KEY = "names:"
 
-/** Who takes care of the movies after an import from it. */
-fun ProgramSource?.keepsText(name: String): String =
+/** Who takes care of the titles after an import from it. */
+fun ProgramSource?.keepsText(
+    name: String,
+    units: ProgramUnits = this?.program.units,
+): String =
     if (this?.handedOverAt == null) {
-        "$name keeps taking care of these movies until you switch over."
+        "$name keeps taking care of these ${units.titles} until you switch over."
     } else {
-        "AnyStream already takes care of the movies that you switched over. $name only takes care of new ones."
+        "AnyStream already takes care of the ${units.titles} that you switched over. $name only takes care of new ones."
     }
 
 /** What isn't there after an import, null when everything is. */
@@ -119,7 +149,7 @@ fun ProgramSource.problemText(): String? =
         else -> "$problemCount items weren't fully imported. You find them in the menu of $name."
     }
 
-/** The heading of what isn't a movie. Null for patterns of file names. */
+/** Null for patterns of file names. */
 val ImportRecordKind?.heading: String
     get() = when (this) {
         ImportRecordKind.MOVIE -> "Movies"
@@ -127,6 +157,7 @@ val ImportRecordKind?.heading: String
         ImportRecordKind.PROFILE -> "Quality profiles"
         ImportRecordKind.SITE -> "Sites"
         ImportRecordKind.BLOCKED_RELEASE -> "Blocked releases"
+        ImportRecordKind.SHOW -> "Shows"
         null -> "File names"
     }
 
@@ -136,6 +167,40 @@ val ProgramPreviewValue.text: String
         null -> "$name: $value"
         else -> "$name: $value instead of $present"
     }
+
+/** Files that stay as they are, null when there are none. */
+val ProgramPreview.unknownSourceText: String?
+    get() = when (unknownSourceCount) {
+        0 -> null
+        1 -> "1 file without a known source. It isn't replaced automatically."
+        else -> "${unknownSourceCount.grouped()} files without a known source. They aren't replaced automatically."
+    }
+
+/** Titles that aren't in the preview at all, null when there are none. */
+val ProgramPreview.ignoredText: String?
+    get() = ignoredCount.counted(program.units.title)?.let {
+        "$it without a file ${if (ignoredCount == 1) "isn't" else "aren't"} monitored there and left out."
+    }
+
+/** Like "1,240". */
+private fun Int.grouped(): String =
+    toString()
+        .reversed()
+        .chunked(3)
+        .joinToString(",")
+        .reversed()
+
+/** How many single episodes differ, null when none does. */
+val ProgramPreviewItem.notesText: String?
+    get() = when (noteCount) {
+        0 -> null
+        1 -> "1 episode isn't clear"
+        else -> "$noteCount episodes aren't clear"
+    }
+
+/** Those that aren't listed, null when all are. */
+val ProgramPreviewItem.moreNotesText: String?
+    get() = (noteCount - notes.size).takeIf { it > 0 }?.let { "and $it more" }
 
 /** Without its title and problem. */
 fun ProgramPreviewItem.details(): List<String> = values.map { it.text } + listOfNotNull(fileName)
@@ -150,7 +215,7 @@ val ProgramFolderSuggestion.foundText: String?
 /** What stays in the other program for now. */
 fun ProgramConnectionInfo.downloadsText(): List<String> =
     listOfNotNull(
-        "${program.name} still downloads ${count(runningDownloads.toLong(), "movie")}. It finishes them itself."
+        "${program.name} still downloads ${count(runningDownloads.toLong(), program.units.item)}. It finishes them itself."
             .takeIf { runningDownloads > 0 },
         seedingCount.takeIf { it > 0 }?.let {
             val torrents = count(it.toLong(), "torrent")
@@ -189,23 +254,47 @@ private val ImportRecordKind?.unit: String
         ImportRecordKind.PROFILE -> "quality profile"
         ImportRecordKind.SITE -> "site"
         ImportRecordKind.BLOCKED_RELEASE -> "blocked release"
+        ImportRecordKind.SHOW -> "show"
         null -> "file name pattern"
     }
 
-/** Like "312 monitored movies are missing, about 2.5 TB. 1.1 TB is free.", null when nothing is missing. */
-fun ProgramHandoverInfo.missingText(): String? = if (missingCount == 0) null else missingText(missingCount, missingBytes, freeBytes)
+/**
+ * Like "312 monitored movies are missing, about 2.5 TB. 1.1 TB is free." or "812 episodes of 64 shows are missing, about
+ * 1.4 TB.", null when nothing is missing.
+ */
+fun ProgramHandoverInfo.missingText(units: ProgramUnits = MOVIES): String? {
+    if (missingCount == 0) return null
+    if (units.item == units.title) {
+        return missingText(
+            missingCount,
+            missingBytes,
+            freeBytes,
+            one = "1 monitored ${units.item} is missing",
+            several = "$missingCount monitored ${units.items} are missing",
+        )
+    }
+    val titles = missingTitleCount.counted(units.title)?.let { " of $it" }.orEmpty()
+    return missingText(
+        missingCount,
+        missingBytes,
+        freeBytes,
+        one = "1 ${units.item}$titles is missing",
+        several = "$missingCount ${units.items}$titles are missing",
+    )
+}
 
 /** Null when all files are there. */
-fun ProgramHandoverInfo.goneText(): String? =
+fun ProgramHandoverInfo.goneText(units: ProgramUnits = MOVIES): String? =
     goneCount.takeIf { it > 0 }?.let {
         if (it == 1) {
-            "The file of 1 movie wasn't found. It counts as deleted and isn't downloaded again."
+            "The file of 1 ${units.item} wasn't found. It counts as deleted and isn't downloaded again."
         } else {
-            "The files of $it movies weren't found. They count as deleted and aren't downloaded again."
+            "The files of $it ${units.items} weren't found. They count as deleted and aren't downloaded again."
         }
     }
 
 /** Null when no file could be better. What happens then depends on the mode of the automatic downloads. */
-fun ProgramHandoverInfo.upgradeText(): String? = upgradeCount.counted("movie")?.let { "$it could get a better file." }
+fun ProgramHandoverInfo.upgradeText(units: ProgramUnits = MOVIES): String? =
+    upgradeCount.counted(units.item)?.let { "$it could get a better file." }
 
 private fun Int.counted(unit: String): String? = takeIf { it > 0 }?.let { count(it.toLong(), unit) }

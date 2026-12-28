@@ -442,6 +442,68 @@ class ProgramImportPresenterTest :
             }
         }
 
+        test("what the server preselects by itself is only sent when it's changed") {
+            val show = ProgramPreviewItem("show", ImportRecordKind.SHOW, ProgramPreviewGroup.NEW, "Harbor", isPreselected = true)
+            val doubtful = ProgramPreviewItem("doubtful", ImportRecordKind.SHOW, ProgramPreviewGroup.NEW, "Pier", isPreselected = false)
+            val server = server()
+            val counts = listOf(ProgramPreviewCount(ProgramPreviewGroup.NEW, 10, preselectedCount = 8))
+            server.answer(PREVIEW, ProgramPreview("p", ImportProgram.SONARR, titleCounts = counts))
+            server.answer(TITLES, ProgramPreviewPage(listOf(show, doubtful)))
+            server.show { await ->
+                await { it.sources != null }.onImport(null)
+                val steps = await { it.steps != null }.steps.shouldNotBeNull()
+                steps.choose(ImportProgram.SONARR)
+                steps.toPreview()
+                steps.selectedTitles shouldBe 8
+                steps.isGroupSelected(ProgramPreviewGroup.NEW) shouldBe false
+                steps.isSelected(show) shouldBe true
+                steps.isSelected(doubtful) shouldBe false
+                steps.selectGroup(ProgramPreviewGroup.NEW, true)
+                steps.selectedTitles shouldBe 10
+                steps.select(doubtful, false)
+                steps.selectedTitles shouldBe 9
+                steps.goOn()
+                until { steps.step == ProgramImportStep.RESULT }
+            }
+            server.sent<ImportProgramBody>(HttpMethod.Post, RUN).single().selection shouldBe
+                ProgramSelection(deselected = setOf("doubtful"), groups = mapOf("NEW" to true))
+        }
+
+        test("a program that nothing was imported from is offered first") {
+            val server = server(source)
+            server.show { await ->
+                await { it.sources != null }.onImport(null)
+                await { it.steps != null }.steps.shouldNotBeNull().program shouldBe ImportProgram.SONARR
+            }
+        }
+
+        test("shows are counted with their episodes") {
+            val shows = ImportProgram.SONARR.units
+            ProgramSource(source.id, ImportProgram.SONARR, "Sonarr", source.address, managedCount = 412).managingText() shouldBe
+                "Sonarr takes care of 412 shows"
+            null.keepsText("Sonarr", shows) shouldBe "Sonarr keeps taking care of these shows until you switch over."
+            ProgramHandoverInfo(
+                missingCount = 812,
+                missingTitleCount = 64,
+                missingBytes = 1_400_000_000_000,
+                freeBytes = 3_200_000_000_000,
+                goneCount = 9,
+                upgradeCount = 1,
+            ).run {
+                missingText(shows) shouldBe "812 episodes of 64 shows are missing, about 1.4 TB. 3.2 TB is free."
+                goneText(shows) shouldBe
+                    "The files of 9 episodes weren't found. They count as deleted and aren't downloaded again."
+                upgradeText(shows) shouldBe "1 episode could get a better file."
+            }
+            ProgramPreview("p", ImportProgram.SONARR, unknownSourceCount = 1240).unknownSourceText shouldBe
+                "1,240 files without a known source. They aren't replaced automatically."
+            val notes = (1..20).map { "Note $it" }
+            ProgramPreviewItem("a", null, ProgramPreviewGroup.NEW, "Harbor", notes = notes, noteCount = 34).run {
+                notesText shouldBe "34 episodes aren't clear"
+                moreNotesText shouldBe "and 14 more"
+            }
+        }
+
         test("texts count one and several") {
             source.managingText() shouldBe "Radarr takes care of 20 movies"
             val handedOver = ProgramSource(source.id, source.program, "Radarr", source.address, handedOverAt = Clock.System.now())

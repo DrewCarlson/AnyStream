@@ -134,6 +134,8 @@ class FoundRelease(
     val needsToKeepOthers: Boolean = false,
     /** Whether files of the library would move into the recycle bin. */
     val replacesFiles: Boolean = false,
+    /** How many deleted episodes it would bring back. */
+    val deletedEpisodeCount: Int = 0,
 ) {
     val isAccepted: Boolean get() = refusals.isEmpty()
 
@@ -158,6 +160,7 @@ class FoundRelease(
             canDownload = canDownload,
             needsToKeepOthers = needsToKeepOthers,
             replacesFiles = replacesFiles,
+            deletedEpisodeCount = deletedEpisodeCount,
         )
 
     companion object {

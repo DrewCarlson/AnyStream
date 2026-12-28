@@ -75,6 +75,9 @@ enum class AvailabilityBasis {
     /** Whoever added it doesn't want to wait for a date. */
     ANY_TIME,
     NO_DATE,
+
+    /** The day that an episode airs. */
+    AIR_DATE,
 }
 
 internal object AvailabilityBasisSerializer : TolerantEnumSerializer<AvailabilityBasis>(AvailabilityBasis.entries)
@@ -138,6 +141,12 @@ enum class SuggestReason {
     /** A person has removed the download that the server started. */
     CANCELLED,
     TOO_MANY_ATTEMPTS,
+
+    /** The metadata got an episode later that had aired long ago. */
+    ADDED_LATER,
+
+    /** The metadata has other numbers since, so the episode can be another one than before. */
+    RENUMBERED,
 }
 
 internal object SuggestReasonSerializer : TolerantEnumSerializer<SuggestReason>(SuggestReason.entries)
@@ -169,6 +178,8 @@ class WantedSearchResult(
     val topReason: RefusalReason? = null,
     /** Whether no site has answered since. The others are of the search before. */
     val isUnanswered: Boolean = false,
+    /** Whether a whole season was searched at once. */
+    val isSeason: Boolean = false,
 )
 
 /** Another program that movies or sites are taken over from. */
@@ -177,6 +188,7 @@ enum class ImportProgram(
 ) {
     RADARR("Radarr"),
     PROWLARR("Prowlarr"),
+    SONARR("Sonarr"),
 }
 
 internal object ImportProgramSerializer : TolerantEnumSerializer<ImportProgram>(ImportProgram.entries)
@@ -187,6 +199,7 @@ enum class ImportRecordKind {
     PROFILE,
     SITE,
     BLOCKED_RELEASE,
+    SHOW,
 }
 
 internal object ImportRecordKindSerializer : TolerantEnumSerializer<ImportRecordKind>(ImportRecordKind.entries)

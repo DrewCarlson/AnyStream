@@ -115,7 +115,7 @@ class WatchingQueries(
                 tvSeasons = episodes
                     .mapNotNull { (_, episode) -> parents[episode.first.seasonId] }
                     .distinct()
-                    .map(Metadata::toTvSeasonModel),
+                    .map { it.toTvSeasonModel() },
             ),
             nextUp = nextEpisodes.mapNotNull { (id, watchedAt) ->
                 val (episode, show) = episodeAndShow(id) ?: return@mapNotNull null

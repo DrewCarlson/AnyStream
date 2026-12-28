@@ -37,25 +37,33 @@ import anystream.models.AutomationMode
 import anystream.models.AutomationStateRow
 import anystream.models.ChosenBy
 import anystream.models.ContentAccess
+import anystream.models.MediaType
+import anystream.models.MetadataId
+import anystream.models.ShowStatus
 import anystream.models.StoredSearchPurpose
 import anystream.models.SuggestReason
 import anystream.models.UserId
 import anystream.models.WantedFileState
 import anystream.models.WantedItemRow
-import anystream.models.WantedVersionId
 import anystream.models.api.AutomationCounts
+import anystream.models.api.WantedKey
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.future.await
 import kotlinx.coroutines.reactive.awaitFirstOrNull
-import kotlinx.coroutines.reactive.awaitSingle
 import org.jooq.Condition
 import org.jooq.DSLContext
+import org.jooq.impl.DSL.coalesce
+import org.jooq.impl.DSL.exists
 import org.jooq.impl.DSL.noCondition
 import org.jooq.impl.DSL.select
+import org.jooq.impl.DSL.selectOne
 import org.jooq.kotlin.coroutines.transactionCoroutine
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Instant
+
+/** How much a movie takes of the hourly budget for old ones, and also the most that a release of a show does. */
+const val OLD_START_POINTS_MAX = 4
 
 /** Those that need attention or are only seeded don't take the place of another one. */
 private val ACTIVE_STATES =
@@ -79,7 +87,7 @@ class AutomationStateDao(
     }
 
     /**
-     * Turns it on together with what is decided about the movies that are missing already. Changes nothing when it's on.
+     * Turns it on together with what is decided about the movies and episodes that are missing already. Changes nothing when it's on.
      *
      * @param includesMissing whether they are downloaded too, otherwise their releases are only suggested from now on.
      */
@@ -124,10 +132,14 @@ class AutomationStateDao(
         // Their dates can be loaded later, and then they would look like new ones.
         val old = select(METADATA.ID).from(METADATA).where(METADATA.FIRST_AVAILABLE_AT.lt(now - OLD_AFTER))
         val isOldWithoutDate = WANTED_ITEM.AVAILABLE_AT.isNull.and(WANTED_ITEM.METADATA_ID.`in`(old))
-        // Until they are loaded, the date of the item is only a guess that can be months too late.
+        // Until they are loaded, the date of the item is only a guess that can be months too late. Episodes never have such dates.
+        val movies = select(METADATA.ID).from(METADATA).where(METADATA.MEDIA_TYPE.eq(MediaType.MOVIE))
         val loaded = select(TITLE_SEARCH_INFO.METADATA_ID).from(TITLE_SEARCH_INFO).where(TITLE_SEARCH_INFO.DATES_LOADED_AT.isNotNull)
         val upcoming = select(METADATA.ID).from(METADATA).where(METADATA.FIRST_AVAILABLE_AT.gt(now))
-        val hasUnknownDate = WANTED_ITEM.METADATA_ID.notIn(loaded).and(WANTED_ITEM.METADATA_ID.notIn(upcoming))
+        val hasUnknownDate = WANTED_ITEM.METADATA_ID
+            .`in`(movies)
+            .and(WANTED_ITEM.METADATA_ID.notIn(loaded))
+            .and(WANTED_ITEM.METADATA_ID.notIn(upcoming))
         update(WANTED_ITEM)
             .set(WANTED_ITEM.SUGGESTS_BECAUSE, SuggestReason.EXISTING)
             .where(
@@ -137,15 +149,49 @@ class AutomationStateDao(
                 WANTED_ITEM.AVAILABLE_AT
                     .le(now)
                     .or(isOldWithoutDate)
-                    .or(hasUnknownDate),
+                    .or(hasUnknownDate)
+                    .or(WANTED_ITEM.AVAILABLE_AT.isNull.and(hasAiredWithoutDate(now))),
             ).awaitFirstOrNull()
     }
 
+    /** Whether it's an episode that must have aired, because a later one has or the show is over. */
+    private fun hasAiredWithoutDate(now: Instant): Condition {
+        val episode = METADATA.`as`("episode")
+        val show = METADATA.`as`("show")
+        val later = METADATA.`as`("later")
+        val isLater = later.PARENT_INDEX
+            .eq(episode.PARENT_INDEX)
+            .and(later.INDEX.gt(episode.INDEX))
+            // Specials air at any time.
+            .or(episode.PARENT_INDEX.gt(0).and(later.PARENT_INDEX.gt(episode.PARENT_INDEX)))
+        val laterAired = selectOne()
+            .from(later)
+            .where(
+                later.ROOT_ID.eq(episode.ROOT_ID),
+                later.MEDIA_TYPE.eq(MediaType.TV_EPISODE),
+                later.FIRST_AVAILABLE_AT.le(now),
+                isLater,
+            )
+        return exists(
+            selectOne()
+                .from(episode)
+                .join(show)
+                .on(show.ID.eq(episode.ROOT_ID))
+                .where(
+                    episode.ID.eq(WANTED_ITEM.METADATA_ID),
+                    episode.MEDIA_TYPE.eq(MediaType.TV_EPISODE),
+                    show.SHOW_STATUS.eq(ShowStatus.ENDED).or(exists(laterAired)),
+                ),
+        )
+    }
+
     private fun isSearched(): Condition =
-        WANTED_ITEM.VERSION_ID.`in`(
-            select(WANTED_VERSION.ID)
-                .from(WANTED_VERSION)
-                .where(WANTED_VERSION.IS_MONITORED.isTrue, WANTED_VERSION.MANAGED_BY.isNull),
+        WANTED_ITEM.IS_MONITORED.isTrue.and(
+            WANTED_ITEM.VERSION_ID.`in`(
+                select(WANTED_VERSION.ID)
+                    .from(WANTED_VERSION)
+                    .where(WANTED_VERSION.IS_MONITORED.isTrue, WANTED_VERSION.MANAGED_BY.isNull),
+            ),
         )
 
     /** @param resumeAt null until somebody resumes it. */
@@ -177,6 +223,32 @@ class AutomationStateDao(
         (if (isStopEnded) update.setNull(AUTOMATION_STATE.STOPPED_AT) else update).awaitFirstOrNull()
     }
 
+    /** The specials of shows that somebody has chosen. */
+    suspend fun findSpecials(): Set<MetadataId> =
+        db
+            .selectDistinct(WANTED_ITEM.METADATA_ID)
+            .from(WANTED_ITEM)
+            .join(METADATA)
+            .on(METADATA.ID.eq(WANTED_ITEM.METADATA_ID))
+            .where(WANTED_ITEM.IS_MONITORED.isTrue, METADATA.MEDIA_TYPE.eq(MediaType.TV_EPISODE), METADATA.PARENT_INDEX.eq(0))
+            .awaitInto<MetadataId>()
+            .toSet()
+
+    /** What is searched by itself, has no file, and came out between [from] and [until]. The oldest first. */
+    suspend fun findNewMissing(
+        from: Instant,
+        until: Instant,
+    ): List<WantedItemRow> =
+        db
+            .selectFrom(WANTED_ITEM)
+            .where(
+                isSearched(),
+                WANTED_ITEM.FILE_STATE.eq(WantedFileState.NONE),
+                WANTED_ITEM.AVAILABLE_AT.ge(from),
+                WANTED_ITEM.AVAILABLE_AT.le(until),
+            ).orderBy(WANTED_ITEM.AVAILABLE_AT, WANTED_ITEM.VERSION_ID, WANTED_ITEM.METADATA_ID)
+            .awaitInto()
+
     /** How many downloads that no person has picked are on their way into the library. */
     suspend fun countActive(): Int =
         db.fetchCountAsync(
@@ -187,31 +259,90 @@ class AutomationStateDao(
         )
 
     /**
-     * How many were started for a better file, or for a movie that was available before [oldBefore]. The next release of a
-     * failed download doesn't count.
+     * What was started for better files, or for movies and episodes that were available before [oldBefore]. A movie counts
+     * [OLD_START_POINTS_MAX], a release of a show as much as it has episodes, but not more than a movie. The next release of a failed
+     * download doesn't count.
      */
-    suspend fun countOldStarts(
+    suspend fun countOldStartPoints(
         since: Instant,
         until: Instant,
         oldBefore: Instant,
-    ): Int {
-        val isOld = WANTED_ITEM.AVAILABLE_AT.isNull
-            .or(WANTED_ITEM.AVAILABLE_AT.lt(oldBefore))
-            .or(ACQUISITION.PRESENT_FILES.ne(emptyList()))
-        return db
-            .selectCount()
-            .from(ACQUISITION)
+    ): Int =
+        findDownloads(
+            ACQUISITION.STARTED_BY.`in`(AcquisitionStart.FEED, AcquisitionStart.PLANNED_SEARCH),
+            ACQUISITION.CREATED_AT.gt(since),
+            ACQUISITION.CREATED_AT.le(until),
+        ).filter { it.isOld(oldBefore) }.sumOf { it.points }
+
+    /** How many downloads for old episodes or better files of the show are on their way. */
+    suspend fun countOldDownloads(
+        titleId: MetadataId,
+        oldBefore: Instant,
+    ): Int =
+        findDownloads(
+            ACQUISITION.METADATA_ID.eq(titleId),
+            ACQUISITION.STATE.`in`(ACTIVE_STATES),
+            ACQUISITION.IS_SUPERSEDED.isFalse,
+        ).count { it.isOld(oldBefore) }
+
+    private suspend fun findDownloads(vararg conditions: Condition): List<AutomaticDownload> =
+        db
+            .select(
+                ACQUISITION.ID,
+                ACQUISITION.METADATA_ID,
+                ACQUISITION.PRESENT_FILES,
+                ACQUISITION_ITEM.METADATA_ID,
+                WANTED_ITEM.AVAILABLE_AT,
+            ).from(ACQUISITION)
+            .leftJoin(ACQUISITION_ITEM)
+            .on(ACQUISITION_ITEM.ACQUISITION_ID.eq(ACQUISITION.ID))
             .leftJoin(WANTED_ITEM)
-            .on(WANTED_ITEM.VERSION_ID.eq(ACQUISITION.VERSION_ID), WANTED_ITEM.METADATA_ID.eq(ACQUISITION.METADATA_ID))
+            .on(WANTED_ITEM.VERSION_ID.eq(ACQUISITION.VERSION_ID), WANTED_ITEM.METADATA_ID.eq(ACQUISITION_ITEM.METADATA_ID))
+            .where(isAutomatic(), *conditions)
+            .fetchAsync()
+            .await()
+            .groupBy { it.value1() }
+            .values
+            .map { rows ->
+                val first = rows.first()
+                AutomaticDownload(
+                    replacesFiles = !first.value3().isNullOrEmpty(),
+                    isMovie = rows.all { it.value4() == null || it.value4() == first.value2() },
+                    availableAt = rows.map { it.value5() },
+                )
+            }
+
+    /** @property availableAt of each item, null when it isn't known. */
+    private class AutomaticDownload(
+        val replacesFiles: Boolean,
+        val isMovie: Boolean,
+        val availableAt: List<Instant?>,
+    ) {
+        val points: Int get() = if (isMovie) OLD_START_POINTS_MAX else availableAt.size.coerceAtMost(OLD_START_POINTS_MAX)
+
+        fun isOld(oldBefore: Instant): Boolean = replacesFiles || availableAt.all { it == null || it < oldBefore }
+    }
+
+    /** What the failed automatic downloads with several episodes were for, when their release was to blame. */
+    suspend fun findFailedPacks(since: Instant): List<Set<WantedKey>> =
+        db
+            .select(ACQUISITION.ID, ACQUISITION.VERSION_ID, ACQUISITION_ITEM.METADATA_ID)
+            .from(ACQUISITION)
+            .join(ACQUISITION_ITEM)
+            .on(ACQUISITION_ITEM.ACQUISITION_ID.eq(ACQUISITION.ID))
             .where(
                 isAutomatic(),
-                ACQUISITION.STARTED_BY.`in`(AcquisitionStart.FEED, AcquisitionStart.PLANNED_SEARCH),
+                ACQUISITION.STATE.eq(AcquisitionState.FAILED),
+                ACQUISITION.REASON.`in`(FAULTS_OF_RELEASE),
                 ACQUISITION.CREATED_AT.gt(since),
-                ACQUISITION.CREATED_AT.le(until),
-                isOld,
-            ).awaitSingle()
-            .value1()
-    }
+                ACQUISITION.VERSION_ID.isNotNull,
+            ).orderBy(ACQUISITION.CREATED_AT)
+            .fetchAsync()
+            .await()
+            .groupBy({ it.value1() }, { WantedKey(it.value2()!!, it.value3()!!) })
+            .values
+            .filter { it.size > 1 }
+            .map { it.toSet() }
 
     /**
      * Whether the last [count] automatic downloads have all failed without a fault of their release.
@@ -281,17 +412,28 @@ class AutomationStateDao(
         return !isSuperseded && createdAt <= at && (endedAt == null || endedAt > at)
     }
 
-    /** The versions that something is loaded for, also by a person. */
-    suspend fun findLoadingVersions(): Set<WantedVersionId> =
-        db
-            .selectDistinct(ACQUISITION.VERSION_ID)
+    /**
+     * The movies and episodes that something is loaded for, also by a person. Without episodes that their download turned out not to have.
+     */
+    suspend fun findLoadingItems(): Set<WantedKey> {
+        val isIncluded = ACQUISITION_ITEM.METADATA_ID.isNull
+            .or(ACQUISITION_ITEM.METADATA_ID.eq(ACQUISITION.METADATA_ID))
+            .or(ACQUISITION_ITEM.STATE.ne(AcquisitionItemState.NOT_INCLUDED))
+        return db
+            .selectDistinct(ACQUISITION.VERSION_ID, coalesce(ACQUISITION_ITEM.METADATA_ID, ACQUISITION.METADATA_ID))
             .from(ACQUISITION)
+            .leftJoin(ACQUISITION_ITEM)
+            .on(ACQUISITION_ITEM.ACQUISITION_ID.eq(ACQUISITION.ID))
             .where(
                 ACQUISITION.STATE.`in`(ACTIVE_STATES + AcquisitionState.NEEDS_ATTENTION),
                 ACQUISITION.IS_SUPERSEDED.isFalse,
                 ACQUISITION.VERSION_ID.isNotNull,
-            ).awaitInto<WantedVersionId>()
-            .toSet()
+                ACQUISITION.METADATA_ID.isNotNull,
+                isIncluded,
+            ).fetchAsync()
+            .await()
+            .mapTo(HashSet()) { (versionId, metadataId) -> WantedKey(versionId!!, metadataId!!) }
+    }
 
     /** Only of titles that the user can see. */
     suspend fun count(
@@ -305,16 +447,18 @@ class AutomationStateDao(
                 access.allowsDownload(ACQUISITION.LIBRARY_ID, ACQUISITION.METADATA_ID),
                 *conditions,
             )
+        // One search can be for several episodes, which have the same time then.
         val searches = db
-            .selectCount()
+            .selectDistinct(WANTED_ITEM.VERSION_ID, WANTED_ITEM.LAST_SEARCH_AT)
             .from(WANTED_ITEM)
             .join(WANTED_VERSION)
             .on(WANTED_VERSION.ID.eq(WANTED_ITEM.VERSION_ID))
             .where(
                 WANTED_ITEM.LAST_SEARCH_AT.gt(since),
                 access.allowsDownload(WANTED_VERSION.LIBRARY_ID, WANTED_VERSION.METADATA_ID),
-            ).awaitSingle()
-            .value1()
+            ).fetchAsync()
+            .await()
+            .size
         val suggestions = db.fetchCountAsync(
             RELEASE_SEARCH,
             RELEASE_SEARCH.PURPOSE.eq(StoredSearchPurpose.SUGGESTED),

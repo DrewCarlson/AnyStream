@@ -18,14 +18,18 @@
 package anystream.acquisition.automation
 
 import anystream.acquisition.KnownSecrets
+import anystream.acquisition.importing.TitleLocks
 import anystream.acquisition.provider.ReleaseCategory
 import anystream.acquisition.provider.ReleaseProviderAbilities
 import anystream.acquisition.provider.ReleaseProviders
 import anystream.acquisition.provider.StoredReleaseProviders
 import anystream.acquisition.search.NextRelease
 import anystream.acquisition.search.ReleaseStarter
+import anystream.acquisition.search.ShowCheck
+import anystream.acquisition.search.ShowOrders
 import anystream.acquisition.tracking.ReversedSecrets
 import anystream.acquisition.wanted.WantedItems
+import anystream.commands.WorkerOutcome
 import anystream.db.LibraryDao
 import anystream.db.MediaLinkDao
 import anystream.db.MediaLinkReleaseDao
@@ -34,6 +38,8 @@ import anystream.db.QualityProfileDao
 import anystream.db.TitleReleaseDateDao
 import anystream.db.TitleSearchDao
 import anystream.library.observability.NotificationBus
+import anystream.metadata.core.api.ProviderOrders
+import anystream.models.RemoteId
 
 internal fun AutomationFixture.createProviders(): ReleaseProviders =
     StoredReleaseProviders(providerDao, sites, ReversedSecrets, KnownSecrets { }, clock)
@@ -52,6 +58,7 @@ internal fun AutomationFixture.createItems(): WantedItems =
         library = tracking.files,
         states = tracking.states,
         bus = NotificationBus(),
+        titleLocks = TitleLocks(),
         fs = tracking.fs,
         clock = clock,
     )
@@ -67,6 +74,31 @@ internal fun AutomationFixture.createStarter(): ReleaseStarter =
         itemDao = itemDao,
         gate = automation,
         secrets = ReversedSecrets,
+    )
+
+/** Only knows the orders of shows that a test has given it. */
+internal class FakeShowOrders : ShowOrders {
+    val orders = mutableMapOf<RemoteId, ProviderOrders>()
+    val requests = mutableListOf<RemoteId>()
+
+    /** Whether the metadata service answers. */
+    var isAvailable = true
+
+    override suspend fun find(showId: RemoteId): WorkerOutcome<ProviderOrders?> {
+        requests += showId
+        return if (isAvailable) WorkerOutcome.Success(orders[showId]) else WorkerOutcome.Failure.ProviderFailure("test")
+    }
+}
+
+internal fun AutomationFixture.createShowCheck(): ShowCheck =
+    ShowCheck(
+        orders = orders,
+        search = search,
+        judges = tracking.judges,
+        orderDao = orderDao,
+        wantedDao = tracking.wantedDao,
+        metadataDao = MetadataDao(db),
+        clock = clock,
     )
 
 internal fun AutomationFixture.createNextRelease(): NextRelease =
@@ -85,6 +117,6 @@ internal fun AutomationFixture.createNextRelease(): NextRelease =
     )
 
 internal fun ReleaseProviderAbilities.enableLatest() {
-    latestCategories = setOf(ReleaseCategory.MOVIES)
+    latestCategories = setOf(ReleaseCategory.MOVIES, ReleaseCategory.SHOWS, ReleaseCategory.ANIME)
     hasLatestPages = true
 }

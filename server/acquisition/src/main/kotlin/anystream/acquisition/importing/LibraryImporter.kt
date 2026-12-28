@@ -72,6 +72,8 @@ class LibraryImporter(
         @Volatile
         var replacesFile: Boolean,
     ) {
+        /** What a person was asked about before, and wants to be replaced. */
+        var replacedFiles = emptySet<Int>()
         val stopping = CompletableDeferred<Unit>()
 
         /** Asked for again while it was about to end. */
@@ -168,8 +170,12 @@ class LibraryImporter(
         while (!work.stopping.isCompleted) {
             work.isRepeated = false
             val progress = try {
+                if (work.replacesFile) {
+                    work.replacedFiles = downloads.findConflicts(id)
+                    work.replacesFile = false
+                }
                 downloads
-                    .run(id, work.replacesFile, waitsForFiles = searches < MAX_SEARCHES) { work.stopping.isCompleted }
+                    .run(id, work.replacedFiles, waitsForFiles = searches < MAX_SEARCHES) { work.stopping.isCompleted }
                     .also { errors = 0 }
             } catch (e: CancellationException) {
                 throw e

@@ -63,6 +63,9 @@ public class ReleaseProviderAbilities {
     /** Those that [ReleaseProvider.findLatest] can be asked for, empty when it isn't possible. */
     public var latestCategories: Set<ReleaseCategory> = emptySet()
 
+    /** Whether the newest releases of all [latestCategories] are in the same list, so that it's only read once. */
+    public var hasOneLatestList: Boolean = false
+
     /** Whether there are more of the newest releases on the next pages. */
     public var hasLatestPages: Boolean = false
     public var hasPages: Boolean = false

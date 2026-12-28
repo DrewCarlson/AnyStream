@@ -25,10 +25,18 @@ import java.nio.file.Path
 private const val CHECKED_FILES = 50
 private const val MAX_SUGGESTIONS = 10
 
-/** A video of the server. */
+/** A video of the server or the other program. */
 internal class KnownVideo(
     val path: String,
     val sizeBytes: Long,
+)
+
+/** A movie or show of the other program. */
+internal class RemoteTitle(
+    val id: Int,
+    val path: String,
+    /** 0 for movies. */
+    val episodeCount: Int = 0,
 )
 
 /**
@@ -41,30 +49,30 @@ internal class FolderSuggestions(
     /** Those with any of the sizes. */
     private val findVideos: suspend (sizes: Set<Long>) -> List<KnownVideo>,
 ) {
+    /** @param findFiles some files of the titles in one folder. */
     suspend fun find(
         folders: List<String>,
-        movies: List<RadarrMovie>,
+        titles: List<RemoteTitle>,
+        findFiles: suspend (List<RemoteTitle>) -> List<KnownVideo>,
     ): List<ProgramFolder> {
-        val byFolder = movies.groupBy { movie -> folders.findParent(movie.path) ?: movie.path.parentPath() }
+        val byFolder = titles.groupBy { title -> folders.findParent(title.path) ?: title.path.parentPath() }
         return (folders + byFolder.keys)
             .distinct()
             .filter { it.isNotEmpty() }
             .map { folder ->
                 val inFolder = byFolder[folder].orEmpty()
-                ProgramFolder(folder, inFolder.size, findSuggestions(folder, inFolder))
+                ProgramFolder(folder, inFolder.size, findSuggestions(folder, findFiles(inFolder)), inFolder.sumOf { it.episodeCount })
             }
     }
 
     private suspend fun findSuggestions(
         folder: String,
-        movies: List<RadarrMovie>,
+        remote: List<KnownVideo>,
     ): List<ProgramFolderSuggestion> {
-        val files = movies
-            .mapNotNull { it.movieFile }
+        val files = remote
             .filter { it.path.isNotEmpty() }
-            // Spread over the folder, as a disk can only have some of them.
-            .let { files -> files.filterIndexed { index, _ -> index % (files.size / CHECKED_FILES + 1) == 0 } }
-            .mapNotNull { file -> findRelativeNames(folder, file.path)?.ifEmpty { null }?.let { it to file.size } }
+            .spread(CHECKED_FILES)
+            .mapNotNull { file -> findRelativeNames(folder, file.path)?.ifEmpty { null }?.let { it to file.sizeBytes } }
         val present = findVideos(files.mapTo(mutableSetOf()) { it.second })
             .mapNotNull { video -> fileSystem.getPathOrNull(video.path)?.let { it to video.sizeBytes } }
             .toSet()
@@ -90,6 +98,9 @@ internal class FolderSuggestions(
             ).take(MAX_SUGGESTIONS)
     }
 }
+
+/** Not only the first ones, as a disk can only have some of them. */
+internal fun <T> List<T>.spread(count: Int): List<T> = filterIndexed { index, _ -> index % (size / count + 1) == 0 }
 
 private fun List<String>.findParent(path: String): String? =
     filter { findRelativeNames(it, path) != null }.maxByOrNull { splitPath(it).size }

@@ -1660,11 +1660,11 @@
         "response": "ImportServer"
       },
       "GET /api/admin/program-imports": {
-        "summary": "The programs that movies or sites were imported from, and the progress of the import",
+        "summary": "The programs that movies, shows or sites were imported from, and the progress of the import",
         "response": "ProgramSourcesResponse"
       },
       "POST /api/admin/program-imports/connect": {
-        "summary": "Connect to Radarr or Prowlarr and list what can be imported. The API key is only kept in memory",
+        "summary": "Connect to Radarr, Sonarr or Prowlarr and list what can be imported. The API key is only kept in memory",
         "body": "ConnectProgramBody",
         "response": "ProgramConnectionInfo"
       },
@@ -1700,18 +1700,18 @@
         "response": "ProgramProblemsResponse"
       },
       "GET /api/admin/program-imports/{sourceId}/handover": {
-        "summary": "What it means when the server downloads the movies of a program from now on",
+        "summary": "What it means when the server downloads the movies or shows of a program from now on",
         "response": "ProgramHandoverInfo"
       },
       "POST /api/admin/program-imports/{sourceId}/handover": {
-        "summary": "Let the server download the movies of a program from now on",
+        "summary": "Let the server download the movies or shows of a program from now on",
         "body": "HandOverBody"
       },
       "DELETE /api/admin/program-imports/{sourceId}/handover": {
-        "summary": "Let the program take care of its movies again"
+        "summary": "Let the program take care of its movies or shows again"
       },
       "DELETE /api/admin/program-imports/{sourceId}": {
-        "summary": "Forget a program that doesn't take care of movies anymore"
+        "summary": "Forget a program that doesn't take care of movies or shows anymore"
       }
     },
     "Server downloads": {
@@ -1831,45 +1831,79 @@
         "response": "MediaLookupResponse"
       },
       "GET /api/wanted": {
-        "summary": "The movies that the server looks for or could replace, 100 at a time, with counts for each state",
+        "summary": "The movies and shows that the server looks for or could replace, 100 at a time, with counts for each state",
         "query": {
-          "state": "string: Only movies in this state, like `MISSING` or `SUGGESTED`",
+          "state": "string: Only movies in this state, and shows with such episodes, like `MISSING` or `SUGGESTED`",
+          "kind": "string: Only `MOVIE` or `TV`",
           "cursor": "string: `nextCursor` of the previous page"
         },
         "response": "WantedListResponse"
       },
       "POST /api/wanted": {
-        "summary": "Add a movie or show without files, or another library for one that was added before",
+        "summary": "Add a movie or show without files, or another library for one that was added before. Answers 409 with a new `MonitoringPreview` when `expected` is outdated",
         "body": "AddWantedBody",
         "response": "WantedTitleInfo"
+      },
+      "POST /api/wanted/preview": {
+        "summary": "How much would be downloaded after adding a movie or show like this, without adding it",
+        "body": "AddWantedBody",
+        "response": "MonitoringPreview"
       },
       "GET /api/wanted/{metadataId}": {
         "summary": "The libraries and settings of a movie or show for downloads",
         "response": "WantedTitleInfo"
       },
       "PUT /api/wanted/{metadataId}": {
-        "summary": "Replace the libraries and settings of a movie or show for downloads",
+        "summary": "Replace the libraries and settings of a movie or show for downloads. Answers 409 with a new `MonitoringPreview` when `expected` is outdated",
         "body": "UpdateWantedBody",
         "response": "WantedTitleInfo"
+      },
+      "POST /api/wanted/{metadataId}/preview": {
+        "summary": "How much would be downloaded after such a change of a movie or show, without changing anything",
+        "body": "UpdateWantedBody",
+        "response": "MonitoringPreview"
+      },
+      "GET /api/wanted/{metadataId}/episodes": {
+        "summary": "The episodes of a wanted show with their states, 500 at a time",
+        "query": {
+          "versionId": "string: The version of the show, the first one without it",
+          "state": "string: Only episodes in this state, like `MISSING` or `SUGGESTED`",
+          "season": "integer: Only episodes of this season, 0 for specials",
+          "cursor": "string: `nextCursor` of the previous page"
+        },
+        "response": "WantedEpisodesResponse"
+      },
+      "PUT /api/wanted/{metadataId}/episodes": {
+        "summary": "Choose whether seasons and episodes of a show are monitored, or let them follow its rule again. Answers 409 with a new `MonitoringPreview` when `expected` is outdated",
+        "body": "UpdateEpisodesBody"
+      },
+      "POST /api/wanted/{metadataId}/episodes/preview": {
+        "summary": "How many episodes would be downloaded after such a change, without changing anything",
+        "body": "UpdateEpisodesBody",
+        "response": "MonitoringPreview"
+      },
+      "PUT /api/wanted/{metadataId}/name": {
+        "summary": "Say whether there is another show with the same name, so that releases have to tell them apart",
+        "body": "UpdateNamesakeBody"
       },
       "DELETE /api/wanted/{metadataId}": {
         "summary": "Stop downloading for a movie or show. Its files stay"
       },
       "PUT /api/wanted/{metadataId}/file": {
-        "summary": "Choose the file that belongs to a version of a movie. It isn't replaced automatically then",
+        "summary": "Choose the file that belongs to a version of a movie or episode. It isn't replaced automatically then. Answers 409 with a `ChooseFileConflict` when other episodes would lose their file",
         "body": "ChooseFileBody"
       },
       "PUT /api/wanted/monitoring": {
-        "summary": "Change whether movies are monitored, their quality, or when they count as available",
+        "summary": "Change whether movies and shows are monitored, their quality, the rule of shows, or when movies count as available. Answers 409 with a new `MonitoringPreview` when `expected` is outdated",
         "body": "UpdateMonitoringBody"
       },
       "POST /api/wanted/monitoring/preview": {
-        "summary": "How many movies would be missing or could get a better file after such a change, without changing anything",
+        "summary": "How many movies and episodes would be missing or could get a better file after such a change, without changing anything",
         "body": "UpdateMonitoringBody",
         "response": "MonitoringPreview"
       },
       "POST /api/wanted/search": {
-        "summary": "Search movies now and download the best release of each, 100 at most. Returns at once, with those that were left out",
+        "summary": "Search movies, episodes, seasons or shows now and download the best releases, 100 at most. Returns at once, with those that were left out",
         "body": "SearchWantedBody",
         "response": "SearchNowResponse"
       },
@@ -1878,10 +1912,10 @@
         "response": "AcquisitionInfo"
       },
       "DELETE /api/wanted/suggestions/{searchId}": {
-        "summary": "Don't download a suggested release for its movie. The next one is suggested instead"
+        "summary": "Don't download a suggested release for its movie or episodes. The next one is suggested instead"
       },
       "GET /api/automation": {
-        "summary": "Whether movies are downloaded automatically, what stops it, and what happened in the last 24 hours",
+        "summary": "Whether movies and episodes are downloaded automatically, what stops it, and what happened in the last 24 hours",
         "response": "AutomationInfo"
       },
       "PUT /api/automation": {

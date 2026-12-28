@@ -23,8 +23,10 @@ import anystream.acquisition.release.NumberedOrder
 import anystream.db.EpisodePlace
 import anystream.db.LibraryImportDao
 import anystream.db.MetadataDao
+import anystream.db.ReleaseOrderDao
 import anystream.db.ShowOrder
 import anystream.db.ShowOrderDao
+import anystream.db.TitleSearchDao
 import anystream.db.WantedTitleDao
 import anystream.db.defaultNumber
 import anystream.di.ServerScope
@@ -32,6 +34,7 @@ import anystream.models.MediaKind
 import anystream.models.MediaType
 import anystream.models.Metadata
 import anystream.models.MetadataId
+import anystream.models.ReleaseOrderRow
 import anystream.models.api.DEFAULT_EPISODE_ORDER
 import dev.zacsweers.metro.ContributesBinding
 import dev.zacsweers.metro.Inject
@@ -53,6 +56,8 @@ class StoredTitleLoader(
     private val showOrderDao: ShowOrderDao,
     private val wantedTitleDao: WantedTitleDao,
     private val importDao: LibraryImportDao,
+    private val releaseOrderDao: ReleaseOrderDao,
+    private val searchDao: TitleSearchDao,
 ) : TitleLoader {
     override suspend fun load(id: MetadataId): ImportTitle? {
         val metadata = metadataDao.find(id) ?: return null
@@ -97,7 +102,8 @@ class StoredTitleLoader(
             tmdbId = show.tmdbId,
             runtime = show.runtime,
             episodes = inFiles.toEpisodes(findSeasonTitles(show, order)),
-            numbers = EpisodeNumbers(findOrders(stored, inFiles, order), confirmedOrder),
+            numbers = EpisodeNumbers(findOrders(stored, inFiles, order, releaseOrderDao.find(show.id)), confirmedOrder),
+            tvdbId = searchDao.findInfo(show.id)?.tvdbId,
         )
     }
 
@@ -111,18 +117,38 @@ class StoredTitleLoader(
         return seasons.mapNotNull { season -> season.index?.let { index -> season.title?.let { index to it } } }.toMap()
     }
 
-    /** Those that the server knows without asking: the one of the files, the usual one, and the one that is shown. */
+    /**
+     * Those that the server knows without asking: the one of the files, the usual one, the one that is shown, and the one of the
+     * sites when it was loaded.
+     */
     private fun findOrders(
         stored: List<Metadata>,
         inFiles: List<PlacedEpisode>,
         order: ShowOrder,
+        ofSites: ReleaseOrderRow?,
     ): List<NumberedOrder> {
         val shown = stored.mapNotNull { episode -> episode.placeAt(episode.parentIndex, episode.index) }
-        return listOf(
-            NumberedOrder(order.files ?: DEFAULT_EPISODE_ORDER, inFiles.map(PlacedEpisode::toNumbered)),
-            NumberedOrder(DEFAULT_EPISODE_ORDER, stored.inDefaultOrder().map(PlacedEpisode::toNumbered)),
-            NumberedOrder(order.applied ?: DEFAULT_EPISODE_ORDER, shown.map(PlacedEpisode::toNumbered)),
-        ).distinctBy { it.id }
+        val byId = stored.associateBy { it.id }
+        val siteEpisodes = ofSites?.places.orEmpty().mapNotNull { place ->
+            place.episodeId?.let { byId[it] }?.placeAt(place.season, place.number)
+        }
+        val known = siteEpisodes.map { it.season to it.number }.toSet()
+        // An episode can also be gone since the order was loaded.
+        val missing = ofSites
+            ?.places
+            .orEmpty()
+            .map { it.season to it.number }
+            .toSet() - known
+        val orders = listOf(
+            (order.files ?: DEFAULT_EPISODE_ORDER) to inFiles,
+            DEFAULT_EPISODE_ORDER to stored.inDefaultOrder(),
+            (order.applied ?: DEFAULT_EPISODE_ORDER) to shown,
+        ).distinctBy { it.first }
+        val siteOrder = ofSites?.orderId
+        val all = if (siteOrder == null || orders.any { it.first == siteOrder }) orders else orders + (siteOrder to siteEpisodes)
+        return all.map { (id, episodes) ->
+            NumberedOrder(id, episodes.map(PlacedEpisode::toNumbered), missing.takeIf { id == siteOrder }.orEmpty())
+        }
     }
 
     private fun List<PlacedEpisode>.toEpisodes(seasonTitles: Map<Int, String>): List<ImportEpisode> {

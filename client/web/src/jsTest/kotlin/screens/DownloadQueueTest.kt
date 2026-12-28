@@ -574,8 +574,8 @@ class DownloadQueueTest {
             root.all("dialog label").single { "Stop monitoring" in it.textContent.orEmpty() }.click()
             waitUntil { "only suggest releases" !in text() }
             root.all("dialog button").single { it.textContent == "Remove" }.click()
-            waitUntil { "is still monitored" in text() }
-            assertContains(text(), "The download was removed, but the movie is still monitored")
+            waitUntil { "The download was removed" in text() }
+            assertContains(text(), "The download was removed, but AnyStream still looks for this movie")
             assertTrue("DELETE $QUEUE/a" in server.requests)
         }
 

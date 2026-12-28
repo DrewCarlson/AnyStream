@@ -23,13 +23,21 @@ import anystream.db.bindTestDatabase
 import anystream.db.createWantedVersion
 import anystream.db.replaceTitleSearch
 import anystream.db.tables.records.MetadataRecord
+import anystream.db.tables.records.TitleReleaseDateRecord
 import anystream.models.ContentAccess
 import anystream.models.ImportSourceId
+import anystream.models.ReleaseDateType
+import anystream.models.ReleaseDateType.CINEMA
+import anystream.models.ReleaseDateType.DIGITAL
 import anystream.models.SuggestReason
+import anystream.models.TitleAvailability
+import anystream.models.TitleReleaseDateRow
 import anystream.models.TitleSearchInfoRow
 import anystream.models.WantedFileState
 import anystream.models.api.HandOverBody
 import anystream.models.api.ImportProgramBody
+import anystream.models.api.ProgramPreviewGroup
+import anystream.models.api.ProgramSelection
 import anystream.service.imports.ImportException
 import io.kotest.assertions.throwables.shouldThrow
 import io.kotest.core.spec.style.FunSpec
@@ -38,10 +46,16 @@ import io.kotest.matchers.nulls.shouldBeNull
 import io.kotest.matchers.nulls.shouldNotBeNull
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
 import org.jooq.DSLContext
+import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Instant
+
+/** The number of the event in Radarr. */
+private const val MOVIE_FILE_DELETED = 6
 
 private suspend fun MetadataDao.setFirstDate(
     db: DSLContext,
@@ -51,6 +65,21 @@ private suspend fun MetadataDao.setFirstDate(
     val movie = find(addedMovie(tmdbId)).shouldNotBeNull()
     db.executeUpdate(MetadataRecord(movie.copy(firstAvailableAt = date)))
 }
+
+/** @param dates from now on. */
+private suspend fun ImportServer.setDates(
+    tmdbId: Int,
+    dates: List<Pair<ReleaseDateType, Duration>>,
+) {
+    val id = addedMovie(tmdbId)
+    db.transaction { tx -> tx.dsl().replaceTitleSearch(TitleSearchInfoRow(id, datesLoadedAt = clock.now()), emptyList()) }
+    for ((type, distance) in dates) {
+        val date = (clock.now() + distance).toLocalDateTime(TimeZone.UTC).date
+        db.executeInsert(TitleReleaseDateRecord(TitleReleaseDateRow(id, type, "", date)))
+    }
+}
+
+private suspend fun ImportServer.reasonOf(tmdbId: Int) = items.findAll(listOf(addedMovie(tmdbId))).single().suggestsBecause
 
 class ProgramHandoverTest :
     FunSpec({
@@ -78,7 +107,7 @@ class ProgramHandoverTest :
                 }
             }
 
-        suspend fun ImportServer.reasons() = (1..4).map { items.findAll(listOf(addedMovie(it))).single().suggestsBecause }
+        suspend fun ImportServer.reasons() = (1..4).map { reasonOf(it) }
 
         test("only what comes from now on is downloaded, unless a person wants all") {
             server { id ->
@@ -87,6 +116,7 @@ class ProgramHandoverTest :
                     managedCount shouldBe 4
                     // Movie 3 counts as deleted and isn't downloaded.
                     missingCount shouldBe 3
+                    missingTitleCount shouldBe 2
                     goneCount shouldBe 1
                     freeBytes shouldBe 10_000
                     hasRecentImport shouldBe true
@@ -152,6 +182,42 @@ class ProgramHandoverTest :
                 handover.handOver(id, HandOverBody(includesMissing = true, isTurnedOff = true))
                 fileStateOf(1) shouldBe WantedFileState.GONE
                 fileStateOf(2) shouldBe WantedFileState.NONE
+            }
+        }
+
+        test("a movie whose file was only deleted in Radarr isn't downloaded again") {
+            server { id ->
+                for (movie in listOf(5, 6, 7)) addMovie(movie)
+                radarr.movies += (5..7).map { FakeMovie(it, "Movie $it") }
+                radarr.events = listOf(
+                    FakeEvent(MOVIE_FILE_DELETED, 1005, reason = "Manual"),
+                    // A better file replaces it, and that was the end of the other one.
+                    FakeEvent(MOVIE_FILE_DELETED, 1006, reason = "Upgrade"),
+                    FakeEvent(MOVIE_FILE_DELETED, 1007, reason = "MissingFromDisk"),
+                )
+                importAll()
+                // It stays known when Radarr cleans its history.
+                radarr.events = emptyList()
+                importAll()
+                handover.find(id, ContentAccess.All)?.goneCount shouldBe 3
+                handover.handOver(id, HandOverBody(includesMissing = true, isTurnedOff = true))
+                (5..7).map { fileStateOf(it) } shouldBe listOf(WantedFileState.GONE, WantedFileState.NONE, WantedFileState.GONE)
+            }
+        }
+
+        test("after switching over, a person has to select what Radarr has changed") {
+            server { id ->
+                handover.handOver(id, HandOverBody(isTurnedOff = true))
+                radarr.movies = radarr.movies.map { if (it.tmdbId == 2) it.copy(isMonitored = false) else it }
+                val changed = preview().titleCounts.single { it.group == ProgramPreviewGroup.CHANGED }
+                changed.count shouldBe 1
+                changed.preselectedCount shouldBe 0
+                store()
+                versionOf(2).isMonitored shouldBe true
+                preview()
+                store(ProgramSelection(selected = setOf("movie:2")))
+                versionOf(2).isMonitored shouldBe false
+                versionOf(2).managedBy.shouldBeNull()
             }
         }
 
@@ -302,6 +368,148 @@ class ProgramHandoverTest :
                 importAll()
                 sources.findManaged(id).map { it.metadataId } shouldBe listOf(addedMovie(5))
                 sources.find(id)?.handedOverAt.shouldBeNull()
+            }
+        }
+
+        for (rule in listOf("announced", "tba")) {
+            test("movies that are searched at any time are only suggested unless their release is still ahead: $rule") {
+                ImportServer(db, fs).use { server ->
+                    with(server.prepare()) {
+                        val dates = mapOf(
+                            1 to listOf(CINEMA to 180.days, DIGITAL to 270.days),
+                            2 to listOf(CINEMA to -(10.days), DIGITAL to 80.days),
+                            3 to listOf(DIGITAL to -(30.days)),
+                            4 to emptyList(),
+                        )
+                        for ((id, dated) in dates) {
+                            addMovie(id)
+                            setDates(id, dated)
+                        }
+                        radarr.movies = dates.keys.map { FakeMovie(it, "Movie $it", availability = rule) }
+                        importAll()
+                        handover.handOver(sources.findAll().single().id, HandOverBody(isTurnedOff = true)) shouldBe true
+                        val old = SuggestReason.EXISTING
+                        reasons() shouldBe listOf(null, old, old, old)
+                    }
+                }
+            }
+        }
+
+        /** Movies with their dates, which are off when they're switched over, and what happens when [change] is selected afterwards. */
+        suspend fun changedLater(
+            dates: Map<Int, List<Pair<ReleaseDateType, Duration>>>,
+            rule: String = "released",
+            change: (FakeMovie) -> FakeMovie,
+            block: suspend ImportServer.() -> Unit,
+        ) = ImportServer(db, fs).use { server ->
+            with(server.prepare()) {
+                for ((id, dated) in dates) {
+                    addMovie(id)
+                    setDates(id, dated)
+                }
+                radarr.movies = dates.keys.map { FakeMovie(it, "Movie $it", availability = rule) }
+                importAll()
+                radarr.movies = radarr.movies.map { it.copy(isMonitored = false) }
+                importAll()
+                handover.handOver(sources.findAll().single().id, HandOverBody(includesMissing = true, isTurnedOff = true)) shouldBe true
+                radarr.movies = radarr.movies.map(change)
+                preview()
+                store(ProgramSelection(selected = dates.keys.mapTo(mutableSetOf()) { "movie:$it" }))
+                for (id in dates.keys) {
+                    versionOf(id).isMonitored shouldBe true
+                    versionOf(id).managedBy.shouldBeNull()
+                }
+                block()
+            }
+        }
+
+        test("an old movie that is turned on in Radarr after switching over is only suggested") {
+            changedLater(
+                dates = mapOf(1 to listOf(DIGITAL to -(30.days)), 2 to listOf(DIGITAL to 30.days), 3 to listOf(CINEMA to -(10.days))),
+                change = { it.copy(isMonitored = true) },
+            ) {
+                // The others are downloaded once they are out.
+                (1..3).map { reasonOf(it) } shouldBe listOf(SuggestReason.EXISTING, null, null)
+            }
+        }
+
+        test("the availability that Radarr changes at the same time decides whether a movie is old") {
+            val dates = mapOf(1 to listOf(CINEMA to -(10.days), DIGITAL to 30.days), 2 to listOf(CINEMA to 10.days, DIGITAL to 60.days))
+            changedLater(dates, change = { it.copy(isMonitored = true, availability = "inCinemas") }) {
+                (1..2).map { reasonOf(it) } shouldBe listOf(SuggestReason.EXISTING, null)
+            }
+        }
+
+        test("a movie that was out until Radarr has changed its availability isn't old") {
+            val dates = mapOf(1 to listOf(CINEMA to -(10.days), DIGITAL to 30.days))
+            changedLater(dates, rule = "inCinemas", change = { it.copy(isMonitored = true, availability = "released") }) {
+                reasonOf(1).shouldBeNull()
+            }
+        }
+
+        for (rule in listOf("announced", "tba")) {
+            test("a movie that is searched at any time is only suggested unless its release is still ahead: $rule") {
+                val dates = mapOf(
+                    1 to listOf(CINEMA to 180.days, DIGITAL to 270.days),
+                    2 to listOf(CINEMA to -(10.days), DIGITAL to 80.days),
+                    3 to listOf(DIGITAL to -(30.days)),
+                    // It would be downloaded right away.
+                    4 to emptyList(),
+                )
+                changedLater(dates, rule, change = { it.copy(isMonitored = true) }) {
+                    val old = SuggestReason.EXISTING
+                    (1..4).map { reasonOf(it) } shouldBe listOf(null, old, old, old)
+                }
+            }
+        }
+
+        test("an old movie whose dates weren't loaded yet is only suggested when it's turned on") {
+            server { id ->
+                radarr.movies = radarr.movies.map { it.copy(isMonitored = false) }
+                importAll()
+                metadata.setFirstDate(db, 2, clock.now() - 40.days)
+                metadata.setFirstDate(db, 4, clock.now() + 40.days)
+                handover.handOver(id, HandOverBody(includesMissing = true, isTurnedOff = true))
+                radarr.movies = radarr.movies.map { it.copy(isMonitored = true) }
+                val counts = preview().titleCounts.single { it.group == ProgramPreviewGroup.CHANGED }
+                counts.preselectedCount shouldBe 0
+                store()
+                versionOf(2).isMonitored shouldBe false
+                reasons() shouldBe listOf(null, null, null, null)
+
+                preview()
+                store(ProgramSelection(selected = (1..4).mapTo(mutableSetOf()) { "movie:$it" }))
+                (1..4).map { versionOf(it).isMonitored }.toSet() shouldBe setOf(true)
+                // Movie 1 has a file and 3 was deleted.
+                reasons() shouldBe listOf(null, SuggestReason.EXISTING, null, null)
+                fileStateOf(3) shouldBe WantedFileState.GONE
+            }
+        }
+
+        test("a movie that was on when it was switched over is still searched after another change") {
+            server { id ->
+                metadata.setFirstDate(db, 2, clock.now() - 40.days)
+                handover.handOver(id, HandOverBody(includesMissing = true, isTurnedOff = true))
+                radarr.movies = radarr.movies.map { if (it.tmdbId == 2) it.copy(availability = "inCinemas") else it }
+                preview()
+                store(ProgramSelection(selected = setOf("movie:2")))
+                wanted.find(addedMovie(2))?.title?.availability shouldBe TitleAvailability.CINEMA
+                reasons()[1].shouldBeNull()
+            }
+        }
+
+        test("Radarr can turn on its own movies without a trace") {
+            server { id ->
+                metadata.setFirstDate(db, 2, clock.now() - 40.days)
+                radarr.movies = radarr.movies.map { it.copy(isMonitored = false) }
+                importAll()
+                radarr.movies = radarr.movies.map { it.copy(isMonitored = true) }
+                importAll()
+                versionOf(2).run {
+                    isMonitored shouldBe true
+                    managedBy shouldBe id
+                }
+                reasons() shouldBe listOf(null, null, null, null)
             }
         }
     })

@@ -83,6 +83,8 @@ class AutomationPreview(
     val freeBytes: Long? = null,
     /** Monitored titles whose file could be replaced by a better one. */
     val upgradeCount: Int = 0,
+    /** Of the movies or shows that [missingCount] is about. */
+    val missingTitleCount: Int = 0,
 )
 
 @Poko
