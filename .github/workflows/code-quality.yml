@@ -10,6 +10,10 @@ concurrency:
   group: code-quality-${{ github.head_ref || github.run_id }}
   cancel-in-progress: true
 
+env:
+  # Change it to start with an empty Gradle cache.
+  GRADLE_BUILD_ACTION_CACHE_KEY_PREFIX: v5-
+
 jobs:
   spotless:
     runs-on: ubuntu-latest

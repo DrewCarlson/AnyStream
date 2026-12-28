@@ -12,6 +12,8 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  # Change it to start with an empty Gradle cache.
+  GRADLE_BUILD_ACTION_CACHE_KEY_PREFIX: v5-
   REGISTRY: ghcr.io
   IMAGE_NAME: ${{ github.repository }}
 

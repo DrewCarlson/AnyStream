@@ -9,6 +9,10 @@ concurrency:
   group: yarn-upgrade-${{ github.head_ref || github.run_id }}
   cancel-in-progress: true
 
+env:
+  # Change it to start with an empty Gradle cache.
+  GRADLE_BUILD_ACTION_CACHE_KEY_PREFIX: v5-
+
 jobs:
   yarn-lock-upgrade:
     runs-on: ubuntu-latest
