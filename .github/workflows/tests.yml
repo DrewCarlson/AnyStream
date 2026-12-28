@@ -12,7 +12,7 @@ concurrency:
 
 env:
   # Change it to start with an empty Gradle cache.
-  GRADLE_BUILD_ACTION_CACHE_KEY_PREFIX: v5-
+  GRADLE_BUILD_ACTION_CACHE_KEY_PREFIX: v6-
   DATABASE_URL: ":memory:"
 
 jobs:
@@ -138,6 +138,9 @@ jobs:
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          # Compiled build scripts from the cache don't always fit the present ones.
+          gradle-home-cache-excludes: caches/*/kotlin-dsl
 
       - name: Cache Kotlin/Native
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -187,6 +190,9 @@ jobs:
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          # Compiled build scripts from the cache don't always fit the present ones.
+          gradle-home-cache-excludes: caches/*/kotlin-dsl
 
       - name: Cache Kotlin/Native
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -227,6 +233,9 @@ jobs:
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          # Compiled build scripts from the cache don't always fit the present ones.
+          gradle-home-cache-excludes: caches/*/kotlin-dsl
 
       - name: Enable KVM group perms
         run: |
@@ -275,6 +284,9 @@ jobs:
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          # Compiled build scripts from the cache don't always fit the present ones.
+          gradle-home-cache-excludes: caches/*/kotlin-dsl
 
       - uses: browser-actions/setup-firefox@0bc507ddf224827e3b1af68e014d5e42ab93e795 # v1.7.2
         id: install-firefox
@@ -318,6 +330,9 @@ jobs:
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          # Compiled build scripts from the cache don't always fit the present ones.
+          gradle-home-cache-excludes: caches/*/kotlin-dsl
 
       - name: Desktop Tests
         run: ./gradlew client:desktop:build #client:desktop:koverXmlReport
@@ -336,6 +351,9 @@ jobs:
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          # Compiled build scripts from the cache don't always fit the present ones.
+          gradle-home-cache-excludes: caches/*/kotlin-dsl
 
       - name: Run Server Tests
         run: >
