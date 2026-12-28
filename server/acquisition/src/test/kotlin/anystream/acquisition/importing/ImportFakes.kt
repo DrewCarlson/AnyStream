@@ -140,6 +140,9 @@ internal class FakeOperations(
     /** The disk is full in the middle of a copy, whatever was free before. */
     var isFullWhileCopying = false
 
+    /** Not even a folder can be created. */
+    var isFull = false
+
     /** Runs right before a file takes its place. */
     var beforeRename: (Path) -> Unit = {}
 
@@ -195,6 +198,11 @@ internal class FakeOperations(
     }
 
     override suspend fun delete(file: Path) = change { disk.delete(file) }
+
+    override suspend fun createFolder(folder: Path) {
+        if (isFull) throw IOException("No space left on device")
+        disk.createFolder(folder)
+    }
 
     override suspend fun findFreeBytes(folder: Path): Long = freeBytes
 

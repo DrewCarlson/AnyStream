@@ -65,7 +65,6 @@ import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
 import java.util.concurrent.ConcurrentHashMap
-import kotlin.io.path.createDirectory
 import kotlin.io.path.deleteIfExists
 import kotlin.io.path.exists
 import kotlin.io.path.fileSize
@@ -364,19 +363,22 @@ class FileImporter(
 
         private suspend fun createFolders() {
             try {
-                onDisk {
-                    val missing = generateSequence(target.parent) { it.parent }.takeWhile { !it.isDirectory() }.toList().asReversed()
-                    // The disk was removed at this moment.
-                    if (missing.any { !it.startsWith(job.root) || it == job.root }) return@onDisk
-                    missing.forEach { folder ->
-                        folder.createDirectory()
-                        createdFolders.add(folder)
-                    }
+                val missing = onDisk { generateSequence(target.parent) { it.parent }.takeWhile { !it.isDirectory() }.toList().asReversed() }
+                // The disk was removed at this moment.
+                if (missing.any { !it.startsWith(job.root) || it == job.root }) return
+                missing.forEach { folder ->
+                    operations.createFolder(folder)
+                    createdFolders.add(folder)
                 }
             } catch (_: FileAlreadyExistsException) {
                 if (!onDisk { target.parent.isDirectory() }) failWithoutFolders(AcquisitionReason.FILE_EXISTS)
             } catch (_: IOException) {
                 if (!library.isConnected(target)) wait(AcquisitionWaitingReason.LIBRARY_DISCONNECTED)
+                // Also a folder needs some room.
+                if (!hasSpaceFor(0)) {
+                    deleteCreatedFolders()
+                    wait(AcquisitionWaitingReason.NOT_ENOUGH_SPACE)
+                }
                 failWithoutFolders(AcquisitionReason.NOT_WRITABLE)
             }
         }
@@ -474,7 +476,8 @@ class FileImporter(
 
         private suspend fun hasSpaceFor(bytes: Long): Boolean =
             try {
-                operations.findFreeBytes(target.parent) >= bytes + FREE_BYTES_KEPT
+                val folder = onDisk { generateSequence(target.parent) { it.parent }.firstOrNull { it == job.root || it.isDirectory() } }
+                operations.findFreeBytes(folder ?: job.root) >= bytes + FREE_BYTES_KEPT
             } catch (_: IOException) {
                 true
             }

@@ -37,6 +37,7 @@ import java.nio.file.StandardOpenOption.CREATE_NEW
 import java.nio.file.StandardOpenOption.READ
 import java.nio.file.StandardOpenOption.WRITE
 import java.text.Normalizer
+import kotlin.io.path.createDirectory
 import kotlin.time.TimeSource
 
 private const val COPY_BYTES = 1024 * 1024
@@ -85,6 +86,9 @@ interface FileOperations {
     )
 
     suspend fun delete(file: Path)
+
+    /** In a folder that is there. */
+    suspend fun createFolder(folder: Path)
 
     /** On the disk of an existing [folder]. */
     suspend fun findFreeBytes(folder: Path): Long
@@ -189,6 +193,10 @@ class DiskFileOperations : FileOperations {
 
     override suspend fun delete(file: Path) {
         run { Files.deleteIfExists(file) }
+    }
+
+    override suspend fun createFolder(folder: Path) {
+        run { folder.createDirectory() }
     }
 
     override suspend fun findFreeBytes(folder: Path): Long = run { Files.getFileStore(folder).usableSpace }

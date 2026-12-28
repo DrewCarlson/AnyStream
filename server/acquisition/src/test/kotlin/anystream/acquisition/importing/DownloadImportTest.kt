@@ -523,6 +523,21 @@ class DownloadImportTest :
                 }
             }
 
+            test("a disk without room for a folder is waited for") {
+                with(create()) {
+                    operations.isFull = true
+                    operations.freeBytes = 1_000
+                    val id = addMovieDownload()
+                    run(id) shouldBe ImportProgress.WAITING
+                    row(id).waitingReason shouldBe AcquisitionWaitingReason.NOT_ENOUGH_SPACE
+                    filesIn("/movies").shouldBeEmpty()
+                    operations.isFull = false
+                    operations.freeBytes = 100_000_000_000
+                    run(id) shouldBe ImportProgress.FINISHED
+                    row(id).state shouldBe AcquisitionState.SEEDING
+                }
+            }
+
             test("a disk without write access needs a person") {
                 with(create()) {
                     addPresent(MOVIE_PATH, ids("movie"))
