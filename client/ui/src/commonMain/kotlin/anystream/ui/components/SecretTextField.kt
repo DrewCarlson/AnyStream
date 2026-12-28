@@ -55,6 +55,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
+import kotlinx.coroutines.delay
+import kotlin.time.Duration.Companion.seconds
 
 /**
  * An outlined field for passwords. The one of Material can't be read-only, which [TextFieldKeys] needs.
@@ -189,6 +191,9 @@ private class DefaultAction(
     override fun defaultKeyboardAction(imeAction: ImeAction) = perform()
 }
 
+/** So long after its last answer, the model has nothing older to say. */
+private val ANSWER_TIME = 1.seconds
+
 /** Connects the [state] of a field with a text that is kept outside of it. */
 @Stable
 internal class FieldText(
@@ -199,15 +204,32 @@ internal class FieldText(
     /** What both sides knew last. The value from outside is behind while the user types and must not replace the newer text then. */
     private var known = value
 
-    /** On their way through the model. An older one that comes back must not replace what was typed since. */
+    /** The last one from outside. */
+    private var shown = value
+
+    /**
+     * On their way through the model, which answers in the same order but can leave some out. The same text can be there twice, like after
+     * a letter was deleted and typed again.
+     */
     private val reported = mutableListOf<String>()
+    private var isAnswered = true
 
     fun show(value: String) {
-        if (value == known) {
-            reported.clear()
-            return
-        }
-        if (value in reported) return
+        if (value == shown) return
+        shown = value
+        val answered = reported.indexOf(value)
+        if (answered == -1) return replace(value)
+        isAnswered = true
+        reported.subList(0, answered + 1).clear()
+    }
+
+    /** When nothing new has come from outside for a while. What is left of [reported] was left out by the model then. */
+    fun settle() {
+        if (reported.isEmpty() || !isAnswered) return
+        if (shown == known) reported.clear() else replace(shown)
+    }
+
+    private fun replace(value: String) {
         reported.clear()
         known = value
         if (!state.text.contentEquals(value)) state.setTextAndPlaceCursorAtEnd(value)
@@ -216,7 +238,8 @@ internal class FieldText(
     fun report(onValueChange: (String) -> Unit) {
         val text = state.text.toString()
         if (text == known) return
-        reported += known
+        reported += text
+        isAnswered = false
         known = text
         onValueChange(text)
     }
@@ -233,6 +256,10 @@ internal fun rememberFieldText(
     SideEffect { text.show(value) }
     LaunchedEffect(text) {
         snapshotFlow { text.state.text.toString() }.collect { text.report(currentOnValueChange) }
+    }
+    LaunchedEffect(text, value) {
+        delay(ANSWER_TIME)
+        text.settle()
     }
     return text
 }
